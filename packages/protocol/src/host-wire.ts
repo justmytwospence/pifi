@@ -167,11 +167,6 @@ export const HostCommand = z.discriminatedUnion("type", [
     }),
   }),
   z.strictObject({ type: z.literal("checkout.locate"), cwd: z.string().min(1).max(4096) }),
-  z.object({ type: z.literal("projects.scan"), folder: z.string().min(1) }),
-  z.object({
-    type: z.literal("projects.suggest"),
-    days: z.number().int().min(1).max(365).default(30),
-  }),
   z.object({
     type: z.literal("workspace.discover"),
     checkoutPath: z.string(),
@@ -296,26 +291,6 @@ export const CheckoutLocateResult = z
   .object({ checkout: CheckoutInfo, worktreePath: z.string() })
   .nullable();
 export type CheckoutLocateResult = z.infer<typeof CheckoutLocateResult>;
-
-export const ScannedRepository = CheckoutInfo.extend({ name: z.string() });
-export type ScannedRepository = z.infer<typeof ScannedRepository>;
-
-export const ProjectFolderScan = z.object({
-  /** The folder, ~ expanded and realpath'd. */
-  folder: z.string(),
-  repositories: z.array(ScannedRepository),
-});
-export type ProjectFolderScan = z.infer<typeof ProjectFolderScan>;
-
-export const ProjectSuggestion = z.object({
-  rootPath: z.string(),
-  sessionCount: z.number().int(),
-  lastActivityAt: z.string(),
-});
-export type ProjectSuggestion = z.infer<typeof ProjectSuggestion>;
-
-export const ProjectSuggestions = z.object({ suggestions: z.array(ProjectSuggestion) });
-export type ProjectSuggestions = z.infer<typeof ProjectSuggestions>;
 
 export const GitCommit = z.object({
   sha: z.string().regex(/^[0-9a-f]{40}$/),

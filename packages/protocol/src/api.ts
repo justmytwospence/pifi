@@ -11,7 +11,6 @@ import {
   Passkey,
   Platform,
   Priority,
-  ProjectScan,
   Scope,
   Session,
   SessionModel,
@@ -25,7 +24,6 @@ import {
   WorktreeDir,
 } from "./entities.js";
 import { GitHubIssueUrl, githubIssueFromUrl } from "./github.js";
-import { ProjectSuggestion } from "./host-wire.js";
 import { GitHubSourceInput, GitHubSourcePatch } from "./issues.js";
 import { InteractionResponseSchema, UINodeSchema } from "./ui.js";
 
@@ -99,20 +97,8 @@ export const ProjectFolder = z
   .max(1024)
   .refine(isProjectFolderPath, "must be an absolute path or start with ~/");
 export const UpdateHostRequest = z.object({
-  projectFolders: z.array(ProjectFolder).max(20).optional(),
   checkoutRoot: ProjectFolder.nullable().optional(),
 });
-export const ProjectScanResult = ProjectScan.extend({
-  added: z.array(
-    z.object({
-      projectId: z.string(),
-      name: z.string(),
-      path: z.string(),
-      newProject: z.boolean(),
-    }),
-  ),
-});
-export type ProjectScanResult = z.infer<typeof ProjectScanResult>;
 
 export const ProfileInput = z.object({
   name: z.string().min(1),
@@ -636,8 +622,3 @@ export const ScopePatch = z.object({
   source: GitHubSourcePatch.nullable().optional(),
 });
 export type ScopePatch = z.input<typeof ScopePatch>;
-
-export const ProjectSuggestionsResponse = z.object({
-  suggestions: z.array(ProjectSuggestion.extend({ name: z.string(), preselected: z.boolean() })),
-});
-export type ProjectSuggestionsResponse = z.infer<typeof ProjectSuggestionsResponse>;

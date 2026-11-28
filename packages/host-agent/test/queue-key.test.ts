@@ -78,8 +78,6 @@ describe("read-only and checkout lanes", () => {
       { type: "checkout.inspect", path: "/r" },
       { type: "checkout.preview", root: "/r", folderName: "repo" },
       { type: "checkout.locate", cwd: "/r/repo/.worktrees/branch" },
-      { type: "projects.scan", folder: "/p" },
-      { type: "projects.suggest", days: 30 },
       { type: "workspace.discover", checkoutPath: "/r", worktreeDir: ".worktrees" },
       { type: "workspace.status", path: "/r", base: null },
       { type: "workspace.diff", path: "/r", base: null, file: null },
