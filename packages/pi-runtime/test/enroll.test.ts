@@ -26,6 +26,36 @@ describe("clientId", () => {
     expect(clientId({ HERDR_ENV: "1", HERDR_SESSION: "fg" }, "mac")).toBe("herdr:fg@mac");
     expect(clientId({}, "mac", () => null)).toBeNull();
   });
+
+  it("prefers generic SWITCHYARD_CLIENT_ID and SWITCHYARD_PANE_ID without probing tmux or herdr", () => {
+    let probed = false;
+    const tmuxProbe = () => {
+      probed = true;
+      return "work";
+    };
+    expect(
+      clientId(
+        {
+          SWITCHYARD_CLIENT_ID: "zellij:main@box",
+          HERDR_ENV: "1",
+          TMUX: "/tmp/tmux",
+        },
+        "mac",
+        tmuxProbe,
+      ),
+    ).toBe("zellij:main@box");
+    expect(clientId({ SWITCHYARD_CLIENT_ID: "zellij:main" }, "mac", tmuxProbe)).toBe(
+      "zellij:main@mac",
+    );
+    expect(probed).toBe(false);
+    // Invalid explicit ID falls back cleanly.
+    expect(
+      clientId({ SWITCHYARD_CLIENT_ID: "BAD ID", HERDR_ENV: "1", HERDR_SESSION: "vo" }, "mac"),
+    ).toBe("herdr:vo@mac");
+    expect(paneId({ SWITCHYARD_PANE_ID: "pane-7", HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2" })).toBe(
+      "pane-7",
+    );
+  });
 });
 
 describe("tmux", () => {

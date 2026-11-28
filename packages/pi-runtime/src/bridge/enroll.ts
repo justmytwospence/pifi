@@ -28,15 +28,22 @@ function tmuxSessionName(env: Env): string | null {
   }
 }
 
+const EXPLICIT_CLIENT_ID = /^[a-z][a-z0-9-]{0,31}:[^\s@]+(?:@[^\s@]+)?$/;
+
 /**
- * The terminal this Pi runs in, as Switchyard names terminals (`herdr:<session>@<machine>` or
- * `tmux:<session>@<machine>`), or null. herdr wins when both are set (herdr inside tmux).
+ * The terminal this Pi runs in, as Switchyard names clients (`<kind>:<session>@<machine>`), or
+ * null. Generic `SWITCHYARD_CLIENT_ID` (set by any client module) wins; native `HERDR_*` and
+ * `TMUX*` probes remain as fallback for user-opened panes in herdr and tmux.
  */
 export function clientId(
   env: Env,
   host: string = hostname(),
   tmuxName: (env: Env) => string | null = tmuxSessionName,
 ): string | null {
+  const explicit = env.SWITCHYARD_CLIENT_ID?.trim();
+  if (explicit && EXPLICIT_CLIENT_ID.test(explicit)) {
+    return explicit.includes("@") ? explicit : `${explicit}@${host}`;
+  }
   if (env.HERDR_ENV === "1") {
     const fromSocket = /\/sessions\/([^/]+)\/herdr\.sock$/.exec(env.HERDR_SOCKET_PATH ?? "")?.[1];
     const name = fromSocket || env.HERDR_SESSION?.trim() || "default";
@@ -46,8 +53,10 @@ export function clientId(
   return tmux ? `tmux:${tmux}@${host}` : null;
 }
 
-/** The pane this Pi runs in, in its terminal's ids (`w1:p2`, `%3`), or null. */
+/** The pane this Pi runs in (`SWITCHYARD_PANE_ID`, else `HERDR_PANE_ID` or `TMUX_PANE`), or null. */
 export function paneId(env: Env): string | null {
+  const explicit = env.SWITCHYARD_PANE_ID?.trim();
+  if (explicit) return explicit;
   if (env.HERDR_ENV === "1") return env.HERDR_PANE_ID?.trim() || null;
   return env.TMUX ? env.TMUX_PANE?.trim() || null : null;
 }

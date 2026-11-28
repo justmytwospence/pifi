@@ -69,26 +69,3 @@ export function startFocusPresence(opts: {
     },
   };
 }
-
-/**
- * Whether a herdr client is attached to the herdr session `name`, from `ps -axo args=` lines:
- * `herdr` (the unnamed session, `default`), `herdr --session <name>` or `herdr session attach
- * <name>`. The herdr server and remote bridges do not count.
- */
-export function herdrClientAttached(psLines: string[], name: string): boolean {
-  for (const line of psLines) {
-    const argv = line.trim().split(/\s+/);
-    const i = argv.findIndex((a) => a === "herdr" || a.endsWith("/herdr"));
-    if (i < 0) continue;
-    const args = argv.slice(i + 1);
-    if (args[0] === "session" && args[1] === "attach") {
-      if (args[2] === name) return true;
-      continue;
-    }
-    if (args.some((a) => !a.startsWith("-") && a !== name)) continue; // a subcommand
-    const s = args.indexOf("--session");
-    const session = s >= 0 ? args[s + 1] : "default";
-    if (session === name) return true;
-  }
-  return false;
-}

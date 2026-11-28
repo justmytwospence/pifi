@@ -16,7 +16,7 @@ herdr and tmux are **client modules**: each is a plugin for that multiplexer plu
 
 Every herdr or tmux session where the Switchyard plugin runs and the CLI is signed in is a client, with the id `<kind>:<session>@<machine>` (`herdr:work@mac`). It does two separate things:
 
-- **It holds Pi you start there by hand.** Such a Pi enrols, shows up in Switchyard and belongs to the scopes that hold its project ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)). This needs no binding.
+- **It holds Pi you start there by hand.** Such a Pi enrols, shows up in Switchyard and belongs to the scopes that hold its project ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)). This needs no binding. Third-party client modules can set `SWITCHYARD_CLIENT_ID` (`<kind>:<session>` or `<kind>:<session>@<machine>`) and `SWITCHYARD_PANE_ID` in pane environments to enrol under their own client kind.
 - **It can mirror Switchyard**, if you choose what.
 
 ## What a client mirrors

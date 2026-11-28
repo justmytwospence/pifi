@@ -1,6 +1,7 @@
 import type { Presence } from "@switchyard/protocol";
 import { describe, expect, it } from "vitest";
-import { herdrClientAttached, startFocusPresence } from "../src/mirror/focus.js";
+import { herdrClientAttached } from "../src/herdr/client.js";
+import { startFocusPresence } from "../src/mirror/focus.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 

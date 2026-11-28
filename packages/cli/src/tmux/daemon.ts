@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ApiClient } from "@switchyard/terminal";
-import { launcherCommand } from "../herdr/util.js";
 import { archiveSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
 import { type MirrorState, PENDING_MS, primaryIds, scopedSessions } from "../mirror/state.js";
+import { launcherCommand } from "../mirror/util.js";
 import { type TmuxControl, type TmuxEvent, type TmuxRun, tmuxTarget } from "./client.js";
 import {
   emptyTmuxMemory,

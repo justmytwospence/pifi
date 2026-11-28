@@ -7,6 +7,7 @@ import { CliError, type ConnectionFlags, localHostId } from "../config.js";
 import { type Ctx, connect, table } from "../context.js";
 import { clientId, pickerBinding, syncClient } from "../mirror/binding.js";
 import { startFocusPresence } from "../mirror/focus.js";
+import { daemonEnv, type PairFlags, pairBinding, writePairFile } from "../mirror/pair.js";
 import { loadMirrorState, mirrorStateOf, paneSession } from "../mirror/state.js";
 import { tmuxControl, tmuxRun, tmuxSessionName, tmuxTarget } from "../tmux/client.js";
 import { TmuxDaemon } from "../tmux/daemon.js";
@@ -18,7 +19,6 @@ import {
   tmuxStateDir,
   writeStableTmuxLauncher,
 } from "../tmux/util.js";
-import { daemonEnv, type PairFlags, pairBinding, writePairFile } from "./herdr.js";
 
 export { tmuxNew } from "../tmux/new-session.js";
 export { tmuxPane } from "../tmux/pane.js";

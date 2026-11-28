@@ -4,6 +4,7 @@ export {
   enrollRuntimeDir,
   isEnrollMeta,
   metaPath,
+  paneId,
   readEnrollMeta,
 } from "./bridge/enroll.js";
 export { modelInfo, supportedThinkingLevels } from "./bridge/pi-model.js";

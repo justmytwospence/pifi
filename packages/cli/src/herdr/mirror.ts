@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import type { Scope, Session } from "@switchyard/protocol";
 
 import {
@@ -11,11 +10,21 @@ import {
   NEW_SESSION_GRACE_MS,
   PENDING_MS,
   scopedSessions,
+  spaceKey,
+  spaceLabel,
   wantedSessions,
 } from "../mirror/state.js";
 
 export type { AgentState, MirrorState };
-export { agentState, LIVE_RUNTIMES, mirroredSessions, NEW_SESSION_GRACE_MS, PENDING_MS };
+export {
+  agentState,
+  LIVE_RUNTIMES,
+  mirroredSessions,
+  NEW_SESSION_GRACE_MS,
+  PENDING_MS,
+  spaceKey,
+  spaceLabel,
+};
 
 /** The herdr source (and agent name) this integration reports as. */
 export const SOURCE = "switchyard";
@@ -116,11 +125,6 @@ function cap(label: string): string {
   return label.length > LABEL_MAX ? `${label.slice(0, LABEL_MAX - 1)}…` : label;
 }
 
-/** The Switchyard space a session belongs to: its workspace, else its host and cwd. */
-export function spaceKey(s: Session): string {
-  return s.workspaceId ?? `cwd:${s.hostId}:${s.cwd}`;
-}
-
 function hostName(st: MirrorState, hostId: string): string {
   return st.hosts.find((h) => h.id === hostId)?.name ?? hostId;
 }
@@ -130,25 +134,6 @@ export function projectOfKey(key: string, st: MirrorState): string | null {
   const w = st.workspaces.find((x) => x.id === key);
   if (w) return w.projectId;
   return st.sessions.find((s) => spaceKey(s) === key)?.projectId ?? null;
-}
-
-/** `<project>[ · <branch>][ · <host>]`, at most 40 characters. */
-export function spaceLabel(key: string, st: MirrorState): string {
-  const w = st.workspaces.find((x) => x.id === key);
-  if (w) {
-    const project = st.projects.find((p) => p.id === w.projectId)?.name ?? basename(w.path);
-    let label = project;
-    if (w.provenance !== "main") label += ` · ${w.branch ?? basename(w.path)}`;
-    const hosts = new Set(
-      st.checkouts.filter((c) => c.projectId === w.projectId).map((c) => c.hostId),
-    );
-    if (hosts.size >= 2) label += ` · ${hostName(st, w.hostId)}`;
-    return cap(label);
-  }
-  const cwd = key.split(":").slice(2).join(":");
-  const s = st.sessions.find((x) => spaceKey(x) === key);
-  const project = (s?.projectId && st.projects.find((p) => p.id === s.projectId)?.name) || null;
-  return cap(`${project ?? basename(cwd)} · ${basename(cwd)}`);
 }
 
 export function tabLabel(s: Session, overrides: Record<string, string> = {}): string {

@@ -1,14 +1,15 @@
 import { execFile, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Scope, Session } from "@switchyard/protocol";
-import { CliError, type ConnectionFlags, localHostId, resolveConnection } from "../config.js";
+import type { Session } from "@switchyard/protocol";
+import { CliError, type ConnectionFlags, localHostId } from "../config.js";
 import { type Ctx, connect, table } from "../context.js";
 import {
   type HerdrCall,
   herdrCall,
+  herdrClientAttached,
   herdrSessionName,
   herdrSocketPath,
   herdrSubscribe,
@@ -23,10 +24,10 @@ import {
   writeStableLauncher,
 } from "../herdr/util.js";
 import { clientId, pickerBinding, syncClient } from "../mirror/binding.js";
-import { herdrClientAttached, startFocusPresence } from "../mirror/focus.js";
+import { startFocusPresence } from "../mirror/focus.js";
+import { daemonEnv, type PairFlags, pairBinding, writePairFile } from "../mirror/pair.js";
 import { loadMirrorState, mirrorStateOf, paneSession } from "../mirror/state.js";
 import type { Env } from "../paths.js";
-import { bindingFromFlags, mirrorText, recordBinding } from "./clients.js";
 
 const execFileP = promisify(execFile);
 
@@ -48,19 +49,7 @@ export interface DaemonFlags extends ConnectionFlags {
   once?: boolean;
 }
 
-/**
- * Environment for the background daemon: the caller's env plus the resolved connection.
- * The credential travels in the environment, never in argv (argv is visible to every user).
- */
-export function daemonEnv(ctx: Ctx, flags: ConnectionFlags, launcherPath: string): Env {
-  const conn = resolveConnection(flags, ctx.env, ctx.paths);
-  return {
-    ...ctx.env,
-    SWITCHYARD_HERDR_LAUNCHER: launcherPath,
-    SWITCHYARD_URL: conn.url,
-    SWITCHYARD_TOKEN: conn.credential,
-  };
-}
+export { daemonEnv, type PairFlags, pairBinding, writePairFile };
 
 /** `switchyard herdr daemon`: mirror Switchyard into this (paired) herdr session. */
 export async function herdrDaemon(ctx: Ctx, flags: DaemonFlags): Promise<void> {
@@ -213,67 +202,6 @@ export function ownsSpaces(dir: string): boolean {
   } catch {
     return false;
   }
-}
-
-export interface PairFlags extends ConnectionFlags {
-  session?: string;
-  scope?: string;
-  all?: boolean;
-  none?: boolean;
-  cli?: string;
-  clientConfig?: string;
-  force?: boolean;
-}
-
-/**
- * Write `<config>/switchyard-<kind>/<session>.env`: how this multiplexer session runs switchyard
- * and which client.json it signs in with. What it mirrors is recorded with the coordinator.
- */
-export function writePairFile(
-  ctx: Ctx,
-  kind: "herdr" | "tmux",
-  session: string,
-  flags: PairFlags,
-): string {
-  const base = ctx.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config");
-  const path = join(base, `switchyard-${kind}`, `${session}.env`);
-  if (existsSync(path) && !flags.force) {
-    throw new CliError(`${path} exists; pass --force to replace it`);
-  }
-  const q = (v: string) => `"${v.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-  const lines = [
-    flags.cli ? `SWITCHYARD_CLI=${q(flags.cli)}` : null,
-    flags.clientConfig ? `SWITCHYARD_CLIENT_CONFIG=${q(flags.clientConfig)}` : null,
-  ].filter(Boolean);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${lines.join("\n")}${lines.length ? "\n" : ""}`, { mode: 0o600 });
-  return path;
-}
-
-/**
- * Record what a paired session mirrors when `--scope`, `--all` or `--none` is given, signed in
- * with the client.json the pairing names.
- */
-export async function pairBinding(
-  ctx: Ctx,
-  kind: "herdr" | "tmux",
-  session: string,
-  flags: PairFlags,
-): Promise<void> {
-  if (flags.scope === undefined && !flags.all && !flags.none) {
-    ctx.out(
-      `It mirrors nothing until you choose: switchyard clients bind ${kind}:${session} --all (or --scope <name>)`,
-    );
-    return;
-  }
-  const c: Ctx = flags.clientConfig
-    ? { ...ctx, paths: { ...ctx.paths, clientConfig: flags.clientConfig } }
-    : ctx;
-  const { api } = connect(c, flags);
-  const binding = await bindingFromFlags(api, flags);
-  const t = await recordBinding(api, clientId(kind, session, hostname()), binding);
-  const scopes = await api.get<Scope[]>("/api/scopes");
-  ctx.out(`${t.id} mirrors ${mirrorText(t, scopes)}`);
 }
 
 /** `switchyard herdr pair`: pair a herdr session (default: the unnamed one) with Switchyard. */

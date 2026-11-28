@@ -1,9 +1,8 @@
 import { basename } from "node:path";
 import type { Session } from "@switchyard/protocol";
 import { CliError } from "../config.js";
-import { spaceLabel } from "../herdr/mirror.js";
 import type { Outcome, PickItem, Screen } from "./picker.js";
-import type { MirrorState } from "./state.js";
+import { type MirrorState, spaceLabel } from "./state.js";
 
 /** What the picker settled on: the body for `POST /api/sessions` (prompt aside). */
 export interface SessionChoice {

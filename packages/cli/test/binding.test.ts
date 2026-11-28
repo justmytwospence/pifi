@@ -1,7 +1,11 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Client, Scope } from "@switchyard/protocol";
 import { ApiClient } from "@switchyard/terminal";
 import { describe, expect, it } from "vitest";
 import { pickerBinding, recordedBinding, seedBinding, syncClient } from "../src/mirror/binding.js";
+import { writePairFile } from "../src/mirror/pair.js";
 import { stubFetch } from "./helpers.js";
 
 const at = "2026-01-01T00:00:00.000Z";
@@ -159,5 +163,19 @@ describe("syncClient", () => {
     expect(calls).toHaveLength(1);
     expect(lines).toHaveLength(1);
     await sync.stop();
+  });
+});
+
+describe("writePairFile", () => {
+  it("writes a pair env file for any valid ClientKind", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sy-pair-"));
+    try {
+      const ctx = { env: { XDG_CONFIG_HOME: dir }, out: () => {}, err: () => {} } as any;
+      const path = writePairFile(ctx, "zellij", "work", { cli: "/usr/local/bin/switchyard" });
+      expect(path).toBe(join(dir, "switchyard-zellij", "work.env"));
+      expect(readFileSync(path, "utf8")).toBe('SWITCHYARD_CLI="/usr/local/bin/switchyard"\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

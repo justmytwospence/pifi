@@ -1,8 +1,8 @@
 import { runRawTerminal } from "@switchyard/terminal";
 import type { ConnectionFlags } from "../config.js";
 import type { Ctx } from "../context.js";
-import { readKey } from "../herdr/util.js";
 import { type PaneHooks, runSessionPane } from "../mirror/session-pane.js";
+import { readKey } from "../mirror/util.js";
 import { type TmuxRun, tmuxRun } from "./client.js";
 import { WINDOW_OPTION } from "./mirror.js";
 

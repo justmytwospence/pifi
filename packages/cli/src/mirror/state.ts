@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type {
   Checkout,
   Client,
@@ -198,4 +199,37 @@ export function lingeringSessions(st: MirrorState, scope: Scope | null): Set<str
     if (sessionInScope(scope, { ...s, runtime: "idle" }, workspaces, issueSet)) out.add(s.id);
   }
   return out;
+}
+
+const SPACE_LABEL_MAX = 40;
+
+function capLabel(label: string): string {
+  return label.length > SPACE_LABEL_MAX ? `${label.slice(0, SPACE_LABEL_MAX - 1)}…` : label;
+}
+
+/** The Switchyard space a session belongs to: its workspace, else its host and cwd. */
+export function spaceKey(s: Session): string {
+  return s.workspaceId ?? `cwd:${s.hostId}:${s.cwd}`;
+}
+
+/** `<project>[ · <branch>][ · <host>]`, at most 40 characters. */
+export function spaceLabel(key: string, st: MirrorState): string {
+  const w = st.workspaces.find((x) => x.id === key);
+  if (w) {
+    const project = st.projects.find((p) => p.id === w.projectId)?.name ?? basename(w.path);
+    let label = project;
+    if (w.provenance !== "main") label += ` · ${w.branch ?? basename(w.path)}`;
+    const hosts = new Set(
+      st.checkouts.filter((c) => c.projectId === w.projectId).map((c) => c.hostId),
+    );
+    if (hosts.size >= 2) {
+      const hostName = st.hosts.find((h) => h.id === w.hostId)?.name ?? w.hostId;
+      label += ` · ${hostName}`;
+    }
+    return capLabel(label);
+  }
+  const cwd = key.split(":").slice(2).join(":");
+  const s = st.sessions.find((x) => spaceKey(x) === key);
+  const project = (s?.projectId && st.projects.find((p) => p.id === s.projectId)?.name) || null;
+  return capLabel(`${project ?? basename(cwd)} · ${basename(cwd)}`);
 }
