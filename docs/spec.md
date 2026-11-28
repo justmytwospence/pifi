@@ -133,7 +133,7 @@ The coordinator needs neither the host home mount nor Docker socket.
 | Task           | Objective, acceptance criteria, project, dependencies, priority, state, policy |
 | Run            | Task/session, dispatch key, attempt, limits, control revision, outcome         |
 | Automation     | Trigger, filters, task template, grouping/overlap/missed-run policy            |
-| Scope          | Name, mode, projects, pins, and optionally a GitHub source: host, owner, repositories, optional board, follow mode, backlog columns, write-back; its tracked issues link to branches |
+| Scope          | Name, mode, projects, pins, and optionally a GitHub source: GitHub connection, owner, repositories, optional board, follow mode, backlog columns, write-back; its tracked issues link to branches |
 | Tracked issue  | Scope, issue, project, priority, parent and sub-issue count, linked branches, branch and workspace worked on, pull request, board column |
 | Interaction    | Session, ID/revision, payload, allowed responses, resolution                   |
 | Attention item | Session/task, reason, severity, acknowledgment                                 |
@@ -666,7 +666,7 @@ Provide history separate from development-board tasks.
 
 Hosts, devices, projects, Pi profiles, adapters, notifications, backups, diagnostics.
 
-Host detail shows capabilities, connectivity, checkout location, checkout mappings, and version compatibility. The connected Git provider owns the active repository list, even with no hosts online. A host's checkout location defaults to `~/Projects`; saving it does not scan. Preparing a checkout previews reuse or a clone for confirmation. Clearing the location disables new managed clones without removing existing checkouts.
+Host detail shows capabilities, connectivity, checkout location, checkout mappings, and version compatibility. The connected Git provider (GitHub App or Personal Access Token connections) owns the active repository list, PR/issue/board APIs, and linked-branch creation, even with no hosts online. A host's checkout location defaults to `~/Projects`; saving it does not scan. Preparing a checkout previews reuse or a clone for confirmation. Clearing the location disables new managed clones without removing existing checkouts.
 
 ## 16. Notifications and presence
 

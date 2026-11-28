@@ -1,9 +1,12 @@
-import type { Host } from "@switchyard/protocol";
-import { useId } from "react";
+import type { CatalogConnectionStatus, Host } from "@switchyard/protocol";
+import { useEffect, useId } from "react";
 import { Field } from "../../components/ui/Field";
 import { Select } from "../../components/ui/Select";
 import { SwitchRow } from "../../components/ui/Switch";
 import { TextArea, TextInput } from "../../components/ui/TextArea";
+import { TextLink } from "../../components/ui/TextLink";
+import { useCatalogConnections } from "../settings/CatalogConnections";
+import { settingsPath } from "../settings/shared";
 import type { GitHubSourceDraft, GitHubSourceDraftErrors } from "./githubSourceLogic";
 
 /** The fields of a GitHub source, inside the scope form. The name belongs to the form. */
@@ -11,27 +14,66 @@ export function GitHubSourceFields({
   draft,
   errors,
   set,
-  hosts,
+  connections: providedConnections,
+  hosts: _hosts,
   columns,
 }: {
   draft: GitHubSourceDraft;
   errors: GitHubSourceDraftErrors;
   set: <K extends keyof GitHubSourceDraft>(k: K, v: GitHubSourceDraft[K]) => void;
-  hosts: Host[];
+  connections?: CatalogConnectionStatus[];
+  hosts?: Host[];
   /** The board's column names, for the column inputs' suggestions. */
   columns: string[];
 }) {
   const columnsId = useId();
+  const { inventory } = useCatalogConnections();
+  const connections = providedConnections ?? inventory?.connections ?? [];
   const hasBoard = draft.board.trim() !== "";
+  const selectedConnectionId = connections.some((c) => c.id === draft.connectionId)
+    ? draft.connectionId
+    : "";
+
+  useEffect(() => {
+    if (providedConnections !== undefined || !inventory) return;
+    const valid = inventory.connections.some((c) => c.id === draft.connectionId);
+    if (!valid && (!draft.connectionId || draft.connectionId.startsWith("hst_"))) {
+      const preferred =
+        inventory.connections.find((c) => c.state === "ready") ?? inventory.connections[0];
+      const next = preferred?.id ?? "";
+      if (next !== draft.connectionId) set("connectionId", next);
+    }
+  }, [providedConnections, inventory, draft.connectionId, set]);
+
   return (
     <div data-testid="github-source-form" className="flex flex-col gap-3">
-      <Field label="Host" hint="Its gh login reads your issues." error={errors.hostId}>
+      <Field
+        label="GitHub connection"
+        hint={
+          connections.length === 0 && (providedConnections !== undefined || inventory !== null) ? (
+            <>
+              No GitHub connections yet.{" "}
+              <TextLink to={settingsPath("projects")} variant="inline">
+                Connect GitHub in Settings › Projects
+              </TextLink>
+              .
+            </>
+          ) : (
+            "Reads issues and moves board cards for this scope."
+          )
+        }
+        error={errors.connectionId}
+      >
         {(p) => (
-          <Select {...p} value={draft.hostId} onChange={(e) => set("hostId", e.target.value)}>
-            <option value="">Choose a host</option>
-            {hosts.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
+          <Select
+            {...p}
+            value={selectedConnectionId}
+            onChange={(e) => set("connectionId", e.target.value)}
+          >
+            <option value="">Choose a GitHub connection</option>
+            {connections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.account} ({c.kind === "pat" ? "Personal token" : "GitHub App"})
               </option>
             ))}
           </Select>
@@ -88,7 +130,7 @@ export function GitHubSourceFields({
         <Field
           label="Board number"
           optional
-          hint="A GitHub Projects board of the owner. Needs the project permission on your gh login: gh auth refresh -s project."
+          hint="A GitHub Projects board of the owner. Needs Projects permission on the selected GitHub connection."
           error={errors.board}
         >
           {(p) => (

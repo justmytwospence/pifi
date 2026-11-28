@@ -3,14 +3,40 @@ import type {
   AuthStart,
   DeviceAuthPoll,
   DeviceAuthStart,
+  DirectCreateLinkedBranchInput,
+  DirectPrLogsInput,
+  DirectPrMergeInput,
+  DirectPrViewInput,
   RepositoryProvider,
 } from "@switchyard/coordinator";
-import type { CatalogRepository } from "@switchyard/protocol";
+import {
+  type CatalogAvailableInventory,
+  type CatalogRepository,
+  type CatalogSelection,
+  ErrorCode,
+  type GitHubLogs,
+  type GitHubMergeResult,
+  type GitHubViewResult,
+  type IssueDescriptionRequest,
+  type IssueDescriptionResult,
+  type IssueHostSetStatusRequest,
+  type IssueHostSyncRequest,
+  type IssueSetStatusResult,
+  type IssueSyncResult,
+  type RepoIssueRequest,
+  type RepoIssueResult,
+  type RepoIssuesPageRequest,
+  type RepoIssuesPageResult,
+  SwitchyardError,
+} from "@switchyard/protocol";
 import { RECONNECT_MESSAGE } from "./github-app.js";
 
 export class CatalogProviderReconnectError extends Error {
   readonly code = "provider_reconnect_required";
 }
+
+const DEFAULT_TIMEOUT_MS = 60_000;
+const LONG_TIMEOUT_MS = 120_000;
 
 /** The worker is lazy: provider failures never prevent coordinator startup. */
 export class CatalogBridge implements RepositoryProvider {
@@ -43,10 +69,20 @@ export class CatalogBridge implements RepositoryProvider {
       this.pending.delete(message.id);
       clearTimeout(item.timer);
       this.failures = 0;
-      if (message.code === "provider_reconnect_required")
+      if (message.code === "provider_reconnect_required") {
         item.reject(new CatalogProviderReconnectError(RECONNECT_MESSAGE));
-      else if (typeof message.error === "string") item.reject(new Error(message.error));
-      else item.resolve(message.value);
+      } else if (typeof message.code === "string" && ErrorCode.safeParse(message.code).success) {
+        item.reject(
+          new SwitchyardError(
+            message.code as ErrorCode,
+            typeof message.error === "string" ? message.error : "Provider operation failed",
+          ),
+        );
+      } else if (typeof message.error === "string") {
+        item.reject(new Error(message.error));
+      } else {
+        item.resolve(message.value);
+      }
     });
     const failed = () => {
       if (this.child !== child) return;
@@ -63,7 +99,7 @@ export class CatalogBridge implements RepositoryProvider {
     child.on("exit", failed);
     return child;
   }
-  private call(method: string, ...args: unknown[]): Promise<any> {
+  private callWithTimeout(timeoutMs: number, method: string, ...args: unknown[]): Promise<any> {
     let child: ChildProcess;
     try {
       child = this.start();
@@ -76,7 +112,7 @@ export class CatalogBridge implements RepositoryProvider {
         this.pending.delete(id);
         reject(new Error("Catalog worker timed out"));
         child.kill();
-      }, 60000);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       child.send!({ id, method, args }, (error) => {
         if (error) {
@@ -86,6 +122,9 @@ export class CatalogBridge implements RepositoryProvider {
         }
       });
     });
+  }
+  private call(method: string, ...args: unknown[]): Promise<any> {
+    return this.callWithTimeout(DEFAULT_TIMEOUT_MS, method, ...args);
   }
   beginAuth(input: { connectionId: string; returnUrl: string; state: string }): Promise<AuthStart> {
     return this.call("beginAuth", input);
@@ -103,13 +142,20 @@ export class CatalogBridge implements RepositoryProvider {
   pollDeviceAuth(connectionId: string): Promise<DeviceAuthPoll> {
     return this.call("pollDeviceAuth", connectionId);
   }
+  connectPat(connectionId: string, token: string): Promise<{ account: string }> {
+    return this.call("connectPat", connectionId, token);
+  }
+  listAvailable(connectionId: string): Promise<CatalogAvailableInventory> {
+    return this.call("listAvailable", connectionId);
+  }
   listRepositories(
     id: string,
+    selection?: CatalogSelection | null,
   ): Promise<
     | { state: "ready"; repositories: CatalogRepository[]; manageUrl: string }
     | { state: "pending" | "suspended" | "removed"; manageUrl?: string }
   > {
-    return this.call("listRepositories", id);
+    return this.call("listRepositories", id, selection);
   }
   resolveRemote(id: string, identity: string): Promise<string | null> {
     return this.call("resolveRemote", id, identity);
@@ -125,6 +171,36 @@ export class CatalogBridge implements RepositoryProvider {
   }
   disconnect(id: string): Promise<void> {
     return this.call("disconnect", id);
+  }
+  prView(id: string, input: DirectPrViewInput): Promise<GitHubViewResult> {
+    return this.call("prView", id, input);
+  }
+  prFailedLogs(id: string, input: DirectPrLogsInput): Promise<GitHubLogs> {
+    return this.callWithTimeout(LONG_TIMEOUT_MS, "prFailedLogs", id, input);
+  }
+  prMerge(id: string, input: DirectPrMergeInput): Promise<GitHubMergeResult> {
+    return this.call("prMerge", id, input);
+  }
+  repoIssuesPage(id: string, input: RepoIssuesPageRequest): Promise<RepoIssuesPageResult> {
+    return this.call("repoIssuesPage", id, input);
+  }
+  repoIssue(id: string, input: RepoIssueRequest): Promise<RepoIssueResult> {
+    return this.call("repoIssue", id, input);
+  }
+  describeIssue(id: string, input: IssueDescriptionRequest): Promise<IssueDescriptionResult> {
+    return this.call("describeIssue", id, input);
+  }
+  syncIssues(id: string, input: IssueHostSyncRequest): Promise<IssueSyncResult> {
+    return this.callWithTimeout(LONG_TIMEOUT_MS, "syncIssues", id, input);
+  }
+  setIssueStatus(id: string, input: IssueHostSetStatusRequest): Promise<IssueSetStatusResult> {
+    return this.call("setIssueStatus", id, input);
+  }
+  createLinkedBranch(
+    id: string,
+    input: DirectCreateLinkedBranchInput,
+  ): Promise<{ branch: string }> {
+    return this.call("createLinkedBranch", id, input);
   }
   stop(): void {
     this.stopped = true;

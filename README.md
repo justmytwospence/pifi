@@ -191,7 +191,7 @@ Choose the agents you use; these two are only an example and are not required to
 | [Terminal sessions](docs/terminal-sessions.md) | Pi's own TUI for every session, from any terminal; sessions you start yourself |
 | [Operations](docs/operations.md) | Backup, restore, migrations, retention, logs, health, diagnostics |
 | [Policies](docs/policies.md) | Agent tools, guardrails, approvals and budgets |
-| [GitHub](docs/github.md) | Host authentication, PR review and merge, issue tasks |
+| [GitHub](docs/github.md) | GitHub App and Personal Access Token connections, PR review and merge, issue tasks |
 | [Modules](docs/modules.md) | The kinds of host, client, scope and trigger, and what another project can add |
 | [Adapters](docs/adapters.md) | Rendering a Pi plugin's UI in every client; shipping an adapter with your Pi package |
 | [Architecture](docs/architecture.md) | Components, data ownership, the host and client protocols, packages |

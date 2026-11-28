@@ -234,4 +234,139 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
     state = "removed";
     expect((await app.listRepositories("cat_state")).state).toBe("removed");
   });
+
+  it("connects a PAT, redacts invalid tokens, lists available inventory, and filters by selection", async () => {
+    const secretToken = "ghp_super_secret_pat_token_123456";
+    const { app, dir } = await fixture((url, init) => {
+      const auth = new Headers(init.headers).get("authorization");
+      if (url.pathname === "/user") {
+        if (auth === `Bearer ${secretToken}`) return json({ id: 42, login: "alice" });
+        return new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 });
+      }
+      if (url.pathname === "/user/orgs") {
+        return json([{ login: "work-org" }, { login: "side-org" }]);
+      }
+      if (url.pathname === "/user/repos") {
+        if (url.searchParams.get("affiliation") === "owner") {
+          return json([repo(1, "alice"), repo(99, "someone-else")]);
+        }
+        return json([
+          repo(1, "alice"),
+          { ...repo(2, "work-org"), owner: { login: "work-org", type: "Organization" } },
+          { ...repo(3, "side-org"), owner: { login: "side-org", type: "Organization" } },
+        ]);
+      }
+      if (url.pathname === "/orgs/work-org/repos") {
+        return json([repo(2, "work-org"), repo(4, "work-org")]);
+      }
+      if (url.pathname === "/repos/side-org/repo3") {
+        return json(repo(3, "side-org"));
+      }
+      if (url.pathname === "/repos/side-org/missing") {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (url.pathname === "/repos/work-org/repo2") {
+        return json(repo(2, "work-org"));
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    const badToken = "ghp_invalid_secret_token_99999";
+    let rejectedMessage = "";
+    try {
+      await app.connectPat("cat_bad", badToken);
+    } catch (error) {
+      rejectedMessage = error instanceof Error ? error.message : String(error);
+    }
+    expect(rejectedMessage).toContain("Invalid GitHub personal access token");
+    expect(rejectedMessage).not.toContain(badToken);
+
+    const connected = await app.connectPat("cat_pat", `  ${secretToken}  `);
+    expect(connected).toEqual({ account: "alice" });
+
+    const saved = JSON.parse(
+      await readFile(join(dir, "catalog-secrets/cat_pat/token.json"), "utf8"),
+    );
+    expect(saved.kind).toBe("pat");
+    expect(saved.login).toBe("alice");
+
+    const available = await app.listAvailable("cat_pat");
+    expect(available.account).toBe("alice");
+    expect(available.owners).toEqual([
+      { login: "alice", type: "personal" },
+      { login: "side-org", type: "organization" },
+      { login: "work-org", type: "organization" },
+    ]);
+    expect(available.repositories.map((r) => `${r.externalId}:${r.owner}/${r.name}`)).toEqual([
+      "1:alice/repo1",
+      "2:work-org/repo2",
+      "3:side-org/repo3",
+    ]);
+
+    // Empty selection imports nothing.
+    const empty = await app.listRepositories("cat_pat", { owners: [], repositories: [] });
+    expect(empty).toEqual({
+      state: "ready",
+      repositories: [],
+      manageUrl: "https://github.com/settings/tokens",
+    });
+
+    // Owner + explicit repository selection deduplicates by repo ID and skips 404 explicit repos.
+    const filtered = await app.listRepositories("cat_pat", {
+      owners: ["alice", "work-org"],
+      repositories: ["work-org/repo2", "side-org/repo3", "side-org/missing"],
+    });
+    expect(filtered.state).toBe("ready");
+    if (filtered.state !== "ready") throw new Error("expected ready");
+    expect(filtered.manageUrl).toBe("https://github.com/settings/tokens");
+    expect(filtered.repositories.map((r) => `${r.externalId}:${r.owner}/${r.name}`)).toEqual([
+      "1:alice/repo1",
+      "2:work-org/repo2",
+      "4:work-org/repo4",
+      "3:side-org/repo3",
+    ]);
+
+    // Clone grant and remote resolution work for PAT connections without selection.
+    expect(await app.resolveRemote("cat_pat", "https://github.com/work-org/repo2")).toBe("2");
+    const grant = await app.issueCloneGrant("cat_pat", filtered.repositories[1]!);
+    expect(grant.token).toBe(secretToken);
+  });
+
+  it("falls back gracefully when a fine-grained PAT receives 403 on /user/orgs", async () => {
+    const { app } = await fixture((url) => {
+      if (url.pathname === "/user") return json({ id: 7, login: "alice" });
+      if (url.pathname === "/user/orgs") {
+        return new Response(JSON.stringify({ message: "Forbidden" }), { status: 403 });
+      }
+      if (url.pathname === "/user/repos") {
+        return json([
+          { ...repo(10, "fine-org"), owner: { login: "fine-org", type: "Organization" } },
+        ]);
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    await app.connectPat("cat_fg", "github_pat_1234567890abcdef");
+    const available = await app.listAvailable("cat_fg");
+    expect(available.owners).toEqual([
+      { login: "alice", type: "personal" },
+      { login: "fine-org", type: "organization" },
+    ]);
+    expect(available.repositories).toHaveLength(1);
+  });
+
+  it("returns structured unavailable results from prView/prFailedLogs when credentials are missing", async () => {
+    const { app } = await fixture(() => json({}));
+    const view = await app.prView("cat_missing", { repository: "alice/repo1", branch: "feat" });
+    expect(view.github.available).toBe(false);
+    expect(view.snapshot.status).toBe("unavailable");
+    expect(view.snapshot.reason).toContain("Reconnect provider");
+
+    const logs = await app.prFailedLogs("cat_missing", {
+      repository: "alice/repo1",
+      number: 5,
+      expectedHeadOid: "a".repeat(40),
+    });
+    expect(logs.github.available).toBe(false);
+    expect(logs.status).toBe("unavailable");
+  });
 });

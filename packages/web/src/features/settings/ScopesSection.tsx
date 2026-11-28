@@ -20,6 +20,7 @@ import { sourceFacts } from "../scopes/githubSourceLogic";
 import { ScopeDialog } from "../scopes/ScopeDialog";
 import { useScopeDescriber } from "../scopes/ScopeSelect";
 import { useSelectedScope } from "../scopes/selection";
+import { connectionLabel, useCatalogConnections } from "./CatalogConnections";
 import { KeyValues, SectionPage, useHydrated } from "./shared";
 
 /** When each scope last synced, by scope id (null: never). */
@@ -61,6 +62,11 @@ export function ScopesSection() {
   const byId = useSyncStore((s) => s.scopes);
   const scopes = useMemo(() => Object.values(byId), [byId]);
   const { times, note } = useSyncTimes();
+  const { inventory: catalogInventory } = useCatalogConnections();
+  const connectionsById = useMemo(
+    () => Object.fromEntries((catalogInventory?.connections ?? []).map((c) => [c.id, c])),
+    [catalogInventory],
+  );
   /** The scope dialog: a scope id, "new", or closed. */
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [deleting, setDeleting] = useState<Scope | null>(null);
@@ -118,6 +124,7 @@ export function ScopesSection() {
               key={s.id}
               scope={s}
               lastSyncedAt={s.id in times ? times[s.id]! : (s.source?.lastSyncedAt ?? null)}
+              connectionsById={connectionsById}
               onSynced={note}
               onEdit={() => setEditing(s.id)}
               onDelete={() => ask(setDeleting)(s)}
@@ -161,12 +168,14 @@ function OpenLinks({ scope }: { scope: Scope }) {
 function ScopeCard({
   scope,
   lastSyncedAt,
+  connectionsById,
   onSynced,
   onEdit,
   onDelete,
 }: {
   scope: Scope;
   lastSyncedAt: string | null;
+  connectionsById: Record<string, { account: string; kind: "github_app" | "pat" }>;
   onSynced: (s: Scope) => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -246,7 +255,18 @@ function ScopeCard({
         <KeyValues
           items={[
             ["Contains", describe(scope)],
-            ...(t ? sourceFacts(t, hosts[t.hostId]?.name ?? t.hostId) : []),
+            ...(t
+              ? sourceFacts(
+                  t,
+                  t.connectionId
+                    ? connectionsById[t.connectionId]
+                      ? connectionLabel(connectionsById[t.connectionId]!)
+                      : t.connectionId
+                    : t.hostId
+                      ? (hosts[t.hostId]?.name ?? t.hostId)
+                      : "Unconnected",
+                )
+              : []),
             ...(t
               ? ([
                   [

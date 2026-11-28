@@ -80,11 +80,13 @@ export const SourceBoard = z.object({
 });
 export type SourceBoard = z.infer<typeof SourceBoard>;
 
-/** What feeds a scope its issues: a GitHub owner, read with a host's `gh` login. */
+/** What feeds a scope its issues: a GitHub owner, read through a connected GitHub account. */
 export const GitHubSource = z.object({
   kind: z.literal("github"),
-  /** The host whose `gh` login reads the issues. */
-  hostId: Id,
+  /** The GitHub catalog connection that reads issues and moves board cards. */
+  connectionId: z.string().min(1).nullable().optional(),
+  /** Legacy host id retained only for parsing pre-upgrade scopes. */
+  hostId: Id.nullable().optional(),
   owner: GitHubLogin,
   repositories: z.array(GitHubRepository).min(1).max(50).nullable(),
   /** Repositories outside `owner` that belong to this source too (never limited by `repositories`). */
@@ -112,7 +114,8 @@ export const sourceMakesWorktrees = (t: Pick<GitHubSource, "worktrees">): boolea
 export const sourceBacklog = (t: Pick<GitHubSource, "board">): string[] => t.board?.backlog ?? [];
 
 export const GitHubSourceInput = z.object({
-  hostId: Id,
+  connectionId: z.string().min(1),
+  hostId: Id.nullable().optional(),
   owner: GitHubLogin,
   repositories: GitHubSource.shape.repositories.default(null),
   extraRepositories: z.array(GitHubRepository).max(20).default([]),
@@ -126,7 +129,8 @@ export const GitHubSourceInput = z.object({
 export type GitHubSourceInput = z.input<typeof GitHubSourceInput>;
 
 export const GitHubSourcePatch = z.object({
-  hostId: Id.optional(),
+  connectionId: z.string().min(1).optional(),
+  hostId: Id.nullable().optional(),
   owner: GitHubLogin.optional(),
   repositories: GitHubSource.shape.repositories.optional(),
   extraRepositories: z.array(GitHubRepository).max(20).optional(),

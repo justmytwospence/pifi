@@ -8,7 +8,12 @@ import { cn } from "../../lib/cn";
 import { isActiveProject, useSyncStore } from "../../sync/store";
 import { AdaptersSection } from "./AdaptersSection";
 import { BackupsSection } from "./BackupsSection";
-import { CATALOG_CONNECT_PATH, CatalogConnect, CatalogConnectCallback } from "./CatalogConnections";
+import {
+  CATALOG_CONNECT_PATH,
+  CatalogConnect,
+  CatalogConnectCallback,
+  CatalogConnectPat,
+} from "./CatalogConnections";
 import { ClientsSection } from "./ClientsSection";
 import { DeviceSection } from "./DeviceSection";
 import { DiagnosticsSection } from "./DiagnosticsSection";
@@ -48,6 +53,7 @@ export default function SettingsView() {
       <Route path="projects" element={<ProjectsSection />} />
       <Route path="projects/new" element={<Navigate to={CATALOG_CONNECT_PATH} replace />} />
       <Route path="projects/connect" element={<CatalogConnect />} />
+      <Route path="projects/connect/pat" element={<CatalogConnectPat />} />
       <Route path="projects/connect/callback" element={<CatalogConnectCallback />} />
       <Route path="projects/:projectId" element={<ProjectDetail />} />
       <Route path="scopes" element={<ScopesSection />} />

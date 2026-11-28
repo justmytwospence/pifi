@@ -1,12 +1,18 @@
 // @module-tag slow
 import { readFileSync } from "node:fs";
-import type {
-  GitHubLogs,
-  GitHubMergeResult,
-  GitHubViewResult,
-  Workspace,
-  WorkspaceGitHub,
+import {
+  type GitHubLogs,
+  type GitHubMergeResult,
+  type GitHubViewResult,
+  SwitchyardError,
+  type Workspace,
+  type WorkspaceGitHub,
 } from "@switchyard/protocol";
+import {
+  connectFixtureCatalog,
+  FakeRepositoryProvider,
+  fixtureRepository,
+} from "@switchyard/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Db, LATEST_MIGRATION, MIGRATIONS, migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";
@@ -18,7 +24,6 @@ import {
   enrollHost,
   FakeHost,
   hostSession,
-  NO_REPLY,
   startCoordinator,
   type TestCoordinator,
   until,
@@ -27,6 +32,7 @@ import {
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const AVAILABLE = { available: true, reason: null };
+const REPO = fixtureRepository("upstream", "app");
 let t: TestCoordinator;
 const hosts: FakeHost[] = [];
 const upgradeFixtures: { db: Db; service: GitHubService }[] = [];
@@ -76,7 +82,36 @@ function snapshot(over: Partial<WorkspaceGitHub> = {}): WorkspaceGitHub {
   };
 }
 
-async function setup(github: unknown = AVAILABLE, deferGitHubStart = false) {
+type ProviderCall =
+  | { type: "prView"; connectionId: string; input: any }
+  | { type: "prFailedLogs"; connectionId: string; input: any }
+  | { type: "prMerge"; connectionId: string; input: any };
+
+async function setup(connected = true, deferGitHubStart = false) {
+  const calls: ProviderCall[] = [];
+  let viewImpl: (input: any) => unknown | Promise<unknown> = () =>
+    ({ github: AVAILABLE, snapshot: snapshot() }) satisfies GitHubViewResult;
+  let logsImpl: (input: any) => unknown | Promise<unknown> = () => {
+    throw new Error("unconfigured prFailedLogs");
+  };
+  let mergeImpl: (input: any) => unknown | Promise<unknown> = () => {
+    throw new Error("unconfigured prMerge");
+  };
+  const provider = new FakeRepositoryProvider(() => [REPO], "github.com", undefined, {
+    prView: async (connectionId, input) => {
+      calls.push({ type: "prView", connectionId, input });
+      return (await viewImpl(input)) as GitHubViewResult;
+    },
+    prFailedLogs: async (connectionId, input) => {
+      calls.push({ type: "prFailedLogs", connectionId, input });
+      return (await logsImpl(input)) as GitHubLogs;
+    },
+    prMerge: async (connectionId, input) => {
+      calls.push({ type: "prMerge", connectionId, input });
+      return (await mergeImpl(input)) as GitHubMergeResult;
+    },
+  });
+
   // Legacy fixtures must exist before the FIRST compatibility pass, not by resetting its marker.
   const startup = deferGitHubStart
     ? vi.spyOn(GitHubService.prototype, "start").mockImplementationOnce(() => {})
@@ -87,6 +122,7 @@ async function setup(github: unknown = AVAILABLE, deferGitHubStart = false) {
       schedulerTickMs: 0,
       projectScanIntervalMs: 0,
       cacheAlertTickMs: 0,
+      repositoryProvider: provider,
     });
   } finally {
     startup?.mockRestore();
@@ -94,27 +130,35 @@ async function setup(github: unknown = AVAILABLE, deferGitHubStart = false) {
   const creds = await enrollHost(t);
   const host = new FakeHost(t.c.localUrl.replace("http", "ws"), creds.hostId, creds.credential);
   hosts.push(host);
-  await host.open({ github });
+  await host.open();
   const store = t.c.store;
   const now = store.nowIso();
-  store.putProject({
-    id: "project",
-    name: "App",
-    repoIdentity: "https://github.com/upstream/app",
-    defaultProfileId: null,
-    defaultHostId: creds.hostId,
-    maxConcurrentRuns: 1,
-    automationEnabled: false,
-    setupCommand: null,
-    checks: [],
-    workspaceSharing: "single_writer",
-    worktreeDir: ".worktrees",
-    createdAt: now,
-    updatedAt: now,
-  });
+  let projectId: string;
+  let connectionId: string | null = null;
+  if (connected) {
+    connectionId = await connectFixtureCatalog(requireService(t.c.ctx, "catalog"));
+    projectId = store.projects.list()[0]!.id;
+  } else {
+    projectId = "project";
+    store.putProject({
+      id: projectId,
+      name: "App",
+      repoIdentity: "https://github.com/upstream/app",
+      defaultProfileId: null,
+      defaultHostId: creds.hostId,
+      maxConcurrentRuns: 1,
+      automationEnabled: false,
+      setupCommand: null,
+      checks: [],
+      workspaceSharing: "single_writer",
+      worktreeDir: ".worktrees",
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
   store.putCheckout({
     id: "checkout",
-    projectId: "project",
+    projectId,
     hostId: creds.hostId,
     path: "/repo",
     commonDir: "/repo/.git",
@@ -124,7 +168,7 @@ async function setup(github: unknown = AVAILABLE, deferGitHubStart = false) {
   const ws: Workspace = {
     id: "workspace",
     hostId: creds.hostId,
-    projectId: "project",
+    projectId,
     checkoutId: "checkout",
     path: "/repo/topic",
     branch: "topic",
@@ -136,11 +180,25 @@ async function setup(github: unknown = AVAILABLE, deferGitHubStart = false) {
     updatedAt: now,
   };
   store.putWorkspace(ws);
-  host.handler = (command) =>
-    command.type === "workspace.prView"
-      ? ({ github: AVAILABLE, snapshot: snapshot() } satisfies GitHubViewResult)
-      : null;
-  return { host, ws, creds, service: requireService(t.c.ctx, "github") };
+  return {
+    host,
+    ws,
+    creds,
+    projectId,
+    connectionId,
+    provider,
+    calls,
+    setView: (fn: (input: any) => unknown | Promise<unknown>) => {
+      viewImpl = fn;
+    },
+    setLogs: (fn: (input: any) => unknown | Promise<unknown>) => {
+      logsImpl = fn;
+    },
+    setMerge: (fn: (input: any) => unknown | Promise<unknown>) => {
+      mergeImpl = fn;
+    },
+    service: requireService(t.c.ctx, "github"),
+  };
 }
 
 function putSnapshot(value = snapshot()) {
@@ -151,57 +209,66 @@ function route(suffix = "") {
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((r, j) => {
     resolve = r;
+    reject = j;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe("coordinator GitHub discovery", () => {
-  it("authenticates, discovers once, caches no-PR, and reprobes unavailable hosts only explicitly", async () => {
-    const { host, creds } = await setup({ available: false, reason: "Sign in to gh" });
-    expect(t.c.store.hosts.require(creds.hostId).github).toEqual({
-      available: false,
-      reason: "Sign in to gh",
-    });
-    expect((await t.api("GET", route())).status).toBe(401);
-    expect((await t.admin("GET", route())).body).toEqual({
-      github: { available: false, reason: "Sign in to gh" },
-      snapshot: null,
-    });
-    expect(host.commands).toHaveLength(0);
-    const noPr = snapshot({ pullRequest: null });
-    host.handler = () => ({ github: AVAILABLE, snapshot: noPr });
-    expect((await t.admin("POST", route("/refresh"))).body.snapshot).toEqual(noPr);
-    expect(t.c.store.hosts.require(creds.hostId).github).toEqual(AVAILABLE);
-    expect((await t.admin("GET", route())).body.snapshot.pullRequest).toBeNull();
-    expect(host.commands).toHaveLength(1);
-  });
-
-  it("keeps legacy and offline data browsable without sending unsupported commands", async () => {
-    const { host, creds } = await setup(undefined);
-    // setup's default is available; a legacy replacement must clear that advertisement.
-    await host.close();
-    await host.open({ github: undefined });
-    putSnapshot();
-    expect(t.c.store.hosts.require(creds.hostId).github).toBeUndefined();
-    expect((await t.admin("GET", route())).body.github).toBeNull();
-    expect((await t.admin("POST", route("/refresh"))).body.error.code).toBe(
-      "unsupported_capability",
-    );
-    await host.close();
-    await host.open({ github: AVAILABLE });
+  it("authenticates, discovers once, caches no-PR, and works when the workspace host is offline", async () => {
+    const { host, creds, calls, setView } = await setup();
     await host.close();
     await until(() => !t.c.hostHub.isConnected(creds.hostId));
-    expect((await t.admin("GET", route())).body.snapshot.pullRequest.headRefOid).toBe(SHA);
-    expect((await t.admin("POST", route("/refresh"))).body.error.code).toBe("host_unreachable");
+    expect((await t.api("GET", route())).status).toBe(401);
+    const noPr = snapshot({ pullRequest: null });
+    setView(() => ({ github: AVAILABLE, snapshot: noPr }));
+    expect((await t.admin("GET", route())).body).toEqual({
+      github: AVAILABLE,
+      snapshot: noPr,
+    });
+    expect(calls).toHaveLength(1);
+    expect((await t.admin("GET", route())).body.snapshot.pullRequest).toBeNull();
+    expect(calls).toHaveLength(1);
+    expect((await t.admin("POST", route("/refresh"), {})).body.snapshot).toEqual(noPr);
+    expect(calls).toHaveLength(2);
     expect(host.commands).toHaveLength(0);
+  });
+
+  it("returns an unavailable detached-HEAD snapshot cleanly when ws.branch is null without calling provider", async () => {
+    const { ws, calls } = await setup();
+    t.c.store.putWorkspace({ ...ws, branch: null });
+    const res = await t.admin("GET", route());
+    expect(res.status).toBe(200);
+    expect(res.body.github).toEqual(AVAILABLE);
+    expect(res.body.snapshot).toMatchObject({
+      repository: "upstream/app",
+      branch: null,
+      status: "unavailable",
+      pullRequest: null,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("keeps cached PR data browsable when no GitHub connection is active and refuses refresh", async () => {
+    const { calls } = await setup(false);
+    putSnapshot();
+    const res = await t.admin("GET", route());
+    expect(res.status).toBe(200);
+    expect(res.body.github.available).toBe(false);
+    expect(res.body.snapshot.pullRequest.headRefOid).toBe(SHA);
+    expect((await t.admin("POST", route("/refresh"), {})).body.error.code).toBe(
+      "unsupported_capability",
+    );
+    expect(calls).toHaveLength(0);
   });
 
   it("coalesces background discovery and settlement but gives explicit refresh its own fetch", async () => {
-    const { host, service } = await setup();
+    const { host, service, calls, setView } = await setup();
     const gate = deferred<GitHubViewResult>();
-    host.handler = () => gate.promise;
+    setView(() => gate.promise);
     const first = service.view("workspace");
     const second = service.refresh("workspace", true);
     await host.event(
@@ -209,26 +276,26 @@ describe("coordinator GitHub discovery", () => {
       hostSession("session", { cwd: "/repo/topic", runtime: "running" }),
     );
     await host.event("session.updated", hostSession("session", { runtime: "idle" }));
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     gate.resolve({ github: AVAILABLE, snapshot: snapshot() });
     expect((await first).snapshot?.status).toBe("ready");
     await second;
-    expect(host.commands).toHaveLength(2);
+    expect(calls).toHaveLength(2);
     await host.event("session.updated", hostSession("session", { runtime: "running" }));
     await host.event("session.updated", hostSession("session", { runtime: "idle" }));
-    await until(() => host.commands.length === 3);
+    await until(() => calls.length === 3);
     await until(() => t.c.store.workspaces.require("workspace").github?.status === "ready");
     await host.event("session.updated", hostSession("session", { title: "Ordinary edit" }));
-    expect(host.commands).toHaveLength(3);
+    expect(calls).toHaveLength(3);
   });
 
   it("rejects late results across branch identity changes, even if the branch changes back", async () => {
-    const { host, service, ws } = await setup();
+    const { service, ws, calls, setView } = await setup();
     const gate = deferred<GitHubViewResult>();
-    host.handler = () => gate.promise;
+    setView(() => gate.promise);
     const pending = service.refresh(ws.id);
     const rejected = expect(pending).rejects.toMatchObject({ code: "conflict" });
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     t.c.store.putWorkspace({ ...ws, branch: "elsewhere" });
     t.c.store.putWorkspace(ws);
     gate.resolve({ github: AVAILABLE, snapshot: snapshot() });
@@ -236,15 +303,15 @@ describe("coordinator GitHub discovery", () => {
     expect(t.c.store.workspaces.require(ws.id).github).toBeUndefined();
   });
 
-  it("validates host snapshots and does not overwrite newer head/repository observations", async () => {
-    const { host, service } = await setup();
-    host.handler = () => ({ github: AVAILABLE, snapshot: { ...snapshot(), injected: true } });
+  it("validates provider snapshots and does not overwrite newer head/repository observations", async () => {
+    const { host, service, calls, setView } = await setup();
+    setView(() => ({ github: AVAILABLE, snapshot: { ...snapshot(), injected: true } }));
     await expect(service.refresh("workspace")).rejects.toMatchObject({ code: "internal" });
     const gate = deferred<GitHubViewResult>();
-    host.handler = () => gate.promise;
+    setView(() => gate.promise);
     const pending = service.refresh("workspace");
     const rejected = expect(pending).rejects.toMatchObject({ code: "conflict" });
-    await until(() => host.commands.length === 2);
+    await until(() => calls.length === 2);
     const newer = snapshot();
     newer.pullRequest!.headRefOid = OTHER;
     await host.event("workspace.updated", { path: "/repo/topic", github: newer });
@@ -254,7 +321,7 @@ describe("coordinator GitHub discovery", () => {
   });
 
   it("accepts partial/full host GitHub updates while preserving coordinator fields and reconstruction", async () => {
-    const { host, ws } = await setup();
+    const { host, ws, projectId } = await setup();
     const value = snapshot();
     await host.event("workspace.updated", {
       ...ws,
@@ -271,7 +338,7 @@ describe("coordinator GitHub discovery", () => {
       archivedAt: null,
       github: value,
     });
-    const project = t.c.store.projects.require("project");
+    const project = t.c.store.projects.require(projectId);
     const checkout = t.c.store.checkouts.require("checkout");
     expect(
       recordCreatedWorkspace(t.c.ctx, project, checkout, {
@@ -357,31 +424,35 @@ function replaceFence(attemptId = "newer-attempt") {
 async function makeUnknown() {
   const ctx = await setup();
   putSnapshot();
-  ctx.host.handler = () => unknownResult();
+  ctx.setMerge(() => unknownResult());
   expect((await ctx.service.merge("workspace", SHA)).status).toBe("outcome_unknown");
   return ctx;
 }
 
 describe("durable PR identity merge fences", () => {
   it("reserves the immutable attempt before write and treats every post-insert error as unknown", async () => {
-    const { host, service, creds } = await setup();
+    const { service, creds, calls, setMerge } = await setup();
     putSnapshot();
     let atWrite: any[] = [];
-    host.handler = () => {
+    setMerge(() => {
       atWrite = fences();
-      return { __error: { code: "conflict", message: "No receipt is not proof of no write" } };
-    };
+      throw new SwitchyardError("conflict", "No receipt is not proof of no write");
+    });
     expect((await service.merge("workspace", SHA)).status).toBe("outcome_unknown");
-    expect(host.commands[0]?.command).toMatchObject({
-      type: "workspace.prMerge",
-      expectedPullRequestNodeId: "PR_node_A",
+    expect(calls[0]).toMatchObject({
+      type: "prMerge",
+      input: {
+        repository: "upstream/app",
+        number: 23,
+        expectedHeadOid: SHA,
+        expectedPullRequestNodeId: "PR_node_A",
+      },
     });
     expect(atWrite).toEqual([
       expect.objectContaining({
         fence_key: "github.com:PR_node_A",
         pull_request_node_id: "PR_node_A",
         state: "pending",
-        command_id: host.commands[0]?.commandId,
         repository: "upstream/app",
         pr_number: 23,
         expected_head_oid: SHA,
@@ -391,48 +462,49 @@ describe("durable PR identity merge fences", () => {
         head_ref_name: "topic",
       }),
     ]);
-    expect(host.commands[0]?.commandId).toBe(`merge_${atWrite[0].attempt_id}`);
+    expect(atWrite[0].command_id).toBe(`merge_${atWrite[0].attempt_id}`);
     expect(atWrite[0].attempt_id).toMatch(/^[\da-f-]{36}$/);
     expect(fences()[0].state).toBe("unknown");
     putSnapshot(); // Even a caller bypassing display overlays cannot grant eligibility.
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
-    expect(host.commands).toHaveLength(1);
+    expect(calls).toHaveLength(1);
   });
 
   it.each(["malformed", "wrong-association"])(
-    "preserves uncertainty on %s host results",
+    "preserves uncertainty on %s provider results",
     async (kind) => {
-      const { host, service } = await setup();
+      const { service, setMerge } = await setup();
       putSnapshot();
-      host.handler = () =>
-        kind === "malformed" ? { status: "merged" } : { ...mergedResult(), expectedHeadOid: OTHER };
+      setMerge(() =>
+        kind === "malformed" ? { status: "merged" } : { ...mergedResult(), expectedHeadOid: OTHER },
+      );
       expect((await service.merge("workspace", SHA)).status).toBe("outcome_unknown");
       expect(fences()[0].state).toBe("unknown");
     },
   );
 
   it("requires verified node identity and creates no fence for pre-send failures or branch ABA", async () => {
-    const { host, service } = await setup();
+    const { service, calls } = await setup();
     const legacy = snapshot();
     delete legacy.pullRequest!.nodeId;
     putSnapshot(legacy);
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
     putSnapshot();
-    const request = t.c.hostHub.request.bind(t.c.hostHub);
-    const spy = vi.spyOn(t.c.hostHub, "request").mockImplementationOnce((hostId, cmd, opts) => {
+    const tx = t.c.store.tx.bind(t.c.store);
+    const spy = vi.spyOn(t.c.store, "tx").mockImplementationOnce((fn) => {
       const ws = t.c.store.workspaces.require("workspace");
       t.c.store.putWorkspace({ ...ws, branch: "other" });
       t.c.store.putWorkspace(ws);
-      return request(hostId, cmd, opts);
+      return tx(fn);
     });
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
     spy.mockRestore();
     expect(fences()).toHaveLength(0);
-    expect(host.commands).toHaveLength(0);
+    expect(calls).toHaveLength(0);
   });
 
   it("survives A to B to A and unsolicited ready snapshots, without fencing a different PR", async () => {
-    const { host, service } = await makeUnknown();
+    const { host, service, calls } = await makeUnknown();
     const b = snapshot({ branch: "other" });
     b.pullRequest = {
       ...b.pullRequest!,
@@ -452,11 +524,11 @@ describe("durable PR identity merge fences", () => {
     expect((await service.view("workspace")).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
     expect(fences()).toHaveLength(1);
-    expect(host.commands).toHaveLength(1);
+    expect(calls).toHaveLength(1);
   });
 
   it("shares a node fence across workspace/host deletion, cache removal, repo rename and case", async () => {
-    const { ws, creds } = await makeUnknown();
+    const { ws, creds, calls, setView } = await makeUnknown();
     const store = t.c.store;
     store.putWorkspace({ ...ws, github: undefined, archivedAt: store.nowIso() });
     store.putHost({ ...store.hosts.require(creds.hostId), revokedAt: store.nowIso() });
@@ -464,13 +536,6 @@ describe("durable PR identity merge fences", () => {
     store.hosts.delete(creds.hostId);
     expect(fences()).toHaveLength(1);
     const newCreds = await enrollHost(t);
-    const replacement = new FakeHost(
-      t.c.localUrl.replace("http", "ws"),
-      newCreds.hostId,
-      newCreds.credential,
-    );
-    hosts.push(replacement);
-    await replacement.open({ github: AVAILABLE });
     store.putCheckout({
       ...store.checkouts.require("checkout"),
       id: "new-checkout",
@@ -488,20 +553,20 @@ describe("durable PR identity merge fences", () => {
     const service = requireService(t.c.ctx, "github");
     expect((await service.view("new-workspace")).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
     await expect(service.merge("new-workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
-    expect(replacement.commands).toHaveLength(0);
-    replacement.handler = () => ({ github: AVAILABLE, snapshot: renamed });
+    expect(calls).toHaveLength(1);
+    setView(() => ({ github: AVAILABLE, snapshot: renamed }));
     expect((await service.refresh("new-workspace", true)).snapshot?.status).toBe("ready");
     expect(fences()).toHaveLength(0);
   });
 
   it("reapplies the durable overlay to reconstructed, buffered and full new workspaces", async () => {
-    const { host, ws } = await makeUnknown();
+    const { host, ws, projectId } = await makeUnknown();
     const store = t.c.store;
     store.putWorkspace({ ...ws, github: snapshot() }); // A display cache may be independently rebuilt.
     expect(
       recordCreatedWorkspace(
         t.c.ctx,
-        store.projects.require("project"),
+        store.projects.require(projectId),
         store.checkouts.require("checkout"),
         {
           path: ws.path,
@@ -515,7 +580,7 @@ describe("durable PR identity merge fences", () => {
     expect(
       recordCreatedWorkspace(
         t.c.ctx,
-        store.projects.require("project"),
+        store.projects.require(projectId),
         store.checkouts.require("checkout"),
         {
           path: "/repo/buffered",
@@ -552,7 +617,7 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("converts orphaned pending fences to unknown on coordinator restart even without any display cache", async () => {
-    const { creds, ws } = await makeUnknown();
+    const { ws, provider, calls } = await makeUnknown();
     const original = fences()[0];
     t.c.store.db.exec("UPDATE github_merge_fences SET state = 'pending'");
     t.c.store.workspaces.delete(ws.id);
@@ -563,6 +628,7 @@ describe("durable PR identity merge fences", () => {
       dispatcher: { tickMs: 0 },
       schedulerTickMs: 0,
       projectScanIntervalMs: 0,
+      repositoryProvider: provider,
     });
     expect(fences()).toEqual([
       expect.objectContaining({
@@ -571,36 +637,36 @@ describe("durable PR identity merge fences", () => {
         state: "unknown",
       }),
     ]);
-    const host = new FakeHost(t.c.localUrl.replace("http", "ws"), creds.hostId, creds.credential);
-    hosts.push(host);
-    await host.open({ github: AVAILABLE });
     t.c.store.putWorkspace({ ...ws, id: "recreated", github: snapshot() });
     const service = requireService(t.c.ctx, "github");
+    const callsBefore = calls.length;
     await expect(service.merge("recreated", SHA)).rejects.toMatchObject({ code: "conflict" });
-    expect(host.commands).toHaveLength(0);
+    expect(calls).toHaveLength(callsBefore);
   });
 
   it("failed transport or malformed explicit refresh cannot remove an existing fence", async () => {
-    const { host, service } = await makeUnknown();
-    for (const response of [
-      { __error: { code: "timeout", message: "Network failed" } },
-      { snapshot: {} },
-    ]) {
-      host.handler = () => response;
-      await expect(service.refresh("workspace", true)).rejects.toBeDefined();
-      expect(fences()).toHaveLength(1);
-      expect((await service.view("workspace")).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
-    }
+    const { service, setView } = await makeUnknown();
+    setView(() => {
+      throw new SwitchyardError("timeout", "Network failed");
+    });
+    await expect(service.refresh("workspace", true)).rejects.toBeDefined();
+    expect(fences()).toHaveLength(1);
+    expect((await service.view("workspace")).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
+
+    setView(() => ({ snapshot: {} }));
+    await expect(service.refresh("workspace", true)).rejects.toBeDefined();
+    expect(fences()).toHaveLength(1);
+    expect((await service.view("workspace")).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
   });
 
   it("does not clear a verified different node when the slug and PR number are reused", async () => {
-    const { host, service } = await makeUnknown();
+    const { service, setView, setMerge } = await makeUnknown();
     const other = snapshot();
     other.pullRequest!.nodeId = "PR_node_different";
-    host.handler = () => ({ github: AVAILABLE, snapshot: other });
+    setView(() => ({ github: AVAILABLE, snapshot: other }));
     expect((await service.refresh("workspace", true)).snapshot?.status).toBe("ready");
     expect(fences()).toHaveLength(1);
-    host.handler = () => ({ ...unknownResult() });
+    setMerge(() => ({ ...unknownResult() }));
     expect((await service.merge("workspace", SHA)).status).toBe("outcome_unknown");
     expect(fences()).toHaveLength(2);
   });
@@ -608,15 +674,15 @@ describe("durable PR identity merge fences", () => {
   it.each(["OPEN", "CLOSED", "MERGED"] as const)(
     "only a fresh explicit complete same-node %s observation reconciles",
     async (state) => {
-      const { host, service } = await makeUnknown();
+      const { service, calls, setView } = await makeUnknown();
       const observed = snapshot();
       observed.pullRequest!.state = state;
-      host.handler = () => ({ github: AVAILABLE, snapshot: observed });
+      setView(() => ({ github: AVAILABLE, snapshot: observed }));
       expect((await service.refresh("workspace")).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
       expect(fences()).toHaveLength(1);
       expect((await service.refresh("workspace", true)).snapshot?.status).toBe("ready");
       expect(fences()).toHaveLength(0);
-      expect(host.commands.filter((c) => c.command.type === "workspace.prMerge")).toHaveLength(1);
+      expect(calls.filter((c) => c.type === "prMerge")).toHaveLength(1);
     },
   );
 
@@ -629,7 +695,7 @@ describe("durable PR identity merge fences", () => {
     "error",
     "missing-node",
   ])("does not reconcile a %s explicit refresh", async (kind) => {
-    const { host, service } = await makeUnknown();
+    const { service, setView } = await makeUnknown();
     const observed = snapshot();
     if (kind === "no-pr") observed.pullRequest = null;
     if (kind === "different-pr") observed.pullRequest!.nodeId = "PR_node_B";
@@ -644,7 +710,7 @@ describe("durable PR identity merge fences", () => {
         checksComplete: false,
         threadsComplete: false,
       });
-    host.handler = () => ({ github: AVAILABLE, snapshot: observed });
+    setView(() => ({ github: AVAILABLE, snapshot: observed }));
     await service.refresh("workspace", true);
     expect(fences()).toHaveLength(1);
     putSnapshot();
@@ -652,7 +718,7 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("imports node-less legacy snapshots on service startup and only reconciles their exact canonical target", async () => {
-    const { host, service } = await setup(AVAILABLE, true);
+    const { host, service, setView } = await setup(true, true);
     const legacy = snapshot({
       status: "error",
       reason: UNKNOWN_MERGE_REASON,
@@ -669,22 +735,22 @@ describe("durable PR identity merge fences", () => {
     });
     const renamed = snapshot({ repository: "other/repo" });
     renamed.pullRequest!.url = "https://github.com/other/repo/pull/23";
-    host.handler = () => ({ github: AVAILABLE, snapshot: renamed });
+    setView(() => ({ github: AVAILABLE, snapshot: renamed }));
     await service.refresh("workspace", true);
     expect(fences()).toHaveLength(1);
     await host.event("workspace.updated", { path: "/repo/topic", github: snapshot() });
     expect(fences()[0].pull_request_node_id).toBeNull();
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
-    host.handler = () => ({
+    setView(() => ({
       github: AVAILABLE,
       snapshot: snapshot({ repository: "UPSTREAM/App" }),
-    });
+    }));
     await service.refresh("workspace", true);
     expect(fences()).toHaveLength(0);
   });
 
   it("fails closed on a corrupt unknown marker even after its display and workspace are removed", async () => {
-    const { service, ws } = await setup(AVAILABLE, true);
+    const { service, ws } = await setup(true, true);
     putSnapshot(
       snapshot({
         status: "error",
@@ -706,16 +772,16 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("runs an explicit fetch after any earlier background fetch instead of borrowing its result", async () => {
-    const { host, service } = await makeUnknown();
+    const { service, calls, setView } = await makeUnknown();
     const background = deferred<GitHubViewResult>();
     const fresh = deferred<GitHubViewResult>();
-    host.handler = () => (host.commands.length === 2 ? background.promise : fresh.promise);
+    setView(() => (calls.length === 2 ? background.promise : fresh.promise));
     const first = service.refresh("workspace");
-    await until(() => host.commands.length === 2);
+    await until(() => calls.length === 2);
     const explicit = service.refresh("workspace", true);
     background.resolve({ github: AVAILABLE, snapshot: snapshot() });
     await first;
-    await until(() => host.commands.length === 3);
+    await until(() => calls.length === 3);
     expect(fences()).toHaveLength(1);
     fresh.resolve({ github: AVAILABLE, snapshot: snapshot() });
     await explicit;
@@ -723,12 +789,13 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("a refresh started before an attempt cannot clear the newer generation", async () => {
-    const { host, service } = await setup();
+    const { service, calls, setView, setMerge } = await setup();
     putSnapshot();
     const gate = deferred<GitHubViewResult>();
-    host.handler = (cmd) => (cmd.type === "workspace.prView" ? gate.promise : unknownResult());
+    setView(() => gate.promise);
+    setMerge(() => unknownResult());
     const refresh = service.refresh("workspace", true);
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     await service.merge("workspace", SHA);
     gate.resolve({ github: AVAILABLE, snapshot: snapshot() });
     expect((await refresh).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
@@ -736,16 +803,16 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("an active-at-start attempt cannot be cleared even after it settles before the refresh", async () => {
-    const { host, service } = await setup();
+    const { service, calls, setView, setMerge } = await setup();
     putSnapshot();
     const mergeGate = deferred<GitHubMergeResult>();
     const refreshGate = deferred<GitHubViewResult>();
-    host.handler = (cmd) =>
-      cmd.type === "workspace.prMerge" ? mergeGate.promise : refreshGate.promise;
+    setMerge(() => mergeGate.promise);
+    setView(() => refreshGate.promise);
     const merge = service.merge("workspace", SHA);
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     const refresh = service.refresh("workspace", true);
-    await until(() => host.commands.length === 2);
+    await until(() => calls.length === 2);
     mergeGate.resolve(unknownResult());
     await merge;
     refreshGate.resolve({ github: AVAILABLE, snapshot: snapshot() });
@@ -754,12 +821,12 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("a fence replaced while a refresh is in flight survives its older generation", async () => {
-    const { host, service } = await makeUnknown();
+    const { service, calls, setView } = await makeUnknown();
     const old = fences()[0];
     const gate = deferred<GitHubViewResult>();
-    host.handler = () => gate.promise;
+    setView(() => gate.promise);
     const refresh = service.refresh("workspace", true);
-    await until(() => host.commands.length === 2);
+    await until(() => calls.length === 2);
     const newer = replaceFence();
     expect(newer.id).toBeGreaterThan(old.id);
     gate.resolve({ github: AVAILABLE, snapshot: snapshot() });
@@ -768,15 +835,15 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("a late old confirmed merge cannot clear a newer attempt, and stays success across branch changes", async () => {
-    const { host, service, ws } = await setup();
+    const { service, ws, calls, setView, setMerge } = await setup();
     putSnapshot();
     const gate = deferred<GitHubMergeResult>();
-    host.handler = (cmd) =>
-      cmd.type === "workspace.prMerge"
-        ? gate.promise
-        : { __error: { code: "timeout", message: "Refresh failed" } };
+    setMerge(() => gate.promise);
+    setView(() => {
+      throw new SwitchyardError("timeout", "Refresh failed");
+    });
     const merge = service.merge("workspace", SHA);
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     const b = cacheOtherWorkspace(ws);
     const newer = replaceFence();
     t.c.store.putWorkspace({ ...ws, branch: "other", github: undefined });
@@ -787,37 +854,18 @@ describe("durable PR identity merge fences", () => {
   });
 
   it("cannot clear a fence with a response spanning a branch ABA race", async () => {
-    const { host, service } = await makeUnknown();
+    const { service, calls, setView } = await makeUnknown();
     const gate = deferred<GitHubViewResult>();
-    host.handler = () => gate.promise;
+    setView(() => gate.promise);
     const refresh = service.refresh("workspace", true);
     const rejected = expect(refresh).rejects.toMatchObject({ code: "conflict" });
-    await until(() => host.commands.length === 2);
+    await until(() => calls.length === 2);
     const ws = t.c.store.workspaces.require("workspace");
     t.c.store.putWorkspace({ ...ws, branch: "other", github: undefined });
     t.c.store.putWorkspace(ws);
     gate.resolve({ github: AVAILABLE, snapshot: snapshot() });
     await rejected;
     expect(fences()).toHaveLength(1);
-  });
-
-  it("does not retransmit a fenced mutation to a replacement connection", async () => {
-    const { host, service, creds } = await setup();
-    putSnapshot();
-    host.handler = () => NO_REPLY;
-    const pending = service.merge("workspace", SHA);
-    await until(() => host.commands.length === 1);
-    const replacement = new FakeHost(
-      t.c.localUrl.replace("http", "ws"),
-      creds.hostId,
-      creds.credential,
-    );
-    hosts.push(replacement);
-    await replacement.open({ github: AVAILABLE });
-    expect((await pending).status).toBe("outcome_unknown");
-    expect(replacement.commands).toHaveLength(0);
-    expect(fences()[0].state).toBe("unknown");
-    await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
   });
 });
 
@@ -953,8 +1001,6 @@ describe("one-time legacy import and stale overlay cleanup", () => {
         "2026-02-03T04:05:06.000Z",
       );
       expect(upgradeFences(db)).toHaveLength(2);
-      // Model a previously reconciled target with stale display text still cached.
-      // Its deleted generation leaves the sequence above every surviving fence.
       db.exec("DELETE FROM github_merge_fences WHERE pr_number = 24");
       const original = upgradeFences(db);
       expect(original).toEqual([
@@ -973,8 +1019,6 @@ describe("one-time legacy import and stale overlay cleanup", () => {
           "SELECT name, sql FROM sqlite_master WHERE tbl_name = 'github_merge_fences' ORDER BY name",
         )
         .all();
-      // Marker 1 must not resurrect the reconciled target or import new corrupt text;
-      // an absent marker imports only missing data, preserving the original audit snapshots.
       const missingCorrupt = { ...corrupt, id: "missing-corrupt", path: "/repo/missing-corrupt" };
       store.workspaces.upsert(missingCorrupt);
       store.workspaces.upsert({ ...corrupt, updatedAt: "2026-03-01T00:00:00.000Z" });
@@ -1012,8 +1056,9 @@ describe("one-time legacy import and stale overlay cleanup", () => {
       ).toEqual(schema);
     },
   );
+
   it("atomically rolls back imports, quarantine and completion, then deduplicates on retry", async () => {
-    const { service, ws, host } = await setup(AVAILABLE, true);
+    const { service, ws, calls } = await setup(true, true);
     const store = t.c.store;
     const legacy = unknownSnapshot();
     delete legacy.pullRequest!.nodeId;
@@ -1058,13 +1103,13 @@ describe("one-time legacy import and stale overlay cleanup", () => {
       code: "conflict",
       message: expect.stringContaining("Manual reconciliation"),
     });
-    expect(host.commands).toHaveLength(0);
+    expect(calls).toHaveLength(0);
   });
 
   it.each([-1, 0.5, "1", null, true, {}, Number.MAX_SAFE_INTEGER + 1])(
     "rejects invalid backfill version %j without importing or overwriting it",
     async (version) => {
-      const { service } = await setup(AVAILABLE, true);
+      const { service } = await setup(true, true);
       putSnapshot(unknownSnapshot());
       t.c.store.setSetting(BACKFILL_VERSION, version);
       expect(() => service.start()).toThrow("Invalid GitHub merge fence legacy backfill version");
@@ -1074,7 +1119,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
   );
 
   it("rejects malformed JSON version data and skips import for future completed versions", async () => {
-    const { service } = await setup(AVAILABLE, true);
+    const { service } = await setup(true, true);
     putSnapshot(unknownSnapshot());
     t.c.store.db
       .prepare("INSERT INTO settings (key, value) VALUES (?, ?)")
@@ -1088,7 +1133,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
   });
 
   it("evicts all matching stale caches atomically while retaining A's own verified response, without resurrection", async () => {
-    const { host, service, ws, creds } = await makeUnknown();
+    const { host, service, ws, provider, setView, setMerge } = await makeUnknown();
     const store = t.c.store;
     const stale = store.workspaces.require(ws.id).github!;
     const b = cacheOtherWorkspace(ws, stale);
@@ -1109,7 +1154,6 @@ describe("one-time legacy import and stale overlay cleanup", () => {
       if (event.type !== "workspace.updated") return;
       const value = event.data as Workspace;
       updates.push(value);
-      // Published only after the entire clear/cache transaction commits.
       expect(fences()).toHaveLength(0);
       expect(store.workspaces.require(ws.id).github?.status).toBe("ready");
       expect(store.workspaces.require(b.id).github).toBeUndefined();
@@ -1120,7 +1164,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
     t.c.ctx.hub.onListenerError = listenerError;
     t.clock.advance(1000);
     const verified = snapshot();
-    host.handler = () => ({ github: AVAILABLE, snapshot: verified });
+    setView(() => ({ github: AVAILABLE, snapshot: verified }));
     expect((await service.refresh(ws.id, true)).snapshot).toEqual(verified);
     t.c.ctx.hub.off("event", observe);
     t.c.ctx.hub.onListenerError = previousListenerError;
@@ -1134,7 +1178,6 @@ describe("one-time legacy import and stale overlay cleanup", () => {
     expect(store.workspaces.require(ws.id).github).toEqual(verified);
     expect(store.getSetting(BACKFILL_VERSION, null)).toBe(1);
 
-    // An old host overlay and even a corrupt post-import display cannot create safety state.
     await host.event("workspace.updated", { path: b.path, github: stale });
     expect((await service.view(b.id)).snapshot?.reason).toBe(UNKNOWN_MERGE_REASON);
     await expect(service.merge(b.id, SHA)).rejects.toMatchObject({ code: "conflict" });
@@ -1154,21 +1197,13 @@ describe("one-time legacy import and stale overlay cleanup", () => {
       schedulerTickMs: 0,
       projectScanIntervalMs: 0,
       cacheAlertTickMs: 0,
+      repositoryProvider: provider,
     });
     expect(fences()).toHaveLength(0);
     expect(t.c.store.getSetting(BACKFILL_VERSION, null)).toBe(1);
-    const replacement = new FakeHost(
-      t.c.localUrl.replace("http", "ws"),
-      creds.hostId,
-      creds.credential,
-    );
-    hosts.push(replacement);
-    await replacement.open({ github: AVAILABLE });
     const restarted = requireService(t.c.ctx, "github");
-    replacement.handler = (cmd) =>
-      cmd.type === "workspace.prMerge"
-        ? mergedResult()
-        : { github: AVAILABLE, snapshot: snapshot() };
+    setMerge(() => mergedResult());
+    setView(() => ({ github: AVAILABLE, snapshot: snapshot() }));
     expect((await restarted.refresh(b.id)).snapshot?.status).toBe("ready");
     expect(fences()).toHaveLength(0);
     expect((await restarted.merge(b.id, SHA)).status).toBe("merged");
@@ -1178,13 +1213,13 @@ describe("one-time legacy import and stale overlay cleanup", () => {
   });
 
   it("rolls back fence deletion and every cache eviction if cache persistence fails", async () => {
-    const { host, service, ws } = await makeUnknown();
+    const { service, ws, setView } = await makeUnknown();
     const store = t.c.store;
     const before = fences();
     const b = cacheOtherWorkspace(ws);
     store.db.exec(`CREATE TRIGGER fail_overlay_cleanup BEFORE UPDATE ON workspaces
       WHEN NEW.id = '${b.id}' BEGIN SELECT RAISE(ABORT, 'cleanup failed'); END`);
-    host.handler = () => ({ github: AVAILABLE, snapshot: snapshot() });
+    setView(() => ({ github: AVAILABLE, snapshot: snapshot() }));
     await expect(service.refresh(ws.id, true)).rejects.toThrow("cleanup failed");
     expect(fences()).toEqual(before);
     expect(store.workspaces.require(b.id)).toEqual(b);
@@ -1196,7 +1231,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
   });
 
   it("legacy cleanup evicts exact aliases but never another verified node at a reused slug", async () => {
-    const { host, service, ws } = await setup(AVAILABLE, true);
+    const { service, ws, setView } = await setup(true, true);
     const legacy = unknownSnapshot();
     delete legacy.pullRequest!.nodeId;
     putSnapshot(legacy);
@@ -1212,7 +1247,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
       pullRequest: { ...legacy.pullRequest!, url: "https://github.com/other/repo/pull/23" },
     };
     const otherAlias = cacheOtherWorkspace(ws, alias, "other-alias");
-    host.handler = () => ({ github: AVAILABLE, snapshot: snapshot() });
+    setView(() => ({ github: AVAILABLE, snapshot: snapshot() }));
     await service.refresh(ws.id, true);
     expect(fences()).toHaveLength(0);
     expect(t.c.store.workspaces.require(b.id).github).toBeUndefined();
@@ -1225,7 +1260,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
   });
 
   it("clears an old legacy generation without evicting a newer node fence's overlays", async () => {
-    const { host, service, ws } = await setup(AVAILABLE, true);
+    const { service, ws, calls, setView } = await setup(true, true);
     const legacy = unknownSnapshot();
     delete legacy.pullRequest!.nodeId;
     putSnapshot(legacy);
@@ -1233,9 +1268,9 @@ describe("one-time legacy import and stale overlay cleanup", () => {
     service.start();
     const old = fences()[0];
     const gate = deferred<GitHubViewResult>();
-    host.handler = () => gate.promise;
+    setView(() => gate.promise);
     const pending = service.refresh(ws.id, true);
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     t.c.store.db
       .prepare(`INSERT INTO github_merge_fences
         (fence_key, hostname, pull_request_node_id, repository, pr_number, attempt_id,
@@ -1256,13 +1291,13 @@ describe("one-time legacy import and stale overlay cleanup", () => {
   });
 
   it("confirmed success evicts other overlays even when the follow-up read fails", async () => {
-    const { host, service, ws } = await setup();
+    const { service, ws, setView, setMerge } = await setup();
     putSnapshot();
     const b = cacheOtherWorkspace(ws);
-    host.handler = (cmd) =>
-      cmd.type === "workspace.prMerge"
-        ? mergedResult()
-        : { __error: { code: "timeout", message: "read failed" } };
+    setMerge(() => mergedResult());
+    setView(() => {
+      throw new SwitchyardError("timeout", "read failed");
+    });
     expect((await service.merge(ws.id, SHA)).status).toBe("merged");
     expect(fences()).toHaveLength(0);
     expect(t.c.store.workspaces.require(b.id).github).toBeUndefined();
@@ -1275,13 +1310,13 @@ describe("one-time legacy import and stale overlay cleanup", () => {
   it.each(["path", "checkoutId", "archivedAt"] as const)(
     "a workspace %s ABA cannot clear the row or evict another workspace's overlay",
     async (field) => {
-      const { host, service, ws } = await makeUnknown();
+      const { service, ws, calls, setView } = await makeUnknown();
       const b = cacheOtherWorkspace(ws);
       const gate = deferred<GitHubViewResult>();
-      host.handler = () => gate.promise;
+      setView(() => gate.promise);
       const pending = service.refresh(ws.id, true);
       const rejected = expect(pending).rejects.toMatchObject({ code: "conflict" });
-      await until(() => host.commands.length === 2);
+      await until(() => calls.length === 2);
       const original = t.c.store.workspaces.require(ws.id);
       t.c.store.putWorkspace({ ...original, [field]: "changed" });
       t.c.store.putWorkspace(original);
@@ -1295,10 +1330,12 @@ describe("one-time legacy import and stale overlay cleanup", () => {
 
 describe("coordinator GitHub actions", () => {
   it("preserves and marks the last snapshot stale on transport or malformed refresh errors", async () => {
-    const { host, service } = await setup();
+    const { service, setView } = await setup();
     const previous = snapshot();
     putSnapshot(previous);
-    host.handler = () => ({ __error: { code: "timeout", message: "network unavailable" } });
+    setView(() => {
+      throw new SwitchyardError("timeout", "network unavailable");
+    });
     await expect(service.refresh("workspace", true)).rejects.toMatchObject({ code: "timeout" });
     const stale = t.c.store.workspaces.require("workspace").github!;
     expect(stale).toMatchObject({
@@ -1308,55 +1345,54 @@ describe("coordinator GitHub actions", () => {
       checksComplete: false,
       threadsComplete: false,
     });
-    host.handler = () => ({ github: AVAILABLE, snapshot: snapshot({ branch: "wrong" }) });
+    setView(() => ({ github: AVAILABLE, snapshot: snapshot({ branch: "wrong" }) }));
     await expect(service.refresh("workspace", true)).rejects.toMatchObject({ code: "conflict" });
     expect(t.c.store.workspaces.require("workspace").github?.pullRequest).toEqual(
       previous.pullRequest,
     );
   });
 
-  it("accepts a refresh published by the host before its receipt and preserves unrelated workspace writes", async () => {
-    const { host, service } = await setup();
-    host.handler = async () => {
+  it("accepts a refresh published before its receipt and preserves unrelated workspace writes", async () => {
+    const { host, service, setView } = await setup();
+    setView(async () => {
       await host.event("workspace.updated", { path: "/repo/topic", github: snapshot() });
       const ws = t.c.store.workspaces.require("workspace");
       t.c.store.putWorkspace({ ...ws, setup: { state: "succeeded", log: "setup complete" } });
       return { github: AVAILABLE, snapshot: snapshot() };
-    };
+    });
     expect((await service.refresh("workspace", true)).snapshot?.status).toBe("ready");
     expect(t.c.store.workspaces.require("workspace").setup.log).toBe("setup complete");
   });
 
   it("keeps the uncertain merge fence across coordinator restart", async () => {
-    const { host, service, creds } = await setup();
+    const { service, provider, calls, setMerge } = await setup();
     putSnapshot();
-    host.handler = () => NO_REPLY;
+    const gate = deferred<GitHubMergeResult>();
+    setMerge(() => gate.promise);
     const pending = service.merge("workspace", SHA);
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     const dir = t.dir;
     await t.stop();
+    gate.reject(new SwitchyardError("timeout", "Coordinator stopped"));
     expect((await pending).status).toBe("outcome_unknown");
     t = await startCoordinator({
       dir,
       dispatcher: { tickMs: 0 },
       schedulerTickMs: 0,
       projectScanIntervalMs: 0,
+      repositoryProvider: provider,
     });
-    const replacement = new FakeHost(
-      t.c.localUrl.replace("http", "ws"),
-      creds.hostId,
-      creds.credential,
-    );
-    hosts.push(replacement);
-    await replacement.open({ github: AVAILABLE });
     expect(t.c.store.workspaces.require("workspace").github?.reason).toBe(UNKNOWN_MERGE_REASON);
     expect((await t.admin("POST", route("/merge"), { expectedHeadOid: SHA })).body.error.code).toBe(
       "conflict",
     );
-    expect(replacement.commands).toHaveLength(0);
+    expect(calls).toHaveLength(1);
   });
-  it("resolves logs only from stored association and validates returned PR/head", async () => {
-    const { host } = await setup();
+
+  it("resolves logs only from stored association, validates returned PR/head, and works offline", async () => {
+    const { host, creds, calls, setLogs } = await setup();
+    await host.close();
+    await until(() => !t.c.hostHub.isConnected(creds.hostId));
     putSnapshot();
     const logs: GitHubLogs = {
       github: AVAILABLE,
@@ -1371,7 +1407,7 @@ describe("coordinator GitHub actions", () => {
       truncated: false,
       omittedJobs: 0,
     };
-    host.handler = () => logs;
+    setLogs(() => logs);
     expect(
       (await t.admin("POST", route("/failed-logs"), { expectedHeadOid: SHA, path: "/other" }))
         .status,
@@ -1379,18 +1415,19 @@ describe("coordinator GitHub actions", () => {
     expect((await t.admin("POST", route("/failed-logs"), { expectedHeadOid: OTHER })).status).toBe(
       409,
     );
-    expect(host.commands).toHaveLength(0);
+    expect(calls).toHaveLength(0);
     expect((await t.admin("POST", route("/failed-logs"), { expectedHeadOid: SHA })).body).toEqual(
       logs,
     );
-    expect(host.commands[0]?.command).toEqual({
-      type: "workspace.prFailedLogs",
-      path: "/repo/topic",
-      repository: "upstream/app",
-      number: 23,
-      expectedHeadOid: SHA,
+    expect(calls[0]).toMatchObject({
+      type: "prFailedLogs",
+      input: {
+        repository: "upstream/app",
+        number: 23,
+        expectedHeadOid: SHA,
+      },
     });
-    host.handler = () => ({ ...logs, headOid: OTHER });
+    setLogs(() => ({ ...logs, headOid: OTHER }));
     expect((await t.admin("POST", route("/failed-logs"), { expectedHeadOid: SHA })).status).toBe(
       409,
     );
@@ -1398,7 +1435,7 @@ describe("coordinator GitHub actions", () => {
   });
 
   it("requires exact SHA, freshness, complete checks/threads and safe merge state", async () => {
-    const { host } = await setup();
+    const { calls } = await setup();
     for (const data of [
       snapshot({ checksComplete: false }),
       snapshot({ threadsComplete: false }),
@@ -1429,53 +1466,53 @@ describe("coordinator GitHub actions", () => {
       (await t.admin("POST", route("/merge"), { expectedHeadOid: SHA, strategy: "squash" })).status,
     ).toBe(400);
     expect((await t.admin("POST", route("/merge"), { expectedHeadOid: "abc" })).status).toBe(400);
-    expect(host.commands).toHaveLength(0);
+    expect(calls).toHaveLength(0);
   });
 
   it("merges a fork PR once, keeps confirmed success if refresh fails, never accepts tasks", async () => {
-    const { host, service } = await setup();
+    const { service, calls, setView, setMerge } = await setup();
     putSnapshot();
     const before = t.c.store.tasks.list();
-    host.handler = (cmd) =>
-      cmd.type === "workspace.prMerge"
-        ? ({
-            status: "merged",
-            github: AVAILABLE,
-            repository: "upstream/app",
-            number: 23,
-            url: "https://github.com/upstream/app/pull/23",
-            expectedHeadOid: SHA,
-            mergeCommitOid: null,
-            confirmedAt: t.c.store.nowIso(),
-          } satisfies GitHubMergeResult)
-        : { __error: { code: "timeout", message: "refresh timed out" } };
+    setMerge(
+      () =>
+        ({
+          status: "merged",
+          github: AVAILABLE,
+          repository: "upstream/app",
+          number: 23,
+          url: "https://github.com/upstream/app/pull/23",
+          expectedHeadOid: SHA,
+          mergeCommitOid: null,
+          confirmedAt: t.c.store.nowIso(),
+        }) satisfies GitHubMergeResult,
+    );
+    setView(() => {
+      throw new SwitchyardError("timeout", "refresh timed out");
+    });
     expect((await service.merge("workspace", SHA)).status).toBe("merged");
-    expect(host.commands.filter((c) => c.command.type === "workspace.prMerge")).toHaveLength(1);
-    // The cleared attempt's stale overlay is evicted even if the follow-up fetch fails.
+    expect(calls.filter((c) => c.type === "prMerge")).toHaveLength(1);
     expect(t.c.store.workspaces.require("workspace").github).toBeUndefined();
     expect(t.c.store.tasks.list()).toEqual(before);
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
   });
 
-  it("durably fences a merge before send, never replays disconnects, and only explicit refresh unlocks unknown", async () => {
-    const { host, service, creds } = await setup();
+  it("durably fences a merge before send, never retries failures, and only explicit refresh unlocks unknown", async () => {
+    const { host, service, calls, setView, setMerge } = await setup();
     putSnapshot();
-    host.handler = () => NO_REPLY;
+    const gate = deferred<GitHubMergeResult>();
+    setMerge(() => gate.promise);
     const pending = service.merge("workspace", SHA);
-    await until(() => host.commands.length === 1);
+    await until(() => calls.length === 1);
     expect(t.c.store.workspaces.require("workspace").github?.reason).toBe(UNKNOWN_MERGE_REASON);
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
-    await host.close();
+    gate.reject(new SwitchyardError("timeout", "API transport failed"));
     expect((await pending).status).toBe("outcome_unknown");
-    host.handler = () => ({ github: AVAILABLE, snapshot: snapshot() });
-    await host.open({ github: AVAILABLE });
-    expect(t.c.hostHub.isConnected(creds.hostId)).toBe(true);
-    expect(host.commands).toHaveLength(1);
+    setView(() => ({ github: AVAILABLE, snapshot: snapshot() }));
     await host.event("workspace.updated", { path: "/repo/topic", github: snapshot() });
     await service.refresh("workspace");
     expect(t.c.store.workspaces.require("workspace").github?.reason).toBe(UNKNOWN_MERGE_REASON);
-    expect(host.commands.filter((c) => c.command.type === "workspace.prMerge")).toHaveLength(1);
-    host.handler = () => ({
+    expect(calls.filter((c) => c.type === "prMerge")).toHaveLength(1);
+    setView(() => ({
       github: AVAILABLE,
       snapshot: snapshot({
         status: "error",
@@ -1483,10 +1520,10 @@ describe("coordinator GitHub actions", () => {
         checksComplete: false,
         threadsComplete: false,
       }),
-    });
+    }));
     await service.refresh("workspace", true);
     expect(t.c.store.workspaces.require("workspace").github?.reason).toBe(UNKNOWN_MERGE_REASON);
-    host.handler = () => ({ github: AVAILABLE, snapshot: snapshot() });
+    setView(() => ({ github: AVAILABLE, snapshot: snapshot() }));
     await service.refresh("workspace", true);
     expect(t.c.store.workspaces.require("workspace").github?.status).toBe("ready");
   });
@@ -1497,6 +1534,6 @@ describe("coordinator GitHub actions", () => {
     t.c.store.putWorkspace({ ...ws, archivedAt: t.c.store.nowIso() });
     expect((await t.admin("GET", route())).status).toBe(403);
     t.c.store.putWorkspace({ ...ws, projectId: "wrong" });
-    expect((await t.admin("POST", route("/refresh"))).status).toBe(403);
+    expect((await t.admin("POST", route("/refresh"), {})).status).toBe(403);
   });
 });

@@ -8,7 +8,7 @@ import type { SessionContext } from "./hooks";
 /** Owned by the session layout, so discovery also happens with a collapsed inspector. */
 export function usePullRequest(ctx: SessionContext, active: boolean) {
   const workspaceId = ctx.workspace?.id;
-  const online = ctx.link === "connected" && !ctx.workspace?.archivedAt;
+  const online = !ctx.workspace?.archivedAt;
   const [result, setResult] = useState<{ id: string; value: GitHubViewResponse } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -67,7 +67,7 @@ export function usePullRequest(ctx: SessionContext, active: boolean) {
   }, [load]);
 
   const supported =
-    result?.id === workspaceId && result ? result.value.github !== null : !!ctx.host?.github;
+    result?.id === workspaceId && result ? result.value.github?.available === true : true;
   useEffect(() => {
     if (!active || !online || !workspaceId || !supported) return;
     // Let initial discovery finish, then refresh. No overlapping host requests.
@@ -101,7 +101,7 @@ export function usePullRequest(ctx: SessionContext, active: boolean) {
       [workspaceId],
     ),
     pageVisible,
-    github: value ? value.github : (ctx.host?.github ?? null),
+    github: value ? value.github : null,
     error,
     loading,
     reload: useCallback(() => load(true), [load]),

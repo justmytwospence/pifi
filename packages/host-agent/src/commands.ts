@@ -26,7 +26,6 @@ import {
   prepareTrackingBranch,
   worktreeStatus,
 } from "./git.js";
-import type { GitHubService } from "./github.js";
 import type { Logger } from "./logger.js";
 import type { MessageDeliveryWorker } from "./message-delivery.js";
 import { scanProjectFolder } from "./project-folders.js";
@@ -61,18 +60,6 @@ export interface CommandRouterOptions {
   sendReceipt: (receipt: Receipt) => void;
   testHooks?: HostTestHooks;
   delivery?: Pick<MessageDeliveryWorker, "accept" | "getStatus">;
-  github?: Pick<
-    GitHubService,
-    | "refresh"
-    | "failedLogs"
-    | "merge"
-    | "syncIssues"
-    | "describeIssue"
-    | "repoIssuesPage"
-    | "repoIssue"
-    | "startIssue"
-    | "setIssueStatus"
-  >;
   /** Environment for checks. */
   env?: Record<string, string | undefined>;
   /** Timeout per check command (default 30 min). */
@@ -99,12 +86,6 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "workspace.log",
   "workspace.files",
   "workspace.readFile",
-  "workspace.prView",
-  "workspace.prFailedLogs",
-  "tracker.sync",
-  "tracker.describeIssue",
-  "tracker.repoIssuesPage",
-  "tracker.repoIssue",
   "dispatch.reconcile",
 ]);
 /** Read-only commands in flight at once. */
@@ -143,12 +124,6 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "workspace.log",
   "workspace.files",
   "workspace.readFile",
-  "workspace.prView",
-  "workspace.prFailedLogs",
-  "tracker.sync",
-  "tracker.describeIssue",
-  "tracker.repoIssuesPage",
-  "tracker.repoIssue",
 ]);
 
 /** Map any thrown value to a protocol error body. */
@@ -169,7 +144,6 @@ export function toErrorBody(err: unknown): ErrorBody {
  */
 export function queueKey(command: HostCommand): string | null {
   if (READ_ONLY_COMMANDS.has(command.type)) return null;
-  if (command.type === "workspace.prMerge") return `workspace:${command.path}`;
   if (command.type === "checkout.provision") return `checkout:${command.expectedPath}`;
   if (command.type === "session.deliverMessage") return `message:${command.sessionId}`;
   if (command.type === "checks.run") return `checks:${command.sessionId}`;
@@ -551,37 +525,6 @@ export class CommandRouter {
           c.worktreeDir,
         );
         return created;
-      }
-      case "workspace.prView":
-      case "workspace.prFailedLogs":
-      case "workspace.prMerge": {
-        const github = this.opts.github;
-        if (!github)
-          throw new SwitchyardError("unsupported_capability", "GitHub integration is unavailable");
-        if (c.type === "workspace.prView") return github.refresh(c.path);
-        if (c.type === "workspace.prFailedLogs") {
-          const { type: _type, ...request } = c;
-          return github.failedLogs(request);
-        }
-        const { type: _type, ...request } = c;
-        return github.merge(request);
-      }
-      case "tracker.sync":
-      case "tracker.describeIssue":
-      case "tracker.repoIssuesPage":
-      case "tracker.repoIssue":
-      case "tracker.startIssue":
-      case "tracker.setStatus": {
-        const github = this.opts.github;
-        if (!github)
-          throw new SwitchyardError("unsupported_capability", "GitHub integration is unavailable");
-        const { type: _type, ...request } = c;
-        if (c.type === "tracker.sync") return github.syncIssues(request as never);
-        if (c.type === "tracker.describeIssue") return github.describeIssue(request as never);
-        if (c.type === "tracker.repoIssuesPage") return github.repoIssuesPage(request as never);
-        if (c.type === "tracker.repoIssue") return github.repoIssue(request as never);
-        if (c.type === "tracker.startIssue") return github.startIssue(request as never);
-        return github.setIssueStatus(request as never);
       }
       case "tracker.prepareBranch":
         await prepareTrackingBranch(c.checkoutPath, c.branch, c.strict);

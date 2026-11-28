@@ -13,7 +13,7 @@ import {
 export interface GitHubSourceDraft {
   /** Overlaid by the scope form's name (scopeFormLogic.ts). */
   name: string;
-  hostId: string;
+  connectionId: string;
   owner: string;
   /** One owner/name per line; empty: every repository of the owner. */
   repositories: string;
@@ -38,7 +38,7 @@ export interface GitHubSourceDraft {
 
 export type GitHubSourceDraftErrors = Partial<
   Record<
-    "name" | "hostId" | "owner" | "repositories" | "extraRepositories" | "board" | "backlog",
+    "name" | "connectionId" | "owner" | "repositories" | "extraRepositories" | "board" | "backlog",
     string
   >
 >;
@@ -56,12 +56,12 @@ const lines = (text: string) =>
     .filter(Boolean);
 
 /** The draft for a new GitHub scope (`scope` null), or for a scope's source (none yet: defaults). */
-export function draftOf(scope: Scope | null, defaultHostId: string): GitHubSourceDraft {
+export function draftOf(scope: Scope | null, defaultConnectionId = ""): GitHubSourceDraft {
   const t = scope?.source ?? null;
   if (!t)
     return {
       name: scope?.name ?? "",
-      hostId: defaultHostId,
+      connectionId: defaultConnectionId,
       owner: "",
       repositories: "",
       extraRepositories: "",
@@ -79,7 +79,7 @@ export function draftOf(scope: Scope | null, defaultHostId: string): GitHubSourc
     };
   return {
     name: scope?.name ?? "",
-    hostId: t.hostId,
+    connectionId: t.connectionId ?? defaultConnectionId,
     owner: t.owner,
     repositories: (t.repositories ?? []).join("\n"),
     extraRepositories: (t.extraRepositories ?? []).join("\n"),
@@ -102,7 +102,7 @@ export function validateDraft(d: GitHubSourceDraft): GitHubSourceDraftErrors {
   const name = d.name.trim();
   if (!name) e.name = "Enter a name.";
   else if (name.length > 60) e.name = "Use 60 characters or fewer.";
-  if (!d.hostId) e.hostId = "Choose a host.";
+  if (!d.connectionId) e.connectionId = "Choose a GitHub connection.";
   if (!GitHubLogin.safeParse(d.owner.trim()).success)
     e.owner = "Enter a GitHub organization or user name.";
   if (lines(d.repositories).some((r) => !GitHubRepository.safeParse(r).success))
@@ -122,7 +122,7 @@ export function bodyOf(d: GitHubSourceDraft): { name: string; source: GitHubSour
   const repos = lines(d.repositories);
   const board = d.board.trim();
   const source: GitHubSourceInput = {
-    hostId: d.hostId,
+    connectionId: d.connectionId,
     owner: d.owner.trim(),
     repositories: repos.length ? repos : null,
     extraRepositories: lines(d.extraRepositories),
@@ -146,7 +146,7 @@ export function bodyOf(d: GitHubSourceDraft): { name: string; source: GitHubSour
 }
 
 /** Label/value rows describing a scope's GitHub source. */
-export function sourceFacts(t: GitHubSource, hostName: string): [string, string][] {
+export function sourceFacts(t: GitHubSource, connectionLabel?: string): [string, string][] {
   const moves = (() => {
     if (!t.writeBack || !t.board) return "Off";
     const parts = [
@@ -158,6 +158,15 @@ export function sourceFacts(t: GitHubSource, hostName: string): [string, string]
     if (parts.length === 0) return "On, but no columns are set";
     return `${parts.join(", ")}${t.moveShared ? "" : "; never shared cards"}`;
   })();
+  const connectionText = connectionLabel
+    ? t.login
+      ? `${connectionLabel}, signed in as ${t.login}`
+      : `${connectionLabel}, not synced yet`
+    : t.login
+      ? `Signed in as ${t.login}`
+      : t.connectionId
+        ? `${t.connectionId}, not synced yet`
+        : "Not connected (select a GitHub connection)";
   const rows: [string, string][] = [
     [
       "GitHub",
@@ -165,10 +174,7 @@ export function sourceFacts(t: GitHubSource, hostName: string): [string, string]
         t.extraRepositories?.length ? `, plus ${t.extraRepositories.join(", ")}` : ""
       }`,
     ],
-    [
-      "Host",
-      t.login ? `${hostName}, signed in to GitHub as ${t.login}` : `${hostName}, not synced yet`,
-    ],
+    ["Connection", connectionText],
   ];
   if (t.board) {
     rows.push([

@@ -1,8 +1,27 @@
 // @module-tag slow
-import type { GitHubSource, HostCommand, Scope, SyncedIssue, Task } from "@switchyard/protocol";
+import {
+  type GitHubSource,
+  type HostCommand,
+  type IssueDescriptionRequest,
+  type IssueHostSetStatusRequest,
+  type IssueHostSyncRequest,
+  type RepoIssueRequest,
+  type RepoIssuesPageRequest,
+  type Scope,
+  SwitchyardError,
+  type SyncedIssue,
+  type Task,
+} from "@switchyard/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@switchyard/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/index.js";
-import { inScope, issueBranch, mergeSyncResults, repositoryInScope } from "../src/scope-sources.js";
+import {
+  inScope,
+  issueBranch,
+  LEGACY_SOURCE_ERROR,
+  mergeSyncResults,
+  repositoryInScope,
+} from "../src/scope-sources.js";
 import { enrollHost, FakeHost, until } from "./helpers.js";
 import {
   commandsOf,
@@ -58,27 +77,76 @@ function discovered(path: string, branch: string, provenance: "main" | "discover
 }
 
 let h: Harness;
+let provider: FakeRepositoryProvider;
+let connectionId: string;
 let items: SyncedIssue[];
 let truncated: boolean;
-let moves: { status: "moved" } | { status: "skipped"; reason: string };
+let moves: { status: "moved" } | { status: "skipped"; reason: "not_assigned" | "shared" | "stale" };
 let worktrees: { path: string; branch: string }[];
+let repoIssueState: "OPEN" | "CLOSED";
+let syncCalls: IssueHostSyncRequest[];
+let describeCalls: IssueDescriptionRequest[];
+let setStatusCalls: IssueHostSetStatusRequest[];
+let createBranchCalls: Array<{ repository: string; number: number; branch: string; base: string }>;
+let repoIssueCalls: RepoIssueRequest[];
+let repoIssuesPageCalls: RepoIssuesPageRequest[];
 
 beforeEach(async () => {
-  h = await setupHarness();
   items = [];
   truncated = false;
   moves = { status: "moved" };
   worktrees = [];
+  repoIssueState = "OPEN";
+  syncCalls = [];
+  describeCalls = [];
+  setStatusCalls = [];
+  createBranchCalls = [];
+  repoIssueCalls = [];
+  repoIssuesPageCalls = [];
+
+  provider = new FakeRepositoryProvider(
+    () => [fixtureRepository("me", "app")],
+    "github.com",
+    undefined,
+    {
+      syncIssues: (_cid, input) => {
+        syncCalls.push(input);
+        return { login: "me", items, truncated };
+      },
+      describeIssue: (_cid, input) => {
+        describeCalls.push(input);
+        return { body: "markdown", truncated: false };
+      },
+      setIssueStatus: (_cid, input) => {
+        setStatusCalls.push(input);
+        return moves;
+      },
+      createLinkedBranch: (_cid, input) => {
+        createBranchCalls.push(input);
+        items = items.map((i) =>
+          i.number === input.number ? { ...i, branches: [input.branch] } : i,
+        );
+        return { branch: input.branch };
+      },
+      repoIssuesPage: (_cid, input) => {
+        repoIssuesPageCalls.push(input);
+        return { items, nextCursor: null };
+      },
+      repoIssue: (_cid, input) => {
+        repoIssueCalls.push(input);
+        const found = items.find((i) => i.number === input.number);
+        if (!found) throw new SwitchyardError("not_found", "missing");
+        return { state: repoIssueState, issue: found };
+      },
+    },
+  );
+
+  h = await setupHarness({ coordinator: { repositoryProvider: provider } });
+  connectionId = requireService(h.t.c.ctx, "catalog").status().connections[0]!.id;
   const p = h.t.c.store.projects.require(h.project.id);
   h.t.c.store.putProject({ ...p, repoIdentity: `https://github.com/${REPO}` });
   h.override = (cmd: HostCommand) => {
-    if (cmd.type === "tracker.sync") return { login: "me", items, truncated };
     if (cmd.type === "tracker.prepareBranch") return { ok: true };
-    if (cmd.type === "tracker.startIssue") {
-      items = items.map((i) => (i.number === cmd.number ? { ...i, branches: [cmd.branch] } : i));
-      return { branch: cmd.branch };
-    }
-    if (cmd.type === "tracker.setStatus") return moves;
     if (cmd.type === "workspace.create") {
       const path = `${ROOT}/.worktrees/${cmd.branch.replaceAll("/", "-")}`;
       worktrees.push({ path, branch: cmd.branch });
@@ -104,7 +172,7 @@ const sync = async (id: string): Promise<Sourced> => flat(await service().sync(i
 const post = ({ name = "fieldgoal", ...source }: Record<string, unknown> = {}) =>
   h.t.admin("POST", "/api/scopes", {
     name,
-    source: { hostId: h.creds.hostId, owner: "acme", ...source },
+    source: { connectionId, owner: "acme", ...source },
   });
 const patchSource = (id: string, source: Record<string, unknown>) =>
   h.t.admin("PATCH", `/api/scopes/${id}`, { source });
@@ -112,23 +180,23 @@ const patchSource = (id: string, source: Record<string, unknown>) =>
 async function create(body: Record<string, unknown> = {}): Promise<Sourced> {
   const r = await post(body);
   expect(r.status).toBe(201);
-  // The create route starts a sync in the background; let it finish.
-  return sync(r.body.id);
+  const cur = store().scopes.require(r.body.id);
+  if (cur.source && cur.source.lastSyncedAt === null && cur.source.lastError === null) {
+    return sync(r.body.id);
+  }
+  return flat(cur);
 }
 
 describe("issue description", () => {
-  it("reads a stored locator without syncing or changing state", async () => {
+  it("reads a stored locator without syncing, changing state, or requiring a connected host", async () => {
     items = [item(1)];
     const scope = await create({ enabled: false });
     const issue = tracked(scope.id)[0]!;
-    const previous = h.override!;
-    h.override = (cmd, id) =>
-      cmd.type === "tracker.describeIssue"
-        ? { body: "markdown", truncated: false }
-        : previous(cmd, id);
+    await h.host.close();
+    await until(() => store().hosts.require(h.creds.hostId).connectivity !== "connected");
     const before = (store().db.prepare("SELECT COUNT(*) AS n FROM events").get() as { n: number })
       .n;
-    const syncCount = commandsOf(h.host, "tracker.sync").length;
+    const syncCount = syncCalls.length;
     const response = await h.t.admin(
       "GET",
       `/api/issues/${encodeURIComponent(issue.id)}/description`,
@@ -139,10 +207,8 @@ describe("issue description", () => {
       (await h.t.api("GET", `/api/issues/${encodeURIComponent(issue.id)}/description`)).status,
     ).toBe(401);
     expect(response.body).toEqual({ body: "markdown", truncated: false });
-    expect(commandsOf(h.host, "tracker.describeIssue")).toEqual([
-      expect.objectContaining({ repository: REPO, number: 1 }),
-    ]);
-    expect(commandsOf(h.host, "tracker.sync")).toHaveLength(syncCount);
+    expect(describeCalls).toEqual([{ repository: REPO, number: 1 }]);
+    expect(syncCalls).toHaveLength(syncCount);
     expect((store().db.prepare("SELECT COUNT(*) AS n FROM events").get() as { n: number }).n).toBe(
       before,
     );
@@ -154,16 +220,11 @@ describe("issue description", () => {
     items = [item(1)];
     const scope = await create();
     const issue = tracked(scope.id)[0]!;
-    const previous = h.override!;
-    h.override = (cmd, id) =>
-      cmd.type === "tracker.describeIssue"
-        ? { body: "x".repeat(32769), truncated: false }
-        : previous(cmd, id);
+    provider.handlers.describeIssue = () => ({ body: "x".repeat(32769), truncated: false });
     await expect(service().describeIssue(issue.id)).rejects.toThrow();
-    h.override = (cmd, id) => {
-      if (cmd.type !== "tracker.describeIssue") return previous(cmd, id);
+    provider.handlers.describeIssue = () => {
       const current = store().scopes.require(scope.id);
-      store().scopes.upsert({ ...current, source: { ...current.source!, hostId: "other" } });
+      store().scopes.upsert({ ...current, source: { ...current.source!, connectionId: "other" } });
       return { body: "secret", truncated: false };
     };
     await expect(service().describeIssue(issue.id)).rejects.toMatchObject({ code: "conflict" });
@@ -219,7 +280,7 @@ describe("scope source sync", () => {
     );
     expect(r.status).toBe(409);
     expect(r.body.error.message).toMatch(/Prepare a checkout/);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+    expect(createBranchCalls).toHaveLength(0);
     expect(commandsOf(h.host, "tracker.prepareBranch")).toHaveLength(0);
     expect(commandsOf(h.host, "workspace.create")).toHaveLength(0);
   });
@@ -243,21 +304,23 @@ describe("scope source sync", () => {
       name: "Lib",
       repoIdentity: "https://github.com/other/lib",
     });
-    const base = h.override!;
     const lib = item(9, {
       itemId: "I_9",
       repository: "other/lib",
       url: "https://github.com/other/lib/issues/9",
     });
-    h.override = (cmd, id) =>
-      cmd.type === "tracker.sync" && cmd.repositories?.[0] === "other/lib"
-        ? { login: "me", items: [lib], truncated: false }
-        : base(cmd, id);
+    const baseSync = provider.handlers.syncIssues!;
+    provider.handlers.syncIssues = (cid, input) => {
+      if (input.repositories?.[0] === "other/lib") {
+        syncCalls.push(input);
+        return { login: "me", items: [lib], truncated: false };
+      }
+      return baseSync(cid, input);
+    };
     items = [item(1)];
     const t = await create({ extraRepositories: ["other/lib"] });
-    const syncs = commandsOf(h.host, "tracker.sync");
-    expect(syncs).toHaveLength(2);
-    expect(syncs[1]).toMatchObject({ owner: "acme", repositories: ["other/lib"] });
+    expect(syncCalls).toHaveLength(2);
+    expect(syncCalls[1]).toMatchObject({ owner: "acme", repositories: ["other/lib"] });
     expect(
       tracked(t.id)
         .map((x) => x.projectId)
@@ -271,11 +334,13 @@ describe("scope source sync", () => {
     items = [item(1)];
     const t = await create();
     expect(tracked(t.id)).toHaveLength(1);
-    const base = h.override!;
-    h.override = (cmd, id) =>
-      cmd.type === "tracker.sync" && cmd.repositories?.[0] === "other/lib"
-        ? { __error: { code: "internal", message: "boom" } }
-        : base(cmd, id);
+    const baseSync = provider.handlers.syncIssues!;
+    provider.handlers.syncIssues = (cid, input) => {
+      if (input.repositories?.[0] === "other/lib") {
+        throw new SwitchyardError("internal", "boom");
+      }
+      return baseSync(cid, input);
+    };
     items = [];
     await patchSource(t.id, { extraRepositories: ["other/lib"] });
     const after = await sync(t.id);
@@ -303,16 +368,22 @@ describe("scope source sync", () => {
     expect(repositoryInScope({ ...t, repositories: ["acme/app"] }, "acme/b")).toBe(false);
   });
 
-  it("follows a board: one request, scoped to its repositories", async () => {
+  it("follows a board with zero connected hosts: one request, scoped to its repositories", async () => {
+    await h.host.close();
+    await until(() => !h.t.c.hostHub.isConnected(h.creds.hostId));
     items = [item(1), item(2, { repository: "zzz/x", url: "https://github.com/zzz/x/issues/2" })];
     const t = await create({
       board: { projectNumber: 5, backlog: ["Backlog"] },
       follow: "board",
       extraRepositories: ["other/lib"],
+      worktrees: false,
     });
-    const syncs = commandsOf(h.host, "tracker.sync");
-    expect(syncs).toHaveLength(1);
-    expect(syncs[0]).toMatchObject({ follow: "board", backlog: ["Backlog"], repositories: null });
+    expect(syncCalls).toHaveLength(1);
+    expect(syncCalls[0]).toMatchObject({
+      follow: "board",
+      backlog: ["Backlog"],
+      repositories: null,
+    });
     expect(tracked(t.id)).toHaveLength(1);
     expect(t.lastError).toBeNull();
   });
@@ -327,7 +398,7 @@ describe("scope source sync", () => {
       }),
     ];
     const t = await create({ board: { projectNumber: 5, priorityField: "Priority" } });
-    expect(commandsOf(h.host, "tracker.sync")[0]).toMatchObject({
+    expect(syncCalls[0]).toMatchObject({
       board: { priorityField: "Priority" },
     });
     expect(tracked(t.id)[0]).toMatchObject({
@@ -342,11 +413,34 @@ describe("scope source sync", () => {
     expect(r.status).toBe(400);
   });
 
-  it("explains a host too old to follow a board", async () => {
-    await h.host.close();
-    await h.host.open({ features: ["agentRequests.v1", "policies.v1", "trackers.v1"] });
-    const t = await create({ board: { projectNumber: 5 }, follow: "board" });
-    expect(t.lastError).toMatch(/does not support following a board or backlog columns/);
+  it("records a guidance error for legacy hostId-only scopes without crashing", async () => {
+    const now = store().nowIso();
+    store().putScope({
+      id: "scp_legacy_host",
+      name: "legacy-host",
+      mode: "all",
+      projectIds: [h.project.id],
+      hostIds: null,
+      sessionIds: [],
+      source: {
+        kind: "github",
+        hostId: h.creds.hostId,
+        owner: "acme",
+        repositories: null,
+        board: null,
+        writeBack: false,
+        moveShared: true,
+        enabled: true,
+        login: null,
+        lastSyncedAt: null,
+        lastError: null,
+      },
+      createdAt: now,
+      updatedAt: now,
+    });
+    const after = await sync("scp_legacy_host");
+    expect(after.lastError).toBe(LEGACY_SOURCE_ERROR);
+    await expect(service().tick()).resolves.toBeUndefined();
   });
 
   it("reports issues in repositories without a project", async () => {
@@ -360,7 +454,7 @@ describe("scope source sync", () => {
     items = [item(1, { branches: ["feat/x"] })];
     const t = await create();
     expect(commandsOf(h.host, "tracker.prepareBranch")).toEqual([
-      expect.objectContaining({ checkoutPath: ROOT, branch: "feat/x" }),
+      expect.objectContaining({ checkoutPath: ROOT, branch: "feat/x", strict: true }),
     ]);
     expect(commandsOf(h.host, "workspace.create")).toHaveLength(1);
     const [issue] = tracked(t.id);
@@ -471,16 +565,18 @@ describe("scope source sync", () => {
     expect(store().scopes.require(t.id).source?.lastSyncedAt).toBe(after.lastSyncedAt);
     expect(events()).toBe(before);
     // An error is a change clients must see.
-    await h.host.close();
+    provider.handlers.syncIssues = () => {
+      throw new Error("GitHub API rate limit exceeded");
+    };
     await sync(t.id);
     expect(events()).toBe(before + 1);
   });
 
-  it("explains a host without GitHub issue sync", async () => {
-    await h.host.close();
-    await h.host.open({ features: ["agentRequests.v1", "policies.v1"] });
+  it("records an error when the scope's GitHub connection is disconnected", async () => {
     const t = await create();
-    expect(t.lastError).toMatch(/does not support GitHub issue sync; upgrade its host agent/);
+    await requireService(h.t.c.ctx, "catalog").disconnect(connectionId);
+    const after = await sync(t.id);
+    expect(after.lastError).toMatch(/disconnected/i);
   });
 
   it("rejects duplicate names", async () => {
@@ -527,22 +623,26 @@ describe("open", () => {
     const [issue] = tracked(t.id);
     const r = await h.t.admin("POST", `/api/issues/${encodeURIComponent(issue!.id)}/open`, {});
     expect(r.status).toBe(409);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+    expect(createBranchCalls).toHaveLength(0);
   });
 
-  it("creates the linked branch with gh, then opens a session in its worktree", async () => {
+  it("creates the linked branch via direct provider API, then prepares and opens a session in its worktree", async () => {
     items = [item(4, { title: "Fix: the login page!" })];
     const t = await create();
     const [issue] = tracked(t.id);
     const r = await h.t.admin("POST", `/api/issues/${encodeURIComponent(issue!.id)}/open`, {});
     expect(r.status).toBe(202);
-    expect(commandsOf(h.host, "tracker.startIssue")[0]?.strict).toBeUndefined();
-    expect(commandsOf(h.host, "tracker.startIssue")[0]).toMatchObject({
-      repository: REPO,
-      number: 4,
-      branch: "4-fix-the-login-page",
-      base: "main",
-    });
+    expect(createBranchCalls).toEqual([
+      {
+        repository: REPO,
+        number: 4,
+        branch: "4-fix-the-login-page",
+        base: "main",
+      },
+    ]);
+    expect(commandsOf(h.host, "tracker.prepareBranch")).toEqual([
+      expect.objectContaining({ checkoutPath: ROOT, branch: "4-fix-the-login-page", strict: true }),
+    ]);
     expect(r.body).toMatchObject({ created: true, session: { title: "#4 Fix: the login page!" } });
     expect(commandsOf(h.host, "workspace.create")).toEqual([
       expect.objectContaining({ branch: "4-fix-the-login-page" }),
@@ -560,19 +660,33 @@ describe("open", () => {
     const second = await h.t.admin("POST", path, {});
     expect(second.status).toBe(200);
     expect(second.body).toMatchObject({ created: false, session: { id: first.body.session.id } });
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(1);
+    expect(createBranchCalls).toHaveLength(1);
   });
 
-  it("works without a checkout on the source's host", async () => {
-    items = [item(5, { title: "Local only" })];
+  it("creates the linked branch directly and prepares on whichever host has the checkout", async () => {
+    items = [item(5, { title: "Remote linked" })];
     const t = await create();
     const host2 = await secondHost({ defaultHost: true });
     store().checkouts.delete(h.project.checkouts[0]!.id);
     const [issue] = tracked(t.id);
     const r = await h.t.admin("POST", `/api/issues/${encodeURIComponent(issue!.id)}/open`, {});
     expect(r.status).toBe(202);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
-    expect(store().issues.require(issue!.id).branch).toBe(issueBranch(5, "Local only"));
+    expect(createBranchCalls).toEqual([
+      {
+        repository: REPO,
+        number: 5,
+        branch: issueBranch(5, "Remote linked"),
+        base: "main",
+      },
+    ]);
+    expect(commandsOf(host2, "tracker.prepareBranch")).toEqual([
+      expect.objectContaining({
+        checkoutPath: "/other/app",
+        branch: issueBranch(5, "Remote linked"),
+        strict: true,
+      }),
+    ]);
+    expect(store().issues.require(issue!.id).branch).toBe(issueBranch(5, "Remote linked"));
     await until(() => commandsOf(host2, "workspace.create").length === 1);
     await host2.close();
   });
@@ -601,36 +715,8 @@ const repoOpen = (number: number) => `${repoIssues()}/${number}/open`;
 const trackedOpen = (id: string) => `/api/issues/${encodeURIComponent(id)}/open`;
 const sessionWork = (id: string) => `/api/sessions/${id}/issue-work`;
 
-async function enableRepoIssues(host = h.host) {
-  await host.close();
-  await host.open({
-    features: [
-      "agentRequests.v1",
-      "policies.v1",
-      "trackers.v1",
-      "trackers.board.v1",
-      "trackers.description.v1",
-      "trackers.repositoryIssues.v1",
-    ],
-  });
-}
-
-function serveRepoIssues(state: "OPEN" | "CLOSED" = "OPEN") {
-  const previous = h.override!;
-  h.override = (cmd, id) => {
-    if (cmd.type === "tracker.repoIssue") {
-      const issue = items.find((i) => i.number === cmd.number);
-      return issue ? { state, issue } : { __error: { code: "not_found", message: "missing" } };
-    }
-    if (cmd.type === "tracker.repoIssuesPage") return { items, nextCursor: null };
-    return previous(cmd, id);
-  };
-}
-
 describe("shared issue work", () => {
   it("requires an authenticated project-bound fresh locator and an open, unmerged issue", async () => {
-    await enableRepoIssues();
-    serveRepoIssues();
     items = [item(10)];
     const open = (expectedNodeId: string) => h.t.admin("POST", repoOpen(10), { expectedNodeId });
     expect((await h.t.api("POST", repoOpen(10), { expectedNodeId: "I_10" })).status).toBe(401);
@@ -660,17 +746,15 @@ describe("shared issue work", () => {
     items = [];
     expect((await open("I_10")).status).toBe(409);
     items = [item(10)];
-    serveRepoIssues("CLOSED");
+    repoIssueState = "CLOSED";
     expect((await open("I_10")).status).toBe(409);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+    expect(createBranchCalls).toHaveLength(0);
     expect(commandsOf(h.host, "tracker.prepareBranch")).toHaveLength(0);
     expect(commandsOf(h.host, "workspace.create")).toHaveLength(0);
     expect(store().listIssueWork(h.project.id)).toEqual([]);
   });
 
   it("serializes repo and board starts, reuses the pending session, and reconciles attachment", async () => {
-    await enableRepoIssues();
-    serveRepoIssues();
     items = [item(12, { title: "Start me", board: board("Todo") })];
     const firstScope = await create({ name: "first", worktrees: false });
     const otherScope = await create({ name: "other", worktrees: false });
@@ -678,16 +762,24 @@ describe("shared issue work", () => {
     const [otherIssue] = tracked(otherScope.id);
     const gh = Promise.withResolvers<void>();
     const workspace = Promise.withResolvers<void>();
+    const baseCreate = provider.handlers.createLinkedBranch!;
+    provider.handlers.createLinkedBranch = async (_cid, input) => {
+      createBranchCalls.push(input);
+      await gh.promise;
+      items = items.map((i) =>
+        i.number === input.number ? { ...i, branches: [input.branch] } : i,
+      );
+      return { branch: input.branch };
+    };
     const previous = h.override!;
     h.override = async (cmd, id) => {
-      if (cmd.type === "tracker.startIssue") await gh.promise;
       if (cmd.type === "workspace.create") await workspace.promise;
       return previous(cmd, id);
     };
-    const syncCount = commandsOf(h.host, "tracker.sync").length;
+    const syncCount = syncCalls.length;
     const repo = h.t.admin("POST", repoOpen(12), { expectedNodeId: "I_12", prompt: "only once" });
     try {
-      await until(() => commandsOf(h.host, "tracker.startIssue").length === 1);
+      await until(() => createBranchCalls.length === 1);
       const trackedRequest = h.t.admin("POST", trackedOpen(firstIssue!.id), {
         prompt: "do not replay",
       });
@@ -697,13 +789,13 @@ describe("shared issue work", () => {
       expect(reused.status).toBe(200);
       const id = started.body.session.id;
       expect(reused.body).toMatchObject({ created: false, session: { id, workspaceId: null } });
-      expect(commandsOf(h.host, "tracker.startIssue")).toEqual([
-        expect.objectContaining({ strict: true, branch: "12-start-me" }),
+      expect(createBranchCalls).toEqual([
+        expect.objectContaining({ repository: REPO, number: 12, branch: "12-start-me" }),
       ]);
       expect(commandsOf(h.host, "tracker.prepareBranch")).toEqual([
         expect.objectContaining({ strict: true, branch: "12-start-me" }),
       ]);
-      expect(commandsOf(h.host, "tracker.sync")).toHaveLength(syncCount);
+      expect(syncCalls).toHaveLength(syncCount);
       expect(store().getIssueWork(h.project.id, "I_12")).toMatchObject({ pendingSessionId: id });
       expect((await h.t.api("GET", sessionWork(id))).status).toBe(401);
       expect((await h.t.admin("GET", sessionWork(id))).body).toMatchObject({
@@ -734,7 +826,7 @@ describe("shared issue work", () => {
         board: board("Todo"),
       });
       expect(commandsOf(h.host, "session.start")[0]?.initialPrompt).toBe("only once");
-      expect(commandsOf(h.host, "tracker.setStatus")).toHaveLength(0);
+      expect(setStatusCalls).toHaveLength(0);
       await h.t.admin("DELETE", `/api/scopes/${firstScope.id}`);
       await h.t.admin("DELETE", `/api/scopes/${otherScope.id}`);
       expect((await h.t.admin("GET", sessionWork(id))).body).toMatchObject({
@@ -744,6 +836,7 @@ describe("shared issue work", () => {
         board: null,
       });
     } finally {
+      provider.handlers.createLinkedBranch = baseCreate;
       gh.resolve();
       workspace.resolve();
       await repo;
@@ -751,24 +844,29 @@ describe("shared issue work", () => {
   });
 
   it("rereads the remote and reuses a branch after a lost start receipt and a failed pre-workspace session", async () => {
-    await enableRepoIssues();
-    serveRepoIssues();
     items = [item(14)];
     const scope = await create({ worktrees: false });
     const trackedPath = trackedOpen(tracked(scope.id)[0]!.id);
+    const baseCreate = provider.handlers.createLinkedBranch!;
+    provider.handlers.createLinkedBranch = (_cid, input) => {
+      createBranchCalls.push(input);
+      // Simulate the branch actually being created on GitHub before the API receipt was lost.
+      items = items.map((i) =>
+        i.number === input.number ? { ...i, branches: [input.branch] } : i,
+      );
+      throw new SwitchyardError("timeout", "receipt lost");
+    };
     const previous = h.override!;
     h.override = (cmd, id) => {
-      const result = previous(cmd, id);
-      if (cmd.type === "tracker.startIssue")
-        return { __error: { code: "timeout", message: "receipt lost" } };
       if (cmd.type === "workspace.create")
         return { __error: { code: "conflict", message: "worktree failed" } };
-      return result;
+      return previous(cmd, id);
     };
     const uncertain = await h.t.admin("POST", repoOpen(14), { expectedNodeId: "I_14" });
     expect(uncertain.body.error.code).toBe("timeout");
     expect(store().getIssueWork(h.project.id, "I_14")).toBeUndefined();
     expect(commandsOf(h.host, "workspace.create")).toHaveLength(0);
+    provider.handlers.createLinkedBranch = baseCreate;
     const first = await h.t.admin("POST", trackedPath, {});
     expect(first.status).toBe(202);
     const failed = first.body.session.id;
@@ -784,7 +882,7 @@ describe("shared issue work", () => {
     const second = await h.t.admin("POST", repoOpen(14), { expectedNodeId: "I_14" });
     expect(second.status).toBe(202);
     expect(second.body.session.id).not.toBe(failed);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(1);
+    expect(createBranchCalls).toHaveLength(1);
     await until(() => store().sessions.require(second.body.session.id).workspaceId !== null);
   });
 
@@ -804,7 +902,7 @@ describe("shared issue work", () => {
     store().putScope(sourceRow);
     items = [item(16)];
     expect((await h.t.admin("POST", path, {})).status).toBe(409);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+    expect(createBranchCalls).toHaveLength(0);
     expect(store().listIssueWork(h.project.id)).toEqual([]);
     const started = await h.t.admin("POST", trackedOpen(second!.id), {});
     expect(started.status).toBe(202);
@@ -813,27 +911,27 @@ describe("shared issue work", () => {
     expect(reused.body).toMatchObject({ created: false, session: { id: started.body.session.id } });
   });
 
-  it("requires a capable destination before github mutation, then separates read and work hosts", async () => {
-    await enableRepoIssues();
-    serveRepoIssues();
+  it("requires a connected destination before github mutation, then prepares on the chosen work host", async () => {
     items = [item(17)];
     const other = await secondHost({ defaultHost: true });
     try {
-      const oldDestination = await h.t.admin("POST", repoOpen(17), { expectedNodeId: "I_17" });
-      expect(oldDestination.body.error.code).toBe("unsupported_capability");
-      expect(commandsOf(h.host, "tracker.repoIssue")).toHaveLength(1);
-      expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+      await other.close();
+      await until(() => !h.t.c.hostHub.isConnected(other.hostId));
+      const offlineDestination = await h.t.admin("POST", repoOpen(17), { expectedNodeId: "I_17" });
+      expect(offlineDestination.body.error.code).toBe("host_unreachable");
+      expect(repoIssueCalls).toHaveLength(1);
+      expect(createBranchCalls).toHaveLength(0);
       expect(commandsOf(other, "workspace.create")).toHaveLength(0);
       expect(store().listIssueWork(h.project.id)).toEqual([]);
-      await enableRepoIssues(other);
-      // Force the capable non-default host for work, leaving the default as the GitHub reader.
+
+      // Target the connected non-default host while default host stays offline.
       const result = await h.t.admin("POST", repoOpen(17), {
         expectedNodeId: "I_17",
         hostId: h.host.hostId,
       });
       expect(result.status, JSON.stringify(result.body.error)).toBe(202);
-      expect(commandsOf(other, "tracker.startIssue")).toEqual([
-        expect.objectContaining({ strict: true, checkoutPath: "/other/app" }),
+      expect(createBranchCalls).toEqual([
+        { repository: REPO, number: 17, branch: "17-issue-17", base: "main" },
       ]);
       expect(commandsOf(h.host, "tracker.prepareBranch")).toEqual([
         expect.objectContaining({ strict: true, branch: "17-issue-17" }),
@@ -846,8 +944,6 @@ describe("shared issue work", () => {
   });
 
   it("rejects an unregistered discoverable collision without importing or starting it", async () => {
-    await enableRepoIssues();
-    serveRepoIssues();
     items = [item(18)];
     const previous = h.override!;
     h.override = (cmd, id) =>
@@ -855,7 +951,7 @@ describe("shared issue work", () => {
         ? [discovered(`${ROOT}/other`, "18-issue-18", "discovered")]
         : previous(cmd, id);
     expect((await h.t.admin("POST", repoOpen(18), { expectedNodeId: "I_18" })).status).toBe(409);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+    expect(createBranchCalls).toHaveLength(0);
     expect(
       store()
         .workspaces.list()
@@ -865,8 +961,6 @@ describe("shared issue work", () => {
   });
 
   it("persists a confirmed branch but refuses a failed strict preparation", async () => {
-    await enableRepoIssues();
-    serveRepoIssues();
     items = [item(19)];
     const previous = h.override!;
     h.override = (cmd, id) =>
@@ -891,7 +985,7 @@ describe("shared issue work", () => {
     await until(() => store().sessions.require(unrelated.body.session.id).workspaceId !== null);
     expect((await h.t.admin("GET", sessionWork(unrelated.body.session.id))).body).toBeNull();
     expect((await h.t.admin("POST", repoOpen(19), { expectedNodeId: "I_19" })).status).toBe(409);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(1);
+    expect(createBranchCalls).toHaveLength(1);
   });
 });
 
@@ -968,8 +1062,6 @@ describe("manual links", () => {
   });
 
   it("overlays a GitHub link read-only, then reconciles the durable and tracked links on open", async () => {
-    await enableRepoIssues();
-    serveRepoIssues();
     items = [item(9)];
     const scope = await create({ worktrees: false });
     const [issue] = tracked(scope.id);
@@ -1005,7 +1097,7 @@ describe("manual links", () => {
     const reused = await h.t.admin("POST", trackedOpen(issue!.id), {});
     expect(reused.body).toMatchObject({ created: false, session: { id: opened.body.session.id } });
     expect(store().getIssueWork(h.project.id, "I_9")?.branch).toBe("remote");
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+    expect(createBranchCalls).toHaveLength(0);
   });
 
   it("unlinks a manual link, and refuses when GitHub links the branch", async () => {
@@ -1025,7 +1117,7 @@ describe("manual links", () => {
 });
 
 describe("work host", () => {
-  it("makes the worktree on the project's default host, not the source's", async () => {
+  it("makes the worktree on the project's default host", async () => {
     const host2 = await secondHost({ defaultHost: true });
     items = [item(1, { branches: ["feat/y"] })];
     await create();
@@ -1064,9 +1156,8 @@ describe("board write-back", () => {
   it("moves the card once a worktree exists, once", async () => {
     items = [item(1, { branches: ["feat/x"], board: board("Todo") })];
     const t = await create(withBoard);
-    const moved = commandsOf(h.host, "tracker.setStatus");
-    expect(moved).toHaveLength(1);
-    expect(moved[0]).toMatchObject({
+    expect(setStatusCalls).toHaveLength(1);
+    expect(setStatusCalls[0]).toMatchObject({
       optionId: "o-In progress",
       expectedOptionId: "o-Todo",
       login: "me",
@@ -1076,13 +1167,13 @@ describe("board write-back", () => {
     expect(tracked(t.id)[0]!.board!.status).toBe("In progress");
     // A person moves it back on GitHub: Switchyard does not fight them.
     await sync(t.id);
-    expect(commandsOf(h.host, "tracker.setStatus")).toHaveLength(1);
+    expect(setStatusCalls).toHaveLength(1);
   });
 
   it("moves unassigned cards when following the board", async () => {
     items = [item(1, { branches: ["feat/x"], board: board("Todo") })];
     await create({ ...withBoard, follow: "board" });
-    expect(commandsOf(h.host, "tracker.setStatus")[0]).toMatchObject({ allowUnassigned: true });
+    expect(setStatusCalls[0]).toMatchObject({ allowUnassigned: true });
   });
 
   it("moves to review once a pull request is open", async () => {
@@ -1099,7 +1190,7 @@ describe("board write-back", () => {
       }),
     ];
     await create(withBoard);
-    expect(commandsOf(h.host, "tracker.setStatus")[0]).toMatchObject({ optionId: "o-Review" });
+    expect(setStatusCalls[0]).toMatchObject({ optionId: "o-Review" });
   });
 
   it("retries a stale move on the next sync, but not a shared one", async () => {
@@ -1107,17 +1198,17 @@ describe("board write-back", () => {
     moves = { status: "skipped", reason: "stale" };
     const t = await create(withBoard);
     await sync(t.id);
-    expect(commandsOf(h.host, "tracker.setStatus")).toHaveLength(2);
+    expect(setStatusCalls).toHaveLength(2);
     moves = { status: "skipped", reason: "shared" };
     await sync(t.id);
     await sync(t.id);
-    expect(commandsOf(h.host, "tracker.setStatus")).toHaveLength(3);
+    expect(setStatusCalls).toHaveLength(3);
   });
 
   it("does nothing without write-back", async () => {
     items = [item(1, { branches: ["feat/x"], board: board("Todo") })];
     await create({ board: withBoard.board });
-    expect(commandsOf(h.host, "tracker.setStatus")).toHaveLength(0);
+    expect(setStatusCalls).toHaveLength(0);
   });
 
   it("does not write back or open work for a delisted project", async () => {
@@ -1136,13 +1227,15 @@ describe("board write-back", () => {
     ).toBe(409);
     await sync(scope.id);
     expect(store().scopes.require(scope.id).projectIds).toEqual([]);
-    expect(commandsOf(h.host, "tracker.setStatus")).toHaveLength(0);
-    expect(commandsOf(h.host, "tracker.startIssue")).toHaveLength(0);
+    expect(setStatusCalls).toHaveLength(0);
+    expect(createBranchCalls).toHaveLength(0);
   });
 
-  it("sets a column by hand and maps skips to conflicts", async () => {
+  it("sets a column by hand with zero connected hosts and maps skips to conflicts", async () => {
     items = [item(1, { board: board("Todo") })];
     const t = await create(withBoard);
+    await h.host.close();
+    await until(() => !h.t.c.hostHub.isConnected(h.creds.hostId));
     const [issue] = tracked(t.id);
     const path = `/api/issues/${encodeURIComponent(issue!.id)}/status`;
     const ok = await h.t.admin("POST", path, { status: "review" });

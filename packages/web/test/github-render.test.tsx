@@ -1,10 +1,15 @@
-import type { Workspace, WorkspaceGitHub } from "@switchyard/protocol";
+import type { CatalogConnectionStatus, Workspace, WorkspaceGitHub } from "@switchyard/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionContext } from "../src/features/code/hooks";
 import { GitHubStatus, PullRequest } from "../src/features/code/PullRequest";
 import type { PullRequestState } from "../src/features/code/usePullRequest";
+import {
+  CatalogConnections,
+  CatalogConnectPat,
+  GITHUB_NEW_PAT_URL,
+} from "../src/features/settings/CatalogConnections";
 import { session } from "./fixtures";
 import { check, snapshot as legacySnapshot, NOW } from "./github-fixtures";
 
@@ -84,7 +89,10 @@ describe("PR inspector rendering", () => {
     for (const s of [
       state({ snapshot: null, github: null }),
       state({ snapshot: snapshot({ pullRequest: null, checks: [], threads: [] }) }),
-      state({ snapshot: null, github: { available: false, reason: "Sign in with gh" } }),
+      state({
+        snapshot: null,
+        github: { available: false, reason: "Connect GitHub in Settings › Projects." },
+      }),
     ]) {
       const html = renderToStaticMarkup(<GitHubStatus ctx={context()} state={s} />);
       expect(html).toContain("Refresh");
@@ -117,7 +125,7 @@ describe("PR inspector rendering", () => {
     expect(html).toContain("A useful change");
     expect(mergeDisabled(html)).toBe(true);
   });
-  it("labels stale no-PR snapshots and offline caches instead of presenting a fresh absence", () => {
+  it("labels stale no-PR snapshots without blocking PRs when the host is offline", () => {
     const html = render(
       state({
         snapshot: snapshot({
@@ -131,7 +139,15 @@ describe("PR inspector rendering", () => {
     expect(html).toContain("No pull request is associated");
     expect(html).toContain("Stale");
     expect(html).toContain("Attempted");
-    expect(render(state(), context({ link: "unreachable" }))).toContain("Host offline");
+
+    const offlineHtml = render(state(), context({ link: "unreachable" }));
+    expect(offlineHtml).not.toContain("· Host offline");
+    expect(offlineHtml).not.toContain("Host is offline.");
+    expect(offlineHtml).not.toContain("· Stale");
+    expect(offlineHtml).toContain("Agent prompts: Host offline: host is unreachable");
+    expect(offlineHtml).not.toMatch(/<button[^>]*disabled=""[^>]*>Refresh<\/button>/);
+    expect(mergeDisabled(offlineHtml)).toBe(false);
+    expect(offlineHtml).toMatch(/<button[^>]*disabled=""[^>]*>Resolve review comments<\/button>/);
   });
   it("invalidates actions when the workspace branch changes independently of a cached snapshot", () => {
     const ctx = context();
@@ -155,9 +171,17 @@ describe("PR inspector rendering", () => {
     expect(html).toContain("Review threads are unavailable, not confirmed empty");
     expect(html).toContain("Partial data");
   });
-  it("disables actions for offline, archived and read-only sessions", () => {
+  it("disables actions when GitHub is unavailable or session is archived/read-only", () => {
+    const unavailable = render(
+      state({
+        github: { available: false, reason: "Connect GitHub in Settings › Projects." },
+      }),
+    );
+    expect(unavailable).toContain("Connect GitHub in Settings › Projects.");
+    expect(mergeDisabled(unavailable)).toBe(true);
+    expect(unavailable).toMatch(/<button[^>]*disabled=""[^>]*>Resolve review comments<\/button>/);
+
     for (const ctx of [
-      context({ link: "unreachable" }),
       context({ session: session("s", { readOnly: true }) }),
       context({ session: session("s", { archivedAt: new Date(NOW).toISOString() }) }),
     ]) {
@@ -165,5 +189,64 @@ describe("PR inspector rendering", () => {
       expect(mergeDisabled(html)).toBe(true);
       expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Resolve review comments<\/button>/);
     }
+  });
+});
+
+describe("CatalogConnections rendering", () => {
+  it("shows connection kind badges, Edit repositories for PATs, and the PAT connect link", () => {
+    const connections: CatalogConnectionStatus[] = [
+      {
+        id: "cat_app",
+        kind: "github_app",
+        account: "spencer",
+        accountType: "personal",
+        state: "ready",
+        lastSyncedAt: new Date(NOW).toISOString(),
+        lastError: null,
+        installUrl: null,
+        manageUrl: "https://github.com/settings/installations/1",
+        selection: null,
+      },
+      {
+        id: "cat_pat",
+        kind: "pat",
+        account: "work-spencer",
+        accountType: "personal",
+        state: "ready",
+        lastSyncedAt: new Date(NOW).toISOString(),
+        lastError: null,
+        installUrl: null,
+        manageUrl: "https://github.com/settings/tokens",
+        selection: { owners: ["vcomedia"], repositories: ["VO-Health/datasync"] },
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <CatalogConnections
+          catalog={{
+            inventory: { available: true, connections, conflicts: [] },
+            error: null,
+            reload: vi.fn(),
+          }}
+          projects={[]}
+        />
+      </MemoryRouter>,
+    );
+    expect(html).toContain("GitHub App");
+    expect(html).toContain("Personal token");
+    expect(html).toContain("Edit repositories");
+    expect(html).toContain("Add Personal Token");
+    expect(html).toContain('href="/settings/projects/connect/pat"');
+  });
+
+  it("renders the PAT connection form with a GitHub token creation link", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <CatalogConnectPat />
+      </MemoryRouter>,
+    );
+    expect(html).toContain("Connect with Personal Access Token");
+    expect(html).toContain(GITHUB_NEW_PAT_URL.replaceAll("&", "&amp;"));
+    expect(html).toContain("Personal access token");
   });
 });

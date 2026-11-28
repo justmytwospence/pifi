@@ -1,5 +1,7 @@
 // @module-tag slow
+import { connectFixtureCatalog, FakeRepositoryProvider } from "@switchyard/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
+import { getService } from "../src/services.js";
 import {
   enrollDevice,
   enrollHost,
@@ -24,10 +26,10 @@ const enc = encodeURIComponent;
 const report = { kind: "herdr", name: "default", machine: "mac" };
 
 async function githubScope(c: TestCoordinator): Promise<string> {
-  const host = await enrollHost(c);
+  const connectionId = await connectFixtureCatalog(getService(c.c.ctx, "catalog")!);
   const r = await c.admin("POST", "/api/scopes", {
     name: "work",
-    source: { hostId: host.hostId, owner: "acme", enabled: false },
+    source: { connectionId, owner: "acme", enabled: false },
   });
   expect(r.status).toBe(201);
   return r.body.id as string;
@@ -35,7 +37,10 @@ async function githubScope(c: TestCoordinator): Promise<string> {
 
 describe("0.20 clients", () => {
   it("lists views, trackers and terminals in 0.20 shapes", async () => {
-    t = await startCoordinator({ scopeSyncTickMs: 0 });
+    t = await startCoordinator({
+      scopeSyncTickMs: 0,
+      repositoryProvider: new FakeRepositoryProvider(() => []),
+    });
     const work = await githubScope(t);
     const scratch = (await t.admin("POST", "/api/scopes", { name: "scratch", mode: "pinned" })).body
       .id as string;
@@ -56,7 +61,7 @@ describe("0.20 clients", () => {
       provider: "github",
       owner: "acme",
       enabled: false,
-      login: null,
+      login: "switchyard-fixture",
     });
     expect("kind" in trackers[0]).toBe(false);
 

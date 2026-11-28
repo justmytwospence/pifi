@@ -12,7 +12,7 @@ import {
 const T = "2026-11-02T10:00:00.000Z";
 const source: GitHubSource = {
   kind: "github",
-  hostId: "hst_1",
+  connectionId: "cat_1",
   owner: "acme",
   repositories: null,
   extraRepositories: [],
@@ -39,7 +39,7 @@ const scope = (over: Partial<Scope> = {}): Scope => ({
   ...over,
 });
 const draft = (over: Partial<ScopeDraft> = {}): ScopeDraft => ({
-  ...scopeDraftOf(null, "hst_1"),
+  ...scopeDraftOf(null, "cat_1"),
   name: "work",
   ...over,
 });
@@ -64,7 +64,7 @@ describe("scope form", () => {
     expect(scopeBodyOf(draft({ contents: "pins" }), null)).toMatchObject({ mode: "pinned" });
     const d = draft({ contents: "github" });
     const body = scopeBodyOf({ ...d, github: { ...d.github, owner: "acme" } }, null);
-    expect(body).toMatchObject({ mode: "all", source: { owner: "acme", hostId: "hst_1" } });
+    expect(body).toMatchObject({ mode: "all", source: { owner: "acme", connectionId: "cat_1" } });
     expect("projectIds" in body).toBe(false);
   });
 

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SwitchyardError } from "@switchyard/protocol";
 import { makeRepo, type TempRepo } from "@switchyard/test-fixtures";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   assertLocalBranchAbsent,
   copyWorktreeIncludes,
@@ -30,7 +30,6 @@ import {
   validateBranch,
   worktreeStatus,
 } from "../src/git.js";
-import { GitHubService } from "../src/github.js";
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, {
@@ -570,27 +569,6 @@ describe("worktrees", () => {
     // A second call keeps the local branch.
     await prepareTrackingBranch(r.path, "feat/remote");
     expect(git(r.path, ["rev-parse", "refs/heads/feat/remote"]).trim()).toBe(remoteHead);
-  });
-
-  it("rejects a generated local ref before running gh in strict mode", async () => {
-    git(r.path, ["branch", "12-existing"]);
-    const runner = vi.fn(async () => ({ code: 0, stdout: "", stderr: "" }));
-    const service = new GitHubService({ runner });
-    const request = {
-      checkoutPath: r.path,
-      repository: "acme/app",
-      number: 12,
-      branch: "12-existing",
-      base: "main",
-    };
-    try {
-      await expectCode(service.startIssue({ ...request, strict: true }), "conflict");
-      expect(runner).not.toHaveBeenCalled();
-      await service.startIssue(request);
-      expect(runner).toHaveBeenCalledTimes(1);
-    } finally {
-      service.stop();
-    }
   });
 
   it("strictly prepares only matching or explicitly tracking local branches", async () => {

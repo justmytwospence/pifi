@@ -5,12 +5,15 @@ import {
   GitHubRepository,
   type GitHubViewResponse,
   GitHubViewResult,
+  type HostGitHub,
   SwitchyardError,
   type Workspace,
   type WorkspaceGitHub,
 } from "@switchyard/protocol";
 import type { CoordinatorContext } from "./context.js";
 import type { SessionSettled } from "./event-hub.js";
+import type { RepositoryProvider } from "./project-catalog.js";
+import { getService } from "./services.js";
 import type { Store } from "./store.js";
 
 export const UNKNOWN_MERGE_REASON = "Merge outcome unknown. Refresh before retrying.";
@@ -113,9 +116,8 @@ export class GitHubService {
   private stopped = false;
   private onSettled = ({ session }: SessionSettled): void => {
     const ws = session.workspaceId ? this.ctx.store.workspaces.get(session.workspaceId) : undefined;
-    if (!ws || ws.hostId !== session.hostId || ws.archivedAt) return;
-    const host = this.ctx.store.hosts.get(ws.hostId);
-    if (!host?.github?.available || !this.ctx.hostHub.isConnected(ws.hostId)) return;
+    if (!ws || ws.hostId !== session.hostId || ws.archivedAt || !ws.branch) return;
+    if (!this.resolveAvailability(ws).github.available) return;
     void this.refresh(ws.id).catch((err) =>
       this.ctx.log.debug({ err, workspaceId: ws.id }, "GitHub idle refresh failed"),
     );
@@ -180,23 +182,64 @@ export class GitHubService {
     return ws;
   }
 
-  private capable(ws: Workspace, reprobe = false): void {
-    const host = this.ctx.store.hosts.require(ws.hostId);
-    if (host.revokedAt) throw new SwitchyardError("forbidden", "Host is revoked");
-    if (!host.github || (!reprobe && !host.github.available)) {
+  private resolveAvailability(ws: Workspace): {
+    github: HostGitHub;
+    target: { connectionId: string; repository: string; provider: RepositoryProvider } | null;
+  } {
+    const catalog = getService(this.ctx, "catalog");
+    const provider = catalog?.provider;
+    if (!catalog || !provider?.prView) {
+      return {
+        github: { available: false, reason: "GitHub provider is not configured" },
+        target: null,
+      };
+    }
+    const project = this.ctx.store.projects.get(ws.projectId);
+    if (!project || !/^https:\/\/github\.com\/[^/]+\/[^/]+$/i.test(project.repoIdentity)) {
+      return {
+        github: { available: false, reason: "Project is not a GitHub repository" },
+        target: null,
+      };
+    }
+    const resolved = catalog.resolveProjectConnection(project);
+    if (!resolved) {
+      return {
+        github: {
+          available: false,
+          reason: "Connect GitHub in Settings › Projects to view pull requests",
+        },
+        target: null,
+      };
+    }
+    return {
+      github: { available: true, reason: null },
+      target: { connectionId: resolved.connectionId, repository: resolved.repository, provider },
+    };
+  }
+
+  private capable(
+    ws: Workspace,
+    method: "prView" | "prFailedLogs" | "prMerge" = "prView",
+  ): { connectionId: string; repository: string; provider: RepositoryProvider } {
+    const { github, target } = this.resolveAvailability(ws);
+    if (!target || !github.available) {
       throw new SwitchyardError(
         "unsupported_capability",
-        host.github?.reason ?? "This host does not support GitHub integration",
+        github.reason ?? "GitHub integration is unavailable",
       );
     }
-    if (!this.ctx.hostHub.isConnected(ws.hostId)) {
-      throw new SwitchyardError("host_unreachable", "Workspace host is not connected");
+    if (!target.provider[method]) {
+      throw new SwitchyardError(
+        "unsupported_capability",
+        "GitHub provider does not support this operation",
+      );
     }
+    return target;
   }
 
   private cached(ws: Workspace): GitHubViewResponse {
     return {
-      github: this.ctx.store.hosts.require(ws.hostId).github ?? null,
+      github: this.resolveAvailability(ws).github,
       snapshot: ws.github ? overlayMergeFence(this.ctx.store, ws.github) : null,
     };
   }
@@ -204,8 +247,7 @@ export class GitHubService {
   async view(id: string): Promise<GitHubViewResponse> {
     const ws = this.workspace(id);
     const cached = this.cached(ws);
-    if (cached.snapshot || !cached.github?.available || !this.ctx.hostHub.isConnected(ws.hostId))
-      return cached;
+    if (cached.snapshot || !cached.github?.available) return cached;
     return this.refresh(id);
   }
 
@@ -238,7 +280,7 @@ export class GitHubService {
         (this.versions.get(id) ?? 0) !== reconciliation.version)
     )
       conflict("Workspace identity changed during explicit refresh");
-    this.capable(ws, explicit);
+    this.capable(ws, "prView");
     const key = JSON.stringify([
       identity(ws),
       this.versions.get(id) ?? 0,
@@ -290,16 +332,46 @@ export class GitHubService {
 
   private async fetch(ws: Workspace, reconciliation?: Reconciliation): Promise<GitHubViewResponse> {
     const version = this.versions.get(ws.id) ?? 0;
-    const raw = await this.ctx.hostHub.request(
-      ws.hostId,
-      { type: "workspace.prView", path: ws.path },
-      { timeoutMs: 60_000 },
-    );
+    const { connectionId, repository, provider } = this.capable(ws, "prView");
+    if (ws.branch === null) {
+      const snapshot: WorkspaceGitHub = {
+        repository,
+        headRepository: null,
+        branch: null,
+        fetchedAt: null,
+        attemptedAt: this.ctx.store.nowIso(),
+        status: "unavailable",
+        reason: "Detached HEAD has no GitHub branch association",
+        pullRequest: null,
+        checks: [],
+        checksComplete: false,
+        threads: [],
+        threadsComplete: false,
+        truncated: false,
+      };
+      const current = this.current(ws);
+      if ((this.versions.get(ws.id) ?? 0) !== version)
+        conflict("Workspace identity changed during refresh");
+      this.ctx.store.putWorkspace({
+        ...current,
+        github: snapshot,
+        updatedAt: this.ctx.store.nowIso(),
+      });
+      return { github: { available: true, reason: null }, snapshot };
+    }
+    const raw = await provider.prView!(connectionId, {
+      repository,
+      branch: ws.branch,
+      ...(ws.github?.branch === ws.branch && ws.github.headRepository
+        ? { headRepository: ws.github.headRepository }
+        : {}),
+    });
     const parsed = GitHubViewResult.safeParse(raw);
-    if (!parsed.success) throw new SwitchyardError("internal", "Invalid GitHub snapshot from host");
+    if (!parsed.success)
+      throw new SwitchyardError("internal", "Invalid GitHub snapshot from provider");
     const result = parsed.data;
     const current = this.current(ws);
-    this.capable(current, true);
+    this.capable(current, "prView");
     if ((this.versions.get(ws.id) ?? 0) !== version)
       conflict("Workspace identity changed during refresh");
     if (result.snapshot.branch !== null && result.snapshot.branch !== current.branch)
@@ -313,7 +385,6 @@ export class GitHubService {
     ) {
       conflict("GitHub snapshot head association is inconsistent");
     }
-    // A host event may publish this very refresh before its receipt. Anything else newer wins.
     if (
       JSON.stringify(current.github) !== JSON.stringify(ws.github) &&
       JSON.stringify(current.github) !== JSON.stringify(result.snapshot) &&
@@ -326,7 +397,6 @@ export class GitHubService {
     this.ctx.store.tx(() => {
       if (reconciliation) this.reconcileFence(snapshot, reconciliation, ws.id);
       snapshot = overlayMergeFence(this.ctx.store, snapshot);
-      this.saveCapability(ws.hostId, result.github);
       this.ctx.store.putWorkspace({
         ...current,
         github: snapshot,
@@ -334,12 +404,6 @@ export class GitHubService {
       });
     });
     return { github: result.github, snapshot };
-  }
-
-  private saveCapability(hostId: string, github: GitHubViewResult["github"]): void {
-    const host = this.ctx.store.hosts.get(hostId);
-    if (host && host.github !== undefined && JSON.stringify(host.github) !== JSON.stringify(github))
-      this.ctx.store.putHost({ ...host, github });
   }
 
   private association(
@@ -365,21 +429,15 @@ export class GitHubService {
 
   async failedLogs(id: string, expectedHeadOid: string): Promise<GitHubLogs> {
     const ws = this.workspace(id);
-    this.capable(ws);
+    const { connectionId, provider } = this.capable(ws, "prFailedLogs");
     const pr = this.association(ws, expectedHeadOid);
-    const raw = await this.ctx.hostHub.request(
-      ws.hostId,
-      {
-        type: "workspace.prFailedLogs",
-        path: ws.path,
-        repository: ws.github!.repository!,
-        number: pr.number,
-        expectedHeadOid,
-      },
-      { timeoutMs: 130_000 },
-    );
+    const raw = await provider.prFailedLogs!(connectionId, {
+      repository: ws.github!.repository!,
+      number: pr.number,
+      expectedHeadOid,
+    });
     const parsed = GitHubLogs.safeParse(raw);
-    if (!parsed.success) throw new SwitchyardError("internal", "Invalid GitHub logs from host");
+    if (!parsed.success) throw new SwitchyardError("internal", "Invalid GitHub logs from provider");
     const result = parsed.data;
     const current = this.current(ws);
     this.association(current, expectedHeadOid);
@@ -392,7 +450,6 @@ export class GitHubService {
       !sameRepo(current.github.headRepository, ws.github!.headRepository)
     )
       conflict("GitHub logs association changed");
-    this.saveCapability(ws.hostId, result.github);
     return result;
   }
 
@@ -528,7 +585,10 @@ export class GitHubService {
     }
   }
 
-  private mergeEligible(ws: Workspace, expectedHeadOid: string): void {
+  private mergeEligible(
+    ws: Workspace,
+    expectedHeadOid: string,
+  ): { connectionId: string; repository: string; provider: RepositoryProvider } {
     if (
       this.ctx.store.db
         .prepare("SELECT 1 FROM settings WHERE key GLOB 'githubCorruptedMergeMarker:*' LIMIT 1")
@@ -536,7 +596,7 @@ export class GitHubService {
     )
       conflict("Manual reconciliation of the corrupted unknown merge marker is required.");
     if (ws.github && findMergeFence(this.ctx.store, ws.github)) conflict(UNKNOWN_MERGE_REASON);
-    this.capable(ws);
+    const target = this.capable(ws, "prMerge");
     const pr = this.association(ws, expectedHeadOid);
     const snapshot = ws.github!;
     if (!pr.nodeId?.trim()) conflict("Refresh to verify the PR node identity before merging.");
@@ -557,6 +617,7 @@ export class GitHubService {
       snapshot.checks.some((check) => check.bucket !== "pass" && check.bucket !== "skipping")
     )
       conflict("PR is not eligible for a guarded squash merge. Refresh or merge on GitHub.");
+    return target;
   }
 
   private stale(ws: Workspace, reason: string): void {
@@ -598,71 +659,63 @@ export class GitHubService {
     try {
       let result: GitHubMergeResult;
       try {
-        const raw = await this.ctx.hostHub.request(
-          ws.hostId,
-          {
-            type: "workspace.prMerge",
-            path: ws.path,
-            repository: ws.github!.repository!,
-            number: pr.number,
-            expectedHeadOid,
-            expectedPullRequestNodeId: pr.nodeId!,
-          },
-          {
-            commandId,
-            timeoutMs: 60_000,
-            beforeSend: () => {
-              fence = this.ctx.store.tx(() => {
-                const current = this.current(ws);
-                if ((this.versions.get(id) ?? 0) !== version)
-                  conflict("Workspace identity changed before merge");
-                this.mergeEligible(current, expectedHeadOid);
-                if (
-                  current.github!.pullRequest!.nodeId !== pr.nodeId ||
-                  !sameRepo(current.github!.repository, ws.github!.repository) ||
-                  current.github!.pullRequest!.number !== pr.number
-                )
-                  conflict("PR association changed");
-                // Same-attempt fences also reject reconnect replay: no receipt is not
-                // evidence of no external effect. No await between reservation and send.
-                const now = this.ctx.store.nowIso();
-                const inserted = this.ctx.store.db
-                  .prepare(`INSERT INTO github_merge_fences
-                  (fence_key, hostname, pull_request_node_id, repository, pr_number,
-                   attempt_id, command_id, expected_head_oid, workspace_id, host_id,
-                   head_repository, head_ref_name, state, started_at, updated_at)
-                  VALUES (?, 'github.com', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
-                  .run(
-                    key,
-                    pr.nodeId!,
-                    ws.github!.repository!,
-                    pr.number,
-                    attemptId,
-                    commandId,
-                    expectedHeadOid,
-                    ws.id,
-                    ws.hostId,
-                    ws.github!.headRepository,
-                    ws.github!.branch,
-                    now,
-                    now,
-                  );
-                this.stale(ws, UNKNOWN_MERGE_REASON);
-                return {
-                  id: Number(inserted.lastInsertRowid),
-                  fence_key: key,
-                  pull_request_node_id: pr.nodeId!,
-                  repository: ws.github!.repository!,
-                  pr_number: pr.number,
-                  attempt_id: attemptId,
-                };
-              });
+        const reserved = this.ctx.store.tx(() => {
+          const current = this.current(ws);
+          if ((this.versions.get(id) ?? 0) !== version)
+            conflict("Workspace identity changed before merge");
+          const target = this.mergeEligible(current, expectedHeadOid);
+          if (
+            current.github!.pullRequest!.nodeId !== pr.nodeId ||
+            !sameRepo(current.github!.repository, ws.github!.repository) ||
+            current.github!.pullRequest!.number !== pr.number
+          )
+            conflict("PR association changed");
+          // Same-attempt fences prevent replay: no receipt is not evidence of no external effect.
+          const now = this.ctx.store.nowIso();
+          const inserted = this.ctx.store.db
+            .prepare(`INSERT INTO github_merge_fences
+            (fence_key, hostname, pull_request_node_id, repository, pr_number,
+             attempt_id, command_id, expected_head_oid, workspace_id, host_id,
+             head_repository, head_ref_name, state, started_at, updated_at)
+            VALUES (?, 'github.com', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
+            .run(
+              key,
+              pr.nodeId!,
+              ws.github!.repository!,
+              pr.number,
+              attemptId,
+              commandId,
+              expectedHeadOid,
+              ws.id,
+              ws.hostId,
+              ws.github!.headRepository,
+              ws.github!.branch,
+              now,
+              now,
+            );
+          this.stale(ws, UNKNOWN_MERGE_REASON);
+          return {
+            target,
+            fence: {
+              id: Number(inserted.lastInsertRowid),
+              fence_key: key,
+              pull_request_node_id: pr.nodeId!,
+              repository: ws.github!.repository!,
+              pr_number: pr.number,
+              attempt_id: attemptId,
             },
-          },
-        );
+          };
+        });
+        fence = reserved.fence;
+        const raw = await reserved.target.provider.prMerge!(reserved.target.connectionId, {
+          repository: ws.github!.repository!,
+          number: pr.number,
+          expectedHeadOid,
+          expectedPullRequestNodeId: pr.nodeId!,
+        });
         const parsed = GitHubMergeResult.safeParse(raw);
         if (!parsed.success)
-          throw new SwitchyardError("internal", "Invalid merge response from host");
+          throw new SwitchyardError("internal", "Invalid merge response from provider");
         result =
           parsed.data.status === "outcome_unknown"
             ? { ...parsed.data, reason: UNKNOWN_MERGE_REASON }
@@ -673,10 +726,10 @@ export class GitHubService {
           result.expectedHeadOid !== expectedHeadOid ||
           result.url.toLowerCase() !== pr.url.toLowerCase()
         )
-          throw new SwitchyardError("internal", "Invalid merge association from host");
+          throw new SwitchyardError("internal", "Invalid merge association from provider");
       } catch (err) {
         // Only the committed write-ahead reservation establishes the attempt boundary.
-        // A generic host conflict cannot attest that no external mutation occurred.
+        // A generic provider conflict cannot attest that no external mutation occurred.
         if (fence) {
           this.ctx.log.warn(
             { err, workspaceId: id, hostId: ws.hostId, attemptId, commandId, fenceId: fence.id },
@@ -684,10 +737,9 @@ export class GitHubService {
           );
           result = {
             status: "outcome_unknown",
-            github: this.ctx.store.hosts.get(ws.hostId)?.github ?? {
-              available: false,
-              reason: "Host GitHub support changed",
-            },
+            github: this.stopped
+              ? { available: false, reason: "Coordinator is stopping" }
+              : this.resolveAvailability(ws).github,
             repository: ws.github!.repository!,
             number: pr.number,
             url: pr.url,
@@ -700,9 +752,8 @@ export class GitHubService {
           throw err;
         }
       }
-      if (fence) this.finishFence(fence, result.status === "merged");
+      if (fence && !this.stopped) this.finishFence(fence, result.status === "merged");
       if (!this.stopped) {
-        this.saveCapability(ws.hostId, result.github);
         if (result.status === "outcome_unknown") this.stale(ws, UNKNOWN_MERGE_REASON);
         else {
           this.stale(ws, "PR merged. Refreshing GitHub snapshot.");

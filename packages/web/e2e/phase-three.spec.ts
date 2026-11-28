@@ -55,6 +55,7 @@ function scenario(fixture: Isolated, patch: Partial<Scenario> = {}) {
         branch: "main",
         head: SHA,
         title: `Isolated PR ${fixture.suffix}`,
+        cwd: fixture.path,
       };
   writeFileSync(`${fixture.scenario}.tmp`, JSON.stringify({ ...value, ...patch }));
   renameSync(`${fixture.scenario}.tmp`, fixture.scenario);
@@ -430,18 +431,7 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     expect(result.status()).toBe(200);
     expect(await result.json()).toMatchObject({ status: "merged", expectedHeadOid: NEXT_SHA });
     expect(mutations().map((call) => call.args)).toEqual([
-      [
-        "api",
-        "--hostname",
-        "github.com",
-        "--method",
-        "PUT",
-        `repos/${isolated.repository}/pulls/7/merge`,
-        "-f",
-        `sha=${NEXT_SHA}`,
-        "-f",
-        "merge_method=squash",
-      ],
+      ["api", "--method", "PUT", `repos/${isolated.repository}/pulls/42/merge`, NEXT_SHA],
     ]);
     expect(JSON.parse(readFileSync(isolated.scenario, "utf8")).merged).toBe(true);
     expect(accepts).toEqual([]);

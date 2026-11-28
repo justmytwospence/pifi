@@ -5,15 +5,62 @@ import type {
   AuthStart,
   DeviceAuthPoll,
   DeviceAuthStart,
+  DirectCreateLinkedBranchInput,
+  DirectPrLogsInput,
+  DirectPrMergeInput,
+  DirectPrViewInput,
   RepositoryProvider,
 } from "@switchyard/coordinator";
-import type { CatalogRepository } from "@switchyard/protocol";
+import {
+  type CatalogAvailableInventory,
+  type CatalogAvailableOwner,
+  type CatalogConnectionKind,
+  type CatalogRepository,
+  type CatalogSelection,
+  GitHubLogs,
+  type GitHubMergeResult,
+  GitHubRepository,
+  GitHubSha,
+  GitHubViewResult,
+  type IssueDescriptionRequest,
+  type IssueDescriptionResult,
+  type IssueHostSetStatusRequest,
+  type IssueHostSyncRequest,
+  type IssueSetStatusResult,
+  type IssueSyncResult,
+  type RepoIssueRequest,
+  type RepoIssueResult,
+  type RepoIssuesPageRequest,
+  type RepoIssuesPageResult,
+} from "@switchyard/protocol";
+import {
+  GitHubApiClient,
+  GitHubApiError,
+  nextLink,
+  RECONNECT_MESSAGE,
+  redactSecrets,
+} from "./github-client.js";
+import {
+  createLinkedBranch,
+  describeIssue,
+  repoIssue,
+  repoIssuesPage,
+  setIssueStatus,
+  syncIssues,
+} from "./github-issues.js";
+import { failedPullRequestLogs, mergePullRequest, viewPullRequest } from "./github-pr.js";
+
+export { RECONNECT_MESSAGE } from "./github-client.js";
 
 export const DEFAULT_GITHUB_APP_CLIENT_ID = "Iv23lim0IgWf12rjO2B2";
 export const DEFAULT_GITHUB_APP_SLUG = "switchyard-pi";
-export const RECONNECT_MESSAGE = "Reconnect provider: GitHub credentials are missing or invalid";
+export const PAT_MANAGE_URL = "https://github.com/settings/tokens";
+
+const MAX_AVAILABLE_REPOSITORIES = 10_000;
+const MAX_CATALOG_REPOSITORIES = 100_000;
 
 type StoredCredentials = {
+  kind: CatalogConnectionKind;
   userId: number;
   login: string;
   accessToken: string;
@@ -42,7 +89,7 @@ export interface GitHubAppOptions {
   request?: typeof fetch;
 }
 
-/** GitHub Device Flow credentials and all GitHub traffic stay in the catalog worker. */
+/** GitHub App + PAT credentials and all direct GitHub traffic stay in the catalog worker. */
 export class GitHubApp implements RepositoryProvider {
   readonly authority = "github.com";
   private readonly clientId: string;
@@ -93,6 +140,44 @@ export class GitHubApp implements RepositoryProvider {
     return join(this.dataDir, "catalog-secrets", id);
   }
 
+  private clientWithToken(token: string): GitHubApiClient {
+    return new GitHubApiClient(token, this.request);
+  }
+
+  private async clientFor(
+    id: string,
+  ): Promise<{ client: GitHubApiClient; creds: StoredCredentials }> {
+    const creds = await this.ensureCredentials(id);
+    return { client: this.clientWithToken(creds.accessToken), creds };
+  }
+
+  private parseCatalogRepo(repo: any): CatalogRepository {
+    const externalId = Number.isSafeInteger(repo?.id) ? String(repo.id) : "";
+    const owner = typeof repo?.owner?.login === "string" ? repo.owner.login : "";
+    const name = typeof repo?.name === "string" ? repo.name : "";
+    const fullName = `${owner}/${name}`;
+    if (
+      !externalId ||
+      !owner ||
+      !name ||
+      repo.full_name?.toLowerCase() !== fullName.toLowerCase() ||
+      repo.html_url?.toLowerCase() !== `https://github.com/${fullName}`.toLowerCase()
+    ) {
+      throw new Error("Invalid GitHub repository");
+    }
+    const webUrl = `https://github.com/${fullName}`;
+    return {
+      authority: this.authority,
+      externalId,
+      owner,
+      name,
+      webUrl,
+      cloneUrl: `${webUrl}.git`,
+      defaultBranch:
+        typeof repo.default_branch === "string" && repo.default_branch ? repo.default_branch : null,
+    };
+  }
+
   private async oauthPost(path: string, params: Record<string, string>): Promise<any> {
     const url = new URL(path, "https://github.com");
     if (url.origin !== "https://github.com") throw new Error("Invalid GitHub OAuth URL");
@@ -120,35 +205,6 @@ export class GitHubApp implements RepositoryProvider {
     }
   }
 
-  private async api(path: string, token: string, init: RequestInit = {}): Promise<Response> {
-    const url = new URL(path, "https://api.github.com");
-    if (url.origin !== "https://api.github.com") throw new Error("Invalid GitHub API URL");
-    let response: Response;
-    try {
-      response = await this.request(url, {
-        ...init,
-        redirect: "error",
-        headers: {
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          Authorization: `Bearer ${token}`,
-          ...(init.body ? { "Content-Type": "application/json" } : {}),
-        },
-      });
-    } catch {
-      throw new Error("GitHub API unavailable");
-    }
-    if (response.status === 401) throw new Error(RECONNECT_MESSAGE);
-    if (!response.ok) {
-      const retry =
-        response.headers.get("retry-after") ?? response.headers.get("x-ratelimit-reset");
-      throw new Error(
-        `GitHub API failed (${response.status})${retry && /^\d{1,12}$/.test(retry) ? `; retry: ${retry}` : ""}`,
-      );
-    }
-    return response;
-  }
-
   private async saveCredentials(dir: string, creds: StoredCredentials): Promise<void> {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await chmod(dir, 0o700);
@@ -167,7 +223,7 @@ export class GitHubApp implements RepositoryProvider {
     try {
       const value = JSON.parse(
         await readFile(join(this.path(id), "token.json"), "utf8"),
-      ) as StoredCredentials;
+      ) as Partial<StoredCredentials>;
       if (
         !Number.isSafeInteger(value.userId) ||
         typeof value.login !== "string" ||
@@ -177,7 +233,19 @@ export class GitHubApp implements RepositoryProvider {
       ) {
         throw new Error();
       }
-      return value;
+      const kind: CatalogConnectionKind = value.kind === "pat" ? "pat" : "github_app";
+      return {
+        kind,
+        userId: value.userId as number,
+        login: value.login,
+        accessToken: value.accessToken,
+        accessTokenExpiresAt:
+          typeof value.accessTokenExpiresAt === "string" ? value.accessTokenExpiresAt : null,
+        refreshToken: typeof value.refreshToken === "string" ? value.refreshToken : null,
+        refreshTokenExpiresAt:
+          typeof value.refreshTokenExpiresAt === "string" ? value.refreshTokenExpiresAt : null,
+        ...(value.everInstalled ? { everInstalled: true } : {}),
+      };
     } catch {
       throw new Error(RECONNECT_MESSAGE);
     }
@@ -186,7 +254,7 @@ export class GitHubApp implements RepositoryProvider {
   private parseTokenPayload(
     payload: any,
     existing?: Pick<StoredCredentials, "userId" | "login" | "everInstalled">,
-  ): Omit<StoredCredentials, "userId" | "login"> {
+  ): Omit<StoredCredentials, "kind" | "userId" | "login"> {
     if (typeof payload?.access_token !== "string" || !payload.access_token) {
       throw new Error("Invalid GitHub token response");
     }
@@ -210,7 +278,7 @@ export class GitHubApp implements RepositoryProvider {
 
   private async ensureCredentials(id: string): Promise<StoredCredentials> {
     const creds = await this.readCredentials(id);
-    if (!creds.accessTokenExpiresAt) return creds;
+    if (creds.kind === "pat" || !creds.accessTokenExpiresAt) return creds;
     const expiresAt = Date.parse(creds.accessTokenExpiresAt);
     if (Number.isFinite(expiresAt) && expiresAt > Date.now() + 5 * 60_000) return creds;
     const active = this.refreshing.get(id);
@@ -240,6 +308,7 @@ export class GitHubApp implements RepositoryProvider {
       throw new Error(RECONNECT_MESSAGE);
     }
     const next: StoredCredentials = {
+      kind: "github_app",
       userId: creds.userId,
       login: creds.login,
       ...this.parseTokenPayload(payload, creds),
@@ -282,12 +351,15 @@ export class GitHubApp implements RepositoryProvider {
       throw new Error("GitHub sign-in failed; start again");
     }
     const tokenFields = this.parseTokenPayload(payload);
-    const userRes = await this.api("/user", tokenFields.accessToken);
-    const user = (await userRes.json()) as { id?: unknown; login?: unknown };
+    const user = (await this.clientWithToken(tokenFields.accessToken).json("/user")) as {
+      id?: unknown;
+      login?: unknown;
+    };
     if (!Number.isSafeInteger(user.id) || typeof user.login !== "string" || !user.login) {
       throw new Error("Invalid GitHub user profile");
     }
     const creds: StoredCredentials = {
+      kind: "github_app",
       userId: user.id as number,
       login: user.login,
       ...tokenFields,
@@ -368,12 +440,15 @@ export class GitHubApp implements RepositoryProvider {
       throw new Error("GitHub sign-in expired; start again");
     }
     const tokenFields = this.parseTokenPayload(payload);
-    const userRes = await this.api("/user", tokenFields.accessToken);
-    const user = (await userRes.json()) as { id?: unknown; login?: unknown };
+    const user = (await this.clientWithToken(tokenFields.accessToken).json("/user")) as {
+      id?: unknown;
+      login?: unknown;
+    };
     if (!Number.isSafeInteger(user.id) || typeof user.login !== "string" || !user.login) {
       throw new Error("Invalid GitHub user profile");
     }
     const creds: StoredCredentials = {
+      kind: "github_app",
       userId: user.id as number,
       login: user.login,
       ...tokenFields,
@@ -387,20 +462,121 @@ export class GitHubApp implements RepositoryProvider {
     };
   }
 
-  private nextLink(link: string | null): string | null {
-    if (!link) return null;
-    const entry = link.split(",").find((part) => /;\s*rel="?next"?/.test(part));
-    if (!entry) return null;
-    const match = /^\s*<([^>]+)>/.exec(entry);
-    if (!match) throw new Error("Invalid GitHub pagination");
-    const url = new URL(match[1]!);
-    if (url.origin !== "https://api.github.com") {
-      throw new Error("Invalid GitHub pagination origin");
+  async connectPat(connectionId: string, rawToken: string): Promise<{ account: string }> {
+    const dir = this.path(connectionId);
+    const token = typeof rawToken === "string" ? rawToken.trim() : "";
+    if (
+      token.length < 10 ||
+      token.length > 512 ||
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject whitespace and control bytes in credentials.
+      /[\s\x00-\x1f\x7f]/.test(token)
+    ) {
+      throw new Error("Invalid GitHub personal access token");
     }
-    return url.href;
+    let user: { id?: unknown; login?: unknown };
+    try {
+      user = await this.clientWithToken(token).json("/user");
+    } catch (error) {
+      if (error instanceof GitHubApiError && error.status === 401) {
+        throw new Error("Invalid GitHub personal access token");
+      }
+      const message = redactSecrets(error instanceof Error ? error.message : String(error))
+        .split(token)
+        .join("[redacted]");
+      throw new Error(message || "Could not verify GitHub personal access token");
+    }
+    if (!Number.isSafeInteger(user?.id) || typeof user.login !== "string" || !user.login) {
+      throw new Error("Invalid GitHub user profile");
+    }
+    const creds: StoredCredentials = {
+      kind: "pat",
+      userId: user.id as number,
+      login: user.login,
+      accessToken: token,
+      accessTokenExpiresAt: null,
+      refreshToken: null,
+      refreshTokenExpiresAt: null,
+    };
+    await this.saveCredentials(dir, creds);
+    return { account: creds.login };
   }
 
-  private async listUserInstallations(token: string): Promise<Installation[]> {
+  async listAvailable(connectionId: string): Promise<CatalogAvailableInventory> {
+    const { client, creds } = await this.clientFor(connectionId);
+    const ownersByKey = new Map<string, CatalogAvailableOwner>();
+    const addOwner = (login: string, type: CatalogAvailableOwner["type"]) => {
+      if (!login) return;
+      const key = login.toLowerCase();
+      if (!ownersByKey.has(key)) ownersByKey.set(key, { login, type });
+    };
+    addOwner(creds.login, "personal");
+
+    // 1. User organizations (fine-grained PATs may return 403 on /user/orgs; still continue).
+    try {
+      const visited = new Set<string>();
+      let url: string | null = "https://api.github.com/user/orgs?per_page=100";
+      while (url) {
+        if (visited.has(url) || visited.size >= 101) throw new Error("Invalid GitHub pagination");
+        visited.add(url);
+        const response = await client.rest(url);
+        const body = await response.json();
+        if (!Array.isArray(body)) throw new Error("Invalid GitHub organization list");
+        for (const org of body as Array<{ login?: unknown }>) {
+          if (typeof org?.login === "string" && org.login) {
+            addOwner(org.login, "organization");
+          }
+        }
+        url = nextLink(response.headers.get("link"));
+      }
+    } catch (error) {
+      if (error instanceof GitHubApiError && error.status === 403) {
+        // Fine-grained PAT without org-read permission: derive orgs from accessible repos.
+      } else {
+        throw error;
+      }
+    }
+
+    // 2. Accessible repositories up to MAX_AVAILABLE_REPOSITORIES (10,000).
+    const repositories: CatalogRepository[] = [];
+    const seenIds = new Set<string>();
+    const visited = new Set<string>();
+    let url: string | null =
+      "https://api.github.com/user/repos?per_page=100&affiliation=owner,collaborator,organization_member";
+    while (url && repositories.length < MAX_AVAILABLE_REPOSITORIES) {
+      if (visited.has(url) || visited.size >= 200) throw new Error("Invalid GitHub pagination");
+      visited.add(url);
+      const response = await client.rest(url);
+      const body = await response.json();
+      if (!Array.isArray(body)) throw new Error("Invalid GitHub repository list");
+      for (const raw of body as any[]) {
+        if (repositories.length >= MAX_AVAILABLE_REPOSITORIES) break;
+        const parsed = this.parseCatalogRepo(raw);
+        if (seenIds.has(parsed.externalId)) continue;
+        seenIds.add(parsed.externalId);
+        repositories.push(parsed);
+        const ownerType =
+          raw?.owner?.type === "Organization"
+            ? "organization"
+            : parsed.owner.toLowerCase() === creds.login.toLowerCase()
+              ? "personal"
+              : "personal";
+        addOwner(parsed.owner, ownerType);
+      }
+      if (repositories.length >= MAX_AVAILABLE_REPOSITORIES) break;
+      url = nextLink(response.headers.get("link"));
+    }
+
+    const personalKey = creds.login.toLowerCase();
+    const owners = [...ownersByKey.values()].sort((a, b) => {
+      if (a.login.toLowerCase() === personalKey) return -1;
+      if (b.login.toLowerCase() === personalKey) return 1;
+      return a.login.localeCompare(b.login);
+    });
+
+    return { account: creds.login, owners, repositories };
+  }
+
+  private async listUserInstallations(client: GitHubApiClient): Promise<Installation[]> {
     const all: Installation[] = [];
     const seen = new Set<number>();
     const visited = new Set<string>();
@@ -409,7 +585,7 @@ export class GitHubApp implements RepositoryProvider {
     while (url) {
       if (visited.has(url) || visited.size >= 1001) throw new Error("Invalid GitHub pagination");
       visited.add(url);
-      const response = await this.api(url, token);
+      const response = await client.rest(url);
       const body = (await response.json()) as {
         total_count?: unknown;
         installations?: unknown;
@@ -433,7 +609,7 @@ export class GitHubApp implements RepositoryProvider {
         all.push(item);
       }
       if (all.length > 10_000) throw new Error("GitHub installation inventory too large");
-      url = this.nextLink(response.headers.get("link"));
+      url = nextLink(response.headers.get("link"));
     }
     if (total !== undefined && all.length !== total) {
       throw new Error("Incomplete GitHub installation inventory");
@@ -453,14 +629,118 @@ export class GitHubApp implements RepositoryProvider {
     return this.installUrl();
   }
 
+  private async listPatRepositories(
+    client: GitHubApiClient,
+    creds: StoredCredentials,
+    selection?: CatalogSelection | null,
+  ): Promise<{ state: "ready"; repositories: CatalogRepository[]; manageUrl: string }> {
+    const owners = selection?.owners ?? [];
+    const selectedRepos = selection?.repositories ?? [];
+    if (owners.length === 0 && selectedRepos.length === 0) {
+      return { state: "ready", repositories: [], manageUrl: PAT_MANAGE_URL };
+    }
+
+    const repositories: CatalogRepository[] = [];
+    const seenIds = new Set<string>();
+    const addRepo = (raw: any) => {
+      const parsed = this.parseCatalogRepo(raw);
+      if (seenIds.has(parsed.externalId)) return;
+      seenIds.add(parsed.externalId);
+      repositories.push(parsed);
+      if (repositories.length > MAX_CATALOG_REPOSITORIES) {
+        throw new Error("Incomplete GitHub repository inventory");
+      }
+    };
+
+    const paginateArray = async (initialUrl: string, ownerFilter?: string) => {
+      const visited = new Set<string>();
+      let url: string | null = initialUrl;
+      while (url) {
+        if (visited.has(url) || visited.size >= 1001) {
+          throw new Error("Invalid GitHub pagination");
+        }
+        visited.add(url);
+        const response = await client.rest(url);
+        const body = await response.json();
+        if (!Array.isArray(body)) throw new Error("Incomplete GitHub repository inventory");
+        for (const raw of body as any[]) {
+          if (
+            ownerFilter &&
+            String(raw?.owner?.login ?? "").toLowerCase() !== ownerFilter.toLowerCase()
+          ) {
+            continue;
+          }
+          addRepo(raw);
+        }
+        url = nextLink(response.headers.get("link"));
+      }
+    };
+
+    const seenOwners = new Set<string>();
+    for (const owner of owners) {
+      const key = owner.toLowerCase();
+      if (!owner || seenOwners.has(key)) continue;
+      seenOwners.add(key);
+      if (key === creds.login.toLowerCase()) {
+        await paginateArray(
+          "https://api.github.com/user/repos?per_page=100&affiliation=owner",
+          owner,
+        );
+      } else {
+        try {
+          await paginateArray(
+            `https://api.github.com/orgs/${encodeURIComponent(owner)}/repos?per_page=100`,
+          );
+        } catch (error) {
+          if (error instanceof GitHubApiError && error.status === 404) {
+            await paginateArray(
+              `https://api.github.com/users/${encodeURIComponent(owner)}/repos?per_page=100`,
+              owner,
+            );
+          } else {
+            throw error;
+          }
+        }
+      }
+    }
+
+    const seenExplicit = new Set<string>();
+    for (const fullName of selectedRepos) {
+      const parsedName = GitHubRepository.safeParse(fullName);
+      if (!parsedName.success) continue;
+      const key = parsedName.data.toLowerCase();
+      if (seenExplicit.has(key)) continue;
+      seenExplicit.add(key);
+      const [owner, name] = parsedName.data.split("/");
+      try {
+        const raw = await client.json(
+          `/repos/${encodeURIComponent(owner!)}/${encodeURIComponent(name!)}`,
+        );
+        addRepo(raw);
+      } catch (error) {
+        if (error instanceof GitHubApiError && error.status === 404) {
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    return { state: "ready", repositories, manageUrl: PAT_MANAGE_URL };
+  }
+
   async listRepositories(
     id: string,
+    selection?: CatalogSelection | null,
   ): Promise<
     | { state: "ready"; repositories: CatalogRepository[]; manageUrl: string }
     | { state: "pending" | "suspended" | "removed"; manageUrl?: string }
   > {
-    const creds = await this.ensureCredentials(id);
-    const installations = await this.listUserInstallations(creds.accessToken);
+    const { client, creds } = await this.clientFor(id);
+    if (creds.kind === "pat") {
+      return this.listPatRepositories(client, creds, selection);
+    }
+
+    const installations = await this.listUserInstallations(client);
     const manageUrl = this.manageUrlFor(installations);
     if (installations.length === 0) {
       return { state: creds.everInstalled ? "removed" : "pending", manageUrl };
@@ -484,7 +764,7 @@ export class GitHubApp implements RepositoryProvider {
           throw new Error("Invalid GitHub pagination");
         }
         visited.add(url);
-        const response = await this.api(url, creds.accessToken);
+        const response = await client.rest(url);
         const body = (await response.json()) as {
           total_count?: unknown;
           repositories?: unknown;
@@ -500,41 +780,17 @@ export class GitHubApp implements RepositoryProvider {
         else if (total !== body.total_count) {
           throw new Error("Incomplete GitHub repository inventory");
         }
-        for (const repo of body.repositories as any[]) {
-          const externalId = Number.isSafeInteger(repo?.id) ? String(repo.id) : "";
-          const owner = typeof repo?.owner?.login === "string" ? repo.owner.login : "";
-          const name = typeof repo?.name === "string" ? repo.name : "";
-          const fullName = `${owner}/${name}`;
-          if (
-            !externalId ||
-            !owner ||
-            !name ||
-            repo.full_name?.toLowerCase() !== fullName.toLowerCase() ||
-            repo.html_url?.toLowerCase() !== `https://github.com/${fullName}`.toLowerCase()
-          ) {
-            throw new Error("Invalid GitHub repository");
-          }
+        for (const raw of body.repositories as any[]) {
+          const parsed = this.parseCatalogRepo(raw);
           countForInst++;
-          if (ids.has(externalId)) continue;
-          ids.add(externalId);
-          const webUrl = `https://github.com/${fullName}`;
-          repositories.push({
-            authority: this.authority,
-            externalId,
-            owner,
-            name,
-            webUrl,
-            cloneUrl: `${webUrl}.git`,
-            defaultBranch:
-              typeof repo.default_branch === "string" && repo.default_branch
-                ? repo.default_branch
-                : null,
-          });
-          if (repositories.length > 100_000) {
+          if (ids.has(parsed.externalId)) continue;
+          ids.add(parsed.externalId);
+          repositories.push(parsed);
+          if (repositories.length > MAX_CATALOG_REPOSITORIES) {
             throw new Error("Incomplete GitHub repository inventory");
           }
         }
-        url = this.nextLink(response.headers.get("link"));
+        url = nextLink(response.headers.get("link"));
       }
       if (total !== undefined && total !== countForInst) {
         throw new Error("Incomplete GitHub repository inventory");
@@ -543,18 +799,13 @@ export class GitHubApp implements RepositoryProvider {
     return { state: "ready", repositories, manageUrl };
   }
 
-  async resolveRemote(id: string, identity: string): Promise<string | null> {
-    const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)$/i.exec(identity);
-    if (!match) return null;
-    const result = await this.listRepositories(id);
-    if (result.state !== "ready") throw new Error("GitHub installation unavailable");
-    const found = result.repositories.find(
-      (repo) => repo.webUrl.toLowerCase() === identity.toLowerCase(),
-    );
-    if (found) return found.externalId;
-    const creds = await this.ensureCredentials(id);
+  private async fetchRepoIdFollowingRedirects(
+    token: string,
+    owner: string,
+    name: string,
+  ): Promise<string | null> {
     let url = new URL(
-      `/repos/${encodeURIComponent(match[1]!)}/${encodeURIComponent(match[2]!)}`,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
       "https://api.github.com",
     );
     for (let redirects = 0; redirects < 5; redirects++) {
@@ -565,7 +816,7 @@ export class GitHubApp implements RepositoryProvider {
           headers: {
             Accept: "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-            Authorization: `Bearer ${creds.accessToken}`,
+            Authorization: `Bearer ${token}`,
           },
         });
       } catch {
@@ -585,10 +836,31 @@ export class GitHubApp implements RepositoryProvider {
       if (!response.ok) throw new Error(`GitHub API failed (${response.status})`);
       const repo = (await response.json()) as { id?: unknown };
       if (!Number.isSafeInteger(repo.id)) throw new Error("Invalid GitHub repository");
-      const externalId = String(repo.id);
-      return result.repositories.some((item) => item.externalId === externalId) ? externalId : null;
+      return String(repo.id);
     }
     throw new Error("Too many GitHub repository redirects");
+  }
+
+  async resolveRemote(id: string, identity: string): Promise<string | null> {
+    const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)$/i.exec(identity);
+    if (!match) return null;
+    const creds = await this.ensureCredentials(id);
+    if (creds.kind === "pat") {
+      return this.fetchRepoIdFollowingRedirects(creds.accessToken, match[1]!, match[2]!);
+    }
+    const result = await this.listRepositories(id);
+    if (result.state !== "ready") throw new Error("GitHub installation unavailable");
+    const found = result.repositories.find(
+      (repo) => repo.webUrl.toLowerCase() === identity.toLowerCase(),
+    );
+    if (found) return found.externalId;
+    const externalId = await this.fetchRepoIdFollowingRedirects(
+      creds.accessToken,
+      match[1]!,
+      match[2]!,
+    );
+    if (!externalId) return null;
+    return result.repositories.some((item) => item.externalId === externalId) ? externalId : null;
   }
 
   async issueCloneGrant(
@@ -602,6 +874,21 @@ export class GitHubApp implements RepositoryProvider {
     ) {
       throw new Error("GitHub installation unavailable");
     }
+    const creds = await this.ensureCredentials(id);
+    if (creds.kind === "pat") {
+      const verifiedId = await this.fetchRepoIdFollowingRedirects(
+        creds.accessToken,
+        repository.owner,
+        repository.name,
+      );
+      if (verifiedId !== repository.externalId) {
+        throw new Error("GitHub installation unavailable");
+      }
+      return {
+        token: creds.accessToken,
+        expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+      };
+    }
     const result = await this.listRepositories(id);
     if (
       result.state !== "ready" ||
@@ -609,18 +896,125 @@ export class GitHubApp implements RepositoryProvider {
     ) {
       throw new Error("GitHub installation unavailable");
     }
-    const creds = await this.ensureCredentials(id);
+    const refreshed = await this.ensureCredentials(id);
     const expiresAt =
-      creds.accessTokenExpiresAt ?? new Date(Date.now() + 60 * 60_000).toISOString();
-    return { token: creds.accessToken, expiresAt };
+      refreshed.accessTokenExpiresAt ?? new Date(Date.now() + 60 * 60_000).toISOString();
+    return { token: refreshed.accessToken, expiresAt };
   }
 
   async releaseGrant(_token: string): Promise<void> {
-    // Device Flow user tokens are reused across refreshes; do not revoke after a single clone.
+    // User OAuth tokens and PATs are reused across refreshes; do not revoke after a single clone.
   }
 
   async disconnect(id: string): Promise<void> {
     this.flows.delete(id);
     await rm(this.path(id), { recursive: true, force: true });
+  }
+
+  async prView(id: string, input: DirectPrViewInput): Promise<GitHubViewResult> {
+    let client: GitHubApiClient;
+    try {
+      ({ client } = await this.clientFor(id));
+    } catch (error) {
+      if (error instanceof Error && error.message === RECONNECT_MESSAGE) {
+        const repository = GitHubRepository.safeParse(input.repository).success
+          ? input.repository
+          : null;
+        const headRepository =
+          input.headRepository && GitHubRepository.safeParse(input.headRepository).success
+            ? input.headRepository
+            : repository;
+        const branch =
+          typeof input.branch === "string" && input.branch && input.branch.length <= 255
+            ? input.branch
+            : null;
+        return GitHubViewResult.parse({
+          github: { available: false, reason: RECONNECT_MESSAGE },
+          snapshot: {
+            repository,
+            headRepository,
+            branch,
+            fetchedAt: null,
+            attemptedAt: new Date().toISOString(),
+            status: "unavailable",
+            reason: RECONNECT_MESSAGE,
+            pullRequest: null,
+            checks: [],
+            checksComplete: false,
+            threads: [],
+            threadsComplete: false,
+            truncated: false,
+          },
+        });
+      }
+      throw error;
+    }
+    return viewPullRequest(client, input);
+  }
+
+  async prFailedLogs(id: string, input: DirectPrLogsInput): Promise<GitHubLogs> {
+    let client: GitHubApiClient;
+    try {
+      ({ client } = await this.clientFor(id));
+    } catch (error) {
+      if (error instanceof Error && error.message === RECONNECT_MESSAGE) {
+        return GitHubLogs.parse({
+          github: { available: false, reason: RECONNECT_MESSAGE },
+          repository: GitHubRepository.parse(input.repository),
+          number: input.number,
+          headOid: GitHubSha.parse(input.expectedHeadOid.toLowerCase()),
+          fetchedAt: new Date().toISOString(),
+          status: "unavailable",
+          reason: RECONNECT_MESSAGE,
+          jobs: [],
+          complete: false,
+          truncated: false,
+          omittedJobs: null,
+        });
+      }
+      throw error;
+    }
+    return failedPullRequestLogs(client, input);
+  }
+
+  async prMerge(id: string, input: DirectPrMergeInput): Promise<GitHubMergeResult> {
+    const { client } = await this.clientFor(id);
+    return mergePullRequest(client, input);
+  }
+
+  async repoIssuesPage(id: string, input: RepoIssuesPageRequest): Promise<RepoIssuesPageResult> {
+    const { client } = await this.clientFor(id);
+    return repoIssuesPage(client, input);
+  }
+
+  async repoIssue(id: string, input: RepoIssueRequest): Promise<RepoIssueResult> {
+    const { client } = await this.clientFor(id);
+    return repoIssue(client, input);
+  }
+
+  async describeIssue(id: string, input: IssueDescriptionRequest): Promise<IssueDescriptionResult> {
+    const { client } = await this.clientFor(id);
+    return describeIssue(client, input);
+  }
+
+  async syncIssues(id: string, input: IssueHostSyncRequest): Promise<IssueSyncResult> {
+    const { client } = await this.clientFor(id);
+    return syncIssues(client, input);
+  }
+
+  async setIssueStatus(
+    id: string,
+    input: IssueHostSetStatusRequest,
+  ): Promise<IssueSetStatusResult> {
+    const { client } = await this.clientFor(id);
+    return setIssueStatus(client, input);
+  }
+
+  async createLinkedBranch(
+    id: string,
+    input: DirectCreateLinkedBranchInput,
+  ): Promise<{ branch: string }> {
+    const { client } = await this.clientFor(id);
+    return createLinkedBranch(client, input);
   }
 }

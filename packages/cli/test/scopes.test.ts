@@ -25,9 +25,20 @@ const HOST = {
   revokedAt: null,
   createdAt: T,
 };
+const CONNECTION = {
+  id: "cat_1",
+  kind: "github_app",
+  account: "me",
+  accountType: "personal",
+  state: "ready",
+  lastSyncedAt: T,
+  lastError: null,
+  installUrl: null,
+  manageUrl: null,
+};
 const SOURCE = {
   kind: "github",
-  hostId: "hst_1",
+  connectionId: "cat_1",
   owner: "VO-Health",
   repositories: null,
   board: { projectNumber: 3, statusField: "Status", onStart: "Doing", onReview: null },
@@ -54,6 +65,11 @@ const DAILY = { ...base, id: "viw_1", name: "daily", mode: "pinned", source: nul
 function setup(scopes: unknown[] = [VO, DAILY]) {
   return stubFetch({
     "GET /api/hosts": () => [HOST],
+    "GET /api/catalog/connections": () => ({
+      available: true,
+      connections: [CONNECTION],
+      conflicts: [],
+    }),
     "GET /api/projects": () => [],
     "GET /api/clients": () => [],
     "GET /api/scopes": () => scopes,
@@ -93,7 +109,7 @@ describe("scopes create", () => {
     const ctx = testCtx(fetch);
     await scopesCreate(ctx, "vo", {
       ...conn,
-      githubHost: "mac",
+      githubConnection: "me",
       owner: "VO-Health",
       board: "3",
       onStart: "Doing",
@@ -103,7 +119,7 @@ describe("scopes create", () => {
     expect(posted(calls)).toEqual({
       name: "vo",
       source: {
-        hostId: "hst_1",
+        connectionId: "cat_1",
         owner: "VO-Health",
         board: { projectNumber: 3, onStart: "Doing" },
         writeBack: true,
@@ -113,30 +129,38 @@ describe("scopes create", () => {
     expect(ctx.lines).toEqual(["Created scope vo (trk_1)"]);
   });
 
-  it("GitHub options need --owner and --github-host, and board options need --board", async () => {
+  it("GitHub options need --owner and --github-connection, and board options need --board", async () => {
     const { fetch } = setup();
     const ctx = testCtx(fetch);
     await expect(scopesCreate(ctx, "x", { ...conn, githubHost: "Mac" })).rejects.toThrow(
+      "Use --github-connection instead of --github-host",
+    );
+    await expect(scopesCreate(ctx, "x", { ...conn, githubConnection: "me" })).rejects.toThrow(
       "GitHub options need --owner",
     );
     await expect(scopesCreate(ctx, "x", { ...conn, board: "3" })).rejects.toThrow(
       "GitHub options need --owner",
     );
     await expect(scopesCreate(ctx, "x", { ...conn, owner: "acme" })).rejects.toThrow(
-      "--github-host is required with --owner",
+      "--github-connection is required with --owner",
     );
     await expect(
-      scopesCreate(ctx, "x", { ...conn, githubHost: "Mac", owner: "acme", onStart: "Doing" }),
+      scopesCreate(ctx, "x", { ...conn, githubConnection: "me", owner: "acme", onStart: "Doing" }),
     ).rejects.toThrow("need --board");
     await expect(
-      scopesCreate(ctx, "x", { ...conn, githubHost: "Mac", owner: "acme", project: ["Alpha"] }),
+      scopesCreate(ctx, "x", {
+        ...conn,
+        githubConnection: "me",
+        owner: "acme",
+        project: ["Alpha"],
+      }),
     ).rejects.toThrow("--project cannot be combined with --owner");
   });
 
   it("follows a board with backlog columns and a priority field", async () => {
     const { fetch, calls } = setup();
     const ctx = testCtx(fetch);
-    const gh = { ...conn, githubHost: "Mac", owner: "me" };
+    const gh = { ...conn, githubConnection: "me", owner: "me" };
     await scopesCreate(ctx, "me", { ...gh, board: "4", follow: "board", backlog: ["Backlog"] });
     expect(posted(calls)).toMatchObject({
       source: { follow: "board", board: { projectNumber: 4, backlog: ["Backlog"] } },
@@ -220,14 +244,14 @@ describe("scopes edit", () => {
     );
   });
 
-  it("adds a source to a scope without one only with --owner and --github-host", async () => {
+  it("adds a source to a scope without one only with --owner and --github-connection", async () => {
     const { fetch, calls } = setup();
     const ctx = testCtx(fetch);
     await expect(scopesEdit(ctx, "daily", { ...conn, board: "3" })).rejects.toThrow(
       "GitHub options need --owner",
     );
-    await scopesEdit(ctx, "daily", { ...conn, githubHost: "Mac", owner: "acme" });
-    expect(patched(calls)).toEqual({ source: { hostId: "hst_1", owner: "acme" } });
+    await scopesEdit(ctx, "daily", { ...conn, githubConnection: "me", owner: "acme" });
+    expect(patched(calls)).toEqual({ source: { connectionId: "cat_1", owner: "acme" } });
   });
 });
 
@@ -281,21 +305,32 @@ describe("the old command names", () => {
   const run = (ctx: ReturnType<typeof testCtx>, ...args: string[]) =>
     main(["node", "switchyard", ...args, "--coordinator", "http://c", "--credential", "t"], ctx);
 
-  it("the trackers alias passes --host as the GitHub host and turns delete into removing the source", async () => {
+  it("the trackers alias uses --github-connection and turns delete into removing the source", async () => {
     const { fetch, calls } = setup();
     const ctx = testCtx(fetch);
     expect(
-      await run(ctx, "trackers", "create", "vo", "--host", "Mac", "--owner", "VO-Health"),
+      await run(
+        ctx,
+        "trackers",
+        "create",
+        "vo",
+        "--github-connection",
+        "me",
+        "--owner",
+        "VO-Health",
+      ),
     ).toBe(0);
     expect(posted(calls)).toEqual({
       name: "vo",
-      source: { hostId: "hst_1", owner: "VO-Health" },
+      source: { connectionId: "cat_1", owner: "VO-Health" },
     });
     expect(ctx.errors).toEqual([
       '"switchyard trackers" is now "switchyard scopes"; the old name will be removed',
     ]);
-    expect(await run(ctx, "trackers", "edit", "vo", "--host", "Mac", "--no-write-back")).toBe(0);
-    expect(patched(calls)).toEqual({ source: { hostId: "hst_1", writeBack: false } });
+    expect(
+      await run(ctx, "trackers", "edit", "vo", "--github-connection", "me", "--no-write-back"),
+    ).toBe(0);
+    expect(patched(calls)).toEqual({ source: { connectionId: "cat_1", writeBack: false } });
     expect(await run(ctx, "trackers", "delete", "vo")).toBe(0);
     expect(patched(calls)).toEqual({ source: null });
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
@@ -318,15 +353,15 @@ describe("the old command names", () => {
     expect(calls.at(-1)).toMatchObject({ method: "DELETE", path: "/api/scopes/viw_1" });
   });
 
-  it("scopes create takes --github-host, and --host stays a host limit", async () => {
+  it("scopes create takes --github-connection, and --host stays a host limit", async () => {
     const { fetch, calls } = setup();
     const ctx = testCtx(fetch);
     expect(
-      await run(ctx, "scopes", "create", "vo", "--github-host", "Mac", "--owner", "VO-Health"),
+      await run(ctx, "scopes", "create", "vo", "--github-connection", "me", "--owner", "VO-Health"),
     ).toBe(0);
     expect(posted(calls)).toEqual({
       name: "vo",
-      source: { hostId: "hst_1", owner: "VO-Health" },
+      source: { connectionId: "cat_1", owner: "VO-Health" },
     });
     expect(await run(ctx, "scopes", "create", "plain")).toBe(0);
     expect(posted(calls)).toEqual({ name: "plain" });

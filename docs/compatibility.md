@@ -79,7 +79,7 @@ The transcript, interaction and panel REST reads are not projected per client; a
 | Enrolment | A Pi started outside Switchyard with `switchyard-terminal.js` loaded listens on `<runtime>/ext-*.sock` (meta in `ext-*.sock.json`) and plays the holder's control side; the host agent adopts it with the terminal reattach path. The session reports `terminal: false` and `external`. |
 | `adapterContract.v2` | Negotiated in `welcome`: the coordinator reads the contract v2 shapes ([above](#adapter-contract-v2)). Without the echo the host sends v1 shapes. |
 | `queueClear.v1` | The host answers `session.clearQueue`: Pi's `clear_queue` without an abort, returning the queued messages. Without it Edit queue is not offered. |
-| `trackers.v1` | GitHub issue sync for scopes: the host answers `tracker.sync`, `tracker.prepareBranch`, `tracker.startIssue` and `tracker.setStatus`. The feature and its commands keep the names they had when a scope's GitHub source was a tracker, so hosts one release behind keep working. Without it, GitHub scopes on that host report "does not support GitHub issue sync" and nothing else changes. `workspace.remove` `deleteBranch` and `GitState.head` are optional and ignored or absent on older hosts. |
+| `trackers.v1` | Legacy host `gh` commands (`tracker.sync`, `tracker.startIssue`, `tracker.setStatus`, `tracker.describeIssue`, `tracker.repoIssuesPage`, `tracker.repoIssue`, `workspace.pr*`) are retired; all GitHub PR, issue, linked-branch, and board operations run directly from the coordinator's catalog worker (`github_app` or `pat` connections) without `gh` on hosts. Hosts keep `tracker.prepareBranch` (pure `git fetch`) and `hello.github` acceptance for rolling host upgrades. `workspace.remove` `deleteBranch` and `GitState.head` are optional and ignored or absent on older hosts. |
 
 ## Scopes and clients (0.21)
 
@@ -102,11 +102,11 @@ The migration moves `minRetainedSeq` past the last event, so every client takes 
 
 The other direction is not supported: a CLI or SDK from 0.21 against an older coordinator finds no `scopes` or `clients`, says so once and mirrors nothing. Upgrade the coordinator first.
 
-The host wire does not change: `tracker.*` commands, the `trackers.v1` and `trackers.board.v1` features and `Session.place.terminalId` keep their names.
+The host wire keeps `tracker.prepareBranch` (pure `git fetch`) and optional `hello.github` for rolling upgrades; GitHub issue, board, and pull request APIs run on the coordinator through the repository or scope's GitHub connection.
 
 ## Open issues by repository
 
-The optional host feature `trackers.repositoryIssues.v1` gates repository issue page and single-issue reads. Hosts that only support `trackers.v1`, `trackers.board.v1`, or `trackers.description.v1` keep their existing tracked-issue paths. When no eligible checkout host supports repository reads, Switchyard explains the upgrade and leaves the GitHub link and prompt-based session creation available. Repository results are not added to the sync snapshot. Migration 24 stores only durable issue-to-work associations; back up the coordinator database as described in [operations.md](operations.md#upgrading) before upgrading, because a schema-23 coordinator cannot read schema 24.
+Repository issue page and single-issue reads run directly on the coordinator through the repository's GitHub connection (`github_app` or `pat`) with zero hosts connected. Repository results are not added to the sync snapshot. Migration 24 stores only durable issue-to-work associations; back up the coordinator database as described in [operations.md](operations.md#upgrading) before upgrading, because a schema-23 coordinator cannot read schema 24.
 
 ## Terminal transport
 

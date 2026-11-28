@@ -12,6 +12,7 @@ import {
 import { branchPlacement, openBranch } from "./branches.js";
 import type { CoordinatorContext } from "./context.js";
 import { assertPolicyLaunchHost, currentPolicyLaunchRequirement } from "./policies/launch.js";
+import { requireService } from "./services.js";
 import { failSession, requireConnected, resolveProfile } from "./sessions/service.js";
 import type { IssueWork, Store } from "./store.js";
 import { requireWorkProject } from "./work-projects.js";
@@ -122,8 +123,7 @@ export function resolveIssueWork(
 /** A locked/read-validated locator. A tracked start additionally refreshes membership before provisioning. */
 interface OpenTarget {
   issue: IssueFacts & { repository: string };
-  mutationHostId: string;
-  mutationCheckoutId?: string;
+  mutationConnectionId: string;
   assertCurrent(): void;
   assertCanStart(): void;
   /** A stale tracked snapshot may navigate but cannot reconcile durable work. */
@@ -260,11 +260,11 @@ export class IssueWorkService {
     projectId: string,
     nodeId: string,
     opts: OpenIssueRequest,
-    context: "repository" | "tracked",
+    _context: "repository" | "tracked",
     read: () => OpenTarget | Promise<OpenTarget>,
   ): Promise<{ session: Session; created: boolean }> {
     return this.serialize(projectId, nodeId, async () => {
-      const { store, hostHub } = this.ctx;
+      const { store } = this.ctx;
       requireWorkProject(this.ctx, projectId);
       const scopeId = opts.scopeId ?? opts.viewId;
       if (scopeId) store.scopes.require(scopeId);
@@ -333,14 +333,6 @@ export class IssueWorkService {
       const issue = target.issue;
       const branch = link.branch ?? issueBranch(issue.number, issue.title);
       const placement = () => branchPlacement(this.ctx, { projectId, branch, hostId: opts.hostId });
-      const capable = (hostId: string) => {
-        if (context === "repository" && !hostHub.supportsStrictIssueBranches(hostId)) {
-          throw new SwitchyardError(
-            "unsupported_capability",
-            "Upgrade the checkout host before starting repository issue work",
-          );
-        }
-      };
       const beforeProvision = (checkout: ReturnType<typeof placement>["checkout"]) => {
         current();
         target.assertCanStart();
@@ -353,7 +345,6 @@ export class IssueWorkService {
           throw new SwitchyardError("conflict", "The work checkout changed; refresh and try again");
         }
         requireConnected(this.ctx, checkout.hostId);
-        capable(checkout.hostId);
         const project = store.projects.require(projectId);
         const profile = resolveProfile(this.ctx, opts.profileId, project);
         assertPolicyLaunchHost(
@@ -374,64 +365,49 @@ export class IssueWorkService {
         workCheckout = placement().checkout;
         beforeProvision(workCheckout);
         this.assertNoKnownCollision(projectId, branch);
-        const sourceCheckout = store.checkouts
-          .list("project_id = ?", [projectId])
-          .find(
-            (c) =>
-              c.hostId === target.mutationHostId &&
-              (!target.mutationCheckoutId || c.id === target.mutationCheckoutId),
-          );
-        if (sourceCheckout) {
-          const { hostId } = sourceCheckout;
-          requireConnected(this.ctx, hostId);
-          capable(hostId);
-          let sent = false;
-          // Do not resend a possibly applied mutation on reconnect. A subsequent open must read
-          // remote links through its own locator and recheck local work before attempting allocation.
-          const confirmation = await hostHub.request<{ branch?: string }>(
-            hostId,
-            {
-              type: "tracker.startIssue",
-              checkoutPath: sourceCheckout.path,
-              repository: issue.repository,
-              number: issue.number,
-              branch,
-              base: sourceCheckout.defaultBranch,
-              ...(hostHub.supportsStrictIssueBranches(hostId) ? { strict: true } : {}),
-            },
-            {
-              timeoutMs: 60_000,
-              beforeSend: () => {
-                if (sent)
-                  throw new SwitchyardError(
-                    "conflict",
-                    "The issue branch may have been created; refresh before retrying",
-                  );
-                beforeProvision(workCheckout);
-                capable(hostId);
-                this.assertNoKnownCollision(projectId, branch);
-                sent = true;
-              },
-            },
-          );
-          if (confirmation?.branch !== branch)
-            throw new SwitchyardError(
-              "conflict",
-              "The host did not confirm the issue branch; refresh before retrying",
-            );
-          if (!projectMatchesIssue(store, { projectId, repository: issue.repository })) {
-            throw new SwitchyardError(
-              "conflict",
-              "The project repository changed while creating the linked branch",
-            );
-          }
-          remote = true;
-        } else if (context === "repository") {
+        const catalog = requireService(this.ctx, "catalog");
+        const provider = catalog.provider;
+        if (!provider?.createLinkedBranch) {
           throw new SwitchyardError(
-            "conflict",
-            "The issue host no longer has a checkout of this repository",
+            "unsupported_capability",
+            "GitHub linked branch creation is unavailable",
           );
         }
+        let sent = false;
+        const beforeCreate = () => {
+          if (sent) {
+            throw new SwitchyardError(
+              "conflict",
+              "The issue branch may have been created; refresh before retrying",
+            );
+          }
+          beforeProvision(workCheckout);
+          catalog.resolveConnection(target.mutationConnectionId);
+          this.assertNoKnownCollision(projectId, branch);
+          sent = true;
+        };
+        beforeCreate();
+        // Do not retry a possibly applied mutation. A subsequent open must read remote links
+        // through its own locator and recheck local work before attempting allocation.
+        const confirmation = await provider.createLinkedBranch(target.mutationConnectionId, {
+          repository: issue.repository,
+          number: issue.number,
+          branch,
+          base: workCheckout.defaultBranch,
+        });
+        if (confirmation?.branch !== branch) {
+          throw new SwitchyardError(
+            "conflict",
+            "The provider did not confirm the issue branch; refresh before retrying",
+          );
+        }
+        if (!projectMatchesIssue(store, { projectId, repository: issue.repository })) {
+          throw new SwitchyardError(
+            "conflict",
+            "The project repository changed while creating the linked branch",
+          );
+        }
+        remote = true;
       }
       const provenPlacement =
         !!link.workspace &&
@@ -462,7 +438,7 @@ export class IssueWorkService {
           requireRemoteBranch: remote,
         },
         {
-          strictRemote: remote && hostHub.supportsStrictIssueBranches(workCheckout.hostId),
+          strictRemote: remote,
           prepareRemote: remote && !provenPlacement,
           freshAllocation: !link.branch,
           beforeProvision,

@@ -21,21 +21,10 @@ const T = "2026-11-02T10:00:00.000Z";
 
 describe("strict issue branch commands", () => {
   it("preserves and validates the optional strict flag", () => {
-    for (const command of [
-      { type: "tracker.prepareBranch", checkoutPath: "/repo", branch: "topic" },
-      {
-        type: "tracker.startIssue",
-        checkoutPath: "/repo",
-        repository: "acme/app",
-        number: 1,
-        branch: "topic",
-        base: "main",
-      },
-    ]) {
-      expect(HostCommand.parse({ ...command, strict: true })).toMatchObject({ strict: true });
-      expect(HostCommand.parse(command)).not.toHaveProperty("strict");
-      expect(HostCommand.safeParse({ ...command, strict: "yes" }).success).toBe(false);
-    }
+    const command = { type: "tracker.prepareBranch", checkoutPath: "/repo", branch: "topic" };
+    expect(HostCommand.parse({ ...command, strict: true })).toMatchObject({ strict: true });
+    expect(HostCommand.parse(command)).not.toHaveProperty("strict");
+    expect(HostCommand.safeParse({ ...command, strict: "yes" }).success).toBe(false);
   });
 });
 
@@ -51,10 +40,7 @@ describe("repository issue requests", () => {
       RepoIssueRequest.safeParse({ repository: "acme/app", number: 1, checkoutPath: "/tmp" })
         .success,
     ).toBe(false);
-    expect(
-      HostCommand.safeParse({ type: "tracker.repoIssue", repository: "acme/app", number: 1 })
-        .success,
-    ).toBe(true);
+    expect(RepoIssueRequest.safeParse({ repository: "acme/app", number: 1 }).success).toBe(true);
   });
 });
 
@@ -77,8 +63,8 @@ describe("issue description schemas", () => {
 
 describe("GitHub source schemas", () => {
   it("fills source defaults", () => {
-    expect(GitHubSourceInput.parse({ hostId: "hst_1", owner: "fieldgoalco" })).toEqual({
-      hostId: "hst_1",
+    expect(GitHubSourceInput.parse({ connectionId: "cat_1", owner: "fieldgoalco" })).toEqual({
+      connectionId: "cat_1",
       owner: "fieldgoalco",
       repositories: null,
       extraRepositories: [],
@@ -90,7 +76,7 @@ describe("GitHub source schemas", () => {
       enabled: true,
     });
     const followed = GitHubSourceInput.parse({
-      hostId: "h",
+      connectionId: "cat_1",
       owner: "me",
       board: { projectNumber: 4, backlog: ["Backlog"] },
       follow: "board",
@@ -99,7 +85,7 @@ describe("GitHub source schemas", () => {
     expect(followed.board?.backlog).toEqual(["Backlog"]);
     expect(
       GitHubSourceInput.parse({
-        hostId: "h",
+        connectionId: "cat_1",
         owner: "VO-Health",
         board: { projectNumber: 3 },
       }).board,

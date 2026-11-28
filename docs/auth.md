@@ -4,7 +4,7 @@ Switchyard has one owner. Browsers sign in with **single sign-on** (any OpenID C
 
 ## Git provider connections are not sign-in
 
-**Connect GitHub** in Settings › Projects signs in via GitHub Device Flow against the public Switchyard GitHub App (no manual app registration, client secret, or callback URL). Installing the app on your personal account or organizations determines which repositories Switchyard can list, not who can use Switchyard. A confirmed private clone uses the app's read-only access ephemerally and never installs a login for Pi, Git or `gh`. See [github.md](github.md).
+**Connect GitHub** in Settings › Projects connects via the `Switchyard Pi` GitHub App (1-click Web OAuth when `SWITCHYARD_GITHUB_APP_CLIENT_SECRET` is configured, or zero-config Device Flow) or via a **Personal Access Token** (`Connect work organizations without installing an app?`). Choosing repositories via app installation or the in-app PAT org/repository picker determines which repositories Switchyard lists and operates on, not who can sign in to Switchyard. A confirmed private clone uses the connection ephemerally and never installs a login for Pi, Git, or `gh` on execution hosts. See [github.md](github.md).
 
 ## Single sign-on is required
 

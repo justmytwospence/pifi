@@ -23,17 +23,26 @@ test(
     const localOnly = makeRepo({ remote: unselected.cloneUrl });
     const selectedName = `${repo.owner}/${repo.name}`;
     let connectionId: string | undefined;
-    setCatalogInventory(state.root, account, [repo]);
+    setCatalogInventory(state.root, account, [repo], true);
     try {
       await signIn();
       await page.goto(projectsPath);
       await page.getByRole("link", { name: "Connect GitHub", exact: true }).click();
 
       // Connect starts immediately and redirects straight back to Projects once ready.
+      await expect
+        .poll(async () => {
+          const { connections } = await api<{ connections: { id: string; account: string }[] }>(
+            "GET",
+            CATALOG_CONNECTIONS,
+          );
+          return connections.find((c) => c.account === account)?.id ?? null;
+        })
+        .not.toBeNull();
       await expect(page).toHaveURL(new RegExp(`${projectsPath}$`));
       connectionId = (await catalogConnection(api, account)).id;
 
-      const connection = page.getByText(`${account} · personal`, { exact: true }).locator("..");
+      const connection = page.getByTestId(`catalog-connection-${connectionId}`);
       const projectLink = page.getByRole("link", { name: new RegExp(`^${selectedName} `) });
       await expect(connection.getByRole("status")).toHaveText("Connected");
       await expect(projectLink).toContainText("0 checkouts");

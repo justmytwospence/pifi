@@ -11,7 +11,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
-import { projectIdsFor } from "../scope-sources.js";
+import { LEGACY_SOURCE_ERROR, projectIdsFor } from "../scope-sources.js";
 import { requireService } from "../services.js";
 
 function defined<T extends object>(o: T): Partial<T> {
@@ -65,7 +65,11 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
     if (taken) throw new SwitchyardError("conflict", `A scope named ${name} exists`);
   };
   const checkSource = (source: GitHubSource) => {
-    store.hosts.require(source.hostId);
+    if (source.connectionId) {
+      requireService(ctx, "catalog").resolveConnection(source.connectionId);
+    } else if (source.enabled) {
+      throw new SwitchyardError("invalid_request", LEGACY_SOURCE_ERROR);
+    }
     if (source.follow === "board" && !source.board)
       throw new SwitchyardError("invalid_request", "Following a board needs a board number");
   };
@@ -127,7 +131,7 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
           if (!input.success)
             throw new SwitchyardError(
               "invalid_request",
-              "A GitHub source needs a host and an owner",
+              "A GitHub source needs a GitHub connection and an owner",
             );
           source = newSource(input.data);
           added = true;

@@ -12,6 +12,7 @@ import { TextLink } from "../../components/ui/TextLink";
 import { toast } from "../../components/ui/Toast";
 import { apiDelete, apiPatch, apiPost, errorMessage, isApiError } from "../../sync/api";
 import { useHosts, useProjects, useSyncStore } from "../../sync/store";
+import { useCatalogConnections } from "../settings/CatalogConnections";
 import { shownIn } from "./describe";
 import { GitHubSourceFields } from "./GitHubSourceFields";
 import type { GitHubSourceDraft } from "./githubSourceLogic";
@@ -89,19 +90,22 @@ export function ScopeDialog({
   const { scopes, describe } = useScopeDescriber();
   const projects = useProjects();
   const hosts = useHosts();
+  const { inventory: catalogInventory } = useCatalogConnections();
+  const connections = catalogInventory?.connections ?? [];
   const issues = useSyncStore((s) => s.issues);
-  const defaultHost = (hosts.find((h) => h.connectivity === "connected") ?? hosts[0])?.id ?? "";
+  const defaultConnection =
+    (connections.find((c) => c.state === "ready") ?? connections[0])?.id ?? "";
   const scope: Scope | null = editing && editing !== "new" ? (scopes[editing] ?? null) : null;
   const key = editing ?? "closed";
   const [draftKey, setDraftKey] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ScopeDraft>(() => scopeDraftOf(null, defaultHost));
+  const [draft, setDraft] = useState<ScopeDraft>(() => scopeDraftOf(null, defaultConnection));
   const [errors, setErrors] = useState<ScopeDraftErrors>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   if (draftKey !== key) {
     setDraftKey(key);
-    setDraft(scopeDraftOf(scope, defaultHost));
+    setDraft(scopeDraftOf(scope, defaultConnection));
     setErrors({});
     setError(null);
     setConfirmDelete(false);
@@ -225,7 +229,7 @@ export function ScopeDialog({
               draft={draft.github}
               errors={errors}
               set={setGithub}
-              hosts={hosts}
+              connections={connections}
               columns={columns}
             />
           )}

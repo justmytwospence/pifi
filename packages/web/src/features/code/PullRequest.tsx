@@ -59,10 +59,7 @@ export function GitHubStatus({
           {state.snapshot.fetchedAt
             ? `Fetched ${formatRelative(state.snapshot.fetchedAt)}`
             : "Never successfully fetched"}
-          {state.error || ctx.link !== "connected" || !githubFresh(state.snapshot, Date.now())
-            ? " · Stale"
-            : ""}
-          {ctx.link !== "connected" ? " · Host offline" : ""}
+          {state.error || !githubFresh(state.snapshot, Date.now()) ? " · Stale" : ""}
           {` · Attempted ${formatRelative(state.snapshot.attemptedAt)}`}
         </p>
       )}
@@ -75,7 +72,7 @@ export function GitHubStatus({
         <Button
           size="sm"
           busy={state.loading}
-          disabled={!ctx.workspace || !!ctx.workspace.archivedAt || ctx.link !== "connected"}
+          disabled={!ctx.workspace || !!ctx.workspace.archivedAt}
           onClick={() => void (onRefresh ? onRefresh() : state.refresh())}
         >
           Refresh
@@ -149,26 +146,23 @@ export function PullRequest({
     setError(null);
   }, [identity]);
 
-  const dataBlock =
-    ctx.link !== "connected"
-      ? "Host is offline."
-      : ctx.session.readOnly
-        ? "This session is view only."
-        : ctx.session.archivedAt || ctx.workspace?.archivedAt
-          ? "Archived sessions/workspaces cannot perform PR actions."
-          : !github?.available
-            ? (github?.reason ?? "GitHub integration is unsupported on this host.")
-            : state.loading
-              ? "Refreshing PR data."
-              : state.error
-                ? "Refresh required after the last request failed."
-                : !githubFresh(snapshot, now)
-                  ? "Refresh required: PR data is stale or unavailable."
-                  : !snapshot?.checksComplete || !snapshot.threadsComplete || snapshot.truncated
-                    ? "PR data is incomplete. Refresh before performing actions."
-                    : snapshot?.branch !== ctx.workspace?.branch
-                      ? "Workspace branch changed. Refresh the PR association."
-                      : null;
+  const dataBlock = ctx.session.readOnly
+    ? "This session is view only."
+    : ctx.session.archivedAt || ctx.workspace?.archivedAt
+      ? "Archived sessions/workspaces cannot perform PR actions."
+      : !github?.available
+        ? (github?.reason ?? "GitHub integration is unavailable.")
+        : state.loading
+          ? "Refreshing PR data."
+          : state.error
+            ? "Refresh required after the last request failed."
+            : !githubFresh(snapshot, now)
+              ? "Refresh required: PR data is stale or unavailable."
+              : !snapshot?.checksComplete || !snapshot.threadsComplete || snapshot.truncated
+                ? "PR data is incomplete. Refresh before performing actions."
+                : snapshot?.branch !== ctx.workspace?.branch
+                  ? "Workspace branch changed. Refresh the PR association."
+                  : null;
   const mergeBlock = state.mergeUncertain
     ? "Merge outcome unknown. Refresh before retrying."
     : (dataBlock ?? mergeBlockReason(snapshot, now));

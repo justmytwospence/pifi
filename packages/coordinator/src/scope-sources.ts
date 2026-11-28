@@ -32,7 +32,7 @@ import { canWorkOnProject, hasWorkMembership, requireWorkProject } from "./work-
 import { refreshCheckoutWorkspaces } from "./workspaces.js";
 
 const GITHUB = "https://github.com/";
-const SYNC_TIMEOUT_MS = 90_000;
+export const LEGACY_SOURCE_ERROR = "Select a GitHub connection in Settings › Scopes";
 
 export { issueBranch } from "./issue-work.js";
 
@@ -179,16 +179,14 @@ export class ScopeSourceService {
   }
 
   async describeIssue(issueId: string): Promise<IssueDescriptionResult> {
-    const { store, hostHub } = this.ctx;
+    const { store } = this.ctx;
     const issue = store.issues.require(issueId);
     const source = this.sourced(issue.scopeId).source;
-    if (!hostHub.isConnected(source.hostId))
-      throw new SwitchyardError("host_unreachable", "Source host is offline");
-    const raw = await hostHub.request(
-      source.hostId,
-      { type: "tracker.describeIssue", repository: issue.repository, number: issue.number },
-      { timeoutMs: 15_000 },
-    );
+    const { connectionId, provider } = this.requireProviderConnection(source, "describeIssue");
+    const raw = await provider.describeIssue!(connectionId, {
+      repository: issue.repository,
+      number: issue.number,
+    });
     const current = store.issues.get(issueId);
     const currentSource = store.scopes.get(issue.scopeId)?.source;
     if (
@@ -197,7 +195,7 @@ export class ScopeSourceService {
       current.itemId !== issue.itemId ||
       current.repository !== issue.repository ||
       current.number !== issue.number ||
-      currentSource?.hostId !== source.hostId
+      currentSource?.connectionId !== source.connectionId
     ) {
       throw new SwitchyardError("conflict", "Issue or source changed while reading description");
     }
@@ -236,21 +234,29 @@ export class ScopeSourceService {
     });
   }
 
-  private hostName(hostId: string): string {
-    return this.ctx.store.hosts.get(hostId)?.name ?? hostId;
+  private requireProviderConnection(
+    source: GitHubSource,
+    method: "syncIssues" | "describeIssue" | "setIssueStatus",
+  ) {
+    if (!source.connectionId) {
+      throw new SwitchyardError("conflict", LEGACY_SOURCE_ERROR);
+    }
+    const catalog = requireService(this.ctx, "catalog");
+    catalog.resolveConnection(source.connectionId);
+    const provider = catalog.provider;
+    if (!provider?.[method]) {
+      throw new SwitchyardError("unsupported_capability", "GitHub provider is unavailable");
+    }
+    return { connectionId: source.connectionId, provider };
   }
 
-  private hostError(source: GitHubSource, err: unknown): string {
-    if (err instanceof SwitchyardError && err.code === "unsupported_capability") {
-      if (sourceFollow(source) === "board" || sourceBacklog(source).length > 0)
-        return `Host ${this.hostName(source.hostId)} does not support following a board or backlog columns; upgrade its host agent`;
-      return `Host ${this.hostName(source.hostId)} does not support GitHub issue sync; upgrade its host agent`;
-    }
+  private providerError(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
   }
 
   /** Read the source's actual membership, without projecting snapshots, worktrees or board moves. */
   private async readInventory(source: GitHubSource): Promise<IssueSyncResult> {
+    const { connectionId, provider } = this.requireProviderConnection(source, "syncIssues");
     const board = source.board
       ? {
           projectNumber: source.board.projectNumber,
@@ -265,18 +271,13 @@ export class ScopeSourceService {
       follow === "board" ? [null] : [source.repositories, ...(extra.length ? [extra] : [])];
     const parts: IssueSyncResult[] = [];
     for (const repositories of scopes) {
-      const raw = await this.ctx.hostHub.request(
-        source.hostId,
-        {
-          type: "tracker.sync",
-          owner: source.owner,
-          repositories,
-          board,
-          ...(follow === "board" ? { follow } : {}),
-          ...(backlog.length ? { backlog } : {}),
-        },
-        { timeoutMs: SYNC_TIMEOUT_MS },
-      );
+      const raw = await provider.syncIssues!(connectionId, {
+        owner: source.owner,
+        repositories,
+        board,
+        ...(follow === "board" ? { follow } : {}),
+        ...(backlog.length ? { backlog } : {}),
+      });
       parts.push(IssueSyncResult.parse(raw));
     }
     const result = mergeSyncResults(parts);
@@ -293,18 +294,16 @@ export class ScopeSourceService {
   }
 
   private async syncOnce(scopeId: string): Promise<Scope> {
-    const { store, hostHub } = this.ctx;
+    const { store } = this.ctx;
     const source = this.sourced(scopeId).source;
-    if (!hostHub.isConnected(source.hostId)) {
-      return this.save(scopeId, {
-        lastError: `Host ${this.hostName(source.hostId)} is offline`,
-      });
+    if (!source.connectionId) {
+      return this.save(scopeId, { lastError: LEGACY_SOURCE_ERROR });
     }
     let result: IssueSyncResult;
     try {
       result = await this.readInventory(source);
     } catch (err) {
-      return this.save(scopeId, { lastError: this.hostError(source, err) });
+      return this.save(scopeId, { lastError: this.providerError(err) });
     }
 
     const errors: string[] = [];
@@ -385,7 +384,7 @@ export class ScopeSourceService {
         try {
           await this.writeBack(current, m.item, m.issueId);
         } catch (err) {
-          errors.push(this.hostError(source, err));
+          errors.push(this.providerError(err));
         }
       }
     }
@@ -418,17 +417,10 @@ export class ScopeSourceService {
     store.putScope({ ...scope, projectIds, updatedAt: store.nowIso() });
   }
 
-  /**
-   * The checkout to make an issue's worktree in: the project's default host, else the source's
-   * host, else any. The source's host is only where `gh` runs.
-   */
-  private workCheckout(source: GitHubSource, project: Project) {
+  /** The checkout to make an issue's worktree in: the project's default host, else any. */
+  private workCheckout(project: Project) {
     const checkouts = this.ctx.store.checkouts.list("project_id = ?", [project.id]);
-    return (
-      checkouts.find((c) => c.hostId === project.defaultHostId) ??
-      checkouts.find((c) => c.hostId === source.hostId) ??
-      checkouts[0]
-    );
+    return checkouts.find((c) => c.hostId === project.defaultHostId) ?? checkouts[0];
   }
 
   /** Create (once) and link the worktree for an issue's branch. */
@@ -470,7 +462,7 @@ export class ScopeSourceService {
       return;
     }
     if (!ws && (work?.branch === branch || issue.branch !== null)) update(null);
-    const checkout = this.workCheckout(source, project);
+    const checkout = this.workCheckout(project);
     if (!ws && !checkout) return;
     const key = `issueBranchTried:${issueId}:${branch}`;
     if (!ws && checkout) {
@@ -501,7 +493,7 @@ export class ScopeSourceService {
             type: "tracker.prepareBranch",
             checkoutPath: checkout.path,
             branch,
-            ...(hostHub.supportsStrictIssueBranches(checkout.hostId) ? { strict: true } : {}),
+            strict: true,
           },
           {
             timeoutMs: 60_000,
@@ -572,22 +564,18 @@ export class ScopeSourceService {
       }
     };
     checkProject();
-    const raw = await this.ctx.hostHub.request(
-      source.hostId,
-      {
-        type: "tracker.setStatus",
-        projectId: board.projectId,
-        projectItemId: board.projectItemId,
-        fieldId: board.fieldId,
-        statusField: source.board!.statusField,
-        optionId,
-        expectedOptionId: board.statusOptionId,
-        login: source.login ?? "",
-        allowShared: source.moveShared,
-        allowUnassigned: sourceFollow(source) === "board",
-      },
-      { timeoutMs: 30_000, beforeSend: checkProject },
-    );
+    const { connectionId, provider } = this.requireProviderConnection(source, "setIssueStatus");
+    const raw = await provider.setIssueStatus!(connectionId, {
+      projectId: board.projectId,
+      projectItemId: board.projectItemId,
+      fieldId: board.fieldId,
+      statusField: source.board!.statusField,
+      optionId,
+      expectedOptionId: board.statusOptionId,
+      login: source.login ?? "",
+      allowShared: source.moveShared,
+      allowUnassigned: sourceFollow(source) === "board",
+    });
     return IssueSetStatusResult.parse(raw);
   }
 
@@ -637,6 +625,7 @@ export class ScopeSourceService {
         };
         const assertCanStart = () => {
           const live = this.sourced(issue.scopeId).source;
+          if (!live.connectionId) throw new SwitchyardError("conflict", LEGACY_SOURCE_ERROR);
           if (!live.enabled || live.lastError !== null || !live.lastSyncedAt) throw refresh();
           if (store.issues.require(issueId).pullRequest?.state === "MERGED") {
             throw new SwitchyardError("conflict", "This issue is merged");
@@ -644,7 +633,7 @@ export class ScopeSourceService {
         };
         return {
           issue,
-          mutationHostId: source.hostId,
+          mutationConnectionId: source.connectionId ?? "",
           assertCurrent,
           assertCanStart,
           reconcileExisting: source.enabled && source.lastError === null && !!source.lastSyncedAt,
@@ -668,7 +657,7 @@ export class ScopeSourceService {
             if (result.truncated || !fresh) throw refresh();
             return {
               issue: fresh,
-              mutationHostId: source.hostId,
+              mutationConnectionId: source.connectionId!,
               assertCurrent,
               assertCanStart: () => {
                 assertCanStart();

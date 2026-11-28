@@ -1,6 +1,11 @@
 // @module-tag slow
-import type { HostCommand } from "@switchyard/protocol";
+import {
+  connectFixtureCatalog,
+  FakeRepositoryProvider,
+  fixtureRepository,
+} from "@switchyard/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
+import { requireService } from "../src/services.js";
 import {
   enrollHost,
   FakeHost,
@@ -8,15 +13,11 @@ import {
   startCoordinator,
   type TestCoordinator,
 } from "./helpers.js";
-import { type Harness, setupHarness } from "./task-helpers.js";
 
 let t: TestCoordinator | undefined;
-let h: Harness | undefined;
 afterEach(async () => {
   await t?.cleanup();
-  await h?.t.cleanup();
   t = undefined;
-  h = undefined;
 });
 
 describe("scopes", () => {
@@ -116,36 +117,51 @@ describe("GitHub scopes", () => {
     pullRequest: null,
     board: null,
   };
-  async function github(): Promise<Harness> {
-    const x = await setupHarness();
-    const p = x.t.c.store.projects.require(x.project.id);
-    x.t.c.store.putProject({ ...p, repoIdentity: `https://github.com/${REPO}` });
-    x.override = (cmd: HostCommand) =>
-      cmd.type === "tracker.sync" ? { login: "me", items: [item], truncated: false } : undefined;
-    return x;
+  async function github() {
+    const provider = new FakeRepositoryProvider(
+      () => [fixtureRepository("acme", "app")],
+      "github.com",
+      undefined,
+      {
+        syncIssues: () => ({ login: "me", items: [item], truncated: false }),
+      },
+    );
+    t = await startCoordinator({
+      dispatcher: { tickMs: 0 },
+      schedulerTickMs: 0,
+      workspaceLifecycleTickMs: 0,
+      scopeSyncTickMs: 0,
+      repositoryProvider: provider,
+    });
+    const connectionId = await connectFixtureCatalog(requireService(t.c.ctx, "catalog"));
+    const project = t.c.store.projects.list()[0]!;
+    return { t, connectionId, project, provider };
   }
-  const source = (x: Harness, over: Record<string, unknown> = {}) => ({
-    hostId: x.creds.hostId,
+  const source = (connectionId: string, over: Record<string, unknown> = {}) => ({
+    connectionId,
     owner: "acme",
     worktrees: false,
     ...over,
   });
-  const sync = (x: Harness, id: string) => x.t.admin("POST", `/api/scopes/${id}/sync`);
+  const sync = (coord: TestCoordinator, id: string) =>
+    coord.admin("POST", `/api/scopes/${id}/sync`);
 
-  it("creates a GitHub scope with its projects set", async () => {
-    h = await github();
-    const r = await h.t.admin("POST", "/api/scopes", {
+  it("creates and syncs a GitHub scope with its projects set and zero hosts connected", async () => {
+    const { t: coord, connectionId, project } = await github();
+    expect(coord.c.store.hosts.list()).toEqual([]);
+    const r = await coord.admin("POST", "/api/scopes", {
       name: "work",
       projectIds: ["prj_ignored"],
-      source: source(h),
+      source: source(connectionId),
     });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({
       name: "work",
       mode: "all",
-      projectIds: [h.project.id],
+      projectIds: [project.id],
       source: {
         kind: "github",
+        connectionId,
         owner: "acme",
         follow: "assigned",
         writeBack: false,
@@ -154,78 +170,130 @@ describe("GitHub scopes", () => {
         lastSyncedAt: null,
       },
     });
-    const synced = (await sync(h, r.body.id)).body;
+    const synced = (await sync(coord, r.body.id)).body;
     expect(synced.source).toMatchObject({ login: "me", lastError: null });
-    expect(h.t.c.store.issues.list()).toMatchObject([
+    expect(coord.c.store.issues.list()).toMatchObject([
       { id: `${r.body.id}:I_1`, scopeId: r.body.id, trackerId: r.body.id },
     ]);
   });
 
+  it("validates source.connectionId against the catalog", async () => {
+    const { t: coord } = await github();
+    const missing = await coord.admin("POST", "/api/scopes", {
+      name: "bad",
+      source: source("cat_nope"),
+    });
+    expect(missing.status).toBe(404);
+  });
+
   it("PATCH source null removes its issues and keeps its projects", async () => {
-    h = await github();
-    const id = (await h.t.admin("POST", "/api/scopes", { name: "work", source: source(h) })).body
-      .id as string;
-    await sync(h, id);
-    expect(h.t.c.store.issues.list()).toHaveLength(1);
-    const r = await h.t.admin("PATCH", `/api/scopes/${id}`, { source: null });
-    expect(r.body).toMatchObject({ source: null, projectIds: [h.project.id] });
-    expect(h.t.c.store.issues.list()).toHaveLength(0);
+    const { t: coord, connectionId, project } = await github();
+    const id = (
+      await coord.admin("POST", "/api/scopes", { name: "work", source: source(connectionId) })
+    ).body.id as string;
+    await sync(coord, id);
+    expect(coord.c.store.issues.list()).toHaveLength(1);
+    const r = await coord.admin("PATCH", `/api/scopes/${id}`, { source: null });
+    expect(r.body).toMatchObject({ source: null, projectIds: [project.id] });
+    expect(coord.c.store.issues.list()).toHaveLength(0);
     // Its projects are its own again.
-    const own = await h.t.admin("PATCH", `/api/scopes/${id}`, { projectIds: null });
+    const own = await coord.admin("PATCH", `/api/scopes/${id}`, { projectIds: null });
     expect(own.body.projectIds).toBeNull();
   });
 
   it("adds a source to a scope of chosen projects", async () => {
-    h = await github();
-    const id = (await h.t.admin("POST", "/api/scopes", { name: "work", projectIds: [] })).body
+    const { t: coord, connectionId, project } = await github();
+    const id = (await coord.admin("POST", "/api/scopes", { name: "work", projectIds: [] })).body
       .id as string;
-    const partial = await h.t.admin("PATCH", `/api/scopes/${id}`, { source: { owner: "acme" } });
+    const partial = await coord.admin("PATCH", `/api/scopes/${id}`, {
+      source: { owner: "acme" },
+    });
     expect(partial.status).toBe(400);
-    expect(partial.body.error.message).toBe("A GitHub source needs a host and an owner");
-    const r = await h.t.admin("PATCH", `/api/scopes/${id}`, { source: source(h) });
-    expect(r.body).toMatchObject({ projectIds: [h.project.id], source: { owner: "acme" } });
-    const edited = await h.t.admin("PATCH", `/api/scopes/${id}`, { source: { enabled: false } });
+    expect(partial.body.error.message).toBe(
+      "A GitHub source needs a GitHub connection and an owner",
+    );
+    const r = await coord.admin("PATCH", `/api/scopes/${id}`, { source: source(connectionId) });
+    expect(r.body).toMatchObject({ projectIds: [project.id], source: { owner: "acme" } });
+    const edited = await coord.admin("PATCH", `/api/scopes/${id}`, {
+      source: { enabled: false },
+    });
     expect(edited.body.source).toMatchObject({ owner: "acme", enabled: false });
   });
 
   it("rejects projectIds on a GitHub scope", async () => {
-    h = await github();
-    const id = (await h.t.admin("POST", "/api/scopes", { name: "work", source: source(h) })).body
-      .id as string;
-    const r = await h.t.admin("PATCH", `/api/scopes/${id}`, { projectIds: null });
+    const { t: coord, connectionId } = await github();
+    const id = (
+      await coord.admin("POST", "/api/scopes", { name: "work", source: source(connectionId) })
+    ).body.id as string;
+    const r = await coord.admin("PATCH", `/api/scopes/${id}`, { projectIds: null });
     expect(r.status).toBe(409);
     expect(r.body.error.message).toBe("This scope's projects are kept by GitHub");
-    const both = await h.t.admin("PATCH", `/api/scopes/${id}`, { source: null, projectIds: null });
+    const both = await coord.admin("PATCH", `/api/scopes/${id}`, {
+      source: null,
+      projectIds: null,
+    });
     expect(both.body).toMatchObject({ source: null, projectIds: null });
-    const adding = await h.t.admin("PATCH", `/api/scopes/${id}`, {
-      source: source(h),
+    const adding = await coord.admin("PATCH", `/api/scopes/${id}`, {
+      source: source(connectionId),
       projectIds: null,
     });
     expect(adding.status).toBe(409);
   });
 
   it("follows a board only with a board", async () => {
-    h = await github();
-    const r = await h.t.admin("POST", "/api/scopes", {
+    const { t: coord, connectionId } = await github();
+    const r = await coord.admin("POST", "/api/scopes", {
       name: "work",
-      source: source(h, { follow: "board" }),
+      source: source(connectionId, { follow: "board" }),
     });
     expect(r.status).toBe(400);
     expect(r.body.error.message).toBe("Following a board needs a board number");
   });
 
   it("deleting a scope removes its issues and unbinds its clients", async () => {
-    h = await github();
-    const id = (await h.t.admin("POST", "/api/scopes", { name: "work", source: source(h) })).body
-      .id as string;
-    await sync(h, id);
+    const { t: coord, connectionId } = await github();
+    const id = (
+      await coord.admin("POST", "/api/scopes", { name: "work", source: source(connectionId) })
+    ).body.id as string;
+    await sync(coord, id);
     const client = "herdr:default@mac";
-    await h.t.admin("PUT", `/api/clients/${encodeURIComponent(client)}/binding`, {
+    await coord.admin("PUT", `/api/clients/${encodeURIComponent(client)}/binding`, {
       mirror: "scope",
       scopeId: id,
     });
-    expect((await h.t.admin("DELETE", `/api/scopes/${id}`)).body).toEqual({ ok: true, id });
-    expect(h.t.c.store.issues.list()).toHaveLength(0);
-    expect(h.t.c.store.clients.require(client)).toMatchObject({ mirror: "none", scopeId: null });
+    expect((await coord.admin("DELETE", `/api/scopes/${id}`)).body).toEqual({ ok: true, id });
+    expect(coord.c.store.issues.list()).toHaveLength(0);
+    expect(coord.c.store.clients.require(client)).toMatchObject({ mirror: "none", scopeId: null });
+  });
+
+  it("sets a migration guidance error on legacy scopes with hostId and no connectionId without crashing", async () => {
+    const { t: coord } = await github();
+    const now = coord.c.store.nowIso();
+    coord.c.store.putScope({
+      id: "scp_legacy",
+      name: "legacy",
+      mode: "all",
+      projectIds: [],
+      hostIds: null,
+      sessionIds: [],
+      source: {
+        kind: "github",
+        hostId: "hst_old",
+        owner: "acme",
+        repositories: null,
+        board: null,
+        writeBack: false,
+        moveShared: true,
+        enabled: true,
+        login: null,
+        lastSyncedAt: null,
+        lastError: null,
+      },
+      createdAt: now,
+      updatedAt: now,
+    });
+    const res = await sync(coord, "scp_legacy");
+    expect(res.status).toBe(200);
+    expect(res.body.source.lastError).toBe("Select a GitHub connection in Settings › Scopes");
   });
 });

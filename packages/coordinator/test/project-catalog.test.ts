@@ -5,14 +5,14 @@ import type { RepositoryProvider } from "../src/index.js";
 import { getService } from "../src/services.js";
 import { startCoordinator, type TestCoordinator } from "./helpers.js";
 
-function repo(id: string, name: string): CatalogRepository {
+function repo(id: string, name: string, owner = "acme"): CatalogRepository {
   return {
     authority: "github.com",
     externalId: id,
-    owner: "acme",
+    owner,
     name,
-    webUrl: `https://github.com/acme/${name}`,
-    cloneUrl: `https://github.com/acme/${name}.git`,
+    webUrl: `https://github.com/${owner}/${name}`,
+    cloneUrl: `https://github.com/${owner}/${name}.git`,
     defaultBranch: "main",
   };
 }
@@ -44,16 +44,37 @@ describe("project catalog", () => {
           installUrl: "https://github.com/apps/test/installations/new",
         };
       },
-      async listRepositories(id) {
+      async connectPat(_id, token) {
+        if (token === "bad-token-value") throw new Error("unauthorized");
+        return { account: nextAccount };
+      },
+      async listAvailable(id) {
+        const value = inventories.get(id);
+        const repositories = Array.isArray(value) ? value : [];
+        return {
+          account: nextAccount,
+          owners: [{ login: "acme", type: "organization" }],
+          repositories,
+        };
+      },
+      async listRepositories(id, selection) {
         const value = inventories.get(id);
         if (value instanceof Error) throw value;
-        return value
-          ? {
-              state: "ready",
-              repositories: value,
-              manageUrl: "https://github.com/settings/installations/1",
-            }
-          : { state: "pending" };
+        if (!value) return { state: "pending" };
+        const filtered = selection
+          ? value.filter(
+              (r) =>
+                selection.owners.some((o) => o.toLowerCase() === r.owner.toLowerCase()) ||
+                selection.repositories.some(
+                  (full) => full.toLowerCase() === `${r.owner}/${r.name}`.toLowerCase(),
+                ),
+            )
+          : value;
+        return {
+          state: "ready",
+          repositories: filtered,
+          manageUrl: "https://github.com/settings/installations/1",
+        };
       },
       async resolveRemote() {
         return null;
@@ -180,5 +201,63 @@ describe("project catalog", () => {
     expect((await catalog.poll("first", fresh.flowId)).status).toBe("complete");
     await expect(catalog.poll("first", fresh.flowId)).rejects.toMatchObject({ code: "forbidden" });
     expect((await t.api("POST", "/api/catalog/connections/begin", { body: {} })).status).toBe(401);
+  });
+
+  it("connects PATs, lists available repos, updates selection, and prefers github_app over pat", async () => {
+    const { t, catalog, connect, inventories } = await setup();
+    const bad = await t.admin("POST", "/api/catalog/connections/pat", {
+      token: "bad-token-value",
+    });
+    expect(bad.status).toBe(409);
+
+    const created = await t.admin("POST", "/api/catalog/connections/pat", {
+      token: "ghp_validtoken123456",
+    });
+    expect(created.status).toBe(201);
+    const patId = created.body.connection.id as string;
+    expect(created.body.connection).toMatchObject({
+      kind: "pat",
+      state: "ready",
+      selection: { owners: [], repositories: [] },
+    });
+
+    inventories.set(patId, [repo("1", "one", "acme"), repo("2", "two", "work")]);
+    const available = await t.admin("GET", `/api/catalog/connections/${patId}/available`);
+    expect(available.status).toBe(200);
+    expect(available.body.repositories).toHaveLength(2);
+
+    const updated = await t.admin("PATCH", `/api/catalog/connections/${patId}/selection`, {
+      selection: { owners: [], repositories: ["acme/one"] },
+    });
+    expect(updated.status).toBe(200);
+    expect(t.c.store.projects.list().map((p) => p.repoIdentity)).toEqual([
+      "https://github.com/acme/one",
+    ]);
+
+    const appId = await connect("app-user");
+    inventories.set(appId, [repo("1", "one", "acme")]);
+    await catalog.refresh(appId);
+    const project = t.c.store.projects.list()[0]!;
+
+    // Prefer github_app over pat when both connections list the repository.
+    expect(catalog.resolveProjectConnection(project)).toEqual({
+      connectionId: appId,
+      repository: "acme/one",
+    });
+    expect(catalog.resolveConnection(patId).kind).toBe("pat");
+
+    // Reject selection updates on github_app connections.
+    const appPatch = await t.admin("PATCH", `/api/catalog/connections/${appId}/selection`, {
+      selection: { owners: ["acme"], repositories: [] },
+    });
+    expect(appPatch.status).toBe(400);
+
+    // Disconnecting github_app falls back to pat, and resolveConnection rejects disconnected.
+    await catalog.disconnect(appId);
+    expect(() => catalog.resolveConnection(appId)).toThrow(/disconnected/);
+    expect(catalog.resolveProjectConnection(project)).toEqual({
+      connectionId: patId,
+      repository: "acme/one",
+    });
   });
 });

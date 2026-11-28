@@ -463,9 +463,14 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     anyProject: o.anyProject,
     anyHost: o.anyHost,
   });
-  /** The GitHub source options; `host` names the option that carries the GitHub host. */
-  const githubFlags = (o: Record<string, any>, host: "githubHost" | "host", create: boolean) => ({
-    githubHost: o[host],
+  /** The GitHub source options; `connKey` names the option that carries the connection or legacy host. */
+  const githubFlags = (
+    o: Record<string, any>,
+    connKey: "githubConnection" | "host",
+    create: boolean,
+  ) => ({
+    githubConnection: o.githubConnection,
+    githubHost: connKey === "githubConnection" ? o.githubHost : o.host,
     owner: o.owner,
     repo: o.repo,
     allRepos: o.allRepos,
@@ -488,9 +493,21 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     enable: o.enable,
     disable: o.disable,
   });
-  const githubCreateOptions = (c: Command, host: string) =>
-    c
-      .option(`${host} <host>`, "host whose gh login reads the issues (required with --owner)")
+  const githubCreateOptions = (c: Command, connFlag: string) =>
+    (connFlag === "--github-connection"
+      ? c
+          .option(
+            "--github-connection <id|account>",
+            "GitHub connection id or account (required with --owner)",
+          )
+          .addOption(new Option("--github-host <host>").hideHelp())
+      : c
+          .option(`${connFlag} <host>`, "deprecated: use scopes --github-connection")
+          .option(
+            "--github-connection <id|account>",
+            "GitHub connection id or account (required with --owner)",
+          )
+    )
       .option("--owner <login>", "GitHub organization or user: makes this a GitHub scope")
       .option("--repo <owner/name>", "limit to a repository (repeatable)", collect)
       .option(
@@ -518,9 +535,15 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
         "--no-worktrees",
         "never make a worktree for an issue branch; link the ones you make",
       );
-  const githubEditOptions = (c: Command, host: string) =>
-    c
-      .option(`${host} <host>`, "host whose gh login reads the issues")
+  const githubEditOptions = (c: Command, connFlag: string) =>
+    (connFlag === "--github-connection"
+      ? c
+          .option("--github-connection <id|account>", "GitHub connection id or account")
+          .addOption(new Option("--github-host <host>").hideHelp())
+      : c
+          .option(`${connFlag} <host>`, "deprecated: use scopes --github-connection")
+          .option("--github-connection <id|account>", "GitHub connection id or account")
+    )
       .option("--owner <login>", "GitHub organization or user")
       .option("--repo <owner/name>", "limit to a repository (repeatable)", collect)
       .option("--all-repos", "remove the repository limit")
@@ -569,9 +592,9 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       .option("--mode <mode>", "all (matching or pinned) or pinned (pinned only)")
       .option("--project <project>", "limit to a project (repeatable)", collect)
       .option("--host <host>", "limit to a host (repeatable)", collect),
-    "--github-host",
+    "--github-connection",
   ).action((name, o) =>
-    scopesCreate(ctx, name, { ...scopeFlags(o), ...githubFlags(o, "githubHost", true) }),
+    scopesCreate(ctx, name, { ...scopeFlags(o), ...githubFlags(o, "githubConnection", true) }),
   );
   githubEditOptions(
     connectionOptions(scopes.command("edit <scope>").description("Change a scope"))
@@ -581,13 +604,13 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       .option("--host <host>", "limit to a host (repeatable)", collect)
       .option("--any-project", "remove the project limit")
       .option("--any-host", "remove the host limit"),
-    "--github-host",
+    "--github-connection",
   )
     .option("--no-github", "remove the GitHub source; the scope keeps its projects")
     .action((ref, o) =>
       scopesEdit(ctx, ref, {
         ...scopeFlags(o),
-        ...githubFlags(o, "githubHost", false),
+        ...githubFlags(o, "githubConnection", false),
         noGithub: o.github === false,
       }),
     );

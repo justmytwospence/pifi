@@ -11,8 +11,6 @@ import {
   contributionSlot,
   Diagnostic,
   GIT_LOG_FEATURE,
-  GITHUB_BOARD_FEATURE,
-  GITHUB_ISSUES_FEATURE,
   type Host,
   HostAgentRequestFrame,
   HostCommand,
@@ -20,7 +18,6 @@ import {
   HostToCoordinator,
   type HostToolPolicyContext,
   Interaction,
-  ISSUE_DESCRIPTION_FEATURE,
   isInputAttentionReason,
   isLiveRuntime,
   newId,
@@ -29,7 +26,6 @@ import {
   type Profile,
   type ProviderUsage,
   QUEUE_CLEAR_FEATURE,
-  REPOSITORY_ISSUES_FEATURE,
   type Receipt,
   Session,
   StreamDelta,
@@ -80,13 +76,6 @@ interface Conn {
   alive: boolean;
   features: Set<string>;
   checkoutProvision: boolean;
-  github: boolean;
-  /** The host answers `tracker.*` commands (GitHub issue sync). */
-  githubIssues: boolean;
-  issueDescription: boolean;
-  repositoryIssues: boolean;
-  /** The host's tracker.sync can follow a board and skip backlog columns. */
-  githubBoard: boolean;
   /** The host answers `workspace.log` and `workspace.diff` with `rev`. */
   gitLog: boolean;
   /** The host answers `session.clearQueue`. */
@@ -233,14 +222,6 @@ export class HostHub {
     this.availableAgentFeatures = new Set(features);
   }
 
-  supportsRepositoryIssues(hostId: string): boolean {
-    return this.conns.get(hostId)?.repositoryIssues === true;
-  }
-
-  supportsStrictIssueBranches(hostId: string): boolean {
-    return this.supportsRepositoryIssues(hostId) && this.conns.get(hostId)?.githubIssues === true;
-  }
-
   negotiatedFeatures(hostId: string): ReadonlySet<string> {
     return new Set(this.conns.get(hostId)?.features);
   }
@@ -332,11 +313,6 @@ export class HostHub {
         new SwitchyardError("stale_control", "Continuation requires a send guard"),
       );
     }
-    if (parsed.type === "workspace.prMerge" && !opts.beforeSend) {
-      return Promise.reject(
-        new SwitchyardError("conflict", "Merge requires a write-ahead send guard"),
-      );
-    }
     const existing = this.pending.get(commandId);
     if (existing) {
       return new Promise((resolve, reject) => {
@@ -407,22 +383,8 @@ export class HostHub {
     try {
       // A replacement host connection may have downgraded since the original capability check.
       const command = pending.command;
-      if (
-        (command.type === "tracker.repoIssuesPage" ||
-          command.type === "tracker.repoIssue" ||
-          ((command.type === "tracker.prepareBranch" || command.type === "tracker.startIssue") &&
-            command.strict === true)) &&
-        !this.supportsCommand(this.conns.get(pending.hostId)!, command)
-      ) {
-        throw new SwitchyardError(
-          "unsupported_capability",
-          `Host does not support ${command.type}`,
-        );
-      }
       if (command.type === "checkout.provision" && pending.sent)
         throw uncertainCheckout("host_unreachable");
-      if (pending.command.type === "workspace.prMerge" && pending.sent)
-        throw new SwitchyardError("conflict", "An uncertain merge must not be retransmitted");
       if (
         pending.sent &&
         (pending.command.type === "session.reload" ||
@@ -475,32 +437,12 @@ export class HostHub {
     ) {
       return conn.checkoutProvision;
     }
-    if (
-      ["workspace.prView", "workspace.prFailedLogs", "workspace.prMerge"].includes(command.type)
-    ) {
-      return conn.github;
-    }
     if (command.type === "session.deliverMessage" || command.type === "session.messageStatus") {
       return conn.features.has("agentRequests.v1");
     }
     if (command.type === "workspace.log") return conn.gitLog;
     if (command.type === "session.clearQueue") return conn.queueClear;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
-    if (
-      command.type === "tracker.sync" &&
-      (command.follow === "board" || (command.backlog?.length ?? 0) > 0)
-    ) {
-      return conn.githubIssues && conn.githubBoard;
-    }
-    if (
-      (command.type === "tracker.prepareBranch" || command.type === "tracker.startIssue") &&
-      command.strict === true
-    )
-      return conn.githubIssues && conn.repositoryIssues;
-    if (command.type === "tracker.describeIssue") return conn.issueDescription;
-    if (command.type === "tracker.repoIssuesPage" || command.type === "tracker.repoIssue")
-      return conn.repositoryIssues;
-    if (command.type.startsWith("tracker.")) return conn.githubIssues;
     if (
       (command.type === "session.start" || command.type === "dispatch.start") &&
       command.policyRequired !== undefined
@@ -667,11 +609,6 @@ export class HostHub {
       alive: true,
       features,
       checkoutProvision,
-      github: hello.github !== undefined,
-      githubIssues: hello.features?.includes(GITHUB_ISSUES_FEATURE) === true,
-      issueDescription: hello.features?.includes(ISSUE_DESCRIPTION_FEATURE) === true,
-      repositoryIssues: hello.features?.includes(REPOSITORY_ISSUES_FEATURE) === true,
-      githubBoard: hello.features?.includes(GITHUB_BOARD_FEATURE) === true,
       gitLog: hello.features?.includes(GIT_LOG_FEATURE) === true,
       queueClear: hello.features?.includes(QUEUE_CLEAR_FEATURE) === true,
     });
@@ -690,7 +627,6 @@ export class HostHub {
         piCompatible: hello.piCompatible,
         checkoutProvision,
         capabilities: hello.capabilities,
-        github: hello.github,
         connectivity: "connected",
         lastSeenAt: this.store.nowIso(),
       };
@@ -925,18 +861,15 @@ export class HostHub {
   private rejectConnectionBoundCommands(hostId: string): void {
     for (const [id, pending] of this.pending) {
       if (pending.hostId !== hostId) continue;
-      const type = pending.command.type;
-      if (type !== "workspace.prMerge" && type !== "checkout.provision") continue;
+      if (pending.command.type !== "checkout.provision") continue;
       clearTimeout(pending.timer);
       this.pending.delete(id);
       pending.reject(
-        type === "checkout.provision" && pending.sent
+        pending.sent
           ? uncertainCheckout("host_unreachable")
           : new SwitchyardError(
               "host_unreachable",
-              type === "workspace.prMerge"
-                ? "Merge connection lost; refresh before retrying"
-                : "Checkout connection lost before sending the clone request",
+              "Checkout connection lost before sending the clone request",
             ),
       );
     }

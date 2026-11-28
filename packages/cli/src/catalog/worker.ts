@@ -1,4 +1,6 @@
+import { SwitchyardError } from "@switchyard/protocol";
 import { GitHubApp, RECONNECT_MESSAGE } from "./github-app.js";
+import { GitHubApiError } from "./github-client.js";
 
 /** Serve only the inherited IPC channel; no network listener or credential-bearing logs. */
 export async function runCatalogWorker(dataDir: string): Promise<void> {
@@ -10,11 +12,22 @@ export async function runCatalogWorker(dataDir: string): Promise<void> {
     completeWebAuth: app.completeWebAuth.bind(app),
     beginDeviceAuth: app.beginDeviceAuth.bind(app),
     pollDeviceAuth: app.pollDeviceAuth.bind(app),
+    connectPat: app.connectPat.bind(app),
+    listAvailable: app.listAvailable.bind(app),
     listRepositories: app.listRepositories.bind(app),
     resolveRemote: app.resolveRemote.bind(app),
     issueCloneGrant: app.issueCloneGrant.bind(app),
     releaseGrant: app.releaseGrant.bind(app),
     disconnect: app.disconnect.bind(app),
+    prView: app.prView.bind(app),
+    prFailedLogs: app.prFailedLogs.bind(app),
+    prMerge: app.prMerge.bind(app),
+    repoIssuesPage: app.repoIssuesPage.bind(app),
+    repoIssue: app.repoIssue.bind(app),
+    describeIssue: app.describeIssue.bind(app),
+    syncIssues: app.syncIssues.bind(app),
+    setIssueStatus: app.setIssueStatus.bind(app),
+    createLinkedBranch: app.createLinkedBranch.bind(app),
   } as Record<string, (...args: any[]) => Promise<unknown>>;
   process.on("message", (message: any) => {
     if (
@@ -25,23 +38,25 @@ export async function runCatalogWorker(dataDir: string): Promise<void> {
       !Array.isArray(message.args)
     )
       return;
-    void methods[message.method](...message.args).then(
+    void methods[message.method]!(...message.args).then(
       (value) => {
         if (process.connected) process.send?.({ id: message.id, value });
       },
       (error: unknown) => {
-        if (process.connected)
-          process.send?.({
-            id: message.id,
-            error:
-              error instanceof Error && error.constructor === Error
-                ? error.message
-                : "Provider operation failed",
-            code:
-              error instanceof Error && error.message === RECONNECT_MESSAGE
-                ? "provider_reconnect_required"
-                : undefined,
-          });
+        if (!process.connected) return;
+        if (error instanceof SwitchyardError) {
+          process.send?.({ id: message.id, error: error.message, code: error.code });
+          return;
+        }
+        const safeMessage =
+          error instanceof GitHubApiError || (error instanceof Error && error.constructor === Error)
+            ? error.message
+            : "Provider operation failed";
+        process.send?.({
+          id: message.id,
+          error: safeMessage,
+          code: safeMessage === RECONNECT_MESSAGE ? "provider_reconnect_required" : undefined,
+        });
       },
     );
   });

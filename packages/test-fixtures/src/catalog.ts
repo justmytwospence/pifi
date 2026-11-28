@@ -1,4 +1,91 @@
-import type { CatalogRepository } from "@switchyard/protocol";
+import {
+  type CatalogAvailableInventory,
+  type CatalogRepository,
+  type CatalogSelection,
+  type GitHubLogs,
+  type GitHubMergeResult,
+  type GitHubViewResult,
+  type IssueDescriptionRequest,
+  type IssueDescriptionResult,
+  type IssueHostSetStatusRequest,
+  type IssueHostSyncRequest,
+  type IssueSetStatusResult,
+  type IssueSyncResult,
+  type RepoIssueRequest,
+  type RepoIssueResult,
+  type RepoIssuesPageRequest,
+  type RepoIssuesPageResult,
+  SwitchyardError,
+} from "@switchyard/protocol";
+
+export interface FakeDirectPrViewInput {
+  repository: string;
+  branch: string;
+  headRepository?: string | null;
+}
+
+export interface FakeDirectPrLogsInput {
+  repository: string;
+  number: number;
+  expectedHeadOid: string;
+}
+
+export interface FakeDirectPrMergeInput extends FakeDirectPrLogsInput {
+  expectedPullRequestNodeId: string;
+}
+
+export interface FakeCreateLinkedBranchInput {
+  repository: string;
+  number: number;
+  branch: string;
+  base: string;
+}
+
+export interface FakeRepositoryProviderHandlers {
+  connectPat?: (
+    connectionId: string,
+    token: string,
+  ) => Promise<{ account: string }> | { account: string };
+  listAvailable?: (
+    connectionId: string,
+  ) => Promise<CatalogAvailableInventory> | CatalogAvailableInventory;
+  prView?: (
+    connectionId: string,
+    input: FakeDirectPrViewInput,
+  ) => Promise<GitHubViewResult> | GitHubViewResult;
+  prFailedLogs?: (
+    connectionId: string,
+    input: FakeDirectPrLogsInput,
+  ) => Promise<GitHubLogs> | GitHubLogs;
+  prMerge?: (
+    connectionId: string,
+    input: FakeDirectPrMergeInput,
+  ) => Promise<GitHubMergeResult> | GitHubMergeResult;
+  repoIssuesPage?: (
+    connectionId: string,
+    input: RepoIssuesPageRequest,
+  ) => Promise<RepoIssuesPageResult> | RepoIssuesPageResult;
+  repoIssue?: (
+    connectionId: string,
+    input: RepoIssueRequest,
+  ) => Promise<RepoIssueResult> | RepoIssueResult;
+  describeIssue?: (
+    connectionId: string,
+    input: IssueDescriptionRequest,
+  ) => Promise<IssueDescriptionResult> | IssueDescriptionResult;
+  syncIssues?: (
+    connectionId: string,
+    input: IssueHostSyncRequest,
+  ) => Promise<IssueSyncResult> | IssueSyncResult;
+  setIssueStatus?: (
+    connectionId: string,
+    input: IssueHostSetStatusRequest,
+  ) => Promise<IssueSetStatusResult> | IssueSetStatusResult;
+  createLinkedBranch?: (
+    connectionId: string,
+    input: FakeCreateLinkedBranchInput,
+  ) => Promise<{ branch: string }> | { branch: string };
+}
 
 /** The catalog and Git's inspected origin use the same HTTPS identity. */
 export function fixtureRepository(
@@ -20,11 +107,16 @@ export function fixtureRepository(
 
 /** An inventory-only fake: tests attach real or simulated checkouts, never clone over HTTPS. */
 export class FakeRepositoryProvider {
+  handlers: FakeRepositoryProviderHandlers;
+
   constructor(
     private readonly inventory: () => CatalogRepository[] | Promise<CatalogRepository[]>,
     readonly authority = "github.com",
     private readonly account = "switchyard-fixture",
-  ) {}
+    handlers: FakeRepositoryProviderHandlers = {},
+  ) {
+    this.handlers = handlers;
+  }
 
   async beginDeviceAuth() {
     return {
@@ -43,10 +135,42 @@ export class FakeRepositoryProvider {
     };
   }
 
-  async listRepositories() {
+  async connectPat(connectionId: string, token: string) {
+    if (this.handlers.connectPat) return this.handlers.connectPat(connectionId, token);
+    return { account: this.account };
+  }
+
+  async listAvailable(connectionId: string): Promise<CatalogAvailableInventory> {
+    if (this.handlers.listAvailable) return this.handlers.listAvailable(connectionId);
+    const repositories = await this.inventory();
+    const seen = new Set<string>();
+    const owners: CatalogAvailableInventory["owners"] = [];
+    for (const repo of repositories) {
+      const key = repo.owner.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      owners.push({
+        login: repo.owner,
+        type: key === this.account.toLowerCase() ? "personal" : "organization",
+      });
+    }
+    return { account: this.account, owners, repositories };
+  }
+
+  async listRepositories(_connectionId: string, selection?: CatalogSelection | null) {
+    let repositories = await this.inventory();
+    if (selection) {
+      const owners = new Set(selection.owners.map((o) => o.toLowerCase()));
+      const exact = new Set(selection.repositories.map((r) => r.toLowerCase()));
+      repositories = repositories.filter(
+        (repo) =>
+          owners.has(repo.owner.toLowerCase()) ||
+          exact.has(`${repo.owner}/${repo.name}`.toLowerCase()),
+      );
+    }
     return {
       state: "ready" as const,
-      repositories: await this.inventory(),
+      repositories,
       manageUrl: `https://${this.authority}/manage`,
     };
   }
@@ -65,6 +189,83 @@ export class FakeRepositoryProvider {
 
   async releaseGrant() {}
   async disconnect() {}
+
+  async prView(connectionId: string, input: FakeDirectPrViewInput): Promise<GitHubViewResult> {
+    if (this.handlers.prView) return this.handlers.prView(connectionId, input);
+    const now = new Date().toISOString();
+    return {
+      github: { available: true, reason: null },
+      snapshot: {
+        repository: input.repository,
+        headRepository: input.headRepository ?? input.repository,
+        branch: input.branch,
+        fetchedAt: now,
+        attemptedAt: now,
+        status: "ready",
+        reason: null,
+        pullRequest: null,
+        checks: [],
+        checksComplete: true,
+        threads: [],
+        threadsComplete: true,
+        truncated: false,
+      },
+    };
+  }
+
+  async prFailedLogs(connectionId: string, input: FakeDirectPrLogsInput): Promise<GitHubLogs> {
+    if (this.handlers.prFailedLogs) return this.handlers.prFailedLogs(connectionId, input);
+    throw new Error("Fixture provider has no prFailedLogs handler");
+  }
+
+  async prMerge(connectionId: string, input: FakeDirectPrMergeInput): Promise<GitHubMergeResult> {
+    if (this.handlers.prMerge) return this.handlers.prMerge(connectionId, input);
+    throw new Error("Fixture provider has no prMerge handler");
+  }
+
+  async repoIssuesPage(
+    connectionId: string,
+    input: RepoIssuesPageRequest,
+  ): Promise<RepoIssuesPageResult> {
+    if (this.handlers.repoIssuesPage) return this.handlers.repoIssuesPage(connectionId, input);
+    return { items: [], nextCursor: null };
+  }
+
+  async repoIssue(connectionId: string, input: RepoIssueRequest): Promise<RepoIssueResult> {
+    if (this.handlers.repoIssue) return this.handlers.repoIssue(connectionId, input);
+    throw new SwitchyardError("not_found", "Fixture issue not found");
+  }
+
+  async describeIssue(
+    connectionId: string,
+    input: IssueDescriptionRequest,
+  ): Promise<IssueDescriptionResult> {
+    if (this.handlers.describeIssue) return this.handlers.describeIssue(connectionId, input);
+    return { body: "", truncated: false };
+  }
+
+  async syncIssues(connectionId: string, input: IssueHostSyncRequest): Promise<IssueSyncResult> {
+    if (this.handlers.syncIssues) return this.handlers.syncIssues(connectionId, input);
+    return { login: this.account, items: [], truncated: false };
+  }
+
+  async setIssueStatus(
+    connectionId: string,
+    input: IssueHostSetStatusRequest,
+  ): Promise<IssueSetStatusResult> {
+    if (this.handlers.setIssueStatus) return this.handlers.setIssueStatus(connectionId, input);
+    return { status: "moved" };
+  }
+
+  async createLinkedBranch(
+    connectionId: string,
+    input: FakeCreateLinkedBranchInput,
+  ): Promise<{ branch: string }> {
+    if (this.handlers.createLinkedBranch) {
+      return this.handlers.createLinkedBranch(connectionId, input);
+    }
+    return { branch: input.branch };
+  }
 }
 
 // Keep test-fixtures independent of the coordinator package (which consumes these fixtures).

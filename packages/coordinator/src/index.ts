@@ -74,6 +74,10 @@ export type {
   AuthStart,
   DeviceAuthPoll,
   DeviceAuthStart,
+  DirectCreateLinkedBranchInput,
+  DirectPrLogsInput,
+  DirectPrMergeInput,
+  DirectPrViewInput,
   RepositoryProvider,
 } from "./project-catalog.js";
 export {

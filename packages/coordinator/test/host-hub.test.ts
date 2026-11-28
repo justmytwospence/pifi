@@ -90,81 +90,30 @@ function eventCount(tc: TestCoordinator, type: string): number {
 }
 
 describe("host link", () => {
-  it("gates repository reads on the connected host's specific feature", async () => {
+  it("accepts and ignores optional hello.github while allowing tracker.prepareBranch", async () => {
     t = await startCoordinator();
     const creds = await enrollHost(t);
-    const h = await connectAgent(t, creds, ["trackers.v1"]);
-    expect(t.c.hostHub.supportsRepositoryIssues(creds.hostId)).toBe(false);
-    for (const command of [
-      { type: "tracker.repoIssuesPage" as const, repository: "acme/app" },
-      { type: "tracker.repoIssue" as const, repository: "acme/app", number: 1 },
-    ])
-      await expect(t.c.hostHub.request(creds.hostId, command)).rejects.toMatchObject({
-        code: "unsupported_capability",
-      });
-    expect(h.inbox.messages.filter((m) => m.type === "command")).toHaveLength(0);
-    await connectAgent(t, creds, ["trackers.repositoryIssues.v1"]);
-    expect(t.c.hostHub.supportsRepositoryIssues(creds.hostId)).toBe(true);
-  });
-
-  it("gates strict branch commands without changing legacy commands", async () => {
-    t = await startCoordinator();
-    const creds = await enrollHost(t);
-    const h = await connectAgent(t, creds, ["trackers.v1"]);
-    const commands = [
-      { type: "tracker.prepareBranch" as const, checkoutPath: "/repo", branch: "topic" },
-      {
-        type: "tracker.startIssue" as const,
-        checkoutPath: "/repo",
-        repository: "acme/app",
-        number: 1,
-        branch: "topic",
-        base: "main",
-      },
-    ];
-    for (const command of commands) {
-      await expect(
-        t.c.hostHub.request(creds.hostId, { ...command, strict: true }),
-      ).rejects.toMatchObject({ code: "unsupported_capability" });
-      await t.c.hostHub.request(creds.hostId, command);
-    }
-    expect(h.commands).toHaveLength(2);
-    const capable = await connectAgent(t, creds, ["trackers.v1", "trackers.repositoryIssues.v1"]);
-    for (const command of commands)
-      await t.c.hostHub.request(creds.hostId, { ...command, strict: true });
-    expect(capable.commands).toHaveLength(2);
-  });
-
-  it("does not replay strict branch requests on a downgraded connection", async () => {
-    t = await startCoordinator();
-    const creds = await enrollHost(t);
-    const capable = await connectAgent(t, creds, ["trackers.v1", "trackers.repositoryIssues.v1"]);
-    capable.handler = () => NO_REPLY;
-    const request = t.c.hostHub.request(creds.hostId, {
+    const h = new FakeHost(t.c.localUrl.replace("http", "ws"), creds.hostId, creds.credential);
+    hosts.push(h);
+    await h.open({
+      features: undefined,
+      capabilities: null,
+      piVersion: "1.4.0",
+      github: { available: true, reason: null },
+    });
+    const host = t.c.store.hosts.require(creds.hostId);
+    expect(host.github).toBeUndefined();
+    await t.c.hostHub.request(creds.hostId, {
       type: "tracker.prepareBranch",
       checkoutPath: "/repo",
       branch: "topic",
       strict: true,
     });
-    const rejected = expect(request).rejects.toMatchObject({ code: "unsupported_capability" });
-    await capable.waitForCommand("tracker.prepareBranch");
-    const legacy = await connectAgent(t, creds, ["trackers.v1"]);
-    await rejected;
-    expect(legacy.commands).toEqual([]);
-  });
-
-  it("does not infer description support from tracker sync", async () => {
-    t = await startCoordinator();
-    const creds = await enrollHost(t);
-    const h = await connectAgent(t, creds, ["trackers.v1"]);
-    await expect(
-      t.c.hostHub.request(creds.hostId, {
-        type: "tracker.describeIssue",
-        repository: "acme/app",
-        number: 1,
-      }),
-    ).rejects.toMatchObject({ code: "unsupported_capability" });
-    expect(h.inbox.messages.filter((m) => m.type === "command")).toHaveLength(0);
+    expect(h.commands).toHaveLength(1);
+    expect(h.commands[0]?.command).toMatchObject({
+      type: "tracker.prepareBranch",
+      branch: "topic",
+    });
   });
   it("authenticates hello, welcomes with ackedHostSeq and marks the host connected", async () => {
     t = await startCoordinator();

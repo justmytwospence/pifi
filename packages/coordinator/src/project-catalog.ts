@@ -1,11 +1,27 @@
 import { randomBytes } from "node:crypto";
 import {
+  type CatalogAvailableInventory,
+  type CatalogConnectionKind,
   type CatalogConnectionStatus,
   CatalogRepository,
+  type CatalogSelection,
   DEFAULT_WORKTREE_DIR,
+  type GitHubLogs,
+  type GitHubMergeResult,
+  type GitHubViewResult,
+  type IssueDescriptionRequest,
+  type IssueDescriptionResult,
+  type IssueHostSetStatusRequest,
+  type IssueHostSyncRequest,
+  type IssueSetStatusResult,
+  type IssueSyncResult,
   isListedProject,
   newId,
   type Project,
+  type RepoIssueRequest,
+  type RepoIssueResult,
+  type RepoIssuesPageRequest,
+  type RepoIssuesPageResult,
   SwitchyardError,
 } from "@switchyard/protocol";
 import type { CoordinatorContext } from "./context.js";
@@ -26,6 +42,29 @@ export type DeviceAuthPoll =
   | { status: "pending"; interval?: number }
   | { status: "complete"; account: string; installUrl: string };
 
+export interface DirectPrViewInput {
+  repository: string;
+  branch: string;
+  headRepository?: string | null;
+}
+
+export interface DirectPrLogsInput {
+  repository: string;
+  number: number;
+  expectedHeadOid: string;
+}
+
+export interface DirectPrMergeInput extends DirectPrLogsInput {
+  expectedPullRequestNodeId: string;
+}
+
+export interface DirectCreateLinkedBranchInput {
+  repository: string;
+  number: number;
+  branch: string;
+  base: string;
+}
+
 export interface RepositoryProvider {
   authority: string;
   beginAuth?(input: { connectionId: string; returnUrl: string; state: string }): Promise<AuthStart>;
@@ -36,8 +75,11 @@ export interface RepositoryProvider {
   }): Promise<{ account: string; installUrl: string }>;
   beginDeviceAuth(connectionId: string): Promise<DeviceAuthStart>;
   pollDeviceAuth(connectionId: string): Promise<DeviceAuthPoll>;
+  connectPat?(connectionId: string, token: string): Promise<{ account: string }>;
+  listAvailable?(connectionId: string): Promise<CatalogAvailableInventory>;
   listRepositories(
     connectionId: string,
+    selection?: CatalogSelection | null,
   ): Promise<
     | { state: "ready"; repositories: CatalogRepository[]; manageUrl: string }
     | { state: "pending" | "suspended" | "removed"; manageUrl?: string }
@@ -49,6 +91,27 @@ export interface RepositoryProvider {
   ): Promise<{ token: string; expiresAt: string }>;
   releaseGrant(token: string): Promise<void>;
   disconnect(connectionId: string): Promise<void>;
+  prView?(connectionId: string, input: DirectPrViewInput): Promise<GitHubViewResult>;
+  prFailedLogs?(connectionId: string, input: DirectPrLogsInput): Promise<GitHubLogs>;
+  prMerge?(connectionId: string, input: DirectPrMergeInput): Promise<GitHubMergeResult>;
+  repoIssuesPage?(
+    connectionId: string,
+    input: RepoIssuesPageRequest,
+  ): Promise<RepoIssuesPageResult>;
+  repoIssue?(connectionId: string, input: RepoIssueRequest): Promise<RepoIssueResult>;
+  describeIssue?(
+    connectionId: string,
+    input: IssueDescriptionRequest,
+  ): Promise<IssueDescriptionResult>;
+  syncIssues?(connectionId: string, input: IssueHostSyncRequest): Promise<IssueSyncResult>;
+  setIssueStatus?(
+    connectionId: string,
+    input: IssueHostSetStatusRequest,
+  ): Promise<IssueSetStatusResult>;
+  createLinkedBranch?(
+    connectionId: string,
+    input: DirectCreateLinkedBranchInput,
+  ): Promise<{ branch: string }>;
 }
 
 type Connection = CatalogConnectionStatus & { authority: string };
@@ -133,17 +196,25 @@ export class ProjectCatalog {
     return this.provider;
   }
 
+  private normalizeConnection(raw: Connection): Connection {
+    return {
+      ...raw,
+      kind: (raw.kind ?? "github_app") as CatalogConnectionKind,
+      selection: raw.selection ?? null,
+    };
+  }
+
   private connection(id: string): Connection {
     const row = this.db.prepare("SELECT json FROM catalog_connections WHERE id = ?").get(id);
     if (!row) throw new SwitchyardError("not_found", "Provider connection not found");
-    return json<Connection>(row as { json: unknown });
+    return this.normalizeConnection(json<Connection>(row as { json: unknown }));
   }
 
   private connections(): Connection[] {
     return this.db
       .prepare("SELECT json FROM catalog_connections ORDER BY account, id")
       .all()
-      .map((row) => json<Connection>(row as { json: unknown }));
+      .map((row) => this.normalizeConnection(json<Connection>(row as { json: unknown })));
   }
 
   private putConnection(c: Connection) {
@@ -215,6 +286,7 @@ export class ProjectCatalog {
   ): Promise<CatalogConnectionStatus> {
     this.putConnection({
       id: connectionId,
+      kind: "github_app",
       authority,
       account,
       accountType: "personal",
@@ -223,6 +295,7 @@ export class ProjectCatalog {
       lastError: null,
       installUrl,
       manageUrl: null,
+      selection: null,
     });
     await this.refresh(connectionId).catch(() => {});
     const { authority: _, ...connection } = this.connection(connectionId);
@@ -318,7 +391,7 @@ export class ProjectCatalog {
     try {
       const provider = this.requireProvider();
       if (c.authority !== provider.authority) throw new Error("Provider unavailable");
-      const result = await provider.listRepositories(id);
+      const result = await provider.listRepositories(id, c.selection ?? null);
       if (this.stopped || this.connection(id).state === "disconnected") return;
       if (result.state === "ready") {
         const repos = CatalogRepository.array().max(100_000).parse(result.repositories);
@@ -513,6 +586,108 @@ export class ProjectCatalog {
         throw new SwitchyardError("conflict", "Refresh before choosing existing history");
       this.bind(id, json<CatalogRepository>(row as { json: unknown }), projectId);
     });
+  }
+
+  async connectPat(token: string, selection?: CatalogSelection): Promise<CatalogConnectionStatus> {
+    const provider = this.requireProvider();
+    if (!provider.connectPat) {
+      throw new SwitchyardError("unsupported_capability", "Personal access tokens are unavailable");
+    }
+    const connectionId = `cat_${randomBytes(16).toString("hex")}`;
+    let account: string;
+    try {
+      ({ account } = await provider.connectPat(connectionId, token));
+    } catch {
+      throw new SwitchyardError("conflict", "Could not verify the GitHub token");
+    }
+    const cleanSelection: CatalogSelection = selection ?? { owners: [], repositories: [] };
+    this.putConnection({
+      id: connectionId,
+      kind: "pat",
+      authority: provider.authority,
+      account,
+      accountType: "personal",
+      state: "ready",
+      lastSyncedAt: null,
+      lastError: null,
+      installUrl: null,
+      manageUrl: "https://github.com/settings/tokens",
+      selection: cleanSelection,
+    });
+    if (cleanSelection.owners.length || cleanSelection.repositories.length) {
+      await this.refresh(connectionId).catch(() => {});
+    }
+    const { authority: _, ...connection } = this.connection(connectionId);
+    return connection;
+  }
+
+  async listAvailable(id: string): Promise<CatalogAvailableInventory> {
+    const c = this.connection(id);
+    if (c.state === "disconnected") {
+      throw new SwitchyardError("conflict", "Git provider is disconnected");
+    }
+    const provider = this.requireProvider();
+    if (!provider.listAvailable) {
+      throw new SwitchyardError("unsupported_capability", "Repository selection is unavailable");
+    }
+    try {
+      return await provider.listAvailable(id);
+    } catch {
+      throw new SwitchyardError("conflict", "Could not list accessible GitHub repositories");
+    }
+  }
+
+  async updateSelection(id: string, selection: CatalogSelection) {
+    const c = this.connection(id);
+    if (c.state === "disconnected") {
+      throw new SwitchyardError("conflict", "Git provider is disconnected");
+    }
+    if (c.kind !== "pat") {
+      throw new SwitchyardError(
+        "invalid_request",
+        "GitHub App repositories are selected on GitHub",
+      );
+    }
+    this.putConnection({ ...c, selection });
+    await this.refresh(id);
+    const { authority: _, ...connection } = this.connection(id);
+    return { connection, status: this.status() };
+  }
+
+  resolveConnection(id: string): CatalogConnectionStatus {
+    const { authority: _, ...connection } = this.connection(id);
+    if (connection.state === "disconnected") {
+      throw new SwitchyardError("conflict", "GitHub connection is disconnected");
+    }
+    if (connection.state === "suspended") {
+      throw new SwitchyardError("conflict", "GitHub connection is suspended");
+    }
+    return connection;
+  }
+
+  resolveProjectConnection(project: Project): { connectionId: string; repository: string } | null {
+    const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)$/i.exec(project.repoIdentity);
+    if (!match) return null;
+    if (project.catalog?.authority && project.catalog.externalId) {
+      const rows = this.db
+        .prepare(`SELECT m.connection_id, c.json AS connection FROM catalog_memberships m
+          JOIN catalog_connections c ON c.id = m.connection_id
+          WHERE m.authority = ? AND m.external_id = ?
+          ORDER BY
+            CASE COALESCE(json_extract(c.json, '$.kind'), 'github_app') WHEN 'github_app' THEN 0 ELSE 1 END,
+            m.missing,
+            json_extract(c.json, '$.state') <> 'ready',
+            m.connection_id`)
+        .all(project.catalog.authority, project.catalog.externalId);
+      const active = rows.find((r) => {
+        const state = json<Connection>({ json: r.connection }).state;
+        return state !== "disconnected" && state !== "suspended" && state !== "removed";
+      });
+      if (active) {
+        return { connectionId: String(active.connection_id), repository: match[1]! };
+      }
+    }
+    return null;
   }
 
   async disconnect(id: string) {

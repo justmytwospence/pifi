@@ -1,30 +1,44 @@
 import type { Project } from "@switchyard/protocol";
-import { ChevronRight, FolderGit2, Plus, Search } from "lucide-react";
+import { ChevronRight, FolderGit2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
-import { buttonClasses } from "../../components/ui/Button";
 import { EmptyState, LastKnownNote, LoadingState } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { matchesProject, repoLabel } from "../../lib/repo";
 import { isActiveProject, useProjects, useSyncStore } from "../../sync/store";
-import {
-  CATALOG_CONNECT_PATH,
-  CatalogConnections,
-  useCatalogConnections,
-} from "./CatalogConnections";
+import { CatalogConnections, useCatalogConnections } from "./CatalogConnections";
 import { SectionPage, settingsPath, useHydrated } from "./shared";
 
 export const projectPath = (id: string) => settingsPath(`projects/${encodeURIComponent(id)}`);
+
+function projectOwner(p: Project): string | null {
+  const full = p.catalog?.fullName ?? repoLabel(p.repoIdentity);
+  const slash = full.indexOf("/");
+  return slash > 0 ? full.slice(0, slash) : null;
+}
 
 export function ProjectsSection() {
   const hydrated = useHydrated();
   const projects = useProjects(true);
   const catalog = useCatalogConnections();
   const [query, setQuery] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState<string | null>(null);
   const active = projects.filter(isActiveProject);
   const previous = projects.filter((p) => !isActiveProject(p));
-  const shown = active.filter((p) => matchesProject(p, query));
+  const owners = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of active) {
+      const owner = projectOwner(p);
+      if (owner) map.set(owner, (map.get(owner) ?? 0) + 1);
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [active]);
+  const effectiveOwner =
+    ownerFilter && owners.some(([o]) => o === ownerFilter) ? ownerFilter : null;
+  const shown = active.filter(
+    (p) => (!effectiveOwner || projectOwner(p) === effectiveOwner) && matchesProject(p, query),
+  );
   const checkouts = useSyncStore((s) => s.checkouts);
   const counts = useMemo(() => {
     const out: Record<string, number> = {};
@@ -41,14 +55,6 @@ export function ProjectsSection() {
       testId="settings-projects"
       title="Projects"
       description="Your Git provider determines which repositories are projects. Each project can have checkouts on several hosts or none at all."
-      actions={
-        status?.available && (
-          <Link to={CATALOG_CONNECT_PATH} state={BACK_STATE} className={buttonClasses("primary")}>
-            <Plus aria-hidden className="size-4" />
-            Connect GitHub
-          </Link>
-        )
-      }
     >
       <LastKnownNote />
       <CatalogConnections catalog={catalog} projects={projects} />
@@ -68,19 +74,50 @@ export function ProjectsSection() {
         />
       ) : (
         <>
-          <div className="relative max-w-md">
-            <Search
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle"
-            />
-            <TextInput
-              type="search"
-              aria-label="Search projects"
-              placeholder="Search projects by name or remote"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="pl-8"
-            />
+          <div className="flex flex-col gap-3">
+            <div className="relative max-w-md">
+              <Search
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle"
+              />
+              <TextInput
+                type="search"
+                aria-label="Search projects"
+                placeholder="Search projects by name or remote"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="pl-8"
+              />
+            </div>
+            {owners.length > 1 && (
+              <fieldset className="flex flex-wrap gap-1.5" aria-label="Filter by owner">
+                <button
+                  type="button"
+                  onClick={() => setOwnerFilter(null)}
+                  className={`tap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    effectiveOwner === null
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-border bg-surface text-muted hover:bg-surface-2"
+                  }`}
+                >
+                  All ({active.length})
+                </button>
+                {owners.map(([owner, count]) => (
+                  <button
+                    key={owner}
+                    type="button"
+                    onClick={() => setOwnerFilter(owner === effectiveOwner ? null : owner)}
+                    className={`tap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      effectiveOwner === owner
+                        ? "border-accent bg-accent-soft text-accent"
+                        : "border-border bg-surface text-muted hover:bg-surface-2"
+                    }`}
+                  >
+                    {owner} ({count})
+                  </button>
+                ))}
+              </fieldset>
+            )}
           </div>
           {shown.length === 0 ? (
             <EmptyState
@@ -125,24 +162,25 @@ function ProjectRows({
             <Link
               to={projectPath(p.id)}
               state={BACK_STATE}
-              className="tap flex min-w-0 items-center gap-3 px-4 py-2 hover:bg-surface-2"
+              className="tap flex min-w-0 items-center gap-3 px-4 py-3 hover:bg-surface-2"
             >
               <FolderGit2 aria-hidden className="size-4 shrink-0 text-muted" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{p.name}</span>
-                <span className="truncate text-xs text-muted" title={p.repoIdentity}>
-                  {p.catalog?.fullName ?? repoLabel(p.repoIdentity)}
-                </span>
-                <span className="flex flex-wrap gap-x-2 text-xs text-subtle">
-                  {p.catalog?.fullName && (
-                    <span>Repository account: {p.catalog.fullName.split("/")[0]}</span>
-                  )}
-                  <span>
-                    {count} checkout{count === 1 ? "" : "s"}
+                {(p.catalog?.fullName ?? repoLabel(p.repoIdentity)).toLowerCase() !==
+                  p.name.toLowerCase() && (
+                  <span className="truncate text-xs text-muted" title={p.repoIdentity}>
+                    {p.catalog?.fullName ?? repoLabel(p.repoIdentity)}
                   </span>
-                  {p.catalog?.state === "delisted" && <span>Removed from catalog</span>}
-                  {p.catalog?.state === "legacy" && <span>Not connected</span>}
-                </span>
+                )}
+                {(p.catalog?.state === "delisted" || p.catalog?.state === "legacy") && (
+                  <span className="text-xs text-subtle">
+                    {p.catalog.state === "delisted" ? "Removed from catalog" : "Not connected"}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 text-xs text-subtle">
+                {count} checkout{count === 1 ? "" : "s"}
               </span>
               <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
             </Link>

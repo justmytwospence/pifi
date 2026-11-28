@@ -1,32 +1,35 @@
 # GitHub
 
-## Repository catalog
+## Repository catalog and connections
 
-Sign in with GitHub Device Flow in Settings › Projects, then install the Switchyard GitHub App on your personal account and any organizations whose repositories you want to share. One sign-in covers your personal account and all installed organizations. The catalog works without an online execution host; failed refreshes retain the last complete listing. A confirmed removal prevents new work but preserves history and local files. Existing projects that cannot be matched remain under previous projects; ambiguous history requires an explicit choice.
+Connect GitHub in **Settings › Projects** using either of two coordinator-side connection kinds:
 
-The app requests read-only contents access. Preparing a checkout is a separate confirmation: Switchyard reuses a verified checkout or offers to clone into the host's checkout location. The checkout location must already be a directory on the selected host. Switchyard never clones during catalog sync. The clone grant is not kept for later fetches, pushes, Git LFS, Pi, `gh`, or issue and board operations.
+- **GitHub App (`Switchyard Pi`):** Connect with 1-click Web OAuth (when `SWITCHYARD_GITHUB_APP_CLIENT_SECRET` is configured) or zero-config Device Flow, then install the app on your personal account and any organizations whose repositories you want to share. `Switchyard Pi` requests `Contents: Read & write`, `Issues: Read & write`, `Pull requests: Read & write`, `Checks: Read-only`, `Actions: Read-only`, `Metadata: Read-only`, and `Projects: Read & write`.
+- **Personal Access Token (`pat`):** Use **Connect work organizations without installing an app?** in Settings › Projects to paste a Classic PAT (`repo`, `read:org`, `project` scopes) or Fine-Grained PAT for organizations where you cannot install an app, then pick which organizations and individual repositories to include in Switchyard. Use **Edit repositories** on the connection row to update the selection at any time.
 
-OAuth tokens live separately from the database under `<dataDir>/catalog-secrets/`. Back up and restore that directory securely alongside the database; a database restored without its tokens requires reconnecting GitHub. Revoke access in GitHub Applications settings at any time.
+One connection covers its selected repositories for the project catalog, pull requests, failed CI logs, squash merges, repository issues, linked branches, and GitHub Scopes / Projects v2 boards. When a repository appears in both a `github_app` and a `pat` connection, Switchyard prefers `github_app`.
 
-## Host setup
+Everything runs directly through GitHub's REST and GraphQL APIs from the coordinator's catalog worker — **no `gh` binary is required on any host**, and PRs, issues, and scopes continue working even when workspace hosts are offline. Failed refreshes retain the last complete listing. A confirmed removal prevents new work but preserves history and local files. Existing projects that cannot be matched remain under previous projects; ambiguous history requires an explicit choice.
 
-Install `gh` on each workspace host and authenticate as the host user, for example `gh auth login --hostname github.com`; check with `gh auth status --hostname github.com`. Issue, pull request and board operations use that host's existing login; the separate repository catalog connection does not sign in `gh` or Pi. Only github.com is supported, not GitHub Enterprise hosts. Missing `gh`, missing or expired authentication, inaccessible repositories and offline hosts are surfaced as availability or discovery reasons, not proof that no PR exists.
+Preparing a checkout is a separate confirmation: Switchyard reuses a verified checkout or offers to clone into the host's checkout location. The checkout location must already be a directory on the selected host. Switchyard never clones during catalog sync. The clone grant is ephemeral and is not kept for later fetches, pushes, Git LFS, or Pi sessions.
+
+Connection credentials (OAuth tokens and PATs) live separately from the database under `<dataDir>/catalog-secrets/`. Back up and restore that directory securely alongside the database; a database restored without its tokens requires reconnecting GitHub. Only `github.com` is supported, not GitHub Enterprise hosts. Revoke access in GitHub Applications or Tokens settings at any time.
 
 ## Pull requests
 
-The workspace Inspector discovers a branch's PR and displays its head, checks, unresolved review threads, merge state and freshness. Details retains discovery status and refresh even when there is no PR tab. Refresh is also triggered on idle; the visible, selected PR panel polls periodically. Partial, stale, unavailable and ambiguous results are shown as such.
+The workspace Inspector discovers a branch's PR directly through the repository's GitHub connection and displays its head, checks, unresolved review threads, merge state, and freshness — even when the workspace host is offline. Details retains discovery status and refresh even when there is no PR tab. Refresh is also triggered on idle; the visible, selected PR panel polls periodically. Partial, stale, unavailable, and ambiguous results are shown as such.
 
-The user can explicitly send failing CI or unresolved review comments to the agent. CI prompts classify failures as real, flaky or infrastructure and include available verified job log tails (up to 150 lines); review prompts ask for code changes without resolving GitHub threads or committing unless requested. Both treat external text as untrusted and report omissions. Refresh alone sends nothing.
+The user can explicitly send failing CI or unresolved review comments to the agent (sending prompts to the agent still requires the workspace host to be online). CI prompts classify failures as real, flaky, or infrastructure and include available verified job log tails (up to 150 lines); review prompts ask for code changes without resolving GitHub threads or committing unless requested. Both treat external text as untrusted and report omissions. Refresh alone sends nothing.
 
-Squash merge is a separate explicit confirmation against the displayed head SHA. Switchyard rechecks PR identity, head, mergeability, checks, review and snapshot completeness, and uses GitHub's SHA-guarded direct merge endpoint. Stale, incomplete, offline or ambiguous data blocks the action; a changed head requires refresh and a new confirmation. Auto-merge, merge queues, admin bypass and branch deletion are not performed. If the outcome is unknown, refresh and reconcile rather than blindly retrying. Accepting a Switchyard task does not merge it.
+Squash merge is a separate explicit confirmation against the displayed head SHA. Switchyard rechecks PR identity, head, mergeability, checks, review, and snapshot completeness, and uses GitHub's SHA-guarded direct merge endpoint. Stale, incomplete, or ambiguous data blocks the action; a changed head requires refresh and a new confirmation. Auto-merge, merge queues, admin bypass, and branch deletion are not performed. If the outcome is unknown, refresh and reconcile rather than blindly retrying. Accepting a Switchyard task does not merge it.
 
 ## Issues and boards
 
-A scope with a GitHub source syncs the issues assigned to the host's `gh` user in one owner (or a board's open issues) into tracked issues, creates worktrees for their branches, and can move their GitHub Projects cards. See [scopes.md](scopes.md).
+A scope with a GitHub source syncs open issues in one owner (assigned to the connected GitHub account, or a Projects v2 board's open issues) into tracked issues directly through its GitHub connection, creates worktrees for their branches on hosts, and can move their GitHub Projects cards. See [scopes.md](scopes.md).
 
 ## Tasks from issues
 
-Create a task with a canonical `https://github.com/OWNER/REPO/issues/NUMBER` URL (no query, fragment or trailing slash). The issue is not fetched at creation and `gh` authentication is not needed merely to save the URL. An empty title defaults to `OWNER/REPO #NUMBER`. The first logical launch and its transport retries use this frozen prompt, with no trailing newline:
+Create a task with a canonical `https://github.com/OWNER/REPO/issues/NUMBER` URL (no query, fragment, or trailing slash). The issue is not fetched at creation. An empty title defaults to `OWNER/REPO #NUMBER`. The first logical launch and its transport retries use this frozen prompt, with no trailing newline:
 
 ```text
 https://github.com/Owner/Repo/issues/17
@@ -34,4 +37,4 @@ https://github.com/Owner/Repo/issues/17
 Read it with `gh issue view https://github.com/Owner/Repo/issues/17`.
 ```
 
-Issue imports start with continuation disabled and human review required. Editing the task's objective or acceptance text later does not alter that first prompt; later attempts use current task details and review feedback. The agent needs appropriate host-side `gh` access to read the issue.
+Issue imports start with continuation disabled and human review required. Editing the task's objective or acceptance text later does not alter that first prompt; later attempts use current task details and review feedback.

@@ -17,21 +17,8 @@ import {
 } from "./entities.js";
 import { ErrorBody } from "./errors.js";
 import { HostEvent, StreamDelta } from "./events.js";
-import {
-  GitHubHostLogsRequest,
-  GitHubHostMergeRequest,
-  GitHubHostViewRequest,
-  HostGitHub,
-} from "./github.js";
-import {
-  IssueDescriptionRequest,
-  IssueHostPrepareBranchRequest,
-  IssueHostSetStatusRequest,
-  IssueHostStartIssueRequest,
-  IssueHostSyncRequest,
-  RepoIssueRequest,
-  RepoIssuesPageRequest,
-} from "./issues.js";
+import { HostGitHub } from "./github.js";
+import { IssueHostPrepareBranchRequest } from "./issues.js";
 import { HostPolicySampleRequest, HostToolPolicyContext } from "./policies.js";
 import { TermCoordinatorMsg, TermServerToViewer } from "./terminal-wire.js";
 import { InteractionResponseSchema } from "./ui.js";
@@ -224,16 +211,7 @@ export const HostCommand = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("workspace.files"), path: z.string(), dir: z.string() }),
   z.object({ type: z.literal("workspace.readFile"), path: z.string(), file: z.string() }),
-  GitHubHostViewRequest.extend({ type: z.literal("workspace.prView") }),
-  GitHubHostLogsRequest.extend({ type: z.literal("workspace.prFailedLogs") }),
-  GitHubHostMergeRequest.extend({ type: z.literal("workspace.prMerge") }),
-  IssueDescriptionRequest.extend({ type: z.literal("tracker.describeIssue") }),
-  RepoIssuesPageRequest.extend({ type: z.literal("tracker.repoIssuesPage") }),
-  RepoIssueRequest.extend({ type: z.literal("tracker.repoIssue") }),
-  IssueHostSyncRequest.extend({ type: z.literal("tracker.sync") }),
   IssueHostPrepareBranchRequest.extend({ type: z.literal("tracker.prepareBranch") }),
-  IssueHostStartIssueRequest.extend({ type: z.literal("tracker.startIssue") }),
-  IssueHostSetStatusRequest.extend({ type: z.literal("tracker.setStatus") }),
   z.object({
     type: z.literal("dispatch.start"),
     dispatchKey: z.string(),

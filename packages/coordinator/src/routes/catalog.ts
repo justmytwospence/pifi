@@ -1,3 +1,4 @@
+import { ConnectPatRequest, UpdateCatalogSelectionRequest } from "@switchyard/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
@@ -32,6 +33,21 @@ export function registerCatalogRoutes(app: FastifyInstance, ctx: CoordinatorCont
     reply.header("Cache-Control", "no-store");
     const { flowId } = parse(Poll, req.body);
     return catalog().poll(deviceOf(req).id, flowId);
+  });
+  app.post(`${base}/pat`, async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const { token, selection } = parse(ConnectPatRequest, req.body);
+    const connection = await catalog().connectPat(token, selection);
+    return reply.code(201).send({ connection });
+  });
+  app.get<{ Params: { id: string } }>(`${base}/:id/available`, async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return catalog().listAvailable(req.params.id);
+  });
+  app.patch<{ Params: { id: string } }>(`${base}/:id/selection`, async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const { selection } = parse(UpdateCatalogSelectionRequest, req.body);
+    return catalog().updateSelection(req.params.id, selection);
   });
   app.post<{ Params: { id: string } }>(`${base}/:id/refresh`, async (req) => {
     await catalog().refresh(req.params.id);

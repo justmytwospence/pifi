@@ -1,4 +1,11 @@
-import type { Client, GitHubSource, Project, Scope, TrackedIssue } from "@switchyard/protocol";
+import type {
+  CatalogConnectionStatus,
+  Client,
+  GitHubSource,
+  Project,
+  Scope,
+  TrackedIssue,
+} from "@switchyard/protocol";
 import { findScope, openClients, sourceFollow } from "@switchyard/protocol";
 import type { ApiClient } from "@switchyard/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
@@ -9,7 +16,9 @@ import { resolveProject } from "./work.js";
 
 /** The GitHub source options of `scopes create` and `scopes edit`. */
 export interface GitHubFlags {
-  /** The host whose `gh` login reads the issues (`--github-host`). */
+  /** The GitHub catalog connection id or account (`--github-connection`). */
+  githubConnection?: string;
+  /** Retired `--github-host` flag; rejected with migration guidance. */
   githubHost?: string;
   owner?: string;
   repo?: string[];
@@ -56,6 +65,7 @@ export interface ScopeFlags extends ConnectionFlags, GitHubFlags {
 }
 
 const GITHUB_KEYS: (keyof GitHubFlags)[] = [
+  "githubConnection",
   "githubHost",
   "owner",
   "repo",
@@ -105,6 +115,28 @@ export async function resolveScope(api: ApiClient, ref: string): Promise<Scope> 
   if (v) return v;
   const known = scopes.map((x) => x.name).join(", ") || "none";
   throw new CliError(`Unknown scope "${ref}". Scopes: ${known}`);
+}
+
+export async function resolveConnection(
+  api: ApiClient,
+  ref: string,
+): Promise<CatalogConnectionStatus> {
+  const { connections } = await api.get<{ connections: CatalogConnectionStatus[] }>(
+    "/api/catalog/connections",
+  );
+  const active = connections.filter((c) => c.state !== "disconnected");
+  const exact = active.find((c) => c.id === ref);
+  if (exact) return exact;
+  const named = active.filter((c) => c.account.toLowerCase() === ref.toLowerCase());
+  if (named.length === 1) return named[0]!;
+  if (named.length > 1) {
+    throw new CliError(`Several GitHub connections are for "${ref}"; use the connection id`);
+  }
+  const known =
+    active
+      .map((c) => `${c.account} [${c.kind === "pat" ? "pat" : "github_app"}] (${c.id})`)
+      .join(", ") || "none";
+  throw new CliError(`Unknown GitHub connection "${ref}". Connections: ${known}`);
 }
 
 function checkMode(mode: string | undefined): void {
@@ -203,10 +235,13 @@ async function ids(api: ApiClient, refs: string[] | undefined, kind: "project" |
   return out;
 }
 
-/** The source to create from the flags (`--owner` and `--github-host` are required). */
+/** The source to create from the flags (`--owner` and `--github-connection` are required). */
 async function newSource(api: ApiClient, flags: GitHubFlags): Promise<Record<string, unknown>> {
+  if (flags.githubHost !== undefined) {
+    throw new CliError("Use --github-connection instead of --github-host");
+  }
   if (!flags.owner) throw new CliError("GitHub options need --owner");
-  if (!flags.githubHost) throw new CliError("--github-host is required with --owner");
+  if (!flags.githubConnection) throw new CliError("--github-connection is required with --owner");
   const fields = boardFields(flags);
   const follow = followOf(flags);
   if (follow === "board" && !flags.board) throw new CliError("--follow board needs --board");
@@ -214,9 +249,9 @@ async function newSource(api: ApiClient, flags: GitHubFlags): Promise<Record<str
     throw new CliError(
       "--status-field, --on-start, --on-review, --backlog and --priority-field need --board",
     );
-  const host = await resolveHost(api, flags.githubHost);
+  const connection = await resolveConnection(api, flags.githubConnection);
   return {
-    hostId: host.id,
+    connectionId: connection.id,
     owner: flags.owner,
     ...(flags.repo?.length ? { repositories: flags.repo } : {}),
     ...(flags.also?.length ? { extraRepositories: flags.also } : {}),
@@ -235,6 +270,9 @@ async function sourcePatch(
   t: GitHubSource,
   flags: GitHubFlags,
 ): Promise<Record<string, unknown>> {
+  if (flags.githubHost !== undefined) {
+    throw new CliError("Use --github-connection instead of --github-host");
+  }
   if (flags.noBacklog && flags.backlog?.length)
     throw new CliError("--no-backlog cannot be combined with --backlog");
   const fields = boardFields(flags);
@@ -257,7 +295,9 @@ async function sourcePatch(
     } as NonNullable<GitHubSource["board"]>;
   }
   return {
-    ...(flags.githubHost ? { hostId: (await resolveHost(api, flags.githubHost)).id } : {}),
+    ...(flags.githubConnection
+      ? { connectionId: (await resolveConnection(api, flags.githubConnection)).id }
+      : {}),
     ...(flags.owner ? { owner: flags.owner } : {}),
     ...(flags.allRepos
       ? { repositories: null }
@@ -279,6 +319,9 @@ async function sourcePatch(
 }
 
 export async function scopesCreate(ctx: Ctx, name: string, flags: ScopeFlags): Promise<void> {
+  if (flags.githubHost !== undefined) {
+    throw new CliError("Use --github-connection instead of --github-host");
+  }
   checkMode(flags.mode);
   const github = hasGitHubFlags(flags);
   if (github && flags.owner && flags.project?.length)
@@ -300,6 +343,9 @@ export async function scopesCreate(ctx: Ctx, name: string, flags: ScopeFlags): P
 }
 
 export async function scopesEdit(ctx: Ctx, ref: string, flags: ScopeFlags): Promise<void> {
+  if (flags.githubHost !== undefined) {
+    throw new CliError("Use --github-connection instead of --github-host");
+  }
   checkMode(flags.mode);
   const github = hasGitHubFlags(flags);
   if (flags.noGithub && github)

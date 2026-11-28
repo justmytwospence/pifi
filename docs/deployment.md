@@ -10,7 +10,7 @@ Pick the pattern that fits where you run it. None of them requires a particular 
 
 Requirements: Node >=24 and pnpm 12 (to build from source), git, and Pi >=1.4.0 <1.7.0 on every host that runs sessions (see [compatibility.md](compatibility.md)). Policy-protected sessions require Pi 1.5.0; older supported Pi versions remain available for basic unprotected operation. The container image needs only Docker for the coordinator.
 
-The optional GitHub catalog worker ships with the coordinator and uses the same persistent data directory. It does not listen on a port. Outbound HTTPS to GitHub is required; no inbound webhooks or callback URLs are needed. Set `SWITCHYARD_GITHUB_APP_CLIENT_ID` (and optionally `SWITCHYARD_GITHUB_APP_SLUG`) to override the default Switchyard GitHub App. Hosts receiving private clone grants must connect over HTTPS (loopback HTTP is supported for local standalone use).
+The optional GitHub catalog worker ships with the coordinator and uses the same persistent data directory (`catalog-secrets/`). It does not listen on a port. Outbound HTTPS to GitHub is required; no inbound webhooks or callback URLs are needed (Web OAuth redirects back through the user's browser to `<public URL>/settings/projects/connect/callback`). Set `SWITCHYARD_GITHUB_APP_CLIENT_ID`, `SWITCHYARD_GITHUB_APP_CLIENT_SECRET` (enables 1-click Web OAuth; without it, GitHub App sign-in falls back to zero-config Device Flow), and optionally `SWITCHYARD_GITHUB_APP_SLUG` to override the default Switchyard GitHub App. Personal Access Token connections work out of the box with zero app configuration. Hosts do not need `gh` installed; hosts receiving private clone grants must connect over HTTPS (loopback HTTP is supported for local standalone use).
 
 ## Choosing a pattern
 
@@ -91,6 +91,7 @@ The coordinator container needs neither a home directory nor the Docker socket, 
 | `SWITCHYARD_HOST_CONFIG` | host, CLI | `~/.config/switchyard/host.json` | Host credential file. |
 | `SWITCHYARD_STATE_DIR` | host, CLI | `~/.local/state/switchyard` (Linux), `~/Library/Application Support/switchyard` (macOS) | Host state: `host.db`, `runtime/`, `logs/`. |
 | `SWITCHYARD_PI_BIN` | host, CLI | `pi` | The Pi binary. |
+| `SWITCHYARD_GITHUB_APP_CLIENT_ID`, `SWITCHYARD_GITHUB_APP_CLIENT_SECRET`, `SWITCHYARD_GITHUB_APP_SLUG` | coordinator, `up` | built-in `Switchyard Pi` defaults (secret unset) | GitHub App OAuth/Device Flow credentials. Setting `SWITCHYARD_GITHUB_APP_CLIENT_SECRET` enables 1-click Web OAuth; without it, GitHub App connections use Device Flow. |
 | `SWITCHYARD_ADMIN_TOKEN` | CLI | the data dir's `admin.token` | Admin token for `pair` and local work commands. |
 | `SWITCHYARD_URL`, `SWITCHYARD_TOKEN` | CLI | `client.json` | Coordinator URL and device credential for work commands. |
 
