@@ -34,6 +34,87 @@ got="$("$bin" --version)"
 [[ "$got" == "$version" ]] || { echo "FAIL version: $got != $version"; exit 1; }
 echo "ok version $got"
 
+# The unbundled CLI also has to start the private IPC worker. Registration begin is offline.
+node --input-type=module - "$root/packages/cli/dist/main.js" "$tmp" <<'JS'
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+
+const [entry, tmp] = process.argv.slice(2);
+const worker = fork(entry, ["catalog-worker", "--data-dir", `${tmp}/compiled-data`], {
+  execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
+  env: { ...process.env, SWITCHYARD_GITHUB_APP_CLIENT_ID: "" },
+});
+const exited = once(worker, "exit");
+const timeout = setTimeout(() => worker.kill("SIGKILL"), 10_000);
+try {
+  const response = Promise.race([
+    once(worker, "message").then(([message]) => message),
+    exited.then(() => { throw new Error("Compiled catalog worker exited without replying"); }),
+  ]);
+  worker.send({ id: 1, method: "beginDeviceAuth", args: ["smoke"] });
+  const reply = await response;
+  assert.equal(reply.id, 1);
+  assert.match(reply.error, /SWITCHYARD_GITHUB_APP_CLIENT_ID/);
+} finally {
+  if (worker.connected) worker.disconnect();
+  try { assert.deepEqual(await exited, [0, null]); } finally { clearTimeout(timeout); }
+}
+console.log("ok compiled catalog worker");
+JS
+
+# Mock only the external GitHub API, inside the packaged worker. The authenticated connection,
+# catalog sync, real checkout attachment and existing policy smoke use the installed package.
+cat > "$tmp/github-fixture.mjs" <<'JS'
+if (process.argv[2] === "catalog-worker") {
+  process.env.SWITCHYARD_GITHUB_APP_CLIENT_ID = "Iv23liSmokeTest";
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input);
+    if (url.origin === "https://github.com") {
+      if (url.pathname === "/login/device/code") {
+        return Response.json({
+          device_code: "smoke-device-code",
+          user_code: "SMOK-TEST",
+          verification_uri: "https://github.com/login/device",
+          expires_in: 900,
+          interval: 1,
+        });
+      }
+      if (url.pathname === "/login/oauth/access_token") {
+        return Response.json({
+          access_token: "ghu_smoke_token",
+          expires_in: 28800,
+          refresh_token: "ghr_smoke_refresh",
+          refresh_token_expires_in: 15897600,
+        });
+      }
+    }
+    if (url.origin !== "https://api.github.com") return fetch(input, init);
+    switch (url.pathname) {
+      case "/user":
+        return Response.json({ id: 101, login: "switchyard-smoke" });
+      case "/user/installations":
+        return Response.json({
+          total_count: 1,
+          installations: [{ id: 102, html_url: "https://github.com/settings/installations/102" }],
+        });
+      case "/user/installations/102/repositories":
+        return Response.json({ total_count: 1, repositories: [{
+          id: 103,
+          owner: { login: "switchyard-smoke" },
+          name: "policy-smoke",
+          full_name: "switchyard-smoke/policy-smoke",
+          html_url: "https://github.com/switchyard-smoke/policy-smoke",
+          default_branch: "main",
+        }] });
+      default:
+        return new Response(null, { status: 404 });
+    }
+  };
+}
+JS
+
 HOME="$tmp/home" PI_CODING_AGENT_DIR="$tmp/home/pi" \
   SWITCHYARD_HOST_CONFIG="$tmp/home/host.json" SWITCHYARD_STATE_DIR="$tmp/home/state" \
   SWITCHYARD_OIDC_ISSUER= SWITCHYARD_OIDC_CLIENT_ID= SWITCHYARD_PUBLIC_URL= \
@@ -41,6 +122,7 @@ HOME="$tmp/home" PI_CODING_AGENT_DIR="$tmp/home/pi" \
   node --input-type=module - "$bin" "$port" "$tmp" <<'JS' &
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const [bin, port, tmp] = process.argv.slice(2);
 // Install handlers before starting anything; an early shell exit must not strand up.
@@ -52,6 +134,7 @@ const log = openSync(`${tmp}/up.log`, "a", 0o600);
 const child = spawn(bin, ["up", "--bind", "127.0.0.1", "--port", port,
   "--data-dir", `${tmp}/data`, "--no-open"], {
   detached: true, stdio: ["ignore", log, log],
+  env: { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(`${tmp}/github-fixture.mjs`).href}` },
 });
 closeSync(log);
 let exited = false;
@@ -152,8 +235,9 @@ echo "ok sign-in"
 # Create a local checkout and start a real packaged-host Pi session without prompting a model.
 # The coordinator's local admin credential stays in this process, never in arguments or logs.
 mkdir -p "$tmp/repo"
-git -C "$tmp/repo" init -q
-git -C "$tmp/repo" -c user.name=Smoke -c user.email=smoke@example.invalid commit -q --allow-empty -m 'chore: initialize smoke repository'
+git -C "$tmp/repo" init -q -b main
+git -C "$tmp/repo" -c user.name=Smoke -c user.email=smoke@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m 'chore: initialize smoke repository'
+git -C "$tmp/repo" remote add origin 'https://github.com/switchyard-smoke/policy-smoke.git'
 node --input-type=module - "$port" "$tmp/data/admin.token" "$tmp/repo" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, realpathSync } from "node:fs";
@@ -171,12 +255,12 @@ async function api(method, path, body, authenticated = true) {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(30000),
   });
-  const data = await response.json();
+  const data = response.status === 204 ? null : await response.json();
   return { status: response.status, data };
 }
 async function ok(method, path, body, status = 200) {
   const result = await api(method, path, body);
-  if (result.status !== status) throw new Error(`${method} ${path}: HTTP ${result.status} (${result.data.error?.code ?? "unexpected response"})`);
+  if (result.status !== status) throw new Error(`${method} ${path}: HTTP ${result.status} (${result.data?.error?.code ?? "unexpected response"})`);
   return result.data;
 }
 async function waitFor(label, fn) {
@@ -190,10 +274,22 @@ async function waitFor(label, fn) {
 assert.equal((await api("GET", "/api/policies", undefined, false)).status, 401);
 const host = await waitFor("local host", async () =>
   (await ok("GET", "/api/hosts")).find((h) => h.connectivity === "connected" && h.piCompatible));
-const project = await ok("POST", "/api/projects", {
-  name: "Packaged policy smoke", hostId: host.id, path: realpathSync(repo),
+const connections = "/api/catalog/connections";
+assert.equal((await api("GET", connections, undefined, false)).status, 401);
+const started = await ok("POST", `${connections}/begin`, {});
+assert.equal(started.userCode, "SMOK-TEST");
+assert.equal(started.verificationUri, "https://github.com/login/device");
+const polled = await ok("POST", `${connections}/poll`, { flowId: started.flowId });
+assert.equal(polled.status, "complete");
+assert.equal(polled.connection.state, "ready");
+const project = (await ok("GET", "/api/projects")).find((p) => p.catalog?.externalId === "103");
+assert.equal(project?.repoIdentity, "https://github.com/switchyard-smoke/policy-smoke");
+assert.equal(project.defaultHostId, null);
+console.log("ok packaged catalog worker");
+const attached = await ok("POST", `/api/projects/${project.id}/checkouts`, {
+  hostId: host.id, path: realpathSync(repo),
 }, 201);
-const workspace = project.workspaces.find((w) => w.provenance === "main");
+const workspace = attached.workspaces.find((w) => w.provenance === "main");
 assert.ok(workspace, "main workspace discovered");
 const session = await ok("POST", "/api/sessions", {
   projectId: project.id, workspace: { existingId: workspace.id }, prompt: "", title: "Policy smoke",
