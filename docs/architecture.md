@@ -67,7 +67,7 @@ For the core, module, plugin and adapter boundary and feature checklist, see [th
 
 The coordinator persists task hierarchy, agent inbox messages, policy rules and approvals. The host binds bridge requests to the actual session and forwards them over the authenticated host link; Pi does not receive a device token. Task and message creation use tool-call identity for deduplication, but a lost Pi enqueue receipt can leave delivery uncertain: execution is not exactly once. See [policies.md](policies.md).
 
-GitHub operations run on the workspace host using its `gh` login; the coordinator stores snapshots, not GitHub tokens. See [github.md](github.md).
+GitHub operations run in an isolated coordinator-side worker (`@switchyard/catalog-github`) using GitHub App or PAT credentials stored in the coordinator data directory; hosts need only `git` and Pi. See [github.md](github.md).
 
 ## Pi integration
 

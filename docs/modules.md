@@ -6,7 +6,7 @@ Switchyard's core knows four kinds of thing that come in more than one variety. 
 |---|---|---|---|
 | Host | Where does the work run? | A machine running the host agent | On that machine |
 | Client | Where do you look at it? | The web app, the phone and the CLI; herdr and tmux as client modules | On the client's machine, signed in as a device |
-| Scope | What work is it? | Projects you choose; GitHub issues and Projects boards | On a host, with that host's `gh` login |
+| Scope | What work is it? | Projects you choose; GitHub issues and Projects boards | Coordinator-side catalog worker (`@switchyard/catalog-github`) with a GitHub App or PAT |
 | Trigger | What starts unattended work? | Cron, once, webhook, and another task finishing | Wherever the caller is: a trigger is an HTTP request or a schedule |
 
 Hosts, [clients](clients.md) and [scopes](scopes.md) are in [the model](model.md); triggers start automations ([spec.md](spec.md)).
@@ -26,7 +26,7 @@ What belongs to core and what to each of these is the [ownership contract](plugi
 The coordinator never runs code: it keeps state, decides what runs where and relays. So a module is never loaded into it. A module is a process somewhere else that speaks one of the coordinator's contracts, with its own revocable credential:
 
 - a client module runs on the machine it shows things on and signs in as a device (`switchyard login`);
-- the GitHub scope module runs `gh` on a host, under that host's credential and GitHub login; the separate repository catalog worker holds GitHub App credentials in the coordinator data directory;
+- the GitHub catalog worker (`@switchyard/catalog-github`) runs alongside the coordinator in an isolated IPC process and holds GitHub App or PAT credentials in the coordinator data directory;
 - a trigger module is whatever sends the request: another service, a CI job, a cron line.
 
 Core never branches on a kind's name. It records what a module reports and what you chose for it, and it asks about capabilities (a host's features, a client's capabilities in its hello), not about who is asking. With a module absent, everything else works: without the GitHub module a scope is projects you choose, and without a client module there is the web app.
@@ -38,7 +38,7 @@ Core never branches on a kind's name. It records what a module reports and what 
 **A client.** Nearly open. The herdr and tmux modules use nothing but the public API, and a module for another multiplexer can do the same:
 
 1. sign in as a device (`switchyard login`, or the device enrollment API);
-2. report each session it runs in with `PUT /api/clients/<kind>:<name>@<machine>` and a body of `kind`, `name`, `machine` and the sessions it `shows`; any lowercase `kind` is accepted;
+2. report each session it runs in with `PUT /api/clients/<kind>:<name>@<machine>` and a body of `kind`, `name`, `machine` and the sessions it `shows`; any lowercase `kind` is accepted; optionally set `SWITCHYARD_CLIENT_ID` (`<kind>:<name>` or `<kind>:<name>@<machine>`) and `SWITCHYARD_PANE_ID` in panes so user-started Pi sessions enrol under that client without multiplexer-specific code in `pi-runtime`;
 3. read what the client mirrors from the synced state (`clients` and `scopes` over `/ws/client`, with the capability `scopes.v1`), never from its name;
 4. show a session by running `switchyard tui <session>` in a pane, and open work with `POST /api/branches/open`.
 
@@ -46,4 +46,4 @@ What is not shared yet is the logic that decides which sessions a mirror opens (
 
 **A host.** The host agent's protocol is the contract, and there is one implementation of it. Nothing yet lets a module create, wake or destroy a host on demand, which is what a sandbox or cloud host would need.
 
-**A scope.** Not yet. GitHub is the only source, and its sync is split between the host agent (the `gh` calls) and the coordinator (matching issues to projects and branches, and board write-back), with GitHub's shapes in the protocol. A contract for scope sources waits for a second one to shape it.
+**A scope.** Not yet. GitHub is the only source, served by the coordinator-side `@switchyard/catalog-github` worker behind `RepositoryProvider` (with GitHub's shapes in the protocol). A generalized contract for scope sources waits for a second provider to shape it.

@@ -138,7 +138,7 @@ Upgrade the coordinator before its hosts and CLIs: a coordinator works with host
 
 For policy-protected launches, upgrade hosts and Pi to the supported policy-capable range (`>=1.5.0 <1.7.0`) and verify the session's actual bridge protection state. Optional negotiation keeps older hosts browsable but does not protect their live Pi processes. Explicitly reload or restart old live sessions when appropriate; they are not silently replaced. Protected launches refuse unsupported hosts, and coordinator communication or policy evaluation failures block protected actions rather than allowing them. See [policies.md](policies.md).
 
-For GitHub, install and authenticate `gh` as the host user on each relevant host; missing or expired authentication is reported as an unavailable reason. See [github.md](github.md).
+For GitHub, connect a GitHub App or Personal Access Token in Settings > Projects on the coordinator; hosts do not need `gh` installed. See [github.md](github.md).
 
 ## Revoking devices and hosts
 

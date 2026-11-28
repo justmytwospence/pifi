@@ -1,7 +1,7 @@
 import { createTask, expect, test, uid } from "./support";
 
 const issueUrl = "https://github.com/Owner/Repo/issues/17";
-const launchPrompt = `${issueUrl}\n\nRead it with \`gh issue view ${issueUrl}\`.`;
+const launchPrompt = `Work on GitHub issue ${issueUrl}.`;
 const draftKey = "sy:new-task-draft";
 
 test.describe("issue task creation", () => {
@@ -34,7 +34,9 @@ test.describe("issue task creation", () => {
     await expect(form.getByLabel("Parent task", { exact: true })).toBeVisible();
     await expect(form.getByLabel("Host", { exact: true })).toBeVisible();
     await expect(form.getByLabel("Pi profile", { exact: true })).toBeVisible();
-    await expect(form).toContainText("first run sends only the issue link");
+    await expect(form).toContainText(
+      "first run fetches the issue through your connected GitHub account",
+    );
     await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Ordinary draft title");
 
     await page.reload();

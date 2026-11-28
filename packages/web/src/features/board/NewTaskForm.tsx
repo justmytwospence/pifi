@@ -196,7 +196,7 @@ export function NewTaskForm({
     if (!issueMode && !d.title.trim()) errs.title = "Give the task a title.";
     if (issueMode && !parsedIssue.success)
       errs.githubIssueUrl =
-        "Use https://github.com/OWNER/REPO/issues/NUMBER with no query or fragment.";
+        "Use https://<host>/OWNER/REPO/issues/NUMBER with no query or fragment.";
     if (!project) errs.projectId = "Choose a project.";
     if (d.parentTaskId && !parents.some((t) => t.id === d.parentTaskId))
       errs.parentTaskId = "Choose a parent in this project, or None.";
@@ -254,7 +254,7 @@ export function NewTaskForm({
       <Field
         id={`${id}-issue`}
         label="GitHub issue URL"
-        hint="Optional. The first run sends only the issue link and a gh issue view instruction, with continuation off and human review required."
+        hint="Optional. The first run fetches the issue through your connected GitHub account (or sends the link if unavailable), with continuation off and human review required."
         error={errors.githubIssueUrl}
       >
         {(p) => (

@@ -19,7 +19,7 @@ import {
 } from "./task-helpers.js";
 
 const url = "https://github.com/Owner/Repo/issues/17";
-const prompt = `${url}\n\nRead it with \`gh issue view ${url}\`.`;
+const prompt = `Work on GitHub issue ${url}.`;
 let h: Harness | undefined;
 afterEach(async () => {
   await cleanupHarness(h);
@@ -274,5 +274,83 @@ describe("issue logical launch", () => {
       blocked: { reason: "missing issue access" },
     });
     expect(commandsOf(h.host, "session.prompt")).toHaveLength(0);
+  });
+
+  it("fetches issue title and body via the coordinator catalog provider on attempt 1 and caches across retries", async () => {
+    h = await setupHarness();
+    const catalog = requireService(h.t.c.ctx, "catalog");
+    let repoIssueCalls = 0;
+    let describeCalls = 0;
+    const provider = catalog.provider as unknown as {
+      handlers: {
+        repoIssue?: (id: string, input: { repository: string; number: number }) => Promise<any>;
+        describeIssue?: (id: string, input: { repository: string; number: number }) => Promise<any>;
+      };
+    };
+    provider.handlers.repoIssue = async (_id, input) => {
+      repoIssueCalls++;
+      return {
+        state: "OPEN",
+        issue: {
+          itemId: "I_17",
+          repository: input.repository,
+          number: input.number,
+          title: "Fix retry handling",
+          url,
+          branches: [],
+          assignees: [],
+          pullRequest: null,
+          board: null,
+        },
+      };
+    };
+    provider.handlers.describeIssue = async () => {
+      describeCalls++;
+      return { body: "Reproduce by killing the worker mid-flight.", truncated: false };
+    };
+    const tk = await importIssue();
+    expect(repoIssueCalls).toBe(0);
+    expect(describeCalls).toBe(0);
+
+    let fail = true;
+    h.override = (cmd) =>
+      cmd.type === "dispatch.start" && fail
+        ? { __error: { code: "internal", message: "transient" } }
+        : undefined;
+    await h.t.admin("POST", `/api/tasks/${tk.id}/move`, { to: "ready" });
+    await untilRun(h, tk.id, "queued");
+    fail = false;
+    h.t.clock.advance(31_000);
+    dispatcherOf(h).tick();
+    await untilRun(h, tk.id, "running");
+
+    const starts = commandsOf(h.host, "dispatch.start");
+    expect(starts).toHaveLength(2);
+    const expected = [
+      "# Issue Owner/Repo#17: Fix retry handling",
+      url,
+      "Reproduce by killing the worker mid-flight.",
+    ].join("\n\n");
+    expect(starts.map((cmd) => cmd.prompt)).toEqual([expected, expected]);
+    expect(repoIssueCalls).toBe(1);
+    expect(describeCalls).toBe(1);
+  });
+
+  it("never dispatches a legacy stored gh-issue-view prompt on attempt 1", async () => {
+    h = await setupHarness();
+    const tk = await importIssue();
+    // Simulate a task row persisted before gh-issue-view was retired.
+    h.t.c.store.putTask({
+      ...task(h, tk.id),
+      githubIssue: {
+        ...tk.githubIssue!,
+        launchPrompt: `${url}\n\nRead it with \`gh issue view ${url}\`.`,
+      },
+    });
+    await h.t.admin("POST", `/api/tasks/${tk.id}/move`, { to: "ready" });
+    await untilRun(h, tk.id, "running");
+    const dispatched = commandsOf(h.host, "dispatch.start")[0]!.prompt;
+    expect(dispatched).toBe(prompt);
+    expect(dispatched).not.toContain("gh issue view");
   });
 });

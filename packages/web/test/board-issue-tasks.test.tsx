@@ -72,7 +72,8 @@ describe("issue task form", () => {
       humanReview: false,
     });
     expect(html).toContain('placeholder="Owner/Repo #17"');
-    expect(html).toContain("first run sends only the issue link");
+    expect(html).toContain("first run fetches the issue through your connected GitHub account");
+    expect(html).not.toContain("gh issue view");
     expect(html).toContain("leave blank to use the issue reference");
     expect(html).not.toContain("Hidden ordinary");
     expect(html).not.toContain("Hidden continuation");

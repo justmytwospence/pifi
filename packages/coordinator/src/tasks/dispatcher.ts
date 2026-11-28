@@ -2,8 +2,11 @@ import {
   type Checkout,
   DispatchStartResult,
   type Eligibility,
+  type GitHubIssue,
+  githubIssueLaunchPrompt,
   type HostCommand,
   type HostCommandOf,
+  issueAuthority,
   MARKERS,
   type NowResponse,
   newId,
@@ -21,6 +24,7 @@ import {
   currentPolicyLaunchRequirement,
   POLICY_LAUNCH_UNAVAILABLE,
 } from "../policies/launch.js";
+import { getService } from "../services.js";
 import { LIVE_RUNTIMES, resolveProfile } from "../sessions/service.js";
 import { canWorkOnProject, requireWorkProject } from "../work-projects.js";
 import { predictedWorktreePath, recordCreatedWorkspace, worktreeDirOf } from "../workspaces.js";
@@ -104,16 +108,79 @@ function stillLaunching(error: { code: string; details?: unknown }): boolean {
   return error.code === "conflict" && (state === "accepted" || state === "workspace_ready");
 }
 
+const ISSUE_PROMPT_PREFIX = "issueLaunchPrompt:";
+
+/** Format a coordinator-fetched GitHub issue into the attempt-1 prompt. */
+export function formatIssuePrompt(
+  issue: Pick<GitHubIssue, "repository" | "number" | "url">,
+  fetched: { title?: string | null; body?: string | null; truncated?: boolean },
+): string {
+  const heading = fetched.title?.trim()
+    ? `# Issue ${issue.repository}#${issue.number}: ${fetched.title.trim()}`
+    : `# Issue ${issue.repository}#${issue.number}`;
+  const parts = [heading, issue.url];
+  const body = fetched.body?.trim();
+  if (body) parts.push(body);
+  if (fetched.truncated) parts.push("[Issue description truncated]");
+  return parts.join("\n\n");
+}
+
+/** Resolve and cache the attempt-1 prompt for a GitHub-issue task via the coordinator's provider. */
+async function resolveIssueLaunchPrompt(ctx: CoordinatorContext, task: Task): Promise<string> {
+  const issue = task.githubIssue!;
+  const key = ISSUE_PROMPT_PREFIX + task.id;
+  const cached = ctx.store.getSetting<string | null>(key, null);
+  if (cached) return cached;
+  const fallback = githubIssueLaunchPrompt(issue.url);
+  const catalog = getService(ctx, "catalog");
+  const provider = catalog?.provider;
+  const project = ctx.store.projects.get(task.projectId);
+  const resolved = catalog?.resolveRepositoryConnection(
+    issueAuthority(issue.url),
+    issue.repository,
+    project,
+  );
+  let prompt = fallback;
+  if (provider && resolved && (provider.repoIssue || provider.describeIssue)) {
+    const [infoRes, descRes] = await Promise.allSettled([
+      provider.repoIssue
+        ? provider.repoIssue(resolved.connectionId, {
+            repository: issue.repository,
+            number: issue.number,
+          })
+        : Promise.reject(new Error("repoIssue unavailable")),
+      provider.describeIssue
+        ? provider.describeIssue(resolved.connectionId, {
+            repository: issue.repository,
+            number: issue.number,
+          })
+        : Promise.reject(new Error("describeIssue unavailable")),
+    ]);
+    const title = infoRes.status === "fulfilled" ? infoRes.value.issue.title : null;
+    const body = descRes.status === "fulfilled" ? descRes.value.body : null;
+    const truncated = descRes.status === "fulfilled" ? descRes.value.truncated : false;
+    if (title?.trim() || body?.trim()) {
+      prompt = formatIssuePrompt(issue, { title, body, truncated });
+    }
+  }
+  const existing = ctx.store.getSetting<string | null>(key, null);
+  if (existing) return existing;
+  ctx.store.setSetting(key, prompt);
+  return prompt;
+}
+
 /** The prompt that starts a run. */
 export function buildRunPrompt(
   task: Pick<Task, "title" | "objective" | "acceptanceCriteria" | "githubIssue">,
   attempt: number,
   feedback: string[] = [],
-  opts: { watch?: boolean } = {},
+  opts: { watch?: boolean; issuePrompt?: string } = {},
 ): string {
   // Infrastructure retries retain their logical attempt; only a new/reviewer attempt
   // uses the current task details and the ordinary completion-marker instructions.
-  if (attempt === 1 && task.githubIssue) return task.githubIssue.launchPrompt;
+  if (attempt === 1 && task.githubIssue) {
+    return opts.issuePrompt ?? githubIssueLaunchPrompt(task.githubIssue.url);
+  }
   const parts = [`# Task: ${task.title}`];
   if (task.objective.trim()) parts.push(task.objective.trim());
   if (task.acceptanceCriteria.length > 0) {
@@ -744,7 +811,7 @@ export class Dispatcher {
   }
 
   /** The exact command for a run (rebuilt identically on resend). */
-  buildCommand(run: Run): HostCommand {
+  buildCommand(run: Run, opts: { issuePrompt?: string } = {}): HostCommand {
     const { store } = this.ctx;
     const frozen = store.getSetting<HostCommand | null>(
       LAUNCH_COMMAND_PREFIX + run.dispatchKey,
@@ -766,6 +833,11 @@ export class Dispatcher {
     );
     const prompt = buildRunPrompt(task, run.attempt, task.review.feedback, {
       watch: this.isWatch(task),
+      issuePrompt:
+        opts.issuePrompt ??
+        (run.attempt === 1 && task.githubIssue
+          ? (store.getSetting<string | null>(ISSUE_PROMPT_PREFIX + task.id, null) ?? undefined)
+          : undefined),
     });
     if (this.viaPrompt(run.id)) {
       return {
@@ -877,7 +949,19 @@ export class Dispatcher {
         null,
       );
       if (!frozen) {
-        cmd = this.buildCommand(store.runs.require(runId));
+        const currentRun = store.runs.require(runId);
+        const currentTask = store.tasks.require(currentRun.taskId);
+        let issuePrompt: string | undefined;
+        if (currentRun.attempt === 1 && currentTask.githubIssue) {
+          issuePrompt = await resolveIssueLaunchPrompt(this.ctx, currentTask);
+          if (this.stopped) return;
+          if (this.isHuman(runId)) {
+            await this.reconcileHuman(runId);
+            return;
+          }
+          checkProject();
+        }
+        cmd = this.buildCommand(store.runs.require(runId), { issuePrompt });
         store.setSetting(LAUNCH_COMMAND_PREFIX + run.dispatchKey, cmd);
       } else {
         cmd = frozen;

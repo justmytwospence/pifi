@@ -29,12 +29,6 @@ A scope with a GitHub source syncs open issues in one owner (assigned to the con
 
 ## Tasks from issues
 
-Create a task with a canonical `https://github.com/OWNER/REPO/issues/NUMBER` URL (no query, fragment, or trailing slash). The issue is not fetched at creation. An empty title defaults to `OWNER/REPO #NUMBER`. The first logical launch and its transport retries use this frozen prompt, with no trailing newline:
-
-```text
-https://github.com/Owner/Repo/issues/17
-
-Read it with `gh issue view https://github.com/Owner/Repo/issues/17`.
-```
+Create a task with a canonical `https://<host>/OWNER/REPO/issues/NUMBER` URL (no query, fragment, or trailing slash). The issue is not fetched at creation. An empty title defaults to `OWNER/REPO #NUMBER`. When attempt 1 is dispatched, the coordinator fetches the issue title and description through the matching GitHub connection (falling back to `Work on GitHub issue <url>.` if no connection covers the repository or the fetch fails) and freezes that prompt across attempt-1 retries and resends — no `gh` binary is needed on hosts.
 
 Issue imports start with continuation disabled and human review required. Editing the task's objective or acceptance text later does not alter that first prompt; later attempts use current task details and review feedback.

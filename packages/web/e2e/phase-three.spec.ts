@@ -470,7 +470,12 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     isolated,
   }) => {
     const { state } = isolated;
-    const launchPrompt = `${ISSUE_URL}\n\nRead it with \`gh issue view ${ISSUE_URL}\`.`;
+    const launchPrompt = `Work on GitHub issue ${ISSUE_URL}.`;
+    const dispatchedPrompt = [
+      "# Issue switchyard-e2e/fixture#17: Fixture issue 17",
+      ISSUE_URL,
+      "Details for switchyard-e2e/fixture#17 fetched via coordinator.",
+    ].join("\n\n");
     await page.goto("/tasks");
     await page.getByRole("button", { name: "New task", exact: true }).click();
     const form = page.getByTestId("new-task-form");
@@ -517,16 +522,16 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     const requests = lines<{ lastRole: string; lastText: string }>(
       join(state.root, "mock-requests.jsonl"),
     ).slice(requestsBefore);
-    expect(requests.some((req) => req.lastRole === "user" && req.lastText === launchPrompt)).toBe(
-      true,
-    );
+    expect(
+      requests.some((req) => req.lastRole === "user" && req.lastText === dispatchedPrompt),
+    ).toBe(true);
     const issuedSession = await api("GET", `/api/sessions/${completed.sessionId}`);
     expect(issuedSession.workspaceId).toBe(state.workspaceId);
     expect(
-      ghCalls(isolated)
-        .filter((call) => call.args[0] === "issue")
+      lines<GhCall>(join(state.root, "fake-gh", "calls.jsonl"))
+        .filter((call) => call.args[0] === "issue" && call.args[2] === ISSUE_URL)
         .map((call) => call.args),
-    ).toEqual([["issue", "view", ISSUE_URL]]);
+    ).toContainEqual(["issue", "view", ISSUE_URL]);
     expect((await api("GET", `/api/tasks/${task.id}`)).githubIssue.launchPrompt).toBe(launchPrompt);
     expect(
       ghCalls(isolated).some((call) => call.args.includes("PUT") || call.args.includes("create")),

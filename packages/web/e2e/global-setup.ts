@@ -6,8 +6,6 @@
  */
 import {
   appendFileSync,
-  chmodSync,
-  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -134,13 +132,7 @@ export default async function globalSetup(): Promise<void> {
   const hostLog = join(root, "host.log");
   console.log(`[e2e] temp root ${root} (logs: coordinator.log, host.log)`);
 
-  // Only this host (and its real Pi children) sees fake gh. Never change the runner's
-  // PATH or fall back to the developer's authenticated GitHub CLI.
-  const fakeGhRoot = join(root, "fake-gh");
-  const fakeBin = join(fakeGhRoot, "bin");
-  mkdirSync(fakeBin, { recursive: true });
-  copyFileSync(join(here, "fixtures", "fake-gh.mjs"), join(fakeBin, "gh"));
-  chmodSync(join(fakeBin, "gh"), 0o755);
+  mkdirSync(join(root, "fake-gh"), { recursive: true });
   const mock = await startMockModel([
     {
       when: (req) => {
@@ -174,28 +166,14 @@ export default async function globalSetup(): Promise<void> {
     {
       when: (req) =>
         req.lastRole === "user" &&
-        req.lastText.startsWith(
-          "https://github.com/switchyard-e2e/fixture/issues/17\n\nRead it with",
-        ),
-      reply: {
-        toolCalls: [
-          {
-            name: "bash",
-            arguments: {
-              command: "gh issue view https://github.com/switchyard-e2e/fixture/issues/17",
-            },
-          },
-        ],
-      },
+        req.lastText.startsWith("# Issue switchyard-e2e/fixture#17: Fixture issue 17"),
+      reply: { text: "Phase three issue finished." },
     },
-    { when: when.toolResult("bash"), reply: { text: "Phase three tool finished." } },
     ...MOCK_SCRIPT,
   ]);
   const pi = makePiEnv({ mockUrl: mock.url });
   const hostEnv = {
     ...pi.env,
-    PATH: `${fakeBin}:${pi.env.PATH ?? process.env.PATH ?? ""}`,
-    SWITCHYARD_E2E_GH_ROOT: fakeGhRoot,
     GH_TOKEN: undefined,
     GITHUB_TOKEN: undefined,
   };

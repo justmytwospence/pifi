@@ -293,6 +293,31 @@ export function e2eRepositoryProvider(root: string): RepositoryProvider {
         confirmedAt: now,
       };
     },
+    async repoIssue(_connectionId, { repository, number }) {
+      const url = `https://github.com/${repository}/issues/${number}`;
+      const found = findPrScenario(root, repository);
+      recordGhCall(root, found?.data.cwd, ["issue", "view", url]);
+      return {
+        state: "OPEN",
+        issue: {
+          itemId: `I_${repository}_${number}`,
+          repository,
+          number,
+          title: `Fixture issue ${number}`,
+          url,
+          branches: [],
+          assignees: [],
+          pullRequest: null,
+          board: null,
+        },
+      };
+    },
+    async describeIssue(_connectionId, { repository, number }) {
+      return {
+        body: `Details for ${repository}#${number} fetched via coordinator.`,
+        truncated: false,
+      };
+    },
     async syncIssues(connectionId) {
       return {
         login: accounts.get(connectionId) ?? "e2e-user",
