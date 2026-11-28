@@ -97,7 +97,11 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
           name: body.name,
           mode: body.mode ?? "all",
           projectIds: source
-            ? projectIdsFor(source, store.projects.list())
+            ? projectIdsFor(
+                source,
+                store.projects.list(),
+                requireService(ctx, "catalog").connectionAuthority(source.connectionId),
+              )
             : (body.projectIds ?? null),
           hostIds: body.hostIds ?? null,
           sessionIds: [],
@@ -145,7 +149,13 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
           ...cur,
           ...defined(fields),
           ...(source && body.source !== undefined
-            ? { projectIds: projectIdsFor(source, store.projects.list()) }
+            ? {
+                projectIds: projectIdsFor(
+                  source,
+                  store.projects.list(),
+                  requireService(ctx, "catalog").connectionAuthority(source.connectionId),
+                ),
+              }
             : {}),
           source,
           id: cur.id,

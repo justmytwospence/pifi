@@ -6,7 +6,7 @@ import {
   nextLink,
   PERMISSION_HINT,
   RECONNECT_MESSAGE,
-} from "../src/catalog/github-client.js";
+} from "../src/github-client.js";
 import {
   createLinkedBranch,
   describeIssue,
@@ -14,12 +14,8 @@ import {
   repoIssuesPage,
   setIssueStatus,
   syncIssues,
-} from "../src/catalog/github-issues.js";
-import {
-  failedPullRequestLogs,
-  mergePullRequest,
-  viewPullRequest,
-} from "../src/catalog/github-pr.js";
+} from "../src/github-issues.js";
+import { failedPullRequestLogs, mergePullRequest, viewPullRequest } from "../src/github-pr.js";
 
 const HEAD_SHA = "a".repeat(40);
 const MERGE_SHA = "b".repeat(40);
@@ -913,5 +909,29 @@ describe("direct GitHub issues & board operations", () => {
       client.graphql("mutation($id:ID!){ deleteThing(id:$id){ id } }", { id: "1" }),
     ).rejects.toSatisfy((err: unknown) => err instanceof GitHubApiError && err.status === 429);
     expect(calls).toBe(1);
+  });
+
+  it("routes REST and GraphQL requests to /api/v3 and /api/graphql for custom authorities", async () => {
+    const urls: string[] = [];
+    const client = new GitHubApiClient(
+      "token",
+      async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.endsWith("/api/v3/user")) return jsonResponse({ login: "corp" });
+        if (url.endsWith("/api/graphql"))
+          return jsonResponse({ data: { viewer: { login: "corp" } } });
+        return jsonResponse({}, 404);
+      },
+      { authority: "github.corp.example", maxRetries: 0 },
+    );
+    expect(await client.json("/user")).toEqual({ login: "corp" });
+    expect(await client.graphql("query { viewer { login } }")).toEqual({
+      viewer: { login: "corp" },
+    });
+    expect(urls).toEqual([
+      "https://github.corp.example/api/v3/user",
+      "https://github.corp.example/api/graphql",
+    ]);
   });
 });

@@ -3,10 +3,10 @@ import {
   type BranchPlacement,
   type BranchStage,
   buildBranches,
-  GitHubRepository,
   issueInScope,
   issueUnstarted,
   type Project,
+  parseRepoIdentity,
   type RepoIssueItem,
   type Scope,
   type Session,
@@ -55,10 +55,8 @@ export function githubRepository(
   project: Pick<Project, "repoIdentity" | "catalog">,
 ): string | null {
   if (!isActiveProject(project)) return null;
-  const prefix = "https://github.com/";
-  const identity = project.repoIdentity;
-  return identity?.startsWith(prefix)
-    ? (GitHubRepository.safeParse(identity.slice(prefix.length)).data ?? null)
+  return project.repoIdentity
+    ? (parseRepoIdentity(project.repoIdentity)?.repository ?? null)
     : null;
 }
 

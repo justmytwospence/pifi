@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CreateTaskRequest, UpdateTaskRequest } from "../src/api.js";
 import { Task } from "../src/entities.js";
 import {
+  GitAuthority,
   GitHubComment,
   GitHubIssue,
   GitHubIssueIdentity,
@@ -10,6 +11,9 @@ import {
   GitHubPullRequest,
   githubIssueFromUrl,
   githubIssueLaunchPrompt,
+  issueAuthority,
+  parseRepoIdentity,
+  repoIdentityUrl,
   WorkspaceGitHub,
 } from "../src/github.js";
 
@@ -27,16 +31,37 @@ describe("issue URLs and frozen metadata", () => {
       repository: "Owner/Repo",
       number: 17,
       url,
-      launchPrompt: `${url}\n\nRead it with \`gh issue view ${url}\`.`,
+      launchPrompt: `Work on GitHub issue ${url}.`,
     });
     expect(githubIssueLaunchPrompt(` ${url} `)).toBe(issue.launchPrompt);
     expect(issue.launchPrompt.endsWith("\n")).toBe(false);
+    expect(issueAuthority(url)).toBe("github.com");
+
+    const ghesUrl = "https://github.corp.example/Owner/Repo/issues/17";
+    expect(GitHubIssueUrl.parse("  HTTPS://GitHub.Corp.Example/Owner/Repo/issues/17  ")).toBe(
+      ghesUrl,
+    );
+    expect(issueAuthority(ghesUrl)).toBe("github.corp.example");
+    expect(parseRepoIdentity("https://GitHub.Corp.Example/Owner/Repo")).toEqual({
+      authority: "github.corp.example",
+      repository: "Owner/Repo",
+    });
+    expect(repoIdentityUrl("GitHub.Corp.Example", "Owner/Repo")).toBe(
+      "https://github.corp.example/Owner/Repo",
+    );
+    expect(GitAuthority.safeParse("127.0.0.1").success).toBe(false);
+    expect(GitAuthority.safeParse("localhost").success).toBe(false);
+    expect(parseRepoIdentity("https://127.0.0.1/Owner/Repo")).toBeNull();
+    expect(parseRepoIdentity("https://localhost/Owner/Repo")).toBeNull();
+    expect(parseRepoIdentity("https://github.com:443/Owner/Repo")).toBeNull();
   });
   it.each([
     "",
     " ",
     "http://github.com/Owner/Repo/issues/17",
     "https://www.github.com/Owner/Repo/issues/17",
+    "https://localhost/Owner/Repo/issues/17",
+    "https://127.0.0.1/Owner/Repo/issues/17",
     "https://user@github.com/Owner/Repo/issues/17",
     "https://github.com:443/Owner/Repo/issues/17",
     "https://github.com:444/Owner/Repo/issues/17",
@@ -72,6 +97,13 @@ describe("issue URLs and frozen metadata", () => {
     expect(Task.shape.githubIssue.safeParse(undefined).success).toBe(true);
     expect(Task.shape.githubIssue.safeParse(null).success).toBe(false);
     expect(Task.shape.githubIssue.safeParse(issue).success).toBe(true);
+    // Pre-existing tasks stored with the legacy gh-issue-view prompt still parse cleanly.
+    expect(
+      Task.shape.githubIssue.safeParse({
+        ...issue,
+        launchPrompt: `${url}\n\nRead it with \`gh issue view ${url}\`.`,
+      }).success,
+    ).toBe(true);
     expect(Task.shape.githubIssue.safeParse({ ...issue, launchPrompt: "other" }).success).toBe(
       false,
     );

@@ -63,6 +63,10 @@ COPY --from=build --chown=node:node /app/packages/protocol/package.json /app/pac
 COPY --from=build --chown=node:node /app/packages/protocol/dist /app/packages/protocol/dist
 COPY --from=build --chown=node:node /app/packages/protocol/node_modules /app/packages/protocol/node_modules
 
+COPY --from=build --chown=node:node /app/packages/catalog-github/package.json /app/packages/catalog-github/package.json
+COPY --from=build --chown=node:node /app/packages/catalog-github/dist /app/packages/catalog-github/dist
+COPY --from=build --chown=node:node /app/packages/catalog-github/node_modules /app/packages/catalog-github/node_modules
+
 # pi-runtime's dist contains the compiled bridge extension.
 COPY --from=build --chown=node:node /app/packages/pi-runtime/package.json /app/packages/pi-runtime/package.json
 COPY --from=build --chown=node:node /app/packages/pi-runtime/dist /app/packages/pi-runtime/dist

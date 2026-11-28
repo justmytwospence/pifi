@@ -28,8 +28,10 @@ const CONNECTIONS = "/api/catalog/connections";
 const PROJECTS = settingsPath("projects");
 export const CATALOG_CONNECT_PATH = settingsPath("projects/connect");
 export const CATALOG_CONNECT_PAT_PATH = settingsPath("projects/connect/pat");
-export const GITHUB_NEW_PAT_URL =
-  "https://github.com/settings/tokens/new?scopes=repo,read:org,project&description=Switchyard";
+export function patTokenUrl(authority = "github.com"): string {
+  return `https://${authority}/settings/tokens/new?scopes=repo,read:org,project&description=Switchyard`;
+}
+export const GITHUB_NEW_PAT_URL = patTokenUrl();
 const back = { to: PROJECTS, label: "Projects" };
 
 interface CatalogConflict {

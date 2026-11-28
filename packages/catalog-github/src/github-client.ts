@@ -41,20 +41,21 @@ export class GitHubApiError extends Error {
   }
 }
 
-export function nextLink(link: string | null): string | null {
+export function nextLink(link: string | null, apiOrigin = GITHUB_API_ORIGIN): string | null {
   if (!link) return null;
   const entry = link.split(",").find((part) => /;\s*rel="?next"?/.test(part));
   if (!entry) return null;
   const match = /^\s*<([^>]+)>/.exec(entry);
   if (!match) throw new Error("Invalid GitHub pagination");
   const url = new URL(match[1]!);
-  if (url.origin !== GITHUB_API_ORIGIN) {
+  if (url.origin !== apiOrigin) {
     throw new Error("Invalid GitHub pagination origin");
   }
   return url.href;
 }
 
 export interface GitHubApiClientOptions {
+  authority?: string;
   maxRetries?: number;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -67,9 +68,37 @@ export interface JobLogTail {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function resolveApiUrl(path: string): URL {
-  const url = new URL(path, GITHUB_API_ORIGIN);
-  if (url.origin !== GITHUB_API_ORIGIN) {
+function apiEndpointsFor(authority: string): {
+  authority: string;
+  apiOrigin: string;
+  restPrefix: string;
+  graphqlUrl: string;
+} {
+  const normalized = authority.trim().toLowerCase() || "github.com";
+  if (normalized === "github.com") {
+    return {
+      authority: "github.com",
+      apiOrigin: GITHUB_API_ORIGIN,
+      restPrefix: "",
+      graphqlUrl: `${GITHUB_API_ORIGIN}/graphql`,
+    };
+  }
+  const apiOrigin = `https://${normalized}`;
+  return {
+    authority: normalized,
+    apiOrigin,
+    restPrefix: "/api/v3",
+    graphqlUrl: `${apiOrigin}/api/graphql`,
+  };
+}
+
+function resolveApiUrl(path: string, apiOrigin: string, restPrefix: string): URL {
+  const isAbsolute = /^https?:\/\//i.test(path);
+  const resolved = isAbsolute
+    ? path
+    : `${apiOrigin}${restPrefix}${path.startsWith("/") ? path : `/${path}`}`;
+  const url = new URL(resolved);
+  if (url.origin !== apiOrigin) {
     throw new Error("Invalid GitHub API URL");
   }
   return url;
@@ -205,8 +234,12 @@ export function formatLogTail(
   };
 }
 
-/** Direct GitHub REST + GraphQL client restricted to https://api.github.com. */
+/** Direct GitHub REST + GraphQL client restricted to the configured GitHub authority API. */
 export class GitHubApiClient {
+  readonly authority: string;
+  readonly apiOrigin: string;
+  private readonly restPrefix: string;
+  private readonly graphqlUrl: string;
   private readonly maxRetries: number;
   private readonly sleep: (ms: number) => Promise<void>;
 
@@ -215,6 +248,11 @@ export class GitHubApiClient {
     private readonly request: typeof fetch = fetch,
     options: GitHubApiClientOptions = {},
   ) {
+    const endpoints = apiEndpointsFor(options.authority ?? "github.com");
+    this.authority = endpoints.authority;
+    this.apiOrigin = endpoints.apiOrigin;
+    this.restPrefix = endpoints.restPrefix;
+    this.graphqlUrl = endpoints.graphqlUrl;
     this.maxRetries = options.maxRetries ?? 1;
     this.sleep = options.sleep ?? defaultSleep;
   }
@@ -242,7 +280,7 @@ export class GitHubApiClient {
     init: RequestInit = {},
     opts: { retryRateLimit?: boolean } = {},
   ): Promise<Response> {
-    const url = resolveApiUrl(path);
+    const url = resolveApiUrl(path, this.apiOrigin, this.restPrefix);
     const method = (init.method ?? "GET").toUpperCase();
     const canRetry =
       (opts.retryRateLimit ?? (method === "GET" || method === "HEAD")) && this.maxRetries > 0;
@@ -306,7 +344,7 @@ export class GitHubApiClient {
     }
     const isQuery = /^\s*query\b/.test(query);
     const response = await this.restRaw(
-      "/graphql",
+      this.graphqlUrl,
       {
         method: "POST",
         redirect: "error",
@@ -345,7 +383,7 @@ export class GitHubApiClient {
    * sending any Authorization header.
    */
   async downloadJobLogTail(url: string, maxBytes = 65536, maxLines = 150): Promise<JobLogTail> {
-    const apiUrl = resolveApiUrl(url);
+    const apiUrl = resolveApiUrl(url, this.apiOrigin, this.restPrefix);
     let response: Response;
     try {
       response = await this.request(apiUrl, {

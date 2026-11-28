@@ -1,19 +1,20 @@
 import { type ChildProcess, fork } from "node:child_process";
-import type {
-  AuthStart,
-  DeviceAuthPoll,
-  DeviceAuthStart,
-  DirectCreateLinkedBranchInput,
-  DirectPrLogsInput,
-  DirectPrMergeInput,
-  DirectPrViewInput,
-  RepositoryProvider,
-} from "@switchyard/coordinator";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
+  type AuthStart,
   type CatalogAvailableInventory,
   type CatalogRepository,
   type CatalogSelection,
+  DEFAULT_GITHUB_AUTHORITY,
+  type DeviceAuthPoll,
+  type DeviceAuthStart,
+  type DirectCreateLinkedBranchInput,
+  type DirectPrLogsInput,
+  type DirectPrMergeInput,
+  type DirectPrViewInput,
   ErrorCode,
+  GitAuthority,
   type GitHubLogs,
   type GitHubMergeResult,
   type GitHubViewResult,
@@ -27,6 +28,7 @@ import {
   type RepoIssueResult,
   type RepoIssuesPageRequest,
   type RepoIssuesPageResult,
+  type RepositoryProvider,
   SwitchyardError,
 } from "@switchyard/protocol";
 import { RECONNECT_MESSAGE } from "./github-app.js";
@@ -38,9 +40,19 @@ export class CatalogProviderReconnectError extends Error {
 const DEFAULT_TIMEOUT_MS = 60_000;
 const LONG_TIMEOUT_MS = 120_000;
 
+/** Resolve the compiled or bundled catalog worker entrypoint relative to this module. */
+export function workerEntryPath(): string {
+  for (const rel of ["./worker-entry.js", "./catalog/worker.js", "../../dist/catalog/worker.js"]) {
+    const url = new URL(rel, import.meta.url);
+    if (existsSync(url)) return fileURLToPath(url);
+  }
+  throw new Error("Catalog worker entrypoint is missing. Build @switchyard/catalog-github first.");
+}
+
 /** The worker is lazy: provider failures never prevent coordinator startup. */
 export class CatalogBridge implements RepositoryProvider {
-  readonly authority = "github.com";
+  readonly authority: string;
+  private readonly entry?: string;
   private child: ChildProcess | undefined;
   private pending = new Map<
     number,
@@ -52,13 +64,21 @@ export class CatalogBridge implements RepositoryProvider {
   private retryAt = 0;
   constructor(
     private dataDir: string,
-    private entry = process.argv[1],
-  ) {}
+    opts: string | { entry?: string; authority?: string } = {},
+  ) {
+    const resolved = typeof opts === "string" ? { entry: opts } : opts;
+    this.entry = resolved.entry;
+    this.authority = GitAuthority.parse(
+      resolved.authority ??
+        process.env.SWITCHYARD_GITHUB_AUTHORITY?.trim() ??
+        DEFAULT_GITHUB_AUTHORITY,
+    );
+  }
   private start(): ChildProcess {
     if (this.stopped) throw new Error("Catalog worker stopped");
     if (this.child?.connected) return this.child;
     if (Date.now() < this.retryAt) throw new Error("Catalog worker temporarily unavailable");
-    const child = fork(this.entry, ["catalog-worker", "--data-dir", this.dataDir], {
+    const child = fork(this.entry ?? workerEntryPath(), ["--data-dir", this.dataDir], {
       stdio: ["ignore", "ignore", "ignore", "ipc"],
       execArgv: [],
     });
@@ -142,7 +162,10 @@ export class CatalogBridge implements RepositoryProvider {
   pollDeviceAuth(connectionId: string): Promise<DeviceAuthPoll> {
     return this.call("pollDeviceAuth", connectionId);
   }
-  connectPat(connectionId: string, token: string): Promise<{ account: string }> {
+  connectPat(
+    connectionId: string,
+    token: string,
+  ): Promise<{ account: string; manageUrl?: string }> {
     return this.call("connectPat", connectionId, token);
   }
   listAvailable(connectionId: string): Promise<CatalogAvailableInventory> {

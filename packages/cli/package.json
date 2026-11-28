@@ -19,6 +19,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
+    "@switchyard/catalog-github": "workspace:*",
     "@switchyard/coordinator": "workspace:*",
     "@switchyard/host-agent": "workspace:*",
     "@switchyard/pi-runtime": "workspace:*",

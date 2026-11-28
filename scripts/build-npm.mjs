@@ -22,6 +22,7 @@ const out = join(root, "dist-npm");
 const NAME = "@spencerboucher/switchyard";
 const PACKAGES = [
   "cli",
+  "catalog-github",
   "coordinator",
   "host-agent",
   "terminal",
@@ -63,6 +64,7 @@ for (const p of [entry, join(root, "packages", "web", "dist", "index.html")]) {
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "dist", "bridge"), { recursive: true });
+mkdirSync(join(out, "dist", "catalog"), { recursive: true });
 mkdirSync(join(out, "dist", "terminal"), { recursive: true });
 
 await build({
@@ -104,6 +106,18 @@ await build({
   format: "esm",
   target: "node24",
   outfile: join(out, "dist", "policies", "worker.js"),
+  external: [...externals, ...externals.map((d) => `${d}/*`)],
+  logLevel: "warning",
+});
+
+// GitHub App/PAT credentials and API traffic stay in an isolated IPC worker process.
+await build({
+  entryPoints: [join(root, "packages", "catalog-github", "dist", "worker-entry.js")],
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node24",
+  outfile: join(out, "dist", "catalog", "worker.js"),
   external: [...externals, ...externals.map((d) => `${d}/*`)],
   logLevel: "warning",
 });

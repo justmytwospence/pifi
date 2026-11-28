@@ -242,6 +242,7 @@ describe("project catalog", () => {
     // Prefer github_app over pat when both connections list the repository.
     expect(catalog.resolveProjectConnection(project)).toEqual({
       connectionId: appId,
+      authority: "github.com",
       repository: "acme/one",
     });
     expect(catalog.resolveConnection(patId).kind).toBe("pat");
@@ -257,6 +258,7 @@ describe("project catalog", () => {
     expect(() => catalog.resolveConnection(appId)).toThrow(/disconnected/);
     expect(catalog.resolveProjectConnection(project)).toEqual({
       connectionId: patId,
+      authority: "github.com",
       repository: "acme/one",
     });
   });

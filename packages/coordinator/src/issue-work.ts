@@ -1,8 +1,11 @@
 import {
   DiscoveredWorktree,
+  issueAuthority,
   type OpenIssueRequest,
+  parseRepoIdentity,
   primarySession,
   type RepoIssueItem,
+  repoIdentityUrl,
   type Session,
   SwitchyardError,
   type SyncedIssue,
@@ -473,7 +476,7 @@ export class IssueWorkService {
     const session = store.sessions.require(id);
     if (!session.projectId) return null;
     const project = store.projects.require(session.projectId);
-    const repository = /^https:\/\/github\.com\/([^/]+\/[^/]+)$/i.exec(project.repoIdentity)?.[1];
+    const repository = parseRepoIdentity(project.repoIdentity)?.repository;
     if (!repository) return null;
     const ws = session.workspaceId ? store.workspaces.get(session.workspaceId) : undefined;
     const rows = store
@@ -510,10 +513,15 @@ export class IssueWorkService {
 
 export function projectMatchesIssue(
   store: Store,
-  issue: Pick<TrackedIssue, "projectId" | "repository">,
+  issue: Pick<TrackedIssue, "projectId" | "repository"> & { url?: string },
 ) {
-  return (
-    store.projects.require(issue.projectId).repoIdentity.toLowerCase() ===
-    `https://github.com/${issue.repository}`.toLowerCase()
-  );
+  const identity = store.projects.require(issue.projectId).repoIdentity;
+  if (issue.url) {
+    return (
+      identity.toLowerCase() ===
+      repoIdentityUrl(issueAuthority(issue.url), issue.repository).toLowerCase()
+    );
+  }
+  const parsed = parseRepoIdentity(identity);
+  return parsed !== null && parsed.repository.toLowerCase() === issue.repository.toLowerCase();
 }

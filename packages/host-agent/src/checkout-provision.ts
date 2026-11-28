@@ -1,5 +1,6 @@
 import type { BigIntStats } from "node:fs";
 import { lstat, mkdir, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
   type CheckoutInfo,
@@ -7,17 +8,22 @@ import {
   type CheckoutPreviewResult,
   type ErrorBody,
   type HostCommandOf,
+  parseRepoIdentity,
   SwitchyardError,
 } from "@switchyard/protocol";
 import { normalizeRemote, parseWorktreePorcelain, runCheckoutGit } from "./git.js";
-import { expandHome } from "./project-folders.js";
+
+/** `~` and `~/rest` relative to `home`; anything else unchanged. */
+export function expandHome(folder: string, home = homedir()): string {
+  if (folder === "~") return home;
+  if (folder.startsWith("~/")) return join(home, folder.slice(2));
+  return folder;
+}
 
 // Set by clone itself in the new repo, before checkout. A restart during clone must not
 // turn an incomplete checkout into a reuse candidate. No credentials go into this config.
 const PROVISIONING_KEY = "switchyard.provisioning";
 const CLONE_TIMEOUT_MS = 120_000;
-const GITHUB_IDENTITY =
-  /^https:\/\/github\.com\/(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
 const CONTROL = /\p{Cc}/u;
 const PARTIAL = { partialCheckout: true };
 const CHECK_STATUS = "Check checkout status before trying again.";
@@ -185,7 +191,7 @@ async function inspectAt(cwd: string, cloneUrl?: string): Promise<CheckoutLocate
   if (origin.code !== 0 || urls.length !== 2 || urls[1] !== "" || !urls[0]) return null;
   if (cloneUrl && urls[0] !== cloneUrl) return null;
   const repoIdentity = normalizeRemote(urls[0]);
-  if (!GITHUB_IDENTITY.test(repoIdentity)) return null;
+  if (!parseRepoIdentity(repoIdentity)) return null;
   const defaultBranch = await branchOf(root, cloneUrl !== undefined);
   if (!defaultBranch) {
     if (cloneUrl)
@@ -257,11 +263,11 @@ export async function provisionCheckout(
   if (
     CONTROL.test(cloneUrl) ||
     !cloneUrl.endsWith(".git") ||
-    !GITHUB_IDENTITY.test(cloneUrl.slice(0, -4))
+    !parseRepoIdentity(cloneUrl.slice(0, -4))
   ) {
     throw new CheckoutCommandError(
       "invalid_request",
-      "Expected a canonical GitHub HTTPS clone URL.",
+      "Expected a canonical HTTPS repository clone URL.",
     );
   }
   const expires = Date.parse(grant.expiresAt);

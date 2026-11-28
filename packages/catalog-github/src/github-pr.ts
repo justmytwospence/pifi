@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
-import type {
-  DirectPrLogsInput,
-  DirectPrMergeInput,
-  DirectPrViewInput,
-} from "@switchyard/coordinator";
 import {
+  type DirectPrLogsInput,
+  type DirectPrMergeInput,
+  type DirectPrViewInput,
   GitHubCheck,
   type GitHubJobLog,
   GitHubLogs,
@@ -222,20 +220,29 @@ function displayUrl(value: unknown): string | null {
   }
 }
 
-function publicUrl(value: unknown): URL | null {
+function publicUrl(value: unknown, authority = "github.com"): URL | null {
   const link = displayUrl(value);
   if (!link) return null;
   const u = new URL(link);
-  return u.protocol === "https:" && u.hostname === "github.com" && !u.port ? u : null;
+  return u.protocol === "https:" && u.hostname.toLowerCase() === authority.toLowerCase() && !u.port
+    ? u
+    : null;
 }
 
-function prIdentity(value: unknown): { repository: string; number: number; url: string } {
-  const u = publicUrl(value);
+function prIdentity(
+  value: unknown,
+  authority = "github.com",
+): { repository: string; number: number; url: string } {
+  const u = publicUrl(value, authority);
   const m = u && /^\/([^/]+\/[^/]+)\/pull\/([1-9][0-9]*)$/.exec(u.pathname);
   if (!u || !m || u.search || u.hash) throw new Error("Invalid public GitHub PR URL");
   const repository = GitHubRepository.parse(m[1]);
   const number = positive(Number(m[2]));
-  return { repository, number, url: `https://github.com/${repository}/pull/${number}` };
+  return {
+    repository,
+    number,
+    url: `https://${authority.toLowerCase()}/${repository}/pull/${number}`,
+  };
 }
 
 function fail(message: string): never {
@@ -467,6 +474,7 @@ function appendReviewThreads(nodes: any[], snapshot: WorkspaceGitHub, seen: Set<
 function normalizePullRequest(
   repoRaw: Record<string, any>,
   prRaw: Record<string, any>,
+  authority = "github.com",
 ): GitHubPullRequest {
   if (typeof prRaw.id !== "string" || !prRaw.id.trim()) {
     throw new Error("Missing verified GitHub PR node ID");
@@ -479,7 +487,7 @@ function normalizePullRequest(
     if (typeof value !== "boolean") throw new Error("Incomplete GitHub merge settings");
   }
   if (!("autoMergeRequest" in prRaw)) throw new Error("Incomplete GitHub auto-merge settings");
-  const p = prIdentity(prRaw.url);
+  const p = prIdentity(prRaw.url, authority);
   const headRepository =
     typeof prRaw.headRepository?.nameWithOwner === "string"
       ? GitHubRepository.parse(prRaw.headRepository.nameWithOwner)
@@ -518,8 +526,8 @@ async function loadPullRequestSnapshot(
   const repoRaw = data?.repository;
   if (!repoRaw?.pullRequest) return null;
   const prRaw = object(repoRaw.pullRequest);
-  const pr = normalizePullRequest(object(repoRaw), prRaw);
-  const p = prIdentity(pr.url);
+  const pr = normalizePullRequest(object(repoRaw), prRaw, client.authority);
+  const p = prIdentity(pr.url, client.authority);
   if (!same(p.repository, repository) || p.number !== number) {
     throw new Error("PR identity changed");
   }
@@ -794,8 +802,9 @@ async function mapLimit<T, R>(
 function actionLink(
   link: unknown,
   repository: string,
+  authority = "github.com",
 ): { runId?: string; jobId?: string; checkRunId?: string; attempt?: number } | null {
-  const u = publicUrl(link);
+  const u = publicUrl(link, authority);
   if (!u) return null;
   const m =
     /^\/([^/]+\/[^/]+)\/(?:actions\/runs\/([1-9][0-9]{0,19})(?:\/attempts\/([1-9][0-9]*))?(?:\/job\/([1-9][0-9]{0,19}))?|runs\/([1-9][0-9]{0,19}))\/?$/.exec(
@@ -816,14 +825,14 @@ async function resolveActionsJob(
   repository: string,
   expectedHeadOid: string,
 ): Promise<{ runId: string; jobId: string; attempt: number; complete: boolean } | null> {
-  let link = actionLink(check.link, repository);
+  let link = actionLink(check.link, repository, client.authority);
   if (!link) return null;
   if (link.checkRunId) {
     const cr = object(await client.json(`/repos/${repository}/check-runs/${link.checkRunId}`));
     if (actionsId(cr.id) !== link.checkRunId || sha(cr.head_sha) !== expectedHeadOid) {
       return null;
     }
-    link = actionLink(cr.details_url, repository);
+    link = actionLink(cr.details_url, repository, client.authority);
     if (!link || link.checkRunId || !link.runId) return null;
   }
   if (!link.runId) return null;

@@ -252,8 +252,17 @@ importers:
         specifier: ^7.8.0
         version: 7.8.0
 
+  packages/catalog-github:
+    dependencies:
+      '@switchyard/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   packages/cli:
     dependencies:
+      '@switchyard/catalog-github':
+        specifier: workspace:*
+        version: link:../catalog-github
       '@switchyard/coordinator':
         specifier: workspace:*
         version: link:../coordinator

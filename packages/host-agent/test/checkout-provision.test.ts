@@ -9,7 +9,12 @@ import { basename, join } from "node:path";
 import { CHECKOUT_PROVISION_FEATURE, type HostCommandOf, type Receipt } from "@switchyard/protocol";
 import { makeRepo } from "@switchyard/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { locateCheckout, previewCheckout, provisionCheckout } from "../src/checkout-provision.js";
+import {
+  expandHome,
+  locateCheckout,
+  previewCheckout,
+  provisionCheckout,
+} from "../src/checkout-provision.js";
 import { CommandRouter, type CommandRouterOptions } from "../src/commands.js";
 import { openHostDb } from "../src/db/index.js";
 import { CoordinatorLink } from "../src/link.js";
@@ -389,6 +394,11 @@ describe("checkout preview and location", () => {
     ]);
     expectNoGrant(JSON.stringify(await previewCheckout(root, folderName)));
     git(checkout, ["remote", "set-url", "origin", "https://unrelated.example/Owner/Repo.git"]);
+    expect(await previewCheckout(root, folderName)).toMatchObject({
+      state: "existing",
+      checkout: { repoIdentity: "https://unrelated.example/Owner/Repo" },
+    });
+    git(checkout, ["remote", "set-url", "origin", "https://127.0.0.1/Owner/Repo.git"]);
     expect((await previewCheckout(root, folderName)).state).toBe("collision");
   });
 
@@ -488,7 +498,9 @@ describe("confirmed checkout clone", () => {
       provisionCheckout({ ...c, grant: { ...c.grant, expiresAt: new Date(0).toISOString() } }),
     ).rejects.toMatchObject({ code: "conflict" });
     for (const url of [
-      cloneUrl.replace("github.com", "github.com.invalid"),
+      "https://127.0.0.1/Owner/Repo.git",
+      "https://localhost/Owner/Repo.git",
+      "https://github.com:443/Owner/Repo.git",
       `${cloneUrl}?q=${TOKEN}`,
       cloneUrl.replace("https://", `https://${TOKEN}@`),
       "https://github.com/Owner/../Repo.git",
@@ -496,7 +508,7 @@ describe("confirmed checkout clone", () => {
     ]) {
       await expect(provisionCheckout({ ...c, cloneUrl: url })).rejects.toMatchObject({
         code: "invalid_request",
-        message: "Expected a canonical GitHub HTTPS clone URL.",
+        message: "Expected a canonical HTTPS repository clone URL.",
       });
     }
     expect(existsSync(c.expectedPath)).toBe(false);
@@ -556,5 +568,14 @@ describe("confirmed checkout clone", () => {
     });
     expect(await locateCheckout(checkout)).toBeNull();
     expect((await previewCheckout(root, folderName)).state).toBe("collision");
+  });
+});
+
+describe("expandHome", () => {
+  it("expands ~ and ~/ only", () => {
+    expect(expandHome("~", "/home/me")).toBe("/home/me");
+    expect(expandHome("~/Projects", "/home/me")).toBe("/home/me/Projects");
+    expect(expandHome("/srv/x", "/home/me")).toBe("/srv/x");
+    expect(expandHome("~other/x", "/home/me")).toBe("~other/x");
   });
 });

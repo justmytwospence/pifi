@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
+  DEFAULT_GITHUB_AUTHORITY,
   GitHubLogs,
   GitHubMergeResult,
   GitHubRepository,
   type GitHubViewResponse,
   GitHubViewResult,
   type HostGitHub,
+  parseRepoIdentity,
   SwitchyardError,
   type Workspace,
   type WorkspaceGitHub,
@@ -33,20 +35,43 @@ export interface MergeFence {
 
 type Reconciliation = { generation: number; live: Set<string>; identity: string; version: number };
 
+function snapshotHostname(snapshot: WorkspaceGitHub, fallback = DEFAULT_GITHUB_AUTHORITY): string {
+  const url = snapshot.pullRequest?.url;
+  if (url) {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      if (host) return host;
+    } catch {
+      // Fall back to authority/default when a legacy row has no parseable URL.
+    }
+  }
+  return fallback.toLowerCase();
+}
+
 /** Node identity wins over aliases: only node-less legacy rows match by slug/number. */
-export function findMergeFence(store: Store, snapshot: WorkspaceGitHub): MergeFence | undefined {
+export function findMergeFence(
+  store: Store,
+  snapshot: WorkspaceGitHub,
+  hostname = snapshotHostname(snapshot),
+): MergeFence | undefined {
   const pr = snapshot.pullRequest;
   if (!pr) return undefined;
   return store.db
-    .prepare(`SELECT * FROM github_merge_fences WHERE hostname = 'github.com'
+    .prepare(`SELECT * FROM github_merge_fences WHERE hostname = ?
     AND ((pull_request_node_id IS NOT NULL AND pull_request_node_id = ?)
       OR (pull_request_node_id IS NULL AND repository = ? COLLATE NOCASE AND pr_number = ?))
     ORDER BY id LIMIT 1`)
-    .get(pr.nodeId ?? null, snapshot.repository, pr.number) as MergeFence | undefined;
+    .get(hostname.toLowerCase(), pr.nodeId ?? null, snapshot.repository, pr.number) as
+    | MergeFence
+    | undefined;
 }
 
-export function overlayMergeFence(store: Store, snapshot: WorkspaceGitHub): WorkspaceGitHub {
-  return findMergeFence(store, snapshot)
+export function overlayMergeFence(
+  store: Store,
+  snapshot: WorkspaceGitHub,
+  hostname = snapshotHostname(snapshot),
+): WorkspaceGitHub {
+  return findMergeFence(store, snapshot, hostname)
     ? {
         ...snapshot,
         status: "error",
@@ -184,7 +209,12 @@ export class GitHubService {
 
   private resolveAvailability(ws: Workspace): {
     github: HostGitHub;
-    target: { connectionId: string; repository: string; provider: RepositoryProvider } | null;
+    target: {
+      connectionId: string;
+      authority: string;
+      repository: string;
+      provider: RepositoryProvider;
+    } | null;
   } {
     const catalog = getService(this.ctx, "catalog");
     const provider = catalog?.provider;
@@ -195,7 +225,7 @@ export class GitHubService {
       };
     }
     const project = this.ctx.store.projects.get(ws.projectId);
-    if (!project || !/^https:\/\/github\.com\/[^/]+\/[^/]+$/i.test(project.repoIdentity)) {
+    if (!project || !parseRepoIdentity(project.repoIdentity)) {
       return {
         github: { available: false, reason: "Project is not a GitHub repository" },
         target: null,
@@ -213,14 +243,24 @@ export class GitHubService {
     }
     return {
       github: { available: true, reason: null },
-      target: { connectionId: resolved.connectionId, repository: resolved.repository, provider },
+      target: {
+        connectionId: resolved.connectionId,
+        authority: resolved.authority,
+        repository: resolved.repository,
+        provider,
+      },
     };
   }
 
   private capable(
     ws: Workspace,
     method: "prView" | "prFailedLogs" | "prMerge" = "prView",
-  ): { connectionId: string; repository: string; provider: RepositoryProvider } {
+  ): {
+    connectionId: string;
+    authority: string;
+    repository: string;
+    provider: RepositoryProvider;
+  } {
     const { github, target } = this.resolveAvailability(ws);
     if (!target || !github.available) {
       throw new SwitchyardError(
@@ -470,16 +510,18 @@ export class GitHubService {
         .run(`githubCorruptedMergeMarker:${ws.id}`, JSON.stringify(ws));
       return;
     }
-    if (findMergeFence(this.ctx.store, snapshot)) return;
+    const hostname = snapshotHostname(snapshot);
+    if (findMergeFence(this.ctx.store, snapshot, hostname)) return;
     const repository = snapshot.repository!;
-    const key = `legacy:github.com:${repository.toLowerCase()}:${pr.number}`;
+    const key = `legacy:${hostname}:${repository.toLowerCase()}:${pr.number}`;
     this.ctx.store.db
       .prepare(`INSERT OR IGNORE INTO github_merge_fences
       (fence_key, hostname, repository, pr_number, attempt_id, command_id, expected_head_oid,
        workspace_id, host_id, head_repository, head_ref_name, state, started_at, updated_at)
-      VALUES (?, 'github.com', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?)`)
       .run(
         key,
+        hostname,
         repository,
         pr.number,
         `legacy:${randomUUID()}`,
@@ -553,16 +595,18 @@ export class GitHubService {
       !snapshot.checksComplete ||
       !snapshot.threadsComplete ||
       snapshot.truncated ||
-      this.merging.has(`github.com:${pr.nodeId}`)
+      this.merging.has(`${snapshotHostname(snapshot)}:${pr.nodeId}`)
     )
       return;
+    const hostname = snapshotHostname(snapshot);
     // There can be both an imported legacy alias and a node fence. Neither can clear a
     // different verified node just because a slug/number was later reused.
     const fences = this.ctx.store.db
       .prepare(`SELECT * FROM github_merge_fences
-      WHERE hostname = 'github.com' AND id <= ? AND
+      WHERE hostname = ? AND id <= ? AND
         (pull_request_node_id = ? OR (pull_request_node_id IS NULL AND repository = ? COLLATE NOCASE AND pr_number = ?))`)
       .all(
+        hostname,
         captured.generation,
         pr.nodeId,
         snapshot.repository,
@@ -649,7 +693,8 @@ export class GitHubService {
     const ws = this.workspace(id);
     this.mergeEligible(ws, expectedHeadOid);
     const pr = ws.github!.pullRequest!;
-    const key = `github.com:${pr.nodeId!}`;
+    const hostname = snapshotHostname(ws.github!);
+    const key = `${hostname}:${pr.nodeId!}`;
     const version = this.versions.get(id) ?? 0;
     if (this.merging.has(key)) conflict("A merge is already in progress. Refresh before retrying.");
     const attemptId = randomUUID();
@@ -677,9 +722,10 @@ export class GitHubService {
             (fence_key, hostname, pull_request_node_id, repository, pr_number,
              attempt_id, command_id, expected_head_oid, workspace_id, host_id,
              head_repository, head_ref_name, state, started_at, updated_at)
-            VALUES (?, 'github.com', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
             .run(
               key,
+              hostname,
               pr.nodeId!,
               ws.github!.repository!,
               pr.number,

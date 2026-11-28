@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { GitHubApp } from "../src/catalog/github-app.js";
+import { GitHubApp } from "../src/github-app.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -282,7 +282,10 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
     expect(rejectedMessage).not.toContain(badToken);
 
     const connected = await app.connectPat("cat_pat", `  ${secretToken}  `);
-    expect(connected).toEqual({ account: "alice" });
+    expect(connected).toEqual({
+      account: "alice",
+      manageUrl: "https://github.com/settings/tokens",
+    });
 
     const saved = JSON.parse(
       await readFile(join(dir, "catalog-secrets/cat_pat/token.json"), "utf8"),
@@ -368,5 +371,51 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
     });
     expect(logs.github.available).toBe(false);
     expect(logs.status).toBe("unavailable");
+  });
+
+  it("routes PAT and catalog traffic to a configured GitHub Enterprise authority", async () => {
+    const seen: string[] = [];
+    const dir = await mkdtemp(join(tmpdir(), "switchyard-catalog-ghe-"));
+    dirs.push(dir);
+    const app = new GitHubApp(dir, {
+      authority: "github.corp.example",
+      request: async (input) => {
+        const url = new URL(String(input));
+        seen.push(url.href);
+        if (url.origin !== "https://github.corp.example") {
+          throw new Error(`unexpected origin ${url.origin}`);
+        }
+        if (url.pathname === "/api/v3/user") return json({ id: 7, login: "octo" });
+        if (url.pathname === "/api/v3/user/repos") {
+          return json([
+            {
+              id: 501,
+              owner: { login: "octo" },
+              name: "internal",
+              full_name: "octo/internal",
+              html_url: "https://github.corp.example/octo/internal",
+              default_branch: "main",
+            },
+          ]);
+        }
+        throw new Error(`unexpected ${url.href}`);
+      },
+    });
+    const connected = await app.connectPat("cat_ghe", "ghp_1234567890abcdef");
+    expect(connected).toEqual({
+      account: "octo",
+      manageUrl: "https://github.corp.example/settings/tokens",
+    });
+    const listed = await app.listRepositories("cat_ghe", { owners: ["octo"], repositories: [] });
+    expect(listed.state).toBe("ready");
+    if (listed.state === "ready") {
+      expect(listed.manageUrl).toBe("https://github.corp.example/settings/tokens");
+      expect(listed.repositories[0]).toMatchObject({
+        authority: "github.corp.example",
+        webUrl: "https://github.corp.example/octo/internal",
+        cloneUrl: "https://github.corp.example/octo/internal.git",
+      });
+    }
+    expect(seen.every((u) => u.startsWith("https://github.corp.example/api/v3/"))).toBe(true);
   });
 });

@@ -4,6 +4,7 @@
   "include": ["src"],
   "references": [
     { "path": "../protocol" },
+    { "path": "../catalog-github" },
     { "path": "../coordinator" },
     { "path": "../host-agent" },
     { "path": "../terminal" },

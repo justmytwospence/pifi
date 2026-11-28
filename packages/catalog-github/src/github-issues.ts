@@ -1,5 +1,5 @@
-import type { DirectCreateLinkedBranchInput } from "@switchyard/coordinator";
 import type {
+  DirectCreateLinkedBranchInput,
   IssueBoard,
   IssueDescriptionResult,
   IssueHostSetStatusRequest,

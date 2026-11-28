@@ -99,7 +99,7 @@ export const GitHubSource = z.object({
   /** Make a worktree for an issue branch that has none; absent means true. */
   worktrees: z.boolean().optional(),
   enabled: z.boolean(),
-  /** The host's `gh` user, from the last sync. */
+  /** The connected GitHub account login, from the last sync. */
   login: z.string().nullable(),
   lastSyncedAt: Iso.nullable(),
   lastError: z.string().max(2000).nullable(),

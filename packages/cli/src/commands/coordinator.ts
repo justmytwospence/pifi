@@ -148,7 +148,7 @@ export function waitForSignal(): Promise<NodeJS.Signals> {
 
 export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promise<void> {
   const opts = coordinatorOptions(flags, ctx.env);
-  const { CatalogBridge } = await import("../catalog/bridge.js");
+  const { CatalogBridge } = await import("@switchyard/catalog-github");
   const repositoryProvider = new CatalogBridge(opts.dataDir);
   const c = createCoordinator({ ...opts, repositoryProvider });
   try {

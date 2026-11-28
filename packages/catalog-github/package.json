@@ -1,0 +1,24 @@
+{
+  "name": "@switchyard/catalog-github",
+  "version": "0.24.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./worker": {
+      "default": "./dist/worker-entry.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@switchyard/protocol": "workspace:*"
+  }
+}

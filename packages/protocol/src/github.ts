@@ -41,14 +41,29 @@ const displayUrl = z
       return false;
     }
   });
+export const DEFAULT_GITHUB_AUTHORITY = "github.com";
+
+const AUTHORITY_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** Valid lowercase dotted DNS authority hostname (rejects IPs, ports, credentials, and single-label hosts). */
+export const GitAuthority = z
+  .string()
+  .trim()
+  .transform((s) => s.toLowerCase())
+  .refine((s) => s.length <= 253 && AUTHORITY_RE.test(s) && !/^\d+(?:\.\d+)*$/.test(s), {
+    message: "Invalid Git authority hostname",
+  });
+export type GitAuthority = z.infer<typeof GitAuthority>;
+
 const githubUrl = displayUrl.refine((s) => {
   try {
     const u = new URL(s);
     return (
       u.protocol === "https:" &&
-      u.hostname === "github.com" &&
       !u.port &&
-      /^https:\/\/github\.com(?:[/?#]|$)/i.test(s)
+      /^https:\/\/[^/:?#]+(?:[/?#]|$)/i.test(s) &&
+      GitAuthority.safeParse(u.hostname).success
     );
   } catch {
     return false;
@@ -57,31 +72,63 @@ const githubUrl = displayUrl.refine((s) => {
 export const GitHubRepository = z
   .string()
   .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/);
-const issuePath =
-  /^[hH][tT][tT][pP][sS]:\/\/[gG][iI][tT][hH][uU][bB]\.[cC][oO][mM]\/([^/]+)\/([^/]+)\/issues\/([1-9][0-9]*)$/;
+
+const REPO_IDENTITY_RE = /^https:\/\/([^/:?#]+)\/([^/:?#]+\/[^/:?#]+)$/i;
+
+/** Parse a canonical `https://<authority>/<owner>/<repo>` repository identity. */
+export function parseRepoIdentity(
+  identity: string,
+): { authority: string; repository: string } | null {
+  const match = REPO_IDENTITY_RE.exec(identity);
+  if (!match) return null;
+  const authority = GitAuthority.safeParse(match[1]);
+  const repository = GitHubRepository.safeParse(match[2]);
+  if (!authority.success || !repository.success) return null;
+  return { authority: authority.data, repository: repository.data };
+}
+
+/** Build a canonical `https://<authority>/<owner>/<repo>` repository identity URL. */
+export function repoIdentityUrl(authority: string, repository: string): string {
+  return `https://${GitAuthority.parse(authority)}/${GitHubRepository.parse(repository)}`;
+}
+
+const issuePath = /^[hH][tT][tT][pP][sS]:\/\/([^/:?#]+)\/([^/]+)\/([^/]+)\/issues\/([1-9][0-9]*)$/;
 export const GitHubIssueUrl = z
   .string()
   .trim()
   .transform((raw, ctx) => {
     const match = issuePath.exec(raw);
-    const number = match ? Number(match[3]) : NaN;
+    const authority = match ? GitAuthority.safeParse(match[1]) : null;
+    const number = match ? Number(match[4]) : NaN;
     if (
       !match ||
-      !GitHubRepository.safeParse(`${match[1]}/${match[2]}`).success ||
+      !authority?.success ||
+      authority.data === "www.github.com" ||
+      !GitHubRepository.safeParse(`${match[2]}/${match[3]}`).success ||
       !Number.isSafeInteger(number)
     ) {
       ctx.addIssue({ code: "custom", message: "Invalid GitHub issue URL" });
       return z.NEVER;
     }
-    return `https://github.com/${match[1]}/${match[2]}/issues/${number}`;
+    return `https://${authority.data}/${match[2]}/${match[3]}/issues/${number}`;
   });
 export type GitHubIssueUrl = z.infer<typeof GitHubIssueUrl>;
 
-function issueParts(url: string): { repository: string; number: number } {
+function issueParts(url: string): { authority: string; repository: string; number: number } {
   const match = issuePath.exec(url)!;
-  return { repository: `${match[1]}/${match[2]}`, number: Number(match[3]) };
+  return {
+    authority: match[1]!.toLowerCase(),
+    repository: `${match[2]}/${match[3]}`,
+    number: Number(match[4]),
+  };
+}
+export function issueAuthority(url: string): string {
+  return issueParts(GitHubIssueUrl.parse(url)).authority;
 }
 function issuePrompt(url: string): string {
+  return `Work on GitHub issue ${url}.`;
+}
+function legacyGhIssuePrompt(url: string): string {
   return `${url}\n\nRead it with \`gh issue view ${url}\`.`;
 }
 export function githubIssueLaunchPrompt(url: string): string {
@@ -112,13 +159,14 @@ export const GitHubIssue = z
     return (
       v.repository === parts.repository &&
       v.number === parts.number &&
-      v.launchPrompt === issuePrompt(v.url)
+      (v.launchPrompt === issuePrompt(v.url) || v.launchPrompt === legacyGhIssuePrompt(v.url))
     );
   });
 export type GitHubIssue = z.infer<typeof GitHubIssue>;
 export function githubIssueFromUrl(raw: string): GitHubIssue {
   const url = GitHubIssueUrl.parse(raw);
-  return { ...issueParts(url), url, launchPrompt: issuePrompt(url) };
+  const { repository, number } = issueParts(url);
+  return { repository, number, url, launchPrompt: issuePrompt(url) };
 }
 
 export const GitHubSha = z.string().regex(/^[0-9a-f]{40}$/);

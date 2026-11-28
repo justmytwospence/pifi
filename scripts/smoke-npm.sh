@@ -34,14 +34,14 @@ got="$("$bin" --version)"
 [[ "$got" == "$version" ]] || { echo "FAIL version: $got != $version"; exit 1; }
 echo "ok version $got"
 
-# The unbundled CLI also has to start the private IPC worker. Registration begin is offline.
-node --input-type=module - "$root/packages/cli/dist/main.js" "$tmp" <<'JS'
+# The unbundled catalog worker package also has to start over private IPC. Registration begin is offline.
+node --input-type=module - "$root/packages/catalog-github/dist/worker-entry.js" "$tmp" <<'JS'
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 
 const [entry, tmp] = process.argv.slice(2);
-const worker = fork(entry, ["catalog-worker", "--data-dir", `${tmp}/compiled-data`], {
+const worker = fork(entry, ["--data-dir", `${tmp}/compiled-data`], {
   execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
   env: { ...process.env, SWITCHYARD_GITHUB_APP_CLIENT_ID: "" },
 });
@@ -66,7 +66,7 @@ JS
 # Mock only the external GitHub API, inside the packaged worker. The authenticated connection,
 # catalog sync, real checkout attachment and existing policy smoke use the installed package.
 cat > "$tmp/github-fixture.mjs" <<'JS'
-if (process.argv[2] === "catalog-worker") {
+if (process.argv[1]?.endsWith("/catalog/worker.js") || process.argv[1]?.endsWith("/worker-entry.js")) {
   process.env.SWITCHYARD_GITHUB_APP_CLIENT_ID = "Iv23liSmokeTest";
   const fetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {

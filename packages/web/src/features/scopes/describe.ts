@@ -107,7 +107,9 @@ export function describeDiscoverySource(
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const repository = project && githubRepository(project);
   const openIssuesUrl =
-    !pinsOnly && includesProject && repository ? `https://github.com/${repository}/issues` : null;
+    !pinsOnly && includesProject && repository && project?.repoIdentity
+      ? `${project.repoIdentity}/issues`
+      : null;
   return {
     summary: sources.length
       ? `Tracked by ${sources.map((source) => source.name).join(", ")}`
@@ -174,7 +176,9 @@ export function describeInventory(
     return {
       summary: `Open issues in ${intent.repository}`,
       sources: [],
-      openIssuesUrl: `https://github.com/${intent.repository}/issues`,
+      openIssuesUrl: intent.project.repoIdentity
+        ? `${intent.project.repoIdentity}/issues`
+        : `https://github.com/${intent.repository}/issues`,
       emptyState: (filtered) =>
         filtered
           ? { title: "No matches", description: "Clear the search or change the issue filters." }

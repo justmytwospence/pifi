@@ -82,14 +82,6 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .exitOverride();
 
   program
-    .command("catalog-worker", { hidden: true })
-    .requiredOption("--data-dir <dir>")
-    .action(async (o) => {
-      const { runCatalogWorker } = await import("./catalog/worker.js");
-      await runCatalogWorker(o.dataDir);
-    });
-
-  program
     .command("up")
     .description("Run a standalone coordinator and a local host agent in this process")
     .option("--port <port>", "port", "7400")

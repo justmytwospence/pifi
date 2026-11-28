@@ -1,4 +1,5 @@
 import {
+  DEFAULT_GITHUB_AUTHORITY,
   type GitHubScope,
   type GitHubSource,
   IssueDescriptionResult,
@@ -8,6 +9,8 @@ import {
   issueUnlinkProblem,
   type OpenIssueRequest,
   type Project,
+  parseRepoIdentity,
+  repoIdentityUrl,
   type Scope,
   SwitchyardError,
   type SyncedIssue,
@@ -31,7 +34,6 @@ import { createWorkspace } from "./sessions/service.js";
 import { canWorkOnProject, hasWorkMembership, requireWorkProject } from "./work-projects.js";
 import { refreshCheckoutWorkspaces } from "./workspaces.js";
 
-const GITHUB = "https://github.com/";
 export const LEGACY_SOURCE_ERROR = "Select a GitHub connection in Settings › Scopes";
 
 export { issueBranch } from "./issue-work.js";
@@ -46,8 +48,12 @@ function sourceConfig({
 }
 
 /** The listed project for this repository, whether or not it has a checkout. */
-export function projectForRepository(projects: Project[], repository: string): Project | undefined {
-  const want = `${GITHUB}${repository}`.toLowerCase();
+export function projectForRepository(
+  projects: Project[],
+  repository: string,
+  authority = DEFAULT_GITHUB_AUTHORITY,
+): Project | undefined {
+  const want = repoIdentityUrl(authority, repository).toLowerCase();
   const matches = (p: Project) => p.repoIdentity.toLowerCase() === want;
   return (
     projects.find((p) => p.catalog?.state === "listed" && matches(p)) ??
@@ -62,12 +68,14 @@ export function projectForRepository(projects: Project[], repository: string): P
 export function inScope(
   source: Pick<GitHubSource, "owner" | "repositories" | "extraRepositories">,
   project: Project,
+  authority = DEFAULT_GITHUB_AUTHORITY,
 ): boolean {
-  const identity = project.repoIdentity;
+  const parsed = parseRepoIdentity(project.repoIdentity);
   return (
     hasWorkMembership(project) &&
-    identity.toLowerCase().startsWith(GITHUB) &&
-    repositoryInScope(source, identity.slice(GITHUB.length))
+    parsed !== null &&
+    parsed.authority === authority.toLowerCase() &&
+    repositoryInScope(source, parsed.repository)
   );
 }
 
@@ -75,8 +83,9 @@ export function inScope(
 export function projectIdsFor(
   source: Pick<GitHubSource, "owner" | "repositories" | "extraRepositories">,
   projects: Project[],
+  authority = DEFAULT_GITHUB_AUTHORITY,
 ): string[] {
-  return projects.filter((p) => inScope(source, p)).map((p) => p.id);
+  return projects.filter((p) => inScope(source, p, authority)).map((p) => p.id);
 }
 
 /** Whether a GitHub repository (`owner/name`) is one the source covers. */
@@ -314,9 +323,12 @@ export class ScopeSourceService {
       // The scope, or its source, may have been removed while the host answered.
       this.sourced(scopeId);
       const now = store.nowIso();
+      const authority = requireService(this.ctx, "catalog").connectionAuthority(
+        source.connectionId,
+      );
       const projects = store.projects.list();
       for (const item of result.items) {
-        const project = projectForRepository(projects, item.repository);
+        const project = projectForRepository(projects, item.repository, authority);
         if (!project) {
           unmatched.add(item.repository);
           unmatchedCount++;
@@ -412,7 +424,10 @@ export class ScopeSourceService {
     const { store } = this.ctx;
     const scope = store.scopes.get(scopeId);
     if (!scope?.source) return;
-    const projectIds = projectIdsFor(scope.source, projects);
+    const authority = requireService(this.ctx, "catalog").connectionAuthority(
+      scope.source.connectionId,
+    );
+    const projectIds = projectIdsFor(scope.source, projects, authority);
     if (JSON.stringify(scope.projectIds) === JSON.stringify(projectIds)) return;
     store.putScope({ ...scope, projectIds, updatedAt: store.nowIso() });
   }

@@ -161,7 +161,7 @@ export async function startStandalone(
   if (flags.dev && !ctx.env.SWITCHYARD_LOG_LEVEL) process.env.SWITCHYARD_LOG_LEVEL = "debug";
   const opts = upOptions(flags, ctx.env);
   // `up` prints the first sign-in link itself below, so no "run switchyard pair" hint.
-  const { CatalogBridge } = await import("../catalog/bridge.js");
+  const { CatalogBridge } = await import("@switchyard/catalog-github");
   const repositoryProvider = new CatalogBridge(opts.dataDir);
   const coordinator = createCoordinator({ ...opts, setupHint: false, repositoryProvider });
   try {

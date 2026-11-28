@@ -26,6 +26,7 @@ export type CatalogSelection = z.infer<typeof CatalogSelection>;
 export const CatalogConnectionStatus = z.object({
   id: z.string(),
   kind: CatalogConnectionKind.default("github_app"),
+  authority: z.string().min(1).default("github.com"),
   account: z.string(),
   accountType: CatalogAccountType,
   state: z.enum(["pending", "ready", "stale", "suspended", "removed", "disconnected"]),

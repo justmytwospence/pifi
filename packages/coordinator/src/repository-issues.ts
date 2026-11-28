@@ -1,11 +1,12 @@
 import {
-  GitHubRepository,
   IssueDescriptionResult,
   type OpenRepoIssueRequest,
+  parseRepoIdentity,
   type RepoIssueItem,
   RepoIssueResult,
   type RepoIssuesPage,
   RepoIssuesPageResult,
+  repoIdentityUrl,
   SwitchyardError,
   type SyncedIssue,
 } from "@switchyard/protocol";
@@ -19,18 +20,16 @@ export class RepositoryIssuesService {
 
   private repository(projectId: string) {
     const project = this.ctx.store.projects.require(projectId);
-    const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)$/i.exec(project.repoIdentity);
-    const parsed = GitHubRepository.safeParse(match?.[1]);
-    if (!parsed.success)
-      throw new SwitchyardError("invalid_request", "Project is not a GitHub repository");
-    return { project, repository: parsed.data };
+    const parsed = parseRepoIdentity(project.repoIdentity);
+    if (!parsed) throw new SwitchyardError("invalid_request", "Project is not a GitHub repository");
+    return { project, authority: parsed.authority, repository: parsed.repository };
   }
 
   private connectionLocator(
     projectId: string,
     method: "repoIssuesPage" | "repoIssue" | "describeIssue",
   ) {
-    const { project, repository } = this.repository(projectId);
+    const { project, authority, repository } = this.repository(projectId);
     const catalog = getService(this.ctx, "catalog");
     const provider = catalog?.provider;
     if (!catalog || !provider?.[method]) {
@@ -46,12 +45,18 @@ export class RepositoryIssuesService {
         "Connect GitHub in Settings › Projects to access repository issues",
       );
     }
-    return { repository, connectionId: resolved.connectionId, provider };
+    return { authority, repository, connectionId: resolved.connectionId, provider };
   }
 
-  private verify(projectId: string, repository: string): void {
+  private verify(projectId: string, repository: string, authority?: string): void {
     const project = this.ctx.store.projects.require(projectId);
-    if (project.repoIdentity.toLowerCase() !== `https://github.com/${repository}`.toLowerCase())
+    const parsed = parseRepoIdentity(project.repoIdentity);
+    if (
+      !parsed ||
+      parsed.repository.toLowerCase() !== repository.toLowerCase() ||
+      (authority &&
+        project.repoIdentity.toLowerCase() !== repoIdentityUrl(authority, repository).toLowerCase())
+    )
       throw new SwitchyardError("conflict", "Project repository changed while reading issues");
   }
 

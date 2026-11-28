@@ -16,6 +16,7 @@ export * from "./ids.js";
 export * from "./issues.js";
 export * from "./policies.js";
 export * from "./projection.js";
+export * from "./repository-provider.js";
 export * from "./scopes.js";
 export * from "./terminal-wire.js";
 export * from "./titles.js";

@@ -1,118 +1,40 @@
 import { randomBytes } from "node:crypto";
 import {
+  type AuthStart,
   type CatalogAvailableInventory,
   type CatalogConnectionKind,
   type CatalogConnectionStatus,
   CatalogRepository,
   type CatalogSelection,
+  DEFAULT_GITHUB_AUTHORITY,
   DEFAULT_WORKTREE_DIR,
-  type GitHubLogs,
-  type GitHubMergeResult,
-  type GitHubViewResult,
-  type IssueDescriptionRequest,
-  type IssueDescriptionResult,
-  type IssueHostSetStatusRequest,
-  type IssueHostSyncRequest,
-  type IssueSetStatusResult,
-  type IssueSyncResult,
+  type DeviceAuthPoll,
+  type DeviceAuthStart,
+  type DirectCreateLinkedBranchInput,
+  type DirectPrLogsInput,
+  type DirectPrMergeInput,
+  type DirectPrViewInput,
   isListedProject,
   newId,
   type Project,
-  type RepoIssueRequest,
-  type RepoIssueResult,
-  type RepoIssuesPageRequest,
-  type RepoIssuesPageResult,
+  parseRepoIdentity,
+  type RepositoryProvider,
+  repoIdentityUrl,
   SwitchyardError,
 } from "@switchyard/protocol";
 import type { CoordinatorContext } from "./context.js";
 import type { Store } from "./store.js";
 
-export interface DeviceAuthStart {
-  userCode: string;
-  verificationUri: string;
-  expiresAt: string;
-  interval: number;
-}
-
-export type AuthStart =
-  | { mode: "oauth"; authorizeUrl: string }
-  | ({ mode: "device" } & DeviceAuthStart);
-
-export type DeviceAuthPoll =
-  | { status: "pending"; interval?: number }
-  | { status: "complete"; account: string; installUrl: string };
-
-export interface DirectPrViewInput {
-  repository: string;
-  branch: string;
-  headRepository?: string | null;
-}
-
-export interface DirectPrLogsInput {
-  repository: string;
-  number: number;
-  expectedHeadOid: string;
-}
-
-export interface DirectPrMergeInput extends DirectPrLogsInput {
-  expectedPullRequestNodeId: string;
-}
-
-export interface DirectCreateLinkedBranchInput {
-  repository: string;
-  number: number;
-  branch: string;
-  base: string;
-}
-
-export interface RepositoryProvider {
-  authority: string;
-  beginAuth?(input: { connectionId: string; returnUrl: string; state: string }): Promise<AuthStart>;
-  completeWebAuth?(input: {
-    connectionId: string;
-    code: string;
-    returnUrl: string;
-  }): Promise<{ account: string; installUrl: string }>;
-  beginDeviceAuth(connectionId: string): Promise<DeviceAuthStart>;
-  pollDeviceAuth(connectionId: string): Promise<DeviceAuthPoll>;
-  connectPat?(connectionId: string, token: string): Promise<{ account: string }>;
-  listAvailable?(connectionId: string): Promise<CatalogAvailableInventory>;
-  listRepositories(
-    connectionId: string,
-    selection?: CatalogSelection | null,
-  ): Promise<
-    | { state: "ready"; repositories: CatalogRepository[]; manageUrl: string }
-    | { state: "pending" | "suspended" | "removed"; manageUrl?: string }
-  >;
-  resolveRemote(connectionId: string, repoIdentity: string): Promise<string | null>;
-  issueCloneGrant(
-    connectionId: string,
-    repository: CatalogRepository,
-  ): Promise<{ token: string; expiresAt: string }>;
-  releaseGrant(token: string): Promise<void>;
-  disconnect(connectionId: string): Promise<void>;
-  prView?(connectionId: string, input: DirectPrViewInput): Promise<GitHubViewResult>;
-  prFailedLogs?(connectionId: string, input: DirectPrLogsInput): Promise<GitHubLogs>;
-  prMerge?(connectionId: string, input: DirectPrMergeInput): Promise<GitHubMergeResult>;
-  repoIssuesPage?(
-    connectionId: string,
-    input: RepoIssuesPageRequest,
-  ): Promise<RepoIssuesPageResult>;
-  repoIssue?(connectionId: string, input: RepoIssueRequest): Promise<RepoIssueResult>;
-  describeIssue?(
-    connectionId: string,
-    input: IssueDescriptionRequest,
-  ): Promise<IssueDescriptionResult>;
-  syncIssues?(connectionId: string, input: IssueHostSyncRequest): Promise<IssueSyncResult>;
-  setIssueStatus?(
-    connectionId: string,
-    input: IssueHostSetStatusRequest,
-  ): Promise<IssueSetStatusResult>;
-  createLinkedBranch?(
-    connectionId: string,
-    input: DirectCreateLinkedBranchInput,
-  ): Promise<{ branch: string }>;
-}
+export type {
+  AuthStart,
+  DeviceAuthPoll,
+  DeviceAuthStart,
+  DirectCreateLinkedBranchInput,
+  DirectPrLogsInput,
+  DirectPrMergeInput,
+  DirectPrViewInput,
+  RepositoryProvider,
+};
 
 type Connection = CatalogConnectionStatus & { authority: string };
 type HistoryConflict = {
@@ -227,9 +149,7 @@ export class ProjectCatalog {
   status() {
     return {
       available: !!this.provider,
-      connections: this.connections()
-        .filter((c) => c.state !== "disconnected")
-        .map(({ authority: _, ...c }) => c),
+      connections: this.connections().filter((c) => c.state !== "disconnected"),
       conflicts: this.db
         .prepare("SELECT json FROM catalog_conflicts ORDER BY connection_id, external_id")
         .all()
@@ -298,8 +218,7 @@ export class ProjectCatalog {
       selection: null,
     });
     await this.refresh(connectionId).catch(() => {});
-    const { authority: _, ...connection } = this.connection(connectionId);
-    return connection;
+    return this.connection(connectionId);
   }
 
   async completeWeb(device: string, state: string, code: string): Promise<CatalogConnectionStatus> {
@@ -595,8 +514,9 @@ export class ProjectCatalog {
     }
     const connectionId = `cat_${randomBytes(16).toString("hex")}`;
     let account: string;
+    let manageUrl: string | undefined;
     try {
-      ({ account } = await provider.connectPat(connectionId, token));
+      ({ account, manageUrl } = await provider.connectPat(connectionId, token));
     } catch {
       throw new SwitchyardError("conflict", "Could not verify the GitHub token");
     }
@@ -611,14 +531,13 @@ export class ProjectCatalog {
       lastSyncedAt: null,
       lastError: null,
       installUrl: null,
-      manageUrl: "https://github.com/settings/tokens",
+      manageUrl: manageUrl ?? `https://${provider.authority}/settings/tokens`,
       selection: cleanSelection,
     });
     if (cleanSelection.owners.length || cleanSelection.repositories.length) {
       await this.refresh(connectionId).catch(() => {});
     }
-    const { authority: _, ...connection } = this.connection(connectionId);
-    return connection;
+    return this.connection(connectionId);
   }
 
   async listAvailable(id: string): Promise<CatalogAvailableInventory> {
@@ -650,12 +569,18 @@ export class ProjectCatalog {
     }
     this.putConnection({ ...c, selection });
     await this.refresh(id);
-    const { authority: _, ...connection } = this.connection(id);
-    return { connection, status: this.status() };
+    return { connection: this.connection(id), status: this.status() };
+  }
+
+  connectionAuthority(id: string | null | undefined): string {
+    if (!id) return this.provider?.authority.toLowerCase() ?? DEFAULT_GITHUB_AUTHORITY;
+    const row = this.db.prepare("SELECT json FROM catalog_connections WHERE id = ?").get(id);
+    if (!row) return this.provider?.authority.toLowerCase() ?? DEFAULT_GITHUB_AUTHORITY;
+    return json<Connection>(row as { json: unknown }).authority.toLowerCase();
   }
 
   resolveConnection(id: string): CatalogConnectionStatus {
-    const { authority: _, ...connection } = this.connection(id);
+    const connection = this.connection(id);
     if (connection.state === "disconnected") {
       throw new SwitchyardError("conflict", "GitHub connection is disconnected");
     }
@@ -665,29 +590,72 @@ export class ProjectCatalog {
     return connection;
   }
 
-  resolveProjectConnection(project: Project): { connectionId: string; repository: string } | null {
-    const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)$/i.exec(project.repoIdentity);
-    if (!match) return null;
-    if (project.catalog?.authority && project.catalog.externalId) {
+  resolveProjectConnection(
+    project: Project,
+  ): { connectionId: string; authority: string; repository: string } | null {
+    const parsed = parseRepoIdentity(project.repoIdentity);
+    if (!parsed) return null;
+    if (
+      project.catalog?.authority &&
+      project.catalog.externalId &&
+      project.catalog.authority.toLowerCase() === parsed.authority
+    ) {
       const rows = this.db
         .prepare(`SELECT m.connection_id, c.json AS connection FROM catalog_memberships m
           JOIN catalog_connections c ON c.id = m.connection_id
-          WHERE m.authority = ? AND m.external_id = ?
+          WHERE lower(m.authority) = ? AND m.external_id = ?
           ORDER BY
             CASE COALESCE(json_extract(c.json, '$.kind'), 'github_app') WHEN 'github_app' THEN 0 ELSE 1 END,
             m.missing,
             json_extract(c.json, '$.state') <> 'ready',
             m.connection_id`)
-        .all(project.catalog.authority, project.catalog.externalId);
+        .all(parsed.authority, project.catalog.externalId);
       const active = rows.find((r) => {
         const state = json<Connection>({ json: r.connection }).state;
         return state !== "disconnected" && state !== "suspended" && state !== "removed";
       });
       if (active) {
-        return { connectionId: String(active.connection_id), repository: match[1]! };
+        return {
+          connectionId: String(active.connection_id),
+          authority: parsed.authority,
+          repository: parsed.repository,
+        };
       }
     }
     return null;
+  }
+
+  resolveRepositoryConnection(
+    authority: string,
+    repository: string,
+    project?: Project,
+  ): { connectionId: string; authority: string; repository: string } | null {
+    const wantAuthority = authority.toLowerCase();
+    const wantIdentity = repoIdentityUrl(wantAuthority, repository).toLowerCase();
+    if (project && project.repoIdentity.toLowerCase() === wantIdentity) {
+      const direct = this.resolveProjectConnection(project);
+      if (direct) return direct;
+    }
+    for (const candidate of this.store.projects.list()) {
+      if (candidate.repoIdentity.toLowerCase() !== wantIdentity) continue;
+      const matched = this.resolveProjectConnection(candidate);
+      if (matched) return matched;
+    }
+    const rows = this.db
+      .prepare(`SELECT id, json FROM catalog_connections
+        WHERE lower(authority) = ?
+        ORDER BY
+          CASE COALESCE(json_extract(json, '$.kind'), 'github_app') WHEN 'github_app' THEN 0 ELSE 1 END,
+          json_extract(json, '$.state') <> 'ready',
+          id`)
+      .all(wantAuthority);
+    const active = rows.find((r) => {
+      const state = json<Connection>(r as { json: unknown }).state;
+      return state === "ready" || state === "stale";
+    });
+    return active
+      ? { connectionId: String(active.id), authority: wantAuthority, repository }
+      : null;
   }
 
   async disconnect(id: string) {

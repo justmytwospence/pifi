@@ -15,13 +15,14 @@ import {
   type DiscoveryInput,
   discoveryContext,
   discoveryProjects,
+  githubRepository,
   type IssueInventoryOptions,
   inventoryIntent,
   issueInventory,
   repositoryInventory,
   scopeRepositoryLabel,
 } from "../src/features/discovery/model";
-import { describeDiscoverySource } from "../src/features/scopes/describe";
+import { describeDiscoverySource, describeInventory } from "../src/features/scopes/describe";
 import { currentScopeId } from "../src/features/scopes/selection";
 import { usePrefs } from "../src/prefs";
 import { useSyncStore } from "../src/sync/store";
@@ -549,7 +550,9 @@ describe("discovery descriptions", () => {
     expect(describeDiscoverySource(scope({ mode: "pinned" }), alpha, []).openIssuesUrl).toBeNull();
     for (const repoIdentity of [
       local.repoIdentity,
-      "https://github.com.evil/acme/alpha",
+      "https://localhost/acme/alpha",
+      "https://127.0.0.1/acme/alpha",
+      "https://github.com:443/acme/alpha",
       "https://github.com/acme/alpha?key=value",
       "https://github.com/acme/alpha#fragment",
       "https://github.com/acme/alpha/extra",
@@ -740,5 +743,21 @@ describe("issue action intent", () => {
         ),
       ),
     ).toEqual(["On sync, may move to Review"]);
+  });
+
+  it("derives repository slug and open-issues URL from non-github.com authorities", () => {
+    const ghes = {
+      id: "g",
+      name: "Corp",
+      repoIdentity: "https://github.corp.example/acme/corp",
+    };
+    expect(githubRepository(ghes)).toBe("acme/corp");
+    expect(describeDiscoverySource(null, ghes, {}).openIssuesUrl).toBe(
+      "https://github.corp.example/acme/corp/issues",
+    );
+    const intent = inventoryIntent(null, { kind: "repository", projectId: "g" }, null, { g: ghes });
+    expect(describeInventory(intent, null, {}).openIssuesUrl).toBe(
+      "https://github.corp.example/acme/corp/issues",
+    );
   });
 });
