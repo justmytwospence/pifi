@@ -2,8 +2,10 @@ import { type CommandView, isLiveRuntime, type Session } from "@switchyard/proto
 import {
   ArrowUp,
   Camera,
+  CornerDownRight,
   FileDiff,
   ImagePlus,
+  ListEnd,
   Mic,
   MicOff,
   Plus,
@@ -138,6 +140,7 @@ export function Composer({
   } = useFooterTrackers(session.id);
   const suggestionPanels = useAdapterSlot(session.id, "composer.suggestion");
   const [dismissedSuggestionKey, setDismissedSuggestionKey] = useState<string | null>(null);
+  const [sendModeOverride, setSendModeOverride] = useState<"queue" | "steer" | null>(null);
   const CommandSurface = mobile ? Sheet : Dialog;
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -162,12 +165,13 @@ export function Composer({
   });
   useHideBottomNav(mobile && focused);
 
-  // Attachments, errors and dismissed suggestions belong to one session.
+  // Attachments, errors, dismissed suggestions and send-mode overrides belong to one session.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the session changes
   useEffect(() => {
     setAttachments([]);
     setError(null);
     setDismissedSuggestionKey(null);
+    setSendModeOverride(null);
     dictation.stop();
   }, [session.id]);
 
@@ -412,7 +416,10 @@ export function Composer({
   };
 
   const followUpMode = usePrefs((st) => st.followUpMode);
-  const plan = sendPlan(modes, followUpMode);
+  useEffect(() => {
+    if (!running) setSendModeOverride(null);
+  }, [running]);
+  const plan = sendPlan(modes, sendModeOverride ?? followUpMode);
   const primaryMode: PromptMode | null = plan.primary;
 
   const addFiles = async (files: FileList | File[] | null) => {
@@ -1038,6 +1045,36 @@ export function Composer({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              {running && modes.steer && modes.followUp && !session.readOnly && !block && (
+                <button
+                  type="button"
+                  data-testid="steer-queue-toggle"
+                  aria-label={
+                    primaryMode === "steer"
+                      ? "Send mode: Steer. Switch to Queue"
+                      : "Send mode: Queue. Switch to Steer"
+                  }
+                  title={
+                    primaryMode === "steer"
+                      ? "Steering now — tap to switch to Queue"
+                      : "Queueing for later — tap to switch to Steer"
+                  }
+                  onClick={() => setSendModeOverride(primaryMode === "steer" ? "queue" : "steer")}
+                  className={cn(
+                    "tap inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                    primaryMode === "steer"
+                      ? "border-accent/50 bg-accent-soft text-accent"
+                      : "border-border bg-surface-2 text-muted hover:text-text",
+                  )}
+                >
+                  {primaryMode === "steer" ? (
+                    <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
+                  ) : (
+                    <ListEnd aria-hidden className="size-3.5 shrink-0" />
+                  )}
+                  <span>{primaryMode === "steer" ? "Steer" : "Queue"}</span>
+                </button>
+              )}
               {running && hasContent && stop?.can && (
                 <IconButton
                   size="sm"

@@ -58,6 +58,7 @@ export interface TimelineRowProps {
   /** Answer controls are hidden with this explanation (read-only view, host offline). */
   interactionReadOnly: string | null;
   highlightInteractionId: string | null;
+  highlightItemId?: string | null;
 }
 
 /**
@@ -150,7 +151,13 @@ export function TimelineRow(props: TimelineRowProps & { quiet?: boolean }) {
   const { item, stream } = entry;
   switch (item.kind) {
     case "user":
-      return <UserMessage item={item} sessionId={props.sessionId} />;
+      return (
+        <UserMessage
+          item={item}
+          sessionId={props.sessionId}
+          highlighted={props.highlightItemId === item.id}
+        />
+      );
     case "assistant":
       return (
         <AssistantMessage
@@ -197,9 +204,11 @@ const LONG_MESSAGE_CHARS = 1200;
 function UserMessage({
   item,
   sessionId,
+  highlighted = false,
 }: {
   item: Extract<TranscriptItem, { kind: "user" }>;
   sessionId: string;
+  highlighted?: boolean;
 }) {
   const [full, setFull] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -208,11 +217,17 @@ function UserMessage({
   const text = item.data.text;
   const long = text.length > LONG_MESSAGE_CHARS || text.split("\n").length > LONG_MESSAGE_LINES;
   return (
-    <article aria-label={`You, ${formatTime(item.at)}`} className="group/msg flex min-w-0 flex-col">
+    <article
+      data-user-message={item.id}
+      data-entry-id={item.data.entryId ?? undefined}
+      aria-label={`You, ${formatTime(item.at)}`}
+      className="group/msg flex min-w-0 flex-col"
+    >
       <div
         {...(phone ? press : {})}
         className={cn(
-          "w-full min-w-0 rounded-xl border border-border/80 bg-surface-2 px-3 py-2",
+          "w-full min-w-0 rounded-xl border border-border/80 bg-surface-2 px-3 py-2 transition-shadow",
+          highlighted && "ring-2 ring-accent/70",
           phone && LONG_PRESS_CLASS,
         )}
       >

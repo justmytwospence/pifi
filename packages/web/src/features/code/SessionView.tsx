@@ -3,11 +3,12 @@ import {
   ArrowLeft,
   EllipsisVertical,
   FileDiff,
+  ListTree,
   Square,
   SquareKanban,
   SquareTerminal,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
 import { backLinkClick, useBackTo } from "../../app/useBackTo";
@@ -18,11 +19,16 @@ import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Sheet } from "../../components/ui/Overlay";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { StatusChip } from "../../components/ui/StatusChip";
+import { toast } from "../../components/ui/Toast";
 import { appendQuote, useDraft, useReplyNotes } from "../../drafts";
+import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
+import { errorMessage } from "../../sync/api";
 import { usePendingInteractions, useSyncStore } from "../../sync/store";
 import { useContributePalette } from "../palette/registry";
 import { TOGGLE_TERMINAL_EVENT } from "../palette/useGlobalShortcuts";
+import { codeApi } from "./api";
+import { applyPrefill, canNavigate, useOpenBranch } from "./branching";
 import { MobileChanges } from "./Changes";
 import { Composer } from "./Composer";
 import { ConversationHeader, sessionMenuItems } from "./ConversationHeader";
@@ -33,6 +39,7 @@ import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
 import { RequestDock } from "./RequestDock";
 import type { SessionActions } from "./SessionActions";
+import { TreeDialog } from "./SessionCommandDialogs";
 import { SessionStatusBar } from "./SessionStatusBar";
 import { canUseTerminal, useSessionSurface } from "./surface";
 import { TerminalView } from "./TerminalView";
@@ -67,6 +74,37 @@ function useComposerDraft(sessionId: string) {
   return { draft, setDraft, clearDraft, suggestion, replyNotes, onQuote, onComment };
 }
 
+function useTreeControls(ctx: SessionContext) {
+  const [treeOpen, setTreeOpen] = useState(false);
+  const [jumpToEntry, setJumpToEntry] = useState<{ entryId: string; key: number } | null>(null);
+  const afterBranch = useOpenBranch(ctx.session);
+  const canRewind = canNavigate(ctx.session, ctx.host);
+  const onPick = async (entryId: string) => {
+    setTreeOpen(false);
+    try {
+      if (canRewind) {
+        if (ctx.session.runtime !== "idle" || ctx.session.compacting) {
+          throw new Error("Wait for the reply to finish before rewinding");
+        }
+        const r = await codeApi.navigate(ctx.session.id, {
+          entryId,
+          summarize: false,
+          instructions: null,
+        });
+        if (applyPrefill(ctx.session.id, r.prefill) === "kept")
+          toast.success("Rewound. Your draft was kept.");
+        else toast.success("Rewound.");
+        return;
+      }
+      await afterBranch(await codeApi.branch(ctx.session.id, entryId, false));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const onJump = (entryId: string) => setJumpToEntry({ entryId, key: Date.now() });
+  return { treeOpen, setTreeOpen, jumpToEntry, canRewind, onPick, onJump };
+}
+
 /** Desktop/compact conversation pane: header, banners, transcript and composer. */
 export function Conversation({
   ctx,
@@ -80,6 +118,7 @@ export function Conversation({
   inspector: { open: boolean; toggle: () => void; label: string };
 }) {
   const d = useComposerDraft(ctx.session.id);
+  const tree = useTreeControls(ctx);
   useSubagentRefresh(ctx.session);
   const [stored, setSurface] = useSessionSurface(ctx.session.id);
   const terminalOk = canUseTerminal(ctx.session, ctx.host);
@@ -130,6 +169,7 @@ export function Conversation({
         actions={actions}
         inspector={inspector}
         surface={terminalOk ? { value: surface, onChange: setSurface } : null}
+        onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
       />
       {surface === "terminal" ? (
         <TerminalView session={ctx.session} />
@@ -141,6 +181,7 @@ export function Conversation({
             onComment={d.onComment}
             interactionReadOnly={interactionReadOnly(ctx)}
             focusInteractionId={focusInteractionId}
+            jumpToEntry={tree.jumpToEntry}
             footer={<SessionStatusBar ctx={ctx} actions={actions} />}
           />
           <Composer
@@ -164,6 +205,16 @@ export function Conversation({
         </>
       )}
       {actions.dialogs}
+      <TreeDialog
+        session={ctx.session}
+        mode="tree"
+        open={tree.treeOpen}
+        mobile={false}
+        canRewind={tree.canRewind}
+        onClose={() => tree.setTreeOpen(false)}
+        onJump={tree.onJump}
+        onPick={(id) => void tree.onPick(id)}
+      />
     </section>
   );
 }
@@ -228,14 +279,24 @@ export function MobileSession({
   const github = usePullRequest(ctx, tab === "pr");
   const [visited, setVisited] = useState<Set<MobileTab>>(() => new Set([tab]));
   const [infoOpen, setInfoOpen] = useState(false);
+  const [headerHidden, setHeaderHidden] = useState(false);
   const pending = usePendingInteractions(session.id);
   const d = useComposerDraft(session.id);
+  const tree = useTreeControls(ctx);
   useSubagentRefresh(session);
   useHideBottomNav(true); // Back replaces the bottom navigation here.
   useSwipeBack(tab === "chat" ? back : () => setTab("chat"));
 
   // Changes and Details mount on first visit, then stay mounted.
   useEffect(() => setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))), [tab]);
+  // Always reveal the header when leaving Chat or switching sessions.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset visibility on tab or session change
+  useEffect(() => setHeaderHidden(false), [tab, session.id]);
+  const onScrollDirection = useCallback((dir: "up" | "down" | "bottom") => {
+    if (dir === "up") setHeaderHidden(true);
+    else setHeaderHidden(false);
+  }, []);
+  const hideBar = tab === "chat" && headerHidden;
 
   const latest = useRef(setTab);
   latest.current = setTab;
@@ -301,112 +362,137 @@ export function MobileSession({
   return (
     <CodeContext.Provider value={codeCtx}>
       <div className="absolute inset-0 flex min-w-0 flex-col overflow-x-clip bg-bg">
-        <div className="sticky top-0 z-20 shrink-0 border-b border-border bg-surface safe-pt">
-          {tab === "chat" ? (
-            <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
-              <Link
-                to="/code"
-                onClick={backLinkClick(back)}
-                aria-label="Back to sessions"
-                title="Back to sessions"
-                className={buttonClasses("ghost", "md", "size-11 px-0")}
-              >
-                <ArrowLeft aria-hidden className="size-5" />
-              </Link>
-              <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  onClick={() => setInfoOpen(true)}
-                  className="tap block w-full truncate text-left"
-                >
-                  {session.title}
-                </button>
-              </h1>
-              <StatusChip kind="runtime" value={session.runtime} size="sm" className="shrink-0" />
-              <button
-                type="button"
-                data-testid="session-panel-button"
-                aria-label={
-                  changed > 0
-                    ? `Changes and details, ${changed} changed ${changed === 1 ? "file" : "files"}`
-                    : "Changes and details"
-                }
-                title="Changes and details"
-                onClick={() => setTab("changes")}
-                className={buttonClasses("ghost", "md", "h-11 min-w-11 shrink-0 gap-1 px-2")}
-              >
-                <FileDiff aria-hidden className="size-5" />
-                {changed > 0 && (
-                  <span aria-hidden className="text-xs text-muted tabular-nums">
-                    {changed}
-                  </span>
-                )}
-              </button>
-              <Menu
-                label="Session actions"
-                items={menuItems}
-                trigger={(p) => (
-                  <IconButton
-                    {...p}
-                    label="More actions"
-                    icon={<EllipsisVertical className="size-5" />}
+        <div className="sticky top-0 z-20 shrink-0 bg-surface safe-pt">
+          <div
+            data-testid="mobile-header-shell"
+            data-hidden={hideBar ? "true" : "false"}
+            className={cn(
+              "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+              hideBar
+                ? "pointer-events-none grid-rows-[0fr] opacity-0"
+                : "grid-rows-[1fr] opacity-100",
+            )}
+          >
+            <div className="overflow-hidden border-b border-border">
+              {tab === "chat" ? (
+                <header className="flex min-w-0 items-center gap-0.5 px-1.5 py-1">
+                  <Link
+                    to="/code"
+                    onClick={backLinkClick(back)}
+                    aria-label="Back to sessions"
+                    title="Back to sessions"
+                    className={buttonClasses("ghost", "md", "size-10 px-0")}
+                  >
+                    <ArrowLeft aria-hidden className="size-5" />
+                  </Link>
+                  <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => setInfoOpen(true)}
+                      className="tap block w-full truncate text-left"
+                    >
+                      {session.title}
+                    </button>
+                  </h1>
+                  <StatusChip
+                    kind="runtime"
+                    value={session.runtime}
+                    size="sm"
+                    className="shrink-0"
                   />
-                )}
-              />
-            </header>
-          ) : (
-            <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
-              <button
-                type="button"
-                aria-label={
-                  pending.length > 0
-                    ? `Back to chat, ${pending.length} pending ${pending.length === 1 ? "question" : "questions"}`
-                    : "Back to chat"
-                }
-                title="Back to chat"
-                onClick={() => setTab("chat")}
-                className={buttonClasses("ghost", "md", "relative size-11 shrink-0 px-0")}
-              >
-                <ArrowLeft aria-hidden className="size-5" />
-                {pending.length > 0 && (
-                  <span
-                    aria-hidden
-                    className="absolute top-2 right-2 size-2 rounded-full bg-warning"
+                  {session.nativeHandle && (
+                    <IconButton
+                      label="Conversation tree"
+                      icon={<ListTree className="size-4" />}
+                      onClick={() => tree.setTreeOpen(true)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    data-testid="session-panel-button"
+                    aria-label={
+                      changed > 0
+                        ? `Changes and details, ${changed} changed ${changed === 1 ? "file" : "files"}`
+                        : "Changes and details"
+                    }
+                    title="Changes and details"
+                    onClick={() => setTab("changes")}
+                    className={buttonClasses("ghost", "md", "h-10 min-w-10 shrink-0 gap-1 px-2")}
+                  >
+                    <FileDiff aria-hidden className="size-5" />
+                    {changed > 0 && (
+                      <span aria-hidden className="text-xs text-muted tabular-nums">
+                        {changed}
+                      </span>
+                    )}
+                  </button>
+                  <Menu
+                    label="Session actions"
+                    items={menuItems}
+                    trigger={(p) => (
+                      <IconButton
+                        {...p}
+                        label="More actions"
+                        icon={<EllipsisVertical className="size-5" />}
+                      />
+                    )}
                   />
-                )}
-              </button>
-              {tab === "terminal" ? (
-                <h1 className="min-w-0 flex-1 truncate text-base leading-6 font-semibold">
-                  Terminal
-                </h1>
+                </header>
               ) : (
-                <div className="min-w-0 flex-1 pr-1.5" data-testid="session-panel-tabs">
-                  <SegmentedControl<MobileTab>
-                    label="Session panel"
-                    progress={swipe.progress}
-                    block
-                    value={tab}
-                    onChange={setTab}
-                    options={[
-                      {
-                        value: "changes",
-                        label: "Changes",
-                        badge:
-                          changed > 0 ? (
-                            <CountBadge count={changed} label="changed files" tone="neutral" />
-                          ) : undefined,
-                      },
-                      ...(github.snapshot?.pullRequest || tab === "pr"
-                        ? [{ value: "pr" as const, label: "PR" }]
-                        : []),
-                      { value: "details", label: "Details" },
-                    ]}
-                  />
-                </div>
+                <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
+                  <button
+                    type="button"
+                    aria-label={
+                      pending.length > 0
+                        ? `Back to chat, ${pending.length} pending ${pending.length === 1 ? "question" : "questions"}`
+                        : "Back to chat"
+                    }
+                    title="Back to chat"
+                    onClick={() => setTab("chat")}
+                    className={buttonClasses("ghost", "md", "relative size-11 shrink-0 px-0")}
+                  >
+                    <ArrowLeft aria-hidden className="size-5" />
+                    {pending.length > 0 && (
+                      <span
+                        aria-hidden
+                        className="absolute top-2 right-2 size-2 rounded-full bg-warning"
+                      />
+                    )}
+                  </button>
+                  {tab === "terminal" ? (
+                    <h1 className="min-w-0 flex-1 truncate text-base leading-6 font-semibold">
+                      Terminal
+                    </h1>
+                  ) : (
+                    <div className="min-w-0 flex-1 pr-1.5" data-testid="session-panel-tabs">
+                      <SegmentedControl<MobileTab>
+                        label="Session panel"
+                        progress={swipe.progress}
+                        block
+                        value={tab}
+                        onChange={setTab}
+                        options={[
+                          {
+                            value: "changes",
+                            label: "Changes",
+                            badge:
+                              changed > 0 ? (
+                                <CountBadge count={changed} label="changed files" tone="neutral" />
+                              ) : undefined,
+                          },
+                          ...(github.snapshot?.pullRequest || tab === "pr"
+                            ? [{ value: "pr" as const, label: "PR" }]
+                            : []),
+                          { value: "details", label: "Details" },
+                        ]}
+                      />
+                    </div>
+                  )}
+                </header>
               )}
-            </header>
-          )}
+            </div>
+          </div>
         </div>
         <div ref={swipe.innerRef} {...swipe.bind} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <section
@@ -422,6 +508,8 @@ export function MobileSession({
               interactionReadOnly={interactionReadOnly(ctx)}
               focusInteractionId={focusInteractionId}
               active={tab === "chat"}
+              jumpToEntry={tree.jumpToEntry}
+              onScrollDirection={tab === "chat" ? onScrollDirection : undefined}
               footer={<SessionStatusBar ctx={ctx} actions={actions} />}
             />
             <div data-no-swipe className="contents">
@@ -488,6 +576,16 @@ export function MobileSession({
           <p className="mb-3 text-sm font-medium break-words">{session.title}</p>
           <SessionFacts ctx={ctx} />
         </Sheet>
+        <TreeDialog
+          session={session}
+          mode="tree"
+          open={tree.treeOpen}
+          mobile
+          canRewind={tree.canRewind}
+          onClose={() => tree.setTreeOpen(false)}
+          onJump={tree.onJump}
+          onPick={(id) => void tree.onPick(id)}
+        />
         {actions.dialogs}
       </div>
     </CodeContext.Provider>

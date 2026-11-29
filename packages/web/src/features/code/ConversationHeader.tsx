@@ -10,6 +10,7 @@ import {
   Hand,
   Info,
   Link2,
+  ListTree,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -173,12 +174,14 @@ export function ConversationHeader({
   actions,
   inspector,
   surface,
+  onOpenTree,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
   inspector: { open: boolean; toggle: () => void; label: string };
   /** Chat/Terminal switch, shown when the session has a terminal. */
   surface?: { value: Surface; onChange: (v: Surface) => void } | null;
+  onOpenTree?: () => void;
 }) {
   const { session, project, workspace, task } = ctx;
   const navigate = useNavigate();
@@ -286,6 +289,13 @@ export function ConversationHeader({
             { value: "chat", label: "Chat" },
             { value: "terminal", label: "Terminal" },
           ]}
+        />
+      )}
+      {onOpenTree && (
+        <IconButton
+          label="Conversation tree"
+          icon={<ListTree className="size-4" />}
+          onClick={onOpenTree}
         />
       )}
       <Menu

@@ -1,7 +1,9 @@
 import type { ImportableSession, Session, TreeRow } from "@switchyard/protocol";
 import { useEffect, useState } from "react";
 import { Badge } from "../../components/ui/Badge";
+import { Button } from "../../components/ui/Button";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ErrorState } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
@@ -29,16 +31,31 @@ export interface TreeDialogProps {
   mobile: boolean;
   onClose: () => void;
   onPick: (entryId: string) => void;
+  /** Scroll to an active-branch message in the transcript instead of rewinding/branching. */
+  onJump?: (entryId: string) => void;
+  /** Whether `onPick` rewinds in place (`true`) or creates a branch (`false`). */
+  canRewind?: boolean;
 }
 
-/** Pick a point in the conversation to start a new session from. */
-export function TreeDialog({ session, mode, open, mobile, onClose, onPick }: TreeDialogProps) {
+/** Browse user prompts or the full Pi conversation tree to jump, rewind, or branch. */
+export function TreeDialog({
+  session,
+  mode,
+  open,
+  mobile,
+  onClose,
+  onPick,
+  onJump,
+  canRewind = false,
+}: TreeDialogProps) {
   const [rows, setRows] = useState<TreeRow[] | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [view, setView] = useState<"prompts" | "tree">(onJump ? "prompts" : "tree");
   useEffect(() => {
     if (!open) return;
     setRows(null);
     setError(null);
+    setView(mode === "tree" && onJump ? "prompts" : "tree");
     let live = true;
     codeApi.tree(session.id).then(
       (r) => live && setRows(r.rows),
@@ -47,47 +64,99 @@ export function TreeDialog({ session, mode, open, mobile, onClose, onPick }: Tre
     return () => {
       live = false;
     };
-  }, [open, session.id]);
+  }, [open, session.id, mode, onJump]);
+  const promptRows = rows ? rows.filter((r) => r.role === "user" && r.activeBranch) : [];
   const shown =
     rows === null
       ? []
       : mode === "fork"
-        ? rows.filter((r) => r.role === "user" && r.activeBranch).reverse()
-        : rows;
+        ? [...promptRows].reverse()
+        : view === "prompts"
+          ? promptRows
+          : rows;
+  const pickLabel = canRewind ? "Rewind" : "Branch";
   return (
     <Surface
       mobile={mobile}
       open={open}
       onClose={onClose}
-      title={mode === "fork" ? "Fork from a message" : "Start a new session from…"}
+      title={
+        mode === "fork"
+          ? "Fork from a message"
+          : onJump
+            ? "Conversation tree"
+            : "Start a new session from…"
+      }
     >
+      {mode === "tree" && onJump && (
+        <div className="mb-3">
+          <SegmentedControl<"prompts" | "tree">
+            label="View"
+            block
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "prompts", label: `Prompts (${promptRows.length})` },
+              { value: "tree", label: "Full tree" },
+            ]}
+          />
+        </div>
+      )}
       {error !== null ? (
         <ErrorState compact title="Could not load the conversation" error={errorMessage(error)} />
       ) : rows === null ? (
         <p className="text-sm text-muted">Loading…</p>
       ) : shown.length === 0 ? (
-        <p className="text-sm text-muted">Nothing to branch from yet</p>
+        <p className="text-sm text-muted">
+          {view === "prompts" ? "No prompts yet" : "Nothing to branch from yet"}
+        </p>
       ) : (
         <ul className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto overscroll-contain">
-          {shown.map((r) => (
-            <li key={r.entryId} style={{ paddingLeft: `${Math.min(r.depth, 8) * 12}px` }}>
-              <button
-                type="button"
-                onClick={() => onPick(r.entryId)}
-                className={cn(
-                  "flex w-full min-w-0 items-start gap-2 rounded-md border-l-2 px-2 py-1.5 text-left text-sm hover:bg-surface-2",
-                  r.activeBranch ? "border-accent" : "border-transparent",
-                )}
+          {shown.map((r, idx) => {
+            const canJumpRow = mode === "tree" && !!onJump && r.activeBranch;
+            return (
+              <li
+                key={r.entryId}
+                style={
+                  view === "tree" ? { paddingLeft: `${Math.min(r.depth, 8) * 12}px` } : undefined
+                }
+                className="flex min-w-0 items-center gap-1"
               >
-                <span className="w-8 shrink-0 text-xs text-muted">
-                  {r.role === "user" ? "You" : "Pi"}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{r.text || "(empty)"}</span>
-                {r.label && <Badge>{r.label}</Badge>}
-                {r.leaf && <Badge>current</Badge>}
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canJumpRow) {
+                      onJump(r.entryId);
+                      onClose();
+                    } else {
+                      onPick(r.entryId);
+                    }
+                  }}
+                  className={cn(
+                    "flex min-w-0 flex-1 items-start gap-2 rounded-md border-l-2 px-2 py-1.5 text-left text-sm hover:bg-surface-2",
+                    r.activeBranch ? "border-accent" : "border-transparent",
+                  )}
+                >
+                  <span className="w-8 shrink-0 text-xs text-muted tabular-nums">
+                    {view === "prompts" ? `#${idx + 1}` : r.role === "user" ? "You" : "Pi"}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{r.text || "(empty)"}</span>
+                  {r.label && <Badge>{r.label}</Badge>}
+                  {r.leaf && <Badge>current</Badge>}
+                </button>
+                {canJumpRow && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="shrink-0 text-xs text-muted"
+                    onClick={() => onPick(r.entryId)}
+                  >
+                    {pickLabel}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </Surface>

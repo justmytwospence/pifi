@@ -1,4 +1,4 @@
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, ChevronDown, ChevronUp } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -64,6 +64,10 @@ export interface TranscriptProps {
   /** Quote or comment on selected reply text. */
   onQuote?: (text: string) => void;
   onComment?: (quote: string, comment: string) => void;
+  /** Scroll to and highlight a Pi entry id (from the Conversation Tree / Prompts sheet). */
+  jumpToEntry?: { entryId: string; key: number } | null;
+  /** Reports deliberate scroll direction changes for auto-hiding mobile chrome. */
+  onScrollDirection?: (dir: "up" | "down" | "bottom") => void;
 }
 
 /**
@@ -81,6 +85,8 @@ export function Transcript({
   active = true,
   onQuote,
   onComment,
+  jumpToEntry,
+  onScrollDirection,
 }: TranscriptProps) {
   const t = useTranscript(sessionId);
   const streams = useStreams(sessionId);
@@ -119,10 +125,14 @@ export function Transcript({
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const savedTop = useRef(0);
+  const lastScrollTop = useRef(0);
+  const dirAnchor = useRef(0);
+  const lastDir = useRef<"up" | "down" | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [baselineKey, setBaselineKey] = useState<string | null>(null);
   const prependHeight = useRef<number | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
+  const [highlightItemId, setHighlightItemId] = useState<string | null>(null);
 
   const lastKey = entries.length ? entries[entries.length - 1]!.key : null;
   const firstKey = entries.length ? entries[0]!.key : null;
@@ -135,9 +145,13 @@ export function Transcript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the session changes
   useEffect(() => {
     atBottomRef.current = true;
+    lastScrollTop.current = 0;
+    dirAnchor.current = 0;
+    lastDir.current = null;
     setAtBottom(true);
     setBaselineKey(null);
     prependHeight.current = null;
+    setHighlightItemId(null);
   }, [sessionId]);
 
   const requestOlder = useCallback(() => {
@@ -151,15 +165,38 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el) return;
     if (el.clientHeight === 0) return; // hidden tab
-    savedTop.current = el.scrollTop;
-    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const top = el.scrollTop;
+    savedTop.current = top;
+    const dist = el.scrollHeight - top - el.clientHeight;
     const at = dist <= STICK_THRESHOLD_PX;
     if (at !== atBottomRef.current) {
       atBottomRef.current = at;
       setAtBottom(at);
       setBaselineKey(at ? null : lastKey);
     }
-    if (el.scrollTop < LOAD_OLDER_THRESHOLD_PX) requestOlder();
+    if (onScrollDirection) {
+      if (at) {
+        dirAnchor.current = top;
+        lastDir.current = null;
+        onScrollDirection("bottom");
+      } else if (top > 0 && top + el.clientHeight < el.scrollHeight - 2) {
+        const moving =
+          top < lastScrollTop.current ? "up" : top > lastScrollTop.current ? "down" : null;
+        if (moving && moving !== lastDir.current) {
+          lastDir.current = moving;
+          dirAnchor.current = lastScrollTop.current;
+        }
+        if (moving === "up" && dirAnchor.current - top >= 24) {
+          dirAnchor.current = top;
+          onScrollDirection("up");
+        } else if (moving === "down" && top - dirAnchor.current >= 24) {
+          dirAnchor.current = top;
+          onScrollDirection("down");
+        }
+      }
+    }
+    lastScrollTop.current = top;
+    if (top < LOAD_OLDER_THRESHOLD_PX) requestOlder();
   };
 
   // Stick to the bottom when already there; keep the reading position when older items load.
@@ -261,13 +298,88 @@ export function Transcript({
     return () => clearTimeout(timer);
   }, [highlight]);
 
+  useEffect(() => {
+    if (!highlightItemId) return;
+    const timer = setTimeout(() => setHighlightItemId(null), 2500);
+    return () => clearTimeout(timer);
+  }, [highlightItemId]);
+
+  // Jump to an entry chosen from the Conversation Tree / Prompts sheet.
+  const handledJump = useRef<number | null>(null);
+  const jumpAttempts = useRef(0);
+  useLayoutEffect(() => {
+    if (!jumpToEntry || handledJump.current === jumpToEntry.key || !t.loaded) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const esc =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(jumpToEntry.entryId)
+        : jumpToEntry.entryId.replace(/["\\]/g, "\\$&");
+    const target = scroller.querySelector<HTMLElement>(`[data-entry-id="${esc}"]`);
+    if (!target) {
+      if (t.hasMore && !t.loading && jumpAttempts.current < 5) {
+        jumpAttempts.current++;
+        requestOlder();
+      }
+      return;
+    }
+    handledJump.current = jumpToEntry.key;
+    jumpAttempts.current = 0;
+    atBottomRef.current = false;
+    setAtBottom(false);
+    setBaselineKey(lastKey);
+    scrollWithin(scroller, target, true);
+    const itemId = target.getAttribute("data-user-message");
+    if (itemId) setHighlightItemId(itemId);
+  });
+
   const jumpToLatest = () => {
     const el = scrollRef.current;
     if (!el) return;
     atBottomRef.current = true;
     setAtBottom(true);
     setBaselineKey(null);
+    onScrollDirection?.("bottom");
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+
+  const userMessageCount = useMemo(
+    () => entries.filter((e) => e.type === "item" && e.item.kind === "user").length,
+    [entries],
+  );
+
+  const jumpPrompt = (dir: -1 | 1) => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const nodes = [...scroller.querySelectorAll<HTMLElement>("[data-user-message]")];
+    if (nodes.length === 0) return;
+    const top = scroller.scrollTop;
+    let target: HTMLElement | undefined;
+    if (dir === -1) {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        if (nodes[i]!.offsetTop < top - 4) {
+          target = nodes[i];
+          break;
+        }
+      }
+      if (!target && t.hasMore) {
+        requestOlder();
+        return;
+      }
+    } else {
+      target = nodes.find((n) => n.offsetTop > top + 24);
+      if (!target) {
+        jumpToLatest();
+        return;
+      }
+    }
+    if (!target) return;
+    atBottomRef.current = false;
+    setAtBottom(false);
+    setBaselineKey(lastKey);
+    scroller.scrollTo({ top: Math.max(0, target.offsetTop - 12), behavior: "smooth" });
+    const itemId = target.getAttribute("data-user-message");
+    if (itemId) setHighlightItemId(itemId);
   };
 
   const unseen = atBottom ? 0 : countAfter(entries, baselineKey);
@@ -341,6 +453,7 @@ export function Transcript({
                         sessionId={sessionId}
                         interactionReadOnly={interactionReadOnly}
                         highlightInteractionId={highlight}
+                        highlightItemId={highlightItemId}
                       />
                     )}
                   </div>
@@ -385,6 +498,31 @@ export function Transcript({
             >
               Jump to latest{unseen > 0 ? ` (${unseen})` : ""}
             </Button>
+          </div>
+        )}
+        {(userMessageCount >= 2 || (userMessageCount >= 1 && t.hasMore)) && (
+          <div
+            data-testid="prompt-jump"
+            className="pointer-events-auto absolute right-3 bottom-3 z-10 flex flex-col gap-0.5 rounded-full border border-border/80 bg-surface/90 p-0.5 shadow-pop backdrop-blur-xs"
+          >
+            <button
+              type="button"
+              aria-label="Previous user message"
+              title="Previous user message"
+              onClick={() => jumpPrompt(-1)}
+              className="inline-flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
+            >
+              <ChevronUp aria-hidden className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next user message"
+              title="Next user message"
+              onClick={() => jumpPrompt(1)}
+              className="inline-flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
+            >
+              <ChevronDown aria-hidden className="size-4" />
+            </button>
           </div>
         )}
       </div>

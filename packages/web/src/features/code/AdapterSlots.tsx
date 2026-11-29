@@ -96,18 +96,96 @@ const TRACKER_DOT = {
   attention: "bg-warning",
 } as const;
 
+const TRACKER_PRIORITY: Record<string, number> = {
+  error: 0,
+  running: 1,
+  attention: 2,
+  idle: 3,
+  ok: 4,
+};
+
+function priorityOf(panel: Panel): number {
+  const status = panel.contribution?.tracker?.status;
+  return status ? (TRACKER_PRIORITY[status] ?? 5) : 5;
+}
+
 /** Active work trackers (`role: "activity"` or default) above the composer card. */
 export function TrackerSlot({ sessionId }: { sessionId: string }) {
   const { activity } = useFooterTrackers(sessionId);
+  const { mobile } = useCodeContext();
   const session = useSyncStore((s) => s.sessions[sessionId]);
   const ctx = useSessionContext(session);
   if (!ctx || !activity.length) return null;
+  const sorted = activity
+    .map((p, i) => ({ p, i, prio: priorityOf(p) }))
+    .sort((a, b) => a.prio - b.prio || a.i - b.i)
+    .map((x) => x.p);
+  const limit = mobile ? 3 : 5;
+  const visible = sorted.slice(0, limit);
+  const overflow = sorted.slice(limit);
   return (
     <section aria-label="Trackers" className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {activity.map((p) => (
+      {visible.map((p) => (
         <TrackerPill key={JSON.stringify([p.adapterId, p.contribution?.id])} ctx={ctx} panel={p} />
       ))}
+      {overflow.length > 0 && <TrackerOverflowPill ctx={ctx} panels={overflow} />}
     </section>
+  );
+}
+
+function TrackerOverflowPill({ ctx, panels }: { ctx: SessionContext; panels: Panel[] }) {
+  const [open, setOpen] = useState(false);
+  const { mobile } = useCodeContext();
+  const body = (
+    <div className="flex min-w-0 flex-col divide-y divide-border">
+      {panels.map((p) => (
+        <div
+          key={JSON.stringify([p.adapterId, p.contribution?.id])}
+          className="py-3 first:pt-0 last:pb-0"
+        >
+          <AdapterPanel ctx={ctx} panel={p} bare />
+        </div>
+      ))}
+    </div>
+  );
+  const trigger = (p?: Partial<PopoverTriggerProps>) => (
+    <button
+      type="button"
+      {...p}
+      data-testid="tracker-overflow"
+      aria-label={`${panels.length} more active items`}
+      className="inline-flex min-h-7 shrink-0 items-center rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs font-medium text-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-text"
+    >
+      +{panels.length}
+    </button>
+  );
+  if (mobile) {
+    return (
+      <>
+        {trigger({
+          onClick: () => setOpen(true),
+          "aria-haspopup": "dialog",
+          "aria-expanded": open,
+        })}
+        <Sheet open={open} onClose={() => setOpen(false)} title={`${panels.length} more`}>
+          {body}
+        </Sheet>
+      </>
+    );
+  }
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      side="top"
+      align="start"
+      label={`${panels.length} more active items`}
+      className="w-[min(28rem,calc(100vw-2rem))]"
+      fitViewport
+      trigger={(p) => trigger(p)}
+    >
+      {body}
+    </Popover>
   );
 }
 
