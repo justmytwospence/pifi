@@ -20,10 +20,16 @@ export function AdapterPanel({
   ctx,
   panel,
   allowFrame = false,
+  bare = false,
+  hideTitle = false,
 }: {
   ctx: SessionContext;
   panel: Panel;
   allowFrame?: boolean;
+  /** Render flat without an outer card border/padding (for popovers and sheets). */
+  bare?: boolean;
+  /** Omit the panel header when the enclosing sheet already renders the title. */
+  hideTitle?: boolean;
 }) {
   const { mobile, openFile } = useCodeContext();
   const [busy, setBusy] = useState(false);
@@ -55,13 +61,21 @@ export function AdapterPanel({
   );
   const frame = allowFrame && panel.webRenderer && !mobile && !!ctx.host && available && !disabled;
   return (
-    <article className="flex min-w-0 flex-col gap-2 rounded-md border border-border p-2">
-      <header className="flex min-w-0 items-baseline gap-2">
-        <h4 className="min-w-0 flex-1 truncate text-sm font-medium" title={panel.title}>
-          {panel.title}
-        </h4>
-        <span className="shrink-0 font-mono text-xs text-subtle">{panel.adapterId}</span>
-      </header>
+    <article
+      className={
+        bare
+          ? "flex min-w-0 flex-col gap-3"
+          : "flex min-w-0 flex-col gap-2 rounded-md border border-border p-2"
+      }
+    >
+      {!hideTitle && (
+        <header className="flex min-w-0 items-baseline gap-2">
+          <h4 className="min-w-0 flex-1 truncate text-sm font-medium" title={panel.title}>
+            {panel.title}
+          </h4>
+          <span className="shrink-0 font-mono text-xs text-subtle">{panel.adapterId}</span>
+        </header>
+      )}
       {frame ? (
         <CustomFrame
           hostId={ctx.session.hostId}

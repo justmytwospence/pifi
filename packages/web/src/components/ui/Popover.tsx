@@ -62,7 +62,7 @@ export function Popover({
     const place = () => {
       const rect = btnRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = Math.min(288, window.innerWidth - 16);
+      const width = Math.min(420, window.innerWidth - 16);
       const left = Math.min(Math.max(rect.left, 8), window.innerWidth - width - 8);
       // As tall as the room between the trigger and the screen edge; taller content scrolls inside.
       setFixed(

@@ -3,6 +3,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import {
   type AdapterEffect,
   type AdapterRegistry,
@@ -293,6 +294,7 @@ interface Live {
   adapterRefreshAttempted: string | null;
   nativeDialogOpen: boolean;
   launchPromptPending: boolean;
+  offeredStatusSlots: Set<string>;
   startReady: Promise<void>;
   markStartReady(): void;
 }
@@ -694,6 +696,7 @@ export class SessionSupervisor {
       adapterRefreshAttempted: null,
       nativeDialogOpen: false,
       launchPromptPending: false,
+      offeredStatusSlots: new Set(),
       startReady,
       markStartReady,
     };
@@ -2885,8 +2888,9 @@ export class SessionSupervisor {
   }
 
   /**
-   * Statuses no adapter presented. A coordinator on contract v2 gets one "Status" tracker above
-   * the input; an older one keeps the legacy Status panel.
+   * Statuses no adapter presented. On contract v2 each status gets its own compact tracker chip
+   * above the input instead of being hidden inside one bucket; an older coordinator keeps the
+   * legacy Status panel.
    */
   private offerStatus(l: Live): void {
     const tracker = this.link.negotiatedFeatures.has(ADAPTER_CONTRACT_FEATURE);
@@ -2899,21 +2903,52 @@ export class SessionSupervisor {
       node: tracker ? null : genericStatusPanel(l.statuses),
       mobileFallback: null,
     });
+    // Retire the old single-bucket Status tracker if it was ever present.
     l.genericPanels.offer(STATUS_TRACKER_SLOT, {
       ...base,
       slot: STATUS_TRACKER_SLOT,
       title: "Status",
-      node:
-        tracker && entries.length > 0
-          ? { t: "facts", items: entries.map(([label, value]) => ({ label, value })) }
-          : null,
-      mobileFallback: entries.map(([k, v]) => `${k}: ${v}`).join("\n") || null,
-      contribution: {
-        id: "status",
-        placement: "composer.tracker",
-        tracker: { count: String(entries.length) },
-      },
+      node: null,
+      mobileFallback: null,
+      contribution: { id: "status", placement: "composer.tracker" },
     });
+    const nextSlots = new Set<string>();
+    if (tracker) {
+      for (const [key, raw] of entries) {
+        const clean = stripVTControlCharacters(raw).trim();
+        if (!clean) continue;
+        const safe = key.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 60) || "item";
+        const id = `status-${safe}`;
+        const slot = `@slot/${id}`;
+        nextSlots.add(slot);
+        l.genericPanels.offer(slot, {
+          ...base,
+          slot,
+          title: key.slice(0, 100),
+          node: { t: "text", text: clean },
+          mobileFallback: `${key}: ${clean}`.slice(0, 2000),
+          contribution: {
+            id,
+            placement: "composer.tracker",
+            order: 50,
+            tracker: { step: clean.slice(0, 120) },
+          },
+        });
+      }
+    }
+    for (const prev of l.offeredStatusSlots) {
+      if (nextSlots.has(prev)) continue;
+      const id = prev.slice("@slot/".length);
+      l.genericPanels.offer(prev, {
+        ...base,
+        slot: prev,
+        title: id,
+        node: null,
+        mobileFallback: null,
+        contribution: { id, placement: "composer.tracker" },
+      });
+    }
+    l.offeredStatusSlots = nextSlots;
   }
 
   // ---- internals: adapters ----

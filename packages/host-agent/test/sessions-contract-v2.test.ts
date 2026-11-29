@@ -132,23 +132,22 @@ describe("adapter contract v2 with a coordinator that negotiated it", () => {
     await h.coord.ok({ type: "session.stop", sessionId: id });
   });
 
-  it("shows unclaimed statuses as one Status tracker, not a panel", async () => {
+  it("shows each unclaimed status as its own tracker chip, not a panel", async () => {
     const id = sid();
     await startSession(h, id, work.path, { initialPrompt: "set status please" });
     await h.coord.waitEvent(isSettled(id), 30000, "settled");
     await waitFor(
-      () => panelsOf(h, id).some((p) => p.slot === "@slot/status" && p.node !== null),
+      () => panelsOf(h, id).some((p) => p.slot.startsWith("@slot/status-") && p.node !== null),
       10000,
       "status tracker",
     );
     const status = panelsOf(h, id)
-      .filter((p) => p.slot === "@slot/status" && p.node)
+      .filter((p) => p.slot.startsWith("@slot/status-") && p.node)
       .at(-1)!;
     expect(status).toMatchObject({
       adapterId: "generic",
-      title: "Status",
-      node: { t: "facts" },
-      contribution: { id: "status", placement: "composer.tracker" },
+      node: { t: "text" },
+      contribution: { placement: "composer.tracker" },
     });
     expect(panelsOf(h, id).some((p) => p.slot === "status" && p.node !== null)).toBe(false);
     await h.coord.ok({ type: "session.stop", sessionId: id });

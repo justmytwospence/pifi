@@ -212,7 +212,7 @@ function UserMessage({
       <div
         {...(phone ? press : {})}
         className={cn(
-          "w-full min-w-0 rounded-xl border border-border/80 bg-surface-2 px-3.5 py-2",
+          "w-full min-w-0 rounded-xl border border-border/80 bg-surface-2 px-3 py-2",
           phone && LONG_PRESS_CLASS,
         )}
       >
@@ -233,7 +233,7 @@ function UserMessage({
         ) : null}
       </div>
       {/* Opacity only, so showing the row never changes the height of the transcript. */}
-      <div className="mt-0.5 flex items-center justify-end gap-1 text-xs text-subtle opacity-0 group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100">
+      <div className="mt-0.5 flex items-center justify-start gap-1 text-xs text-subtle opacity-0 group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100">
         <span>{formatTime(item.at)}</span>
         <UserMessageMenu
           item={item}
