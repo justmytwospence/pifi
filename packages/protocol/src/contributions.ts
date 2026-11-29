@@ -20,14 +20,32 @@ export type ContributionPlacement = z.infer<typeof ContributionPlacement>;
 const Id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/);
 const ActionId = z.string().min(1).max(200);
 const Keywords = z.array(z.string().min(1).max(80)).max(20);
+/** Coordinated footer placement tier (`composer.footer.v1`). */
+export const TrackerRole = z.enum(["activity", "control", "metric"]);
+export type TrackerRole = z.infer<typeof TrackerRole>;
+
+/** Optional 1-tap inline action button beside a `composer.tracker` item (`composer.footer.v1`). */
+export const TrackerQuickAction = z
+  .object({
+    id: ActionId,
+    label: z.string().min(1).max(40),
+    tone: z.enum(["default", "primary", "danger"]).optional(),
+  })
+  .strict();
+export type TrackerQuickAction = z.infer<typeof TrackerQuickAction>;
+
 /** What a `composer.tracker` shows beside its title. */
 export const TrackerSummary = z
   .object({
     /** Progress or a count, such as "2/5" or "3". */
-    count: z.string().min(1).max(24).optional(),
+    count: z.string().min(1).max(32).optional(),
     status: z.enum(["idle", "running", "ok", "error", "attention"]).optional(),
     /** The step in progress, such as the current todo. */
-    step: z.string().min(1).max(120).optional(),
+    step: z.string().min(1).max(160).optional(),
+    /** `composer.footer.v1`: placement tier coordinated by Switchyard (default "activity"). */
+    role: TrackerRole.optional(),
+    /** `composer.footer.v1`: optional 1-tap inline action button beside the item. */
+    quickAction: TrackerQuickAction.optional(),
   })
   .strict();
 export type TrackerSummary = z.infer<typeof TrackerSummary>;

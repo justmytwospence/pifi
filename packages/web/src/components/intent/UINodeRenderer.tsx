@@ -407,11 +407,17 @@ function ChecklistView({ node }: { node: Extract<UINode, { t: "checklist" }> }) 
 }
 
 function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
+  const { onRespond, onAction, busy, disabled } = useIntent();
+  const trigger = (id: string) => {
+    if (onRespond) onRespond({ kind: "action", actionId: id });
+    else onAction?.(id);
+  };
+  const canAct = !disabled && (!!onRespond || !!onAction);
   return (
     <ul className="flex min-w-0 flex-col divide-y divide-border text-sm">
       {node.rows.map((row, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
-        <li key={i} className="flex min-w-0 items-center gap-2 py-1.5">
+        <li key={i} className="flex min-w-0 items-center gap-2 py-2">
           <span className="min-w-0 flex-1 truncate" title={row.title}>
             {row.title}
           </span>
@@ -426,6 +432,23 @@ function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
           {row.ref && (
             <span className="shrink-0">
               <RefView refValue={row.ref} label="Open" />
+            </span>
+          )}
+          {canAct && row.actions && row.actions.length > 0 && (
+            <span className="flex shrink-0 items-center gap-1">
+              {row.actions.map((a) => (
+                <Button
+                  key={a.id}
+                  size="sm"
+                  variant={
+                    a.tone === "primary" ? "primary" : a.tone === "danger" ? "danger" : "secondary"
+                  }
+                  disabled={busy || a.disabled === true}
+                  onClick={() => trigger(a.id)}
+                >
+                  {a.label}
+                </Button>
+              ))}
             </span>
           )}
         </li>

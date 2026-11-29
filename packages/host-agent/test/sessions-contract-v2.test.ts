@@ -147,7 +147,7 @@ describe("adapter contract v2 with a coordinator that negotiated it", () => {
     expect(status).toMatchObject({
       adapterId: "generic",
       node: { t: "text" },
-      contribution: { placement: "composer.tracker" },
+      contribution: { placement: "composer.tracker", tracker: { role: "metric" } },
     });
     expect(panelsOf(h, id).some((p) => p.slot === "status" && p.node !== null)).toBe(false);
     await h.coord.ok({ type: "session.stop", sessionId: id });

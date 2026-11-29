@@ -25,6 +25,8 @@ export interface UiReader {
   trackers: boolean;
   /** `composer.suggestion` (`composer.suggestions.v1`). */
   suggestions: boolean;
+  /** Footer roles, quick actions, and per-row actions (`composer.footer.v1`). */
+  footer: boolean;
 }
 
 export const FULL_UI_READER: UiReader = {
@@ -34,6 +36,7 @@ export const FULL_UI_READER: UiReader = {
   nodes: true,
   trackers: true,
   suggestions: true,
+  footer: true,
 };
 /** A reader from before contract v2: typed contributions and cards, nothing newer. */
 export const V1_UI_READER: UiReader = {
@@ -43,17 +46,59 @@ export const V1_UI_READER: UiReader = {
   nodes: false,
   trackers: false,
   suggestions: false,
+  footer: false,
 };
 
 const node = (n: UINode, reader: UiReader): UINode => (reader.nodes ? n : downgradeUINode(n));
+
+function stripRowActions(n: UINode): UINode {
+  switch (n.t) {
+    case "rows":
+      return n.rows.some((r) => r.actions !== undefined)
+        ? {
+            t: "rows",
+            rows: n.rows.map(({ actions: _a, ...rest }) => rest),
+          }
+        : n;
+    case "section": {
+      const children = n.children.map(stripRowActions);
+      return children.some((c, i) => c !== n.children[i]) ? { ...n, children } : n;
+    }
+    case "list": {
+      const items = n.items.map(stripRowActions);
+      return items.some((c, i) => c !== n.items[i]) ? { ...n, items } : n;
+    }
+    case "tabs": {
+      const tabs = n.tabs.map((tab) => {
+        const children = tab.children.map(stripRowActions);
+        return children.some((c, i) => c !== tab.children[i]) ? { ...tab, children } : tab;
+      });
+      return tabs.some((t, i) => t !== n.tabs[i]) ? { ...n, tabs } : n;
+    }
+    default:
+      return n;
+  }
+}
 
 export function projectPanel(panel: Panel, reader: UiReader): Panel {
   let out = panel;
   if (out.node !== null && !reader.nodes) {
     const n = downgradeUINode(out.node);
     if (n !== out.node) out = { ...out, node: n };
+  } else if (out.node !== null && !reader.footer) {
+    const n = stripRowActions(out.node);
+    if (n !== out.node) out = { ...out, node: n };
   }
   const placement = out.contribution?.placement;
+  if (
+    out.contribution?.tracker &&
+    !reader.footer &&
+    (out.contribution.tracker.role !== undefined ||
+      out.contribution.tracker.quickAction !== undefined)
+  ) {
+    const { role: _r, quickAction: _q, ...tracker } = out.contribution.tracker;
+    out = { ...out, contribution: { ...out.contribution, tracker } };
+  }
   if (out.contribution && !reader.trackers && placement === "session.badge") {
     // Nothing older can show a badge: the panel is removed for that reader.
     const { contribution: _c, state: _s, ...rest } = out;

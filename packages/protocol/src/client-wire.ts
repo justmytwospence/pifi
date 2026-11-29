@@ -75,6 +75,8 @@ export const CLIENT_CAPABILITIES = [
   "adapter.trackers.v1",
   /** The client draws `composer.suggestion` contributions in the composer. */
   "composer.suggestions.v1",
+  /** The client coordinates footer roles (`activity | control | metric`), quick actions, and per-row actions. */
+  "composer.footer.v1",
 ] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 

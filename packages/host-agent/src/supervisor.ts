@@ -876,6 +876,7 @@ export class SessionSupervisor {
         for (const effect of effects) this.onAdapterEffect(l, effect);
       });
       this.emitAdapters();
+      await this.reconcileLegacyStatus(l);
       return resourceRuntime;
     } catch (err) {
       next.close();
@@ -2888,8 +2889,56 @@ export class SessionSupervisor {
   }
 
   /**
-   * Statuses no adapter presented. On contract v2 each status gets its own compact tracker chip
-   * above the input instead of being hidden inside one bucket; an older coordinator keeps the
+   * Retire any persisted single-bucket `generic | @slot/status` panel from an earlier host build,
+   * replay its items through the active adapters, and emit individual `metric` chips for whatever
+   * remains unclaimed.
+   */
+  private async reconcileLegacyStatus(l: Live): Promise<void> {
+    const panels = this.panels(l.rec.id);
+    for (const p of panels) {
+      if (p.adapterId === GENERIC_ADAPTER_ID && p.slot.startsWith("@slot/status-") && p.node) {
+        l.offeredStatusSlots.add(p.slot);
+      }
+    }
+    const legacy = panels.find(
+      (p) =>
+        p.adapterId === GENERIC_ADAPTER_ID && p.slot === STATUS_TRACKER_SLOT && p.node !== null,
+    );
+    if (!legacy) return;
+    if (legacy.node?.t === "facts") {
+      for (const item of legacy.node.items) {
+        if (!item.label || !item.value) continue;
+        const presented = (await l.adapters?.onStatus(item.label, item.value)) === true;
+        if (!presented && !l.statuses.has(item.label)) {
+          l.statuses.set(item.label, item.value);
+        }
+      }
+    }
+    this.offerStatus(l);
+  }
+
+  /** Format an unclaimed Pi status key/value for the quiet Status Footer telemetry row. */
+  private formatGenericStatus(
+    key: string,
+    raw: string,
+  ): { title: string; step: string; text: string } {
+    const clean = stripVTControlCharacters(raw).trim();
+    const strippedKey = key.replace(/^pi[-_]/i, "");
+    const first = strippedKey.split(/[-_\s]+/).filter(Boolean)[0] ?? key;
+    const title = first ? first[0]!.toUpperCase() + first.slice(1) : key;
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const step = clean
+      .replace(
+        new RegExp(`^(?:${esc(key)}|${esc(strippedKey)}|${esc(title)})(?:\\s*[:·-]\\s*|\\s+)`, "i"),
+        "",
+      )
+      .trim();
+    return { title: title.slice(0, 100), step: step || clean, text: clean };
+  }
+
+  /**
+   * Statuses no adapter presented. On contract v2 each status gets its own quiet metric chip in
+   * the Status Footer instead of being hidden inside one bucket; an older coordinator keeps the
    * legacy Status panel.
    */
   private offerStatus(l: Live): void {
@@ -2915,8 +2964,8 @@ export class SessionSupervisor {
     const nextSlots = new Set<string>();
     if (tracker) {
       for (const [key, raw] of entries) {
-        const clean = stripVTControlCharacters(raw).trim();
-        if (!clean) continue;
+        const formatted = this.formatGenericStatus(key, raw);
+        if (!formatted.text) continue;
         const safe = key.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 60) || "item";
         const id = `status-${safe}`;
         const slot = `@slot/${id}`;
@@ -2924,14 +2973,14 @@ export class SessionSupervisor {
         l.genericPanels.offer(slot, {
           ...base,
           slot,
-          title: key.slice(0, 100),
-          node: { t: "text", text: clean },
-          mobileFallback: `${key}: ${clean}`.slice(0, 2000),
+          title: formatted.title,
+          node: { t: "text", text: formatted.text },
+          mobileFallback: `${formatted.title}: ${formatted.step}`.slice(0, 2000),
           contribution: {
             id,
             placement: "composer.tracker",
             order: 50,
-            tracker: { step: clean.slice(0, 120) },
+            tracker: { role: "metric", step: formatted.step.slice(0, 160) },
           },
         });
       }

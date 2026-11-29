@@ -1,5 +1,5 @@
 import type { Session, SessionModel, ThinkingLevel } from "@switchyard/protocol";
-import { Brain, Check, Cpu, Shrink } from "lucide-react";
+import { Brain, Check, ChevronDown, Cpu, Shrink } from "lucide-react";
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Overlay";
@@ -430,9 +430,12 @@ export function MobileModelEffortControl({
         icon={<Cpu className="size-3.5" />}
         label={label}
         suffix={
-          hasEffort ? (
-            <span className="shrink-0 text-muted capitalize">· {shortEffort(draft.level)}</span>
-          ) : undefined
+          <>
+            {hasEffort && (
+              <span className="shrink-0 text-muted capitalize">· {shortEffort(draft.level)}</span>
+            )}
+            <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
+          </>
         }
         ariaLabel={ariaLabel}
         disabled={!enabled}
@@ -502,10 +505,13 @@ export function ContextRing({
   session,
   enabled,
   mobile,
+  showPercent = false,
 }: {
   session: Session;
   enabled: boolean;
   mobile: boolean;
+  /** Show the percentage beside the ring (Status Footer). */
+  showPercent?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const meter = contextMeter(session);
@@ -551,12 +557,15 @@ export function ContextRing({
           title={
             session.compacting ? meter.detail : `Context ${meter.label} used · ${meter.detail}`
           }
-          className="tap relative inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className={cn(
+            "tap relative inline-flex h-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text",
+            showPercent ? "gap-1.5 px-2 text-xs tabular-nums" : "w-8",
+          )}
         >
           {session.compacting ? (
             <Spinner className="size-4" />
           ) : (
-            <svg viewBox="0 0 20 20" aria-hidden className={cn("size-5 -rotate-90", tone)}>
+            <svg viewBox="0 0 20 20" aria-hidden className={cn("size-4 shrink-0 -rotate-90", tone)}>
               <circle
                 cx="10"
                 cy="10"
@@ -581,6 +590,9 @@ export function ContextRing({
                 />
               )}
             </svg>
+          )}
+          {showPercent && !session.compacting && meter.percent !== null && (
+            <span className={tone}>{meter.label}</span>
           )}
         </button>
       )}

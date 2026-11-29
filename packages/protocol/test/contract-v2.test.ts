@@ -200,6 +200,52 @@ describe("composer.suggestions.v1", () => {
   });
 });
 
+describe("composer.footer.v1", () => {
+  it("validates tracker role, quickAction, and per-row actions and projects them for older readers", () => {
+    const c = validateContribution("bg", {
+      placement: "composer.tracker",
+      title: "Background",
+      mobileFallback: "1 running",
+      node: {
+        t: "rows",
+        rows: [
+          {
+            title: "dev",
+            status: "running",
+            actions: [{ id: "stop:dev", label: "Stop", tone: "danger" }],
+          },
+        ],
+      },
+      tracker: {
+        count: "1 running",
+        status: "running",
+        role: "activity",
+        quickAction: { id: "stop-all", label: "Stop", tone: "danger" },
+      },
+    });
+    expect(c.descriptor.tracker).toMatchObject({
+      role: "activity",
+      quickAction: { id: "stop-all", label: "Stop", tone: "danger" },
+    });
+    const projected = projectPanel(
+      {
+        sessionId: "s",
+        adapterId: "bg",
+        slot: "@slot/bg",
+        title: "Background",
+        node: c.node,
+        webRenderer: false,
+        mobileFallback: c.mobileFallback,
+        contribution: c.descriptor,
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+      { ...V1_UI_READER, nodes: true, trackers: true, footer: false },
+    );
+    expect(projected.contribution?.tracker).toEqual({ count: "1 running", status: "running" });
+    expect(projected.node).toEqual({ t: "rows", rows: [{ title: "dev", status: "running" }] });
+  });
+});
+
 describe("tool.views.v1", () => {
   it("validates an adapter's view and refuses forms and unknown fields", () => {
     expect(validateToolView({ verb: "Asked", target: "Which?", hide: true })).toEqual({

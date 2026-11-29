@@ -1,11 +1,20 @@
-import { type ContributionPlacement, type Panel, trackerText } from "@switchyard/protocol";
-import { useState } from "react";
+import {
+  type ContributionPlacement,
+  type Panel,
+  type TrackerRole,
+  trackerText,
+} from "@switchyard/protocol";
+import { ChevronDown } from "lucide-react";
+import { Fragment, useState } from "react";
 import { Sheet } from "../../components/ui/Overlay";
 import { Popover, type PopoverTriggerProps } from "../../components/ui/Popover";
 import { Spinner } from "../../components/ui/Spinner";
+import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
+import { errorMessage } from "../../sync/api";
 import { useContributions, useSyncStore } from "../../sync/store";
-import { AdapterPanel } from "./AdapterPanel";
+import { AdapterPanel, isAdapterViewStale } from "./AdapterPanel";
+import { codeApi } from "./api";
 import { useCodeContext } from "./context";
 import { type SessionContext, useSessionContext } from "./hooks";
 
@@ -14,6 +23,28 @@ export function useAdapterSlot(
   placement: ContributionPlacement,
 ): Panel[] {
   return useContributions(sessionId).filter((p) => p.contribution?.placement === placement);
+}
+
+export function trackerRole(panel: Panel): TrackerRole {
+  return panel.contribution?.tracker?.role ?? "activity";
+}
+
+export function useFooterTrackers(sessionId: string | null | undefined): {
+  activity: Panel[];
+  controls: Panel[];
+  metrics: Panel[];
+} {
+  const panels = useAdapterSlot(sessionId, "composer.tracker");
+  const activity: Panel[] = [];
+  const controls: Panel[] = [];
+  const metrics: Panel[] = [];
+  for (const p of panels) {
+    const role = trackerRole(p);
+    if (role === "control") controls.push(p);
+    else if (role === "metric") metrics.push(p);
+    else activity.push(p);
+  }
+  return { activity, controls, metrics };
 }
 
 /** Navigator/sidebar and composer contributions only render for the selected session. */
@@ -30,13 +61,19 @@ export function AdapterSlot({
   if (!ctx || !panels.length) return null;
   if (placement === "composer.pill")
     return (
-      <section aria-label="Adapter pills" className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {panels.map((p) => (
-          <AdapterPill
-            key={JSON.stringify([p.adapterId, p.contribution?.id])}
-            ctx={ctx}
-            panel={p}
-          />
+      <section
+        aria-label="Adapter pills"
+        className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+      >
+        {panels.map((p, i) => (
+          <Fragment key={JSON.stringify([p.adapterId, p.contribution?.id])}>
+            {i > 0 && (
+              <span aria-hidden className="text-xs text-subtle/60 select-none">
+                ·
+              </span>
+            )}
+            <AdapterPill ctx={ctx} panel={p} />
+          </Fragment>
         ))}
       </section>
     );
@@ -59,51 +96,145 @@ const TRACKER_DOT = {
   attention: "bg-warning",
 } as const;
 
-/** `composer.tracker` contributions: live summaries above the input, each opening its detail. */
+/** Active work trackers (`role: "activity"` or default) above the composer card. */
 export function TrackerSlot({ sessionId }: { sessionId: string }) {
-  const panels = useAdapterSlot(sessionId, "composer.tracker");
+  const { activity } = useFooterTrackers(sessionId);
   const session = useSyncStore((s) => s.sessions[sessionId]);
   const ctx = useSessionContext(session);
-  if (!ctx || !panels.length) return null;
+  if (!ctx || !activity.length) return null;
   return (
     <section aria-label="Trackers" className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {panels.map((p) => (
+      {activity.map((p) => (
         <TrackerPill key={JSON.stringify([p.adapterId, p.contribution?.id])} ctx={ctx} panel={p} />
       ))}
     </section>
   );
 }
 
-function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
-  const [open, setOpen] = useState(false);
-  const { mobile } = useCodeContext();
-  const tracker = panel.contribution?.tracker;
-  const status = tracker?.status;
-  const chip = (p?: Partial<PopoverTriggerProps>) => (
+/** Interactive plugin controls (`role: "control"`) in the Status Footer beside Model & Context. */
+export function FooterControlSlot({ sessionId }: { sessionId: string }) {
+  const { controls } = useFooterTrackers(sessionId);
+  const session = useSyncStore((s) => s.sessions[sessionId]);
+  const ctx = useSessionContext(session);
+  if (!ctx || !controls.length) return null;
+  return (
+    <section
+      aria-label="Plugin controls"
+      className="inline-flex min-w-0 flex-wrap items-center gap-1"
+    >
+      {controls.map((p) => (
+        <FooterControlChip
+          key={JSON.stringify([p.adapterId, p.contribution?.id])}
+          ctx={ctx}
+          panel={p}
+        />
+      ))}
+    </section>
+  );
+}
+
+/** Quiet, borderless tappable telemetry items (`role: "metric"`) in the Status Footer. */
+export function FooterMetricSlot({ sessionId }: { sessionId: string }) {
+  const { metrics } = useFooterTrackers(sessionId);
+  const session = useSyncStore((s) => s.sessions[sessionId]);
+  const ctx = useSessionContext(session);
+  if (!ctx || !metrics.length) return null;
+  return (
+    <section
+      aria-label="Session telemetry"
+      className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
+    >
+      {metrics.map((p, i) => (
+        <Fragment key={JSON.stringify([p.adapterId, p.contribution?.id])}>
+          {i > 0 && (
+            <span aria-hidden className="text-xs text-subtle/60 select-none">
+              ·
+            </span>
+          )}
+          <FooterMetricItem ctx={ctx} panel={p} />
+        </Fragment>
+      ))}
+    </section>
+  );
+}
+
+function QuickActionButton({
+  ctx,
+  panel,
+  action,
+}: {
+  ctx: SessionContext;
+  panel: Panel;
+  action: NonNullable<NonNullable<Panel["contribution"]>["tracker"]>["quickAction"];
+}) {
+  const [busy, setBusy] = useState(false);
+  if (!action) return null;
+  const stale = isAdapterViewStale(panel.adapterGeneration, ctx.session.adapterGeneration);
+  const disabled =
+    busy ||
+    stale ||
+    ctx.session.readOnly ||
+    ctx.session.archivedAt !== null ||
+    ctx.link !== "connected";
+  const run = async () => {
+    if (disabled) return;
+    setBusy(true);
+    try {
+      await codeApi.adapterAction(
+        ctx.session.id,
+        panel.adapterId,
+        action.id,
+        undefined,
+        panel.adapterGeneration,
+      );
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
     <button
       type="button"
-      {...p}
-      data-testid="tracker"
-      data-status={status}
-      title={trackerText(panel.title, tracker)}
-      className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
+      disabled={disabled}
+      onClick={() => void run()}
+      className={cn(
+        "inline-flex h-6 shrink-0 items-center rounded-full px-2 text-[11px] font-medium transition-colors disabled:opacity-50",
+        action.tone === "danger"
+          ? "text-danger hover:bg-danger-soft"
+          : action.tone === "primary"
+            ? "text-accent hover:bg-accent-soft"
+            : "text-muted hover:bg-surface-2 hover:text-text",
+      )}
     >
-      {status === "running" ? (
-        <Spinner className="size-3 text-info" />
-      ) : status ? (
-        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])} />
-      ) : null}
-      <span className="shrink-0 text-text">{panel.title}</span>
-      {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
-      {tracker?.step && <span className="min-w-0 truncate">· {tracker.step}</span>}
-      {status && status !== "running" && <span className="sr-only">({status})</span>}
+      {action.label}
     </button>
   );
+}
+
+function DetailSurface({
+  ctx,
+  panel,
+  open,
+  onOpenChange,
+  trigger,
+}: {
+  ctx: SessionContext;
+  panel: Panel;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger: (p?: Partial<PopoverTriggerProps>) => React.ReactNode;
+}) {
+  const { mobile } = useCodeContext();
   if (mobile) {
     return (
       <>
-        {chip({ onClick: () => setOpen(true), "aria-haspopup": "dialog", "aria-expanded": open })}
-        <Sheet open={open} onClose={() => setOpen(false)} title={panel.title}>
+        {trigger({
+          onClick: () => onOpenChange(true),
+          "aria-haspopup": "dialog",
+          "aria-expanded": open,
+        })}
+        <Sheet open={open} onClose={() => onOpenChange(false)} title={panel.title}>
           <AdapterPanel ctx={ctx} panel={panel} bare hideTitle />
         </Sheet>
       </>
@@ -112,61 +243,173 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
   return (
     <Popover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={onOpenChange}
       side="top"
       align="start"
       label={panel.title}
       className="w-[min(28rem,calc(100vw-2rem))]"
       fitViewport
-      trigger={(p) => chip(p)}
+      trigger={(p) => trigger(p)}
     >
       <AdapterPanel ctx={ctx} panel={panel} bare />
     </Popover>
   );
 }
 
-/** One adapter pill in the composer's tracker row: its short text, and its whole panel on demand. */
+function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
+  const [open, setOpen] = useState(false);
+  const tracker = panel.contribution?.tracker;
+  const status = tracker?.status;
+  const quick = tracker?.quickAction;
+  const trigger = (
+    <DetailSurface
+      ctx={ctx}
+      panel={panel}
+      open={open}
+      onOpenChange={setOpen}
+      trigger={(p) => (
+        <button
+          type="button"
+          {...p}
+          data-testid="tracker"
+          data-status={status}
+          title={trackerText(panel.title, tracker)}
+          className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
+        >
+          {status === "running" ? (
+            <Spinner className="size-3 text-info" />
+          ) : status ? (
+            <span
+              aria-hidden
+              className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])}
+            />
+          ) : null}
+          <span className="shrink-0 text-text">{panel.title}</span>
+          {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
+          {tracker?.step && <span className="min-w-0 truncate">· {tracker.step}</span>}
+          {status && status !== "running" && <span className="sr-only">({status})</span>}
+        </button>
+      )}
+    />
+  );
+  if (!quick) return trigger;
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-0.5">
+      {trigger}
+      <QuickActionButton ctx={ctx} panel={panel} action={quick} />
+    </span>
+  );
+}
+
+function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
+  const [open, setOpen] = useState(false);
+  const tracker = panel.contribution?.tracker;
+  const status = tracker?.status;
+  const quick = tracker?.quickAction;
+  const primary = tracker?.count ?? panel.title;
+  const trigger = (
+    <DetailSurface
+      ctx={ctx}
+      panel={panel}
+      open={open}
+      onOpenChange={setOpen}
+      trigger={(p) => (
+        <button
+          type="button"
+          {...p}
+          data-testid="tracker"
+          data-status={status}
+          title={trackerText(panel.title, tracker)}
+          className="tap inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
+        >
+          {status === "running" ? (
+            <Spinner className="size-3 text-info" />
+          ) : status ? (
+            <span
+              aria-hidden
+              className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])}
+            />
+          ) : null}
+          {tracker?.count && <span className="sr-only">{panel.title} </span>}
+          <span className="min-w-0 truncate text-text">{primary}</span>
+          {tracker?.step && <span className="min-w-0 truncate text-muted">· {tracker.step}</span>}
+          <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
+          {status && status !== "running" && <span className="sr-only">({status})</span>}
+        </button>
+      )}
+    />
+  );
+  if (!quick) return trigger;
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-0.5">
+      {trigger}
+      <QuickActionButton ctx={ctx} panel={panel} action={quick} />
+    </span>
+  );
+}
+
+function FooterMetricItem({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
+  const [open, setOpen] = useState(false);
+  const tracker = panel.contribution?.tracker;
+  const status = tracker?.status;
+  return (
+    <DetailSurface
+      ctx={ctx}
+      panel={panel}
+      open={open}
+      onOpenChange={setOpen}
+      trigger={(p) => (
+        <button
+          type="button"
+          {...p}
+          data-testid="tracker"
+          data-status={status}
+          title={trackerText(panel.title, tracker)}
+          className="inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text"
+        >
+          {status === "running" ? (
+            <Spinner className="size-3 text-info" />
+          ) : status && status !== "idle" && status !== "ok" ? (
+            <span
+              aria-hidden
+              className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])}
+            />
+          ) : null}
+          <span className="shrink-0 font-medium text-muted">{panel.title}</span>
+          {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
+          {tracker?.step && <span className="min-w-0 truncate">{tracker.step}</span>}
+          {status && status !== "running" && <span className="sr-only">({status})</span>}
+        </button>
+      )}
+    />
+  );
+}
+
+/** One adapter pill in the Status Footer's telemetry row: its short text, and its panel on demand. */
 function AdapterPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
   const [open, setOpen] = useState(false);
-  const { mobile } = useCodeContext();
   const text =
     panel.node?.t === "text"
       ? panel.node.text
       : panel.node?.t === "progress"
         ? panel.node.label
         : panel.title;
-  const chip = (p?: Partial<PopoverTriggerProps>) => (
-    <button
-      type="button"
-      {...p}
-      title={panel.title}
-      className="inline-flex min-h-7 max-w-full min-w-0 items-center rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
-    >
-      <span className="min-w-0 truncate">{text}</span>
-    </button>
-  );
-  if (mobile) {
-    return (
-      <>
-        {chip({ onClick: () => setOpen(true), "aria-haspopup": "dialog", "aria-expanded": open })}
-        <Sheet open={open} onClose={() => setOpen(false)} title={panel.title}>
-          <AdapterPanel ctx={ctx} panel={panel} bare hideTitle />
-        </Sheet>
-      </>
-    );
-  }
   return (
-    <Popover
+    <DetailSurface
+      ctx={ctx}
+      panel={panel}
       open={open}
       onOpenChange={setOpen}
-      side="top"
-      align="start"
-      label={panel.title}
-      className="w-[min(28rem,calc(100vw-2rem))]"
-      fitViewport
-      trigger={(p) => chip(p)}
-    >
-      <AdapterPanel ctx={ctx} panel={panel} bare />
-    </Popover>
+      trigger={(p) => (
+        <button
+          type="button"
+          {...p}
+          title={panel.title}
+          className="inline-flex min-h-6 max-w-full min-w-0 items-center rounded px-1 py-0.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text"
+        >
+          <span className="min-w-0 truncate">{text}</span>
+        </button>
+      )}
+    />
   );
 }

@@ -30,6 +30,8 @@ export const ADAPTER_FEATURES = [
   "composer.suggestions.v1",
   /** `ctx.runCommand` dispatches Pi slash commands from `onAction`, and `actions` supports `label`, `layout`, `active` and `disabled`. */
   "adapter.commands.v1",
+  /** `TrackerSummary.role`, `TrackerSummary.quickAction`, and `UIRow.actions` validate and coordinate in the Status Footer. */
+  "composer.footer.v1",
 ] as const;
 export type AdapterFeature = (typeof ADAPTER_FEATURES)[number];
 

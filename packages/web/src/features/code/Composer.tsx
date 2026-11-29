@@ -33,7 +33,14 @@ import { errorMessage } from "../../sync/api";
 import { useContributions, useSyncStore } from "../../sync/store";
 import { paletteNavigationDelta } from "../palette/shortcuts";
 import { AdapterCommandDialog, type AdapterCommandRequest } from "./AdapterCommandDialog";
-import { AdapterSlot, TrackerSlot, useAdapterSlot } from "./AdapterSlots";
+import {
+  AdapterSlot,
+  FooterControlSlot,
+  FooterMetricSlot,
+  TrackerSlot,
+  useAdapterSlot,
+  useFooterTrackers,
+} from "./AdapterSlots";
 import { adapterCommandError, adapterCommandName } from "./adapterIdentity";
 import { codeApi, type PromptMode } from "./api";
 import { applyPrefill, canNavigate, useOpenBranch } from "./branching";
@@ -124,7 +131,11 @@ export function Composer({
   const [queueOpen, setQueueOpen] = useState(false);
   const { openInspector } = useCodeContext();
   const pillPanels = useAdapterSlot(session.id, "composer.pill");
-  const trackerPanels = useAdapterSlot(session.id, "composer.tracker");
+  const {
+    activity: activityTrackers,
+    controls: controlTrackers,
+    metrics: metricTrackers,
+  } = useFooterTrackers(session.id);
   const suggestionPanels = useAdapterSlot(session.id, "composer.suggestion");
   const [dismissedSuggestionKey, setDismissedSuggestionKey] = useState<string | null>(null);
   const CommandSurface = mobile ? Sheet : Dialog;
@@ -628,7 +639,7 @@ export function Composer({
       <div className="mx-auto flex w-full max-w-[80ch] min-w-0 flex-col gap-2">
         {dock?.({ collapsed: mobile && focused })}
 
-        {((ctx.workspace && !mobile) || pillPanels.length > 0 || trackerPanels.length > 0) && (
+        {((ctx.workspace && !mobile) || activityTrackers.length > 0) && (
           <div data-testid="tracker-bar" className="flex min-w-0 flex-wrap items-center gap-1.5">
             {/* A phone has this in its header. */}
             {ctx.workspace && openInspector && !mobile && (
@@ -644,7 +655,6 @@ export function Composer({
               </button>
             )}
             <TrackerSlot sessionId={session.id} />
-            <AdapterSlot sessionId={session.id} placement="composer.pill" />
           </div>
         )}
 
@@ -965,7 +975,7 @@ export function Composer({
             />
           </div>
 
-          <div className="flex min-w-0 items-center gap-1 px-2 pt-1 pb-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 px-2 pt-1 pb-2">
             <input
               ref={fileRef}
               type="file"
@@ -988,110 +998,140 @@ export function Composer({
                 e.target.value = "";
               }}
             />
-            <Menu
-              side="top"
-              align="start"
-              label="Add"
-              items={addItems}
-              trigger={(p) => (
+            <div className="flex min-w-0 items-center gap-1">
+              <Menu
+                side="top"
+                align="start"
+                label="Add"
+                items={addItems}
+                trigger={(p) => (
+                  <IconButton
+                    {...p}
+                    label="Add"
+                    icon={<Plus className="size-4" />}
+                    className="rounded-full"
+                    disabled={session.readOnly}
+                  />
+                )}
+              />
+              {mobile && !session.readOnly && (
                 <IconButton
-                  {...p}
-                  label="Add"
-                  icon={<Plus className="size-4" />}
+                  label="Commands"
+                  icon={<Slash className="size-4" />}
                   className="rounded-full"
-                  disabled={session.readOnly}
+                  onClick={openCommands}
                 />
               )}
-            />
-            {mobile && !session.readOnly && (
-              <IconButton
-                label="Commands"
-                icon={<Slash className="size-4" />}
-                className="rounded-full"
-                onClick={openCommands}
-              />
-            )}
-            {dictation.supported && (
-              <IconButton
-                label={dictation.listening ? "Stop dictation" : "Dictate"}
-                icon={
-                  dictation.listening ? <MicOff className="size-4" /> : <Mic className="size-4" />
-                }
-                variant={dictation.listening ? "danger" : "ghost"}
-                className="rounded-full"
-                aria-pressed={dictation.listening}
-                disabled={session.readOnly}
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
-              />
-            )}
-            {pills ? (
-              <div
-                data-testid="session-controls"
-                className="flex min-w-0 flex-1 items-center gap-1 max-md:overflow-hidden"
-              >
-                {pills}
-              </div>
-            ) : (
-              <>
-                <span
-                  className="hidden min-w-0 flex-1 truncate text-xs text-muted sm:inline"
-                  title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
+              {dictation.supported && (
+                <IconButton
+                  label={dictation.listening ? "Stop dictation" : "Dictate"}
+                  icon={
+                    dictation.listening ? <MicOff className="size-4" /> : <Mic className="size-4" />
+                  }
+                  variant={dictation.listening ? "danger" : "ghost"}
+                  className="rounded-full"
+                  aria-pressed={dictation.listening}
+                  disabled={session.readOnly}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
+                />
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {running && hasContent && stop?.can && (
+                <IconButton
+                  size="sm"
+                  label="Stop"
+                  disabled={stop.busy}
+                  onClick={stop.request}
+                  icon={<Square className="size-3.5 fill-current" />}
+                />
+              )}
+              {showStop && stop ? (
+                <button
+                  type="button"
+                  aria-label="Stop"
+                  title="Stop"
+                  disabled={stop.busy}
+                  onClick={stop.request}
+                  className={cn(
+                    ROUND,
+                    "border border-border-strong bg-surface-2 text-text hover:bg-border",
+                  )}
                 >
-                  {modelSummary(session)}
-                </span>
-                <span className="min-w-0 flex-1 sm:hidden" />
-              </>
-            )}
-            {controls && session.model && (
-              <ContextRing session={session} enabled={controls} mobile={mobile} />
-            )}
-            {running && hasContent && stop?.can && (
-              <IconButton
-                size="sm"
-                label="Stop"
-                disabled={stop.busy}
-                onClick={stop.request}
-                icon={<Square className="size-3.5 fill-current" />}
-              />
-            )}
-            {showStop && stop ? (
-              <button
-                type="button"
-                aria-label="Stop"
-                title="Stop"
-                disabled={stop.busy}
-                onClick={stop.request}
-                className={cn(
-                  ROUND,
-                  "border border-border-strong bg-surface-2 text-text hover:bg-border",
-                )}
-              >
-                <Square aria-hidden className="size-3.5 fill-current" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="send"
-                aria-label={SEND_LABEL[primaryMode ?? "prompt"]}
-                title={sendTitle}
-                aria-busy={busy !== null || undefined}
-                disabled={!!block || noText || !!commandProblem || !primaryMode || busy !== null}
-                onClick={() => primaryMode && void send(primaryMode)}
-                {...(primaryMode
-                  ? tapToSend(primaryMode, !block && !noText && !commandProblem && busy === null)
-                  : {})}
-                className={cn(ROUND, "bg-accent text-accent-fg hover:bg-accent-hover")}
-              >
-                {busy !== null ? (
-                  <Spinner className="size-4" />
-                ) : (
-                  <ArrowUp aria-hidden className="size-4" />
-                )}
-              </button>
-            )}
+                  <Square aria-hidden className="size-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="send"
+                  aria-label={SEND_LABEL[primaryMode ?? "prompt"]}
+                  title={sendTitle}
+                  aria-busy={busy !== null || undefined}
+                  disabled={!!block || noText || !!commandProblem || !primaryMode || busy !== null}
+                  onClick={() => primaryMode && void send(primaryMode)}
+                  {...(primaryMode
+                    ? tapToSend(primaryMode, !block && !noText && !commandProblem && busy === null)
+                    : {})}
+                  className={cn(ROUND, "bg-accent text-accent-fg hover:bg-accent-hover")}
+                >
+                  {busy !== null ? (
+                    <Spinner className="size-4" />
+                  ) : (
+                    <ArrowUp aria-hidden className="size-4" />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         </div>
+
+        {(pills ||
+          (controls && session.model) ||
+          controlTrackers.length > 0 ||
+          metricTrackers.length > 0 ||
+          pillPanels.length > 0 ||
+          (!pills && modelSummary(session))) && (
+          <div data-testid="status-footer" className="flex min-w-0 flex-col gap-0.5 px-0.5">
+            {(pills ||
+              (controls && session.model) ||
+              controlTrackers.length > 0 ||
+              (!pills && modelSummary(session))) && (
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+                {pills ? (
+                  <div
+                    data-testid="session-controls"
+                    className="inline-flex max-w-full min-w-0 items-center gap-1"
+                  >
+                    {pills}
+                  </div>
+                ) : (
+                  <span
+                    className="min-w-0 truncate px-1 text-xs text-muted"
+                    title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
+                  >
+                    {modelSummary(session)}
+                  </span>
+                )}
+                {controls && session.model && (
+                  <ContextRing session={session} enabled={controls} mobile={mobile} showPercent />
+                )}
+                <FooterControlSlot sessionId={session.id} />
+              </div>
+            )}
+            {(metricTrackers.length > 0 || pillPanels.length > 0) && (
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
+                <FooterMetricSlot sessionId={session.id} />
+                {metricTrackers.length > 0 && pillPanels.length > 0 && (
+                  <span aria-hidden className="text-xs text-subtle/60 select-none">
+                    ·
+                  </span>
+                )}
+                <AdapterSlot sessionId={session.id} placement="composer.pill" />
+              </div>
+            )}
+          </div>
+        )}
         {dictation.listening && (
           <p className="text-xs text-muted" aria-live="polite">
             Listening… {dictation.interim}

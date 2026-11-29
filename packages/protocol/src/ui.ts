@@ -72,6 +72,8 @@ export interface UIRow {
   meta?: string;
   /** What "Open" opens. */
   ref?: UIRef;
+  /** `composer.footer.v1`: inline per-row action buttons dispatched to `onAction`. */
+  actions?: { id: string; label: string; tone?: ActionTone; disabled?: boolean }[];
 }
 
 export type UINode =
@@ -254,6 +256,17 @@ export const UINodeSchema: z.ZodType<UINode> = z.lazy(() =>
           tone: ToneSchema.optional(),
           meta: z.string().optional(),
           ref: RefSchema.optional(),
+          actions: z
+            .array(
+              z.object({
+                id: z.string().min(1).max(200),
+                label: z.string().min(1).max(60),
+                tone: z.enum(["default", "primary", "danger"]).optional(),
+                disabled: z.boolean().optional(),
+              }),
+            )
+            .max(4)
+            .optional(),
         }),
       ),
     }),

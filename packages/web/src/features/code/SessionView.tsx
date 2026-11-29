@@ -301,7 +301,7 @@ export function MobileSession({
   return (
     <CodeContext.Provider value={codeCtx}>
       <div className="absolute inset-0 flex min-w-0 flex-col overflow-x-clip bg-bg">
-        <div className="shrink-0 border-b border-border bg-surface safe-pt">
+        <div className="sticky top-0 z-20 shrink-0 border-b border-border bg-surface safe-pt">
           {tab === "chat" ? (
             <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
               <Link
