@@ -1,6 +1,6 @@
 {
   "name": "@switchyard/pi-runtime",
-  "version": "0.28.1",
+  "version": "0.28.2",
   "license": "MIT",
   "private": true,
   "type": "module",
