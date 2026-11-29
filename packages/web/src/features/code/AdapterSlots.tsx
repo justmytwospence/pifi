@@ -26,14 +26,9 @@ export function AdapterSlot({
   const session = useSyncStore((s) => (sessionId ? s.sessions[sessionId] : undefined));
   const ctx = useSessionContext(session);
   if (!ctx || !panels.length) return null;
-  // The pills' touch targets reach 10 px above and below them: the row's padding holds them, so
-  // it scrolls sideways only and never wobbles up and down on a phone.
   if (placement === "composer.pill")
     return (
-      <section
-        aria-label="Adapter pills"
-        className="-my-2.5 flex min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain py-2.5"
-      >
+      <section aria-label="Adapter pills" className="flex min-w-0 flex-wrap items-center gap-1.5">
         {panels.map((p) => (
           <AdapterPill
             key={JSON.stringify([p.adapterId, p.contribution?.id])}
@@ -69,10 +64,7 @@ export function TrackerSlot({ sessionId }: { sessionId: string }) {
   const ctx = useSessionContext(session);
   if (!ctx || !panels.length) return null;
   return (
-    <section
-      aria-label="Trackers"
-      className="-my-2.5 flex min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain py-2.5"
-    >
+    <section aria-label="Trackers" className="flex min-w-0 flex-wrap items-center gap-1.5">
       {panels.map((p) => (
         <TrackerPill key={JSON.stringify([p.adapterId, p.contribution?.id])} ctx={ctx} panel={p} />
       ))}
@@ -99,7 +91,7 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
           data-testid="tracker"
           data-status={status}
           title={trackerText(panel.title, tracker)}
-          className="relative inline-flex h-6 max-w-64 min-w-0 shrink-0 items-center gap-1.5 rounded-full border border-border px-2 text-xs text-muted hover:bg-surface-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-['']"
+          className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
         >
           {status === "running" ? (
             <Spinner className="size-3 text-info" />
@@ -144,7 +136,7 @@ function AdapterPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
           type="button"
           {...p}
           title={panel.title}
-          className="relative inline-flex h-6 max-w-44 min-w-0 shrink-0 items-center rounded-full border border-border px-2 text-xs text-muted hover:bg-surface-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-['']"
+          className="inline-flex min-h-7 max-w-full min-w-0 items-center rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
         >
           <span className="min-w-0 truncate">{text}</span>
         </button>

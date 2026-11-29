@@ -66,6 +66,15 @@ test("session-scoped slots, palette and namespaced form", async ({
   await expect(page.getByTestId("inspector").getByText("Hidden slots fixture")).toHaveCount(0);
   const composer = page.getByTestId("composer");
   const draft = composer.getByRole("textbox", { name: "Message to Pi" });
+  const suggestionChip = composer.getByTestId("suggestion-chip");
+  await expect(suggestionChip).toContainText("Run the checks");
+  await suggestionChip.click();
+  await expect(draft).toHaveValue("Run the checks");
+  await expect(suggestionChip).toHaveCount(0);
+  await draft.fill("");
+  await expect(suggestionChip).toBeVisible();
+  await composer.getByRole("button", { name: "Dismiss suggestion" }).click();
+  await expect(suggestionChip).toHaveCount(0);
   await draft.fill("/adapter:slots:note");
   await composer.getByRole("button", { name: "Send", exact: true }).click();
   const command = page.getByRole("dialog", { name: "Slots command" });

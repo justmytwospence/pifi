@@ -388,25 +388,23 @@ test.describe("mobile coding view", () => {
     expect((await model.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await noOverflow();
     await model.tap();
-    const dialog = page.getByRole("dialog", { name: "Model" });
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: /Mock 2/ }).tap();
-    await expect(dialog).toHaveCount(0);
-    const effort = controls.getByRole("button", { name: /^Effort: / });
-    expect((await effort.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await noOverflow();
-    await effort.tap();
-    const sheet = page.getByRole("dialog", { name: "Effort" });
+    const sheet = page.getByRole("dialog", { name: "Model & effort" });
     await expect(sheet).toBeVisible();
     const box = (await sheet.boundingBox())!;
     const vw = await page.evaluate(() => window.innerWidth);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(vw);
     await noOverflow();
+    await sheet.getByRole("button", { name: /Mock 2/ }).tap();
+    await expect(sheet).toHaveCount(0);
+    const updatedModel = controls.getByRole("button", { name: /^Model: Mock 2/ });
+    await updatedModel.tap();
+    const effortSheet = page.getByRole("dialog", { name: "Model & effort" });
+    await expect(effortSheet).toBeVisible();
     const sent = page.waitForRequest(
       (r) => r.method() === "POST" && r.url().endsWith(`/api/sessions/${id}/thinking`),
     );
-    await sheet.getByRole("slider", { name: "Effort" }).evaluate((el: HTMLInputElement) => {
+    await effortSheet.getByRole("slider", { name: "Effort" }).evaluate((el: HTMLInputElement) => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
       set.call(el, "4");
       el.dispatchEvent(new Event("input", { bubbles: true }));

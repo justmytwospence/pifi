@@ -36,7 +36,7 @@ interface PillProps {
   [aria: `aria-${string}`]: unknown;
 }
 
-/** Compact chip for the composer's action row (44 px tall on touch screens via `.tap`). */
+/** Compact ghost chip for the composer's action row (44 px tall on touch screens via `.tap`). */
 function ControlPill({
   icon,
   label,
@@ -45,8 +45,9 @@ function ControlPill({
   iconOnly,
   title,
   className,
+  suffix,
   ...trigger
-}: PillProps) {
+}: PillProps & { suffix?: ReactNode }) {
   return (
     <button
       type="button"
@@ -54,16 +55,17 @@ function ControlPill({
       aria-label={ariaLabel}
       title={title}
       className={cn(
-        "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md bg-surface-2 text-xs font-medium text-text transition-colors hover:bg-border disabled:opacity-55",
+        "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:opacity-55",
         iconOnly ? "w-8 justify-center px-0" : "px-2.5",
         className,
       )}
       {...trigger}
     >
-      <span aria-hidden className="shrink-0 text-muted">
+      <span aria-hidden className="shrink-0">
         {icon}
       </span>
-      <span className={iconOnly ? "sr-only" : "min-w-0 truncate"}>{label}</span>
+      <span className={iconOnly ? "sr-only" : "min-w-0 truncate text-text"}>{label}</span>
+      {!iconOnly && suffix}
     </button>
   );
 }
@@ -379,6 +381,77 @@ function EffortSlider({
   );
 }
 
+/** Compact effort abbreviation for the combined mobile model & effort chip. */
+function shortEffort(level: string): string {
+  switch (level) {
+    case "minimal":
+      return "min";
+    case "medium":
+      return "med";
+    default:
+      return level;
+  }
+}
+
+/** Combined model + effort trigger and sheet for narrow mobile composer toolbars. */
+export function MobileModelEffortControl({
+  session,
+  enabled,
+  open,
+  onOpenChange,
+}: {
+  session: Session;
+  enabled: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const searchRef = useRef<HTMLInputElement>(null);
+  const draft = useEffortDraft(session);
+  const m = session.model;
+  if (!m) return null;
+  const levels = m.thinkingLevels ?? [];
+  const hasEffort = levels.length > 1;
+  const label = pillModelLabel(m);
+  const ariaLabel = enabled
+    ? hasEffort
+      ? `Model: ${label}, Effort: ${draft.level}. Change model or effort`
+      : `Model: ${label}. Change model`
+    : hasEffort
+      ? `Model: ${label}, Effort: ${draft.level}`
+      : `Model: ${label}`;
+  const close = () => {
+    draft.flush();
+    onOpenChange(false);
+  };
+  return (
+    <>
+      <ControlPill
+        className="max-w-full"
+        icon={<Cpu className="size-3.5" />}
+        label={label}
+        suffix={
+          hasEffort ? (
+            <span className="shrink-0 text-muted capitalize">· {shortEffort(draft.level)}</span>
+          ) : undefined
+        }
+        ariaLabel={ariaLabel}
+        disabled={!enabled}
+        onClick={() => onOpenChange(true)}
+      />
+      <Sheet open={open} onClose={close} title={hasEffort ? "Model & effort" : "Model"}>
+        <div className="flex min-w-0 flex-col gap-4">
+          {hasEffort && (
+            <div className="border-b border-border pb-3">
+              <EffortSlider levels={levels} level={draft.level} onChange={draft.setLevel} large />
+            </div>
+          )}
+          <ModelList session={session} searchInFooter searchRef={searchRef} onChosen={close} />
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
 export function EffortControl({
   session,
   enabled,
@@ -478,7 +551,7 @@ export function ContextRing({
           title={
             session.compacting ? meter.detail : `Context ${meter.label} used · ${meter.detail}`
           }
-          className="tap relative inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className="tap relative inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
         >
           {session.compacting ? (
             <Spinner className="size-4" />

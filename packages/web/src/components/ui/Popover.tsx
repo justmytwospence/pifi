@@ -99,7 +99,7 @@ export function Popover({
   }, [open, onOpenChange]);
 
   return (
-    <div className="relative inline-flex">
+    <div className="relative inline-flex max-w-full min-w-0 shrink-0">
       {trigger({
         ref: btnRef,
         onClick: () => onOpenChange(!open),

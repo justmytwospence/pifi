@@ -47,6 +47,16 @@ function publish(ctx, value) {
       },
     ],
     [
+      "suggestion",
+      {
+        placement: "composer.suggestion",
+        title: "Next prompt",
+        node: { t: "text", text: "Run the checks" },
+        mobileFallback: "Run the checks",
+        suggestion: { text: "Run the checks", kind: "prompt" },
+      },
+    ],
+    [
       "tracker",
       {
         placement: "composer.tracker",

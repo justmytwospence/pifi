@@ -8,8 +8,9 @@ import {
   MicOff,
   Plus,
   Slash,
+  Sparkles,
   Square,
-  Wand2,
+  Terminal,
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -61,7 +62,7 @@ import {
   sendModes,
   sendPlan,
 } from "./model";
-import { ContextRing, EffortControl, ModelControl } from "./PiControls";
+import { ContextRing, EffortControl, MobileModelEffortControl, ModelControl } from "./PiControls";
 import { ResumeDialog, TreeDialog } from "./SessionCommandDialogs";
 import { SessionInfoDialog } from "./SessionInfoDialog";
 import { SlashCompletions, SlashPicker } from "./SlashPicker";
@@ -124,6 +125,8 @@ export function Composer({
   const { openInspector } = useCodeContext();
   const pillPanels = useAdapterSlot(session.id, "composer.pill");
   const trackerPanels = useAdapterSlot(session.id, "composer.tracker");
+  const suggestionPanels = useAdapterSlot(session.id, "composer.suggestion");
+  const [dismissedSuggestionKey, setDismissedSuggestionKey] = useState<string | null>(null);
   const CommandSurface = mobile ? Sheet : Dialog;
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -148,11 +151,12 @@ export function Composer({
   });
   useHideBottomNav(mobile && focused);
 
-  // Attachments and errors belong to one session.
+  // Attachments, errors and dismissed suggestions belong to one session.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the session changes
   useEffect(() => {
     setAttachments([]);
     setError(null);
+    setDismissedSuggestionKey(null);
     dictation.stop();
   }, [session.id]);
 
@@ -278,41 +282,48 @@ export function Composer({
     if (slashOpen || commandSheet) refresh();
   }, [slashOpen, commandSheet]);
 
-  const send = async (mode: PromptMode) => {
-    if (block || noText || busy || commandProblem) return;
-    const typedName = /^\/(\S+)/.exec(text)?.[1];
+  const sendText = async (mode: PromptMode, rawText: string, fromDraft: boolean) => {
+    const trimmed = rawText.trim();
+    const useNotes =
+      fromDraft && !!replyNotes && replyNotes.notes.length > 0 && !trimmed.startsWith("/");
+    if (block || (!trimmed && !useNotes) || busy) return;
+    const cmd = controls ? parseClientCommand(trimmed) : null;
+    const cmdProb = cmd ? clientCommandProblem(cmd, running, !!session.nativeHandle) : null;
+    if (cmdProb) return;
+    const typedName = /^\/(\S+)/.exec(trimmed)?.[1];
     const adapterPanel = slash.find((p) => adapterCommandName(p) === typedName);
     if (adapterPanel) {
-      const problem = adapterCommandError(text, typedName!, attachments.length);
+      const problem = adapterCommandError(trimmed, typedName!, fromDraft ? attachments.length : 0);
       if (problem) {
         setError({ error: problem, mode });
         return;
       }
       setError(null);
-      setAdapterRequest({ panel: adapterPanel, source: "slash", draft });
+      setAdapterRequest({ panel: adapterPanel, source: "slash", draft: rawText });
       return;
     }
     dictation.stop();
-    const sent = draft;
     setBusy(mode);
     setError(null);
     try {
-      if (clientCmd) {
-        await runClientCommand(clientCmd);
-        if (textRef.current?.value === sent) clearDraft();
+      if (cmd) {
+        await runClientCommand(cmd);
+        if (fromDraft && textRef.current?.value === rawText) clearDraft();
         setSlashDismissed(false);
         return;
       }
       const res = await codeApi.prompt(session.id, {
-        text: replyNotes ? applyReplyNotes(replyNotes.notes, text) : text,
+        text: useNotes && replyNotes ? applyReplyNotes(replyNotes.notes, trimmed) : trimmed,
         mode,
-        images: attachments.map((a) => ({ mimeType: a.mimeType, data: a.data })),
+        images: fromDraft ? attachments.map((a) => ({ mimeType: a.mimeType, data: a.data })) : [],
         clientMessageId: `cm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
       });
       // Keep anything typed while sending.
-      if (textRef.current?.value === sent) clearDraft();
-      setAttachments([]);
-      if (notesApply) replyNotes?.clear();
+      if (fromDraft && textRef.current?.value === rawText) clearDraft();
+      if (fromDraft) {
+        setAttachments([]);
+        if (useNotes) replyNotes?.clear();
+      }
       setSlashDismissed(false);
       if (res?.result?.view) setView(res.result.view);
       if (res?.automationActive) toast.info(AUTOMATION_WARNING);
@@ -322,6 +333,8 @@ export function Composer({
       setBusy(null);
     }
   };
+
+  const send = (mode: PromptMode) => sendText(mode, draft, true);
 
   const runClientCommand = async (cmd: NonNullable<typeof clientCmd>) => {
     switch (cmd.kind) {
@@ -443,24 +456,89 @@ export function Composer({
 
   const pills =
     controls && session.model ? (
-      <>
-        <ModelControl
+      mobile ? (
+        <MobileModelEffortControl
           session={session}
           enabled={controls}
-          mobile={mobile}
           open={modelPickerOpen}
           onOpenChange={setModelPickerOpen}
         />
-        <span className={cn("contents", running && "max-md:hidden")}>
-          <EffortControl session={session} enabled={controls} mobile={mobile} />
-        </span>
-      </>
+      ) : (
+        <>
+          <ModelControl
+            session={session}
+            enabled={controls}
+            mobile={false}
+            open={modelPickerOpen}
+            onOpenChange={setModelPickerOpen}
+          />
+          <EffortControl session={session} enabled={controls} mobile={false} />
+        </>
+      )
     ) : null;
   const hasContent = !noText || attachments.length > 0;
   const showStop = running && !hasContent && !!stop?.can;
   const queue = queuedMessages(session.queue);
   const hasNotes = !!replyNotes && replyNotes.notes.length > 0;
-  const showSuggestion = !!suggestion && draft.trim() === "" && !session.readOnly;
+  const adapterSuggestionPanel = suggestionPanels.find((p) => p.contribution?.suggestion?.text);
+  const activeSuggestion = adapterSuggestionPanel?.contribution?.suggestion
+    ? {
+        key: `${adapterSuggestionPanel.adapterId}:${adapterSuggestionPanel.contribution.id}:${adapterSuggestionPanel.updatedAt}:${adapterSuggestionPanel.contribution.suggestion.text}`,
+        text: adapterSuggestionPanel.contribution.suggestion.text,
+        kind: adapterSuggestionPanel.contribution.suggestion.kind ?? ("prompt" as const),
+        adapterId: adapterSuggestionPanel.adapterId,
+        actionId: adapterSuggestionPanel.contribution.actionId,
+      }
+    : suggestion
+      ? {
+          key: `legacy:${suggestion}`,
+          text: suggestion,
+          kind:
+            suggestion.startsWith("/") || suggestion.startsWith("!i ")
+              ? ("command" as const)
+              : ("prompt" as const),
+          adapterId: undefined,
+          actionId: undefined,
+        }
+      : null;
+  const showSuggestion =
+    !!activeSuggestion &&
+    activeSuggestion.key !== dismissedSuggestionKey &&
+    draft.trim() === "" &&
+    !session.readOnly;
+  const notifySuggestion = (event: "accepted" | "dismissed") => {
+    if (!activeSuggestion?.adapterId || !activeSuggestion.actionId) return;
+    void codeApi
+      .adapterAction(session.id, activeSuggestion.adapterId, activeSuggestion.actionId, {
+        event,
+        text: activeSuggestion.text,
+      })
+      .catch(() => {});
+  };
+  const acceptSuggestion = () => {
+    if (!activeSuggestion) return;
+    setDraft(activeSuggestion.text);
+    notifySuggestion("accepted");
+    textRef.current?.focus();
+  };
+  const dismissSuggestion = () => {
+    if (!activeSuggestion) return;
+    setDismissedSuggestionKey(activeSuggestion.key);
+    notifySuggestion("dismissed");
+  };
+  const canQuickSendSuggestion =
+    showSuggestion &&
+    !!activeSuggestion &&
+    !block &&
+    !!primaryMode &&
+    busy === null &&
+    !activeSuggestion.text.startsWith("!i ");
+  const sendSuggestion = () => {
+    if (!activeSuggestion || !primaryMode || !canQuickSendSuggestion) return;
+    setDismissedSuggestionKey(activeSuggestion.key);
+    notifySuggestion("accepted");
+    void sendText(primaryMode, activeSuggestion.text, false);
+  };
   const changed = ctx.workspace?.git.changedFiles ?? 0;
   const placeholder = session.readOnly
     ? SUBAGENT_READ_ONLY
@@ -519,16 +597,6 @@ export function Composer({
           },
         ]
       : []),
-    ...(mobile && dictation.supported && !dictation.listening
-      ? [
-          {
-            id: "dictate",
-            label: "Dictate",
-            icon: <Mic className="size-4" />,
-            onSelect: () => dictation.start(),
-          },
-        ]
-      : []),
     {
       id: "commands",
       label: "Commands",
@@ -552,8 +620,8 @@ export function Composer({
       data-testid="composer"
       aria-label="Composer"
       className={cn(
-        "shrink-0 border-t border-border bg-surface px-3 pt-2 md:px-6",
-        mobile ? "safe-pb-2" : "pb-2",
+        "shrink-0 border-t border-border/50 bg-bg px-3 pt-1.5 md:px-6",
+        mobile ? "safe-pb-2" : "pb-2.5",
         className,
       )}
     >
@@ -561,14 +629,14 @@ export function Composer({
         {dock?.({ collapsed: mobile && focused })}
 
         {((ctx.workspace && !mobile) || pillPanels.length > 0 || trackerPanels.length > 0) && (
-          <div data-testid="tracker-bar" className="flex h-7 min-w-0 items-center gap-1.5">
+          <div data-testid="tracker-bar" className="flex min-w-0 flex-wrap items-center gap-1.5">
             {/* A phone has this in its header. */}
             {ctx.workspace && openInspector && !mobile && (
               <button
                 type="button"
                 data-testid="changes-pill"
                 onClick={() => openInspector("changes")}
-                className="relative inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-border px-2 text-xs text-muted hover:bg-surface-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-['']"
+                className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
               >
                 <FileDiff aria-hidden className="size-3.5 shrink-0" />
                 {/* Uncommitted files at the last refresh: Changes also lists commits, so zero says nothing. */}
@@ -617,7 +685,7 @@ export function Composer({
 
         <div
           data-testid="composer-card"
-          className="flex min-w-0 flex-col rounded-xl border border-border bg-bg has-[textarea:focus]:border-accent"
+          className="flex min-w-0 flex-col rounded-2xl border border-border bg-surface shadow-sm transition-colors focus-within:border-accent/70 focus-within:ring-2 focus-within:ring-accent/15"
         >
           {attachments.map((a) =>
             a.id === editing ? (
@@ -634,8 +702,55 @@ export function Composer({
               />
             ) : null,
           )}
-          {(hasNotes || attachments.length > 0 || showSuggestion) && (
-            <div className="flex min-w-0 flex-col gap-2 px-2.5 pt-2.5">
+          {showSuggestion && activeSuggestion && (
+            <div className="flex min-w-0 items-center gap-1.5 rounded-t-2xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5">
+              <button
+                type="button"
+                data-testid="suggestion-chip"
+                title={activeSuggestion.text}
+                onClick={acceptSuggestion}
+                className="tap flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-0.5 text-left text-xs text-text transition-colors hover:bg-surface-2"
+              >
+                {activeSuggestion.kind === "command" ? (
+                  <Terminal aria-hidden className="size-3.5 shrink-0 text-accent" />
+                ) : (
+                  <Sparkles aria-hidden className="size-3.5 shrink-0 text-accent" />
+                )}
+                <span className="sr-only">Use suggested message: </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 line-clamp-2",
+                    activeSuggestion.kind === "command" && "font-mono",
+                  )}
+                >
+                  {activeSuggestion.text}
+                </span>
+                {!mobile && (
+                  <kbd className="hidden shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted md:inline-flex">
+                    Tab
+                  </kbd>
+                )}
+              </button>
+              {canQuickSendSuggestion && (
+                <IconButton
+                  size="sm"
+                  label="Send suggested message"
+                  icon={<ArrowUp className="size-3.5" />}
+                  className="shrink-0 rounded-full text-accent hover:bg-accent-soft"
+                  onClick={sendSuggestion}
+                />
+              )}
+              <IconButton
+                size="sm"
+                label="Dismiss suggestion"
+                icon={<X className="size-3.5" />}
+                className="shrink-0 rounded-full"
+                onClick={dismissSuggestion}
+              />
+            </div>
+          )}
+          {(hasNotes || attachments.length > 0) && (
+            <div className="flex min-w-0 flex-col gap-2 px-3 pt-2.5">
               {replyNotes && replyNotes.notes.length > 0 && (
                 <ul aria-label="Comments on the reply" className="flex flex-wrap gap-2">
                   {replyNotes.notes.map((n) => (
@@ -688,22 +803,6 @@ export function Composer({
                     </li>
                   ))}
                 </ul>
-              )}
-              {showSuggestion && suggestion && (
-                <button
-                  type="button"
-                  data-testid="suggestion-chip"
-                  title={suggestion}
-                  onClick={() => {
-                    setDraft(suggestion);
-                    textRef.current?.focus();
-                  }}
-                  className="tap flex max-w-full min-w-0 items-center gap-1.5 self-start rounded-md border border-dashed border-border-strong px-2 py-1 text-left text-xs text-muted hover:bg-surface-2"
-                >
-                  <Wand2 aria-hidden className="size-3.5 shrink-0" />
-                  <span className="sr-only">Use suggested message: </span>
-                  <span className="min-w-0 truncate">{suggestion}</span>
-                </button>
               )}
             </div>
           )}
@@ -760,6 +859,7 @@ export function Composer({
               data-keyboard-composer
               ref={textRef}
               bare
+              className="px-3.5 pt-3 pb-1.5"
               value={draft}
               minRows={mobile ? 1 : 2}
               maxHeight="33vh"
@@ -840,6 +940,18 @@ export function Composer({
                   setSlashDismissed(true);
                   return;
                 }
+                if (
+                  !mobile &&
+                  !completing &&
+                  !slashOpen &&
+                  e.key === "Tab" &&
+                  !e.shiftKey &&
+                  showSuggestion
+                ) {
+                  e.preventDefault();
+                  acceptSuggestion();
+                  return;
+                }
                 if (e.key !== "Enter" || e.nativeEvent.isComposing || mobile) return;
                 const mod = e.metaKey || e.ctrlKey;
                 const wantsSend = sendWithEnter ? !e.shiftKey || mod : mod;
@@ -853,7 +965,7 @@ export function Composer({
             />
           </div>
 
-          <div className="flex min-w-0 items-center gap-1.5 px-1.5 pb-1.5">
+          <div className="flex min-w-0 items-center gap-1 px-2 pt-1 pb-2">
             <input
               ref={fileRef}
               type="file"
@@ -886,17 +998,27 @@ export function Composer({
                   {...p}
                   label="Add"
                   icon={<Plus className="size-4" />}
+                  className="rounded-full"
                   disabled={session.readOnly}
                 />
               )}
             />
-            {dictation.supported && (!mobile || dictation.listening) && (
+            {mobile && !session.readOnly && (
+              <IconButton
+                label="Commands"
+                icon={<Slash className="size-4" />}
+                className="rounded-full"
+                onClick={openCommands}
+              />
+            )}
+            {dictation.supported && (
               <IconButton
                 label={dictation.listening ? "Stop dictation" : "Dictate"}
                 icon={
                   dictation.listening ? <MicOff className="size-4" /> : <Mic className="size-4" />
                 }
                 variant={dictation.listening ? "danger" : "ghost"}
+                className="rounded-full"
                 aria-pressed={dictation.listening}
                 disabled={session.readOnly}
                 onPointerDown={(e) => e.preventDefault()}

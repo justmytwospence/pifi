@@ -241,6 +241,7 @@ export function PreviewFrame({ preview, phone, disabled, onAction }: PreviewFram
     "session.panel",
     "composer.tracker",
     "composer.pill",
+    "composer.suggestion",
     "session.badge",
     "palette.item",
     "slash.command",

@@ -437,22 +437,65 @@ function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
 function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
   const { onRespond, onAction, busy, disabled } = useIntent();
   if (disabled) return null;
-  return (
-    <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
-      {node.actions.map((a) => (
-        <Button
-          key={a.id}
-          className="h-auto min-h-9 min-w-0 justify-start py-1.5 text-left whitespace-normal sm:justify-center sm:text-center"
-          variant={a.tone === "primary" ? "primary" : a.tone === "danger" ? "danger" : "secondary"}
-          disabled={busy || (!onRespond && !onAction)}
-          onClick={() => {
-            if (onRespond) onRespond({ kind: "action", actionId: a.id });
-            else onAction?.(a.id);
-          }}
+  const trigger = (id: string) => {
+    if (onRespond) onRespond({ kind: "action", actionId: id });
+    else onAction?.(id);
+  };
+  const noHandler = !onRespond && !onAction;
+  if (node.layout === "segmented") {
+    return (
+      <div className="flex min-w-0 flex-col gap-1">
+        {node.label && <span className="text-xs font-medium text-muted">{node.label}</span>}
+        <fieldset
+          aria-label={node.label}
+          className="m-0 inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border-0 bg-surface-2 p-0.5"
         >
-          {a.label}
-        </Button>
-      ))}
+          {node.actions.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              aria-pressed={a.active === true}
+              disabled={busy || a.disabled === true || noHandler}
+              onClick={() => trigger(a.id)}
+              className={cn(
+                "tap inline-flex min-h-7 items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
+                a.active
+                  ? "bg-surface text-text shadow-xs"
+                  : a.tone === "danger"
+                    ? "text-danger hover:bg-surface/60"
+                    : "text-muted hover:text-text",
+              )}
+            >
+              {a.label}
+            </button>
+          ))}
+        </fieldset>
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {node.label && <span className="text-xs font-medium text-muted">{node.label}</span>}
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
+        {node.actions.map((a) => (
+          <Button
+            key={a.id}
+            aria-pressed={a.active !== undefined ? a.active : undefined}
+            className="h-auto min-h-9 min-w-0 justify-start py-1.5 text-left whitespace-normal sm:justify-center sm:text-center"
+            variant={
+              a.tone === "primary" || a.active
+                ? "primary"
+                : a.tone === "danger"
+                  ? "danger"
+                  : "secondary"
+            }
+            disabled={busy || a.disabled === true || noHandler}
+            onClick={() => trigger(a.id)}
+          >
+            {a.label}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }
