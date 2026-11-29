@@ -1,6 +1,6 @@
 # Pi compatibility
 
-Hosts without `checkout.provision.v1` cannot perform managed clone preparation, but can still use existing verified checkouts. Legacy `projects.scan` and `projects.suggest` host wire handlers have been removed; retired folder writes and scans on the coordinator continue returning guidance rather than creating projects, and `hosts folders` reads the new location for migration.
+Hosts without `checkout.provision.v1` cannot perform managed clone preparation, but can still use existing verified checkouts. Legacy `projects.scan` and `projects.suggest` host wire handlers have been removed; retired folder writes and scans on the coordinator continue returning guidance rather than creating projects, and `hosts folders` reads the new location for migration. Host-side subscription usage polling (`auth.json` + direct provider API calls) has been retired in favor of the `pi-status-footer` Switchyard adapter; coordinators accept and ignore legacy `usage` frames from older hosts.
 
 Switchyard drives Pi through `pi --mode rpc`, one child process per live session, with its own JSONL client (`packages/pi-runtime`) and a bridge extension (`dist/bridge/switchyard-bridge.js`) loaded with `-e`.
 

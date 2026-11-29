@@ -51,7 +51,8 @@ export type PluginName =
   | "pi-plan-mode"
   | "pi-todo"
   | "pi-bg"
-  | "pi-subagents";
+  | "pi-subagents"
+  | "pi-status-footer";
 
 export const pluginDir = (name: PluginName) => join(PLUGINS_DIR, "packages", name);
 

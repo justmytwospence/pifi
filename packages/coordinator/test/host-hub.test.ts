@@ -684,25 +684,27 @@ describe("host link", () => {
     expect(s.transcriptEpoch).toBe(3);
   });
 
-  it("stores host usage and ignores a repeat that differs only by fetchedAt", async () => {
+  it("accepts and ignores legacy host usage frames without disconnecting", async () => {
     t = await startCoordinator();
     const creds = await enrollHost(t);
     const h = await connect(t, creds);
-    const usage = (fetchedAt: string) => [
-      {
-        provider: "anthropic",
-        status: "available",
-        message: null,
-        windows: [{ id: "five_hour", usedPct: 12, resetsAt: null }],
-        fetchedAt,
-      },
-    ];
-    h.sendRaw({ type: "usage", usage: usage("2026-11-01T10:00:00.000Z") });
-    await until(() => (t!.c.store.hosts.get(creds.hostId)?.usage?.length ?? 0) === 1);
     const before = eventCount(t, "host.updated");
-    h.sendRaw({ type: "usage", usage: usage("2026-11-01T10:05:00.000Z") });
+    h.sendRaw({
+      type: "usage",
+      usage: [
+        {
+          provider: "anthropic",
+          status: "available",
+          message: null,
+          windows: [{ id: "five_hour", usedPct: 12, resetsAt: null }],
+          fetchedAt: "2026-11-01T10:00:00.000Z",
+        },
+      ],
+    });
     await sleep(100);
     expect(eventCount(t, "host.updated")).toBe(before);
+    expect(t.c.store.hosts.get(creds.hostId)?.usage).toBeUndefined();
+    expect(t.c.hostHub.isConnected(creds.hostId)).toBe(true);
   });
 
   it("emits host.connected with reconnect flag", async () => {

@@ -17,7 +17,6 @@ import {
   type HostToCoordinator,
   type HostToolPolicyContext,
   newId,
-  type ProviderUsage,
   projectHostEvent,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
@@ -289,11 +288,6 @@ export class CoordinatorLink {
 
   sendStream(delta: StreamDelta): void {
     if (this.ready) this.send({ type: "stream", delta });
-  }
-
-  /** Send subscription usage now if connected (ephemeral; the next poll resends). */
-  sendUsage(usage: ProviderUsage[]): boolean {
-    return this.ready ? this.send({ type: "usage", usage }) : false;
   }
 
   /** Send a terminal relay frame now if connected. */

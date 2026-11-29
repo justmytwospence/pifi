@@ -1,0 +1,73 @@
+// @module-tag slow
+// @module-tag compat
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  type CompatHarness,
+  compatSkipReason,
+  legacyBoundAdapter,
+  pluginDir,
+  pluginInfo,
+  recordResult,
+  startCompatHarness,
+} from "./helpers.js";
+
+const skip = compatSkipReason();
+
+describe.skipIf(skip !== null)(`status-footer compat${skip ? ` (${skip})` : ""}`, () => {
+  let h: CompatHarness;
+  const results: Record<string, any> = {};
+
+  beforeAll(async () => {
+    h = await startCompatHarness({ plugins: ["pi-status-footer"] });
+  });
+  afterAll(async () => {
+    recordResult("status-footer", { plugin: pluginInfo(["pi-status-footer"]), ...results });
+    await h?.dispose();
+  });
+
+  it("discovers the status-footer adapter via plugin tier and renders subscription usage as a composer.tracker", async () => {
+    const s = await h.startSession();
+    if (await legacyBoundAdapter(h, s, "pi-status-footer", "status-footer")) {
+      results.legacyDiscovery = true;
+      return;
+    }
+    const { adapters } = h.agent.supervisor.sessionAdapters(s.id);
+    const found = adapters.find((a) => a.id === "status-footer");
+    expect(found).toMatchObject({ id: "status-footer", status: "active", tier: "plugin" });
+
+    // Exercise the loaded plugin adapter directly via its exported hooks on v2 and pre-v2 contexts.
+    const adapterUrl = pathToFileURL(
+      join(pluginDir("pi-status-footer"), "src/switchyard/adapter.ts"),
+    ).href;
+    const { default: loaded } = await import(adapterUrl);
+    const state = new Map<string, unknown>();
+    const contributions = new Map<string, unknown>();
+    const v2Ctx = {
+      features: ["adapter.trackers.v1", "ui.nodes.v2"] as const,
+      state: {
+        get: (k: string) => state.get(k),
+        set: (k: string, v: unknown) => void state.set(k, v),
+        delete: (k: string) => void state.delete(k),
+        keys: () => [...state.keys()],
+      },
+      setContribution: (id: string, c: unknown) => {
+        if (c === null) contributions.delete(id);
+        else contributions.set(id, c);
+      },
+    };
+    expect(
+      loaded.onStatus("subscription-usage", "Claude · 5h 78% (resets 1h) · week 22%", v2Ctx),
+    ).toBe(true);
+    expect(contributions.get("subscription-usage")).toMatchObject({
+      placement: "composer.tracker",
+      title: "Claude",
+      tracker: { count: "5h 78% · week 22%", status: "attention" },
+    });
+    expect(
+      loaded.onStatus("subscription-usage", "Claude · 5h 78%", { ...v2Ctx, features: [] }),
+    ).toBe(false);
+    results.discovered = true;
+  });
+});

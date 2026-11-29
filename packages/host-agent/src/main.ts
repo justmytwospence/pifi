@@ -1,7 +1,4 @@
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { piAgentDir } from "@switchyard/adapter-sdk";
 import { detectPi, type PiDetection, terminalSupport } from "@switchyard/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
@@ -33,7 +30,6 @@ import { createLogger, type Logger } from "./logger.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
 import { SessionSupervisor, supportsAgentBridge } from "./supervisor.js";
 import { TerminalRelay } from "./terminal-relay.js";
-import { UsagePoller } from "./usage.js";
 import { WorkspaceService } from "./workspaces.js";
 
 /** Host agent version reported in `hello` (this package's `package.json` version). */
@@ -280,23 +276,6 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     log,
   });
   link.events.on("disconnected", () => relay.closeAll());
-  const usagePoller = new UsagePoller({
-    deps: {
-      authPath: join(piAgentDir(mergedEnv), "auth.json"),
-      fetch,
-      now: Date.now,
-      readFile: (p) => readFile(p, "utf8"),
-    },
-    send: (u) => {
-      link.sendUsage(u);
-    },
-    log,
-  });
-  link.events.on("welcome", () => {
-    const u = usagePoller.latest();
-    if (u) link.sendUsage(u);
-  });
-  usagePoller.start();
   let resolveRejected!: (r: HostRejection) => void;
   const rejected = new Promise<HostRejection>((r) => {
     resolveRejected = r;
@@ -471,7 +450,6 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         process.off("SIGINT", onSignal);
         relay.closeAll();
         externals?.stop();
-        usagePoller.stop();
         clearInterval(deliveryTimer);
         await delivery.stop();
         broker.close();

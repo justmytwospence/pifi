@@ -1,4 +1,4 @@
-import type { ProviderUsage, Session, SessionModel, ThinkingLevel } from "@switchyard/protocol";
+import type { Session, SessionModel, ThinkingLevel } from "@switchyard/protocol";
 import { Brain, Check, Cpu, Shrink } from "lucide-react";
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
@@ -10,7 +10,6 @@ import { ErrorState, LoadingState } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
-import { formatRelative } from "../../lib/time";
 import { errorMessage } from "../../sync/api";
 import { codeApi } from "./api";
 import {
@@ -21,7 +20,6 @@ import {
   isBusy,
   modelLabel,
   pillModelLabel,
-  usageTone,
 } from "./model";
 
 interface PillProps {
@@ -423,25 +421,17 @@ export function EffortControl({
   );
 }
 
-const USAGE_TONE = {
-  neutral: "text-muted",
-  warning: "text-warning",
-  danger: "text-danger",
-} as const;
-
 /**
  * How full the context is, as a ring. It opens the context tokens, the session's tokens and cost,
- * the provider's subscription limits and Compact now. A dot marks a limit that is nearly used up.
+ * and Compact now.
  */
 export function ContextRing({
   session,
   enabled,
-  usage,
   mobile,
 }: {
   session: Session;
   enabled: boolean;
-  usage: ProviderUsage | null;
   mobile: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -458,8 +448,6 @@ export function ContextRing({
   const pct = Math.min(100, Math.max(0, meter.percent ?? 0));
   const circumference = 2 * Math.PI * 7;
   const tone = { danger: "text-danger", warning: "text-warning", muted: "text-muted" }[meter.tone];
-  const windows = usage?.status === "available" ? usage.windows : [];
-  const limitTone = usageTone(windows.reduce((m, w) => Math.max(m, w.usedPct), 0));
   const stats = session.stats;
   const spent = [
     stats?.tokens != null ? `${stats.tokens.toLocaleString("en-US")} tokens` : null,
@@ -521,15 +509,6 @@ export function ContextRing({
               )}
             </svg>
           )}
-          {limitTone !== "neutral" && (
-            <span
-              aria-hidden
-              className={cn(
-                "absolute top-1 right-1 size-1.5 rounded-full",
-                limitTone === "danger" ? "bg-danger" : "bg-warning",
-              )}
-            />
-          )}
         </button>
       )}
     >
@@ -551,24 +530,7 @@ export function ContextRing({
             <p className="text-xs text-muted tabular-nums">{spent.join(" · ")}</p>
           </section>
         )}
-        {usage && usage.status !== "error" && (
-          <section data-testid="usage-meter">
-            <h3 className={heading}>Subscription limits</h3>
-            {usage.status !== "available" ? (
-              <p className="text-xs text-muted">{usage.message ?? "Usage unavailable"}</p>
-            ) : (
-              usage.windows.map((w) => (
-                <p
-                  key={w.id}
-                  className={cn("text-xs tabular-nums", USAGE_TONE[usageTone(w.usedPct)])}
-                >
-                  {w.id === "five_hour" ? "Session limit" : "Weekly limit"} {Math.round(w.usedPct)}%
-                  used, resets {formatRelative(w.resetsAt)}
-                </p>
-              ))
-            )}
-          </section>
-        )}
+
         <div>
           <Button
             size="sm"

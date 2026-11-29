@@ -6,7 +6,6 @@ import type {
   Interaction,
   Profile,
   Project,
-  ProviderUsage,
   Run,
   RuntimeCapabilities,
   Scope,
@@ -1223,18 +1222,6 @@ export function workingSince(entries: FoldedEntry[]): string | null {
     if (e?.type === "item" && e.item.kind === "user") return e.item.at;
   }
   return null;
-}
-
-/** The host's subscription usage for the provider a session's model uses. */
-export function sessionUsage(session: Session, host: Host | undefined): ProviderUsage | null {
-  const p = session.model?.provider;
-  const provider = p === "anthropic" ? "anthropic" : p === "openai-codex" ? "openai-codex" : null;
-  if (!provider) return null;
-  return host?.usage?.find((u) => u.provider === provider) ?? null;
-}
-
-export function usageTone(pct: number): "neutral" | "warning" | "danger" {
-  return pct >= 90 ? "danger" : pct >= 70 ? "warning" : "neutral";
 }
 
 /** Number of entries after the one with `baselineKey` (unseen while scrolled up). */

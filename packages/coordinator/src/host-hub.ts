@@ -24,7 +24,6 @@ import {
   Panel,
   PROTOCOL_VERSION,
   type Profile,
-  type ProviderUsage,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   Session,
@@ -717,15 +716,9 @@ export class HostHub {
       }
       case "pong":
         return;
-      case "usage": {
-        const host = this.store.hosts.get(hostId);
-        if (!host) return;
-        const strip = (u: ProviderUsage[] | undefined) =>
-          JSON.stringify((u ?? []).map(({ fetchedAt: _f, ...r }) => r));
-        if (strip(host.usage) === strip(frame.usage)) return;
-        this.store.tx(() => this.store.putHost({ ...host, usage: frame.usage }));
+      case "usage":
+        // Legacy hosts (<=0.24) may still emit usage frames; subscription usage is adapter-owned.
         return;
-      }
       case "term":
         this.terminalSink?.frame(hostId, frame.streamId, frame.msg);
         return;

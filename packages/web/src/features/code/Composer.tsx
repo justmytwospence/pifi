@@ -60,7 +60,6 @@ import {
   SUBAGENT_READ_ONLY,
   sendModes,
   sendPlan,
-  sessionUsage,
 } from "./model";
 import { ContextRing, EffortControl, ModelControl } from "./PiControls";
 import { ResumeDialog, TreeDialog } from "./SessionCommandDialogs";
@@ -199,7 +198,6 @@ export function Composer({
   const commandProblem = clientCmd
     ? clientCommandProblem(clientCmd, running, !!session.nativeHandle)
     : null;
-  const usage = useSyncStore((st) => sessionUsage(session, st.hosts[session.hostId]));
   const openSession = (id: string) => navigate(`/code/${encodeURIComponent(id)}`);
   const startNew = async (prompt: string): Promise<Session> => {
     if (!session.projectId || !session.workspaceId) {
@@ -924,7 +922,7 @@ export function Composer({
               </>
             )}
             {controls && session.model && (
-              <ContextRing session={session} enabled={controls} usage={usage} mobile={mobile} />
+              <ContextRing session={session} enabled={controls} mobile={mobile} />
             )}
             {running && hasContent && stop?.can && (
               <IconButton
