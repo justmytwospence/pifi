@@ -8,7 +8,7 @@ import {
   ServerOff,
   TriangleAlert,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { cn } from "../../lib/cn";
 import { formatRelative, formatTime } from "../../lib/time";
@@ -135,7 +135,9 @@ export function EmptyState({
   );
 }
 
-/** 3. Reconnecting with last-known-data indication. Renders nothing while live. */
+const RECONNECT_GRACE_MS = 1500;
+
+/** 3. Floating, zero-layout-shift reconnecting pill. Debounces brief blips; renders nothing while live. */
 export function ReconnectingBanner({
   state,
   lastSyncedAt,
@@ -147,38 +149,61 @@ export function ReconnectingBanner({
   onRetry?: () => void;
   className?: string;
 }) {
-  if (state === "live" || (state === "connecting" && !lastSyncedAt)) return null;
+  const disconnected = state !== "live" && !(state === "connecting" && !lastSyncedAt);
   const offline = state === "offline";
+  const [visible, setVisible] = useState(offline);
+
+  useEffect(() => {
+    if (!disconnected) {
+      setVisible(false);
+      return;
+    }
+    if (offline) {
+      setVisible(true);
+      return;
+    }
+    const timer = setTimeout(() => setVisible(true), RECONNECT_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [disconnected, offline]);
+
+  if (!disconnected || !visible) return null;
   const when = lastSyncedAt ? formatTime(lastSyncedAt) : "an earlier session";
   return (
     <div
-      role="status"
-      aria-live="polite"
       className={cn(
-        "flex items-center gap-2 border-b border-border bg-warning-soft px-3 pb-1.5 safe-pt-1.5 text-sm text-text",
+        "pointer-events-none fixed inset-x-0 top-[calc(var(--safe-top)+0.5rem)] z-50 flex justify-center px-3",
         className,
       )}
     >
-      {offline ? (
-        <ServerOff aria-hidden className="size-4 shrink-0 text-warning" />
-      ) : (
-        <Spinner className="size-4 text-warning" />
-      )}
-      <span className="min-w-0 flex-1">
-        {offline ? "Offline" : "Reconnecting…"}
-        <span aria-hidden> · </span>
-        <span className="sr-only">, </span>
-        showing last known data from <time dateTime={lastSyncedAt ?? undefined}>{when}</time>
-      </span>
-      {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="tap shrink-0 rounded px-2 py-0.5 font-medium text-accent hover:bg-surface-2"
-        >
-          Retry now
-        </button>
-      )}
+      <div
+        role="status"
+        aria-live="polite"
+        title={`Showing last known data from ${when}`}
+        className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-border/90 bg-surface/95 px-3 py-1.5 text-xs text-text shadow-pop backdrop-blur-md"
+      >
+        {offline ? (
+          <ServerOff aria-hidden className="size-3.5 shrink-0 text-warning" />
+        ) : (
+          <Spinner className="size-3.5 text-warning" />
+        )}
+        <span className="min-w-0 truncate font-medium">
+          {offline ? "Offline" : "Reconnecting…"}
+        </span>
+        {lastSyncedAt && (
+          <span className="hidden text-muted sm:inline">
+            · <time dateTime={lastSyncedAt}>{when}</time>
+          </span>
+        )}
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 rounded-full px-1.5 py-0.5 font-medium text-accent transition-colors hover:bg-surface-2"
+          >
+            Retry
+          </button>
+        )}
+      </div>
     </div>
   );
 }
