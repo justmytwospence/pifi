@@ -2995,6 +2995,25 @@ export class SessionSupervisor {
           effect.message,
         );
         return;
+      case "command": {
+        const live = this.live.get(sessionId);
+        if (!live?.ms || live.rec.readOnly) return;
+        const cmd = effect.command.trim();
+        if (!cmd.startsWith("/") || /[\r\n\0]/.test(cmd)) return;
+        void live.ms.prompt(cmd, [], "prompt").catch((err) => {
+          this.opts.log.warn(
+            { sessionId, adapterId: effect.adapterId, command: cmd, err: errorMessage(err) },
+            "adapter command failed",
+          );
+          this.diagnostic(
+            sessionId,
+            effect.adapterId,
+            "warning",
+            `Command ${cmd.split(/\s+/)[0]} failed: ${errorMessage(err)}`,
+          );
+        });
+        return;
+      }
       case "diagnostic":
         if (
           effect.adapterId &&

@@ -99,7 +99,18 @@ export type UINode =
       cancelLabel: string;
       destructive?: boolean;
     }
-  | { t: "actions"; actions: { id: string; label: string; tone?: ActionTone }[] }
+  | {
+      t: "actions";
+      label?: string;
+      layout?: "row" | "segmented";
+      actions: {
+        id: string;
+        label: string;
+        tone?: ActionTone;
+        active?: boolean;
+        disabled?: boolean;
+      }[];
+    }
   /** `ui.nodes.v2`: the four below. */
   | { t: "checklist"; items: ChecklistItem[] }
   | { t: "facts"; items: { label: string; value: string; mono?: boolean }[] }
@@ -149,6 +160,8 @@ export type ContributionPlacement =
   | "composer.pill"
   /** `adapter.trackers.v1`: a live summary above the input that opens `node`. */
   | "composer.tracker"
+  /** `composer.suggestions.v1`: an editable next-prompt or command suggestion in the composer. */
+  | "composer.suggestion"
   /** `adapter.trackers.v1`: a short word (text or badge node, 24 characters) on the session's navigator row. */
   | "session.badge"
   | "palette.item"
@@ -163,6 +176,14 @@ export interface TrackerSummary {
   step?: string;
 }
 
+/** Editable prompt or command text offered by a `composer.suggestion` contribution. */
+export interface ComposerSuggestion {
+  /** Exact text inserted into the composer when accepted (never auto-sent). */
+  text: string;
+  /** Presentation hint (default "prompt"). */
+  kind?: "prompt" | "command";
+}
+
 export interface AdapterContribution {
   placement: ContributionPlacement;
   /** 1 to 100 characters. A tracker's label. */
@@ -175,6 +196,8 @@ export interface AdapterContribution {
   actionId?: string;
   /** `composer.tracker` only. */
   tracker?: TrackerSummary;
+  /** `composer.suggestion` only. */
+  suggestion?: ComposerSuggestion;
   /** `session.panel` only. */
   state?: unknown;
   /** `slash.command` only. */
@@ -261,7 +284,9 @@ export type AdapterFeature =
   | "tool.views.v1"
   | "ui.nodes.v2"
   | "adapter.trackers.v1"
-  | "interaction.kinds.v1";
+  | "interaction.kinds.v1"
+  | "composer.suggestions.v1"
+  | "adapter.commands.v1";
 
 export interface AdapterContext {
   readonly sessionId: string;
@@ -301,6 +326,8 @@ export interface AdapterContext {
     responses: AnswerSource[],
     opts?: { toolCallId?: string },
   ): void;
+  /** `adapter.commands.v1`: dispatch a single-line Pi slash command from `onAction`. */
+  runCommand?(command: string): void;
   log(level: "debug" | "info" | "warning" | "error", message: string): void;
 }
 

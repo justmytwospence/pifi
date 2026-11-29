@@ -79,4 +79,33 @@ describe("custom messages", () => {
     });
     expect((items[0] as any).data.card).toBeUndefined();
   });
+
+  it("reconciles assistant item text when entry_appended carries a post-hook replacement", () => {
+    const ms = make();
+    const items: any[] = [];
+    ms.on("item", (item) => items.push(item));
+    const onEvent = (ms as unknown as { onEvent: (ev: unknown) => void }).onEvent.bind(ms);
+    onEvent({ type: "message_start", message: { role: "assistant" } });
+    onEvent({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "Done.\n<next>ship it</next>" }],
+      },
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].data.text).toBe("Done.\n<next>ship it</next>");
+    onEvent({
+      type: "entry_appended",
+      entry: {
+        type: "message",
+        id: "m1",
+        message: { role: "assistant", content: [{ type: "text", text: "Done." }] },
+      },
+    });
+    expect(items).toHaveLength(2);
+    expect(items[1].id).toBe(items[0].id);
+    expect(items[1].order).toBe(items[0].order);
+    expect(items[1].data.text).toBe("Done.");
+  });
 });

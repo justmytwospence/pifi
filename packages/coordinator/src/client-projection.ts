@@ -26,6 +26,7 @@ function readerFor(capabilities: ReadonlySet<ClientCapability>): UiReader {
     views: capabilities.has("tool.views.v1"),
     nodes: capabilities.has("ui.nodes.v2"),
     trackers: capabilities.has("adapter.trackers.v1"),
+    suggestions: capabilities.has("composer.suggestions.v1"),
   };
 }
 

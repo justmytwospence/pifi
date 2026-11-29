@@ -133,6 +133,33 @@ describe("client capability projection", () => {
     expect(projectClientMessage(message, v2)).toEqual(message);
     expect(projectionIdFor(v2)).not.toBe(projectionIdFor(v1));
 
+    // Composer suggestions are omitted unless composer.suggestions.v1 is advertised.
+    const suggestionPanel: Panel = {
+      ...panel,
+      slot: "@slot/next",
+      title: "Next prompt",
+      node: { t: "text", text: "ship it" },
+      webRenderer: false,
+      contribution: {
+        id: "next",
+        placement: "composer.suggestion",
+        suggestion: { text: "ship it", kind: "prompt" },
+      },
+    };
+    const sugMsg = {
+      type: "event",
+      event: event("panel.updated", suggestionPanel),
+    } as ServerToClient;
+    const withoutSug = projectClientMessage(sugMsg, v2);
+    if (withoutSug.type !== "event") throw new Error("expected event");
+    expect(withoutSug.event.data).toMatchObject({ node: null });
+    expect((withoutSug.event.data as Panel).contribution).toBeUndefined();
+    const withSug = projectClientMessage(
+      sugMsg,
+      new Set([...v2, "composer.suggestions.v1"] as const),
+    );
+    expect(withSug).toEqual(sugMsg);
+
     // Views without the new nodes: the view stays, its detail is redrawn.
     const mixed = projectClientMessage(message, new Set([...v1, "tool.views.v1"] as const));
     if (mixed.type !== "replay") throw new Error("expected replay");

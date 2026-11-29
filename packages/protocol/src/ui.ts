@@ -93,7 +93,18 @@ export type UINode =
       cancelLabel: string;
       destructive?: boolean;
     }
-  | { t: "actions"; actions: { id: string; label: string; tone?: ActionTone }[] }
+  | {
+      t: "actions";
+      label?: string;
+      layout?: "row" | "segmented";
+      actions: {
+        id: string;
+        label: string;
+        tone?: ActionTone;
+        active?: boolean;
+        disabled?: boolean;
+      }[];
+    }
   /** `ui.nodes.v2`. */
   | { t: "checklist"; items: ChecklistItem[] }
   | { t: "facts"; items: { label: string; value: string; mono?: boolean }[] }
@@ -206,11 +217,15 @@ export const UINodeSchema: z.ZodType<UINode> = z.lazy(() =>
     }),
     z.object({
       t: z.literal("actions"),
+      label: z.string().min(1).max(80).optional(),
+      layout: z.enum(["row", "segmented"]).optional(),
       actions: z.array(
         z.object({
           id: z.string(),
           label: z.string(),
           tone: z.enum(["default", "primary", "danger"]).optional(),
+          active: z.boolean().optional(),
+          disabled: z.boolean().optional(),
         }),
       ),
     }),
@@ -317,6 +332,19 @@ export function downgradeUINode(node: UINode): UINode {
       };
     case "badge":
       return text(node.text, node.tone);
+    case "actions": {
+      const hasNew =
+        node.label !== undefined ||
+        node.layout !== undefined ||
+        node.actions.some((a) => a.active !== undefined || a.disabled !== undefined);
+      if (!hasNew) return node;
+      return {
+        t: "actions",
+        actions: node.actions.map(({ id, label, tone }) =>
+          tone !== undefined ? { id, label, tone } : { id, label },
+        ),
+      };
+    }
     case "ref":
       return node.ref.kind === "url"
         ? text(node.label ? `${node.label}: ${node.ref.url}` : node.ref.url)

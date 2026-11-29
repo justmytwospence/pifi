@@ -8,6 +8,8 @@ export const ContributionPlacement = z.enum([
   "composer.pill",
   /** `adapter.trackers.v1`: a live summary above the input that opens its detail. */
   "composer.tracker",
+  /** `composer.suggestions.v1`: an editable next-prompt or command suggestion in the composer. */
+  "composer.suggestion",
   /** `adapter.trackers.v1`: a short word on the session's navigator row. */
   "session.badge",
   "palette.item",
@@ -29,11 +31,22 @@ export const TrackerSummary = z
   })
   .strict();
 export type TrackerSummary = z.infer<typeof TrackerSummary>;
+/** Editable prompt or command text offered by a `composer.suggestion` contribution. */
+export const ComposerSuggestion = z
+  .object({
+    /** Exact text inserted into the composer when accepted (never auto-sent). */
+    text: z.string().min(1).max(4000),
+    /** Presentation hint (default "prompt"). */
+    kind: z.enum(["prompt", "command"]).optional(),
+  })
+  .strict();
+export type ComposerSuggestion = z.infer<typeof ComposerSuggestion>;
 const Common = {
   placement: ContributionPlacement,
   order: z.number().int().min(-1000).max(1000).optional(),
   actionId: ActionId.optional(),
   tracker: TrackerSummary.optional(),
+  suggestion: ComposerSuggestion.optional(),
 };
 export const ContributionDescriptor = z
   .object({
@@ -67,6 +80,12 @@ export const ContributionDescriptor = z
     }
     if (v.placement !== "composer.tracker" && v.tracker !== undefined) {
       ctx.addIssue({ code: "custom", message: "Only composer trackers have a tracker summary" });
+    }
+    if (v.placement === "composer.suggestion" && !v.suggestion) {
+      ctx.addIssue({ code: "custom", message: "Composer suggestions require a suggestion" });
+    }
+    if (v.placement !== "composer.suggestion" && v.suggestion !== undefined) {
+      ctx.addIssue({ code: "custom", message: "Only composer suggestions have a suggestion" });
     }
   });
 export type ContributionDescriptor = z.infer<typeof ContributionDescriptor>;
@@ -165,6 +184,9 @@ export function validateContribution(
   }
   if (descriptor.placement === "composer.pill" && node.t !== "text" && node.t !== "progress") {
     throw new Error("Composer pill content must be text or progress");
+  }
+  if (descriptor.placement === "composer.suggestion" && node.t !== "text" && node.t !== "code") {
+    throw new Error("Composer suggestion content must be text or code");
   }
   if (descriptor.placement === "session.badge") {
     if (node.t !== "text" && node.t !== "badge") {

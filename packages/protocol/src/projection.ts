@@ -23,6 +23,8 @@ export interface UiReader {
   nodes: boolean;
   /** `composer.tracker` and `session.badge` (`adapter.trackers.v1`). */
   trackers: boolean;
+  /** `composer.suggestion` (`composer.suggestions.v1`). */
+  suggestions: boolean;
 }
 
 export const FULL_UI_READER: UiReader = {
@@ -31,6 +33,7 @@ export const FULL_UI_READER: UiReader = {
   views: true,
   nodes: true,
   trackers: true,
+  suggestions: true,
 };
 /** A reader from before contract v2: typed contributions and cards, nothing newer. */
 export const V1_UI_READER: UiReader = {
@@ -39,6 +42,7 @@ export const V1_UI_READER: UiReader = {
   views: false,
   nodes: false,
   trackers: false,
+  suggestions: false,
 };
 
 const node = (n: UINode, reader: UiReader): UINode => (reader.nodes ? n : downgradeUINode(n));
@@ -52,6 +56,11 @@ export function projectPanel(panel: Panel, reader: UiReader): Panel {
   const placement = out.contribution?.placement;
   if (out.contribution && !reader.trackers && placement === "session.badge") {
     // Nothing older can show a badge: the panel is removed for that reader.
+    const { contribution: _c, state: _s, ...rest } = out;
+    return { ...rest, node: null, webRenderer: false };
+  }
+  if (out.contribution && !reader.suggestions && placement === "composer.suggestion") {
+    // Nothing older can show a composer suggestion: omit it for that reader.
     const { contribution: _c, state: _s, ...rest } = out;
     return { ...rest, node: null, webRenderer: false };
   }

@@ -167,6 +167,7 @@ export class AdapterSession {
   >();
   private closed = false;
   private used = false;
+  private actionDepth = 0;
   private restorePromise?: Promise<void>;
   private restoringEntry: Entry | null = null;
   private restoreEffects: Parameters<AdapterSessionHost["emit"]>[0][] = [];
@@ -467,8 +468,13 @@ export class AdapterSession {
     if (!entry.adapter.server.onAction) {
       return { ok: false, reason: `adapter ${adapterId} has no actions` };
     }
-    const r = await this.call(entry, "onAction", [actionId, payload]);
-    return r.ok ? { ok: true } : { ok: false, reason: entry.disabled ?? "action failed" };
+    this.actionDepth++;
+    try {
+      const r = await this.call(entry, "onAction", [actionId, payload]);
+      return r.ok ? { ok: true } : { ok: false, reason: entry.disabled ?? "action failed" };
+    } finally {
+      this.actionDepth--;
+    }
   }
 
   /** Per-adapter active/disabled state for this session (tests and diagnostics). */
@@ -782,6 +788,25 @@ export class AdapterSession {
           responses.map((source) => ({ adapterId, match, source })),
           adapterId,
         );
+      },
+      runCommand: (command) => {
+        if (refuse("runCommand")) return;
+        if (!live()) return;
+        if (this.actionDepth === 0) {
+          this.diag("warning", entry.id, "runCommand is only allowed inside onAction.");
+          return;
+        }
+        if (typeof command !== "string") {
+          throw new Error("Command must be a string");
+        }
+        const trimmed = command.trim();
+        if (!trimmed.startsWith("/") || trimmed.length < 2 || trimmed.length > 500) {
+          throw new Error("Adapter commands must be slash commands (/name ...)");
+        }
+        if (/[\r\n\0]/.test(trimmed)) {
+          throw new Error("Adapter commands must be a single line");
+        }
+        this.emit({ type: "command", adapterId, command: trimmed });
       },
       log: (level, message) => {
         if (live()) this.emit({ type: "log", adapterId, level, message });

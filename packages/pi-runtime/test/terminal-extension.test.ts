@@ -770,6 +770,31 @@ describe("switchyard terminal extension", () => {
     ).toBe(10);
   });
 
+  it("flushes entry_appended immediately when appendCustomEntry is called", async () => {
+    const { ui } = fakeUi();
+    const entries: any[] = [];
+    const sessionManager = {
+      getSessionId: () => "nat-1",
+      getSessionFile: () => "/tmp/nat-1.jsonl",
+      getEntries: () => entries,
+      appendCustomEntry: (customType: string, data?: unknown) => {
+        entries.push({ type: "custom", id: `e-${entries.length + 1}`, customType, data });
+      },
+    };
+    await load(ui, { sessionManager });
+    sessionManager.appendCustomEntry("next-prompt:offer", { version: 1, text: "ship it" });
+    await until(() =>
+      holder.lines.some(
+        (l) => l.type === "entry_appended" && l.entry?.customType === "next-prompt:offer",
+      ),
+    );
+    expect(
+      holder.lines.find(
+        (l) => l.type === "entry_appended" && l.entry?.customType === "next-prompt:offer",
+      )?.entry?.data,
+    ).toEqual({ version: 1, text: "ship it" });
+  });
+
   it("sums usage like Pi", () => {
     expect(
       sessionTotals([

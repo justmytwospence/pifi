@@ -36,6 +36,7 @@ import { resourceSnapshot } from "./resource-snapshot.js";
 import { shortSocketPath } from "./socket-paths.js";
 
 const PATCHED = Symbol.for("switchyard.terminal");
+const ENTRIES_PATCHED = Symbol.for("switchyard.terminal.entriesPatched");
 const WRAPPED = Symbol.for("switchyard.terminal.wrapped");
 const REMOTE_UI_CHANNEL = "switchyard.remote-ui.v1";
 /** Set while one copy of this extension is active in the process (a global shim plus `-e`). */
@@ -1054,6 +1055,20 @@ export default function switchyardTerminal(pi: any): void {
       // RPC or an older Pi: no completions
     }
     entryCount = c.sessionManager.getEntries().length;
+    try {
+      const sm = c.sessionManager;
+      if (sm && typeof sm.appendCustomEntry === "function" && !sm[ENTRIES_PATCHED]) {
+        const origAppend = sm.appendCustomEntry;
+        sm.appendCustomEntry = (...args: any[]) => {
+          const r = origAppend.apply(sm, args);
+          flushEntries();
+          return r;
+        };
+        Object.defineProperty(sm, ENTRIES_PATCHED, { value: true });
+      }
+    } catch {
+      // ignore
+    }
     const sessionId = c.sessionManager.getSessionId();
     const sessionFile = c.sessionManager.getSessionFile() ?? null;
     hello();

@@ -106,9 +106,10 @@ describe("adapter contract v2", () => {
     expect(bad.session.statuses()[0]).toMatchObject({ status: "disabled" });
   });
 
-  it("accepts trackers, badges and the new nodes in contributions and cards", async () => {
+  it("accepts trackers, badges, suggestions and the new nodes in contributions and cards", async () => {
     const { session, effects } = open({
       onToolStart(_e, ctx) {
+        expect(ctx.features).toContain("composer.suggestions.v1");
         ctx.setContribution("t", {
           placement: "composer.tracker",
           title: "Todo",
@@ -122,6 +123,13 @@ describe("adapter contract v2", () => {
           mobileFallback: "plan",
           node: { t: "badge", text: "plan" },
         });
+        ctx.setContribution("s", {
+          placement: "composer.suggestion",
+          title: "Next prompt",
+          mobileFallback: "ship it",
+          node: { t: "text", text: "ship it" },
+          suggestion: { text: "ship it", kind: "prompt" },
+        });
       },
       toolCard: () => ({ t: "facts", items: [{ label: "k", value: "v" }] }),
     });
@@ -130,9 +138,37 @@ describe("adapter contract v2", () => {
     expect(panels.map((p) => p.type === "panel" && p.contribution?.placement)).toEqual([
       "composer.tracker",
       "session.badge",
+      "composer.suggestion",
     ]);
     expect(await session.toolCard({ toolCallId: "c1", name: "x", args: {} })).toMatchObject({
       node: { t: "facts" },
     });
+  });
+
+  it("dispatches slash commands via ctx.runCommand only inside onAction", async () => {
+    const { session, effects } = open({
+      onToolStart(_e, ctx) {
+        expect(ctx.features).toContain("adapter.commands.v1");
+        // Refused outside onAction (warning diagnostic, no command emitted).
+        ctx.runCommand("/mode plan");
+      },
+      onAction(actionId, _payload, ctx) {
+        if (actionId === "plan") ctx.runCommand("/mode plan");
+        if (actionId === "bad") ctx.runCommand("not a slash command");
+      },
+    });
+    await session.onToolStart({ toolCallId: "c1", name: "x", args: {} });
+    expect(effects.filter((e) => e.type === "command")).toHaveLength(0);
+    expect(
+      effects.some(
+        (e) => e.type === "diagnostic" && e.message.includes("only allowed inside onAction"),
+      ),
+    ).toBe(true);
+    expect(await session.onAction("v2", "plan", undefined)).toEqual({ ok: true });
+    expect(effects.filter((e) => e.type === "command")).toEqual([
+      { type: "command", adapterId: "v2", command: "/mode plan" },
+    ]);
+    const bad = await session.onAction("v2", "bad", undefined);
+    expect(bad.ok).toBe(false);
   });
 });

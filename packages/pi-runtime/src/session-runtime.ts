@@ -268,6 +268,9 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private _leafId: string | null = null;
   /** The user item just created, waiting for its entry id from `entry_appended`. */
   private pendingUserItemId: string | null = null;
+  /** Emitted text blocks from the last `message_end`, reconciled if `entry_appended` carries a post-hook replacement. */
+  private lastAssistantBlocks: Map<number, { itemId: string; order: number; text: string }> | null =
+    null;
   private _queue: QueueState = { steering: [], followUp: [] };
   private readonly pending = new Map<string, PiDialogRequest>();
   private readonly policyWaiting = new Set<string>();
@@ -1354,7 +1357,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         break;
       }
       case "message_start":
-        if (ev.message?.role === "assistant") this.current = { blocks: new Map() };
+        if (ev.message?.role === "assistant") {
+          this.current = { blocks: new Map() };
+          this.lastAssistantBlocks = null;
+        }
         break;
       case "leaf":
         this._leafId = typeof ev.leafId === "string" ? ev.leafId : null;
@@ -1373,6 +1379,36 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
             item.data.entryId = entry.id;
             this.emit("item", structuredClone(item));
           }
+        } else if (
+          entry?.type === "message" &&
+          entry.message?.role === "assistant" &&
+          this.lastAssistantBlocks
+        ) {
+          const blocks = this.lastAssistantBlocks;
+          this.lastAssistantBlocks = null;
+          const content: any[] = Array.isArray(entry.message.content) ? entry.message.content : [];
+          const texts: string[] = [];
+          let changed = false;
+          content.forEach((block, index) => {
+            if (block?.type !== "text" || typeof block.text !== "string") return;
+            texts.push(block.text);
+            const prev = blocks.get(index);
+            if (!prev || prev.text === block.text) return;
+            changed = true;
+            this.emitItem(
+              makeItem(
+                "assistant",
+                { text: block.text },
+                {
+                  id: prev.itemId,
+                  sessionId: this.sessionId,
+                  order: prev.order,
+                  at: this.now(),
+                },
+              ),
+            );
+          });
+          if (changed && texts.length > 0) this.runAssistantText = texts.join("\n");
         }
         break;
       }
@@ -1613,6 +1649,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private onAssistantEnd(message: any): void {
     const content: any[] = Array.isArray(message.content) ? message.content : [];
     const texts: string[] = [];
+    const emittedBlocks = new Map<number, { itemId: string; order: number; text: string }>();
     content.forEach((block, index) => {
       if (block?.type === "thinking" && typeof block.thinking === "string" && block.thinking) {
         const b = this.block(index, "thinking");
@@ -1631,6 +1668,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       } else if (block?.type === "text" && typeof block.text === "string" && block.text) {
         const b = this.block(index, "assistant");
         texts.push(block.text);
+        emittedBlocks.set(index, { itemId: b.itemId, order: b.order, text: block.text });
         this.emitItem(
           makeItem(
             "assistant",
@@ -1649,6 +1687,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         tool.data.args = block.arguments ?? tool.data.args;
       }
     });
+    this.lastAssistantBlocks = emittedBlocks.size > 0 ? emittedBlocks : null;
     if (texts.length > 0) this.runAssistantText = texts.join("\n");
     const usage = message.usage;
     if (usage && typeof usage === "object") {

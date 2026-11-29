@@ -73,6 +73,8 @@ export const CLIENT_CAPABILITIES = [
   "ui.nodes.v2",
   /** The client draws `composer.tracker` and `session.badge` contributions. */
   "adapter.trackers.v1",
+  /** The client draws `composer.suggestion` contributions in the composer. */
+  "composer.suggestions.v1",
 ] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 

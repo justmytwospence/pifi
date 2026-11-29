@@ -146,6 +146,60 @@ describe("adapter.trackers.v1", () => {
   });
 });
 
+describe("composer.suggestions.v1", () => {
+  it("accepts prompt and command suggestions with text or code nodes", () => {
+    const prompt = validateContribution("next", {
+      placement: "composer.suggestion",
+      title: "Next prompt",
+      mobileFallback: "ship it to prod",
+      node: { t: "text", text: "ship it to prod" },
+      suggestion: { text: "ship it to prod", kind: "prompt" },
+    });
+    expect(prompt.descriptor).toMatchObject({
+      id: "next",
+      placement: "composer.suggestion",
+      suggestion: { text: "ship it to prod", kind: "prompt" },
+    });
+    const cmd = validateContribution("cmd", {
+      placement: "composer.suggestion",
+      title: "Suggested command",
+      mobileFallback: "/review",
+      node: { t: "code", text: "/review" },
+      suggestion: { text: "/review", kind: "command" },
+      actionId: "ack",
+    });
+    expect(cmd.descriptor.actionId).toBe("ack");
+  });
+  it("rejects missing suggestion, invalid node types, and suggestions on other placements", () => {
+    expect(() =>
+      validateContribution("next", {
+        placement: "composer.suggestion",
+        title: "Next prompt",
+        mobileFallback: "hi",
+        node: { t: "text", text: "hi" },
+      }),
+    ).toThrow(/suggestion/i);
+    expect(() =>
+      validateContribution("next", {
+        placement: "composer.suggestion",
+        title: "Next prompt",
+        mobileFallback: "hi",
+        node: { t: "markdown", text: "hi" },
+        suggestion: { text: "hi" },
+      }),
+    ).toThrow(/text or code/i);
+    expect(() =>
+      validateContribution("pill", {
+        placement: "composer.pill",
+        title: "Pill",
+        mobileFallback: "hi",
+        node: { t: "text", text: "hi" },
+        suggestion: { text: "hi" },
+      }),
+    ).toThrow(/Only composer suggestions/i);
+  });
+});
+
 describe("tool.views.v1", () => {
   it("validates an adapter's view and refuses forms and unknown fields", () => {
     expect(validateToolView({ verb: "Asked", target: "Which?", hide: true })).toEqual({
@@ -274,7 +328,7 @@ describe("projection for a reader from before contract v2", () => {
     expect(p.contribution).toEqual({ id: "todo", placement: "composer.pill" });
     expect(p.node).toEqual({ t: "text", text: "Todo 1/1 · a" });
   });
-  it("removes a badge and downgrades a legacy panel's nodes", () => {
+  it("removes a badge and a composer suggestion for older readers, and downgrades legacy nodes", () => {
     const badge = projectPanel(
       panel({
         node: { t: "badge", text: "plan" },
@@ -284,6 +338,32 @@ describe("projection for a reader from before contract v2", () => {
     );
     expect(badge).toMatchObject({ node: null });
     expect(badge.contribution).toBeUndefined();
+    const suggestion = projectPanel(
+      panel({
+        node: { t: "text", text: "ship it" },
+        contribution: {
+          id: "s",
+          placement: "composer.suggestion",
+          suggestion: { text: "ship it", kind: "prompt" },
+        },
+      }),
+      V1_UI_READER,
+    );
+    expect(suggestion).toMatchObject({ node: null });
+    expect(suggestion.contribution).toBeUndefined();
+    expect(
+      projectPanel(
+        panel({
+          node: { t: "text", text: "ship it" },
+          contribution: {
+            id: "s",
+            placement: "composer.suggestion",
+            suggestion: { text: "ship it", kind: "prompt" },
+          },
+        }),
+        { ...V1_UI_READER, suggestions: true },
+      ).contribution?.placement,
+    ).toBe("composer.suggestion");
     expect(projectPanel(panel({ slot: "legacy" }), V1_UI_READER).node).toEqual({
       t: "list",
       items: [{ t: "text", text: "[x] a" }],

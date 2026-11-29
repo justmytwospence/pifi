@@ -26,6 +26,10 @@ export const ADAPTER_FEATURES = [
   "adapter.trackers.v1",
   /** `Claim.kind` is carried to clients. */
   "interaction.kinds.v1",
+  /** The `composer.suggestion` placement validates. */
+  "composer.suggestions.v1",
+  /** `ctx.runCommand` dispatches Pi slash commands from `onAction`, and `actions` supports `label`, `layout`, `active` and `disabled`. */
+  "adapter.commands.v1",
 ] as const;
 export type AdapterFeature = (typeof ADAPTER_FEATURES)[number];
 
@@ -177,6 +181,11 @@ export interface AdapterContext {
     responses: AnswerSource[],
     opts?: { toolCallId?: string },
   ): void;
+  /**
+   * `adapter.commands.v1`: dispatch a single-line Pi slash command (e.g. `"/mode plan"`) from
+   * `onAction`. Refused outside `onAction` and during restore.
+   */
+  runCommand(command: string): void;
   log(level: LogLevel, message: string): void;
 }
 
@@ -289,6 +298,7 @@ export type AdapterEffect =
     }
   | { type: "attention"; adapterId: string; reason: AttentionReason; summary: string }
   | { type: "subagent"; adapterId: string; link: SubagentLink }
+  | { type: "command"; adapterId: string; command: string }
   | { type: "state"; adapterId: string; key: string; value: unknown }
   | { type: "log"; adapterId: string; level: LogLevel; message: string }
   | ({ type: "diagnostic" } & AdapterDiagnostic);
