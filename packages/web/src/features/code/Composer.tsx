@@ -2,10 +2,8 @@ import { type CommandView, isLiveRuntime, type Session } from "@switchyard/proto
 import {
   ArrowUp,
   Camera,
-  CornerDownRight,
   FileDiff,
   ImagePlus,
-  ListEnd,
   Mic,
   MicOff,
   Plus,
@@ -1045,36 +1043,34 @@ export function Composer({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {running && modes.steer && modes.followUp && !session.readOnly && !block && (
-                <button
-                  type="button"
-                  data-testid="steer-queue-toggle"
-                  aria-label={
-                    primaryMode === "steer"
-                      ? "Send mode: Steer. Switch to Queue"
-                      : "Send mode: Queue. Switch to Steer"
-                  }
-                  title={
-                    primaryMode === "steer"
-                      ? "Steering now — tap to switch to Queue"
-                      : "Queueing for later — tap to switch to Steer"
-                  }
-                  onClick={() => setSendModeOverride(primaryMode === "steer" ? "queue" : "steer")}
-                  className={cn(
-                    "tap inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors",
-                    primaryMode === "steer"
-                      ? "border-accent/50 bg-accent-soft text-accent"
-                      : "border-border bg-surface-2 text-muted hover:text-text",
-                  )}
-                >
-                  {primaryMode === "steer" ? (
-                    <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
-                  ) : (
-                    <ListEnd aria-hidden className="size-3.5 shrink-0" />
-                  )}
-                  <span>{primaryMode === "steer" ? "Steer" : "Queue"}</span>
-                </button>
-              )}
+              {running &&
+                hasContent &&
+                modes.steer &&
+                modes.followUp &&
+                !session.readOnly &&
+                !block && (
+                  <button
+                    type="button"
+                    data-testid="steer-queue-toggle"
+                    aria-label={
+                      primaryMode === "steer"
+                        ? "Send mode: Steer. Switch to Queue"
+                        : "Send mode: Queue. Switch to Steer"
+                    }
+                    title={
+                      primaryMode === "steer"
+                        ? "Steering now — tap to switch to Queue"
+                        : "Queueing for later — tap to switch to Steer"
+                    }
+                    onClick={() => setSendModeOverride(primaryMode === "steer" ? "queue" : "steer")}
+                    className={cn(
+                      "tap inline-flex h-7 shrink-0 items-center rounded-full px-2 text-xs font-medium transition-colors hover:bg-surface-2",
+                      primaryMode === "steer" ? "text-accent" : "text-muted hover:text-text",
+                    )}
+                  >
+                    {primaryMode === "steer" ? "Steer" : "Queue"}
+                  </button>
+                )}
               {running && hasContent && stop?.can && (
                 <IconButton
                   size="sm"
