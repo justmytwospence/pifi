@@ -147,8 +147,16 @@ describe("enrolled terminal extension", () => {
     expect(ctx.shutdown).not.toHaveBeenCalled();
     expect(sockets()).toHaveLength(1);
 
-    pi.emit("session_shutdown", {}, ctx);
+    pi.emit("session_shutdown", { reason: "quit" }, ctx);
     await until(() => c.lines.some((l) => l.type === "holder_exit"));
+    const kinds = c.lines.map((l) => l.type);
+    expect(kinds.indexOf("pi_shutdown")).toBeGreaterThan(-1);
+    expect(kinds.indexOf("pi_shutdown")).toBeLessThan(kinds.indexOf("holder_exit"));
+    expect(c.lines.find((l) => l.type === "pi_shutdown")).toEqual({
+      type: "pi_shutdown",
+      reason: "quit",
+      signal: null,
+    });
     expect(c.lines.find((l) => l.type === "holder_exit")).toEqual({
       type: "holder_exit",
       code: 0,
@@ -158,6 +166,30 @@ describe("enrolled terminal extension", () => {
     expect(sockets()).toHaveLength(0);
     expect(existsSync(`${path}.json`)).toBe(false);
     c.s.destroy();
+  });
+
+  it("reports the signal that ended Pi", async () => {
+    const keep = () => {};
+    process.on("SIGHUP", keep);
+    try {
+      const pi = fakePi();
+      switchyardTerminal(pi);
+      const ctx = fakeCtx();
+      pi.emit("session_start", { reason: "startup" }, ctx);
+      await until(() => sockets().length === 1);
+      const c = control(join(runtime, sockets()[0]!));
+      await until(() => c.lines.some((l) => l.type === "extension_hello"));
+      process.emit("SIGHUP", "SIGHUP");
+      pi.emit("session_shutdown", { reason: "quit" }, ctx);
+      await until(() => c.lines.some((l) => l.type === "pi_shutdown"));
+      expect(c.lines.find((l) => l.type === "pi_shutdown")).toMatchObject({
+        reason: "quit",
+        signal: "SIGHUP",
+      });
+      c.s.destroy();
+    } finally {
+      process.off("SIGHUP", keep);
+    }
   });
 
   it("replays what happened before the host attached", async () => {

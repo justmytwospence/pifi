@@ -359,6 +359,23 @@ export const PromptCacheInfo = z.object({
 });
 export type PromptCacheInfo = z.infer<typeof PromptCacheInfo>;
 
+/** How a session's Pi last ended (host-reported): see docs/operations.md#ended-sessions. */
+export const SessionEnd = z.enum([
+  "quit",
+  "replaced",
+  "reload",
+  "signal",
+  "stopped",
+  "crashed",
+  "lost",
+]);
+export type SessionEnd = z.infer<typeof SessionEnd>;
+/** Ends that mean the user let the session go. */
+export const LET_GO_ENDS: readonly SessionEnd[] = ["quit", "replaced"];
+export function endedByLettingGo(end: SessionEnd | null | undefined): boolean {
+  return !!end && LET_GO_ENDS.includes(end);
+}
+
 export const Session = z.object({
   id: Id,
   title: z.string(),
@@ -416,6 +433,10 @@ export const Session = z.object({
   primary: z.boolean().optional(),
   /** Set when the session finished or failed with nobody viewing it; cleared when viewed (coordinator-owned). */
   unreadSince: Iso.nullable().optional(),
+  /** How its Pi last ended (host-owned); null while live or unknown. Older hosts omit it. */
+  endedBy: SessionEnd.nullable().optional().catch(null),
+  /** A client closed the place showing it, for example its pane or tab (coordinator-owned). Cleared when it is live again. */
+  releasedAt: Iso.nullable().optional(),
   /** Identity of the adapter presentation currently installed on the host. */
   adapterGeneration: z.string().uuid().optional(),
   /** Bumped when the transcript is rebuilt (rewind); clients drop cached copies (coordinator-owned). */

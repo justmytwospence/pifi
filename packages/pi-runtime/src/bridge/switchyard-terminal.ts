@@ -121,6 +121,17 @@ export default function switchyardTerminal(pi: any): void {
     : enrollRuntimeDir(process.env, process.stdin.isTTY === true && process.stdout.isTTY === true);
   if (!socketPath && !enrollDir) return;
   g[LOADED] = true;
+  /** A SIGHUP/SIGTERM that started Pi's shutdown: the terminal went away, not a quit. */
+  let shutdownSignal: string | null = null;
+  const onSignal = (sig: NodeJS.Signals): void => {
+    shutdownSignal ??= sig;
+    // Never be the listener that keeps a signal from ending the process.
+    if (process.listenerCount(sig) === 1) {
+      process.off(sig, onSignal);
+      process.kill(process.pid, sig);
+    }
+  };
+  for (const sig of ["SIGHUP", "SIGTERM"] as const) process.on(sig, onSignal);
   /** Started by the user, not inside a Switchyard holder. */
   const enrolled = !socketPath;
 
@@ -1159,7 +1170,13 @@ export default function switchyardTerminal(pi: any): void {
     nativeDialogs = Math.max(0, nativeDialogs - 1);
     send({ type: "ui_prompt", event: event.type, kind: event.kind, title: event.title ?? null });
   });
-  on("session_shutdown", () => {
+  on("session_shutdown", (event) => {
+    for (const sig of ["SIGHUP", "SIGTERM"] as const) process.off(sig, onSignal);
+    send({
+      type: "pi_shutdown",
+      reason: typeof event?.reason === "string" ? event.reason : null,
+      signal: shutdownSignal,
+    });
     snapshotRegistered = false;
     removeSnapshot();
     delivery?.close();

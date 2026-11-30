@@ -28,6 +28,7 @@ import { JsonlReader, writeJsonl } from "./jsonl.js";
 import {
   type PiExit,
   PiRpcError,
+  type PiShutdown,
   START_CANCELED,
   screenTail,
   shortSocketPath,
@@ -170,6 +171,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
   /** Set when close() gave up on the holder: a closed socket then ends the session. */
   private abandoned = false;
   private exitInfo: PiExit | null = null;
+  private shutdown: PiShutdown | null = null;
   private resolveExit!: (info: PiExit) => void;
   private readonly exitPromise: Promise<PiExit>;
 
@@ -239,6 +241,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
       signal: saved?.signal ?? null,
       requested: this.closeRequested,
       screen: saved?.screen,
+      shutdown: this.shutdown,
     });
   }
 
@@ -556,7 +559,15 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         this.emit("bridge", ev);
         return;
       }
+      case "pi_shutdown":
+        this.shutdown = {
+          reason: typeof rec.reason === "string" ? rec.reason : null,
+          signal: typeof rec.signal === "string" ? rec.signal : null,
+        };
+        return;
       case "extension_hello": {
+        // A reloaded extension after /new in a holder means Pi is still running.
+        this.shutdown = null;
         this.bridgeConnected = true;
         this.remoteDialogs = rec.remoteDialogs === true;
         this.emit("bridge", {
@@ -583,6 +594,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           screen: Array.isArray(rec.screen)
             ? rec.screen.filter((l: unknown) => typeof l === "string")
             : undefined,
+          shutdown: this.shutdown,
         });
         return;
       default:

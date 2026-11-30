@@ -206,7 +206,13 @@ describe("switchyard terminal extension", () => {
         pendingDialogs: 1,
       },
     });
-    pi.emit("session_shutdown", {}, ctx);
+    pi.emit("session_shutdown", { reason: "new" }, ctx);
+    await until(() => holder.lines.some((l) => l.type === "pi_shutdown"));
+    expect(holder.lines.find((l) => l.type === "pi_shutdown")).toEqual({
+      type: "pi_shutdown",
+      reason: "new",
+      signal: null,
+    });
   });
 
   it.each(["draft", "unknown draft", "busy", "dialog"])(

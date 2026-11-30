@@ -11,6 +11,7 @@ import {
   type RuntimeState,
   SessionCompleteResult,
   type SessionCompleteResult as SessionCompleteResultT,
+  type SessionEnd,
   type SessionModel,
   type SlashCommand,
   type StreamDelta,
@@ -33,7 +34,13 @@ import type {
 import { type ResourceSnapshot, ResourceSnapshotData } from "./bridge-wire.js";
 import { readArgumentHint } from "./command-hints.js";
 import { readSessionNameSync } from "./importable.js";
-import { type PiExit, PiRpcError, PiRpcProcess, screenTail } from "./rpc-process.js";
+import {
+  type PiExit,
+  PiRpcError,
+  PiRpcProcess,
+  type PiShutdown,
+  screenTail,
+} from "./rpc-process.js";
 import { PiTerminalProcess } from "./terminal-process.js";
 import {
   contentText,
@@ -117,6 +124,34 @@ export const QUIT_IN_TERMINAL = "Pi was quit in the terminal";
 export interface RuntimeChange {
   runtime: RuntimeState;
   detail: string | null;
+  /** How Pi ended, once it has (null while live or unknown). */
+  endedBy: SessionEnd | null;
+}
+
+/** How Pi ended, from what the runtime saw. Null when unknown (an older extension, or a clean exit with no report). */
+export function sessionEndOf(x: {
+  failed: boolean;
+  requested: boolean;
+  started: boolean;
+  code: number | null;
+  shutdown?: PiShutdown | null;
+}): SessionEnd | null {
+  if (x.failed) return "crashed";
+  if (x.requested) return "stopped";
+  if (x.shutdown) {
+    if (x.shutdown.signal) return "signal";
+    if (x.shutdown.reason === "quit") return "quit";
+    if (
+      x.shutdown.reason === "new" ||
+      x.shutdown.reason === "resume" ||
+      x.shutdown.reason === "fork"
+    )
+      return "replaced";
+    if (x.shutdown.reason === "reload") return "reload";
+    return null;
+  }
+  if (!x.started) return "crashed";
+  return x.code === 0 ? null : "crashed";
 }
 
 export interface SettledInfo {
@@ -257,6 +292,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private _runtime: RuntimeState = "starting";
   private _detail: string | null = null;
   private terminal: RuntimeState | null = null;
+  private _endedBy: SessionEnd | null = null;
+  private _lastEndedBy: SessionEnd | null = null;
   private started = false;
   private busy = false;
   private abortRequested = false;
@@ -609,6 +646,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     if (this.proc && !this.proc.exited) await this.proc.close({ graceMs: 1000, termMs: 2000 });
     if (!this.terminal) {
       this.terminal = "stopped";
+      this._endedBy = "stopped";
       this._detail = null;
     }
     this.setRuntime(null);
@@ -1104,6 +1142,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
 
   private fail(detail: string): void {
     this.terminal = "failed";
+    this._endedBy = "crashed";
     this._detail = detail;
     this.setRuntime(detail);
   }
@@ -1118,10 +1157,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private setRuntime(detail?: string | null): void {
     const next = this.computeRuntime();
     const nextDetail = detail !== undefined ? detail : this.terminal ? this._detail : null;
-    if (next === this._runtime && nextDetail === this._detail) return;
+    const endedBy = this.terminal ? this._endedBy : null;
+    if (next === this._runtime && nextDetail === this._detail && endedBy === this._lastEndedBy)
+      return;
     this._runtime = next;
     this._detail = nextDetail;
-    this.emit("runtime", { runtime: next, detail: nextDetail });
+    this._lastEndedBy = endedBy;
+    this.emit("runtime", { runtime: next, detail: nextDetail, endedBy });
   }
 
   private loseBridge(): void {
@@ -1248,6 +1290,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     this.setCompacting(false);
     const wasBusy = this.busy;
     this.busy = false;
+    this._endedBy = sessionEndOf({
+      failed: this.terminal === "failed",
+      requested: this.closeRequested || info.requested,
+      started: this.started,
+      code: info.code,
+      shutdown: info.shutdown ?? null,
+    });
     if (this.terminal === "failed") {
       // keep failure detail
     } else if (this.closeRequested || info.requested) {

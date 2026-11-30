@@ -99,6 +99,7 @@ const HOST_SESSION_FIELDS = [
   "nativeHandle",
   "runtime",
   "runtimeDetail",
+  "endedBy",
   "queue",
   "stats",
   "model",

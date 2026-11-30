@@ -43,6 +43,12 @@ export interface PiRpcStartOptions {
 /** Why a start that was canceled (the session was stopped while Pi was still starting) ended. */
 export const START_CANCELED = "Start canceled";
 
+/** What the bridge extension saw of Pi's shutdown (`session_shutdown` reason, and a SIGHUP/SIGTERM). */
+export interface PiShutdown {
+  reason: string | null;
+  signal: string | null;
+}
+
 export interface PiExit {
   code: number | null;
   signal: NodeJS.Signals | null;
@@ -50,6 +56,8 @@ export interface PiExit {
   requested: boolean;
   /** Terminal transport: last non-empty screen lines when Pi exited. */
   screen?: string[];
+  /** Terminal transport: how Pi said it was ending, when the extension reported it. */
+  shutdown?: PiShutdown | null;
 }
 
 /** `": line | line"` for the last screen lines Pi showed before it exited, or `""`. */

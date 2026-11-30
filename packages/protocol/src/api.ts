@@ -622,3 +622,15 @@ export const ScopePatch = z.object({
   source: GitHubSourcePatch.nullable().optional(),
 });
 export type ScopePatch = z.input<typeof ScopePatch>;
+
+export const SessionLifecycleSettings = z.object({
+  /** Archive ended sessions nobody closed after this many days; 0 turns the time rule off. */
+  archiveEndedAfterDays: z.number().int().min(0).max(365),
+  /** Unread sessions are kept at least this many days. */
+  keepUnreadDays: z.number().int().min(0).max(365),
+  /** Archive a session when you quit its Pi, replace it, or close its tab or pane. */
+  archiveWhenClosed: z.boolean(),
+});
+export type SessionLifecycleSettings = z.infer<typeof SessionLifecycleSettings>;
+export const UpdateSessionLifecycleSettings = SessionLifecycleSettings.partial().strict();
+export type UpdateSessionLifecycleSettings = z.infer<typeof UpdateSessionLifecycleSettings>;

@@ -58,6 +58,7 @@ describe("host agent restart", () => {
       id,
       runtime: "stopped",
       runtimeDetail: null,
+      endedBy: "lost",
       nativeHandle: started.nativeHandle,
     });
     expect(
@@ -113,6 +114,7 @@ describe("host agent restart", () => {
       expect(agent2.supervisor.record(id)).toMatchObject({
         runtime: "interrupted",
         runtimeDetail: "Host agent restarted",
+        endedBy: "lost",
       });
       await w.coord.waitUntil(
         () =>

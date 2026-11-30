@@ -62,6 +62,7 @@ import {
   type RuntimeState,
   type Session,
   type SessionAdaptersResult,
+  type SessionEnd,
   type SessionModel,
   type SessionStats,
   type SnapshotResult,
@@ -183,6 +184,8 @@ export interface HostSessionRecord {
   requiresAdapterGeneration?: boolean;
   runtime: RuntimeState;
   runtimeDetail: string | null;
+  /** How its Pi last ended; null while live or unknown. */
+  endedBy?: SessionEnd | null;
   controlRevision: number;
   controlMode: "automation" | "human";
   origin: "human" | "automation";
@@ -506,6 +509,7 @@ export class SessionSupervisor {
     const next = lostRuntime(was);
     rec.runtime = next;
     rec.runtimeDetail = next === "interrupted" ? lost.detail : null;
+    rec.endedBy = "lost";
     if (rec.bridge)
       rec.bridge = {
         ...rec.bridge,
@@ -1200,6 +1204,7 @@ export class SessionSupervisor {
       profileSnapshot: rec.profile,
       runtime: rec.runtime,
       runtimeDetail: rec.runtimeDetail,
+      endedBy: rec.endedBy ?? null,
       connectivity: "connected",
       runId: rec.runId,
       taskId: rec.taskId,
@@ -2304,7 +2309,7 @@ export class SessionSupervisor {
       this.db.tx(() => this.saveAndEmit(rec));
     });
     ms.on("stream", (delta) => this.link.sendStream(delta));
-    ms.on("runtime", ({ runtime, detail }) => {
+    ms.on("runtime", ({ runtime, detail, endedBy }) => {
       if (l.ms !== ms || this.live.get(rec.id) !== l) return;
       const prevRuntime = rec.runtime;
       // Resource discovery can take time after Pi becomes ready. Do not advertise idle
@@ -2326,6 +2331,7 @@ export class SessionSupervisor {
       this.invalidateUsage(l);
       rec.runtime = runtime;
       rec.runtimeDetail = detail;
+      rec.endedBy = LIVE_RUNTIMES.includes(runtime) ? null : (endedBy ?? null);
       if (runtime !== "running" && runtime !== "waiting_input") {
         rec.queue = runtime === "idle" ? rec.queue : { steering: [], followUp: [] };
       }
@@ -3299,8 +3305,10 @@ export class SessionSupervisor {
   }
 
   private saveRecord(rec: HostSessionRecord): void {
-    if (LIVE_RUNTIMES.includes(rec.runtime)) rec.endedAt = null;
-    else rec.endedAt ??= nowIso();
+    if (LIVE_RUNTIMES.includes(rec.runtime)) {
+      rec.endedAt = null;
+      rec.endedBy = null;
+    } else rec.endedAt ??= nowIso();
     this.db.run(
       "INSERT INTO sessions (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
       [rec.id, JSON.stringify(rec)],
