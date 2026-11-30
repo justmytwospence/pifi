@@ -66,6 +66,8 @@ export interface TranscriptProps {
   onComment?: (quote: string, comment: string) => void;
   /** Scroll to and highlight a Pi entry id (from the Conversation Tree / Prompts sheet). */
   jumpToEntry?: { entryId: string; key: number } | null;
+  /** Hidden behind a full-size dock. */
+  hidden?: boolean;
   /** Reports deliberate scroll direction changes for auto-hiding mobile chrome. */
   onScrollDirection?: (dir: "up" | "down" | "bottom") => void;
 }
@@ -86,6 +88,7 @@ export function Transcript({
   onQuote,
   onComment,
   jumpToEntry,
+  hidden,
   onScrollDirection,
 }: TranscriptProps) {
   const t = useTranscript(sessionId);
@@ -250,13 +253,21 @@ export function Transcript({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!active || !el) return;
+    if (atBottomRef.current && planLast.current) {
+      // A plan awaiting approval shows its start, not its end.
+      const doc = el.querySelector<HTMLElement>(
+        '[data-testid="document-interaction"]:last-of-type',
+      );
+      el.scrollTop = doc ? Math.max(0, doc.offsetTop - 8) : el.scrollHeight;
+      return;
+    }
     el.scrollTop = atBottomRef.current ? el.scrollHeight : savedTop.current;
   }, [active]);
 
   // Opening a session with a plan awaiting approval lands on the plan, once.
   const landed = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!t.loaded || landed.current === sessionId) return;
+    if (!active || !t.loaded || landed.current === sessionId) return;
     const doc = [...pending].reverse().find((i) => isDocumentPresentation(i.presentation));
     landed.current = sessionId;
     if (!doc || focusInteractionId) return;
@@ -385,7 +396,7 @@ export function Transcript({
   const unseen = atBottom ? 0 : countAfter(entries, baselineKey);
 
   return (
-    <div className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", className)}>
+    <div hidden={hidden} className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", className)}>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {onQuote && onComment && (
           <ReplySelectionMenu containerRef={scrollRef} onQuote={onQuote} onComment={onComment} />

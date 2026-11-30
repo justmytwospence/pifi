@@ -262,6 +262,12 @@ test.describe("desktop coding view", () => {
     await expect(composer.getByRole("button", { name: "Queue message" })).toBeVisible();
     await expect(composer.getByRole("button", { name: "Stop" })).toBeVisible();
     await box.fill("");
+    // Full screen replaces the transcript with the dock; exiting brings it back.
+    await dock.getByRole("button", { name: "Full screen" }).click();
+    await expect(dock).toHaveAttribute("data-size", "full");
+    await expect(transcript).toBeHidden();
+    await dock.getByRole("button", { name: "Exit full screen" }).click();
+    await expect(transcript).toBeVisible();
   });
 
   test("While Pi works, Send queues and the message is listed", async ({
@@ -323,7 +329,7 @@ test.describe("desktop coding view", () => {
     await page.getByLabel("Message to Pi").fill("13");
     await expect(dock.getByRole("checkbox", { name: /Cheese/ })).not.toBeChecked();
     await page.getByLabel("Message to Pi").fill("");
-    await dock.getByText("Needs input").click();
+    await page.getByLabel("Message to Pi").blur();
     await page.keyboard.press("1");
     await page.keyboard.press("3");
     await expect(dock.getByRole("checkbox", { name: /Cheese/ })).toBeChecked();

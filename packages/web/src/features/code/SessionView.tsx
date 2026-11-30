@@ -24,7 +24,7 @@ import { appendQuote, useDraft, useReplyNotes } from "../../drafts";
 import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { errorMessage } from "../../sync/api";
-import { usePendingInteractions, useSyncStore } from "../../sync/store";
+import { useSyncStore } from "../../sync/store";
 import { useContributePalette } from "../palette/registry";
 import { TOGGLE_TERMINAL_EVENT } from "../palette/useGlobalShortcuts";
 import { codeApi } from "./api";
@@ -34,6 +34,7 @@ import { Composer } from "./Composer";
 import { ConversationHeader, sessionMenuItems } from "./ConversationHeader";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
 import { MobileDetails, SessionFacts } from "./Details";
+import { useRequestDock } from "./dockState";
 import type { SessionContext } from "./hooks";
 import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
@@ -118,6 +119,8 @@ export function Conversation({
   inspector: { open: boolean; toggle: () => void; label: string };
 }) {
   const d = useComposerDraft(ctx.session.id);
+  const dock = useRequestDock(ctx.session.id, focusInteractionId);
+  const full = dock.size === "full";
   const tree = useTreeControls(ctx);
   useSubagentRefresh(ctx.session);
   const [stored, setSurface] = useSessionSurface(ctx.session.id);
@@ -182,6 +185,8 @@ export function Conversation({
             interactionReadOnly={interactionReadOnly(ctx)}
             focusInteractionId={focusInteractionId}
             jumpToEntry={tree.jumpToEntry}
+            hidden={full}
+            active={!full}
             footer={<SessionStatusBar ctx={ctx} actions={actions} />}
           />
           <Composer
@@ -193,12 +198,13 @@ export function Conversation({
             mobile={false}
             suggestion={d.suggestion}
             stop={{ can: actions.canStop, busy: actions.busy.stop, request: actions.requestStop }}
+            dockSize={dock.size}
             dock={({ collapsed }) => (
               <RequestDock
-                sessionId={ctx.session.id}
+                dock={dock}
                 readOnlyReason={interactionReadOnly(ctx)}
-                focusInteractionId={focusInteractionId}
                 collapsed={collapsed}
+                mobile={false}
               />
             )}
           />
@@ -280,7 +286,9 @@ export function MobileSession({
   const [visited, setVisited] = useState<Set<MobileTab>>(() => new Set([tab]));
   const [infoOpen, setInfoOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
-  const pending = usePendingInteractions(session.id);
+  const dock = useRequestDock(session.id, focusInteractionId);
+  const pending = dock.pending;
+  const full = dock.size === "full";
   const d = useComposerDraft(session.id);
   const tree = useTreeControls(ctx);
   useSubagentRefresh(session);
@@ -507,7 +515,8 @@ export function MobileSession({
               onComment={d.onComment}
               interactionReadOnly={interactionReadOnly(ctx)}
               focusInteractionId={focusInteractionId}
-              active={tab === "chat"}
+              active={tab === "chat" && !full}
+              hidden={full}
               jumpToEntry={tree.jumpToEntry}
               onScrollDirection={tab === "chat" ? onScrollDirection : undefined}
               footer={<SessionStatusBar ctx={ctx} actions={actions} />}
@@ -526,12 +535,13 @@ export function MobileSession({
                   busy: actions.busy.stop,
                   request: actions.requestStop,
                 }}
+                dockSize={dock.size}
                 dock={({ collapsed }) => (
                   <RequestDock
-                    sessionId={session.id}
+                    dock={dock}
                     readOnlyReason={interactionReadOnly(ctx)}
-                    focusInteractionId={focusInteractionId}
                     collapsed={collapsed}
+                    mobile
                   />
                 )}
               />

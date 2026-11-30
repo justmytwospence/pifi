@@ -1,55 +1,101 @@
-import { ChevronLeft, ChevronRight, MessageCircleQuestion } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  MessageCircleQuestion,
+  Minimize2,
+} from "lucide-react";
+import { type PointerEvent, useRef } from "react";
 import { InteractionCard, isDocumentPresentation } from "../../components/intent/InteractionCard";
 import { IconButton } from "../../components/ui/IconButton";
 import { cn } from "../../lib/cn";
-import { usePendingInteractions } from "../../sync/store";
+import { SLOP } from "../../lib/gestures";
+import { type DockController, type DockSize, dragDockSize } from "./dockState";
 import { interactionDomId } from "./model";
+
+/** Pointer handlers that turn a vertical drag on the dock header into a size change (touch/pen). */
+function useDockDrag(size: DockSize | null, setSize: (s: DockSize) => void, enabled: boolean) {
+  const start = useRef<{ y: number; captured: boolean } | null>(null);
+  if (!enabled || size === null) return {};
+  return {
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") return;
+      start.current = { y: e.clientY, captured: false };
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      const s = start.current;
+      if (!s || s.captured || Math.abs(e.clientY - s.y) <= SLOP) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      s.captured = true;
+    },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      const s = start.current;
+      start.current = null;
+      if (!s?.captured) return;
+      const next = dragDockSize(size, e.clientY - s.y);
+      if (next !== size) setSize(next);
+    },
+    onPointerCancel: () => {
+      start.current = null;
+    },
+  };
+}
 
 /**
  * The session's pending questions, approvals and plan answers, docked above the composer: one at
  * a time, with a pager when several wait. The transcript shows only a plan's text and, once
- * answered, one line where the question was asked.
+ * answered, one line where the question was asked. The dock has three sizes: folded to its title,
+ * half, and full (it replaces the transcript).
  */
 export function RequestDock({
-  sessionId,
+  dock,
   readOnlyReason,
-  focusInteractionId,
   collapsed,
+  mobile,
 }: {
-  sessionId: string;
+  dock: DockController;
   /** Answer controls hidden with this reason (read-only view, host offline). */
   readOnlyReason: string | null;
-  /** `?interaction=<id>`: show that question first. */
-  focusInteractionId: string | null;
-  /** Show only the title (the phone composer has focus). */
+  /** The phone composer has focus: show only the title. */
   collapsed: boolean;
+  /** Phone: a grab handle, and dragging the header changes the size. */
+  mobile: boolean;
 }) {
-  const pending = usePendingInteractions(sessionId);
-  const [selected, setSelected] = useState<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: apply the deep link when it or the list changes
-  useEffect(() => {
-    if (focusInteractionId && pending.some((i) => i.id === focusInteractionId)) {
-      setSelected(focusInteractionId);
-    }
-  }, [focusInteractionId, pending.length]);
-  if (pending.length === 0) return null;
-  const index = Math.max(
-    0,
-    pending.findIndex((i) => i.id === selected),
-  );
-  const current = pending[index]!;
+  const { pending, current, index, size } = dock;
+  const drag = useDockDrag(size, dock.setSize, mobile);
+  if (!current || !size) return null;
+  const full = size === "full";
+  const folded = collapsed || size === "peek";
   return (
     <section
       data-testid="request-dock"
+      data-size={folded ? "peek" : size}
       aria-label="Needs input"
-      className="flex min-w-0 flex-col rounded-lg border border-border-strong bg-bg"
+      className={cn(
+        "flex min-w-0 flex-col rounded-lg border border-border-strong bg-bg",
+        full && "min-h-0 flex-1",
+      )}
     >
-      <header className="flex min-w-0 items-center gap-2 px-3 py-1.5">
+      {mobile && (
+        <div
+          aria-hidden
+          className="mx-auto mt-1.5 h-1 w-9 shrink-0 rounded-full bg-border-strong"
+        />
+      )}
+      <header
+        {...drag}
+        className={cn("flex min-w-0 items-center gap-2 px-3 py-1.5", mobile && "touch-none")}
+      >
         <MessageCircleQuestion aria-hidden className="size-4 shrink-0 text-warning" />
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted">
-          {collapsed ? current.title : "Needs input"}
-        </span>
+        <button
+          type="button"
+          aria-expanded={!folded}
+          aria-label={folded ? "Show the question" : "Fold the question"}
+          onClick={() => dock.setSize(folded ? "half" : "peek")}
+          className="tap min-w-0 flex-1 truncate text-left text-xs font-medium text-muted"
+        >
+          {folded ? current.title : "Needs input"}
+        </button>
         {pending.length > 1 && (
           <>
             <span className="shrink-0 text-xs text-muted tabular-nums">
@@ -60,23 +106,30 @@ export function RequestDock({
               label="Previous question"
               icon={<ChevronLeft className="size-4" />}
               disabled={index === 0}
-              onClick={() => setSelected(pending[index - 1]!.id)}
+              onClick={() => dock.select(pending[index - 1]!.id)}
             />
             <IconButton
               size="sm"
               label="Next question"
               icon={<ChevronRight className="size-4" />}
               disabled={index === pending.length - 1}
-              onClick={() => setSelected(pending[index + 1]!.id)}
+              onClick={() => dock.select(pending[index + 1]!.id)}
             />
           </>
         )}
+        <IconButton
+          size="sm"
+          label={full ? "Exit full screen" : "Full screen"}
+          icon={full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          onClick={() => dock.setSize(full ? "half" : "full")}
+        />
       </header>
       {/* Every card stays mounted, so a half-filled form survives paging and folding. */}
       <div
         className={cn(
-          "max-h-[45dvh] min-w-0 overflow-y-auto overscroll-contain px-3 pb-3",
-          collapsed && "hidden",
+          "min-w-0 overflow-y-auto overscroll-contain",
+          full ? "min-h-0 flex-1 p-3" : "max-h-[45dvh] px-3 pb-3",
+          folded && "hidden",
         )}
       >
         {pending.map((i) => {
@@ -91,12 +144,16 @@ export function RequestDock({
               // A plan's text in the transcript carries the id; any other question lives only here.
               id={doc ? undefined : interactionDomId(i.id)}
             >
-              <InteractionCard
-                mode="dock"
-                interaction={i}
-                readOnlyReason={readOnlyReason}
-                planAnchorId={doc ? interactionDomId(i.id) : undefined}
-              />
+              {doc && full ? (
+                <InteractionCard mode="card" interaction={i} readOnlyReason={readOnlyReason} />
+              ) : (
+                <InteractionCard
+                  mode="dock"
+                  interaction={i}
+                  readOnlyReason={readOnlyReason}
+                  planAnchorId={doc ? interactionDomId(i.id) : undefined}
+                />
+              )}
             </div>
           );
         })}

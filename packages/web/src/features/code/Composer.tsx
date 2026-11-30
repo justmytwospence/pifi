@@ -47,6 +47,7 @@ import { applyPrefill, canNavigate, useOpenBranch } from "./branching";
 import { CommandViewDrawer } from "./CommandViewDrawer";
 import { useCodeContext } from "./context";
 import { spliceAtCaret, useDictation } from "./dictation";
+import type { DockSize } from "./dockState";
 import type { SessionContext } from "./hooks";
 import { ImageEditor } from "./ImageEditor";
 import {
@@ -87,6 +88,8 @@ export interface ComposerProps {
   className?: string;
   /** The pending-question dock, above the input. `collapsed`: show only its title. */
   dock?: (state: { collapsed: boolean }) => ReactNode;
+  /** Size of the request dock (null without one); `full` lets the dock fill the pane. */
+  dockSize?: DockSize | null;
   /** Pi's suggested next message, offered while the draft is empty. */
   suggestion?: string | null;
   /** Stop the run: the round button while Pi works with an empty draft. */
@@ -117,10 +120,12 @@ export function Composer({
   mobile,
   className,
   dock,
+  dockSize,
   suggestion,
   stop,
 }: ComposerProps) {
   const { session, host } = ctx;
+  const full = dockSize === "full";
   const sendWithEnter = usePrefs((s) => s.sendWithEnter);
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const [busy, setBusy] = useState<PromptMode | null>(null);
@@ -638,10 +643,16 @@ export function Composer({
       className={cn(
         "shrink-0 border-t border-border/50 bg-bg px-3 pt-1.5 md:px-6",
         mobile ? "safe-pb-2" : "pb-2.5",
+        full && "flex min-h-0 flex-1 flex-col",
         className,
       )}
     >
-      <div className="mx-auto flex w-full max-w-[80ch] min-w-0 flex-col gap-2">
+      <div
+        className={cn(
+          "mx-auto flex w-full min-w-0 flex-col gap-2",
+          full ? "min-h-0 max-w-none flex-1" : "max-w-[80ch]",
+        )}
+      >
         {dock?.({ collapsed: mobile && focused })}
 
         {((ctx.workspace && !mobile) || activityTrackers.length > 0) && (

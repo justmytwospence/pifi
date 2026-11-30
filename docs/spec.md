@@ -414,7 +414,7 @@ A finished turn folds its tool calls, thinking and interim text into one line (`
 
 Maintain scroll position when the user reads history. Show "Jump to latest" with unseen-event count; do not pull the viewport downward.
 
-A pending question, approval or plan answer is not in the transcript: it is docked above the composer. A plan awaiting approval keeps its text in the transcript and its answers in the dock. Once answered, the transcript shows one line where it was asked: the question and the answer. When the dialog's adapter says it is a question and the host knows its tool call, that call's line is not drawn; an approval keeps the line of the call it approves.
+A pending question, approval or plan answer is not in the transcript: it is docked above the composer. A plan awaiting approval keeps its text in the transcript and its answers in the dock. Once answered, the transcript shows one line where it was asked: the question and the answer. When the dialog's adapter says it is a question and the host knows its tool call, that call's line is not drawn; an approval keeps the line of the call it approves. At full size the dock shows the whole plan, with its outline and answers, in place of the transcript.
 
 Subagents appear as linked rows/cards with status. Opening one uses the same session interface where supported.
 
@@ -478,7 +478,7 @@ Mobile Return inserts a newline; use an explicit Send button.
 
 Photos, the camera, dictation and commands are in the `+` menu.
 
-A pending question is docked above the composer with visible submit and cancel. It scrolls inside the dock past 45% of the screen height and folds to its title while you type a message. A form with several questions shows one at a time, with numbered step chips. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
+A pending question is docked above the composer with visible submit and cancel. The dock has three sizes: folded to its title, half (it scrolls inside the dock past 45% of the screen height) and full, where it replaces the transcript. A plan or a long document opens full, as does any dialog whose adapter asks (`display: "full"`); others open half. Its title folds and unfolds it, Full screen switches to and from full, and on a phone dragging its header moves between sizes. It folds to its title while you type a message. A form with several questions shows one at a time, with numbered step chips. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
 
 ### Changes
 

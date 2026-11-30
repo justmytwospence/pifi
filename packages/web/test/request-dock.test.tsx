@@ -2,6 +2,8 @@ import type { Interaction, UINode } from "@switchyard/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { InteractionCard } from "../src/components/intent/InteractionCard";
+import type { DockController, DockSize } from "../src/features/code/dockState";
+import { RequestDock } from "../src/features/code/RequestDock";
 import { TimelineRow } from "../src/features/code/TranscriptItems";
 import { interaction } from "./fixtures";
 
@@ -149,5 +151,52 @@ describe("questions in the transcript", () => {
   it("names how an unanswered question closed", () => {
     expect(row(interaction("int_1", { state: "expired" }))).toContain("expired");
     expect(row(interaction("int_1", { state: "canceled" }))).toContain("canceled");
+  });
+});
+
+describe("dock sizes", () => {
+  const dockOf = (i: Interaction, size: DockSize): DockController => ({
+    pending: [i],
+    current: i,
+    index: 0,
+    size,
+    select: () => {},
+    setSize: () => {},
+  });
+  const render = (i: Interaction, size: DockSize, collapsed = false) =>
+    renderToStaticMarkup(
+      <RequestDock dock={dockOf(i, size)} readOnlyReason={null} collapsed={collapsed} mobile />,
+    );
+  const asked = interaction("int_1", {
+    title: "Pick a fruit",
+    presentation: form([select("q", "Pick a fruit")]),
+  });
+
+  it("half is the capped dock with a way to fold and to fill the screen", () => {
+    const html = render(asked, "half");
+    expect(html).toContain('data-size="half"');
+    expect(html).toContain("max-h-[45dvh]");
+    expect(html).toContain("Full screen");
+    expect(html).toContain("Fold the question");
+  });
+
+  it("full shows the whole plan", () => {
+    const html = render(
+      interaction("int_1", { title: "Approve this plan?", presentation: plan }),
+      "full",
+    );
+    expect(html).toContain('data-size="full"');
+    expect(html).toContain('data-testid="document-interaction"');
+    expect(html).toContain("Plan body sentence.");
+    expect(html).toContain("Approve the plan");
+    expect(html).toContain("Exit full screen");
+  });
+
+  it("peek, or a focused composer, shows only the title", () => {
+    const peek = render(asked, "peek");
+    expect(peek).toContain('data-size="peek"');
+    expect(peek).toContain("Show the question");
+    expect(peek).toContain(">Pick a fruit<");
+    expect(render(asked, "half", true)).toContain('data-size="peek"');
   });
 });
