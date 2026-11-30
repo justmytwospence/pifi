@@ -266,8 +266,11 @@ test.describe("desktop coding view", () => {
     await dock.getByRole("button", { name: "Full screen" }).click();
     await expect(dock).toHaveAttribute("data-size", "full");
     await expect(transcript).toBeHidden();
+    await expect(page.getByTestId("composer-compact")).toBeVisible();
     await dock.getByRole("button", { name: "Exit full screen" }).click();
     await expect(transcript).toBeVisible();
+    await expect(page.getByTestId("composer-card")).toBeVisible();
+    await expect(page.getByTestId("composer-compact")).toHaveCount(0);
   });
 
   test("While Pi works, Send queues and the message is listed", async ({

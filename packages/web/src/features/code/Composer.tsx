@@ -4,6 +4,7 @@ import {
   Camera,
   FileDiff,
   ImagePlus,
+  MessageSquare,
   Mic,
   MicOff,
   Plus,
@@ -14,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { useHideBottomNav } from "../../app/chrome";
 import { Button } from "../../components/ui/Button";
@@ -90,6 +92,10 @@ export interface ComposerProps {
   dock?: (state: { collapsed: boolean }) => ReactNode;
   /** Size of the request dock (null without one); `full` lets the dock fill the pane. */
   dockSize?: DockSize | null;
+  /** Ids of the pending dialogs the user can answer (joined), or null. */
+  answering?: string | null;
+  /** The compact row opened the composer: the session view shrinks a full dock. */
+  onOpenComposer?: () => void;
   /** Pi's suggested next message, offered while the draft is empty. */
   suggestion?: string | null;
   /** Stop the run: the round button while Pi works with an empty draft. */
@@ -121,6 +127,8 @@ export function Composer({
   className,
   dock,
   dockSize,
+  answering,
+  onOpenComposer,
   suggestion,
   stop,
 }: ComposerProps) {
@@ -134,6 +142,7 @@ export function Composer({
   const [editing, setEditing] = useState<string | null>(null);
   const [commandSheet, setCommandSheet] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
   const { openInspector } = useCodeContext();
   const pillPanels = useAdapterSlot(session.id, "composer.pill");
   const {
@@ -177,6 +186,10 @@ export function Composer({
     setSendModeOverride(null);
     dictation.stop();
   }, [session.id]);
+
+  // A new question, or another session, starts compact again; a blur does not.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when these change
+  useEffect(() => setComposerOpen(false), [answering, session.id]);
 
   const block = composerBlockReason({ session, hostLink: ctx.link, hostName: ctx.hostName });
   const modes = sendModes(session, host?.capabilities);
@@ -338,6 +351,7 @@ export function Composer({
       });
       // Keep anything typed while sending.
       if (fromDraft && textRef.current?.value === rawText) clearDraft();
+      setComposerOpen(false);
       if (fromDraft) {
         setAttachments([]);
         if (useNotes) replyNotes?.clear();
@@ -636,6 +650,23 @@ export function Composer({
       : []),
   ];
 
+  // While a question waits: one "Message Pi" row on a phone, and wherever the dock is full.
+  const compact =
+    answering != null &&
+    (mobile || full) &&
+    !composerOpen &&
+    !focused &&
+    draft.trim() === "" &&
+    attachments.length === 0 &&
+    !hasNotes;
+  const openComposer = () => {
+    flushSync(() => {
+      setComposerOpen(true);
+      onOpenComposer?.();
+    });
+    textRef.current?.focus();
+  };
+
   return (
     <section
       data-testid="composer"
@@ -655,550 +686,601 @@ export function Composer({
       >
         {dock?.({ collapsed: mobile && focused })}
 
-        {((ctx.workspace && !mobile) || activityTrackers.length > 0) && (
-          <div data-testid="tracker-bar" className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {/* A phone has this in its header. */}
-            {ctx.workspace && openInspector && !mobile && (
-              <button
-                type="button"
-                data-testid="changes-pill"
-                onClick={() => openInspector("changes")}
-                className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
-              >
-                <FileDiff aria-hidden className="size-3.5 shrink-0" />
-                {/* Uncommitted files at the last refresh: Changes also lists commits, so zero says nothing. */}
-                {changed > 0 ? `${changed} changed` : "Changes"}
-              </button>
-            )}
-            <TrackerSlot sessionId={session.id} />
-          </div>
-        )}
-
-        {queue.length > 0 && (
-          <div className="flex min-w-0 flex-col gap-1">
-            <ul
-              aria-label="Queued messages"
-              data-testid="queued-messages"
-              className="flex min-w-0 flex-col gap-1"
+        {compact && (
+          <div data-testid="composer-compact" className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label="Message Pi"
+              onClick={openComposer}
+              className="tap flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-left text-sm text-muted hover:bg-surface-2"
             >
-              {(queueOpen ? queue : queue.slice(0, 3)).map((q, i) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: queued messages are positional
-                  key={i}
-                  className="flex min-w-0 items-baseline gap-2 rounded-md bg-surface-2 px-2.5 py-1 text-xs"
-                >
-                  <span className="shrink-0 text-subtle">{q.kind}</span>
-                  <span className="min-w-0 truncate" title={q.text}>
-                    {q.text}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="flex min-w-0 items-center gap-3">
-              {queue.length > 3 && (
-                <TextLink size="xs" onClick={() => setQueueOpen((v) => !v)}>
-                  {queueOpen ? "Show fewer" : `Show ${queue.length - 3} more`}
-                </TextLink>
+              <MessageSquare aria-hidden className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">Message Pi…</span>
+              {queue.length > 0 && (
+                <span className="shrink-0 text-xs tabular-nums">{queue.length} queued</span>
               )}
-              {host?.capabilities?.queueEdit === true && !session.readOnly && !block && (
-                <TextLink size="xs" onClick={() => void editQueue()}>
-                  Edit queue
-                </TextLink>
-              )}
-            </div>
+            </button>
+            {running && stop?.can && (
+              <button
+                type="button"
+                aria-label="Stop"
+                title="Stop"
+                disabled={stop.busy}
+                onClick={stop.request}
+                className={cn(
+                  ROUND,
+                  "border border-border-strong bg-surface-2 text-text hover:bg-border",
+                )}
+              >
+                <Square aria-hidden className="size-3.5 fill-current" />
+              </button>
+            )}
           </div>
         )}
 
-        <div
-          data-testid="composer-card"
-          className="flex min-w-0 flex-col rounded-2xl border border-border bg-surface shadow-sm transition-colors focus-within:border-accent/70 focus-within:ring-2 focus-within:ring-accent/15"
-        >
-          {attachments.map((a) =>
-            a.id === editing ? (
-              <ImageEditor
-                key={a.id}
-                attachment={a}
-                open
-                mobile={mobile}
-                onClose={() => setEditing(null)}
-                onDone={(next) => {
-                  setAttachments((p) => p.map((x) => (x.id === a.id ? next : x)));
-                  setEditing(null);
-                }}
-              />
-            ) : null,
-          )}
-          {showSuggestion && activeSuggestion && (
-            <div className="flex min-w-0 items-center gap-1.5 rounded-t-2xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5">
-              <button
-                type="button"
-                data-testid="suggestion-chip"
-                title={activeSuggestion.text}
-                onClick={acceptSuggestion}
-                className="tap flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-0.5 text-left text-xs text-text transition-colors hover:bg-surface-2"
-              >
-                {activeSuggestion.kind === "command" ? (
-                  <Terminal aria-hidden className="size-3.5 shrink-0 text-accent" />
-                ) : (
-                  <Sparkles aria-hidden className="size-3.5 shrink-0 text-accent" />
-                )}
-                <span className="sr-only">Use suggested message: </span>
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 line-clamp-2",
-                    activeSuggestion.kind === "command" && "font-mono",
-                  )}
+        <div className={compact ? "hidden" : "contents"}>
+          {((ctx.workspace && !mobile) || activityTrackers.length > 0) && (
+            <div data-testid="tracker-bar" className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {/* A phone has this in its header. */}
+              {ctx.workspace && openInspector && !mobile && (
+                <button
+                  type="button"
+                  data-testid="changes-pill"
+                  onClick={() => openInspector("changes")}
+                  className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
                 >
-                  {activeSuggestion.text}
-                </span>
-                {!mobile && (
-                  <kbd className="hidden shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted md:inline-flex">
-                    Tab
-                  </kbd>
-                )}
-              </button>
-              {canQuickSendSuggestion && (
-                <IconButton
-                  size="sm"
-                  label="Send suggested message"
-                  icon={<ArrowUp className="size-3.5" />}
-                  className="shrink-0 rounded-full text-accent hover:bg-accent-soft"
-                  onClick={sendSuggestion}
-                />
+                  <FileDiff aria-hidden className="size-3.5 shrink-0" />
+                  {/* Uncommitted files at the last refresh: Changes also lists commits, so zero says nothing. */}
+                  {changed > 0 ? `${changed} changed` : "Changes"}
+                </button>
               )}
-              <IconButton
-                size="sm"
-                label="Dismiss suggestion"
-                icon={<X className="size-3.5" />}
-                className="shrink-0 rounded-full"
-                onClick={dismissSuggestion}
-              />
-            </div>
-          )}
-          {(hasNotes || attachments.length > 0) && (
-            <div className="flex min-w-0 flex-col gap-2 px-3 pt-2.5">
-              {replyNotes && replyNotes.notes.length > 0 && (
-                <ul aria-label="Comments on the reply" className="flex flex-wrap gap-2">
-                  {replyNotes.notes.map((n) => (
-                    <li
-                      key={n.id}
-                      className="flex max-w-full items-center gap-1 rounded-md border border-border bg-surface-2 py-1 pr-1 pl-2 text-xs"
-                    >
-                      <span className="min-w-0 truncate">
-                        <span className="text-muted">
-                          &ldquo;{n.quote.trim().slice(0, 40)}&rdquo;
-                        </span>{" "}
-                        {n.comment.trim().slice(0, 40)}
-                      </span>
-                      <IconButton
-                        size="sm"
-                        label="Remove comment"
-                        icon={<X className="size-3.5" />}
-                        onClick={() => replyNotes.remove(n.id)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {attachments.length > 0 && (
-                <ul aria-label="Attachments" className="flex flex-wrap gap-2">
-                  {attachments.map((a) => (
-                    <li
-                      key={a.id}
-                      className="relative flex items-center gap-2 rounded-md border border-border bg-surface-2 py-1 pr-1 pl-1"
-                    >
-                      <button
-                        type="button"
-                        aria-label={`Mark up ${a.name}`}
-                        className="tap rounded"
-                        onClick={() => setEditing(a.id)}
-                      >
-                        <img
-                          src={`data:${a.mimeType};base64,${a.data}`}
-                          alt=""
-                          className="size-9 rounded object-cover"
-                        />
-                      </button>
-                      <span className="max-w-32 truncate text-xs">{a.name}</span>
-                      <IconButton
-                        size="sm"
-                        label={`Remove ${a.name}`}
-                        icon={<X className="size-3.5" />}
-                        onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <TrackerSlot sessionId={session.id} />
             </div>
           )}
 
-          <div className="relative min-w-0">
-            {completing && (
-              <SlashCompletions
-                className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-1 shadow-pop"
-                id={`${hintId}-args`}
-                items={completions.items}
-                active={Math.min(active, completions.items.length - 1)}
-                onPick={applyItem}
-                onHover={setActive}
-              />
-            )}
-            {slashOpen && controls && (
-              <SlashPicker
-                className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-1 shadow-pop"
-                id={`${hintId}-cmds`}
-                entries={shown}
-                active={active}
-                onPick={pick}
-                onHover={setActive}
-                status={
-                  cmdLoading && commands.length === 0
-                    ? "Loading Pi's commands…"
-                    : cmdError
-                      ? `Pi's commands could not be loaded: ${errorMessage(cmdError)}`
-                      : shown.length === 0
-                        ? "No matching command; Enter sends the text to Pi"
-                        : null
-                }
-              />
-            )}
-            {argHint && (
-              <p
-                data-testid="command-args-hint"
-                className="absolute bottom-full left-0 z-10 mb-1 rounded-md bg-surface px-2 py-0.5 font-mono text-xs text-muted"
+          {queue.length > 0 && (
+            <div className="flex min-w-0 flex-col gap-1">
+              <ul
+                aria-label="Queued messages"
+                data-testid="queued-messages"
+                className="flex min-w-0 flex-col gap-1"
               >
-                /{argHint.name} {argHint.hint}
-              </p>
-            )}
-            {slashOpen && !controls && (
-              <SlashHint
-                className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-3 shadow-pop"
-                onClose={() => setSlashDismissed(true)}
-              />
-            )}
-            <label htmlFor={`${hintId}-input`} className="sr-only">
-              Message to Pi
-            </label>
-            <TextArea
-              id={`${hintId}-input`}
-              data-keyboard-composer
-              ref={textRef}
-              bare
-              className="px-3.5 pt-3 pb-1.5"
-              value={draft}
-              minRows={mobile ? 1 : 2}
-              maxHeight="33vh"
-              disabled={session.readOnly}
-              {...(slashOpen && controls
-                ? {
-                    role: "combobox" as const,
-                    "aria-autocomplete": "list" as const,
-                    "aria-expanded": true,
-                    "aria-controls": `${hintId}-cmds`,
-                    "aria-activedescendant": shown.length ? `${hintId}-cmds-${active}` : undefined,
-                  }
-                : {})}
-              aria-describedby={sendReason ? `${hintId}-reason` : undefined}
-              placeholder={placeholder}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                if (!e.target.value.startsWith("/")) setSlashDismissed(false);
-              }}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              onPaste={(e) => {
-                const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-                if (files.length) {
-                  e.preventDefault();
-                  void addFiles(files);
-                }
-              }}
-              enterKeyHint={mobile ? "enter" : "send"}
-              onKeyDown={(e) => {
-                const delta =
-                  e.key === "ArrowDown" ||
-                  e.key === "ArrowUp" ||
-                  (usePrefs.getState().vimNavigation && !e.nativeEvent.isComposing)
-                    ? paletteNavigationDelta(e)
-                    : 0;
-                if (completing) {
-                  const n = completions.items.length;
-                  if (delta) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setActive((a) => (a + delta + n) % n);
-                    return;
-                  }
-                  if (
-                    e.key === "Tab" ||
-                    (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)
-                  ) {
-                    e.preventDefault();
-                    applyItem(completions.items[Math.min(active, n - 1)]!.value);
-                    return;
-                  }
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setArgsDismissed(true);
-                    return;
-                  }
-                }
-                if (slashOpen && controls && shown.length > 0) {
-                  if (delta) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const n = shown.length;
-                    setActive((a) => (a + delta + n) % n);
-                    return;
-                  }
-                  if (
-                    e.key === "Tab" ||
-                    (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)
-                  ) {
-                    e.preventDefault();
-                    pick(shown[Math.min(active, shown.length - 1)]!);
-                    return;
-                  }
-                }
-                if (e.key === "Escape" && slashOpen) {
-                  e.preventDefault();
-                  setSlashDismissed(true);
-                  return;
-                }
-                if (
-                  !mobile &&
-                  !completing &&
-                  !slashOpen &&
-                  e.key === "Tab" &&
-                  !e.shiftKey &&
-                  showSuggestion
-                ) {
-                  e.preventDefault();
-                  acceptSuggestion();
-                  return;
-                }
-                if (e.key !== "Enter" || e.nativeEvent.isComposing || mobile) return;
-                const mod = e.metaKey || e.ctrlKey;
-                const wantsSend = sendWithEnter ? !e.shiftKey || mod : mod;
-                if (!wantsSend) return;
-                e.preventDefault();
-                // The modifier sends the other way while Pi works (steer instead of queue, or back).
-                const other = sendWithEnter ? mod : mod && e.shiftKey;
-                const mode = other && plan.alternate ? plan.alternate : primaryMode;
-                if (mode) void send(mode);
-              }}
-            />
-          </div>
-
-          <div className="flex min-w-0 items-center justify-between gap-2 px-2 pt-1 pb-2">
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(e) => {
-                void addFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <input
-              ref={cameraRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              onChange={(e) => {
-                void addFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <div className="flex min-w-0 items-center gap-1">
-              <Menu
-                side="top"
-                align="start"
-                label="Add"
-                items={addItems}
-                trigger={(p) => (
-                  <IconButton
-                    {...p}
-                    label="Add"
-                    icon={<Plus className="size-4" />}
-                    className="rounded-full"
-                    disabled={session.readOnly}
-                  />
+                {(queueOpen ? queue : queue.slice(0, 3)).map((q, i) => (
+                  <li
+                    // biome-ignore lint/suspicious/noArrayIndexKey: queued messages are positional
+                    key={i}
+                    className="flex min-w-0 items-baseline gap-2 rounded-md bg-surface-2 px-2.5 py-1 text-xs"
+                  >
+                    <span className="shrink-0 text-subtle">{q.kind}</span>
+                    <span className="min-w-0 truncate" title={q.text}>
+                      {q.text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex min-w-0 items-center gap-3">
+                {queue.length > 3 && (
+                  <TextLink size="xs" onClick={() => setQueueOpen((v) => !v)}>
+                    {queueOpen ? "Show fewer" : `Show ${queue.length - 3} more`}
+                  </TextLink>
                 )}
-              />
-              {mobile && !session.readOnly && (
-                <IconButton
-                  label="Commands"
-                  icon={<Slash className="size-4" />}
-                  className="rounded-full"
-                  onClick={openCommands}
-                />
-              )}
-              {dictation.supported && (
-                <IconButton
-                  label={dictation.listening ? "Stop dictation" : "Dictate"}
-                  icon={
-                    dictation.listening ? <MicOff className="size-4" /> : <Mic className="size-4" />
-                  }
-                  variant={dictation.listening ? "danger" : "ghost"}
-                  className="rounded-full"
-                  aria-pressed={dictation.listening}
-                  disabled={session.readOnly}
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
-                />
-              )}
+                {host?.capabilities?.queueEdit === true && !session.readOnly && !block && (
+                  <TextLink size="xs" onClick={() => void editQueue()}>
+                    Edit queue
+                  </TextLink>
+                )}
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {running &&
-                hasContent &&
-                modes.steer &&
-                modes.followUp &&
-                !session.readOnly &&
-                !block && (
-                  <button
-                    type="button"
-                    data-testid="steer-queue-toggle"
-                    aria-label={
-                      primaryMode === "steer"
-                        ? "Send mode: Steer. Switch to Queue"
-                        : "Send mode: Queue. Switch to Steer"
-                    }
-                    title={
-                      primaryMode === "steer"
-                        ? "Steering now — tap to switch to Queue"
-                        : "Queueing for later — tap to switch to Steer"
-                    }
-                    onClick={() => setSendModeOverride(primaryMode === "steer" ? "queue" : "steer")}
+          )}
+
+          <div
+            data-testid="composer-card"
+            className="flex min-w-0 flex-col rounded-2xl border border-border bg-surface shadow-sm transition-colors focus-within:border-accent/70 focus-within:ring-2 focus-within:ring-accent/15"
+          >
+            {attachments.map((a) =>
+              a.id === editing ? (
+                <ImageEditor
+                  key={a.id}
+                  attachment={a}
+                  open
+                  mobile={mobile}
+                  onClose={() => setEditing(null)}
+                  onDone={(next) => {
+                    setAttachments((p) => p.map((x) => (x.id === a.id ? next : x)));
+                    setEditing(null);
+                  }}
+                />
+              ) : null,
+            )}
+            {showSuggestion && activeSuggestion && (
+              <div className="flex min-w-0 items-center gap-1.5 rounded-t-2xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5">
+                <button
+                  type="button"
+                  data-testid="suggestion-chip"
+                  title={activeSuggestion.text}
+                  onClick={acceptSuggestion}
+                  className="tap flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-0.5 text-left text-xs text-text transition-colors hover:bg-surface-2"
+                >
+                  {activeSuggestion.kind === "command" ? (
+                    <Terminal aria-hidden className="size-3.5 shrink-0 text-accent" />
+                  ) : (
+                    <Sparkles aria-hidden className="size-3.5 shrink-0 text-accent" />
+                  )}
+                  <span className="sr-only">Use suggested message: </span>
+                  <span
                     className={cn(
-                      "tap inline-flex h-7 shrink-0 items-center rounded-full px-2 text-xs font-medium transition-colors hover:bg-surface-2",
-                      primaryMode === "steer" ? "text-accent" : "text-muted hover:text-text",
+                      "min-w-0 flex-1 line-clamp-2",
+                      activeSuggestion.kind === "command" && "font-mono",
                     )}
                   >
-                    {primaryMode === "steer" ? "Steer" : "Queue"}
-                  </button>
+                    {activeSuggestion.text}
+                  </span>
+                  {!mobile && (
+                    <kbd className="hidden shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted md:inline-flex">
+                      Tab
+                    </kbd>
+                  )}
+                </button>
+                {canQuickSendSuggestion && (
+                  <IconButton
+                    size="sm"
+                    label="Send suggested message"
+                    icon={<ArrowUp className="size-3.5" />}
+                    className="shrink-0 rounded-full text-accent hover:bg-accent-soft"
+                    onClick={sendSuggestion}
+                  />
                 )}
-              {running && hasContent && stop?.can && (
                 <IconButton
                   size="sm"
-                  label="Stop"
-                  disabled={stop.busy}
-                  onClick={stop.request}
-                  icon={<Square className="size-3.5 fill-current" />}
+                  label="Dismiss suggestion"
+                  icon={<X className="size-3.5" />}
+                  className="shrink-0 rounded-full"
+                  onClick={dismissSuggestion}
+                />
+              </div>
+            )}
+            {(hasNotes || attachments.length > 0) && (
+              <div className="flex min-w-0 flex-col gap-2 px-3 pt-2.5">
+                {replyNotes && replyNotes.notes.length > 0 && (
+                  <ul aria-label="Comments on the reply" className="flex flex-wrap gap-2">
+                    {replyNotes.notes.map((n) => (
+                      <li
+                        key={n.id}
+                        className="flex max-w-full items-center gap-1 rounded-md border border-border bg-surface-2 py-1 pr-1 pl-2 text-xs"
+                      >
+                        <span className="min-w-0 truncate">
+                          <span className="text-muted">
+                            &ldquo;{n.quote.trim().slice(0, 40)}&rdquo;
+                          </span>{" "}
+                          {n.comment.trim().slice(0, 40)}
+                        </span>
+                        <IconButton
+                          size="sm"
+                          label="Remove comment"
+                          icon={<X className="size-3.5" />}
+                          onClick={() => replyNotes.remove(n.id)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {attachments.length > 0 && (
+                  <ul aria-label="Attachments" className="flex flex-wrap gap-2">
+                    {attachments.map((a) => (
+                      <li
+                        key={a.id}
+                        className="relative flex items-center gap-2 rounded-md border border-border bg-surface-2 py-1 pr-1 pl-1"
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Mark up ${a.name}`}
+                          className="tap rounded"
+                          onClick={() => setEditing(a.id)}
+                        >
+                          <img
+                            src={`data:${a.mimeType};base64,${a.data}`}
+                            alt=""
+                            className="size-9 rounded object-cover"
+                          />
+                        </button>
+                        <span className="max-w-32 truncate text-xs">{a.name}</span>
+                        <IconButton
+                          size="sm"
+                          label={`Remove ${a.name}`}
+                          icon={<X className="size-3.5" />}
+                          onClick={() =>
+                            setAttachments((prev) => prev.filter((x) => x.id !== a.id))
+                          }
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            <div className="relative min-w-0">
+              {completing && (
+                <SlashCompletions
+                  className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-1 shadow-pop"
+                  id={`${hintId}-args`}
+                  items={completions.items}
+                  active={Math.min(active, completions.items.length - 1)}
+                  onPick={applyItem}
+                  onHover={setActive}
                 />
               )}
-              {showStop && stop ? (
-                <button
-                  type="button"
-                  aria-label="Stop"
-                  title="Stop"
-                  disabled={stop.busy}
-                  onClick={stop.request}
-                  className={cn(
-                    ROUND,
-                    "border border-border-strong bg-surface-2 text-text hover:bg-border",
-                  )}
-                >
-                  <Square aria-hidden className="size-3.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="send"
-                  aria-label={SEND_LABEL[primaryMode ?? "prompt"]}
-                  title={sendTitle}
-                  aria-busy={busy !== null || undefined}
-                  disabled={!!block || noText || !!commandProblem || !primaryMode || busy !== null}
-                  onClick={() => primaryMode && void send(primaryMode)}
-                  {...(primaryMode
-                    ? tapToSend(primaryMode, !block && !noText && !commandProblem && busy === null)
-                    : {})}
-                  className={cn(ROUND, "bg-accent text-accent-fg hover:bg-accent-hover")}
-                >
-                  {busy !== null ? (
-                    <Spinner className="size-4" />
-                  ) : (
-                    <ArrowUp aria-hidden className="size-4" />
-                  )}
-                </button>
+              {slashOpen && controls && (
+                <SlashPicker
+                  className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-1 shadow-pop"
+                  id={`${hintId}-cmds`}
+                  entries={shown}
+                  active={active}
+                  onPick={pick}
+                  onHover={setActive}
+                  status={
+                    cmdLoading && commands.length === 0
+                      ? "Loading Pi's commands…"
+                      : cmdError
+                        ? `Pi's commands could not be loaded: ${errorMessage(cmdError)}`
+                        : shown.length === 0
+                          ? "No matching command; Enter sends the text to Pi"
+                          : null
+                  }
+                />
               )}
+              {argHint && (
+                <p
+                  data-testid="command-args-hint"
+                  className="absolute bottom-full left-0 z-10 mb-1 rounded-md bg-surface px-2 py-0.5 font-mono text-xs text-muted"
+                >
+                  /{argHint.name} {argHint.hint}
+                </p>
+              )}
+              {slashOpen && !controls && (
+                <SlashHint
+                  className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-3 shadow-pop"
+                  onClose={() => setSlashDismissed(true)}
+                />
+              )}
+              <label htmlFor={`${hintId}-input`} className="sr-only">
+                Message to Pi
+              </label>
+              <TextArea
+                id={`${hintId}-input`}
+                data-keyboard-composer
+                ref={textRef}
+                bare
+                className="px-3.5 pt-3 pb-1.5"
+                value={draft}
+                minRows={mobile ? 1 : 2}
+                maxHeight="33vh"
+                disabled={session.readOnly}
+                {...(slashOpen && controls
+                  ? {
+                      role: "combobox" as const,
+                      "aria-autocomplete": "list" as const,
+                      "aria-expanded": true,
+                      "aria-controls": `${hintId}-cmds`,
+                      "aria-activedescendant": shown.length
+                        ? `${hintId}-cmds-${active}`
+                        : undefined,
+                    }
+                  : {})}
+                aria-describedby={sendReason ? `${hintId}-reason` : undefined}
+                placeholder={placeholder}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (!e.target.value.startsWith("/")) setSlashDismissed(false);
+                }}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onPaste={(e) => {
+                  const files = [...e.clipboardData.files].filter((f) =>
+                    f.type.startsWith("image/"),
+                  );
+                  if (files.length) {
+                    e.preventDefault();
+                    void addFiles(files);
+                  }
+                }}
+                enterKeyHint={mobile ? "enter" : "send"}
+                onKeyDown={(e) => {
+                  const delta =
+                    e.key === "ArrowDown" ||
+                    e.key === "ArrowUp" ||
+                    (usePrefs.getState().vimNavigation && !e.nativeEvent.isComposing)
+                      ? paletteNavigationDelta(e)
+                      : 0;
+                  if (completing) {
+                    const n = completions.items.length;
+                    if (delta) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setActive((a) => (a + delta + n) % n);
+                      return;
+                    }
+                    if (
+                      e.key === "Tab" ||
+                      (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)
+                    ) {
+                      e.preventDefault();
+                      applyItem(completions.items[Math.min(active, n - 1)]!.value);
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setArgsDismissed(true);
+                      return;
+                    }
+                  }
+                  if (slashOpen && controls && shown.length > 0) {
+                    if (delta) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const n = shown.length;
+                      setActive((a) => (a + delta + n) % n);
+                      return;
+                    }
+                    if (
+                      e.key === "Tab" ||
+                      (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)
+                    ) {
+                      e.preventDefault();
+                      pick(shown[Math.min(active, shown.length - 1)]!);
+                      return;
+                    }
+                  }
+                  if (e.key === "Escape" && slashOpen) {
+                    e.preventDefault();
+                    setSlashDismissed(true);
+                    return;
+                  }
+                  if (
+                    !mobile &&
+                    !completing &&
+                    !slashOpen &&
+                    e.key === "Tab" &&
+                    !e.shiftKey &&
+                    showSuggestion
+                  ) {
+                    e.preventDefault();
+                    acceptSuggestion();
+                    return;
+                  }
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing || mobile) return;
+                  const mod = e.metaKey || e.ctrlKey;
+                  const wantsSend = sendWithEnter ? !e.shiftKey || mod : mod;
+                  if (!wantsSend) return;
+                  e.preventDefault();
+                  // The modifier sends the other way while Pi works (steer instead of queue, or back).
+                  const other = sendWithEnter ? mod : mod && e.shiftKey;
+                  const mode = other && plan.alternate ? plan.alternate : primaryMode;
+                  if (mode) void send(mode);
+                }}
+              />
+            </div>
+
+            <div className="flex min-w-0 items-center justify-between gap-2 px-2 pt-1 pb-2">
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  void addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <input
+                ref={cameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                onChange={(e) => {
+                  void addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <div className="flex min-w-0 items-center gap-1">
+                <Menu
+                  side="top"
+                  align="start"
+                  label="Add"
+                  items={addItems}
+                  trigger={(p) => (
+                    <IconButton
+                      {...p}
+                      label="Add"
+                      icon={<Plus className="size-4" />}
+                      className="rounded-full"
+                      disabled={session.readOnly}
+                    />
+                  )}
+                />
+                {mobile && !session.readOnly && (
+                  <IconButton
+                    label="Commands"
+                    icon={<Slash className="size-4" />}
+                    className="rounded-full"
+                    onClick={openCommands}
+                  />
+                )}
+                {dictation.supported && (
+                  <IconButton
+                    label={dictation.listening ? "Stop dictation" : "Dictate"}
+                    icon={
+                      dictation.listening ? (
+                        <MicOff className="size-4" />
+                      ) : (
+                        <Mic className="size-4" />
+                      )
+                    }
+                    variant={dictation.listening ? "danger" : "ghost"}
+                    className="rounded-full"
+                    aria-pressed={dictation.listening}
+                    disabled={session.readOnly}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
+                  />
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {running &&
+                  hasContent &&
+                  modes.steer &&
+                  modes.followUp &&
+                  !session.readOnly &&
+                  !block && (
+                    <button
+                      type="button"
+                      data-testid="steer-queue-toggle"
+                      aria-label={
+                        primaryMode === "steer"
+                          ? "Send mode: Steer. Switch to Queue"
+                          : "Send mode: Queue. Switch to Steer"
+                      }
+                      title={
+                        primaryMode === "steer"
+                          ? "Steering now — tap to switch to Queue"
+                          : "Queueing for later — tap to switch to Steer"
+                      }
+                      onClick={() =>
+                        setSendModeOverride(primaryMode === "steer" ? "queue" : "steer")
+                      }
+                      className={cn(
+                        "tap inline-flex h-7 shrink-0 items-center rounded-full px-2 text-xs font-medium transition-colors hover:bg-surface-2",
+                        primaryMode === "steer" ? "text-accent" : "text-muted hover:text-text",
+                      )}
+                    >
+                      {primaryMode === "steer" ? "Steer" : "Queue"}
+                    </button>
+                  )}
+                {running && hasContent && stop?.can && (
+                  <IconButton
+                    size="sm"
+                    label="Stop"
+                    disabled={stop.busy}
+                    onClick={stop.request}
+                    icon={<Square className="size-3.5 fill-current" />}
+                  />
+                )}
+                {showStop && stop ? (
+                  <button
+                    type="button"
+                    aria-label="Stop"
+                    title="Stop"
+                    disabled={stop.busy}
+                    onClick={stop.request}
+                    className={cn(
+                      ROUND,
+                      "border border-border-strong bg-surface-2 text-text hover:bg-border",
+                    )}
+                  >
+                    <Square aria-hidden className="size-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="send"
+                    aria-label={SEND_LABEL[primaryMode ?? "prompt"]}
+                    title={sendTitle}
+                    aria-busy={busy !== null || undefined}
+                    disabled={
+                      !!block || noText || !!commandProblem || !primaryMode || busy !== null
+                    }
+                    onClick={() => primaryMode && void send(primaryMode)}
+                    {...(primaryMode
+                      ? tapToSend(
+                          primaryMode,
+                          !block && !noText && !commandProblem && busy === null,
+                        )
+                      : {})}
+                    className={cn(ROUND, "bg-accent text-accent-fg hover:bg-accent-hover")}
+                  >
+                    {busy !== null ? (
+                      <Spinner className="size-4" />
+                    ) : (
+                      <ArrowUp aria-hidden className="size-4" />
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        {(pills ||
-          (controls && session.model) ||
-          controlTrackers.length > 0 ||
-          metricTrackers.length > 0 ||
-          pillPanels.length > 0 ||
-          (!pills && modelSummary(session))) && (
-          <div data-testid="status-footer" className="flex min-w-0 flex-col gap-0.5 px-0.5">
-            {(pills ||
-              (controls && session.model) ||
-              controlTrackers.length > 0 ||
-              (!pills && modelSummary(session))) && (
-              <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
-                {pills ? (
-                  <div
-                    data-testid="session-controls"
-                    className="inline-flex max-w-full min-w-0 items-center gap-1"
-                  >
-                    {pills}
-                  </div>
-                ) : (
-                  <span
-                    className="min-w-0 truncate px-1 text-xs text-muted"
-                    title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
-                  >
-                    {modelSummary(session)}
-                  </span>
-                )}
-                {controls && session.model && (
-                  <ContextRing session={session} enabled={controls} mobile={mobile} showPercent />
-                )}
-                <FooterControlSlot sessionId={session.id} />
-              </div>
-            )}
-            {(metricTrackers.length > 0 || pillPanels.length > 0) && (
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
-                <FooterMetricSlot sessionId={session.id} />
-                {metricTrackers.length > 0 && pillPanels.length > 0 && (
-                  <span aria-hidden className="text-xs text-subtle/60 select-none">
-                    ·
-                  </span>
-                )}
-                <AdapterSlot sessionId={session.id} placement="composer.pill" />
-              </div>
-            )}
-          </div>
-        )}
-        {dictation.listening && (
-          <p className="text-xs text-muted" aria-live="polite">
-            Listening… {dictation.interim}
-          </p>
-        )}
-        {sendReason && !block && (
-          <p id={`${hintId}-reason`} className="text-xs text-muted">
-            {sendReason}
-          </p>
-        )}
-        {block && (
-          <p id={`${hintId}-reason`} className="sr-only">
-            Sending is unavailable: {block.reason}
-          </p>
-        )}
-        {error && (
-          <ErrorState
-            compact
-            title="Message not sent. Your draft is kept."
-            error={errorMessage(error.error)}
-            onRetry={() => void send(error.mode)}
-          />
-        )}
+          {(pills ||
+            (controls && session.model) ||
+            controlTrackers.length > 0 ||
+            metricTrackers.length > 0 ||
+            pillPanels.length > 0 ||
+            (!pills && modelSummary(session))) && (
+            <div data-testid="status-footer" className="flex min-w-0 flex-col gap-0.5 px-0.5">
+              {(pills ||
+                (controls && session.model) ||
+                controlTrackers.length > 0 ||
+                (!pills && modelSummary(session))) && (
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+                  {pills ? (
+                    <div
+                      data-testid="session-controls"
+                      className="inline-flex max-w-full min-w-0 items-center gap-1"
+                    >
+                      {pills}
+                    </div>
+                  ) : (
+                    <span
+                      className="min-w-0 truncate px-1 text-xs text-muted"
+                      title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
+                    >
+                      {modelSummary(session)}
+                    </span>
+                  )}
+                  {controls && session.model && (
+                    <ContextRing session={session} enabled={controls} mobile={mobile} showPercent />
+                  )}
+                  <FooterControlSlot sessionId={session.id} />
+                </div>
+              )}
+              {(metricTrackers.length > 0 || pillPanels.length > 0) && (
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
+                  <FooterMetricSlot sessionId={session.id} />
+                  {metricTrackers.length > 0 && pillPanels.length > 0 && (
+                    <span aria-hidden className="text-xs text-subtle/60 select-none">
+                      ·
+                    </span>
+                  )}
+                  <AdapterSlot sessionId={session.id} placement="composer.pill" />
+                </div>
+              )}
+            </div>
+          )}
+          {dictation.listening && (
+            <p className="text-xs text-muted" aria-live="polite">
+              Listening… {dictation.interim}
+            </p>
+          )}
+          {sendReason && !block && (
+            <p id={`${hintId}-reason`} className="text-xs text-muted">
+              {sendReason}
+            </p>
+          )}
+          {block && (
+            <p id={`${hintId}-reason`} className="sr-only">
+              Sending is unavailable: {block.reason}
+            </p>
+          )}
+          {error && (
+            <ErrorState
+              compact
+              title="Message not sent. Your draft is kept."
+              error={errorMessage(error.error)}
+              onRetry={() => void send(error.mode)}
+            />
+          )}
+        </div>
       </div>
 
       <AdapterCommandDialog

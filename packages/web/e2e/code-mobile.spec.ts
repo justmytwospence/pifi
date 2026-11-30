@@ -286,6 +286,45 @@ test.describe("mobile coding view", () => {
     await expect(page.locator('[data-testid="session-status"][data-kind="answer"]')).toHaveCount(0);
   });
 
+  test("a pending question takes the composer's room and can fill the chat", async ({
+    page,
+    state,
+    api,
+  }, info) => {
+    const id = await createSession(
+      api,
+      state,
+      `Room ${uid(info)}`,
+      "ASK-TOPPINGS please",
+      (s) => s.runtime === "waiting_input",
+    );
+    await poll("pending toppings question", async () => {
+      const list: any[] = await api("GET", `/api/interactions?sessionId=${id}&state=pending`);
+      return list.length > 0;
+    });
+    await page.goto(`/code/${id}`);
+    const dock = page.getByTestId("request-dock");
+    await expect(dock).toHaveAttribute("data-size", "half");
+    await expect(page.getByTestId("composer-compact")).toBeVisible();
+    await expect(page.getByTestId("composer-card")).toBeHidden();
+
+    await dock.getByRole("button", { name: "Full screen" }).tap();
+    await expect(dock).toHaveAttribute("data-size", "full");
+    await expect(page.getByTestId("transcript")).toBeHidden();
+    await dock.getByRole("button", { name: "Exit full screen" }).tap();
+    await expect(page.getByTestId("transcript")).toBeVisible();
+
+    await dock.getByRole("button", { name: "Fold the question" }).tap();
+    await expect(dock).toHaveAttribute("data-size", "peek");
+    await expect(dock.getByTestId("interaction-card")).toBeHidden();
+    await dock.getByRole("button", { name: "Show the question" }).tap();
+    await expect(dock).toHaveAttribute("data-size", "half");
+
+    await page.getByTestId("composer-compact").getByRole("button", { name: "Message Pi" }).tap();
+    await expect(page.getByLabel("Message to Pi")).toBeFocused();
+    await expect(page.getByTestId("composer-card")).toBeVisible();
+  });
+
   test("A tool call opens its detail in a sheet", async ({ page, state, api }, info) => {
     const id = await createSession(
       api,

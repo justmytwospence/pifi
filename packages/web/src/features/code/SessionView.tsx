@@ -121,6 +121,13 @@ export function Conversation({
   const d = useComposerDraft(ctx.session.id);
   const dock = useRequestDock(ctx.session.id, focusInteractionId);
   const full = dock.size === "full";
+  const answering =
+    interactionReadOnly(ctx) === null && dock.pending.length > 0
+      ? dock.pending.map((i) => i.id).join(",")
+      : null;
+  const openComposer = () => {
+    if (dock.size === "full") dock.setSize("half");
+  };
   const tree = useTreeControls(ctx);
   useSubagentRefresh(ctx.session);
   const [stored, setSurface] = useSessionSurface(ctx.session.id);
@@ -199,6 +206,8 @@ export function Conversation({
             suggestion={d.suggestion}
             stop={{ can: actions.canStop, busy: actions.busy.stop, request: actions.requestStop }}
             dockSize={dock.size}
+            answering={answering}
+            onOpenComposer={openComposer}
             dock={({ collapsed }) => (
               <RequestDock
                 dock={dock}
@@ -289,6 +298,13 @@ export function MobileSession({
   const dock = useRequestDock(session.id, focusInteractionId);
   const pending = dock.pending;
   const full = dock.size === "full";
+  const answering =
+    interactionReadOnly(ctx) === null && dock.pending.length > 0
+      ? dock.pending.map((i) => i.id).join(",")
+      : null;
+  const openComposer = () => {
+    if (dock.size === "full") dock.setSize("half");
+  };
   const d = useComposerDraft(session.id);
   const tree = useTreeControls(ctx);
   useSubagentRefresh(session);
@@ -536,6 +552,8 @@ export function MobileSession({
                   request: actions.requestStop,
                 }}
                 dockSize={dock.size}
+                answering={answering}
+                onOpenComposer={openComposer}
                 dock={({ collapsed }) => (
                   <RequestDock
                     dock={dock}
