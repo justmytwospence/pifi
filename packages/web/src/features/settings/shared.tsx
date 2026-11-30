@@ -1,6 +1,7 @@
 import type { Host } from "@switchyard/protocol";
 import { PI_SUPPORTED_RANGE } from "@switchyard/protocol";
 import {
+  Archive,
   ArrowLeft,
   Bell,
   ChevronLeft,
@@ -55,6 +56,13 @@ export const SECTIONS: SectionDef[] = [
     label: "Scopes",
     description: "Named parts of your work, and the GitHub issues that feed them",
     icon: CircleDot,
+    group: "Workspace",
+  },
+  {
+    path: "sessions",
+    label: "Sessions",
+    description: "When stopped sessions are archived",
+    icon: Archive,
     group: "Workspace",
   },
   {

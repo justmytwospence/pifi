@@ -24,6 +24,7 @@ import { ProfilesSection } from "./ProfilesSection";
 import { ProjectDetail } from "./ProjectDetail";
 import { ProjectsSection } from "./ProjectsSection";
 import { ScopesSection } from "./ScopesSection";
+import { SessionsSection } from "./SessionsSection";
 import { SignInSection } from "./SignInSection";
 import { SECTION_GROUPS, settingsPath } from "./shared";
 
@@ -57,6 +58,7 @@ export default function SettingsView() {
       <Route path="projects/connect/callback" element={<CatalogConnectCallback />} />
       <Route path="projects/:projectId" element={<ProjectDetail />} />
       <Route path="scopes" element={<ScopesSection />} />
+      <Route path="sessions" element={<SessionsSection />} />
       <Route path="profiles" element={<ProfilesSection />} />
       <Route path="policies" element={<PoliciesSection />} />
       <Route path="adapters" element={<AdaptersSection />} />
