@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ApiClient } from "@switchyard/terminal";
-import { archiveSession, renameSession } from "../mirror/actions.js";
+import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
-import { primaryIds, scopedSessions } from "../mirror/state.js";
+import { closedPaneSession, LIVE_RUNTIMES, primaryIds, scopedSessions } from "../mirror/state.js";
 import { type HerdrCall, type HerdrSubscription, type herdrSubscribe, nextSeq } from "./client.js";
 import {
   claimedSession,
@@ -71,6 +71,8 @@ export class MirrorDaemon {
   /** Last snapshot: tab -> claimed sessions, workspace -> claimed sessions. */
   private sessionsOfTab = new Map<string, string[]>();
   private sessionsOfSpace = new Map<string, string[]>();
+  /** Panes running a Pi started by hand in this client -> their tab. */
+  private handPanes = new Map<string, string>();
   private readonly closingByUs = new Map<string, number>();
   /** tab id -> the label we set and when. */
   private readonly renamingByUs = new Map<string, { label: string; at: number }>();
@@ -179,6 +181,30 @@ export class MirrorDaemon {
     };
   }
 
+  private rememberHandPanes(h: HerdrSnapshot, st: MirrorState): void {
+    const cid = this.deps.clientId;
+    this.handPanes = new Map();
+    if (!cid) return;
+    for (const p of h.panes) {
+      if (
+        st.sessions.some(
+          (s) => s.archivedAt === null && s.place?.terminalId === cid && s.place.pane === p.pane_id,
+        )
+      )
+        this.handPanes.set(p.pane_id, p.tab_id);
+    }
+  }
+
+  /** The user closed these panes: let go of the sessions whose Pi ran by hand in them. */
+  private async releaseHandPanes(st: MirrorState, panes: string[]): Promise<void> {
+    const cid = this.deps.clientId;
+    for (const pane of panes) {
+      const s = cid ? closedPaneSession(st, cid, pane) : null;
+      this.handPanes.delete(pane);
+      if (s) await this.release(s.id, s.title, false);
+    }
+  }
+
   private remember(h: HerdrSnapshot): void {
     this.sessionsOfTab = new Map();
     this.sessionsOfSpace = new Map();
@@ -204,6 +230,17 @@ export class MirrorDaemon {
     const { call, log } = this.deps;
     const bound = this.deps.scope?.() ?? null;
     if (bound === "off") {
+      const cid = this.deps.clientId;
+      if (
+        cid &&
+        st.sessions.some(
+          (s) =>
+            s.archivedAt === null &&
+            s.place?.terminalId === cid &&
+            LIVE_RUNTIMES.includes(s.runtime),
+        )
+      )
+        this.rememberHandPanes(await this.snapshot(), st);
       if (!this.scopeMissingLogged) log("mirrors nothing; idle");
       this.scopeMissingLogged = true;
       return [];
@@ -226,6 +263,7 @@ export class MirrorDaemon {
     }
     const h = await this.snapshot();
     this.remember(h);
+    this.rememberHandPanes(h, st);
     const plan = planMirror(st, h, this.mem, this.now(), bound, this.deps.clientId ?? null);
     const titleOf = (sid: string) => st.sessions.find((s) => s.id === sid)?.title ?? sid;
     const launcher = this.deps.launcherPath;
@@ -401,6 +439,24 @@ export class MirrorDaemon {
   private async onEvent(data: { type: string; [k: string]: unknown }): Promise<void> {
     const st = this.deps.state();
     if (!st) return;
+    // A Pi you started by hand ends with its pane, tab or space, mirroring or not.
+    if (data.type === "pane_closed") {
+      await this.releaseHandPanes(st, [String(data.pane_id)]);
+      return;
+    }
+    if (data.type === "tab_closed") {
+      const tab = String(data.tab_id);
+      await this.releaseHandPanes(
+        st,
+        [...this.handPanes].filter(([, t]) => t === tab).map(([p]) => p),
+      );
+    } else if (data.type === "workspace_closed") {
+      const prefix = `${String(data.workspace_id)}:`;
+      await this.releaseHandPanes(
+        st,
+        [...this.handPanes.keys()].filter((p) => p.startsWith(prefix)),
+      );
+    }
     const bound = this.deps.scope?.() ?? null;
     if (bound === "off") return;
     const mirrored = new Map(scopedSessions(st, bound).map((s) => [s.id, s]));
@@ -417,7 +473,7 @@ export class MirrorDaemon {
           );
           if (!s || elsewhere) continue;
           // Closing a primary's tab archives it; closing an extra's only hides it.
-          if (primaries.has(s.id)) await this.archive(s.id, s.title);
+          if (primaries.has(s.id)) await this.release(s.id, s.title);
           else this.mem.hidden[s.id] = s.lastActivityAt;
         }
         return;
@@ -426,7 +482,7 @@ export class MirrorDaemon {
         const ws = String(data.workspace_id);
         for (const sid of new Set(this.sessionsOfSpace.get(ws) ?? [])) {
           const s = mirrored.get(sid);
-          if (s && primaries.has(s.id)) await this.archive(s.id, s.title);
+          if (s && primaries.has(s.id)) await this.release(s.id, s.title);
         }
         delete this.mem.spaces[ws];
         return;
@@ -456,11 +512,21 @@ export class MirrorDaemon {
     }
   }
 
-  private async archive(sessionId: string, title: string): Promise<void> {
+  private async release(sessionId: string, title: string, hideIfKept = true): Promise<void> {
     try {
-      const r = await archiveSession(this.deps.api, sessionId, title);
+      const r = await releaseSession(this.deps.api, sessionId, title);
       if (r.ok) {
-        this.deps.log(`archived ${sessionId} (its tab was closed)`);
+        if (r.archived) {
+          this.deps.log(`released ${sessionId} (archived)`);
+          return;
+        }
+        if (hideIfKept) {
+          const at =
+            this.deps.state()?.sessions.find((s) => s.id === sessionId)?.lastActivityAt ??
+            new Date(this.now()).toISOString();
+          this.mem.hidden[sessionId] = at;
+        }
+        this.deps.log(`released ${sessionId} (kept: its branch keeps it)`);
         return;
       }
       if (r.notice) {
@@ -470,7 +536,7 @@ export class MirrorDaemon {
         this.deps.log(`kept ${sessionId}: ${r.notice}`);
       }
     } catch (err) {
-      this.deps.log(`archive of ${sessionId} failed: ${(err as Error).message}`);
+      this.deps.log(`release of ${sessionId} failed: ${(err as Error).message}`);
     }
   }
 }

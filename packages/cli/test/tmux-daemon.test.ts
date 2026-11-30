@@ -77,14 +77,14 @@ describe("TmuxDaemon", () => {
     expect(runs).toContainEqual(["set-option", "-w", "-t", "@9", "@switchyard_session", "ses_1"]);
   });
 
-  it("archives on a close it did not cause, but not one it did", async () => {
+  it("releases on a close it did not cause, but not one it did", async () => {
     const name = "switchyard · Title ses_1";
     const { daemon, runs, api, emit } = setup([session("ses_1")], [line("@1", name, "ses_1")]);
     await daemon.start();
     await daemon.idle();
     emit({ type: "window-close", windowId: "@1" });
     await new Promise((r) => setTimeout(r, 20));
-    expect(api.map((a) => a.path)).toContain("/api/sessions/ses_1/archive");
+    expect(api.map((a) => a.path)).toContain("/api/sessions/ses_1/release");
 
     const second = setup([session("ses_2")], [line("@2", "x", "ses_gone")]);
     await second.daemon.reconcile(); // closes a window of a session that is not in the set
@@ -119,7 +119,7 @@ describe("TmuxDaemon", () => {
       [session("ses_1")],
       [line("@1", name, "ses_1")],
     );
-    responses.set("/api/sessions/ses_1/archive", {
+    responses.set("/api/sessions/ses_1/release", {
       status: 409,
       body: { error: { code: "conflict", message: "running" } },
     });

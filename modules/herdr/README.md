@@ -35,7 +35,7 @@ Several clients can mirror the same scope, herdr and tmux alike. Work in one her
 - **In the picker**, type to filter, ↑↓, Ctrl+J/K/N/P or Tab/Shift+Tab to move, Enter to choose, Esc to go back a step, and Ctrl+C (or Esc at the first step) to keep a plain shell. Only hosts that run terminal sessions are offered.
 - **The `switchyard: new session` action** does the same in a new tab of the focused space.
 - **Rename a tab** to rename its session.
-- **Close a primary's tab** to archive its session. A running session is not archived: herdr shows a notice and the tab comes back. Stop the run first. **Closing an extra's tab** only hides it until the session is active again.
+- **Close a primary's tab** to let its session go: it is archived, unless it is the primary of a worktree branch that has not landed (the branch keeps it; its tab stays hidden). A running session is refused: herdr shows a notice and the tab comes back. Stop the run first. Closing the pane, tab or space of a Pi you started by hand here lets that session go too. **Closing an extra's tab** only hides it until the session is active again.
 - **In a session's tab, Ctrl+] detaches**. Then Enter reattaches, and `q` closes the tab. A stopped session shows `Enter: resume`.
 - **After a herdr restart**, tabs come back attached to the same sessions (each pane registers a resume command with herdr).
 

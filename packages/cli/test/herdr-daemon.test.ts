@@ -190,6 +190,7 @@ function setup(sessions: Session[]) {
     launcherPath: "/state/switchyard-herdr",
     log: (l) => logs.push(l),
     scope: () => bound.value,
+    clientId: "herdr:default@mac",
     exists: () => true,
     debounceMs: 0,
     intervalMs: 0,
@@ -249,7 +250,7 @@ describe("MirrorDaemon", () => {
     const tabOf = (sid: string) =>
       herdr.panes.find((p) => p.tokens?.switchyard_session === sid)!.tab_id;
 
-    responses.set("/api/sessions/ses_2/archive", {
+    responses.set("/api/sessions/ses_2/release", {
       status: 409,
       body: { error: { code: "conflict", message: "Stop the session before archiving it" } },
     });
@@ -262,7 +263,7 @@ describe("MirrorDaemon", () => {
     herdr.onEvent!({ type: "tab_closed", tab_id: t2, workspace_id: "w1" });
     await new Promise((r) => setTimeout(r, 20));
     await daemon.idle();
-    expect(api.map((a) => a.path)).toEqual(["/api/sessions/ses_2/archive"]);
+    expect(api.map((a) => a.path)).toEqual(["/api/sessions/ses_2/release"]);
     expect(herdr.of("notification.show")[0].body).toBe(
       "Title ses_2 is still running: stop it before closing its tab",
     );
@@ -279,6 +280,86 @@ describe("MirrorDaemon", () => {
     );
     await daemon.reconcile();
     expect(herdr.of("tab.create").at(-1)).toMatchObject({ label: "Title ses_2" });
+    daemon.stop();
+  });
+
+  describe("a Pi started by hand", () => {
+    const hand = (over: Partial<Session> = {}) =>
+      session("ses_hand", {
+        runtime: "idle",
+        external: { client: "herdr:default@mac" },
+        place: { terminalId: "herdr:default@mac", pane: "w9:p1" },
+        ...over,
+      });
+    const setupHand = async () => {
+      const x = setup([
+        hand(),
+        hand({ id: "ses_other", place: { terminalId: "herdr:default@mac", pane: "w9:p2" } }),
+      ]);
+      x.bound.value = "off";
+      x.herdr.workspaces.push({ workspace_id: "w9", label: "x", number: 9 });
+      x.herdr.tabs.push({ tab_id: "w9:t1", workspace_id: "w9", label: "1" });
+      x.herdr.panes.push(
+        { pane_id: "w9:p1", tab_id: "w9:t1", workspace_id: "w9" },
+        { pane_id: "w9:p2", tab_id: "w9:t2", workspace_id: "w9" },
+      );
+      await x.daemon.start();
+      await x.daemon.reconcile();
+      return x;
+    };
+    const released = (api: { path: string }[]) =>
+      api.map((a) => a.path).filter((p) => p.endsWith("/release"));
+
+    it("is let go when its pane closes, even when nothing is mirrored", async () => {
+      const { herdr, api, daemon } = await setupHand();
+      herdr.onEvent!({ type: "pane_closed", pane_id: "w9:p1", workspace_id: "w9" });
+      await new Promise((r) => setTimeout(r, 20));
+      await daemon.idle();
+      expect(released(api)).toEqual(["/api/sessions/ses_hand/release"]);
+      daemon.stop();
+    });
+
+    it("is let go when its tab or space closes", async () => {
+      const a = await setupHand();
+      a.herdr.onEvent!({ type: "tab_closed", tab_id: "w9:t1", workspace_id: "w9" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(released(a.api)).toEqual(["/api/sessions/ses_hand/release"]);
+      a.daemon.stop();
+
+      const b = await setupHand();
+      b.herdr.onEvent!({ type: "workspace_closed", workspace_id: "w9" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(released(b.api).sort()).toEqual([
+        "/api/sessions/ses_hand/release",
+        "/api/sessions/ses_other/release",
+      ]);
+      b.daemon.stop();
+    });
+
+    it("is not touched when another pane closes", async () => {
+      const { herdr, api, daemon } = await setupHand();
+      herdr.onEvent!({ type: "pane_closed", pane_id: "w9:p7", workspace_id: "w9" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(released(api)).toEqual([]);
+      daemon.stop();
+    });
+  });
+
+  it("keeps a released primary hidden when its branch keeps it", async () => {
+    const { herdr, api, responses, daemon } = setup([session("ses_1", { primary: true })]);
+    await daemon.start();
+    await daemon.reconcile();
+    herdr.claimTyped();
+    await daemon.reconcile();
+    const tab = herdr.panes.find((p) => p.tokens?.switchyard_session === "ses_1")!.tab_id;
+    responses.set("/api/sessions/ses_1/release", { status: 200, body: { archivedAt: null } });
+    await herdr.call("tab.close", { tab_id: tab });
+    herdr.onEvent!({ type: "tab_closed", tab_id: tab, workspace_id: "w1" });
+    await new Promise((r) => setTimeout(r, 20));
+    const opened = herdr.of("tab.create").length;
+    await daemon.reconcile();
+    expect(api.map((a) => a.path)).toEqual(["/api/sessions/ses_1/release"]);
+    expect(herdr.of("tab.create").length).toBe(opened);
     daemon.stop();
   });
 

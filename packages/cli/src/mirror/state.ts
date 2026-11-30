@@ -178,7 +178,28 @@ export function wantedSessions(
   );
 }
 
-/** Each branch's primary session: closing its tab archives it; closing an extra's only hides it. */
+/**
+ * The session whose Pi ran by hand in this client's `pane` and is ending, or just ended there by a
+ * signal; the latest when several.
+ */
+export function closedPaneSession(
+  st: Pick<MirrorState, "sessions">,
+  clientId: string,
+  pane: string,
+): Session | null {
+  const found = st.sessions
+    .filter(
+      (s) =>
+        s.archivedAt === null &&
+        s.place?.terminalId === clientId &&
+        s.place?.pane === pane &&
+        (LIVE_RUNTIMES.includes(s.runtime) || s.endedBy === "signal"),
+    )
+    .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  return found[0] ?? null;
+}
+
+/** Each branch's primary session: closing its tab lets it go (release); closing an extra's only hides it. */
 export function primaryIds(st: MirrorState): Set<string> {
   const { branches } = buildBranches({
     workspaces: st.workspaces,

@@ -20,7 +20,7 @@ Nothing, until you choose: `switchyard clients bind tmux:<session> --all` (every
 
 - **New window**: `prefix S` opens a window with the picker: a session to open in the current window's workspace (extras included), a new session, or another project. A window you open yourself with `prefix c` is a plain shell.
 - **Rename a window** to rename its session (keep the `project · ` prefix or drop it).
-- **Close a primary's window** (`kill-window`) to archive its session. A running session is not archived: tmux shows a message and the window comes back. **Closing an extra's window** only hides it until the session is active again.
+- **Close a primary's window** (`kill-window`) to let its session go: it is archived, unless it is the primary of a worktree branch that has not landed (the branch keeps it; its window stays hidden). A running session is refused: tmux shows a message and the window comes back. **Closing an extra's window** only hides it until the session is active again.
 - **`q` in a session's window** closes it after you detach with Ctrl+]. Enter reattaches.
 - **A crashed pane** is respawned, never archived: mirror windows use `remain-on-exit`.
 

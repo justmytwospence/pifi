@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ApiClient } from "@switchyard/terminal";
-import { archiveSession, renameSession } from "../mirror/actions.js";
+import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
 import { type MirrorState, PENDING_MS, primaryIds, scopedSessions } from "../mirror/state.js";
 import { launcherCommand } from "../mirror/util.js";
@@ -343,16 +343,22 @@ export class TmuxDaemon {
         return;
       }
       try {
-        const r = await archiveSession(this.deps.api, s.id, s.title);
-        if (r.ok) this.deps.log(`archived ${s.id} (its window was closed)`);
-        else if (r.notice) {
+        const r = await releaseSession(this.deps.api, s.id, s.title);
+        if (r.ok) {
+          if (!r.archived) this.mem.hidden[s.id] = s.lastActivityAt;
+          this.deps.log(
+            r.archived
+              ? `released ${s.id} (archived)`
+              : `released ${s.id} (kept: its branch keeps it)`,
+          );
+        } else if (r.notice) {
           await this.deps
             .run(["display-message", "-t", this.target, `Switchyard: ${r.notice}`])
             .catch(() => {});
           this.deps.log(`kept ${s.id}: ${r.notice}`);
         }
       } catch (err) {
-        this.deps.log(`archive of ${s.id} failed: ${(err as Error).message}`);
+        this.deps.log(`release of ${s.id} failed: ${(err as Error).message}`);
       }
       return;
     }
