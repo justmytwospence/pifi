@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:fast": "vitest run --tags-filter=!slow",
     "test:slow": "vitest run --tags-filter='slow && !compat'",
+    "test:scripts": "node --test scripts/dev-refresh.test.mjs",
     "test:tiers": "node --test scripts/check-test-tiers.test.mjs && node scripts/check-test-tiers.mjs",
     "skill:check": "node --test scripts/check-plugin-skill.test.mjs && node skills/switchyard-plugin-development/scripts/check.mjs",
     "test:plugins": "node scripts/check-plugin-compat.mjs",

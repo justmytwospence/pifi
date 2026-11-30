@@ -4,7 +4,9 @@
 #   2. wait for CI's image job on that commit, which publishes ghcr.io/justmytwospence/switchyard:dev
 #      (the tests keep running; promote.sh requires them);
 #   3. on the NUC, pull and recreate the dev coordinator and its host (homelab's switchyard-dev
-#      compose project) and check the running image is this commit;
+#      compose project) and check the running image is this commit. When dev's data is more than a
+#      day old (--refresh forces it, --no-refresh skips it), scripts/refresh-dev-data.sh does this
+#      step and first refreshes dev from a snapshot of production's data;
 #   4. on this Mac, rebuild this checkout (started first, alongside CI) and restart the dev host agent
 #      (launchd com.switchyard.host.dev runs packages/cli/dist/main.js from this checkout).
 # Prints the URL and revision for review. Branches use scripts/preview.sh instead.
@@ -12,6 +14,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
+REFRESH=auto
+for arg in "$@"; do
+  case "$arg" in
+    --refresh) REFRESH=always ;;
+    --no-refresh) REFRESH=never ;;
+    *) echo "Usage: scripts/deploy-dev.sh [--refresh|--no-refresh]" >&2; exit 2 ;;
+  esac
+done
 URL=https://dev.switchyard.$DOMAIN
 LABEL=com.switchyard.host.dev
 
@@ -33,9 +43,18 @@ fi
 
 wait_for_image "$SHA" dev
 
-step "Deploying :dev on $NUC"
-ssh "$NUC" "cd $HOMELAB && docker compose -f switchyard-dev/docker-compose.yaml pull -q \
-  && docker compose -f switchyard-dev/docker-compose.yaml up -d"
+if [ "$REFRESH" = auto ]; then
+  FRESH=$(ssh "$NUC" "find $HOMELAB/switchyard-dev/data/.dev-refresh -mmin -1440 2>/dev/null" || true)
+  if [ -n "$FRESH" ]; then REFRESH=never; else REFRESH=always; fi
+fi
+if [ "$REFRESH" = always ]; then
+  step "Refreshing dev from production, then deploying :dev on $NUC"
+  scripts/refresh-dev-data.sh
+else
+  step "Deploying :dev on $NUC"
+  ssh "$NUC" "cd $HOMELAB && docker compose -f switchyard-dev/docker-compose.yaml pull -q \
+    && docker compose -f switchyard-dev/docker-compose.yaml up -d"
+fi
 REV=$(image_revision switchyard-dev)
 [ "$REV" = "$SHA" ] || { echo "switchyard-dev runs $REV, expected $SHA" >&2; exit 1; }
 echo "switchyard-dev runs $REV"
