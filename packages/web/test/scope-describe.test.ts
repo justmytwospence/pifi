@@ -166,12 +166,15 @@ describe("scope descriptions", () => {
   });
 
   it("explains an empty scope", () => {
-    const opts = { filter: "all" as const, source: "Every session", origin: "dev.example" };
+    const opts = { filter: "current" as const, source: "Every session", origin: "dev.example" };
     expect(emptyScopeState(scope(), { ...opts, filter: "attention" }).title).toBe(
       "Nothing needs your input in work",
     );
     expect(emptyScopeState(scope(), { ...opts, filter: "active" }).title).toBe(
       "No active sessions in work",
+    );
+    expect(emptyScopeState(scope(), { ...opts, filter: "archived" }).title).toBe(
+      "No archived sessions in work",
     );
     expect(emptyScopeState(scope(), opts).title).toBe("No sessions in work");
     expect(emptyScopeState(scope({ mode: "pinned" }), opts).description).toBe(

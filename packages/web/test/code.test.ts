@@ -50,6 +50,7 @@ import {
   piControlsAvailable,
   pillModelLabel,
   queuedMessages,
+  readNavFilter,
   readNavPresentation,
   rowPreview,
   STATUS_BUCKETS,
@@ -179,12 +180,20 @@ describe("session navigator", () => {
     attention: { att: attention("att", { sessionId: "c" }) },
     interactions: {},
   };
-  const base = { filter: "all" as const, query: "" };
+  const base = { filter: "current" as const, query: "" };
   const rows = (list: ReturnType<typeof buildSessionList>) => [
     ...list.rows,
     ...list.sections.flatMap((section) => section.rows),
   ];
   const ids = (list: ReturnType<typeof buildSessionList>) => rows(list).map((r) => r.session.id);
+
+  it("lists archived sessions only under the archived filter", () => {
+    expect(ids(buildSessionList(input, { ...base, filter: "archived" }))).toEqual(["d"]);
+    expect(ids(buildSessionList(input, base))).not.toContain("d");
+    expect(readNavFilter("all")).toBe("current");
+    expect(readNavFilter("archived")).toBe("archived");
+    expect(readNavFilter("bogus")).toBe("active");
+  });
 
   it("lists each session on a branch independently in every grouping", () => {
     for (const groupBy of ["none", "project", "host", "status"] as const) {
@@ -1465,7 +1474,7 @@ describe("status buckets", () => {
       attention: {},
       interactions: {},
     };
-    const list = buildSessionList(base, { filter: "all", query: "", groupBy: "status" });
+    const list = buildSessionList(base, { filter: "current", query: "", groupBy: "status" });
     expect(list.sections.map((g) => g.label)).toEqual([
       "Needs input",
       "Working",

@@ -205,7 +205,13 @@ export function newSessionDefaults(
 /* Navigator tree                                                      */
 /* ------------------------------------------------------------------ */
 
-export type NavFilter = "active" | "attention" | "all";
+export type NavFilter = "active" | "attention" | "current" | "archived";
+
+/** A saved filter; the old "all" is Current. */
+export function readNavFilter(v: unknown): NavFilter {
+  if (v === "all") return "current";
+  return v === "active" || v === "attention" || v === "current" || v === "archived" ? v : "active";
+}
 
 export type NavGrouping = "none" | "project" | "host" | "status";
 export const NAV_GROUPINGS: { value: NavGrouping; label: string; hint: string }[] = [
@@ -412,7 +418,11 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
   const multiHost = liveHostIds(input.hosts).length >= 2;
   const entries: NavEntry[] = [];
   for (const s of Object.values(input.sessions)) {
-    if (s.archivedAt !== null || (s.provenance === "subagent" && !opts.showSubagents)) continue;
+    if (
+      (s.archivedAt !== null) !== (opts.filter === "archived") ||
+      (s.provenance === "subagent" && !opts.showSubagents)
+    )
+      continue;
     const parent =
       s.provenance === "subagent" && s.parentSessionId
         ? input.sessions[s.parentSessionId]

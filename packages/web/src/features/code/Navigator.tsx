@@ -42,7 +42,7 @@ import {
   type StatusInfo,
 } from "../../components/ui/StatusChip";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
-import { EmptyState, LoadingState } from "../../components/ui/states";
+import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { cn } from "../../lib/cn";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
@@ -86,6 +86,7 @@ import {
   navOutsideRow,
   navRowCount,
   pendingTitles,
+  readNavFilter,
   readNavPresentation,
   rowPreview,
 } from "./model";
@@ -93,6 +94,7 @@ import { archiveWithUndo, clearNeedsInput } from "./rowActions";
 import { useSessionActions } from "./SessionActions";
 import { useSelectedScope } from "./scopes";
 import { shortActivity } from "./sessionListPresentation";
+import { useArchivedSessions } from "./useArchivedSessions";
 
 interface NavPrefs {
   filter: NavFilter;
@@ -104,7 +106,7 @@ interface NavPrefs {
   needsInputFirst: boolean;
 }
 
-const FILTER_VALUES = ["active", "attention", "all"] as const;
+const FILTER_VALUES = ["active", "attention", "current", "archived"] as const;
 
 function defaultPrefs(): NavPrefs {
   return {
@@ -141,7 +143,7 @@ export function Navigator({
   const defaults = defaultPrefs();
   const [stored, setPrefs] = useFilter<NavPrefs>(screen ? "sessionList" : "navigator", defaults);
   const prefs = {
-    filter: stored.filter ?? defaults.filter,
+    filter: readNavFilter(stored.filter ?? defaults.filter),
     query: stored.query ?? defaults.query,
     showSubagents: stored.showSubagents ?? defaults.showSubagents,
     showSessionDetails: stored.showSessionDetails ?? defaults.showSessionDetails,
@@ -167,9 +169,22 @@ export function Navigator({
   const issues = useSyncStore((s) => s.issues);
   const hosts = useHosts();
   const projectList = useProjects();
+  const archived = useArchivedSessions(prefs.filter === "archived", prefs.query);
+  const shownSessions = useMemo(
+    () => (prefs.filter === "archived" ? { ...archived.sessions, ...sessions } : sessions),
+    [prefs.filter, archived.sessions, sessions],
+  );
   const navInput = useMemo(
-    () => ({ projects, workspaces, sessions, hosts: hostsMap, attention, interactions, issues }),
-    [projects, workspaces, sessions, hostsMap, attention, interactions, issues],
+    () => ({
+      projects,
+      workspaces,
+      sessions: shownSessions,
+      hosts: hostsMap,
+      attention,
+      interactions,
+      issues,
+    }),
+    [projects, workspaces, shownSessions, hostsMap, attention, interactions, issues],
   );
   const navOpts = {
     query: prefs.query,
@@ -282,17 +297,21 @@ export function Navigator({
   const filterInfo: Record<NavFilter, { label: string; title?: string }> = {
     active: { label: "Active", title: "Live sessions, and stopped ones that need you" },
     attention: { label: "Needs input" },
-    all: {
-      label: "All",
+    current: {
+      label: "Current",
       title: scope?.source
         ? `Adds stopped sessions on ${scope.name}'s issues, and pinned ones`
-        : "Adds stopped sessions",
+        : "Adds stopped sessions you have not closed",
+    },
+    archived: {
+      label: "Archived",
+      title: "Sessions you closed, and ones whose branch landed",
     },
   };
   const filterOptions = FILTER_VALUES.map((value) => ({
     value,
     ...filterInfo[value],
-    count: counts[value] ?? 0,
+    count: value === "archived" ? null : (counts[value] ?? 0),
   }));
   const scopeName = scope?.name ?? null;
   const whereName = where ? whereLabel(where, hostsMap) : null;
@@ -371,6 +390,10 @@ export function Navigator({
         action={{ label: "Open Projects", to: "/settings/projects" }}
       />
     );
+  } else if (prefs.filter === "archived" && archived.loading && navRowCount(list) === 0) {
+    body = <LoadingState label="Loading archived sessions…" />;
+  } else if (prefs.filter === "archived" && archived.error && navRowCount(list) === 0) {
+    body = <ErrorState compact title="Could not load archived sessions" error={archived.error} />;
   } else if (!counts[prefs.filter]) {
     const kept = navOutsideRow(list);
     const statusTitle = (what: string | null) => {
@@ -379,13 +402,15 @@ export function Navigator({
         ? `Nothing needs your input${inWhat}`
         : prefs.filter === "active"
           ? `No active sessions${inWhat}`
-          : what
-            ? `No sessions${inWhat}`
-            : "No sessions yet";
+          : prefs.filter === "archived"
+            ? `No archived sessions${inWhat}`
+            : what
+              ? `No sessions${inWhat}`
+              : "No sessions yet";
     };
     const showAll =
-      prefs.filter !== "all"
-        ? { label: "Show all", onClick: () => setPrefs({ ...prefs, filter: "all" }) }
+      prefs.filter !== "current"
+        ? { label: "Show current", onClick: () => setPrefs({ ...prefs, filter: "current" }) }
         : undefined;
     const empty = prefs.query ? (
       <EmptyState
@@ -422,7 +447,11 @@ export function Navigator({
     ) : (
       <EmptyState
         title={statusTitle(null)}
-        description="Start a session in one of your projects."
+        description={
+          prefs.filter === "archived"
+            ? "Sessions you close, and sessions whose branch landed or whose worktree was removed, are kept here."
+            : "Start a session in one of your projects."
+        }
         action={{ label: "New session", onClick: () => onNewSession() }}
         secondaryAction={showAll}
       />
@@ -582,17 +611,35 @@ export function Navigator({
                     : "row-start-3 @min-[320px]:row-start-2",
                 )}
               >
-                <SegmentedControl
-                  label="Session filter"
-                  block
-                  className="min-w-0 [&>button]:min-h-11 [&>button]:flex-col [&>button]:gap-0 [&>button]:px-1 [&>button]:text-xs [&>button:nth-of-type(2)]:flex-[1.4] @min-[320px]:[&>button]:flex-row @min-[320px]:[&>button]:gap-1.5 @min-[320px]:[&>button]:text-[13px]"
-                  options={filterOptions.map(({ count, ...option }) => ({
-                    ...option,
-                    badge: <FilterCount value={option.value} count={count} />,
-                  }))}
+                {/* Below 240 px the four segments do not fit: a native picker takes over. */}
+                <select
+                  aria-label="Session filter"
+                  data-testid="session-filter-select"
                   value={prefs.filter}
-                  onChange={(v) => setPrefs({ ...prefs, filter: v })}
-                />
+                  onChange={(e) =>
+                    setPrefs({ ...prefs, filter: e.currentTarget.value as NavFilter })
+                  }
+                  className="tap min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-2 text-sm @min-[240px]:hidden"
+                >
+                  {filterOptions.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.count === null ? o.label : `${o.label} (${o.count})`}
+                    </option>
+                  ))}
+                </select>
+                <div className="hidden @min-[240px]:block">
+                  <SegmentedControl
+                    label="Session filter"
+                    block
+                    className="min-w-0 [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:flex-col [&>button]:gap-0 [&>button]:px-0.5 [&>button]:text-[11px] [&>button:nth-of-type(2)]:flex-[1.3] @min-[400px]:[&>button]:flex-row @min-[400px]:[&>button]:gap-1.5 @min-[400px]:[&>button]:text-[13px]"
+                    options={filterOptions.map(({ count, ...option }) => ({
+                      ...option,
+                      badge: <FilterCount value={option.value} count={count} />,
+                    }))}
+                    value={prefs.filter}
+                    onChange={(v) => setPrefs({ ...prefs, filter: v })}
+                  />
+                </div>
               </div>
               <div
                 className={cn(
@@ -651,6 +698,13 @@ export function Navigator({
         className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-surface px-2 pt-2"
       >
         {body}
+        {prefs.filter === "archived" && archived.more && (
+          <div className="flex justify-center pb-4">
+            <Button variant="ghost" size="sm" busy={archived.loading} onClick={archived.loadMore}>
+              Load older
+            </Button>
+          </div>
+        )}
       </div>
       <RowActionsHost
         sessionId={rowActions.id || null}
@@ -666,7 +720,8 @@ export function Navigator({
 
 const SECTION_HEADING = "text-xs font-semibold text-muted";
 
-function FilterCount({ value, count }: { value: string; count: number }) {
+function FilterCount({ value, count }: { value: string; count: number | null }) {
+  if (count === null) return null;
   return (
     <span data-testid={`filter-count-${value}`} className="text-xs tabular-nums text-muted">
       {count}

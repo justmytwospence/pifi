@@ -122,7 +122,8 @@ test.describe("Sessions navigator header", () => {
     await expect(nav.getByTestId("status-summary")).toHaveCount(0);
     await expect(nav.getByTestId("filter-count-active")).toHaveText(/^\d+$/);
     await expect(nav.getByTestId("filter-count-attention")).not.toHaveText("0");
-    await expect(nav.getByTestId("filter-count-all")).toHaveText(/^\d+$/);
+    await expect(nav.getByTestId("filter-count-current")).toHaveText(/^\d+$/);
+    await expect(nav.getByTestId("filter-count-archived")).toHaveCount(0);
     await expect(nav.getByTestId("session-filters")).toBeVisible();
     await expect(header.getByRole("heading", { name: "Sessions" })).toBeVisible();
     await expect(header.getByRole("button", { name: "New session" })).toBeVisible();

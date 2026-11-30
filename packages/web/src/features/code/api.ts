@@ -50,6 +50,19 @@ export interface PromptResult {
 
 export const codeApi = {
   get: (id: string, signal?: AbortSignal) => apiGet<Session>(s(id), undefined, signal),
+  /** A page of archived top-level sessions, newest first. */
+  listArchived: (q: { query?: string; before?: string; limit: number }, signal?: AbortSignal) =>
+    apiGet<Session[]>(
+      "/api/sessions",
+      {
+        archived: "only",
+        topLevel: "true",
+        limit: q.limit,
+        q: q.query || undefined,
+        before: q.before,
+      },
+      signal,
+    ),
   createSession: (body: CreateSessionBody) => apiPost<Session>("/api/sessions", body),
   /** A project's branch: its primary session, or a new one (and its worktree when needed). */
   openBranch: (body: OpenBranchRequest) =>

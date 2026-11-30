@@ -279,7 +279,7 @@ export function mirrorLabel(
   return "nothing";
 }
 
-export type ScopeEmptyFilter = "active" | "attention" | "all";
+export type ScopeEmptyFilter = "active" | "attention" | "current" | "archived";
 
 /**
  * Title and explanation for a selected scope with nothing to list. `source` is describeScope's
@@ -294,7 +294,9 @@ export function emptyScopeState(
       ? `Nothing needs your input in ${v.name}`
       : opts.filter === "active"
         ? `No active sessions in ${v.name}`
-        : `No sessions in ${v.name}`;
+        : opts.filter === "archived"
+          ? `No archived sessions in ${v.name}`
+          : `No sessions in ${v.name}`;
   const source = scopeSourceKind(v);
   let description: string;
   if (source === "github") {
