@@ -1,6 +1,7 @@
-import { type Run, type Session, SwitchyardError } from "@switchyard/protocol";
+import { isLiveRuntime, type Run, type Session, SwitchyardError } from "@switchyard/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { getService } from "../services.js";
+import { letGoArchives } from "../session-retention.js";
 import { putTaskState, raiseFailed, saveRun } from "../tasks/common.js";
 import { isRunAutomationCommand } from "../tasks/runs.js";
 import { isTerminalTask, TERMINAL_RUN_STATES } from "../tasks/state.js";
@@ -260,5 +261,36 @@ export async function archiveSession(ctx: CoordinatorContext, sessionId: string)
   return ctx.store.tx(() => {
     const cur = ctx.store.sessions.require(s.id);
     return ctx.store.putSession({ ...cur, archivedAt: cur.archivedAt ?? ctx.store.nowIso() });
+  });
+}
+
+/**
+ * The place showing a session (its pane, tab or window) was closed by the user. A Pi Switchyard
+ * holds is stopped (refused while it runs); a Pi started by hand is ending on its own. Letting go
+ * archives the session unless letGoArchives keeps it (a worktree branch's primary).
+ */
+export async function releaseSession(ctx: CoordinatorContext, sessionId: string): Promise<Session> {
+  const s = ctx.store.sessions.require(sessionId);
+  if (s.archivedAt) return s;
+  if (isLiveRuntime(s.runtime) && !s.external) {
+    if (!ctx.hostHub.isConnected(s.hostId)) {
+      const name = ctx.store.hosts.get(s.hostId)?.name ?? s.hostId;
+      throw new SwitchyardError(
+        "host_unreachable",
+        `Host ${name} is offline and this session's Pi process may still be running; close it once the host reconnects`,
+        { hostId: s.hostId },
+      );
+    }
+    if (s.runtime === "running" || s.runtime === "waiting_input") {
+      throw new SwitchyardError("conflict", "Stop the session before closing it");
+    }
+    await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
+  }
+  return ctx.store.tx(() => {
+    const cur = ctx.store.sessions.require(s.id);
+    if (cur.archivedAt) return cur;
+    const now = ctx.store.nowIso();
+    const archive = (!isLiveRuntime(cur.runtime) || !cur.external) && letGoArchives(ctx.store, cur);
+    return ctx.store.putSession({ ...cur, releasedAt: now, archivedAt: archive ? now : null });
   });
 }

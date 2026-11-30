@@ -28,7 +28,7 @@ Requirements:
 switchyard tui <session id>       # Ctrl+] detaches; the session keeps running
 ```
 
-`tui` resumes a stopped session first. Several viewers can watch the same session; they share one terminal size. By default the smallest attached viewer sets it (a phone viewer shrinks every other viewer); set `SWITCHYARD_TERMINAL_SIZING=latest` in the host agent's environment for the old behavior, where the last viewer to attach or resize wins. It applies to terminals started afterwards. Quitting Pi in the terminal (`/quit`, Ctrl+D) stops the session, and the next prompt or `tui` resumes it.
+`tui` resumes a stopped session first. Several viewers can watch the same session; they share one terminal size. By default the smallest attached viewer sets it (a phone viewer shrinks every other viewer); set `SWITCHYARD_TERMINAL_SIZING=latest` in the host agent's environment for the old behavior, where the last viewer to attach or resize wins. It applies to terminals started afterwards. Quitting Pi in the terminal (`/quit`, Ctrl+D) stops the session and archives it, unless it is the primary of a worktree branch that has not landed; the next prompt or `tui` resumes either.
 
 The [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules turn a herdr or tmux session into a mirror: a tab or window per active branch, showing Pi's own TUI in each ([clients.md](clients.md#what-a-client-mirrors)). RPC sessions are left out of it.
 
@@ -49,7 +49,7 @@ It records the herdr or tmux [client](clients.md) and pane it runs in: `herdr:<s
 The terminal stays yours:
 
 - Web and phone can prompt, steer, queue, stop the current turn, change model and effort, and answer `select`, `confirm` and `input` questions (first answer wins). Pi's editor dialog is answered in the terminal only.
-- Stop and archive never quit your Pi. Quitting it leaves a stopped session, and sending to it from Switchyard resumes it as an ordinary Switchyard session.
+- Stop and archive never quit your Pi. Quitting it (or starting a new session in its pane) archives the session, except a worktree branch's primary; closing its herdr pane counts as closing it. A terminal that goes away, a reboot or a crash keeps it Current. Sending to a stopped session from Switchyard resumes it as an ordinary Switchyard session.
 - There is no TUI relay: `switchyard tui`, the web terminal and mirror tabs do not show it. Running it in Switchyard's holder instead (held mode) is planned in [#25](https://github.com/justmytwospence/switchyard/issues/25).
 - No `switchyard_*` agent tools and no policy hooks: the session shows as unprotected ([policies.md](policies.md#enrolled-sessions)).
 

@@ -26,7 +26,7 @@ Sources and clients never talk to each other; both meet at branches and sessions
 ## What a scope holds
 
 - A scope of projects you choose holds every session in those projects, plus the sessions you pin. In pinned mode it holds only the pins.
-- A GitHub scope holds the sessions on branches linked to its issues, in any state, plus any session in its repositories that is live right now. A stopped session with no issue is not in it; it is under All sessions.
+- A GitHub scope holds the sessions on branches linked to its issues, in any state, plus any session in its repositories that is live right now. A stopped session with no issue is not in it; it is under Current.
 - A pin is membership only: it does not keep a session from being archived, and archiving removes it.
 - A scope does not depend on where a session was started: a Pi you start by hand in any terminal belongs to the scopes that hold its project.
 

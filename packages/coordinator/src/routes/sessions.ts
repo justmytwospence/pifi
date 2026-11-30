@@ -34,7 +34,13 @@ import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
 import { requireService } from "../services.js";
-import { archiveSession, returnToAutomation, stopSession, takeover } from "../sessions/control.js";
+import {
+  archiveSession,
+  releaseSession,
+  returnToAutomation,
+  stopSession,
+  takeover,
+} from "../sessions/control.js";
 import {
   createSession,
   LIVE_RUNTIMES,
@@ -90,6 +96,11 @@ const ListQuery = z.object({
   projectId: z.string().optional(),
   hostId: z.string().optional(),
   includeArchived: z.enum(["true", "false"]).optional(),
+  archived: z.enum(["only"]).optional(),
+  topLevel: z.enum(["true"]).optional(),
+  q: z.string().max(200).optional(),
+  before: z.string().datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
 });
 const TranscriptQuery = z.object({
   before: z.coerce.number().int().optional(),
@@ -116,7 +127,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
   app.get("/api/sessions", async (req) => {
     const q = parse(ListQuery, req.query, "query");
     const where: string[] = [];
-    const params: string[] = [];
+    const params: (string | number)[] = [];
     if (q.projectId) {
       where.push("project_id = ?");
       params.push(q.projectId);
@@ -125,11 +136,25 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
       where.push("host_id = ?");
       params.push(q.hostId);
     }
-    if (q.includeArchived !== "true") where.push("archived_at IS NULL");
+    if (q.archived === "only") where.push("archived_at IS NOT NULL");
+    else if (q.includeArchived !== "true") where.push("archived_at IS NULL");
+    if (q.topLevel) where.push("COALESCE(json_extract(json, '$.provenance'), '') != 'subagent'");
+    if (q.q) {
+      const like = `%${q.q.replace(/[\\%_]/g, "\\$&")}%`;
+      where.push(
+        "(json_extract(json, '$.title') LIKE ? ESCAPE '\\' OR json_extract(json, '$.cwd') LIKE ? ESCAPE '\\')",
+      );
+      params.push(like, like);
+    }
+    if (q.before) {
+      where.push("last_activity_at < ?");
+      params.push(q.before);
+    }
+    if (q.limit) params.push(q.limit);
     return ctx.store.sessions.list(
       where.join(" AND ") || undefined,
       params,
-      "last_activity_at DESC",
+      q.limit ? "last_activity_at DESC LIMIT ?" : "last_activity_at DESC",
     );
   });
 
@@ -643,6 +668,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
    * offline if its Pi process may still be live (nothing could stop it or confirm it is gone).
    */
   app.post("/api/sessions/:id/archive", async (req) => archiveSession(ctx, idOf(req)));
+
+  /** The pane, tab or window showing the session was closed: archive it unless its branch keeps it. */
+  app.post("/api/sessions/:id/release", async (req) => releaseSession(ctx, idOf(req)));
 
   app.post("/api/sessions/:id/primary", async (req) => {
     const body = parse(SetPrimaryRequest, req.body);

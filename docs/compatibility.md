@@ -104,6 +104,10 @@ The other direction is not supported: a CLI or SDK from 0.21 against an older co
 
 The host wire keeps `tracker.prepareBranch` (pure `git fetch`) and optional `hello.github` for rolling upgrades; GitHub issue, board, and pull request APIs run on the coordinator through the repository or scope's GitHub connection.
 
+## Session lifecycle (0.29)
+
+Hosts report `endedBy` on sessions; an older host sends none, and then only release, branch facts and time archive its sessions. The Switchyard Pi extension must be this release to report quits, replacements and signals. An older CLI mirror archives on tab close (`/archive`) instead of releasing, so it archives a worktree branch's primary too. The web app reads the old `all` session filter as Current.
+
 ## Open issues by repository
 
 Repository issue page and single-issue reads run directly on the coordinator through the repository's GitHub connection (`github_app` or `pat`) with zero hosts connected. Repository results are not added to the sync snapshot. Migration 24 stores only durable issue-to-work associations; back up the coordinator database as described in [operations.md](operations.md#upgrading) before upgrading, because a schema-23 coordinator cannot read schema 24.

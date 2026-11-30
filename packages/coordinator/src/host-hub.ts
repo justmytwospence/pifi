@@ -10,6 +10,7 @@ import {
   type CoordinatorToHost,
   contributionSlot,
   Diagnostic,
+  endedByLettingGo,
   GIT_LOG_FEATURE,
   type Host,
   HostAgentRequestFrame,
@@ -45,6 +46,7 @@ import { safeEqualHex, sha256 } from "./auth.js";
 import { COORDINATOR_VERSION } from "./context.js";
 import type { EventHub } from "./event-hub.js";
 import { githubForBranch } from "./github.js";
+import { letGoArchives } from "./session-retention.js";
 import { linkSubagentItem } from "./sessions/subagents.js";
 import type { Store } from "./store.js";
 
@@ -1196,6 +1198,17 @@ export class HostHub {
     // An archived session whose Pi comes back (resumed in a terminal) is work again.
     if (existing?.archivedAt && prev && !isLiveRuntime(prev) && isLiveRuntime(next.runtime))
       next.archivedAt = null;
+    if (isLiveRuntime(next.runtime)) {
+      if (next.releasedAt) next.releasedAt = null;
+    } else if (
+      prev &&
+      isLiveRuntime(prev) &&
+      next.archivedAt === null &&
+      (endedByLettingGo(next.endedBy) || !!next.releasedAt) &&
+      letGoArchives(this.store, next)
+    ) {
+      next.archivedAt = this.store.nowIso();
+    }
     const finished = (prev === "running" || prev === "waiting_input") && next.runtime === "idle";
     const settled = (raw.settled ?? null) as {
       aborted?: boolean;

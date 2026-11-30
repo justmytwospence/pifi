@@ -1,8 +1,10 @@
+import { UpdateSessionLifecycleSettings } from "@switchyard/protocol";
 import type { FastifyInstance } from "fastify";
 import { COORDINATOR_VERSION, type CoordinatorContext } from "../context.js";
 import { LATEST_MIGRATION, migrationLevel } from "../db/index.js";
+import { parse } from "../http.js";
 import { VERSIONS } from "../ops.js";
-import { sessionArchiveDays } from "../session-retention.js";
+import { sessionLifecycleSettings, updateSessionLifecycleSettings } from "../session-retention.js";
 
 export function registerOpsRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
   app.get("/healthz", async () => ({ ok: true }));
@@ -17,6 +19,11 @@ export function registerOpsRoutes(app: FastifyInstance, ctx: CoordinatorContext)
       });
     }
   });
+
+  app.get("/api/settings/sessions", async () => sessionLifecycleSettings(ctx.store));
+  app.put("/api/settings/sessions", async (req) =>
+    updateSessionLifecycleSettings(ctx.store, parse(UpdateSessionLifecycleSettings, req.body)),
+  );
 
   app.get("/api/diagnostics", async () => {
     const range = ctx.store.eventSeqRange();
@@ -47,7 +54,7 @@ export function registerOpsRoutes(app: FastifyInstance, ctx: CoordinatorContext)
         minRetainedSeq: ctx.store.minRetainedSeq(),
         retentionDays: ctx.store.retentionDays,
       },
-      sessions: { archiveEndedAfterDays: sessionArchiveDays(ctx.store) },
+      sessions: sessionLifecycleSettings(ctx.store),
       push: {
         vapidConfigured: ctx.store.getSetting<unknown>("vapid", null) !== null,
         subscriptions: ctx.store.listPushSubscriptions().length,

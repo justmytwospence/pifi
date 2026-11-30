@@ -61,12 +61,17 @@ On each host, the outbox keeps acknowledged events for 24 hours (for diagnostics
 
 ### Ended sessions
 
-The same hourly sweep archives ended sessions nobody will come back to, so a checkout that sees one session after another keeps its latest and not a growing "+N":
+A session is **Current** until it is archived. It is archived in three ways:
 
-- an ended (stopped, failed or interrupted) session that is not its branch's primary, with no activity for 3 days;
-- an ended subagent with no activity for 3 days, or whose parent session is archived.
+- **You let it go.** You quit its Pi (`/quit`, Ctrl+D), start a new session in its pane (`/new`, `/resume`, fork) or close its tab or pane (a herdr or tmux mirror, or the herdr pane of a Pi you started by hand). A Pi that ends because its terminal went away (SIGHUP/SIGTERM), a reboot, a crash or a host restart is not let go: the session stays Current so you can resume it. Archive in the web app always archives.
+- **Its branch is finished.** Its worktree was removed, or the pull request of its worktree branch merged.
+- **Nobody came back.** The hourly sweep archives an ended top-level session with no activity for 3 days (7 when unread), and an ended subagent likewise, or whose parent is archived.
 
-A branch's primary session, live sessions, task sessions and sessions with an open question are never archived this way. A pin does not keep a session: archiving removes it from every scope it was pinned to. An archived session is hidden, not deleted: it is unarchived when its Pi comes back (resumed in a terminal) or from the session menu. The window is the `sessionArchiveDays` row in the `settings` table (`0` turns it off), reported under `sessions.archiveEndedAfterDays` in `GET /api/diagnostics`.
+The primary session of a worktree branch that has not landed is never archived by letting it go or by time: the branch keeps it until it lands or its worktree is removed. A main checkout has no such protection, because each session there is its own task. Live sessions, task sessions and sessions with an open question are never archived this way. A pin does not keep a session: archiving removes it from every scope it was pinned to. An archived session is hidden, not deleted: it is under Archived in the Sessions list, and unarchived when its Pi comes back (resumed in a terminal) or from the session menu.
+
+The host reports how each Pi ended as `endedBy` on the session: `quit`, `replaced`, `reload`, `signal`, `stopped` (Switchyard stopped it), `crashed` or `lost` (the host agent restarted). A client that closes the place showing a session calls `POST /api/sessions/:id/release`, recorded as `releasedAt`. Older hosts report no `endedBy`; then only release, branch facts and time apply.
+
+The thresholds are in Settings > Sessions (`GET`/`PUT /api/settings/sessions`): `archiveEndedAfterDays` (setting row `sessionArchiveDays`, default 3, `0` turns the time rule off), `keepUnreadDays` (`sessionArchiveUnreadDays`, default 7) and `archiveWhenClosed` (`sessionArchiveOnLetGo`, default on). `GET /api/diagnostics` reports them under `sessions`.
 
 Before archiving, the sweep (and every coordinator start) clears what older releases left behind: questions of sessions whose Pi is gone expire and their "Needs input" attention is resolved, and scopes lose pins of archived sessions.
 
