@@ -219,6 +219,7 @@ const supports = (ctx, feature) => ctx.features?.includes(feature) === true;
 | `ui.nodes.v2` | `checklist`, `facts`, `rows` and `badge` nodes, `section.open` and `url` refs. |
 | `adapter.trackers.v1` | The `composer.tracker` and `session.badge` placements. |
 | `interaction.kinds.v1` | `Claim.kind` reaches clients. A v1 host ignores the field, so it needs no guard. |
+| `interaction.display.v1` | `Claim.display` reaches clients. An older host ignores the field, so it needs no guard. |
 
 No new capability is needed for this presentation recipe. Use the existing capability checks: older hosts do not call `toolView` without `tool.views.v1`, and adapters targeting v1 hosts must provide v1 nodes when `ui.nodes.v2` is unavailable.
 
@@ -273,6 +274,8 @@ Statuses that no adapter presented (`onStatus` returning `true`) show as one tra
 ### Dialog kinds
 
 `Claim.kind` says what a dialog is: `"question"`, `"approval"` or `"plan"`. A question hides the row of the tool call it belongs to (the dock shows the question, and the transcript its answer) and can be answered with the number keys 1 to 9. An approval keeps its row, which is the command being approved, and is never answered by a key. Leave `kind` out when the adapter cannot tell: such a dialog gets neither. The tool call is the claim's `ownerToolCallId` when it names a running call, otherwise the running call when there is exactly one; Pi does not say which call opened a dialog, so with several in flight it stays unknown.
+
+`Claim.display` says how much room the dialog wants when it becomes the current one. `"full"` opens the dock over the whole chat pane, with the transcript hidden until the user shrinks the dock or answers. `"dock"` opens it at its usual height above the composer. Leave it out for the default: full for a plan or a long document with options, the dock otherwise. The user can always change the size.
 
 ### A complete v2 adapter
 

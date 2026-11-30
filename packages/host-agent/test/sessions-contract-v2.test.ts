@@ -20,6 +20,7 @@ export default {
     return {
       title: "Fruit?",
       kind: "question",
+      display: "full",
       presentation: { t: "text", text: "pick" },
       toPiResponse() { return { value: req.options[0] }; },
     };
@@ -102,7 +103,7 @@ describe("adapter contract v2 with a coordinator that negotiated it", () => {
 
   it("carries the adapter's tool view, the dialog's kind and tool call, and a tracker", async () => {
     const { id, pending, tool } = await askFruit(h, work.path);
-    expect(pending).toMatchObject({ adapterId: "fruit2", kind: "question" });
+    expect(pending).toMatchObject({ adapterId: "fruit2", kind: "question", display: "full" });
     expect(tool?.kind === "tool" && pending.toolCallId).toBe(
       tool?.kind === "tool" ? tool.data.toolCallId : null,
     );

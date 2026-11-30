@@ -106,6 +106,32 @@ describe("adapter contract v2", () => {
     expect(bad.session.statuses()[0]).toMatchObject({ status: "disabled" });
   });
 
+  it("carries a claim's display and refuses an unknown one", async () => {
+    const { session } = open({
+      claimInteraction: () => ({
+        title: "Pick",
+        display: "full",
+        presentation: { t: "text", text: "p" },
+        toPiResponse: () => ({ value: "a" }),
+      }),
+    });
+    const r = await session.onUiRequest(select);
+    expect(r.kind === "claim" && r.claim.display).toBe("full");
+
+    const bad = open({
+      claimInteraction: () =>
+        ({
+          title: "x",
+          display: "huge",
+          presentation: { t: "text", text: "p" },
+          toPiResponse: () => ({ value: "a" }),
+        }) as unknown as Claim,
+    });
+    const generic = await bad.session.onUiRequest(select);
+    expect(generic).toMatchObject({ kind: "claim", adapterId: null });
+    expect(bad.session.statuses()[0]).toMatchObject({ status: "disabled" });
+  });
+
   it("accepts trackers, badges, suggestions and the new nodes in contributions and cards", async () => {
     const { session, effects } = open({
       onToolStart(_e, ctx) {

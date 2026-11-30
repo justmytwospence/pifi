@@ -1,5 +1,6 @@
 import {
   contributionSlot,
+  InteractionDisplay,
   InteractionKind,
   type InteractionResponse,
   type Panel,
@@ -347,10 +348,17 @@ export class AdapterSession {
         }
         const presentation = validateUINode(claim.presentation);
         const kind = InteractionKind.optional().parse(claim.kind);
+        const display = InteractionDisplay.optional().parse(claim.display);
         const toolCallId = this.dialogToolCall(claim.ownerToolCallId);
         return {
           kind: "claim",
-          claim: { ...claim, kind, presentation, toPiResponse: claim.toPiResponse.bind(claim) },
+          claim: {
+            ...claim,
+            kind,
+            display,
+            presentation,
+            toPiResponse: claim.toPiResponse.bind(claim),
+          },
           adapterId: entry.id,
           request: req,
           ...(toolCallId ? { toolCallId } : {}),

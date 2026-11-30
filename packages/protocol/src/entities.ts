@@ -667,6 +667,13 @@ export type InteractionState = z.infer<typeof InteractionState>;
 export const InteractionKind = z.enum(["question", "approval", "plan"]);
 export type InteractionKind = z.infer<typeof InteractionKind>;
 
+/**
+ * How much room a dialog asks for when it becomes the current one (`interaction.display.v1`):
+ * `full` covers the chat pane, `dock` keeps it above the composer. Absent: the client decides.
+ */
+export const InteractionDisplay = z.enum(["dock", "full"]);
+export type InteractionDisplay = z.infer<typeof InteractionDisplay>;
+
 export const Interaction = z.object({
   id: Id,
   sessionId: Id,
@@ -686,6 +693,8 @@ export const Interaction = z.object({
    * of something Pi wants to do, or a plan to accept. Absent for a dialog nobody described.
    */
   kind: InteractionKind.optional(),
+  /** How much room the dialog asks for, when its adapter says. */
+  display: InteractionDisplay.optional(),
   /** The tool call that opened the dialog, when the host knows it. */
   toolCallId: z.string().optional(),
   title: z.string(),

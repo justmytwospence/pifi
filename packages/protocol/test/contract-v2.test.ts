@@ -448,6 +448,7 @@ describe("projection for a reader from before contract v2", () => {
       source: { kind: "extension_ui", method: "select", piRequestIds: ["r"] },
       adapterId: "a",
       kind: "question",
+      display: "full",
       toolCallId: "c",
       title: "Q",
       presentation: { t: "badge", text: "q" },
@@ -457,6 +458,7 @@ describe("projection for a reader from before contract v2", () => {
     } as Interaction;
     const ev = projectHostEvent({ type: "interaction.updated", sessionId: "s", data: interaction });
     expect(ev.data).not.toHaveProperty("kind");
+    expect(ev.data).not.toHaveProperty("display");
     expect(ev.data).not.toHaveProperty("toolCallId");
     expect((ev.data as Interaction).presentation).toEqual({ t: "text", text: "q" });
   });

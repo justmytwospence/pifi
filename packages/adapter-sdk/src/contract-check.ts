@@ -15,7 +15,16 @@ export const CONTRACT_MATCHES: {
   response: Same<contract.InteractionResponse, protocol.InteractionResponse>;
   feature: Same<contract.AdapterFeature, (typeof ADAPTER_FEATURES)[number]>;
   kind: Same<contract.InteractionKind, protocol.InteractionKind>;
-} = { node: true, toolView: true, contribution: true, response: true, feature: true, kind: true };
+  display: Same<contract.InteractionDisplay, protocol.InteractionDisplay>;
+} = {
+  node: true,
+  toolView: true,
+  contribution: true,
+  response: true,
+  feature: true,
+  kind: true,
+  display: true,
+};
 
 /** An adapter written against the contract is an SDK adapter, and an SDK context serves it. */
 export const adapterFits = (a: contract.ServerAdapter): ServerAdapter => a;

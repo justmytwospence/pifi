@@ -249,12 +249,19 @@ export type ClaimResponse = PiUiResponse | { sequence: (PiUiResponse | QueuedSte
  */
 export type InteractionKind = "question" | "approval" | "plan";
 
+/**
+ * How much room a dialog wants when it becomes the current one (`interaction.display.v1`):
+ * `full` covers the chat pane, `dock` keeps it above the composer.
+ */
+export type InteractionDisplay = "dock" | "full";
+
 export interface Claim {
   title: string;
   presentation: UINode;
   toPiResponse(resp: InteractionResponse): ClaimResponse | Promise<ClaimResponse>;
   ownerToolCallId?: string;
   kind?: InteractionKind;
+  display?: InteractionDisplay;
 }
 
 // ---------------------------------------------------------------------------
@@ -301,6 +308,7 @@ export type AdapterFeature =
   | "ui.nodes.v2"
   | "adapter.trackers.v1"
   | "interaction.kinds.v1"
+  | "interaction.display.v1"
   | "composer.suggestions.v1"
   | "adapter.commands.v1"
   | "composer.footer.v1";

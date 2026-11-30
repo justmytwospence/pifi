@@ -173,7 +173,12 @@ export function projectHostEvent<E extends { type: string; data: unknown }>(even
     case "transcript.item":
       return { ...event, data: projectItem(event.data as TranscriptItem, V1_UI_READER) };
     case "interaction.updated": {
-      const { kind: _kind, toolCallId: _toolCallId, ...rest } = event.data as Interaction;
+      const {
+        kind: _kind,
+        display: _display,
+        toolCallId: _toolCallId,
+        ...rest
+      } = event.data as Interaction;
       return { ...event, data: projectInteraction(rest as Interaction, V1_UI_READER) };
     }
     default:

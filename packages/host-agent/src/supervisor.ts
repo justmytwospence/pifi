@@ -150,10 +150,13 @@ export const GENERIC_ADAPTER_ID = "generic";
 /** Slot of the generic Status tracker (a `composer.tracker` contribution). */
 export const STATUS_TRACKER_SLOT = contributionSlot("status");
 
-/** What a claim says about its dialog beyond how to draw it: its kind and its tool call. */
-function claimFacts(outcome: ClaimedInteraction): Pick<Interaction, "kind" | "toolCallId"> {
+/** What a claim says about its dialog beyond how to draw it: its kind, the room it wants and its tool call. */
+function claimFacts(
+  outcome: ClaimedInteraction,
+): Pick<Interaction, "kind" | "display" | "toolCallId"> {
   return {
     ...(outcome.claim.kind ? { kind: outcome.claim.kind } : {}),
+    ...(outcome.claim.display ? { display: outcome.claim.display } : {}),
     ...(outcome.toolCallId ? { toolCallId: outcome.toolCallId } : {}),
   };
 }

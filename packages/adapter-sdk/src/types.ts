@@ -3,6 +3,7 @@ import type {
   AdapterInfo,
   AttentionReason,
   ContributionDescriptor,
+  InteractionDisplay,
   InteractionKind,
   InteractionResponse,
   ToolViewData,
@@ -26,6 +27,8 @@ export const ADAPTER_FEATURES = [
   "adapter.trackers.v1",
   /** `Claim.kind` is carried to clients. */
   "interaction.kinds.v1",
+  /** `Claim.display` is carried to clients. */
+  "interaction.display.v1",
   /** The `composer.suggestion` placement validates. */
   "composer.suggestions.v1",
   /** `ctx.runCommand` dispatches Pi slash commands from `onAction`, and `actions` supports `label`, `layout`, `active` and `disabled`. */
@@ -132,6 +135,11 @@ export interface Claim {
    * answered. Leave it out when the adapter does not know.
    */
   kind?: InteractionKind;
+  /**
+   * How much room the dialog wants when it becomes the current one: `full` covers the chat pane,
+   * `dock` keeps it above the composer. Leave it out for the client's default (full for a plan).
+   */
+  display?: InteractionDisplay;
 }
 
 // ---------------------------------------------------------------------------

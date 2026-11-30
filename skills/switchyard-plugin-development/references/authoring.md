@@ -6,7 +6,7 @@ Ship a package-owned `switchyard-adapter.json` and server entrypoint and declare
 
 Keep the server module self-contained, without runtime Switchyard dependencies. Copy the contract types from `packages/adapter-sdk/src/contract.ts` and use `import type`. Node 24 strips only erasable TypeScript: avoid enums, namespaces and parameter properties. Node refuses to strip types in `node_modules`; ship compiled JavaScript for npm installations.
 
-Contract v2 adds four features: `tool.views.v1`, `ui.nodes.v2`, `adapter.trackers.v1`, and `interaction.kinds.v1`. Detect support with `ctx.features?.includes(feature) === true`; undefined features mean a pre-v2 host. Preserve v1 nodes and placements when needed, and provide meaningful mobile fallbacks. The host does not call `toolView` on v1; v1 ignores `Claim.kind`.
+Contract v2 adds four features: `tool.views.v1`, `ui.nodes.v2`, `adapter.trackers.v1`, and `interaction.kinds.v1`. Detect support with `ctx.features?.includes(feature) === true`; undefined features mean a pre-v2 host. Preserve v1 nodes and placements when needed, and provide meaningful mobile fallbacks. The host does not call `toolView` on v1; v1 ignores `Claim.kind`. `interaction.display.v1` carries `Claim.display` (`"full"` or `"dock"`) to clients; older hosts ignore it, so it needs no guard.
 
 Route explicit controls through adapter actions, never fake prompts. Claims must honor dialog ownership, cancellation and valid Pi responses. Restore presentation only: do not replay workflows or side effects. Handle stale actions safely. Reload adapters only when idle, and do not blindly retry an unknown Pi reload result; a browser refresh is not adapter reload.
 
