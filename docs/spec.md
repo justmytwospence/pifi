@@ -478,7 +478,7 @@ Mobile Return inserts a newline; use an explicit Send button.
 
 Photos, the camera, dictation and commands are in the `+` menu.
 
-A pending question is docked above the composer with visible submit and cancel. The dock has three sizes: folded to its title, half (it scrolls inside the dock past 45% of the screen height) and full, where it replaces the transcript. A plan or a long document opens full, as does any dialog whose adapter asks (`display: "full"`); others open half. Its title folds and unfolds it, Full screen switches to and from full, and on a phone dragging its header moves between sizes. It folds to its title while you type a message. A form with several questions shows one at a time, with numbered step chips. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
+A pending question is docked above the composer with visible submit and cancel. The dock has three sizes: folded to its title, half (it scrolls inside the dock past 45% of the screen height) and full, where it replaces the transcript. A plan or a long document opens full, as does any dialog whose adapter asks (`display: "full"`); others open half. Its title folds and unfolds it, Full screen switches to and from full, and on a phone dragging its header moves between sizes. It folds to its title while you type a message. The submit row stays pinned while the question scrolls. A question longer than 160 characters shows three lines with Show more, and in the half dock an option's description shows two lines until it is chosen. A form with several questions shows one at a time, with numbered step chips. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
 
 ### Changes
 

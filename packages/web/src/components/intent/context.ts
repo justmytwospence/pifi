@@ -18,6 +18,8 @@ export interface IntentHandlers {
     title: string;
     /** The dialog is a question: number keys 1 to 9 pick an option. Never set for an approval. */
     keys?: boolean;
+    /** Half-height dock: long option descriptions fold to two lines until chosen. */
+    dense?: boolean;
   };
 }
 

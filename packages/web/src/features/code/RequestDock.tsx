@@ -145,10 +145,16 @@ export function RequestDock({
               id={doc ? undefined : interactionDomId(i.id)}
             >
               {doc && full ? (
-                <InteractionCard mode="card" interaction={i} readOnlyReason={readOnlyReason} />
+                <InteractionCard
+                  mode="card"
+                  interaction={i}
+                  readOnlyReason={readOnlyReason}
+                  dense={!full}
+                />
               ) : (
                 <InteractionCard
                   mode="dock"
+                  dense={!full}
                   interaction={i}
                   readOnlyReason={readOnlyReason}
                   planAnchorId={doc ? interactionDomId(i.id) : undefined}

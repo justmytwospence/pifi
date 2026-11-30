@@ -43,6 +43,8 @@ function scrollWithin(container: HTMLElement, target: HTMLElement, smooth = fals
 /** Within this distance of the bottom the view sticks to new content. */
 export const STICK_THRESHOLD_PX = 48;
 const LOAD_OLDER_THRESHOLD_PX = 160;
+/** A scroller shorter than this (a dock fills the pane) hides its floating buttons. */
+const CRAMPED_PX = 160;
 const HIGHLIGHT_MS = 4000;
 /** Every row sits in one centered column so the left edge stays aligned; plans span the full width. */
 const ROW =
@@ -132,6 +134,7 @@ export function Transcript({
   const dirAnchor = useRef(0);
   const lastDir = useRef<"up" | "down" | null>(null);
   const [atBottom, setAtBottom] = useState(true);
+  const [cramped, setCramped] = useState(false);
   const [baselineKey, setBaselineKey] = useState<string | null>(null);
   const prependHeight = useRef<number | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -243,6 +246,7 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
+      setCramped(el.clientHeight > 0 && el.clientHeight < CRAMPED_PX);
       if (atBottomRef.current && !planLast.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);
@@ -497,7 +501,7 @@ export function Transcript({
             )}
           </div>
         </div>
-        {!atBottom && (
+        {!atBottom && !cramped && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
             <Button
               data-testid="jump-to-latest"
@@ -511,7 +515,7 @@ export function Transcript({
             </Button>
           </div>
         )}
-        {(userMessageCount >= 2 || (userMessageCount >= 1 && t.hasMore)) && (
+        {!cramped && (userMessageCount >= 2 || (userMessageCount >= 1 && t.hasMore)) && (
           <div
             data-testid="prompt-jump"
             className="pointer-events-auto absolute right-3 bottom-3 z-10 flex flex-col gap-0.5 rounded-full border border-border/80 bg-surface/90 p-0.5 shadow-pop backdrop-blur-xs"

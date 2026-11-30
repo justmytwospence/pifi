@@ -33,6 +33,8 @@ export interface InteractionCardProps {
   mode?: "card" | "dock" | "reader";
   /** dock mode: number keys may answer a question (off where several questions share a page). */
   keys?: boolean;
+  /** dock mode: fold a long question to three lines, and long option descriptions to two. */
+  dense?: boolean;
   /** dock mode: DOM id of the plan's text in the transcript, for Plan start. */
   planAnchorId?: string;
   /** Stick the document header to the top of its scroller (false when the page scrolls). */
@@ -40,6 +42,8 @@ export interface InteractionCardProps {
   /** The page itself scrolls (no padded scroller): pin the header and bar flush. */
   flush?: boolean;
 }
+
+const LONG_TITLE = 160;
 
 function hasInteractive(node: UINode): boolean {
   switch (node.t) {
@@ -79,6 +83,7 @@ export function InteractionCard({
   flush,
   mode = "card",
   keys = true,
+  dense,
   planAnchorId,
 }: InteractionCardProps) {
   const upsert = useSyncStore((s) => s.upsertInteraction);
@@ -94,6 +99,7 @@ export function InteractionCard({
   const pending = interaction.state === "pending";
   const unsupported = isUnsupported(interaction);
   const sessionRuntime = useSyncStore((s) => s.sessions[interaction.sessionId]?.runtime);
+  const [titleOpen, setTitleOpen] = useState(false);
   const [composing, setComposing] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -179,6 +185,7 @@ export function InteractionCard({
   }
 
   const dock = mode === "dock";
+  const clampTitle = dock && dense === true && interaction.title.length > LONG_TITLE;
   return (
     <article
       id={id}
@@ -190,7 +197,21 @@ export function InteractionCard({
       )}
     >
       {dock ? (
-        <h3 className="text-sm font-semibold break-words">{interaction.title}</h3>
+        <>
+          <h3
+            className={cn(
+              "text-sm font-semibold break-words",
+              clampTitle && !titleOpen && "line-clamp-3",
+            )}
+          >
+            {interaction.title}
+          </h3>
+          {clampTitle && (
+            <TextLink size="xs" className="self-start" onClick={() => setTitleOpen((v) => !v)}>
+              {titleOpen ? "Show less" : "Show more"}
+            </TextLink>
+          )}
+        </>
       ) : (
         <header className="flex min-w-0 flex-wrap items-start gap-2">
           <h3 className="min-w-0 flex-1 text-sm font-semibold break-words">{interaction.title}</h3>
@@ -230,7 +251,11 @@ export function InteractionCard({
             disabled={!!readOnlyReason}
             dock={
               dock
-                ? { title: interaction.title, keys: keys && interaction.kind === "question" }
+                ? {
+                    title: interaction.title,
+                    keys: keys && interaction.kind === "question",
+                    dense: dense === true,
+                  }
                 : undefined
             }
           />

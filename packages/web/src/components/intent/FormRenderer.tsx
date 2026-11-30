@@ -149,10 +149,16 @@ export function FormRenderer({ node, className }: FormRendererProps) {
           disabled={locked}
           hideLabel={!!dock && f.label.trim() === dock.title.trim()}
           keycaps={keyField === f}
+          dense={!!dock?.dense}
         />
       ))}
       {!disabled && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2",
+            dock && "sticky -bottom-3 z-10 -mx-3 border-t border-border bg-bg px-3 pt-2 pb-3",
+          )}
+        >
           {stepped && at > 0 && (
             <Button type="button" variant="secondary" onClick={() => setStep(at - 1)}>
               Back
@@ -194,6 +200,7 @@ function FieldView({
   disabled,
   hideLabel,
   keycaps,
+  dense,
 }: {
   field: Field;
   state: FieldState;
@@ -204,6 +211,8 @@ function FieldView({
   hideLabel?: boolean;
   /** Number the first nine options: the keys 1 to 9 pick them. */
   keycaps?: boolean;
+  /** Fold long option descriptions to two lines until the option is chosen. */
+  dense?: boolean;
 }) {
   const id = useId();
   const errId = `${id}-err`;
@@ -273,6 +282,7 @@ function FieldView({
             name={id}
             option={o}
             keycap={keycaps && i < 9 ? i + 1 : undefined}
+            dense={dense}
             multi={multi}
             checked={state.selected.includes(o.value)}
             disabled={disabled}
@@ -336,10 +346,12 @@ function OptionCard({
   disabled,
   onToggle,
   keycap,
+  dense,
 }: {
   name: string;
   option: FieldOption;
   keycap?: number;
+  dense?: boolean;
   multi: boolean;
   checked: boolean;
   disabled?: boolean;
@@ -381,7 +393,9 @@ function OptionCard({
       <span className="min-w-0 flex-1">
         <span className="block font-medium break-words">{option.label}</span>
         {option.description && (
-          <span className="block text-muted break-words">{option.description}</span>
+          <span className={cn("block text-muted break-words", dense && !checked && "line-clamp-2")}>
+            {option.description}
+          </span>
         )}
       </span>
       {keycap !== undefined && (

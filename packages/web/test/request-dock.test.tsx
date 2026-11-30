@@ -200,3 +200,50 @@ describe("dock sizes", () => {
     expect(render(asked, "half", true)).toContain('data-size="peek"');
   });
 });
+
+describe("dense dock", () => {
+  const dense = (title: string, presentation: UINode) =>
+    renderToStaticMarkup(
+      <InteractionCard
+        mode="dock"
+        dense
+        interaction={interaction("int_1", { title, presentation })}
+      />,
+    );
+  const described = (): UINode => ({
+    t: "form",
+    formId: "f",
+    fields: [
+      {
+        kind: "select",
+        name: "q",
+        label: "Pick",
+        options: [{ value: "a", label: "Apple", description: "A long description" }],
+      },
+    ],
+    submitLabel: "Send answer",
+    cancelLabel: "Cancel",
+  });
+
+  it("folds a long question to three lines", () => {
+    const long = dense("Why ".repeat(50), form([select("q", "Pick")]));
+    expect(long).toContain("line-clamp-3");
+    expect(long).toContain("Show more");
+    const short = dense("Pick a fruit", form([select("q", "Pick")]));
+    expect(short).not.toContain("line-clamp-3");
+    expect(short).not.toContain("Show more");
+  });
+
+  it("folds option descriptions and pins the submit row", () => {
+    const html = dense("Pick", described());
+    expect(html).toContain("line-clamp-2");
+    expect(html).toContain("sticky -bottom-3");
+    const roomy = renderToStaticMarkup(
+      <InteractionCard
+        mode="dock"
+        interaction={interaction("int_1", { title: "Pick", presentation: described() })}
+      />,
+    );
+    expect(roomy).not.toContain("line-clamp-2");
+  });
+});
