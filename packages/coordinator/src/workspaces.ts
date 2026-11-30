@@ -200,7 +200,7 @@ export async function refreshCheckoutWorkspaces(
     for (const ws of ctx.store.workspaces.list("checkout_id = ? AND archived_at IS NULL", [
       checkout.id,
     ])) {
-      if (!seen.has(ws.path)) ctx.store.putWorkspace({ ...ws, archivedAt: now, updatedAt: now });
+      if (!seen.has(ws.path)) ctx.store.archiveWorkspace(ws);
     }
     rehomeSessions(ctx, checkout, out);
     return out;

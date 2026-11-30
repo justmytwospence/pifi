@@ -14,6 +14,7 @@ import {
   type EventType,
   type Host,
   type Interaction,
+  isLiveRuntime,
   newId,
   type Occurrence,
   type Panel,
@@ -613,7 +614,11 @@ export class Store {
       const cur = this.workspaces.get(w.id) ?? w;
       if (cur.archivedAt) return cur;
       const now = this.nowIso();
-      return this.putWorkspace({ ...cur, archivedAt: now, updatedAt: now });
+      const archived = this.putWorkspace({ ...cur, archivedAt: now, updatedAt: now });
+      for (const s of this.sessions.list("workspace_id = ? AND archived_at IS NULL", [cur.id]))
+        if (!isLiveRuntime(s.runtime) && s.taskId === null)
+          this.putSession({ ...s, archivedAt: now });
+      return archived;
     });
   }
 

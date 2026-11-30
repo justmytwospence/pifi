@@ -138,6 +138,12 @@ describe("remove landed", () => {
     });
     const ws = store().workspaceByPath(h.creds.hostId, WT)!;
     expect(ws.archivedAt).not.toBeNull();
+    // Its sessions went with it (the lifecycle archives them before removal).
+    expect(
+      store()
+        .sessions.list("workspace_id = ?", [ws.id])
+        .every((s) => s.archivedAt !== null),
+    ).toBe(true);
   });
 
   it("leaves a landed worktree untouched when the project is delisted during the check", async () => {
