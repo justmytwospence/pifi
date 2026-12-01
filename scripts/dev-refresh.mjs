@@ -2,7 +2,8 @@
 // Fix-ups for refreshing the dev deployment from a copy of production (scripts/refresh-dev-data.sh).
 // They only ever touch dev's copies, never production's files.
 //   coordinator <dataDir>             keep dev's sign-ins, push and GitHub token over the restored copy
-//   host <host.db>                    detach copied sessions from production's terminal holders
+//   host <host.db>                    detach copied sessions from production's terminal holders,
+//                                     and record the working ones as idle
 //   identity <prod host.json> <dev>   give dev's host agent production's host identity
 import {
   chmodSync,
@@ -112,6 +113,15 @@ function host(path) {
       )
       .run();
     console.log(`Detached ${r.changes} terminal sessions`);
+    // A session that was working in production still is, there. Dev's copy has no Pi behind it,
+    // and its agent would report it as cut off mid-turn and offer to continue it, which would
+    // start a second Pi on production's session. Recorded as idle, it goes quietly to sleep.
+    const q = db
+      .prepare(
+        "UPDATE sessions SET json = json_set(json, '$.runtime', 'idle', '$.compacting', json('false')) WHERE json_extract(json, '$.runtime') IN ('starting', 'running', 'waiting_input') OR json_extract(json, '$.compacting') = 1",
+      )
+      .run();
+    console.log(`Quieted ${q.changes} sessions that were working in production`);
   } finally {
     db.close();
   }

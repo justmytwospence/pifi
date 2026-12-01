@@ -131,19 +131,24 @@ test("coordinator fails without a previous dev database", () => {
   assert.match(r.stderr, /no previous dev database/);
 });
 
-test("host detaches terminal sessions only", () => {
+test("host detaches terminal sessions and quiets the working ones", () => {
   const dir = tmp();
   const path = join(dir, "host.db");
   const db = new DatabaseSync(path);
   db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, json TEXT NOT NULL)");
   db.prepare("INSERT INTO sessions VALUES ('a', ?)").run(
-    JSON.stringify({ id: "a", terminal: { socketPath: "/x" } }),
+    JSON.stringify({ id: "a", runtime: "running", terminal: { socketPath: "/x" } }),
   );
   db.prepare("INSERT INTO sessions VALUES ('b', ?)").run(
-    JSON.stringify({ id: "b", terminal: null }),
+    JSON.stringify({ id: "b", runtime: "stopped", terminal: null }),
+  );
+  db.prepare("INSERT INTO sessions VALUES ('c', ?)").run(
+    JSON.stringify({ id: "c", runtime: "idle", compacting: true, terminal: null }),
   );
   db.close();
-  assert.match(run("host", path), /Detached 1 terminal sessions/);
+  const out = run("host", path);
+  assert.match(out, /Detached 1 terminal sessions/);
+  assert.match(out, /Quieted 2 sessions/);
   const check = new DatabaseSync(path, { readOnly: true });
   const j = Object.fromEntries(
     check
@@ -155,6 +160,10 @@ test("host detaches terminal sessions only", () => {
   assert.equal(j.a.terminal, null);
   assert.equal(j.a.id, "a");
   assert.equal(j.b.terminal, null);
+  // Working copies read as idle, so dev's agent puts them to sleep instead of calling them cut off.
+  assert.equal(j.a.runtime, "idle");
+  assert.equal(j.c.compacting, false);
+  assert.equal(j.b.runtime, "stopped");
 });
 
 test("identity gives dev production's host identity and keeps its other keys", () => {
