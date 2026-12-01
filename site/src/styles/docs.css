@@ -53,3 +53,120 @@
 .sl-markdown-content :is(h1, h2, h3, h4) {
   scroll-margin-top: calc(var(--sl-nav-height) + 1rem);
 }
+
+/* Comparison tables (docs/comparison.md): a highlighted Switchyard row and a pill per answer. */
+.sl-markdown-content table.cmp {
+  min-width: 920px;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.9rem;
+  overflow: hidden;
+  font-size: var(--sl-text-sm);
+  line-height: 1.35;
+}
+.sl-markdown-content table.cmp caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sl-markdown-content table.cmp :is(th, td) {
+  padding: 0.7rem 0.8rem;
+  border: 0;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  vertical-align: top;
+  text-align: left;
+}
+.sl-markdown-content table.cmp tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.sl-markdown-content table.cmp thead th {
+  background: var(--sl-color-gray-6);
+  color: var(--sl-color-gray-2);
+  font-size: var(--sl-text-xs);
+  font-weight: 600;
+  vertical-align: bottom;
+}
+.sl-markdown-content table.cmp tbody th {
+  min-width: 9rem;
+  color: var(--sl-color-white);
+  font-weight: 700;
+  background: var(--sl-color-black);
+}
+.sl-markdown-content table.cmp tbody th .sub.agents {
+  margin-top: 0.35rem;
+  color: var(--sl-color-gray-2);
+}
+.sl-markdown-content table.cmp tbody th .sub {
+  display: block;
+  margin-top: 0.2rem;
+  font-weight: 400;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
+.sl-markdown-content table.cmp tr.us :is(th, td) {
+  background: color-mix(in srgb, var(--sl-color-green) 10%, var(--sl-color-black));
+}
+.sl-markdown-content table.cmp tr.us th {
+  box-shadow: inset 3px 0 0 var(--sl-color-green);
+  color: var(--sl-color-green-high);
+}
+.sl-markdown-content table.cmp .mark {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  border-radius: 99px;
+  font-size: var(--sl-text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sl-markdown-content table.cmp .y .mark {
+  color: var(--sl-color-green-high);
+  background: var(--sl-color-green-low);
+}
+.sl-markdown-content table.cmp .y .mark::before {
+  content: "\2713\00a0";
+}
+.sl-markdown-content table.cmp .p .mark {
+  color: var(--sl-color-orange-high);
+  background: var(--sl-color-orange-low);
+}
+.sl-markdown-content table.cmp .n .mark {
+  color: var(--sl-color-gray-2);
+  background: var(--sl-color-gray-6);
+}
+.sl-markdown-content table.cmp .u .mark {
+  padding: 0;
+  font-weight: 400;
+  font-style: italic;
+  color: var(--sl-color-gray-3);
+}
+.sl-markdown-content table.cmp .note {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
+.sl-markdown-content table.cmp td.txt {
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-2);
+}
+
+/* The comparison page trades its right-hand table of contents for a column wide enough for its
+   tables, on screens wide enough to show both sidebars. */
+@media (min-width: 72rem) {
+  :root:has(table.cmp) {
+    --sl-content-width: 68rem;
+  }
+  :root:has(table.cmp) .right-sidebar-container {
+    display: none;
+  }
+  :root:has(table.cmp) .main-pane {
+    width: 100%;
+  }
+}
+.sl-markdown-content table.cmp br {
+  display: none;
+}

@@ -55,8 +55,8 @@ function keyboardScrollable(html: string): string {
   return html
     .replace(/<pre(?![^>]*tabindex)/g, '<pre tabindex="0"')
     .replace(
-      /<table>/g,
-      '<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table>',
+      /<table(\s[^>]*)?>/g,
+      '<div class="table-scroll" tabindex="0" role="region" aria-label="Table"><table$1>',
     )
     .replace(/<\/table>/g, "</table></div>");
 }

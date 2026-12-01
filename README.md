@@ -182,6 +182,7 @@ Choose the agents you use; these two are only an example and are not required to
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first host, first session, phone and terminal |
 | [Model](docs/model.md) | Branches, sessions, scopes, devices and clients, and how they fit together |
+| [How it compares](docs/comparison.md) | Against Claude Code, Codex, Cursor, Copilot, Happy and OpenCode, with sources |
 | [Scopes](docs/scopes.md) | Named parts of your work; GitHub issues, worktrees for their branches, Projects board write-back |
 | [Clients](docs/clients.md) | The web app, the phone, the CLI, and herdr and tmux sessions that mirror a scope |
 | [Deployment](docs/deployment.md) | Single machine, server, reverse proxies, VPNs, hosts, environment reference, privilege model |

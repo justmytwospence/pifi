@@ -40,7 +40,7 @@ const doc = (name: string, title?: string): DocSource => ({
  * docs/ or a module README is missing here.
  */
 export const SIDEBAR: Group[] = [
-  { label: "Start here", items: [doc("getting-started"), doc("model")] },
+  { label: "Start here", items: [doc("getting-started"), doc("model"), doc("comparison")] },
   {
     label: "Using Switchyard",
     items: [
