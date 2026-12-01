@@ -4,7 +4,7 @@ NUC=${SWITCHYARD_DEV_NUC:-nuc}
 HOMELAB=${SWITCHYARD_DEV_HOMELAB:-'~/Projects/homelab'}
 DOMAIN=spencerboucher.com
 
-step() { printf '\n==> %s\n' "$*"; }
+step() { printf '\n==> [%ss] %s\n' "$SECONDS" "$*"; }
 
 # require_pushed <branch>: a clean checkout of <branch> whose HEAD is origin/<branch>. Sets SHA.
 require_pushed() {
