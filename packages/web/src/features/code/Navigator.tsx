@@ -75,6 +75,7 @@ import { useSessionContext } from "./hooks";
 import {
   buildSessionList,
   isBusy,
+  isLive,
   NAV_GROUPINGS,
   NAV_SORTS,
   type NavFilter,
@@ -1080,7 +1081,9 @@ function SessionRow({
   });
   const selected = session.id === selectedId;
   const pending = rowProps.pendingTitles.get(session.id) ?? null;
-  const badges = rowProps.badges[session.id] ?? NO_BADGES;
+  // A plugin's badge says what is happening in a running Pi; once Pi is gone it is only what
+  // was last said, so a session that is not live shows none.
+  const badges = isLive(session) ? (rowProps.badges[session.id] ?? NO_BADGES) : NO_BADGES;
   const at = session.lastActivityAt;
   const activity = new Date(at);
   const valid = Number.isFinite(activity.getTime());
