@@ -79,7 +79,7 @@ All steps run in one test, `packages/coordinator/test/integration/journey.test.t
 | Mobile keyboard behaviour | Verified, emulated | `code-mobile.spec.ts` resizes `visualViewport`; a real on-screen keyboard was not used |
 | Draft persistence | Verified | `shared.spec.ts` |
 | Deep links | Verified | `shared.spec.ts` |
-| Notification routing | Verified | `integration/notifications.test.ts` (real presence frames, stubbed sender) |
+| Notification routing | Verified | `integration/notifications.test.ts` (real presence frames, stubbed sender) and `notifications.test.ts`, `presence.test.ts` |
 | OS notification delivery, tag replacement, clearing and click-through | **Unverified** | Needs a real browser and an iPhone Home Screen PWA with a subscription. The service worker code is in `packages/web/src/sw.ts`. Test with Settings > Notifications > Send test notification |
 
 ## Plugin compatibility

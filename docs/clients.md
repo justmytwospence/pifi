@@ -39,7 +39,7 @@ Starting a session in the web app with a scope selected does not pin it. `switch
 
 ## Focus counts as reading
 
-The session in the focused pane or window of a herdr or tmux client you are attached to counts as viewed, as in the web app: it is not marked unread when it finishes, and notifications for it stay inline. The plugin refreshes this every 15 seconds while something is focused. This holds for every client, mirroring or not.
+The session in the focused pane or window of a herdr or tmux client you are attached to counts as viewed, as in the web app: it is not marked unread when it finishes, and it sends no new notification, while you are at the computer. The plugin refreshes this every 15 seconds while something is focused. This holds for every client, mirroring or not.
 
 ## From 0.19
 

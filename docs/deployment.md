@@ -243,7 +243,7 @@ Limits:
 
 - Delivery is not guaranteed; it depends on Apple's push service and device conditions.
 - Clearing a notification across devices is best effort. The coordinator uses notification tags and sends clear messages when attention is resolved, but iOS may not remove an already delivered notification.
-- Quiet hours, private previews and the preferred mobile device are coordinator settings (Settings › Notifications), not per-device OS settings. During quiet hours the attention item is still recorded and shown in the app.
+- Quiet hours and previews follow the iPhone's Focus and notification preview settings. How long you must be away from your computers before the phone is notified is a coordinator setting (Settings › Notifications). See [notifications.md](notifications.md).
 
 ## Privilege model
 

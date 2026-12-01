@@ -670,27 +670,25 @@ Host detail shows capabilities, connectivity, checkout location, checkout mappin
 
 ## 16. Notifications and presence
 
-Attention state is authoritative; OS notifications are projections.
+Attention state is authoritative; OS notifications are projections. See [notifications.md](notifications.md).
 
-One stable notification identity per session.
+One stable notification identity per session, updated in place and cleared when nothing is waiting on the owner (a question, a failure, a review, a finished turn, an expiring prompt cache). The most urgent wait is the one shown.
 
-Content: project/task, session, Needs input/Failed/Ready for review, short summary, exact deep link.
+Content: project and session, the kind of wait, the question or the first line of the last reply, exact deep link, and a count of waiting sessions as the app icon badge.
 
 Routing:
 
-1. Viewing the session: inline attention.
-2. Recently active desktop client: desktop notification, suppress mobile.
-3. Otherwise: preferred mobile device.
+1. Computers always receive.
+2. Phones and tablets receive only once no computer has seen input for the away time (a setting, default 5 minutes). Computer input is the web app's own input and, on macOS, the host agent's system-wide input idle time.
+3. Nothing new is sent for a session someone is watching.
 
 Use expiring foreground/recent-interaction leases. Socket connection alone is not presence.
 
-Terminal presence is based on interaction. Whole-system Mac activity detection is deferred.
+A held notification is delivered when presence changes, with one timer for the moment it would change by the clock alone.
 
-Suppress unwanted mobile push before sending it.
+Use notification tags, topics and clear/update where supported. Document platform limitations rather than promising guaranteed cross-device clearing.
 
-Use notification tags and clear/update where supported. Document platform limitations rather than promising guaranteed cross-device clearing.
-
-Support quiet hours, private previews, preferred device, permission status, and a test notification.
+Quiet hours and previews are the operating system's (Focus, notification previews), not Switchyard's. Support the away time, permission status, and a test notification.
 
 ## 17. Security, pairing, and reliability
 
