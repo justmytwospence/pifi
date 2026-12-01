@@ -1482,28 +1482,43 @@ function SlashHint({ onClose, className }: { onClose?: () => void; className?: s
   );
 }
 
-/** Where Pi works: the project and the branch, under the conversation where a terminal shows them. */
+const PLACE_PILL =
+  "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text";
+
+/**
+ * Where Pi works: the project and the branch, under the conversation where a terminal shows
+ * them. They are controls like the model beside them: the project opens its files, the branch
+ * its changes.
+ */
 function PlaceChips({ ctx, className }: { ctx: SessionContext; className?: string }) {
   const { session, project, workspace } = ctx;
+  const { openInspector } = useCodeContext();
   const branch = workspaceLabel(workspace, session.cwd);
   return (
-    <span
-      data-testid="session-place"
-      className={cn("inline-flex min-w-0 items-center gap-2.5 px-1 text-xs text-muted", className)}
-    >
+    <span data-testid="session-place" className={cn("inline-flex min-w-0 items-center", className)}>
       {project && (
-        <span className="inline-flex min-w-0 items-center gap-1" title={`Project: ${project.name}`}>
-          <FolderGit2 aria-hidden className="size-3.5 shrink-0 text-subtle" />
-          <span className="sr-only">Project </span>
-          <span className="max-w-40 truncate">{project.name}</span>
-        </span>
+        <button
+          type="button"
+          aria-label={`Project: ${project.name}. Open files`}
+          title={`Project: ${project.name}`}
+          onClick={() => openInspector?.("files")}
+          className={PLACE_PILL}
+        >
+          <FolderGit2 aria-hidden className="size-3.5 shrink-0" />
+          <span className="max-w-40 truncate text-text">{project.name}</span>
+        </button>
       )}
       {branch && (
-        <span className="inline-flex min-w-0 items-center gap-1" title={`Branch: ${branch}`}>
-          <GitBranch aria-hidden className="size-3.5 shrink-0 text-subtle" />
-          <span className="sr-only">Branch </span>
-          <span className="max-w-56 truncate font-mono">{branch}</span>
-        </span>
+        <button
+          type="button"
+          aria-label={`Branch: ${branch}. Open changes`}
+          title={`Branch: ${branch}`}
+          onClick={() => openInspector?.("changes")}
+          className={PLACE_PILL}
+        >
+          <GitBranch aria-hidden className="size-3.5 shrink-0" />
+          <span className="max-w-56 truncate font-mono text-text">{branch}</span>
+        </button>
       )}
     </span>
   );
