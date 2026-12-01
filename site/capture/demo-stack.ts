@@ -1,7 +1,8 @@
 /**
  * A seeded demo of Switchyard for the site's product visuals: a real coordinator serving the
  * built web app, two host agents running real Pi against a scripted mock model, three made-up
- * projects of a made-up `acme` organization, a GitHub scope with its issues, and branches in every
+ * projects of a made-up `acme` organization (listed by a scripted Git provider catalog, which also
+ * answers for issues and pull requests), a GitHub scope with its issues, and branches in every
  * stage. Nothing here touches real repositories, GitHub, model providers or your Pi setup.
  *
  * Run `pnpm build` at the repository root first. `node site/capture/demo-stack.ts` keeps it running
@@ -10,8 +11,6 @@
 
 import { execFileSync } from "node:child_process";
 import {
-  chmodSync,
-  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -25,7 +24,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCoordinator, createLogger } from "../../packages/coordinator/dist/index.js";
 import { runHostAgent } from "../../packages/host-agent/dist/index.js";
+import type { GitHubViewResult, SyncedIssue } from "../../packages/protocol/dist/index.js";
 import {
+  FakeRepositoryProvider,
+  fixtureRepository,
   type MockReply,
   type MockRequest,
   piBin,
@@ -364,33 +366,110 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
     mkdtempSync(join(process.platform === "win32" ? tmpdir() : "/tmp", "sy-demo-")),
   );
 
-  // gh for the hosts only: answers from the scenario, never the real GitHub.
-  const bin = join(root, "bin");
-  mkdirSync(bin, { recursive: true });
-  copyFileSync(join(here, "fake-gh.mjs"), join(bin, "gh"));
-  chmodSync(join(bin, "gh"), 0o755);
-  const ghScenario = join(root, "gh.json");
-  writeFileSync(
-    ghScenario,
-    JSON.stringify({
-      login: "you",
-      pullRequests: BRANCHES.filter((b) => b.pr).map((b) => ({
-        repository: `acme/${b.project}`,
-        branch: b.branch,
-        issue: b.issue,
-        ...b.pr,
-      })),
-      issues: [
-        ...BRANCHES.filter((b) => b.issue && b.pr?.state !== "MERGED").map((b) => ({
-          repository: `acme/${b.project}`,
-          number: b.issue,
-          title: b.title,
-          branch: b.branch,
-        })),
-        ...NOT_STARTED,
-      ],
+  // The Git provider the coordinator reads: the catalog of acme's repositories, their issues and
+  // the pull requests of the demo branches. Never the real GitHub.
+  const ORG = "acme";
+  const inventory = PROJECTS.map((p) => fixtureRepository(ORG, p.key));
+  const prFor = (b: BranchSeed) =>
+    b.pr && {
+      number: b.pr.number,
+      state: b.pr.state,
+      url: `https://github.com/${ORG}/${b.project}/pull/${b.pr.number}`,
+      headRefName: b.branch,
+    };
+  const issueFor = (repo: string, number: number, title: string, b?: BranchSeed): SyncedIssue => ({
+    itemId: `I_${ORG}/${repo}_${number}`,
+    repository: `${ORG}/${repo}`,
+    number,
+    title,
+    url: `https://github.com/${ORG}/${repo}/issues/${number}`,
+    assignees: ["you"],
+    branches: b ? [b.branch] : [],
+    pullRequest: (b && prFor(b)) || null,
+    board: null,
+    parent: null,
+    subIssues: null,
+  });
+  const issues: SyncedIssue[] = [
+    ...BRANCHES.filter((b) => b.issue && b.pr?.state !== "MERGED").map((b) =>
+      issueFor(b.project, b.issue!, b.title, b),
+    ),
+    ...NOT_STARTED.map((n) => issueFor(n.repository.split("/")[1], n.number, n.title)),
+  ];
+  const HEAD = "a".repeat(40);
+  const provider = new FakeRepositoryProvider(() => inventory, "github.com", "you", {
+    syncIssues: () => ({ login: "you", items: issues, truncated: false }),
+    repoIssuesPage: (_c, { repository }) => ({
+      items: issues.filter((i) => i.repository === repository),
+      nextCursor: null,
     }),
-  );
+    repoIssue: (_c, { repository, number }) => {
+      const issue = issues.find((i) => i.repository === repository && i.number === number);
+      if (!issue) throw new Error("not found");
+      return { state: "OPEN", issue };
+    },
+    describeIssue: () => ({ body: "", truncated: false }),
+    prView: (_c, { repository, branch }): GitHubViewResult => {
+      const now = new Date().toISOString();
+      const b = BRANCHES.find((x) => `${ORG}/${x.project}` === repository && x.branch === branch);
+      const pr = b?.pr;
+      const url = pr ? `https://github.com/${repository}/pull/${pr.number}` : "";
+      return {
+        github: { available: true, reason: null },
+        snapshot: {
+          status: "ready",
+          repository,
+          headRepository: repository,
+          branch,
+          pullRequest: pr
+            ? {
+                nodeId: `PR_${repository}_${pr.number}`,
+                number: pr.number,
+                url,
+                title: pr.title,
+                state: pr.state,
+                isDraft: false,
+                headRefName: branch,
+                headRefOid: HEAD,
+                headRepository: repository,
+                baseRefName: "main",
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+                reviewDecision: pr.state === "MERGED" ? "APPROVED" : "REVIEW_REQUIRED",
+                squashMergeAllowed: true,
+                mergeQueueEnabled: false,
+                inMergeQueue: false,
+                autoMergeEnabled: false,
+              }
+            : null,
+          checks: pr
+            ? [
+                {
+                  id: "b".repeat(64),
+                  name: "test",
+                  state: "SUCCESS",
+                  bucket: "pass",
+                  link: `${url}/checks`,
+                  workflow: "CI",
+                  event: "pull_request",
+                  startedAt: "2026-01-01T00:00:00.000Z",
+                  completedAt: "2026-01-01T00:03:00.000Z",
+                  description: "All checks passed",
+                  actionsJob: null,
+                },
+              ]
+            : [],
+          threads: [],
+          checksComplete: true,
+          threadsComplete: true,
+          truncated: false,
+          fetchedAt: now,
+          attemptedAt: now,
+          reason: null,
+        },
+      };
+    },
+  });
 
   const mock = await startMockModel([{ when: () => true, reply }]);
   const agentDir = join(root, "pi-agent");
@@ -432,8 +511,6 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
     PI_OFFLINE: "1",
     PI_SKIP_VERSION_CHECK: "1",
     PI_TELEMETRY: "0",
-    PATH: `${bin}:${process.env.PATH ?? ""}`,
-    SWITCHYARD_DEMO_GH: ghScenario,
     // The demo remotes name github.com/acme/*, which must never be contacted.
     GIT_ALLOW_PROTOCOL: "file",
     GH_TOKEN: undefined,
@@ -448,6 +525,7 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
     webDist,
     rateLimits: false,
     setupHint: false,
+    repositoryProvider: provider,
     logger: createLogger({
       level: "info",
       destination: createWriteStream(join(root, "coordinator.log")),
@@ -515,24 +593,38 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
         return (h.host ?? h).connectivity === "connected";
       });
 
+    // Projects come from the Git provider's catalog: connect, list them, then attach a checkout.
+    const { connection } = await api("POST", "/api/catalog/connections/pat", {
+      token: "ghp_demo0000000000",
+      selection: { owners: [ORG], repositories: [] },
+    });
+    await api("POST", `/api/catalog/connections/${connection.id}/refresh`);
+    const listed: Json[] = await api("GET", "/api/projects");
     const projects: Record<string, string> = {};
     for (const p of PROJECTS) {
+      const catalogProject = listed.find(
+        (x) => x.catalog?.state === "listed" && x.catalog.externalId === `${ORG}/${p.key}`,
+      );
+      if (!catalogProject) throw new Error(`demo: ${ORG}/${p.key} is not in the catalog`);
       const path = makeRepo(root, p.key, p.files);
-      const project = await api("POST", "/api/projects", {
+      await api("POST", `/api/projects/${catalogProject.id}/checkouts`, {
         hostId: hosts[p.host],
         path,
-        name: p.key,
       });
-      projects[p.key] = project.id;
+      await api("PATCH", `/api/projects/${catalogProject.id}`, {
+        name: p.key,
+        defaultHostId: hosts[p.host],
+      });
+      projects[p.key] = catalogProject.id;
       await waitFor(`${p.key} workspace`, async () => {
-        const got = await api("GET", `/api/projects/${project.id}`);
+        const got = await api("GET", `/api/projects/${catalogProject.id}`);
         return got.workspaces?.length > 0;
       });
     }
 
     const scope = await api("POST", "/api/scopes", {
-      name: "acme",
-      source: { hostId: hosts.laptop, owner: "acme", worktrees: false },
+      name: ORG,
+      source: { connectionId: connection.id, owner: ORG, worktrees: false },
     });
 
     const sessions: Record<string, string> = {};
@@ -566,7 +658,17 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
         const s = await session(sessions[key]);
         return s.runtime === "idle" && !!s.lastAssistantText;
       });
-    await api("POST", `/api/scopes/${scope.id}/sync`).catch(() => {});
+    // Pull request state reaches a workspace when its pull request is read (the web app does this
+    // when you open the branch); read each branch's now, so the board and navigator show it.
+    for (const b of BRANCHES.filter((x) => x.pr)) {
+      const workspaceId = (await session(sessions[b.key])).workspaceId;
+      await api("POST", `/api/workspaces/${workspaceId}/pr/refresh`);
+      await waitFor(`${b.key} pull request`, async () => {
+        const view = await api("GET", `/api/workspaces/${workspaceId}/pr`);
+        return view.snapshot?.pullRequest?.state === b.pr!.state;
+      });
+    }
+    await api("POST", `/api/scopes/${scope.id}/sync`);
     return { url, adminToken, root, hosts, projects, sessions, stop };
   } catch (err) {
     console.error(`[demo] setup failed; logs in ${root}`);
