@@ -150,6 +150,31 @@
     min-height: 100dvh;
     min-width: 0;
   }
+  /*
+   * iOS 26 and later draw a progressive blur over the top ~40pt of an installed app, at rest,
+   * and no meta tag turns it off. WebKit skips it (filling the status bar with a colour instead)
+   * when the topmost box just under the middle of the top edge is fixed or sticky, nearly full
+   * width and has a background. This strip is that box: on top of everything, taking no taps,
+   * its background clipped to text it does not have, so it paints nothing.
+   */
+  .sy-edge-strip {
+    display: none;
+  }
+  @supports (-webkit-touch-callout: none) {
+    @media (display-mode: standalone), (display-mode: fullscreen) {
+      .sy-edge-strip {
+        display: block;
+        position: fixed;
+        inset: 0 0 auto;
+        z-index: 2147483647;
+        height: max(var(--safe-top), 11px);
+        background: var(--sy-bg);
+        -webkit-background-clip: text;
+        background-clip: text;
+        pointer-events: none;
+      }
+    }
+  }
   :focus-visible {
     outline: 2px solid var(--sy-focus);
     outline-offset: 2px;

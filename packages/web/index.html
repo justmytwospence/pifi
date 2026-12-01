@@ -15,6 +15,8 @@
     <title>Switchyard</title>
   </head>
   <body>
+    <!-- iOS 26+ blurs the top of an installed app unless a fixed box with a background covers its top edge (styles.css .sy-edge-strip). -->
+    <div class="sy-edge-strip" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
