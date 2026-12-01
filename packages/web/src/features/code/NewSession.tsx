@@ -1177,7 +1177,6 @@ export function NewSessionFlow({
     // A new session is a conversation that has not started: it takes the conversation's place,
     // with the list still beside it, instead of a window over the work.
     return (
-      // biome-ignore lint/a11y/useSemanticElements: a non-modal dialog; <dialog> would trap the page
       <section
         role="dialog"
         aria-modal="false"

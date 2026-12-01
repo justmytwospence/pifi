@@ -22,6 +22,7 @@ import { sessionRuntimeStatus } from "../../components/ui/StatusChip";
 import { StatusDot } from "../../components/ui/StatusGlyph";
 import { toast } from "../../components/ui/Toast";
 import { appendQuote, useDraft, useReplyNotes } from "../../drafts";
+import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
@@ -35,7 +36,7 @@ import { ConversationHeader, sessionMenuItems } from "./ConversationHeader";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
 import { MobileDetails, SessionFacts } from "./Details";
 import { useRequestDock } from "./dockState";
-import type { SessionContext } from "./hooks";
+import { type SessionContext, useElementHeight } from "./hooks";
 import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
 import { RequestDock } from "./RequestDock";
@@ -121,6 +122,7 @@ export function Conversation({
   const d = useComposerDraft(ctx.session.id);
   const dock = useRequestDock(ctx.session.id, focusInteractionId);
   const full = dock.size === "full";
+  const [composerRef, composerHeight] = useElementHeight<HTMLDivElement>();
   const answering =
     interactionReadOnly(ctx) === null && dock.pending.length > 0
       ? dock.pending.map((i) => i.id).join(",")
@@ -184,7 +186,8 @@ export function Conversation({
       {surface === "terminal" ? (
         <TerminalView session={ctx.session} />
       ) : (
-        <>
+        // The composer lies over the end of the transcript, so the conversation scrolls under it.
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <Transcript
             sessionId={ctx.session.id}
             onQuote={d.onQuote}
@@ -194,30 +197,36 @@ export function Conversation({
             jumpToEntry={tree.jumpToEntry}
             hidden={full}
             active={!full}
+            bottomInset={composerHeight}
             footer={<SessionStatusBar ctx={ctx} actions={actions} />}
           />
-          <Composer
-            ctx={ctx}
-            draft={d.draft}
-            setDraft={d.setDraft}
-            clearDraft={d.clearDraft}
-            replyNotes={d.replyNotes}
-            mobile={false}
-            suggestion={d.suggestion}
-            stop={{ can: actions.canStop, busy: actions.busy.stop, request: actions.requestStop }}
-            dockSize={dock.size}
-            answering={answering}
-            onOpenComposer={openComposer}
-            dock={({ collapsed }) => (
-              <RequestDock
-                dock={dock}
-                readOnlyReason={interactionReadOnly(ctx)}
-                collapsed={collapsed}
-                mobile={false}
-              />
-            )}
-          />
-        </>
+          <div
+            ref={composerRef}
+            className={cn("absolute inset-x-0 bottom-0 z-10 flex flex-col", full && "top-0")}
+          >
+            <Composer
+              ctx={ctx}
+              draft={d.draft}
+              setDraft={d.setDraft}
+              clearDraft={d.clearDraft}
+              replyNotes={d.replyNotes}
+              mobile={false}
+              suggestion={d.suggestion}
+              stop={{ can: actions.canStop, busy: actions.busy.stop, request: actions.requestStop }}
+              dockSize={dock.size}
+              answering={answering}
+              onOpenComposer={openComposer}
+              dock={({ collapsed }) => (
+                <RequestDock
+                  dock={dock}
+                  readOnlyReason={interactionReadOnly(ctx)}
+                  collapsed={collapsed}
+                  mobile={false}
+                />
+              )}
+            />
+          </div>
+        </div>
       )}
       {actions.dialogs}
       <TreeDialog
@@ -297,6 +306,7 @@ export function MobileSession({
   const dock = useRequestDock(session.id, focusInteractionId);
   const pending = dock.pending;
   const full = dock.size === "full";
+  const [composerRef, composerHeight] = useElementHeight<HTMLDivElement>();
   const answering =
     interactionReadOnly(ctx) === null && dock.pending.length > 0
       ? dock.pending.map((i) => i.id).join(",")
@@ -499,7 +509,7 @@ export function MobileSession({
             data-testid="conversation"
             aria-label="Chat"
             hidden={tab !== "chat"}
-            className="flex min-h-0 min-w-0 flex-1 flex-col"
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col"
           >
             <Transcript
               sessionId={session.id}
@@ -510,9 +520,14 @@ export function MobileSession({
               active={tab === "chat" && !full}
               hidden={full}
               jumpToEntry={tree.jumpToEntry}
+              bottomInset={composerHeight}
               footer={<SessionStatusBar ctx={ctx} actions={actions} />}
             />
-            <div data-no-swipe className="contents">
+            <div
+              data-no-swipe
+              ref={composerRef}
+              className={cn("absolute inset-x-0 bottom-0 z-10 flex flex-col", full && "top-0")}
+            >
               <Composer
                 ctx={ctx}
                 draft={d.draft}

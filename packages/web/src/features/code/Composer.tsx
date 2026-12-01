@@ -146,7 +146,6 @@ export function Composer({
   const [commandSheet, setCommandSheet] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
-  const { openInspector } = useCodeContext();
   const pillPanels = useAdapterSlot(session.id, "composer.pill");
   const {
     activity: activityTrackers,
@@ -708,7 +707,9 @@ export function Composer({
       data-testid="composer"
       aria-label="Composer"
       className={cn(
-        "shrink-0 bg-bg px-3 pt-1.5 md:px-6",
+        // The conversation scrolls under the top of this: clear at the edge, solid by the box.
+        "shrink-0 px-3 pt-1.5 md:px-6",
+        full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--sy-bg)_40px)]",
         mobile ? "safe-pb-2" : "pb-2.5",
         full && "flex min-h-0 flex-1 flex-col",
         className,
@@ -755,9 +756,25 @@ export function Composer({
         )}
 
         <div className={compact ? "hidden" : "contents"}>
-          {activityTrackers.length > 0 && (
-            <div data-testid="tracker-bar" className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {/* Everything plugins report sits here, above the box; the line under it is Switchyard's own. */}
+          {activityTrackers.length +
+            controlTrackers.length +
+            metricTrackers.length +
+            pillPanels.length >
+            0 && (
+            <div
+              data-testid="tracker-bar"
+              className={cn(
+                "flex min-w-0 items-center gap-1.5",
+                mobile
+                  ? "sy-scroll-x [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] pr-4"
+                  : "flex-wrap",
+              )}
+            >
+              <FooterControlSlot sessionId={session.id} nowrap />
               <TrackerSlot sessionId={session.id} />
+              <FooterMetricSlot sessionId={session.id} nowrap chip />
+              <AdapterSlot sessionId={session.id} placement="composer.pill" nowrap chip />
             </div>
           )}
 
@@ -1251,13 +1268,7 @@ export function Composer({
           </div>
 
           {/* Desktop always has this line: it also says which project and branch Pi works in. */}
-          {(!mobile ||
-            pills ||
-            (controls && session.model) ||
-            controlTrackers.length > 0 ||
-            metricTrackers.length > 0 ||
-            pillPanels.length > 0 ||
-            (!pills && modelSummary(session))) &&
+          {(!mobile || pills || (controls && session.model) || (!pills && modelSummary(session))) &&
             (mobile ? (
               <div
                 data-testid="status-footer"
@@ -1285,9 +1296,6 @@ export function Composer({
                     <ContextRing session={session} enabled={controls} mobile showPercent />
                   </span>
                 )}
-                <FooterControlSlot sessionId={session.id} nowrap />
-                <FooterMetricSlot sessionId={session.id} nowrap chip />
-                <AdapterSlot sessionId={session.id} placement="composer.pill" nowrap chip />
                 <PlaceChips ctx={ctx} className="shrink-0" changed={0} />
                 <span aria-hidden className="w-4 shrink-0" />
               </div>
@@ -1318,21 +1326,9 @@ export function Composer({
                         showPercent
                       />
                     )}
-                    <FooterControlSlot sessionId={session.id} />
                     <PlaceChips ctx={ctx} className="ml-auto" changed={changed} />
                   </div>
                 }
-                {(metricTrackers.length > 0 || pillPanels.length > 0) && (
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
-                    <FooterMetricSlot sessionId={session.id} />
-                    {metricTrackers.length > 0 && pillPanels.length > 0 && (
-                      <span aria-hidden className="text-xs text-subtle/60 select-none">
-                        ·
-                      </span>
-                    )}
-                    <AdapterSlot sessionId={session.id} placement="composer.pill" />
-                  </div>
-                )}
               </div>
             ))}
           {dictation.listening && (

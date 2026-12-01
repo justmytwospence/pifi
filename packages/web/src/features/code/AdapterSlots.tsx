@@ -72,7 +72,7 @@ export function AdapterSlot({
         aria-label="Adapter pills"
         className={cn(
           "inline-flex items-center",
-          nowrap ? "shrink-0 flex-nowrap gap-1.5" : "min-w-0 flex-wrap gap-x-2 gap-y-1",
+          nowrap ? "contents" : "min-w-0 flex-wrap gap-x-2 gap-y-1",
         )}
       >
         {panels.map((p, i) => (
@@ -122,7 +122,6 @@ function priorityOf(panel: Panel): number {
 /** Active work trackers (`role: "activity"` or default) above the composer card. */
 export function TrackerSlot({ sessionId }: { sessionId: string }) {
   const { activity } = useFooterTrackers(sessionId);
-  const { mobile } = useCodeContext();
   const session = useSyncStore((s) => s.sessions[sessionId]);
   const ctx = useSessionContext(session);
   if (!ctx || !activity.length) return null;
@@ -130,73 +129,13 @@ export function TrackerSlot({ sessionId }: { sessionId: string }) {
     .map((p, i) => ({ p, i, prio: priorityOf(p) }))
     .sort((a, b) => a.prio - b.prio || a.i - b.i)
     .map((x) => x.p);
-  // A phone folds the rest behind "+N"; a wider screen has the room to show them all.
-  const limit = mobile ? 3 : sorted.length;
-  const visible = sorted.slice(0, limit);
-  const overflow = sorted.slice(limit);
+  // Every tracker shows: the row wraps on a wide screen and scrolls sideways on a phone.
   return (
-    <section aria-label="Trackers" className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {visible.map((p) => (
+    <section aria-label="Trackers" className="contents">
+      {sorted.map((p) => (
         <TrackerPill key={JSON.stringify([p.adapterId, p.contribution?.id])} ctx={ctx} panel={p} />
       ))}
-      {overflow.length > 0 && <TrackerOverflowPill ctx={ctx} panels={overflow} />}
     </section>
-  );
-}
-
-function TrackerOverflowPill({ ctx, panels }: { ctx: SessionContext; panels: Panel[] }) {
-  const [open, setOpen] = useState(false);
-  const { mobile } = useCodeContext();
-  const body = (
-    <div className="flex min-w-0 flex-col divide-y divide-border">
-      {panels.map((p) => (
-        <div
-          key={JSON.stringify([p.adapterId, p.contribution?.id])}
-          className="py-3 first:pt-0 last:pb-0"
-        >
-          <AdapterPanel ctx={ctx} panel={p} bare />
-        </div>
-      ))}
-    </div>
-  );
-  const trigger = (p?: Partial<PopoverTriggerProps>) => (
-    <button
-      type="button"
-      {...p}
-      data-testid="tracker-overflow"
-      aria-label={`${panels.length} more active items`}
-      className="inline-flex min-h-7 shrink-0 items-center rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs font-medium text-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-text"
-    >
-      +{panels.length}
-    </button>
-  );
-  if (mobile) {
-    return (
-      <>
-        {trigger({
-          onClick: () => setOpen(true),
-          "aria-haspopup": "dialog",
-          "aria-expanded": open,
-        })}
-        <Sheet open={open} onClose={() => setOpen(false)} title={`${panels.length} more`}>
-          {body}
-        </Sheet>
-      </>
-    );
-  }
-  return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-      side="top"
-      align="start"
-      label={`${panels.length} more active items`}
-      className="w-[min(28rem,calc(100vw-2rem))]"
-      fitViewport
-      trigger={(p) => trigger(p)}
-    >
-      {body}
-    </Popover>
   );
 }
 
@@ -216,10 +155,7 @@ export function FooterControlSlot({
   return (
     <section
       aria-label="Plugin controls"
-      className={cn(
-        "inline-flex items-center gap-1",
-        nowrap ? "shrink-0 flex-nowrap" : "min-w-0 flex-wrap",
-      )}
+      className={cn("inline-flex items-center gap-1", nowrap ? "contents" : "min-w-0 flex-wrap")}
     >
       {controls.map((p) => (
         <FooterControlChip
@@ -253,7 +189,7 @@ export function FooterMetricSlot({
       aria-label="Session telemetry"
       className={cn(
         "inline-flex items-center",
-        nowrap ? "shrink-0 flex-nowrap gap-1.5" : "min-w-0 flex-wrap gap-x-2 gap-y-0.5",
+        nowrap ? "contents" : "min-w-0 flex-wrap gap-x-2 gap-y-0.5",
       )}
     >
       {metrics.map((p, i) => (
@@ -370,6 +306,8 @@ function DetailSurface({
 
 function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
   const [open, setOpen] = useState(false);
+  // A phone shows the short form: the name and its count, without the step in progress.
+  const { mobile } = useCodeContext();
   const tracker = panel.contribution?.tracker;
   // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
   const asleep = !isLive(ctx.session);
@@ -390,6 +328,7 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
           title={trackerText(panel.title, tracker)}
           className={cn(
             "inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2",
+            mobile && "shrink-0",
             asleep && "opacity-60",
           )}
         >
@@ -403,7 +342,7 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
           ) : null}
           <span className="shrink-0 text-text">{panel.title}</span>
           {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
-          {tracker?.step && <span className="min-w-0 truncate">· {tracker.step}</span>}
+          {tracker?.step && !mobile && <span className="min-w-0 truncate">· {tracker.step}</span>}
           {status && status !== "running" && <span className="sr-only">({status})</span>}
         </button>
       )}
@@ -420,6 +359,8 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
 
 function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
   const [open, setOpen] = useState(false);
+  // A phone shows the short form: the name and its count, without the step in progress.
+  const { mobile } = useCodeContext();
   const tracker = panel.contribution?.tracker;
   // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
   const asleep = !isLive(ctx.session);
@@ -440,7 +381,8 @@ function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }
           data-status={status}
           title={trackerText(panel.title, tracker)}
           className={cn(
-            "tap inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text",
+            "inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2",
+            mobile && "shrink-0",
             asleep && "opacity-60",
           )}
         >
@@ -454,7 +396,9 @@ function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }
           ) : null}
           {tracker?.count && <span className="sr-only">{panel.title} </span>}
           <span className="min-w-0 truncate text-text">{primary}</span>
-          {tracker?.step && <span className="min-w-0 truncate text-muted">· {tracker.step}</span>}
+          {tracker?.step && !mobile && (
+            <span className="min-w-0 truncate text-muted">· {tracker.step}</span>
+          )}
           <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
           {status && status !== "running" && <span className="sr-only">({status})</span>}
         </button>
@@ -480,6 +424,8 @@ function FooterMetricItem({
   chip?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // A phone shows the short form: the name and its count, without the step in progress.
+  const { mobile } = useCodeContext();
   const tracker = panel.contribution?.tracker;
   // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
   const asleep = !isLive(ctx.session);
@@ -499,7 +445,9 @@ function FooterMetricItem({
           title={trackerText(panel.title, tracker)}
           className={cn(
             "inline-flex max-w-full min-w-0 items-center gap-1 text-xs transition-colors hover:bg-surface-2 hover:text-text",
-            chip ? "h-7 shrink-0 rounded-full bg-surface px-2.5" : "min-h-6 rounded px-1 py-0.5",
+            chip
+              ? "min-h-7 shrink-0 rounded-full border border-border/80 bg-surface px-2.5"
+              : "min-h-6 rounded px-1 py-0.5",
             status === "error"
               ? "text-danger"
               : status === "attention"
@@ -518,7 +466,7 @@ function FooterMetricItem({
           ) : null}
           <span className="shrink-0 font-medium">{panel.title}</span>
           {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
-          {tracker?.step && <span className="min-w-0 truncate">{tracker.step}</span>}
+          {tracker?.step && !mobile && <span className="min-w-0 truncate">{tracker.step}</span>}
           {status && status !== "running" && <span className="sr-only">({status})</span>}
         </button>
       )}
@@ -564,7 +512,9 @@ function AdapterPill({ ctx, panel, chip }: { ctx: SessionContext; panel: Panel; 
           title={panel.title}
           className={cn(
             "inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text",
-            chip ? "h-7 shrink-0 rounded-full bg-surface px-2.5" : "min-h-6 rounded px-1 py-0.5",
+            chip
+              ? "min-h-7 shrink-0 rounded-full border border-border/80 bg-surface px-2.5"
+              : "min-h-6 rounded px-1 py-0.5",
           )}
         >
           {typeof value === "number" && (

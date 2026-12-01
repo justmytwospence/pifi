@@ -73,6 +73,8 @@ export interface TranscriptProps {
   jumpToEntry?: { entryId: string; key: number } | null;
   /** Hidden behind a full-size dock. */
   hidden?: boolean;
+  /** Height of the composer lying over the transcript's end; the last row clears it. */
+  bottomInset?: number;
 }
 
 /**
@@ -92,6 +94,7 @@ export function Transcript({
   onComment,
   jumpToEntry,
   hidden,
+  bottomInset = 0,
 }: TranscriptProps) {
   const t = useTranscript(sessionId);
   const streams = useStreams(sessionId);
@@ -220,6 +223,8 @@ export function Transcript({
   // Keep the bottom in view when the scroller changes height (the dock appears, the phone keyboard
   // opens). A plan awaiting approval shows its start, not its end.
   const planLast = useRef(false);
+  const insetRef = useRef(bottomInset);
+  insetRef.current = bottomInset;
   const lastEntry = entries[entries.length - 1];
   const lastAskedId =
     lastEntry?.type === "interaction"
@@ -233,12 +238,19 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      setCramped(el.clientHeight > 0 && el.clientHeight < CRAMPED_PX);
+      setCramped(el.clientHeight > 0 && el.clientHeight - insetRef.current < CRAMPED_PX);
       if (atBottomRef.current && !planLast.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // The composer grew or shrank over the end of the transcript: keep the bottom in view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follows the inset only
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && atBottomRef.current && !planLast.current) el.scrollTop = el.scrollHeight;
+  }, [bottomInset]);
 
   // Showing the Chat tab again: back to the bottom, or to where the reader was.
   useLayoutEffect(() => {
@@ -386,6 +398,28 @@ export function Transcript({
 
   const unseen = atBottom ? 0 : countAfter(entries, baselineKey);
 
+  const jumpButton = !atBottom && (
+    <button
+      type="button"
+      data-testid="jump-to-latest"
+      aria-label={unseen > 0 ? `Jump to latest, ${unseen} new` : "Jump to latest"}
+      title="Jump to latest"
+      onClick={jumpToLatest}
+      className={cn(FLOAT, "pointer-events-auto relative text-text")}
+    >
+      <ArrowDown aria-hidden className="size-4" />
+      {unseen > 0 && (
+        <span
+          data-testid="jump-count"
+          aria-hidden
+          className="absolute -top-1.5 -right-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg tabular-nums"
+        >
+          {unseen > 99 ? "99+" : unseen}
+        </span>
+      )}
+    </button>
+  );
+
   return (
     <div hidden={hidden} className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", className)}>
       <div className="group/transcript relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -402,6 +436,7 @@ export function Transcript({
           aria-live="off"
           aria-label="Transcript"
           onScroll={onScroll}
+          style={{ paddingBottom: bottomInset + 12, scrollPaddingBottom: bottomInset }}
           className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-3 max-md:touch-pan-y md:px-6 [overflow-anchor:none] focus-visible:outline-offset-[-2px]"
         >
           <div className="flex w-full min-w-0 flex-col gap-3">
@@ -490,7 +525,12 @@ export function Transcript({
           </div>
         </div>
         {!cramped && (
-          <div className="pointer-events-none absolute right-3 bottom-3 z-10 flex flex-col items-center gap-2">
+          <div
+            className="pointer-events-none absolute right-3 z-20 flex flex-col items-center gap-2"
+            style={{ bottom: bottomInset + 12 }}
+          >
+            {/* Jump to latest comes and goes above the arrows, so they never move under a thumb. */}
+            {jumpButton}
             {(userMessageCount >= 2 || (userMessageCount >= 1 && t.hasMore)) && (
               <div
                 data-testid="prompt-jump"
@@ -518,27 +558,6 @@ export function Transcript({
                   <ChevronDown aria-hidden className="size-4" />
                 </button>
               </div>
-            )}
-            {!atBottom && (
-              <button
-                type="button"
-                data-testid="jump-to-latest"
-                aria-label={unseen > 0 ? `Jump to latest, ${unseen} new` : "Jump to latest"}
-                title="Jump to latest"
-                onClick={jumpToLatest}
-                className={cn(FLOAT, "pointer-events-auto relative text-text")}
-              >
-                <ArrowDown aria-hidden className="size-4" />
-                {unseen > 0 && (
-                  <span
-                    data-testid="jump-count"
-                    aria-hidden
-                    className="absolute -top-1.5 -right-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg tabular-nums"
-                  >
-                    {unseen > 99 ? "99+" : unseen}
-                  </span>
-                )}
-              </button>
             )}
           </div>
         )}

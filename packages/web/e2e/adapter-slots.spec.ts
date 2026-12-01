@@ -56,7 +56,9 @@ test("session-scoped slots, palette and namespaced form", async ({
   // Contract v2: a tracker with its count and step, opening a checklist.
   const tracker = page.getByLabel("Trackers").getByRole("button", { name: /Slots tracker/ });
   await expect(tracker).toContainText("1/2");
-  await expect(tracker).toContainText("Second step");
+  // A phone shows the short form: the name and its count, without the step in progress.
+  if (mobile) await expect(tracker).not.toContainText("Second step");
+  else await expect(tracker).toContainText("Second step");
   await tracker.click();
   const detail = page.getByRole("dialog", { name: "Slots tracker" });
   await expect(detail.getByText("First step")).toBeVisible();

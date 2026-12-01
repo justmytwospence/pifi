@@ -668,7 +668,8 @@ export function Navigator({
       <div
         data-scroll-root
         className={cn(
-          "@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-2",
+          // Rows fade out under the header instead of vanishing at an unseen line.
+          "@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-2 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]",
           screen && "pb-[var(--shell-bottom,0px)]",
         )}
       >

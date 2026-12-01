@@ -267,13 +267,50 @@ function BottomNav() {
       document.documentElement.style.removeProperty("--shell-bottom");
     };
   }, [hidden]);
+  // The filled pill behind the current tab slides to the next one instead of jumping.
+  const list = useRef<HTMLUListElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const placed = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the tab, the tabs or the badge change
+  useLayoutEffect(() => {
+    const root = list.current;
+    const el = thumb.current;
+    if (!root || !el) {
+      placed.current = false;
+      return;
+    }
+    const place = () => {
+      const cur = root.querySelector<HTMLElement>('[aria-current="page"]');
+      el.style.transition = placed.current
+        ? "transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1), width 260ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 160ms"
+        : "none";
+      el.style.opacity = cur ? "1" : "0";
+      if (!cur) return;
+      el.style.transform = `translateX(${cur.offsetLeft}px)`;
+      el.style.width = `${cur.offsetWidth}px`;
+      placed.current = true;
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(place);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [pathname, hidden, nav.bar.length, count]);
   if (hidden) return null;
   return (
     <nav
       aria-label="Primary"
       className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center bg-linear-to-t from-bg/95 to-bg/0 pt-4 safe-pb-2"
     >
-      <ul className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-border-strong bg-surface-2/90 p-1 shadow-pop backdrop-blur-md">
+      <ul
+        ref={list}
+        className="pointer-events-auto relative flex items-center gap-0.5 rounded-full border border-border-strong bg-surface-2/90 p-1 shadow-pop backdrop-blur-md"
+      >
+        <span
+          ref={thumb}
+          aria-hidden
+          className="sy-motion pointer-events-none absolute top-1 bottom-1 left-0 rounded-full bg-text opacity-0"
+        />
         {[
           ...nav.bar,
           {
@@ -301,7 +338,7 @@ function BottomNav() {
                 }}
                 className={cn(
                   "relative flex h-11 min-w-12 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors",
-                  active ? "bg-text text-bg" : "text-muted",
+                  active ? "text-bg" : "text-muted",
                 )}
               >
                 <Icon aria-hidden className="size-5 shrink-0" />
