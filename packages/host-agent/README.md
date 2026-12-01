@@ -113,7 +113,9 @@ An `origin: "automation"` `session.prompt` fails with `stale_control` when its `
 
 ## Restart behaviour
 
-Pi children are not detached, so they die with the agent. On start, sessions recorded as `starting`, `running`, `idle` or `waiting_input` become `interrupted` (native handle kept) with a notice "Host agent restarted; resume to continue", and their pending interactions expire. Nothing is resumed or replayed automatically; `session.start` with the native handle resumes.
+A terminal session's Pi runs in a detached holder that outlives the agent ([terminal-sessions.md](../../docs/terminal-sessions.md)): on start the agent reattaches to it, and the session carries on. Its pending questions expire and are asked again if Pi is still waiting. If the holder is gone, the session is marked as below.
+
+An RPC session's Pi is a child of the agent and dies with it (so does every Pi when the agent's container is recreated). On start, such sessions recorded as `starting`, `running` or `waiting_input`, or compacting, become `interrupted` (native handle kept) with the notice "Host agent restarted while Pi was working; resume to continue"; idle ones quietly become `stopped`. Their pending interactions expire. Nothing is resumed or replayed automatically; `session.start` with the native handle resumes.
 
 ## Test hooks
 
