@@ -17,6 +17,7 @@ import { AdapterPanel, isAdapterViewStale } from "./AdapterPanel";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
 import { type SessionContext, useSessionContext } from "./hooks";
+import { isLive } from "./model";
 
 export function useAdapterSlot(
   sessionId: string | null | undefined,
@@ -370,7 +371,9 @@ function DetailSurface({
 function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
   const [open, setOpen] = useState(false);
   const tracker = panel.contribution?.tracker;
-  const status = tracker?.status;
+  // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
+  const asleep = !isLive(ctx.session);
+  const status = asleep && tracker?.status === "running" ? "idle" : tracker?.status;
   const quick = tracker?.quickAction;
   const trigger = (
     <DetailSurface
@@ -385,7 +388,10 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
           data-testid="tracker"
           data-status={status}
           title={trackerText(panel.title, tracker)}
-          className="inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
+          className={cn(
+            "inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2",
+            asleep && "opacity-60",
+          )}
         >
           {status === "running" ? (
             <Spinner className="size-3 text-info" />
@@ -415,7 +421,9 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
 function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
   const [open, setOpen] = useState(false);
   const tracker = panel.contribution?.tracker;
-  const status = tracker?.status;
+  // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
+  const asleep = !isLive(ctx.session);
+  const status = asleep && tracker?.status === "running" ? "idle" : tracker?.status;
   const quick = tracker?.quickAction;
   const primary = tracker?.count ?? panel.title;
   const trigger = (
@@ -431,7 +439,10 @@ function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }
           data-testid="tracker"
           data-status={status}
           title={trackerText(panel.title, tracker)}
-          className="tap inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className={cn(
+            "tap inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text",
+            asleep && "opacity-60",
+          )}
         >
           {status === "running" ? (
             <Spinner className="size-3 text-info" />
@@ -470,7 +481,9 @@ function FooterMetricItem({
 }) {
   const [open, setOpen] = useState(false);
   const tracker = panel.contribution?.tracker;
-  const status = tracker?.status;
+  // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
+  const asleep = !isLive(ctx.session);
+  const status = asleep && tracker?.status === "running" ? "idle" : tracker?.status;
   return (
     <DetailSurface
       ctx={ctx}
@@ -492,6 +505,7 @@ function FooterMetricItem({
               : status === "attention"
                 ? "text-warning"
                 : "text-muted",
+            asleep && "opacity-60",
           )}
         >
           {status === "running" ? (

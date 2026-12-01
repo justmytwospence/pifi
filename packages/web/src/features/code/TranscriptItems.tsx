@@ -3,6 +3,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  CirclePause,
   CircleX,
   FileCode,
   Info,
@@ -45,6 +46,7 @@ import {
   entrySpacing,
   formatWorkSummary,
   interactionDomId,
+  isLive,
   outputPreview,
   type TimelineEntry,
   type WorkSummary,
@@ -339,14 +341,16 @@ export function ToolRow({
   sessionId: string;
 }) {
   const { mobile, openFile } = useCodeContext();
-  const running = data.status === "running";
+  const session = useSyncStore((s) => s.sessions[sessionId]);
+  // A call that never finished because Pi went away is not running: it was cut off.
+  const cutOff = data.status === "running" && !!session && !isLive(session);
+  const running = data.status === "running" && !cutOff;
   const failed = data.status === "error";
   const now = useNow(running);
   const elapsed =
     data.durationMs ?? (running ? Math.max(0, now - Date.parse(data.startedAt)) : null);
-  const st = TOOL_STATUS[data.status];
+  const st = cutOff ? { label: "Cut off" } : TOOL_STATUS[data.status];
 
-  const session = useSyncStore((s) => s.sessions[sessionId]);
   const host = useSyncStore((s) => (session ? s.hosts[session.hostId] : undefined));
   const stale = isAdapterViewStale(data.adapterGeneration, session?.adapterGeneration);
   const disabled =
@@ -477,6 +481,7 @@ export function ToolRow({
           </span>
         ))}
         {failed && <span className="shrink-0 text-xs text-danger">failed</span>}
+        {cutOff && <span className="shrink-0 text-xs text-warning">cut off</span>}
         {showElapsed && (
           <span className="ml-auto shrink-0 pl-2 text-xs text-subtle tabular-nums">
             {formatDuration(elapsed)}
@@ -732,6 +737,8 @@ function NoticeCard({
   );
 }
 
+const RESUME_HINT = /; resume to continue$/;
+
 function NoticeItem({
   level,
   text,
@@ -742,6 +749,24 @@ function NoticeItem({
   repeat: number;
 }) {
   const Icon = NOTICE_ICON[level];
+  // The host's note that Pi was lost mid-turn marks where it happened; what to do about it is
+  // the status line's job, so the instruction is dropped and the row stays quiet.
+  if (level === "warning" && RESUME_HINT.test(text)) {
+    return (
+      <div
+        role="note"
+        data-testid="notice"
+        data-level={level}
+        className="flex min-w-0 items-center gap-2 py-0.5 text-xs text-subtle"
+      >
+        <CirclePause aria-hidden className="size-3 shrink-0" />
+        <span className="min-w-0 truncate" title={text}>
+          {text.replace(RESUME_HINT, "")}
+        </span>
+        {repeat > 1 && <span className="shrink-0 tabular-nums">×{repeat}</span>}
+      </div>
+    );
+  }
   // Pi's own note that a turn was aborted: say it as what happened, without the alarm.
   if (level === "warning" && /\babort(ed)?\b/i.test(text) && text.length < 80) {
     return (
