@@ -36,7 +36,7 @@ const doc = (name: string, title?: string): DocSource => ({
 });
 
 /**
- * Every page of the docs, in sidebar order. scripts/check-links.mjs fails the build when a file in
+ * Every page of the docs, in sidebar order. scripts/check-sources.mjs fails the check when a file in
  * docs/ or a module README is missing here.
  */
 export const SIDEBAR: Group[] = [
@@ -51,6 +51,7 @@ export const SIDEBAR: Group[] = [
       { path: "modules/tmux/README.md", slug: "docs/tmux", title: "tmux" },
       doc("github"),
       doc("policies"),
+      doc("notifications"),
       doc("keyboard-shortcuts"),
       doc("cli"),
     ],

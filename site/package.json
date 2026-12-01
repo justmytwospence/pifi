@@ -10,7 +10,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "node scripts/check-links.mjs && node scripts/check-a11y.mjs",
+    "check": "node scripts/check-sources.mjs && node scripts/check-links.mjs && node scripts/check-a11y.mjs",
     "capture": "node capture/capture.ts"
   },
   "dependencies": {
