@@ -27,6 +27,7 @@ import {
   LoaderCircle,
   type LucideIcon,
   MessageCircleQuestion,
+  Moon,
   RefreshCw,
   Repeat,
   Square,
@@ -67,8 +68,27 @@ export const RUNTIME_STATUS: Record<RuntimeState, StatusInfo> = {
   },
   interrupted: { label: "Interrupted", icon: CirclePause, tone: "warning", glyph: "paused" },
   failed: { label: "Failed", icon: CircleX, tone: "danger", glyph: "failed" },
-  stopped: { label: "Stopped", icon: Square, tone: "strong", glyph: "stopped" },
+  stopped: { label: "Stopped", icon: Square, tone: "neutral", glyph: "stopped" },
 };
+
+/** Pi is not running, but the session starts again as soon as you send to it. */
+export const ASLEEP_STATUS: StatusInfo = {
+  label: "Asleep",
+  icon: Moon,
+  tone: "neutral",
+  glyph: "none",
+};
+
+/** A session's state as shown to people: a stopped session that can start again is only asleep. */
+export function sessionRuntimeStatus(s: {
+  runtime: RuntimeState;
+  nativeHandle?: unknown;
+  readOnly?: boolean;
+}): StatusInfo {
+  return s.runtime === "stopped" && s.nativeHandle && !s.readOnly
+    ? ASLEEP_STATUS
+    : RUNTIME_STATUS[s.runtime];
+}
 
 /** A finished session nobody has looked at yet. */
 export const REVIEW_STATUS: StatusInfo = {

@@ -8,7 +8,12 @@ import {
   useState,
 } from "react";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
-import { REVIEW_STATUS, RUNTIME_STATUS, type StatusInfo } from "../../components/ui/StatusChip";
+import {
+  REVIEW_STATUS,
+  RUNTIME_STATUS,
+  type StatusInfo,
+  sessionRuntimeStatus,
+} from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
@@ -24,7 +29,7 @@ function statusOf(card: BoardCard): StatusInfo | null {
   if (!s) return null;
   if (card.bucket === "review") return REVIEW_STATUS;
   if (card.bucket === "failed") return RUNTIME_STATUS.failed;
-  const st = RUNTIME_STATUS[s.runtime];
+  const st = sessionRuntimeStatus(s);
   return s.runtime === "interrupted" ? { ...st, tone: "neutral" } : st;
 }
 

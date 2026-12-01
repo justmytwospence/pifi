@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   MessageCircleQuestion,
   Network,
+  Square,
   TriangleAlert,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -741,6 +742,20 @@ function NoticeItem({
   repeat: number;
 }) {
   const Icon = NOTICE_ICON[level];
+  // Pi's own note that a turn was aborted: say it as what happened, without the alarm.
+  if (level === "warning" && /\babort(ed)?\b/i.test(text) && text.length < 80) {
+    return (
+      <div
+        role="note"
+        data-testid="notice"
+        data-level={level}
+        className="flex min-w-0 items-center gap-2 py-0.5 text-xs text-subtle"
+      >
+        <Square aria-hidden className="size-3 shrink-0 fill-current" />
+        <span>This turn was interrupted.</span>
+      </div>
+    );
+  }
   return (
     <div
       role={level === "error" ? "alert" : "note"}

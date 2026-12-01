@@ -304,6 +304,16 @@ test.describe("desktop coding view", () => {
     await expect(box).toHaveValue(text);
     await expect(page.getByTestId("queued-messages")).toHaveCount(0);
     await box.fill("");
+
+    // Stop interrupts at once, with no confirmation, and hands a queued message back.
+    await box.fill(text);
+    await composer.getByRole("button", { name: "Queue message" }).click();
+    await expect(page.getByTestId("queued-messages")).toContainText(text, { timeout: 15_000 });
+    await composer.getByRole("button", { name: "Stop" }).click();
+    await expect(page.getByRole("dialog", { name: "Stop this session?" })).toHaveCount(0);
+    await expect(box).toHaveValue(text);
+    await expect(composer.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    await box.fill("");
   });
 
   test("A question hides its tool row and takes number keys", async ({
@@ -347,7 +357,7 @@ test.describe("desktop coding view", () => {
     );
   });
 
-  test("archived session: one status bar, Unarchive, then Resume", async ({
+  test("archived session: one status bar, Unarchive, then asleep", async ({
     page,
     state,
     api,
@@ -367,8 +377,10 @@ test.describe("desktop coding view", () => {
     await expect(conversation.getByRole("button", { name: "Resume" })).toHaveCount(0);
     await bar.getByRole("button", { name: "Unarchive" }).click();
     await expect(page.getByText("Session unarchived.")).toBeVisible();
-    await expect(bar).toHaveAttribute("data-kind", "stopped");
-    await expect(conversation.getByRole("button", { name: "Resume" })).toHaveCount(1);
+    // Unarchived, it is only asleep: no status line and no Resume, sending starts it again.
+    await expect(bar).toHaveCount(0);
+    await expect(conversation.getByRole("button", { name: "Resume" })).toHaveCount(0);
+    await expect(conversation.getByText("Asleep")).toBeVisible();
     await expect(conversation.getByRole("button", { name: "Stop" })).toHaveCount(0);
     await page.getByRole("button", { name: "Session menu" }).click();
     await expect(page.getByRole("menuitem", { name: /Session info/ })).toBeVisible();

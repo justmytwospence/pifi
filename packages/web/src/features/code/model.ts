@@ -723,13 +723,15 @@ export type SessionStatusKind =
   | "compacting"
   | "automation"
   | "human";
-export type SessionStatusAction = "unarchive" | "resume" | "takeover" | "return";
+export type SessionStatusAction = "unarchive" | "resume" | "continue" | "takeover" | "return";
 
 export interface SessionStatus {
   kind: SessionStatusKind;
   tone: "neutral" | "info" | "warning" | "danger";
   text: string;
   action: { kind: SessionStatusAction; label: string } | null;
+  /** A quieter second choice beside the action (cut off: restart without continuing). */
+  secondary?: { kind: SessionStatusAction; label: string };
   /** Transitional: show a spinner instead of the icon. */
   pending?: boolean;
   /** Secondary link (failed: diagnostics). */
@@ -754,7 +756,13 @@ export function sessionStatus(input: {
   now: number;
 }): SessionStatus | null {
   const { session: s, hostLink: link, hostName } = input;
-  const resume = input.canResume ? { kind: "resume" as const, label: "Resume" } : null;
+  // A turn that was cut off carries on with one tap; restarting idle is the second choice.
+  const carryOn = input.canResume
+    ? {
+        action: { kind: "continue" as const, label: "Continue" },
+        secondary: { kind: "resume" as const, label: "Restart only" },
+      }
+    : { action: null };
   if (s.readOnly)
     return { kind: "subagent", tone: "neutral", text: SUBAGENT_READ_ONLY, action: null };
   if (s.archivedAt) {
@@ -789,8 +797,8 @@ export function sessionStatus(input: {
     return {
       kind: "failed",
       tone: "danger",
-      text: `This session failed: ${s.runtimeDetail ?? "Pi exited with an error."}`,
-      action: resume,
+      text: `Failed: ${s.runtimeDetail ?? "Pi exited with an error."}`,
+      ...carryOn,
       link: { label: "Diagnostics", to: "/settings/diagnostics" },
     };
   }
@@ -798,24 +806,18 @@ export function sessionStatus(input: {
     return {
       kind: "interrupted",
       tone: "neutral",
-      text: s.runtimeDetail
-        ? `Interrupted: ${s.runtimeDetail}`
-        : "Interrupted. Resume to continue.",
-      action: resume,
+      text: s.runtimeDetail ? `Cut off mid-turn: ${s.runtimeDetail}` : "Cut off mid-turn.",
+      ...carryOn,
     };
   }
   if (s.runtime === "stopped") {
+    // Pi is not running but nothing was lost: sending starts it again, so there is nothing to say.
     return s.nativeHandle
-      ? {
-          kind: "stopped",
-          tone: "neutral",
-          text: "Stopped. Sending a message resumes it.",
-          action: resume,
-        }
+      ? null
       : {
           kind: "stopped",
           tone: "neutral",
-          text: "Stopped: no native Pi session to resume.",
+          text: "Ended: there is no Pi session to start again.",
           action: null,
         };
   }

@@ -26,7 +26,7 @@ import { buttonClasses } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { StatusChip } from "../../components/ui/StatusChip";
+import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip";
 import { useSyncStore } from "../../sync/store";
 import { ATTENTION_ACTION_HELP } from "../attention/logic";
 import { type SessionContext, useElementWidth } from "./hooks";
@@ -228,7 +228,12 @@ export function ConversationHeader({
         <h1 className="min-w-0 truncate text-base font-semibold" title={session.title}>
           {session.title}
         </h1>
-        <StatusChip kind="runtime" value={session.runtime} size="sm" className="shrink-0" />
+        <StatusChip
+          kind="custom"
+          status={sessionRuntimeStatus(session)}
+          size="sm"
+          className="shrink-0"
+        />
         <ControlChip ctx={ctx} className="shrink-0" />
       </div>
       <div

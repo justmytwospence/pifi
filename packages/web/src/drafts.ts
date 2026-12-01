@@ -61,6 +61,20 @@ export function setDraftNow(sessionId: string, text: string): void {
   write(DRAFT_PREFIX + sessionId, text);
 }
 
+const draftListeners = new Map<string, Set<(text: string) => void>>();
+
+/**
+ * Add text to a session's draft from outside its composer (queued messages handed back when a
+ * turn is interrupted). An open composer shows it at once; otherwise it waits in storage.
+ */
+export function appendDraft(sessionId: string, text: string): void {
+  const p = pending.get(sessionId);
+  const cur = p ? p.text : loadDraft(sessionId);
+  const next = [cur.trim() === "" ? null : cur, text].filter(Boolean).join("\n\n");
+  setDraftNow(sessionId, next);
+  for (const listener of draftListeners.get(sessionId) ?? []) listener(next);
+}
+
 export function clearDraft(sessionId: string): void {
   const p = pending.get(sessionId);
   if (p) clearTimeout(p.timer);
@@ -87,8 +101,14 @@ export function useDraft(sessionId: string | null): [string, (t: string) => void
   useEffect(() => {
     current.current = sessionId;
     setTextState(sessionId ? loadDraft(sessionId) : "");
+    if (!sessionId) return;
+    const listeners = draftListeners.get(sessionId) ?? new Set();
+    draftListeners.set(sessionId, listeners);
+    listeners.add(setTextState);
     return () => {
-      if (sessionId) flushDraft(sessionId);
+      listeners.delete(setTextState);
+      if (listeners.size === 0) draftListeners.delete(sessionId);
+      flushDraft(sessionId);
     };
   }, [sessionId]);
   const setText = useCallback((t: string) => {

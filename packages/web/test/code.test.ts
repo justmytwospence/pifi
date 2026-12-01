@@ -884,24 +884,30 @@ describe("session status bar", () => {
     expect(st({}, { hostLink: "unreachable", hostLastSeenAt: null })?.tone).toBe("danger");
   });
 
-  it("failed, interrupted and stopped", () => {
+  it("a cut-off turn offers Continue, with a plain restart beside it", () => {
     const failed = st({ runtime: "failed", runtimeDetail: "boom" }, { canResume: true });
     expect(failed).toMatchObject({
       tone: "danger",
-      text: "This session failed: boom",
-      action: { kind: "resume" },
+      text: "Failed: boom",
+      action: { kind: "continue", label: "Continue" },
+      secondary: { kind: "resume", label: "Restart only" },
       link: { to: "/settings/diagnostics" },
     });
     expect(st({ runtime: "failed" })?.action).toBeNull();
-    expect(st({ runtime: "interrupted", runtimeDetail: "host restarted" })).toMatchObject({
+    expect(st({ runtime: "failed" })?.secondary).toBeUndefined();
+    expect(
+      st({ runtime: "interrupted", runtimeDetail: "host restarted" }, { canResume: true }),
+    ).toMatchObject({
       tone: "neutral",
-      text: "Interrupted: host restarted",
+      text: "Cut off mid-turn: host restarted",
+      action: { kind: "continue" },
     });
-    expect(st({ runtime: "stopped", nativeHandle: "h" })?.text).toBe(
-      "Stopped. Sending a message resumes it.",
-    );
+  });
+
+  it("a stopped session that starts again on send says nothing", () => {
+    expect(st({ runtime: "stopped", nativeHandle: "h" })).toBeNull();
     expect(st({ runtime: "stopped", nativeHandle: null })?.text).toBe(
-      "Stopped: no native Pi session to resume.",
+      "Ended: there is no Pi session to start again.",
     );
   });
 

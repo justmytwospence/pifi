@@ -8,6 +8,7 @@ import {
   Hand,
   type LucideIcon,
   Play,
+  RotateCw,
   ServerOff,
   Square,
 } from "lucide-react";
@@ -34,7 +35,8 @@ const ICON: Record<SessionStatus["kind"], LucideIcon> = {
 };
 const ACTION_ICON: Record<SessionStatusAction, LucideIcon> = {
   unarchive: ArchiveRestore,
-  resume: Play,
+  resume: RotateCw,
+  continue: Play,
   takeover: Hand,
   return: Bot,
 };
@@ -67,22 +69,23 @@ export function SessionStatusBar({
   const Icon = ICON[status.kind];
   const tone = TONE[status.tone];
   const act = status.action;
-  const run =
-    act &&
-    {
-      unarchive: actions.unarchive,
-      resume: actions.resume,
-      takeover: actions.takeover,
-      return: actions.returnToAutomation,
-    }[act.kind];
-  const busy = act
-    ? {
-        unarchive: actions.busy.unarchive,
-        resume: actions.busy.resume,
-        takeover: actions.busy.takeover,
-        return: actions.busy.ret,
-      }[act.kind]
-    : false;
+  const RUN = {
+    unarchive: actions.unarchive,
+    resume: actions.resume,
+    continue: actions.continueTurn,
+    takeover: actions.takeover,
+    return: actions.returnToAutomation,
+  };
+  const BUSY = {
+    unarchive: actions.busy.unarchive,
+    resume: actions.busy.resume,
+    continue: actions.busy.continueTurn,
+    takeover: actions.busy.takeover,
+    return: actions.busy.ret,
+  };
+  const run = act && RUN[act.kind];
+  const busy = act ? BUSY[act.kind] : false;
+  const second = status.secondary;
   const ActIcon = act ? ACTION_ICON[act.kind] : null;
   return (
     <div className="shrink-0 pt-2">
@@ -118,6 +121,16 @@ export function SessionStatusBar({
             <TextLink to={status.link.to} size="xs" className="shrink-0">
               {status.link.label}
             </TextLink>
+          )}
+          {second && (
+            <button
+              type="button"
+              disabled={BUSY[second.kind] || busy}
+              onClick={RUN[second.kind]}
+              className="shrink-0 rounded-full px-2 py-1 font-medium text-muted hover:bg-surface-2 hover:text-text disabled:opacity-55"
+            >
+              {second.label}
+            </button>
           )}
           {act && run && (
             <Button

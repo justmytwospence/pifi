@@ -12,6 +12,7 @@ import { ConfirmDialog, Dialog } from "../../components/ui/Overlay";
 import { ErrorState } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
+import { appendDraft } from "../../drafts";
 import { apiDelete, apiPost, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { unlinkIssue } from "../workboard/api";
@@ -21,6 +22,10 @@ import type { SessionContext } from "./hooks";
 import { useMutation } from "./hooks";
 import { isBusy, isLive } from "./model";
 import { SessionInfoDialog } from "./SessionInfoDialog";
+
+/** What Continue sends after a turn was cut off (Pi restarts with its conversation intact). */
+export const CONTINUE_PROMPT =
+  "Your last turn was cut off before it finished. Check what state things are in, then continue from where you left off.";
 
 export interface SessionActions {
   canTakeover: boolean;
@@ -33,6 +38,8 @@ export interface SessionActions {
   returnToAutomation: () => void;
   requestStop: () => void;
   resume: () => void;
+  /** Restart Pi after a turn was cut off and tell it to carry on. */
+  continueTurn: () => void;
   openRename: () => void;
   requestArchive: () => void;
   openInfo: () => void;
@@ -55,7 +62,14 @@ export interface SessionActions {
     open: () => void;
     unlink: () => void;
   } | null;
-  busy: { takeover: boolean; ret: boolean; stop: boolean; resume: boolean; unarchive: boolean };
+  busy: {
+    takeover: boolean;
+    ret: boolean;
+    stop: boolean;
+    resume: boolean;
+    continueTurn: boolean;
+    unarchive: boolean;
+  };
   /** Confirmation and form dialogs; render once in the view. */
   dialogs: ReactNode;
 }
@@ -99,6 +113,39 @@ export function useSessionActions(ctx: SessionContext): SessionActions {
     errorToast: true,
   });
   const stop = useMutation(() => codeApi.stop(session.id), { success: "Session stopped." });
+  // An ordinary session stops at once: the turn is aborted and what was queued for after it
+  // comes back to the composer instead of being thrown away.
+  const interrupt = useMutation(
+    async () => {
+      let queued: string[] = [];
+      try {
+        const q = await codeApi.clearQueue(session.id);
+        queued = [...q.steering, ...q.followUp].filter((t) => t.trim() !== "");
+      } catch {
+        // Stopping clears the queue anyway; only the hand-back is lost.
+      }
+      await codeApi.stop(session.id);
+      if (queued.length > 0) appendDraft(session.id, queued.join("\n\n"));
+      return queued.length;
+    },
+    {
+      success: (n) =>
+        n > 0
+          ? `Interrupted. ${n === 1 ? "Your queued message is" : `Your ${n} queued messages are`} back in the composer.`
+          : null,
+      errorToast: true,
+    },
+  );
+  const continueTurn = useMutation(
+    () =>
+      codeApi.prompt(session.id, {
+        text: CONTINUE_PROMPT,
+        mode: "prompt",
+        images: [],
+        clientMessageId: `cm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      }),
+    { errorToast: true },
+  );
   const resume = useMutation(() => codeApi.resume(session.id), {
     success: "Session resumed.",
     errorToast: true,
@@ -236,8 +283,10 @@ export function useSessionActions(ctx: SessionContext): SessionActions {
     archiveBlocked,
     takeover: () => void takeover.run(),
     returnToAutomation: () => void ret.run(),
-    requestStop: () => setDialog("stop"),
+    // Stopping an automation run also blocks its task, so that one still asks first.
+    requestStop: () => (run ? setDialog("stop") : void interrupt.run()),
     resume: () => void resume.run(),
+    continueTurn: () => void continueTurn.run(),
     openRename: () => {
       setTitle(session.title);
       setDialog("rename");
@@ -298,8 +347,9 @@ export function useSessionActions(ctx: SessionContext): SessionActions {
     busy: {
       takeover: takeover.busy,
       ret: ret.busy,
-      stop: stop.busy,
+      stop: stop.busy || interrupt.busy,
       resume: resume.busy,
+      continueTurn: continueTurn.busy,
       unarchive: unarchive.busy,
     },
     dialogs,

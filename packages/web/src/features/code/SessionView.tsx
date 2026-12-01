@@ -18,7 +18,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Sheet } from "../../components/ui/Overlay";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { RUNTIME_STATUS } from "../../components/ui/StatusChip";
+import { sessionRuntimeStatus } from "../../components/ui/StatusChip";
 import { StatusDot } from "../../components/ui/StatusGlyph";
 import { toast } from "../../components/ui/Toast";
 import { appendQuote, useDraft, useReplyNotes } from "../../drafts";
@@ -392,7 +392,7 @@ export function MobileSession({
               >
                 <ArrowLeft aria-hidden className="size-5" />
               </Link>
-              <StatusDot status={RUNTIME_STATUS[session.runtime]} className="mx-1" />
+              <StatusDot status={sessionRuntimeStatus(session)} className="mx-1" />
               <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
                 <button
                   type="button"

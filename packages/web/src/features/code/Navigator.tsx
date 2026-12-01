@@ -39,6 +39,7 @@ import {
   RUNTIME_STATUS,
   StatusChip,
   type StatusInfo,
+  sessionRuntimeStatus,
 } from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
@@ -1194,13 +1195,13 @@ function SessionRow({
 function rowStatusFor(row: NavRow): StatusInfo {
   if (row.bucket === "review") return REVIEW_STATUS;
   if (row.bucket === "failed") return RUNTIME_STATUS.failed;
-  return rowStatus(row.session.runtime);
+  return rowStatus(row.session);
 }
 
 /** List rows stay calm: only failed and needs input stand out; interrupted reads like stopped. */
-function rowStatus(runtime: Session["runtime"]): StatusInfo {
-  const s = RUNTIME_STATUS[runtime];
-  return runtime === "interrupted" ? { ...s, tone: "neutral" } : s;
+function rowStatus(session: Session): StatusInfo {
+  const s = sessionRuntimeStatus(session);
+  return session.runtime === "interrupted" ? { ...s, tone: "neutral" } : s;
 }
 
 /** The phone's session actions sheet: the same list as the session menu, opened by a long-press. */
