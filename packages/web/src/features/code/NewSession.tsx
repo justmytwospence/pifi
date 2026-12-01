@@ -7,11 +7,12 @@ import {
   type Scope,
   type Session,
 } from "@switchyard/protocol";
-import { ChevronDown, ChevronRight, GitBranch, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, TriangleAlert, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Checkbox } from "../../components/ui/Checkbox";
 import { Field } from "../../components/ui/Field";
+import { IconButton } from "../../components/ui/IconButton";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
 import { Select } from "../../components/ui/Select";
 import { ErrorState } from "../../components/ui/states";
@@ -19,6 +20,7 @@ import { TextArea, TextInput } from "../../components/ui/TextArea";
 import { TextLink } from "../../components/ui/TextLink";
 import { toast } from "../../components/ui/Toast";
 import { loadDraft, setDraftNow } from "../../drafts";
+import { cn } from "../../lib/cn";
 import { useFilter, usePrefs } from "../../prefs";
 import { errorMessage, isApiError } from "../../sync/api";
 import { useProjects, useSyncStore } from "../../sync/store";
@@ -299,6 +301,9 @@ function useNewSessionForm(
  * Creating posts `/api/sessions` and opens the session at once; the session view
  * shows its starting progress until Pi is ready.
  */
+const MODE_CHIP =
+  "tap inline-flex h-8 items-center rounded-full px-3 text-[13px] font-medium transition-colors disabled:opacity-55";
+
 export function NewSessionFlow({
   open,
   onClose,
@@ -308,6 +313,7 @@ export function NewSessionFlow({
   initialMode,
   initialIssue,
   browseRepository,
+  pane,
 }: {
   open: boolean;
   onClose: () => void;
@@ -317,6 +323,8 @@ export function NewSessionFlow({
   initialMode?: "prompt" | "issue";
   initialIssue?: IssueLocator;
   browseRepository?: boolean;
+  /** Desktop: fill the conversation's place instead of opening over it. */
+  pane?: boolean;
 }) {
   const id = useId();
   const [selectedScope] = useSelectedScope();
@@ -605,7 +613,10 @@ export function NewSessionFlow({
         }}
         onKeyDown={onKeyDown}
       >
-        <label htmlFor={`${id}-prompt`} className="text-base font-medium">
+        <label
+          htmlFor={`${id}-prompt`}
+          className={pane ? "text-xl font-semibold tracking-tight" : "text-base font-medium"}
+        >
           What should Pi do? <span className="text-sm font-normal text-muted">(optional)</span>
         </label>
         <TextArea
@@ -898,25 +909,27 @@ export function NewSessionFlow({
   };
   const body = (
     <div className="space-y-4">
-      <fieldset aria-label="New session mode" className="flex gap-2">
-        <Button
-          type="button"
-          variant={launchMode === "prompt" ? "primary" : "secondary"}
-          aria-pressed={launchMode === "prompt"}
-          disabled={preparingCheckout}
-          onClick={() => changeMode("prompt")}
-        >
-          Write a prompt
-        </Button>
-        <Button
-          type="button"
-          variant={launchMode === "issue" ? "primary" : "secondary"}
-          aria-pressed={launchMode === "issue"}
-          disabled={preparingCheckout}
-          onClick={() => changeMode("issue")}
-        >
-          From an issue
-        </Button>
+      <fieldset aria-label="New session mode" className="flex gap-1.5">
+        {(
+          [
+            ["prompt", "Write a prompt"],
+            ["issue", "From an issue"],
+          ] as const
+        ).map(([mode, label]) => (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={launchMode === mode}
+            disabled={preparingCheckout}
+            onClick={() => changeMode(mode)}
+            className={cn(
+              MODE_CHIP,
+              launchMode === mode ? "bg-text text-bg" : "bg-surface-2 text-muted hover:text-text",
+            )}
+          >
+            {label}
+          </button>
+        ))}
       </fieldset>
       {launchMode === "prompt" ? (
         promptBody
@@ -1159,6 +1172,42 @@ export function NewSessionFlow({
     </>
   );
 
+  if (!mobile && pane) {
+    const busy = submitting || preparingCheckout;
+    // A new session is a conversation that has not started: it takes the conversation's place,
+    // with the list still beside it, instead of a window over the work.
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: a non-modal dialog; <dialog> would trap the page
+      <section
+        role="dialog"
+        aria-modal="false"
+        aria-label="New session"
+        className="sy-fade-in absolute inset-0 z-10 flex min-w-0 flex-col bg-bg"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || e.defaultPrevented || busy) return;
+          e.stopPropagation();
+          close();
+        }}
+      >
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
+          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">New session</h1>
+          <IconButton
+            label="Close"
+            icon={<X className="size-4" />}
+            disabled={busy}
+            onClick={close}
+          />
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="mx-auto w-full max-w-[80ch] px-6 pt-[max(2rem,12vh)] pb-6">
+            {body}
+            {/* The actions end the form, where the eye already is, not the far edge of the pane. */}
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">{footer}</div>
+          </div>
+        </div>
+      </section>
+    );
+  }
   if (!mobile) {
     return (
       <Dialog

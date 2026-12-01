@@ -157,20 +157,21 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         ) : (
           <NoSession missing={!!props.sessionId} error={props.loadError} />
         )}
+        {newFor && (
+          <NewSessionFlow
+            key={JSON.stringify(newFor)}
+            open
+            pane
+            projectId={newFor.projectId}
+            initialMode={newFor.mode}
+            initialIssue={newFor.issue}
+            browseRepository={newFor.browseRepository}
+            onClose={() => setNewFor(null)}
+            onCreated={onCreated}
+            mobile={false}
+          />
+        )}
       </div>
-      {newFor && (
-        <NewSessionFlow
-          key={JSON.stringify(newFor)}
-          open
-          projectId={newFor.projectId}
-          initialMode={newFor.mode}
-          initialIssue={newFor.issue}
-          browseRepository={newFor.browseRepository}
-          onClose={() => setNewFor(null)}
-          onCreated={onCreated}
-          mobile={false}
-        />
-      )}
     </div>
   );
 }
