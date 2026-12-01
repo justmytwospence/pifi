@@ -17,7 +17,7 @@ The optional GitHub catalog worker ships with the coordinator and uses the same 
 | You want | Use |
 |---|---|
 | Try it, or use it on one machine | [Local](#local-switchyard-up) |
-| An always-on server you reach from several devices | [A server](#a-server) behind a reverse proxy or a VPN, plus [hosts](#hosts) |
+| An always-on server you reach from several devices | [A server](#a-server) behind a reverse proxy or a VPN, plus [hosts](#hosts). [docker-compose.md](docker-compose.md) has a ready-to-run setup for each proxy |
 
 Three rules hold in every pattern:
 
@@ -53,6 +53,8 @@ switchyard up
 ## A server
 
 The container image runs the coordinator only. Pi never runs in it.
+
+For a complete setup with HTTPS, start from a recipe in [docker-compose.md](docker-compose.md): Caddy, Traefik, nginx, Tailscale or a Cloudflare Tunnel, each a directory you copy, fill in and start. The rest of this section describes the minimal [`deploy/compose.yaml`](../deploy/compose.yaml) and the settings every recipe uses.
 
 ```
 cd deploy

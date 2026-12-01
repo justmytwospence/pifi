@@ -58,7 +58,13 @@ export const SIDEBAR: Group[] = [
   },
   {
     label: "Running it",
-    items: [doc("deployment"), doc("auth"), doc("operations"), doc("compatibility")],
+    items: [
+      doc("deployment"),
+      doc("docker-compose"),
+      doc("auth"),
+      doc("operations"),
+      doc("compatibility"),
+    ],
   },
   {
     label: "Extending it",

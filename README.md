@@ -148,7 +148,7 @@ switchyard host install-service    # launchd on macOS, a systemd user service on
 
 Settings › Hosts › Add host shows these three commands with your token filled in. To build from source instead, see [docs/development.md](docs/development.md).
 
-[docs/deployment.md](docs/deployment.md) has recipes for Caddy, Traefik, nginx and Tailscale, a compose file, and every setting. A typed Node client for scripts and CI accompanies the release; see [docs/client-sdk.md](docs/client-sdk.md) for its API and limitations.
+[docs/docker-compose.md](docs/docker-compose.md) has ready-to-run Compose setups behind Caddy, Traefik, nginx, Tailscale or a Cloudflare Tunnel, and [docs/deployment.md](docs/deployment.md) every setting. A typed Node client for scripts and CI accompanies the release; see [docs/client-sdk.md](docs/client-sdk.md) for its API and limitations.
 
 ## Security model
 
@@ -185,6 +185,7 @@ Choose the agents you use; these two are only an example and are not required to
 | [Scopes](docs/scopes.md) | Named parts of your work; GitHub issues, worktrees for their branches, Projects board write-back |
 | [Clients](docs/clients.md) | The web app, the phone, the CLI, and herdr and tmux sessions that mirror a scope |
 | [Deployment](docs/deployment.md) | Single machine, server, reverse proxies, VPNs, hosts, environment reference, privilege model |
+| [Docker Compose recipes](docs/docker-compose.md) | Copy-and-run setups behind Caddy, Traefik, nginx, Tailscale or a Cloudflare Tunnel, and a host agent in a container |
 | [Sign-in and devices](docs/auth.md) | The owner model, single sign-on, passkeys, terminal approval, single sign-on, host enrollment, revocation |
 | [CLI](docs/cli.md) | Every `switchyard` command and credentials |
 | [Keyboard shortcuts](docs/keyboard-shortcuts.md) | Vim-style app navigation, palette controls and the `?` help sheet |

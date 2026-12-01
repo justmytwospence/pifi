@@ -1,0 +1,32 @@
+# A Switchyard host agent in a container, for a machine you manage with Compose. Most machines
+# should run the host natively instead (`switchyard host install-service`, docs/deployment.md).
+#
+#   cp .env.example .env   # set the coordinator, the secret, and the home to work in
+#   docker compose up -d --build
+#
+# Pi runs with the full privileges of the user that owns HOST_HOME: it reads and writes
+# everything that home holds. Mount the least you need, and never the Docker socket.
+# Guide: docs/docker-compose.md.
+name: switchyard-host
+services:
+  switchyard-host:
+    build:
+      context: .
+      args:
+        PI_VERSION: ${PI_VERSION:-1.7.0}
+    restart: unless-stopped
+    command: ["host", "run"]
+    # The owner of HOST_HOME (`id -u`, `id -g`), so files keep their ownership.
+    user: "${HOST_UID:?set HOST_UID in .env}:${HOST_GID:?set HOST_GID in .env}"
+    working_dir: ${HOST_HOME:?set HOST_HOME in .env}
+    volumes:
+      # The same path inside and out: the coordinator records worktree paths, and Pi's
+      # credentials, sessions, host.json and host state live in this home.
+      - ${HOST_HOME}:${HOST_HOME}
+    environment:
+      HOME: ${HOST_HOME}
+      SWITCHYARD_COORDINATOR_URL: ${SWITCHYARD_COORDINATOR_URL:?set SWITCHYARD_COORDINATOR_URL in .env}
+      # With the secret and URL set, a host without host.json enrolls itself and waits for the
+      # coordinator if it is not up yet. Without the secret, run `switchyard host enroll` first.
+      SWITCHYARD_HOST_ENROLL_SECRET: ${SWITCHYARD_HOST_ENROLL_SECRET:-}
+      SWITCHYARD_HOST_NAME: ${SWITCHYARD_HOST_NAME:-}

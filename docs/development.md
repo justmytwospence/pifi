@@ -97,4 +97,4 @@ Pushing a `v*` tag publishes a public release and deploys nothing at home (only 
 - **image:** builds the container on native linux/amd64 and linux/arm64 runners and publishes one multi-platform tag to GHCR;
 - **npm:** builds and smoke-tests both the CLI and `@spencerboucher/switchyard-client` SDK, then publishes each with npm trusted publishing (GitHub OIDC, with provenance), skipping an exact version that is already on npm. First publication of the SDK may require configuring its trusted publisher in npm; do not substitute a long-lived npm token. See [client-sdk.md](client-sdk.md).
 
-Every package shares the version in its `package.json`.
+Every package shares the version in its `package.json`. A release also bumps the image tag pinned in `deploy/` (`deploy/compose.yaml` and every recipe in `deploy/compose/`); `pnpm test:deploy` fails until they match.

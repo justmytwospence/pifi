@@ -1,5 +1,8 @@
 # Switchyard server: the coordinator in Docker Compose with persistent state.
 #
+# Complete setups with HTTPS (Caddy, Traefik, nginx, Tailscale, Cloudflare Tunnel, a host agent)
+# are in deploy/compose/; see docs/docker-compose.md. This file is the minimal base.
+#
 #   cd deploy
 #   export SWITCHYARD_PUBLIC_URL=https://switchyard.example.com   # the URL people will open
 #   mkdir -p data && sudo chown 1000:1000 data   # the container runs as uid 1000 (user "node")
