@@ -41,7 +41,7 @@ if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
   BUILD_PID=$!
 fi
 
-wait_for_image "$SHA" dev
+wait_for_image "$SHA" dev dev
 
 if [ "$REFRESH" = auto ]; then
   FRESH=$(ssh "$NUC" "find $HOMELAB/switchyard-dev/data/.dev-refresh -mmin -1440 2>/dev/null" || true)

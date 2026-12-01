@@ -46,7 +46,7 @@ up() {
   build_log=$(mktemp)
   pnpm build >"$build_log" 2>&1 &
   build_pid=$!
-  wait_for_image "$SHA" "$BRANCH"
+  wait_for_image "$SHA" "$BRANCH" "br-$SLUG"
 
   step "Starting $NAME on $NUC"
   ssh "$NUC" "mkdir -p $DIR/data && NAME=$NAME IMAGE=$IMAGE HOST=$HOST DIR=$DIR \
