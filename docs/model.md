@@ -2,10 +2,38 @@
 
 Switchyard tracks work as **branches**: a repository on a branch, with one or more agent sessions. The Sessions page lists individual sessions; the Board and mirrors show branches.
 
-```
-Sources ──annotate──> Branch ──has──> Sessions <──select── Scopes <──shown by── Clients
-(GitHub issues,       (project + branch,  (one primary,     (named parts      (web app, phone,
- Projects boards)      its worktrees)      plus extras)      of your work)     herdr, tmux)
+```mermaid
+flowchart LR
+  accTitle: The model
+  accDescr: Sources such as GitHub issues and Projects boards annotate branches. A branch, a project on a branch with its worktrees, has sessions: one primary plus extras. Each session runs on a host, in a workspace. Scopes, named parts of your work, select sessions, and clients (the web app, the phone, herdr and tmux) show scopes. Sources and clients never talk to each other; they meet at branches and sessions.
+  subgraph work["What work"]
+    direction LR
+    sources["<b>Sources</b><br/>GitHub issues,<br/>Projects boards"]
+    branch["<b>Branch</b><br/>project + branch,<br/>its worktrees"]
+    sessions["<b>Sessions</b><br/>one primary,<br/>plus extras"]
+  end
+  subgraph look["Where you look"]
+    direction LR
+    clients["<b>Clients</b><br/>web app, phone,<br/>herdr, tmux"]
+    scopes["<b>Scopes</b><br/>named parts<br/>of your work"]
+  end
+  subgraph runs["Where it runs"]
+    hosts["<b>Hosts</b><br/>a workspace per branch,<br/>Pi as your user"]
+  end
+  sources -- annotate --> branch
+  branch -- has --> sessions
+  clients -- show --> scopes
+  scopes -- select --> sessions
+  sessions -- run on --> hosts
+  classDef what fill:#3b82f61f,stroke:#3b82f6,stroke-width:1.5px
+  classDef look fill:#f59e0b1f,stroke:#d97706,stroke-width:1.5px
+  classDef where fill:#10b9811f,stroke:#059669,stroke-width:1.5px
+  class sources,branch,sessions what
+  class clients,scopes look
+  class hosts where
+  style work fill:transparent,stroke:#3b82f6,stroke-dasharray:4 4
+  style look fill:transparent,stroke:#d97706,stroke-dasharray:4 4
+  style runs fill:transparent,stroke:#059669,stroke-dasharray:4 4
 ```
 
 ## Three questions

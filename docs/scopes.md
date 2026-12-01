@@ -7,10 +7,23 @@ A scope is a named part of your work. Sessions and the Board can show one scope,
 
 A scope is not a permission: every signed-in client can open any session, whatever scope it shows.
 
-```
-Sources ──annotate──> Branch ──has──> Sessions <──select── Scopes <──shown by── Clients
-(GitHub issues,       (project + branch,                   (named parts      (web app, phone,
- Projects boards)      its worktrees)                       of your work)     herdr, tmux)
+```mermaid
+flowchart LR
+  accTitle: Where scopes sit
+  accDescr: Sources such as GitHub issues and Projects boards annotate branches, and a branch has sessions. Scopes select sessions, and clients (the web app, the phone, herdr and tmux) show scopes. Sources and clients meet only at branches and sessions.
+  sources["<b>Sources</b><br/>GitHub issues,<br/>Projects boards"]
+  branch["<b>Branch</b><br/>project + branch,<br/>its worktrees"]
+  sessions["<b>Sessions</b>"]
+  scopes["<b>Scopes</b><br/>named parts<br/>of your work"]
+  clients["<b>Clients</b><br/>web app, phone,<br/>herdr, tmux"]
+  sources -- annotate --> branch
+  branch -- has --> sessions
+  clients -- show --> scopes
+  scopes -- select --> sessions
+  classDef what fill:#3b82f61f,stroke:#3b82f6,stroke-width:1.5px
+  classDef look fill:#f59e0b1f,stroke:#d97706,stroke-width:1.5px
+  class sources,branch,sessions what
+  class clients,scopes look
 ```
 
 Sources and clients never talk to each other; both meet at branches and sessions. See [model.md](model.md) for the whole model.
