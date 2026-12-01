@@ -755,21 +755,8 @@ export function Composer({
         )}
 
         <div className={compact ? "hidden" : "contents"}>
-          {((ctx.workspace && !mobile) || activityTrackers.length > 0) && (
+          {activityTrackers.length > 0 && (
             <div data-testid="tracker-bar" className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {/* A phone has this in its header. */}
-              {ctx.workspace && openInspector && !mobile && (
-                <button
-                  type="button"
-                  data-testid="changes-pill"
-                  onClick={() => openInspector("changes")}
-                  className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2"
-                >
-                  <FileDiff aria-hidden className="size-3.5 shrink-0" />
-                  {/* Uncommitted files at the last refresh: Changes also lists commits, so zero says nothing. */}
-                  {changed > 0 ? `${changed} changed` : "Changes"}
-                </button>
-              )}
               <TrackerSlot sessionId={session.id} />
             </div>
           )}
@@ -1301,7 +1288,7 @@ export function Composer({
                 <FooterControlSlot sessionId={session.id} nowrap />
                 <FooterMetricSlot sessionId={session.id} nowrap chip />
                 <AdapterSlot sessionId={session.id} placement="composer.pill" nowrap chip />
-                <PlaceChips ctx={ctx} className="shrink-0" />
+                <PlaceChips ctx={ctx} className="shrink-0" changed={0} />
                 <span aria-hidden className="w-4 shrink-0" />
               </div>
             ) : (
@@ -1332,7 +1319,7 @@ export function Composer({
                       />
                     )}
                     <FooterControlSlot sessionId={session.id} />
-                    <PlaceChips ctx={ctx} className="ml-auto" />
+                    <PlaceChips ctx={ctx} className="ml-auto" changed={changed} />
                   </div>
                 }
                 {(metricTrackers.length > 0 || pillPanels.length > 0) && (
@@ -1490,7 +1477,16 @@ const PLACE_PILL =
  * them. They are controls like the model beside them: the project opens its files, the branch
  * its changes.
  */
-function PlaceChips({ ctx, className }: { ctx: SessionContext; className?: string }) {
+function PlaceChips({
+  ctx,
+  className,
+  changed,
+}: {
+  ctx: SessionContext;
+  className?: string;
+  /** Uncommitted files at the last refresh, shown beside the branch (a phone has it in its header). */
+  changed: number;
+}) {
   const { session, project, workspace } = ctx;
   const { openInspector } = useCodeContext();
   const branch = workspaceLabel(workspace, session.cwd);
@@ -1518,6 +1514,19 @@ function PlaceChips({ ctx, className }: { ctx: SessionContext; className?: strin
         >
           <GitBranch aria-hidden className="size-3.5 shrink-0" />
           <span className="max-w-56 truncate font-mono text-text">{branch}</span>
+        </button>
+      )}
+      {changed > 0 && (
+        <button
+          type="button"
+          data-testid="changes-pill"
+          aria-label={`${changed} changed ${changed === 1 ? "file" : "files"}. Open changes`}
+          title={`${changed} changed ${changed === 1 ? "file" : "files"}`}
+          onClick={() => openInspector?.("changes")}
+          className={PLACE_PILL}
+        >
+          <FileDiff aria-hidden className="size-3.5 shrink-0" />
+          <span className="text-text tabular-nums">{changed}</span>
         </button>
       )}
     </span>
