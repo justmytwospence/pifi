@@ -7,7 +7,7 @@ import { useFilter } from "../../prefs";
 import { errorMessage, isApiError } from "../../sync/api";
 import { isActiveProject, useSyncStore } from "../../sync/store";
 import { codeApi } from "../code/api";
-import { issueAction } from "../discovery/issueAction";
+import { issueAction, REFRESH_SOURCE_LABEL } from "../discovery/issueAction";
 import { discoveryContext, discoveryProjects, type IssueInventoryItem } from "../discovery/model";
 import {
   type IssueInventory,
@@ -67,6 +67,8 @@ export interface WorkBoard {
   actionProblem: (item: IssueInventoryItem) => string | null;
   cardActionLabel: (id: string) => string;
   cardActionDetail: (id: string) => string;
+  /** Some issues cannot start until their scope's source is synced again. */
+  needsSourceRefresh: boolean;
   cardActionProblem: (id: string) => string | null;
   canDrop: (card: BoardCard, column: BoardColumn) => { ok: true } | { ok: false; reason: string };
   /** Open a card: its session, or start its branch or issue. */
@@ -311,6 +313,10 @@ export function useWorkBoard(): WorkBoard {
       const item = allItems.find((candidate) => candidate.id === id);
       return item ? actionProblem(item) : null;
     },
+    needsSourceRefresh: allItems.some((item) => {
+      const intent = intentFor(item);
+      return intent.kind === "none" && intent.label === REFRESH_SOURCE_LABEL;
+    }),
     cardActionDetail: (id) => {
       const item = allItems.find((candidate) => candidate.id === id);
       return item ? intentFor(item).consequences.join(" · ") : "";

@@ -4,8 +4,10 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Sheet } from "../../components/ui/Overlay";
+import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { LoadingState } from "../../components/ui/states";
 import { Tabs } from "../../components/ui/Tabs";
+import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { useFilter } from "../../prefs";
 import { discoveryContext, scopeRepositoryLabel } from "../discovery/model";
@@ -14,6 +16,7 @@ import {
   BoardColumnCoverage,
   BoardIssueDetail,
   BoardIssueList,
+  BoardStartNotice,
   LayoutControl,
   RepositoryControl,
   useRestoreColumnAnchor,
@@ -47,36 +50,54 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
     (board.prefs.empty ? 1 : 0);
   return (
     <div data-testid="workboard" className="flex min-h-full min-w-0 flex-col">
-      <header className="sticky top-0 z-20 flex min-w-0 flex-col border-b border-border bg-bg safe-pt">
-        <div className="flex h-14 min-w-0 items-center gap-1 px-3">
-          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">Board</h1>
-          <IconButton
-            label={searchShown ? "Hide search" : "Show search"}
-            aria-expanded={searchShown}
-            aria-controls={searchId}
-            icon={<Search className="size-5" />}
-            onClick={() => {
-              if (searchShown) {
-                board.setPrefs({ ...board.prefs, query: "" });
-                setSearchOpen(false);
-              } else setSearchOpen(true);
-            }}
-          />
-          <Button
-            size="sm"
-            icon={<SlidersHorizontal className="size-4" />}
-            aria-label={n ? `View options, ${n} set` : "View options"}
-            onClick={() => setViewOpen(true)}
-          >
-            View
-            {n > 0 && <Badge tone="accent">{n}</Badge>}
-          </Button>
-        </div>
-        {searchShown && (
-          <div id={searchId} className="px-3 pb-2">
-            <BoardSearch board={board} />
-          </div>
-        )}
+      <header className="sticky top-0 z-20 flex min-w-0 flex-col bg-bg safe-pt">
+        <PageHeader
+          className="px-0 pointer-fine:px-0"
+          title={<h1 className={cn(TITLE, "min-w-0 flex-1 px-3.5")}>Board</h1>}
+          actions={
+            <div className="flex shrink-0 items-center pr-2">
+              <IconButton
+                label="Show search"
+                aria-expanded={false}
+                aria-controls={searchId}
+                className="size-11"
+                icon={<Search className="size-5" />}
+                onClick={() => setSearchOpen(true)}
+              />
+              <IconButton
+                label={n ? `View options, ${n} set` : "View options"}
+                className="relative size-11"
+                icon={
+                  <>
+                    <SlidersHorizontal className="size-5" />
+                    {n > 0 && (
+                      <span
+                        aria-hidden
+                        className="absolute top-2 right-2 size-1.5 rounded-full bg-accent"
+                      />
+                    )}
+                  </>
+                }
+                onClick={() => setViewOpen(true)}
+              />
+            </div>
+          }
+          search={
+            searchShown
+              ? {
+                  field: (
+                    <div id={searchId} className="min-w-0 flex-1 pl-3.5">
+                      <BoardSearch board={board} />
+                    </div>
+                  ),
+                  onCancel: () => {
+                    board.setPrefs({ ...board.prefs, query: "" });
+                    setSearchOpen(false);
+                  },
+                }
+              : null
+          }
+        />
         {board.scope && (
           <div className="px-3 pb-2">
             <button
@@ -101,7 +122,7 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
             idPrefix="work-tab"
             progress={swipe.progress}
             scrollable
-            className="border-b-0"
+            className="border-b border-border"
             value={column?.id ?? ""}
             onChange={(tab) => setPrefs({ tab })}
             tabs={board.columns.map((c) => ({
@@ -112,7 +133,6 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
           />
         )}
       </header>
-      {board.hydrated && board.prefs.layout !== "issues" && <BoardColumnCoverage board={board} />}
       {board.prefs.layout === "issues" ? (
         <BoardIssueList board={board} />
       ) : (
@@ -124,6 +144,7 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
           className="flex min-w-0 flex-1 touch-pan-y flex-col overflow-x-clip px-3 py-3"
         >
           <div ref={swipe.innerRef} className="min-h-full flex-1">
+            <BoardStartNotice board={board} className="mb-2" />
             {!board.hydrated ? (
               <LoadingState label="Loading the board…" />
             ) : board.total === 0 ? (
@@ -164,6 +185,9 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
         }
       >
         <div className="flex flex-col gap-4">
+          {board.hydrated && board.prefs.layout !== "issues" && (
+            <BoardColumnCoverage board={board} className="" />
+          )}
           <ScopeSelect allLabel="All work" labelVisible />
           <RepositoryControl board={board} />
           <LayoutControl board={board} block />

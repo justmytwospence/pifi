@@ -3,6 +3,9 @@ import { isActiveProject } from "../../sync/store";
 import { discoveryWriteBackHint, sourceNeedsRefresh } from "../scopes/describe";
 import type { IssueInventoryItem, IssueLocator } from "./model";
 
+/** Why an issue whose source is stale or missing cannot start yet. */
+export const REFRESH_SOURCE_LABEL = "Refresh the source before starting";
+
 export interface IssueActionOptions {
   instruction?: string;
   hostId?: string | null;
@@ -61,7 +64,7 @@ export function issueAction(
   const sourceScope = sourceId ? options.scopes?.[sourceId] : undefined;
   const source = sourceScope?.source;
   if ((source && sourceNeedsRefresh(source)) || (sourceId && options.scopes && !source)) {
-    return { kind: "none", label: "Refresh the source before starting", consequences: [] };
+    return { kind: "none", label: REFRESH_SOURCE_LABEL, consequences: [] };
   }
   if (
     project?.catalog?.state === "listed" &&

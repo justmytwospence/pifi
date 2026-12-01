@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef } from "react";
-import { useNavigationType } from "react-router";
+import { Link, useNavigationType } from "react-router";
+import { ROUTES } from "../../app/routes";
 import { Button } from "../../components/ui/Button";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Select } from "../../components/ui/Select";
+import { cn } from "../../lib/cn";
 import { InventoryEmpty, InventoryMore, InventoryStatus } from "../discovery/InventoryStatus";
 import { IssueList } from "../discovery/IssueList";
 import { IssuePreview } from "../discovery/IssuePreview";
@@ -167,14 +169,41 @@ export function useRestoreColumnAnchor(board: WorkBoard) {
   }, [columns, navigation, board.hydrated, key]);
 }
 
-export function BoardColumnCoverage({ board }: { board: WorkBoard }) {
+/** Said once per board instead of under every card that cannot start. */
+export function BoardStartNotice({ board, className }: { board: WorkBoard; className?: string }) {
+  if (!board.needsSourceRefresh) return null;
+  return (
+    <p
+      role="status"
+      className={cn(
+        "flex min-w-0 items-center gap-2 rounded-xl bg-warning-soft px-3 py-2 text-xs text-warning",
+        className,
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        Some issues cannot start until their source is refreshed.
+      </span>
+      <Link
+        to={ROUTES.settings("scopes")}
+        className="shrink-0 font-semibold text-text hover:underline"
+      >
+        Open scopes
+      </Link>
+    </p>
+  );
+}
+
+export function BoardColumnCoverage({
+  board,
+  className = "border-b border-border px-4 py-2",
+}: {
+  board: WorkBoard;
+  className?: string;
+}) {
   const context = discoveryContext(board.scope, Object.values(board.projects));
   const project = board.projects[board.projectId ?? context.fixedProjectId ?? ""];
   return (
-    <section
-      aria-label="Column coverage"
-      className="border-b border-border px-4 py-2 text-xs text-muted"
-    >
+    <section aria-label="Column coverage" className={cn("text-xs text-muted", className)}>
       {board.inventory.coverage === "source" || board.inventory.coverage === "pins" ? (
         <InventoryStatus inventory={board.inventory} />
       ) : project ? (

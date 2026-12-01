@@ -22,6 +22,7 @@ import {
   BoardColumnCoverage,
   BoardIssueDetail,
   BoardIssueList,
+  BoardStartNotice,
   LayoutControl,
   RepositoryControl,
   useRestoreColumnAnchor,
@@ -56,7 +57,7 @@ export function WorkBoardDesktop({ board }: { board: WorkBoard }) {
 
   return (
     <div data-testid="workboard" className="absolute inset-0 flex min-w-0 flex-col">
-      <header className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+      <header className="flex min-w-0 flex-wrap items-center gap-2 px-4 py-2.5">
         <h1 className="mr-2 text-lg font-semibold">Board</h1>
         <ScopeSelect allLabel="All work" />
         <RepositoryControl board={board} />
@@ -69,6 +70,7 @@ export function WorkBoardDesktop({ board }: { board: WorkBoard }) {
         )}
       </header>
       {board.hydrated && board.prefs.layout !== "issues" && <BoardColumnCoverage board={board} />}
+      <BoardStartNotice board={board} className="mx-4 mt-2" />
       {!board.hydrated ? (
         <LoadingState label="Loading the board…" />
       ) : board.prefs.layout === "issues" ? (
@@ -223,12 +225,12 @@ function Column({
       data-drop={drop ?? undefined}
       style={{ width: `clamp(288px, ${width}px, 360px)` }}
       className={cn(
-        "flex h-full shrink-0 flex-col rounded-lg border bg-surface-2",
+        "flex h-full shrink-0 flex-col rounded-xl border bg-surface-2/40",
         drop === "invalid"
           ? cn("border-dashed opacity-50", isOver ? "border-danger" : "border-border")
           : isOver
             ? "border-accent"
-            : "border-border",
+            : "border-transparent",
       )}
     >
       <div
@@ -238,7 +240,7 @@ function Column({
       >
         <h2
           id={headingId}
-          className="sticky top-0 z-10 flex items-center gap-2 rounded-t-lg border-b border-border bg-surface-2 px-3 py-2 text-sm font-semibold"
+          className="sticky top-0 z-10 flex items-center gap-2 rounded-t-xl bg-bg/80 px-3 py-2 text-sm font-semibold backdrop-blur-sm"
         >
           <span className="flex-1">{column.label}</span>
           {reason && (
@@ -246,7 +248,7 @@ function Column({
               {reason}
             </span>
           )}
-          <span className="rounded-full bg-surface px-2 text-xs font-medium text-muted tabular-nums">
+          <span className="text-xs font-medium text-subtle tabular-nums">
             {column.cards.length}
             <span className="sr-only"> cards</span>
           </span>
