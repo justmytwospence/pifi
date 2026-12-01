@@ -13,6 +13,7 @@ import { Link } from "react-router";
 import { cn } from "../../lib/cn";
 import { formatRelative, formatTime } from "../../lib/time";
 import { errorMessage } from "../../sync/api";
+import type { ApiMismatch } from "../../sync/apiLevel";
 import { type ConnectionState, useConnectionState, useStaleSince } from "../../sync/store";
 import { Button, buttonClasses } from "./Button";
 import { Spinner } from "./Spinner";
@@ -575,5 +576,31 @@ export function InlineError({ error }: { error: unknown }) {
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
       <span className="min-w-0 break-words">{errorMessage(error)}</span>
     </p>
+  );
+}
+
+/** Shown when this web app and the backend disagree on the API level (the two deploy apart). */
+export function ApiMismatchBanner({ mismatch }: { mismatch: ApiMismatch }) {
+  if (!mismatch) return null;
+  return (
+    <div
+      role="status"
+      className="border-b border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-text"
+    >
+      {mismatch === "web_too_old" ? (
+        <>
+          This web app is older than the backend supports, so some actions may fail.{" "}
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => window.location.reload()}
+          >
+            Reload
+          </button>
+        </>
+      ) : (
+        "The backend is older than this web app, so some actions may fail."
+      )}
+    </div>
   );
 }

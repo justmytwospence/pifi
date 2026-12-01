@@ -18,6 +18,7 @@ import type {
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { apiGet, errorMessage } from "./api";
+import type { ApiMismatch } from "./apiLevel";
 import { loadTranscriptCache } from "./cache";
 import {
   applyEvent,
@@ -53,6 +54,8 @@ export interface SyncStore extends SyncData {
   /** Server data was received during this page load. */
   synced: boolean;
   connection: ConnectionInfo;
+  /** This web app and the coordinator disagree on the API level (see apiLevel.ts). */
+  apiMismatch: ApiMismatch;
   /**
    * When the client last received data from the coordinator (ISO). Top-level so live events
    * do not change `connection`.
@@ -65,6 +68,7 @@ export interface SyncStore extends SyncData {
   applyEvent(event: EventEnvelope): void;
   applyStream(delta: StreamDelta): void;
   setConnection(patch: Partial<ConnectionInfo>): void;
+  setApiMismatch(value: ApiMismatch): void;
   /** Record that data just arrived from the coordinator. */
   markSynced(): void;
   /** Store an interaction returned by a REST acknowledgement (answer, 409 already_answered). */
@@ -113,6 +117,7 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
   hydrated: false,
   synced: false,
   connection: { state: "connecting", attempts: 0 },
+  apiMismatch: null,
   lastSyncedAt: null,
 
   hydrateFromCache(seq, state, savedAt) {
@@ -153,6 +158,9 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
   },
   setConnection(patch) {
     set((s) => ({ connection: { ...s.connection, ...patch } }));
+  },
+  setApiMismatch(value) {
+    if (get().apiMismatch !== value) set({ apiMismatch: value });
   },
   markSynced() {
     set({ lastSyncedAt: new Date().toISOString() });
@@ -354,6 +362,7 @@ export function streamsForSession(
 /* ------------------------------------------------------------------ */
 
 export const useConnection = () => useSyncStore((s) => s.connection);
+export const useApiMismatch = () => useSyncStore((s) => s.apiMismatch);
 export const useConnectionState = () => useSyncStore((s) => s.connection.state);
 /** Last sync time while the link is down; null while live so live events never re-render. */
 export const useStaleSince = () =>

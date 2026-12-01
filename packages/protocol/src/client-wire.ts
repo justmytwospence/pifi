@@ -102,6 +102,10 @@ export const ServerToClient = z.discriminatedUnion("type", [
     events: z.array(EventEnvelope),
     capabilities: z.array(z.enum(CLIENT_CAPABILITIES)).optional(),
     projectionId: z.string().optional(),
+    /** The coordinator's `WEB_API_LEVEL`; absent from coordinators that predate it. */
+    apiLevel: z.number().int().optional(),
+    /** The coordinator's `MIN_WEB_API_LEVEL`. */
+    minWebApiLevel: z.number().int().optional(),
   }),
   z.object({
     type: z.literal("snapshot"),
@@ -109,6 +113,10 @@ export const ServerToClient = z.discriminatedUnion("type", [
     state: SyncState,
     capabilities: z.array(z.enum(CLIENT_CAPABILITIES)).optional(),
     projectionId: z.string().optional(),
+    /** The coordinator's `WEB_API_LEVEL`; absent from coordinators that predate it. */
+    apiLevel: z.number().int().optional(),
+    /** The coordinator's `MIN_WEB_API_LEVEL`. */
+    minWebApiLevel: z.number().int().optional(),
   }),
   z.object({ type: z.literal("event"), event: EventEnvelope }),
   z.object({ type: z.literal("stream"), delta: StreamDelta }),

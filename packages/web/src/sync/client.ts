@@ -4,6 +4,7 @@ import {
   type ServerToClient,
 } from "@switchyard/protocol";
 import { apiGet } from "./api";
+import { apiMismatch } from "./apiLevel";
 import { clearCache, loadCache, saveCache } from "./cache";
 import { toSyncState } from "./reduce";
 import { syncStore } from "./store";
@@ -245,6 +246,7 @@ export class SyncClient {
   private acknowledge(msg: Extract<ServerToClient, { type: "snapshot" | "replay" }>): void {
     this.negotiatedCapabilities = new Set(msg.capabilities ?? []);
     this.projectionId = msg.projectionId ?? null;
+    syncStore.getState().setApiMismatch(apiMismatch(msg.apiLevel, msg.minWebApiLevel));
   }
 
   private becomeLive(): void {

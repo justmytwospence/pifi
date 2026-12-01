@@ -3,8 +3,10 @@ import {
   type ClientCapability,
   ClientToServer,
   type EventEnvelope,
+  MIN_WEB_API_LEVEL,
   type ServerToClient,
   type StreamDelta,
+  WEB_API_LEVEL,
 } from "@switchyard/protocol";
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
@@ -142,6 +144,8 @@ export class ClientHub {
         type: "replay",
         seq: current,
         events,
+        apiLevel: WEB_API_LEVEL,
+        minWebApiLevel: MIN_WEB_API_LEVEL,
         ...(conn.advertisesCapabilities
           ? {
               capabilities: [...conn.capabilities],
@@ -154,6 +158,8 @@ export class ClientHub {
         type: "snapshot",
         seq: current,
         state: this.store.syncState(),
+        apiLevel: WEB_API_LEVEL,
+        minWebApiLevel: MIN_WEB_API_LEVEL,
         ...(conn.advertisesCapabilities
           ? {
               capabilities: [...conn.capabilities],

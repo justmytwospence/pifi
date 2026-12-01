@@ -1,6 +1,7 @@
 // @module-tag slow
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MIN_WEB_API_LEVEL, WEB_API_LEVEL } from "@switchyard/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   enrollDevice,
@@ -37,6 +38,7 @@ describe("client sync", () => {
       projectionId: null,
     });
     const first = await c.inbox.waitFor((m) => m.type === "snapshot");
+    expect(first).toMatchObject({ apiLevel: WEB_API_LEVEL, minWebApiLevel: MIN_WEB_API_LEVEL });
     expect(first).toMatchObject({
       type: "snapshot",
       projectionId: "v1:adapter.slots.v1",
@@ -53,6 +55,8 @@ describe("client sync", () => {
       type: "replay",
       events: [],
       projectionId: "v1:adapter.slots.v1",
+      apiLevel: WEB_API_LEVEL,
+      minWebApiLevel: MIN_WEB_API_LEVEL,
     });
     const from = c.inbox.messages.length;
     c.send({ type: "hello", cursor, capabilities: [], projectionId: "v1:adapter.slots.v1" });

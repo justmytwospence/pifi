@@ -4,7 +4,7 @@ import { Link, Outlet, useLocation } from "react-router";
 import { CountBadge } from "../components/ui/Badge";
 import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
-import { ReconnectingBanner } from "../components/ui/states";
+import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
 import { CommandPalette } from "../features/palette/CommandPalette";
 import { KeyboardHelp } from "../features/palette/KeyboardHelp";
@@ -14,7 +14,12 @@ import { cn } from "../lib/cn";
 import { usePrefs } from "../prefs";
 import { isIos, isStandalone } from "../push";
 import { syncClient } from "../sync/client";
-import { useAttentionCount, useConnectionState, useStaleSince } from "../sync/store";
+import {
+  useApiMismatch,
+  useAttentionCount,
+  useConnectionState,
+  useStaleSince,
+} from "../sync/store";
 import { useChrome } from "./chrome";
 import { isActive, useNavLayout } from "./navigation";
 import { useAppBadge } from "./useAppBadge";
@@ -41,6 +46,7 @@ function scrollToTop(): void {
 export function AppShell() {
   const bp = useBreakpoint();
   const connState = useConnectionState();
+  const apiMismatch = useApiMismatch();
   const staleSince = useStaleSince();
   const mobile = bp === "mobile";
   useGlobalShortcuts();
@@ -61,6 +67,7 @@ export function AppShell() {
       </a>
       {!mobile && <Rail />}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <ApiMismatchBanner mismatch={apiMismatch} />
         <ReconnectingBanner
           state={connState}
           lastSyncedAt={staleSince}
