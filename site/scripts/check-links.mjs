@@ -1,26 +1,12 @@
-// Checks the built site (dist/): every doc in the repository has a page, and every internal link
-// and anchor resolves. External links are not fetched. Run after `astro build`.
+// Checks the built site (dist/): every internal link and anchor resolves (scripts/check-sources.mjs
+// checks every doc has a page). External links are not fetched. Run after `astro build`.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOC_SOURCES, REPO_ROOT } from "../src/docs-sources.ts";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const problems = [];
 
-// 1. Every doc is on the site.
-const listed = new Set(DOC_SOURCES.map((d) => d.path));
-const docs = [
-  ...readdirSync(join(REPO_ROOT, "docs"))
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => `docs/${f}`),
-  ...readdirSync(join(REPO_ROOT, "modules")).map((d) => `modules/${d}/README.md`),
-];
-for (const doc of docs) {
-  if (!listed.has(doc)) problems.push(`${doc} is not in src/docs-sources.ts`);
-}
-
-// 2. Internal links and anchors.
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -75,4 +61,4 @@ if (problems.length) {
   console.error(`\n${problems.length} link problem(s)`);
   process.exit(1);
 }
-console.log(`links ok: ${pages.length} pages, ${docs.length} docs`);
+console.log(`links ok: ${pages.length} pages`);
