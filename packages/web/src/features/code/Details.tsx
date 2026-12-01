@@ -34,7 +34,7 @@ import { useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
 
-function Section({
+export function Section({
   title,
   children,
   className,
@@ -55,7 +55,7 @@ function Section({
 export function ControlButtons({ ctx, actions }: { ctx: SessionContext; actions: SessionActions }) {
   const { canTakeover, canReturn, canStop } = actions;
   if (!canTakeover && !canReturn && !canStop) {
-    return <p className="text-sm text-muted">Manual session: no automation run controls it.</p>;
+    return null;
   }
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -130,7 +130,7 @@ function RunRow({ run }: { run: Run }) {
 function Limits({ task, run }: { task: Task; run: Run | null }) {
   const c = run?.limits ?? task.policy.continuation;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl bg-surface p-3 text-[13px]">
       <dt className="text-muted">Continuation</dt>
       <dd>{c.enabled ? "Enabled" : "Off: stops after one turn"}</dd>
       {c.enabled && (
@@ -177,9 +177,7 @@ export function TaskSection({
   const runs = useRunsForTask(task?.id);
   const tasks = useSyncStore((s) => s.tasks);
   if (!task) {
-    return (
-      <p className="text-xs text-subtle">No linked task: this session was started directly.</p>
-    );
+    return null;
   }
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -201,12 +199,12 @@ export function TaskSection({
         {task.objective ? (
           <Markdown text={task.objective} />
         ) : (
-          <p className="text-sm text-muted">No objective written.</p>
+          <p className="text-xs text-subtle">No objective written.</p>
         )}
       </Section>
       <Section title="Acceptance criteria">
         {task.acceptanceCriteria.length === 0 ? (
-          <p className="text-sm text-muted">None.</p>
+          <p className="text-xs text-subtle">None.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {task.acceptanceCriteria.map((c) => (
@@ -220,7 +218,7 @@ export function TaskSection({
       </Section>
       <Section title="Dependencies">
         {task.dependencies.length === 0 ? (
-          <p className="text-sm text-muted">None.</p>
+          <p className="text-xs text-subtle">None.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {task.dependencies.map((id) => {
@@ -247,7 +245,7 @@ export function TaskSection({
       )}
       <Section title="Run history">
         {runs.length === 0 ? (
-          <p className="text-sm text-muted">No runs yet.</p>
+          <p className="text-xs text-subtle">No runs yet.</p>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {runs.map((r) => (
@@ -366,7 +364,7 @@ function ExtensionDiagnostics({ ctx }: { ctx: SessionContext }) {
       {!caps?.adapterDevelopment && (
         <Section title={`Host catalog on ${ctx.hostName} (not session runtime)`}>
           {ctx.adapters.length === 0 ? (
-            <p className="text-sm text-muted">No adapters reported by this host.</p>
+            <p className="text-xs text-subtle">No adapters reported by this host.</p>
           ) : (
             <ul className="flex flex-col gap-1.5">
               {ctx.adapters.map((a) => (
@@ -399,11 +397,9 @@ function ExtensionDiagnostics({ ctx }: { ctx: SessionContext }) {
 function SessionIssueFact({
   ctx,
   tracked,
-  standalone,
 }: {
   ctx: SessionContext;
   tracked: ReturnType<typeof useSessionPlace>["issue"];
-  standalone?: boolean;
 }) {
   const { session, workspace } = ctx;
   const [reading, setReading] = useState(false);
@@ -441,11 +437,7 @@ function SessionIssueFact({
       </dd>
     </>
   );
-  return standalone ? (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">{fact}</dl>
-  ) : (
-    fact
-  );
+  return fact;
 }
 
 function sessionIssueKey(ctx: SessionContext, trackedId: string | undefined) {
@@ -459,13 +451,6 @@ function sessionIssueKey(ctx: SessionContext, trackedId: string | undefined) {
   ]);
 }
 
-export function SessionIssueDetails({ ctx }: { ctx: SessionContext }) {
-  const { issue } = useSessionPlace(ctx.session);
-  return (
-    <SessionIssueFact key={sessionIssueKey(ctx, issue?.id)} ctx={ctx} tracked={issue} standalone />
-  );
-}
-
 /** Project, host, branch, model and context facts for a session. */
 export function SessionFacts({ ctx }: { ctx: SessionContext }) {
   const { session, workspace, host } = ctx;
@@ -473,7 +458,7 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
   const place = useSessionPlace(session);
   const note = scopeNote(place, session);
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl bg-surface p-3 text-[13px]">
       <dt className="text-muted">Project</dt>
       <dd className="min-w-0 break-words">{ctx.project?.name ?? "None"}</dd>
       <dt className="text-muted">Host</dt>
@@ -565,17 +550,20 @@ export function MobileDetails({
         <SessionFacts ctx={ctx} />
       </Section>
       <GitHubStatus ctx={ctx} state={github} onOpen={() => openInspector?.("pr")} />
-      <Section title="Automation and control">
-        <ControlButtons ctx={ctx} actions={actions} />
-      </Section>
-      <Section title="Task">
-        <TaskSection ctx={ctx} actions={actions} showControls={false} />
-      </Section>
-      <Section title="Subagents">
-        {subagents.length === 0 ? (
-          <p className="text-sm text-muted">No subagents in the loaded transcript.</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
+      {/* A section with nothing in it is left out, not announced as empty. */}
+      {(actions.canTakeover || actions.canReturn || actions.canStop) && (
+        <Section title="Automation and control">
+          <ControlButtons ctx={ctx} actions={actions} />
+        </Section>
+      )}
+      {ctx.task && (
+        <Section title="Task">
+          <TaskSection ctx={ctx} actions={actions} showControls={false} />
+        </Section>
+      )}
+      {subagents.length > 0 && (
+        <Section title="Subagents">
+          <ul className="flex flex-col gap-1 rounded-xl bg-surface p-3">
             {subagents.map((s) =>
               s.kind === "subagent" ? (
                 <li key={s.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
@@ -590,8 +578,8 @@ export function MobileDetails({
               ) : null,
             )}
           </ul>
-        )}
-      </Section>
+        </Section>
+      )}
       {sessionPanels.length > 0 && (
         <Section title="Session panels">
           <div className="flex flex-col gap-3">

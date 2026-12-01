@@ -1,4 +1,5 @@
 import type { SessionAdaptersResult } from "@switchyard/protocol";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { ErrorState, LoadingState, UnsupportedCapability } from "../../components/ui/states";
@@ -69,10 +70,13 @@ function SessionAdapterDiagnostics({ ctx }: { ctx: SessionContext }) {
   };
   return (
     <section aria-label="Session adapters" className="flex min-w-0 flex-col gap-3">
-      <h3 className="text-sm font-semibold">Session adapters</h3>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <h3 className="flex-1 text-xs font-semibold whitespace-nowrap text-subtle">
+          Session adapters
+        </h3>
         <Button
           size="sm"
+          variant="ghost"
           onClick={result.reload}
           disabled={busy || result.loading || ctx.link !== "connected"}
         >
@@ -87,7 +91,7 @@ function SessionAdapterDiagnostics({ ctx }: { ctx: SessionContext }) {
           Reload adapters
         </Button>
       </div>
-      {reason && <p className="text-sm text-muted">{reason}</p>}
+      {reason && <p className="text-xs text-subtle">{reason}</p>}
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
@@ -112,14 +116,11 @@ export function AdapterDiagnosticsList({ result }: { result: SessionAdaptersResu
   return (
     <>
       {result.adapters.length === 0 && (
-        <p className="text-sm text-muted">No adapters enabled for this session.</p>
+        <p className="text-xs text-subtle">No adapters enabled for this session.</p>
       )}
       <ul className="flex min-w-0 flex-col gap-3">
         {result.adapters.map((a) => (
-          <li
-            key={`${a.tier}:${a.id}`}
-            className="min-w-0 rounded-md border border-border p-2 text-sm"
-          >
+          <li key={`${a.tier}:${a.id}`} className="min-w-0 rounded-xl bg-surface p-3 text-[13px]">
             <p className="font-medium break-words">{a.target.extension}</p>
             <p>
               Adapter {a.version} · Target {a.provenance.targetVersion ?? "version unknown"} ·{" "}
@@ -130,8 +131,14 @@ export function AdapterDiagnosticsList({ result }: { result: SessionAdaptersResu
             </p>
             {a.detail && <p className="break-words text-muted">{a.detail}</p>}
             {a.runtimeDetail && <p className="break-words text-muted">{a.runtimeDetail}</p>}
-            <details className="mt-1 text-xs text-muted">
-              <summary className="cursor-pointer">Source and identifiers</summary>
+            <details className="group/d mt-1 text-xs text-muted">
+              <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-subtle hover:text-text [&::-webkit-details-marker]:hidden">
+                <ChevronRight
+                  aria-hidden
+                  className="size-3.5 shrink-0 transition-transform group-open/d:rotate-90"
+                />
+                Source and identifiers
+              </summary>
               <dl className="mt-1 space-y-1 break-all">
                 <dt>Adapter ID</dt>
                 <dd>{a.id}</dd>
@@ -156,16 +163,22 @@ export function AdapterDiagnosticsList({ result }: { result: SessionAdaptersResu
           </li>
         ))}
       </ul>
-      <details className="text-xs text-muted">
-        <summary className="cursor-pointer">Runtime identifiers</summary>
+      <details className="group/d text-xs text-muted">
+        <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-subtle hover:text-text [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            aria-hidden
+            className="size-3.5 shrink-0 transition-transform group-open/d:rotate-90"
+          />
+          Runtime identifiers
+        </summary>
         <p className="break-all">Generation: {result.generation ?? "Not reported"}</p>
         <p className="break-all">Runtime: {result.runtimeId ?? "Not reported"}</p>
       </details>
-      <h4 className="text-sm font-semibold">Latest session diagnostics</h4>
-      {result.diagnostics.length === 0 ? (
-        <p className="text-sm text-muted">No diagnostics.</p>
-      ) : (
-        <ul className="flex min-w-0 flex-col gap-2 text-sm">
+      {result.diagnostics.length > 0 && (
+        <h4 className="text-xs font-semibold text-subtle">Latest session diagnostics</h4>
+      )}
+      {result.diagnostics.length === 0 ? null : (
+        <ul className="flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3 text-[13px]">
           {[...result.diagnostics]
             .sort((a, b) => b.at.localeCompare(a.at))
             .map((d, index) => (
@@ -176,8 +189,14 @@ export function AdapterDiagnosticsList({ result }: { result: SessionAdaptersResu
                 </span>
                 {d.message} <span className="text-xs text-muted">{formatRelative(d.at)}</span>
                 {d.adapterId && (
-                  <details className="text-xs text-muted">
-                    <summary className="cursor-pointer">Adapter ID</summary>
+                  <details className="group/d text-xs text-muted">
+                    <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-subtle hover:text-text [&::-webkit-details-marker]:hidden">
+                      <ChevronRight
+                        aria-hidden
+                        className="size-3.5 shrink-0 transition-transform group-open/d:rotate-90"
+                      />
+                      Adapter ID
+                    </summary>
                     {d.adapterId}
                   </details>
                 )}

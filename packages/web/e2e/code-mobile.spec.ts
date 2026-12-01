@@ -103,9 +103,8 @@ test.describe("mobile coding view", () => {
     for (const name of ["Take over", "Return to automation", "Stop"]) {
       await expect(details.getByRole("button", { name })).toHaveCount(0);
     }
-    await expect(
-      details.getByText("No linked task: this session was started directly."),
-    ).toBeVisible();
+    // A session started directly has no task: the section is left out, not announced as empty.
+    await expect(details.getByRole("region", { name: "Task" })).toHaveCount(0);
     await expect(details.getByRole("link", { name: "Open Board" })).toHaveCount(0);
 
     // Back closes the panel instead of leaving the session.
