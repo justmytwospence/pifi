@@ -49,8 +49,8 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
     (board.githubBoard && board.mode !== "stage" ? 1 : 0) +
     (board.prefs.empty ? 1 : 0);
   return (
-    <div data-testid="workboard" className="flex min-h-full min-w-0 flex-col">
-      <header className="sticky top-0 z-20 flex min-w-0 flex-col bg-bg safe-pt">
+    <div data-testid="workboard" className="absolute inset-0 flex min-w-0 flex-col">
+      <header className="z-20 flex min-w-0 shrink-0 flex-col bg-bg safe-pt">
         <PageHeader
           className="px-0 pointer-fine:px-0"
           title={<h1 className={cn(TITLE, "min-w-0 flex-1 px-3.5")}>Board</h1>}
@@ -139,9 +139,11 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
         <section
           aria-label="Board cards"
           data-board-column-root
+          data-scroll-root
           tabIndex={-1}
           {...swipe.bind}
-          className="flex min-w-0 flex-1 touch-pan-y flex-col overflow-x-clip px-3 py-3"
+          // The cards scroll on their own, under a header that stays put (as the session list does).
+          className="flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col overflow-x-clip overflow-y-auto overscroll-contain px-3 pt-3 pb-[calc(var(--shell-bottom,0px)+0.75rem)]"
         >
           <div ref={swipe.innerRef} className="min-h-full flex-1">
             <BoardStartNotice board={board} className="mb-2" />
