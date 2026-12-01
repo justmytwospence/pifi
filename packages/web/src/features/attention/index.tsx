@@ -3,6 +3,8 @@ import {
   Bell,
   BellOff,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   CircleCheck,
   ExternalLink,
   Eye,
@@ -10,15 +12,19 @@ import {
   ListTodo,
   Server,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Link, type NavigateFunction, useNavigate, useSearchParams } from "react-router";
 import { ROUTES } from "../../app/routes";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { InteractionCard, isDocumentPresentation } from "../../components/intent/InteractionCard";
 import { UNSUPPORTED_FALLBACK_COPY } from "../../components/intent/unsupported";
 import { Button, buttonClasses } from "../../components/ui/Button";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { ChipTabs } from "../../components/ui/ChipTabs";
+import { IconButton } from "../../components/ui/IconButton";
+import { Sheet } from "../../components/ui/Overlay";
+import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { ATTENTION_STATUS, StatusChip } from "../../components/ui/StatusChip";
+import { StatusGlyph } from "../../components/ui/StatusGlyph";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
 import {
   EmptyState,
@@ -59,7 +65,20 @@ const GROUP_HINT: Record<AttentionReason, string> = {
     "Idle sessions whose prompt cache is about to expire. Send a message to keep it warm.",
 };
 
-/** /attention: Needs input, Failed, Ready for review (plus unsupported and unreachable). */
+/** Position in the queue and the way to its neighbours, for the item view. */
+export interface AttentionNav {
+  position: number;
+  total: number;
+  onPrev?: () => void;
+  onNext?: () => void;
+}
+
+const count = (n: number) => <span className="text-xs tabular-nums opacity-60">{n}</span>;
+
+/**
+ * /attention: a queue of one-line items (Needs input, Failed, Ready for review, ...). An item
+ * opens in a full-height sheet on the phone and beside the list on wider screens (`?item=`).
+ */
 export default function AttentionView() {
   const all = useOpenAttention();
   const hydrated = useSyncStore((s) => s.hydrated);
@@ -67,143 +86,383 @@ export default function AttentionView() {
   const show = normalizeShow(stored);
   const setShow = (v: AttentionShow) => setStored(v);
   const items = useMemo(() => visibleAttention(all, show), [all, show]);
+  const openCount = useMemo(() => visibleAttention(all, "open").length, [all]);
   const dismissedCount = useMemo(() => visibleAttention(all, "dismissed").length, [all]);
   const groups = useMemo(() => groupAttention(items), [items]);
   const history = useAttentionHistory(show === "history");
+  const phone = useBreakpoint() === "mobile";
 
-  return (
-    <div className="flex w-full min-w-0 flex-col gap-4 px-4 pb-4 safe-pt-4 md:px-6">
-      <header className="flex min-w-0 flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-lg font-semibold">Attention</h1>
-        <SegmentedControl
-          label="Show"
-          className="max-sm:w-full max-sm:basis-full"
-          value={show}
-          onChange={setShow}
-          options={[
-            { value: "open", label: "Open" },
-            { value: "dismissed", label: "Dismissed" },
-            { value: "history", label: "History" },
-          ]}
-        />
-      </header>
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get("item");
+  const select = (id: string | null, replace = false) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (id) next.set("item", id);
+        else next.delete("item");
+        return next;
+      },
+      { replace },
+    );
+  const ordered = useMemo(() => ATTENTION_GROUPS.flatMap((r) => groups[r]), [groups]);
+  const index = ordered.findIndex((a) => a.id === selectedId);
+  const selected = index >= 0 ? ordered[index]! : null;
+
+  // An answered or dismissed item leaves the list: the next one takes its place.
+  const lastIndex = useRef(-1);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: select is rebuilt each render
+  useEffect(() => {
+    if (!hydrated) return;
+    if (index >= 0) {
+      lastIndex.current = index;
+      return;
+    }
+    if (!selectedId) {
+      if (!phone && show !== "history" && ordered[0]) select(ordered[0].id, true);
+      return;
+    }
+    const next = ordered[Math.min(Math.max(lastIndex.current, 0), ordered.length - 1)] ?? null;
+    select(next ? next.id : null, true);
+  }, [index, selectedId, ordered, phone, show, hydrated]);
+
+  const nav: AttentionNav = {
+    position: index + 1,
+    total: ordered.length,
+    onPrev: index > 0 ? () => select(ordered[index - 1]!.id, true) : undefined,
+    onNext:
+      index >= 0 && index < ordered.length - 1
+        ? () => select(ordered[index + 1]!.id, true)
+        : undefined,
+  };
+
+  const header = (
+    <PageHeader
+      className="safe-pt-1.5"
+      title={<h1 className={cn(TITLE, "min-w-0 flex-1")}>Attention</h1>}
+    >
+      <ChipTabs
+        label="Show"
+        className="pb-1"
+        value={show}
+        onChange={setShow}
+        options={[
+          { value: "open", label: "Open", badge: openCount > 0 ? count(openCount) : undefined },
+          {
+            value: "dismissed",
+            label: "Dismissed",
+            badge: dismissedCount > 0 ? count(dismissedCount) : undefined,
+          },
+          { value: "history", label: "History" },
+        ]}
+      />
+    </PageHeader>
+  );
+  const notes = (
+    <div className="flex min-w-0 flex-col gap-2 px-3.5 empty:hidden pointer-fine:px-3">
       <UnfilteredNote what="sessions" />
       <LastKnownNote
         subject="attention items"
         consequence="Answers are sent once the connection is back."
         show={hydrated}
       />
-      <section
-        aria-label="Attention items"
-        tabIndex={-1}
-        data-keyboard-scope
-        data-keyboard-default
-        className="flex min-w-0 flex-col gap-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        {show === "history" ? (
-          <div data-testid="attention-history" className="flex min-w-0 flex-col gap-2">
-            {!history.data && history.loading ? (
-              <LoadingState label="Loading history…" />
-            ) : !history.data && history.error ? (
-              <ErrorState
-                compact
-                title="Could not load history"
-                error={errorMessage(history.error)}
-                onRetry={history.reload}
-              />
-            ) : !history.data || history.data.length === 0 ? (
-              <EmptyState
-                icon={<History className="size-8" />}
-                title="No history yet"
-                description="Resolved questions, failures and reviews show up here."
-              />
-            ) : (
-              <>
-                <ul className="flex min-w-0 flex-col gap-2">
-                  {history.data.map((a) => (
-                    <li key={a.id} className="min-w-0">
-                      <HistoryRow item={a} />
-                    </li>
-                  ))}
-                </ul>
-                {history.data.length >= HISTORY_LIMIT && (
-                  <p className="text-sm text-muted">Showing the {HISTORY_LIMIT} most recent.</p>
-                )}
-              </>
-            )}
-          </div>
-        ) : !hydrated ? (
-          <LoadingState label="Loading attention…" />
-        ) : items.length === 0 ? (
-          show === "dismissed" ? (
-            <EmptyState
-              icon={<Bell className="size-8" />}
-              title="No dismissed items"
-              description="Items you dismiss stay here until their question or task is resolved."
-              action={{ label: "Show open", onClick: () => setShow("open") }}
-            />
-          ) : (
-            <EmptyState
-              icon={<Bell className="size-8" />}
-              title={dismissedCount > 0 ? "All caught up" : "Nothing needs your attention"}
-              description={
-                dismissedCount > 0
-                  ? `${dismissedCount} dismissed ${dismissedCount === 1 ? "item is" : "items are"} still open.`
-                  : "Questions, failures and finished work show up here."
-              }
-              action={
-                dismissedCount > 0
-                  ? { label: "Show dismissed", onClick: () => setShow("dismissed") }
-                  : { label: "Go to Sessions", to: ROUTES.code }
-              }
-              secondaryAction={
-                dismissedCount > 0
-                  ? { label: "Go to Sessions", to: ROUTES.code }
-                  : { label: "Go to Tasks", to: ROUTES.tasks }
-              }
-            />
-          )
+    </div>
+  );
+  let body: ReactNode;
+  if (show === "history") {
+    body = (
+      <div data-testid="attention-history" className="flex min-w-0 flex-col gap-2 px-1.5">
+        {!history.data && history.loading ? (
+          <LoadingState label="Loading history…" />
+        ) : !history.data && history.error ? (
+          <ErrorState
+            compact
+            title="Could not load history"
+            error={errorMessage(history.error)}
+            onRetry={history.reload}
+          />
+        ) : !history.data || history.data.length === 0 ? (
+          <EmptyState
+            icon={<History className="size-8" />}
+            title="No history yet"
+            description="Resolved questions, failures and reviews show up here."
+          />
         ) : (
-          ATTENTION_GROUPS.filter((r) => groups[r].length > 0).map((reason) => {
-            const info = ATTENTION_STATUS[reason];
-            const Icon = info.icon;
-            return (
-              <section
-                key={reason}
-                data-testid={`attention-group-${reason}`}
-                aria-labelledby={`att-${reason}`}
-                className="flex min-w-0 flex-col gap-2"
-              >
-                <div>
-                  <h2
-                    id={`att-${reason}`}
-                    className="flex items-center gap-2 text-base font-semibold"
-                  >
-                    <Icon aria-hidden className="size-4 text-muted" />
-                    {info.label}
-                    <span className="text-sm font-normal text-muted">
-                      ({groups[reason].length})
-                    </span>
-                  </h2>
-                  <p className="text-sm text-muted">{GROUP_HINT[reason]}</p>
-                </div>
-                <ul className="flex min-w-0 flex-col gap-2">
-                  {groups[reason].map((a) => (
-                    <li key={a.id} className="min-w-0">
-                      <AttentionRow item={a} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })
+          <>
+            <ul className="flex min-w-0 flex-col gap-2">
+              {history.data.map((a) => (
+                <li key={a.id} className="min-w-0">
+                  <HistoryRow item={a} />
+                </li>
+              ))}
+            </ul>
+            {history.data.length >= HISTORY_LIMIT && (
+              <p className="px-1 text-sm text-muted">Showing the {HISTORY_LIMIT} most recent.</p>
+            )}
+          </>
         )}
-      </section>
+      </div>
+    );
+  } else if (!hydrated) {
+    body = <LoadingState label="Loading attention…" />;
+  } else if (items.length === 0) {
+    body =
+      show === "dismissed" ? (
+        <EmptyState
+          icon={<Bell className="size-8" />}
+          title="No dismissed items"
+          description="Items you dismiss stay here until their question or task is resolved."
+          action={{ label: "Show open", onClick: () => setShow("open") }}
+        />
+      ) : (
+        <EmptyState
+          icon={<Bell className="size-8" />}
+          title={dismissedCount > 0 ? "All caught up" : "Nothing needs your attention"}
+          description={
+            dismissedCount > 0
+              ? `${dismissedCount} dismissed ${dismissedCount === 1 ? "item is" : "items are"} still open.`
+              : "Questions, failures and finished work show up here."
+          }
+          action={
+            dismissedCount > 0
+              ? { label: "Show dismissed", onClick: () => setShow("dismissed") }
+              : { label: "Go to Sessions", to: ROUTES.code }
+          }
+          secondaryAction={
+            dismissedCount > 0
+              ? { label: "Go to Sessions", to: ROUTES.code }
+              : { label: "Go to Tasks", to: ROUTES.tasks }
+          }
+        />
+      );
+  } else {
+    body = ATTENTION_GROUPS.filter((r) => groups[r].length > 0).map((reason) => {
+      const info = ATTENTION_STATUS[reason];
+      return (
+        <section
+          key={reason}
+          data-testid={`attention-group-${reason}`}
+          aria-labelledby={`att-${reason}`}
+          className="flex min-w-0 flex-col"
+        >
+          <h2
+            id={`att-${reason}`}
+            title={GROUP_HINT[reason]}
+            className="flex items-center justify-between px-2 pt-2 pb-0.5 text-xs font-semibold text-subtle"
+          >
+            <span>{info.label}</span>
+            <span className="tabular-nums">{groups[reason].length}</span>
+          </h2>
+          <ul className="flex min-w-0 flex-col">
+            {groups[reason].map((a) => (
+              <AttentionListRow
+                key={a.id}
+                item={a}
+                selected={a.id === selectedId}
+                onOpen={() => select(a.id)}
+              />
+            ))}
+          </ul>
+        </section>
+      );
+    });
+  }
+  const list = (
+    <section
+      aria-label="Attention items"
+      tabIndex={-1}
+      data-keyboard-scope
+      data-keyboard-default
+      className="flex min-w-0 flex-col gap-2 px-1.5 pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      {body}
+    </section>
+  );
+
+  if (phone) {
+    return (
+      <div className="flex w-full min-w-0 flex-col gap-1">
+        {header}
+        {notes}
+        {list}
+        <Sheet open={!!selected} onClose={() => select(null)} title="Attention item" fullHeight>
+          {selected && <AttentionRow item={selected} nav={nav} />}
+        </Sheet>
+      </div>
+    );
+  }
+  return (
+    <div className="absolute inset-0 flex min-w-0">
+      <div className="flex w-[360px] shrink-0 flex-col gap-1 border-r border-border">
+        {header}
+        {notes}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{list}</div>
+      </div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        {selected && show !== "history" ? (
+          <div className="mx-auto w-full max-w-[90ch] p-4">
+            <AttentionRow item={selected} nav={nav} />
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Bell className="size-8" />}
+            title="Nothing selected"
+            description="Choose an item on the left."
+          />
+        )}
+      </div>
     </div>
   );
 }
 
-export function AttentionRow({ item }: { item: AttentionItem }) {
+/** One fixed-height row of the queue. */
+function AttentionListRow({
+  item,
+  selected,
+  onOpen,
+}: {
+  item: AttentionItem;
+  selected: boolean;
+  onOpen: () => void;
+}) {
+  const project = useSyncStore((s) => (item.projectId ? s.projects[item.projectId] : undefined));
+  const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
+  const session = useSyncStore((s) => (item.sessionId ? s.sessions[item.sessionId] : undefined));
+  const interaction = useSyncStore((s) =>
+    item.interactionId ? s.interactions[item.interactionId] : undefined,
+  );
+  const phone = useBreakpoint() === "mobile";
+  const navigate = useNavigate();
+  const title = interaction?.title?.trim() || task?.title || session?.title || item.summary;
+  const meta = [
+    attentionMeta(project, task, session),
+    item.acknowledgedAt ? `Dismissed ${formatRelative(item.acknowledgedAt)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const row = (
+    <button
+      type="button"
+      data-testid="attention-row"
+      data-keyboard-item
+      aria-current={selected ? "true" : undefined}
+      onClick={onOpen}
+      className={cn(
+        "flex h-[60px] w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left outline-offset-[-2px] pointer-fine:h-[52px]",
+        selected ? "bg-surface-2" : "hover:bg-surface",
+      )}
+    >
+      <StatusGlyph status={ATTENTION_STATUS[item.reason]} />
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm">
+            {title}
+          </span>
+          <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle tabular-nums">
+            {formatRelative(item.createdAt)}
+          </time>
+        </span>
+        <span className="truncate text-xs leading-4 text-muted">{meta}</span>
+      </span>
+    </button>
+  );
+  if (!phone) return <li className="min-w-0">{row}</li>;
+  return (
+    <li className="min-w-0">
+      <SwipeRow
+        className="rounded-lg"
+        {...attentionSwipeActions(item, {
+          clearable: interaction?.state !== "pending",
+          sessionHref: sessionHrefOf(item),
+          navigate,
+        })}
+      >
+        {row}
+      </SwipeRow>
+    </li>
+  );
+}
+
+function sessionHrefOf(item: AttentionItem): string | null {
+  return item.sessionId
+    ? item.interactionId
+      ? ROUTES.interaction(item.sessionId, item.interactionId)
+      : ROUTES.session(item.sessionId)
+    : null;
+}
+
+async function acknowledgeItem(item: AttentionItem): Promise<void> {
+  const res = await apiPost<AttentionItem>(
+    `/api/attention/${encodeURIComponent(item.id)}/acknowledge`,
+  );
+  const next =
+    res && typeof res === "object" && "id" in res
+      ? res
+      : { ...item, acknowledgedAt: new Date().toISOString() };
+  useSyncStore.setState((s) =>
+    s.attention[item.id] ? { attention: { ...s.attention, [item.id]: next } } : {},
+  );
+}
+
+/** The phone's swipes on an item: right opens its session, left clears or dismisses it. */
+function attentionSwipeActions(
+  item: AttentionItem,
+  {
+    clearable,
+    sessionHref,
+    navigate,
+  }: { clearable: boolean; sessionHref: string | null; navigate: NavigateFunction },
+): { leading: SwipeAction[]; trailing: SwipeAction[] } {
+  const trailing: SwipeAction[] = [];
+  if (clearable) {
+    trailing.push({
+      id: "clear",
+      label: "Clear",
+      icon: <CheckCheck aria-hidden className="size-5" />,
+      tone: "green",
+      removes: true,
+      onAction: async () => {
+        try {
+          await dismissAttentionItem(item);
+          toast.success("Cleared. It is in History.");
+        } catch (e) {
+          toast.error(errorMessage(e));
+          throw e;
+        }
+      },
+    });
+  }
+  if (!item.acknowledgedAt) {
+    trailing.push({
+      id: "dismiss",
+      label: "Dismiss",
+      icon: <BellOff aria-hidden className="size-5" />,
+      tone: "gray",
+      onAction: async () => {
+        try {
+          await acknowledgeItem(item);
+          toast.success("Dismissed from the badge. Clear it to stop flagging the session.");
+        } catch (e) {
+          toast.error(errorMessage(e));
+        }
+      },
+    });
+  }
+  const leading: SwipeAction[] = sessionHref
+    ? [
+        {
+          id: "open",
+          label: "Open",
+          icon: <ExternalLink aria-hidden className="size-5" />,
+          tone: "blue",
+          onAction: () => navigate(sessionHref),
+        },
+      ]
+    : [];
+  return { leading, trailing };
+}
+
+/** One attention item in full: its question or plan, and what you can do about it. */
+export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: AttentionNav }) {
   const project = useSyncStore((s) => (item.projectId ? s.projects[item.projectId] : undefined));
   const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
   const session = useSyncStore((s) => (item.sessionId ? s.sessions[item.sessionId] : undefined));
@@ -211,8 +470,6 @@ export function AttentionRow({ item }: { item: AttentionItem }) {
   const interaction = useSyncStore((s) =>
     item.interactionId ? s.interactions[item.interactionId] : undefined,
   );
-  const phone = useBreakpoint() === "mobile";
-  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [ackError, setAckError] = useState<unknown>(null);
 
@@ -220,16 +477,7 @@ export function AttentionRow({ item }: { item: AttentionItem }) {
     setBusy(true);
     setAckError(null);
     try {
-      const res = await apiPost<AttentionItem>(
-        `/api/attention/${encodeURIComponent(item.id)}/acknowledge`,
-      );
-      const next =
-        res && typeof res === "object" && "id" in res
-          ? res
-          : { ...item, acknowledgedAt: new Date().toISOString() };
-      useSyncStore.setState((s) =>
-        s.attention[item.id] ? { attention: { ...s.attention, [item.id]: next } } : {},
-      );
+      await acknowledgeItem(item);
       toast.success("Dismissed from the badge. Clear it to stop flagging the session.");
     } catch (e) {
       setAckError(e);
@@ -275,11 +523,7 @@ export function AttentionRow({ item }: { item: AttentionItem }) {
       />
     ) : null;
 
-  const sessionHref = item.sessionId
-    ? item.interactionId
-      ? ROUTES.interaction(item.sessionId, item.interactionId)
-      : ROUTES.session(item.sessionId)
-    : null;
+  const sessionHref = sessionHrefOf(item);
   const hostOffline = !!host && host.connectivity !== "connected";
 
   let action: React.ReactNode = null;
@@ -368,87 +612,65 @@ export function AttentionRow({ item }: { item: AttentionItem }) {
   const showsCard =
     !!interaction && (item.reason === "needs_input" || item.reason === "unsupported_interaction");
 
-  // A plan awaiting approval gets the whole width: one meta line, no card around it.
-  if (
+  const plan =
     item.reason === "needs_input" &&
     interaction?.state === "pending" &&
-    isDocumentPresentation(interaction.presentation)
-  ) {
-    return (
-      <article
-        aria-label={`Plan awaiting approval: ${metaText}`}
-        tabIndex={-1}
-        data-keyboard-item
-        className="flex min-w-0 flex-col gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-          <span className="min-w-0 basis-full truncate sm:basis-auto sm:flex-1">{metaText}</span>
-          {sessionHref && (
-            <Link to={sessionHref} className={buttonClasses("ghost", "sm")}>
-              <ExternalLink aria-hidden className="size-3.5" />
-              Open session
-            </Link>
-          )}
-          <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle sm:ml-auto">
-            {formatRelative(item.createdAt)}
-          </time>
-          {!item.acknowledgedAt && (
-            <Button
-              size="sm"
-              variant="ghost"
-              busy={busy}
-              onClick={() => void acknowledge()}
-              description={ATTENTION_ACTION_HELP.dismiss}
-            >
-              Dismiss
-            </Button>
-          )}
-        </div>
-        {action}
-        {ackError !== null && (
-          <ErrorState
-            compact
-            title="Could not dismiss"
-            error={errorMessage(ackError)}
-            onRetry={() => void acknowledge()}
-          />
-        )}
-      </article>
-    );
-  }
-
-  // On the phone every item swipes: right to open its session, left to clear or dismiss it.
-  const swipeable = phone;
-  const article = (
+    isDocumentPresentation(interaction.presentation);
+  return (
     <article
-      aria-label={`${ATTENTION_STATUS[item.reason].label}: ${task?.title ?? session?.title ?? item.summary}`}
+      aria-label={
+        plan
+          ? `Plan awaiting approval: ${metaText}`
+          : `${ATTENTION_STATUS[item.reason].label}: ${task?.title ?? session?.title ?? item.summary}`
+      }
       tabIndex={-1}
-      data-keyboard-item
-      className={cn(
-        "flex min-w-0 flex-col gap-2 bg-surface p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-        !swipeable && "rounded-lg border border-border",
-      )}
+      className="flex min-w-0 flex-col gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <StatusChip kind="attention" value={item.reason} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-xs text-muted">{metaText}</span>
+      <div className="flex min-w-0 items-center gap-1">
+        <StatusGlyph status={ATTENTION_STATUS[item.reason]} className="mr-1" />
+        <span className="min-w-0 flex-1 truncate text-sm text-muted" title={metaText}>
+          {metaText}
+        </span>
         <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle">
           {formatRelative(item.createdAt)}
         </time>
+        {nav && (
+          <>
+            <span className="shrink-0 px-1.5 text-xs text-subtle tabular-nums">
+              {nav.position} of {nav.total}
+            </span>
+            <IconButton
+              label="Previous item"
+              icon={<ChevronUp className="size-4" />}
+              disabled={!nav.onPrev}
+              onClick={nav.onPrev}
+            />
+            <IconButton
+              label="Next item"
+              icon={<ChevronDown className="size-4" />}
+              disabled={!nav.onNext}
+              onClick={nav.onNext}
+            />
+          </>
+        )}
+        {sessionHref && (
+          <Link
+            to={sessionHref}
+            aria-label="Open session"
+            title="Open session"
+            className={buttonClasses("ghost", "sm", "size-9 px-0")}
+          >
+            <ExternalLink aria-hidden className="size-4" />
+          </Link>
+        )}
       </div>
       {!showsCard && <p className="min-w-0 text-sm break-words">{item.summary}</p>}
-      {action && <div className="flex min-w-0 flex-col items-start">{action}</div>}
+      {action && <div className="flex min-w-0 flex-col items-stretch">{action}</div>}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {item.reason !== "failed" && item.taskId && (
           <Link to={ROUTES.task(item.taskId)} className={buttonClasses("ghost", "sm")}>
             <ListTodo aria-hidden className="size-3.5" />
             Task
-          </Link>
-        )}
-        {sessionHref && (
-          <Link to={sessionHref} className={buttonClasses("ghost", "sm")}>
-            <ExternalLink aria-hidden className="size-3.5" />
-            Open session
           </Link>
         )}
         {item.reason === "host_unreachable" && host && (
@@ -489,56 +711,6 @@ export function AttentionRow({ item }: { item: AttentionItem }) {
       {clearFailed}
     </article>
   );
-  if (!swipeable) return article;
-  const trailing: SwipeAction[] = [];
-  if (clearable) {
-    trailing.push({
-      id: "clear",
-      label: "Clear",
-      icon: <CheckCheck aria-hidden className="size-5" />,
-      tone: "green",
-      removes: true,
-      onAction: async () => {
-        try {
-          await dismissAttentionItem(item);
-          toast.success("Cleared. It is in History.");
-        } catch (e) {
-          toast.error(errorMessage(e));
-          throw e;
-        }
-      },
-    });
-  }
-  if (!item.acknowledgedAt) {
-    trailing.push({
-      id: "dismiss",
-      label: "Dismiss",
-      icon: <BellOff aria-hidden className="size-5" />,
-      tone: "gray",
-      onAction: () => acknowledge(),
-    });
-  }
-  return (
-    <SwipeRow
-      className="rounded-lg border border-border"
-      trailing={trailing}
-      leading={
-        sessionHref
-          ? [
-              {
-                id: "open",
-                label: "Open",
-                icon: <ExternalLink aria-hidden className="size-5" />,
-                tone: "blue",
-                onAction: () => navigate(sessionHref),
-              },
-            ]
-          : []
-      }
-    >
-      {article}
-    </SwipeRow>
-  );
 }
 
 function HistoryRow({ item }: { item: AttentionItem }) {
@@ -550,7 +722,7 @@ function HistoryRow({ item }: { item: AttentionItem }) {
       aria-label={`${ATTENTION_STATUS[item.reason].label}: ${task?.title ?? session?.title ?? item.summary}`}
       tabIndex={-1}
       data-keyboard-item
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      className="flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <StatusChip kind="attention" value={item.reason} size="sm" />

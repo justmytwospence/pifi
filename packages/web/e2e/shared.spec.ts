@@ -355,14 +355,16 @@ test.describe("shared behavior", () => {
     await expect(
       page.getByText("Answer here; the answer goes to the same runtime question."),
     ).toHaveCount(0);
-    const row = page.getByRole("article").filter({ hasText: title }).first();
-    await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "Dismiss" }).click();
-    await expect(page.getByRole("article").filter({ hasText: title })).toHaveCount(0);
+    const rows = page.getByTestId("attention-row").filter({ hasText: title });
+    await rows.first().click();
+    const item = page.getByRole("article").filter({ hasText: title }).first();
+    await expect(item).toBeVisible();
+    await item.getByRole("button", { name: "Dismiss" }).click();
+    await expect(rows).toHaveCount(0);
+    // On the phone the next item takes its place in the sheet; close it to see the list.
+    if (isMobile(info)) await page.getByRole("button", { name: "Close" }).click();
     await show.getByRole("radio", { name: "Dismissed" }).click();
-    await expect(page.getByRole("article").filter({ hasText: title }).first()).toContainText(
-      "Dismissed",
-    );
+    await expect(rows.first()).toContainText("Dismissed");
     await show.getByRole("radio", { name: "History" }).click();
     await expect(page.getByTestId("attention-history")).toBeVisible();
   });
