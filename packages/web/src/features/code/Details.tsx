@@ -309,7 +309,18 @@ export function ExtensionsDisclosure({
   ctx: SessionContext;
   open?: boolean;
 }) {
-  const panels = usePanels(ctx.session.id).filter((p) => !p.contribution);
+  // A panel with nothing to draw here (no portable content, and its custom renderer cannot load
+  // because its adapter is not running) is not listed: an empty card only says "not available".
+  const panels = usePanels(ctx.session.id).filter(
+    (p) =>
+      !p.contribution &&
+      (!!p.node ||
+        !!p.mobileFallback ||
+        (!!p.webRenderer &&
+          ctx.adapters.some(
+            (a) => a.id === p.adapterId && a.status === "active" && a.webRenderer,
+          ))),
+  );
   const [open, setOpen] = useState(asked);
   useEffect(() => {
     if (asked) setOpen(true);

@@ -447,17 +447,21 @@ export function UnsupportedCapability({
   reason,
   fallback,
   className,
+  flat,
 }: {
   capability: string;
   reason: ReactNode;
   fallback?: ReactNode;
   className?: string;
+  /** Inside a card already: no box of its own. */
+  flat?: boolean;
 }) {
   return (
     <div
       role="note"
       className={cn(
-        "flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm",
+        "flex items-start gap-2 text-sm",
+        !flat && "rounded-xl bg-surface px-3 py-2",
         className,
       )}
     >

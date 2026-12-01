@@ -114,7 +114,9 @@ export function AdapterPanel({
           />
         </>
       ) : (
+        // Already inside the panel's own card: said plainly, without a second box.
         <UnsupportedCapability
+          flat
           capability="This panel"
           reason={
             mobile ? "Its custom renderer is desktop-only." : "Its custom renderer is unavailable."
