@@ -3,6 +3,8 @@ import {
   ArrowUp,
   Camera,
   FileDiff,
+  FolderGit2,
+  GitBranch,
   ImagePlus,
   MessageSquare,
   Mic,
@@ -71,6 +73,7 @@ import {
   SUBAGENT_READ_ONLY,
   sendModes,
   sendPlan,
+  workspaceLabel,
 } from "./model";
 import { ContextRing, EffortControl, MobileModelEffortControl, ModelControl } from "./PiControls";
 import { ResumeDialog, TreeDialog } from "./SessionCommandDialogs";
@@ -1260,7 +1263,9 @@ export function Composer({
             </div>
           </div>
 
-          {(pills ||
+          {/* Desktop always has this line: it also says which project and branch Pi works in. */}
+          {(!mobile ||
+            pills ||
             (controls && session.model) ||
             controlTrackers.length > 0 ||
             metricTrackers.length > 0 ||
@@ -1296,14 +1301,12 @@ export function Composer({
                 <FooterControlSlot sessionId={session.id} nowrap />
                 <FooterMetricSlot sessionId={session.id} nowrap chip />
                 <AdapterSlot sessionId={session.id} placement="composer.pill" nowrap chip />
+                <PlaceChips ctx={ctx} className="shrink-0" />
                 <span aria-hidden className="w-4 shrink-0" />
               </div>
             ) : (
               <div data-testid="status-footer" className="flex min-w-0 flex-col gap-0.5 px-0.5">
-                {(pills ||
-                  (controls && session.model) ||
-                  controlTrackers.length > 0 ||
-                  (!pills && modelSummary(session))) && (
+                {
                   <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                     {pills ? (
                       <div
@@ -1329,8 +1332,9 @@ export function Composer({
                       />
                     )}
                     <FooterControlSlot sessionId={session.id} />
+                    <PlaceChips ctx={ctx} className="ml-auto" />
                   </div>
-                )}
+                }
                 {(metricTrackers.length > 0 || pillPanels.length > 0) && (
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
                     <FooterMetricSlot sessionId={session.id} />
@@ -1475,5 +1479,32 @@ function SlashHint({ onClose, className }: { onClose?: () => void; className?: s
         )}
       </div>
     </div>
+  );
+}
+
+/** Where Pi works: the project and the branch, under the conversation where a terminal shows them. */
+function PlaceChips({ ctx, className }: { ctx: SessionContext; className?: string }) {
+  const { session, project, workspace } = ctx;
+  const branch = workspaceLabel(workspace, session.cwd);
+  return (
+    <span
+      data-testid="session-place"
+      className={cn("inline-flex min-w-0 items-center gap-2.5 px-1 text-xs text-muted", className)}
+    >
+      {project && (
+        <span className="inline-flex min-w-0 items-center gap-1" title={`Project: ${project.name}`}>
+          <FolderGit2 aria-hidden className="size-3.5 shrink-0 text-subtle" />
+          <span className="sr-only">Project </span>
+          <span className="max-w-40 truncate">{project.name}</span>
+        </span>
+      )}
+      {branch && (
+        <span className="inline-flex min-w-0 items-center gap-1" title={`Branch: ${branch}`}>
+          <GitBranch aria-hidden className="size-3.5 shrink-0 text-subtle" />
+          <span className="sr-only">Branch </span>
+          <span className="max-w-56 truncate font-mono">{branch}</span>
+        </span>
+      )}
+    </span>
   );
 }

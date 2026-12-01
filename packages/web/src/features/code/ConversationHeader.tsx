@@ -6,8 +6,6 @@ import {
   Bot,
   CircleDot,
   EllipsisVertical,
-  FolderGit2,
-  GitBranch,
   Hand,
   Info,
   Link2,
@@ -30,7 +28,7 @@ import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip
 import { useSyncStore } from "../../sync/store";
 import { ATTENTION_ACTION_HELP } from "../attention/logic";
 import { type SessionContext, useElementWidth } from "./hooks";
-import { AUTOMATION_LABEL, scopeNote, workspaceLabel } from "./model";
+import { AUTOMATION_LABEL, scopeNote } from "./model";
 import { useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
 import type { Surface } from "./surface";
@@ -184,7 +182,7 @@ export function ConversationHeader({
   surface?: { value: Surface; onChange: (v: Surface) => void } | null;
   onOpenTree?: () => void;
 }) {
-  const { session, project, workspace, task } = ctx;
+  const { session, task } = ctx;
   const navigate = useNavigate();
   const scopes = useSyncStore((st) => st.scopes);
   const [ref, width] = useElementWidth<HTMLElement>();
@@ -240,20 +238,6 @@ export function ConversationHeader({
         data-testid="session-meta"
         className="flex min-w-0 shrink items-center justify-end gap-x-1.5"
       >
-        {wide(900) && (
-          <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle max-w-36">
-            <FolderGit2 aria-hidden className="size-3.5 shrink-0" />
-            <span className="sr-only">Project </span>
-            <span className="truncate">{project?.name ?? "No project"}</span>
-          </span>
-        )}
-        {wide(560) && (
-          <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle max-w-44">
-            <GitBranch aria-hidden className="size-3.5 shrink-0" />
-            <span className="sr-only">Branch </span>
-            <span className="truncate font-mono">{workspaceLabel(workspace, session.cwd)}</span>
-          </span>
-        )}
         {(wide(760) || ctx.link !== "connected") && <HostChip ctx={ctx} />}
         {place.issue && wide(760) && (
           <a
