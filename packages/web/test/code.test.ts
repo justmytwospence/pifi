@@ -391,14 +391,14 @@ describe("session navigator", () => {
 
   it("converts old presentation preferences and preserves independent choices", () => {
     for (const [layout, groupBy] of [
-      ["recent", "none"],
+      ["recent", "status"],
       ["projects", "project"],
       ["where", "host"],
       ["hosts", "host"],
       ["status", "status"],
-      ["unknown", "none"],
-      ["constructor", "none"],
-      ["__proto__", "none"],
+      ["unknown", "status"],
+      ["constructor", "status"],
+      ["__proto__", "status"],
     ] as const) {
       expect(
         readNavPresentation({ layout, sorts: { [layout === "hosts" ? "where" : layout]: "name" } }),
@@ -409,10 +409,18 @@ describe("session navigator", () => {
       sort: "created",
     });
     expect(readNavPresentation({ groupBy: "bad", sort: "bad" })).toEqual({
-      groupBy: "none",
+      groupBy: "status",
       sort: "activity",
     });
-    expect(readNavPresentation(null)).toEqual({ groupBy: "none", sort: "activity" });
+    expect(readNavPresentation(null)).toEqual({ groupBy: "status", sort: "activity" });
+  });
+
+  it("reads a stored ungrouped list from before rev 1 as grouped by status", () => {
+    expect(readNavPresentation({ groupBy: "none" }).groupBy).toBe("status");
+  });
+
+  it("keeps None once chosen after rev 1", () => {
+    expect(readNavPresentation({ groupBy: "none", rev: 1 }).groupBy).toBe("none");
   });
 });
 
@@ -1477,8 +1485,8 @@ describe("status buckets", () => {
     const list = buildSessionList(base, { filter: "current", query: "", groupBy: "status" });
     expect(list.sections.map((g) => g.label)).toEqual([
       "Needs input",
-      "Working",
       "Ready to review",
+      "Working",
     ]);
     expect(STATUS_BUCKETS[0]?.value).toBe("needs_input");
   });

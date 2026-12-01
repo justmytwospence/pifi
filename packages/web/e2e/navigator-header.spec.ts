@@ -44,18 +44,22 @@ async function headerProblems(page: Page): Promise<string[]> {
       `${e.tagName.toLowerCase()}[${(e.getAttribute("aria-label") ?? e.textContent ?? "").trim().slice(0, 30)}]`;
     const els = [
       ...root.querySelectorAll(
-        "h2, button, select, label, input, [data-testid^='filter-count'], [data-testid='where-chip'] > span",
+        "h2, button, select, label, input, [data-chip-scroll], [data-testid^='filter-count'], [data-testid='where-chip'] > span",
       ),
     ].filter((e) => {
       const r = e.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
+      // Chips scroll inside their row by design; the row itself is checked.
+      return r.width > 0 && r.height > 0 && !e.parentElement?.closest("[data-chip-scroll]");
     });
     const out: string[] = [];
     for (const e of els) {
       const r = e.getBoundingClientRect();
       if (r.left < box.left - 0.5 || r.right > box.right + 0.5)
         out.push(`${name(e)} leaves the header`);
-      const truncates = getComputedStyle(e).textOverflow === "ellipsis" || e.tagName === "SELECT";
+      const truncates =
+        getComputedStyle(e).textOverflow === "ellipsis" ||
+        e.tagName === "SELECT" ||
+        e.hasAttribute("data-chip-scroll");
       if (!truncates && e.scrollWidth > e.clientWidth + 1) out.push(`${name(e)} clips its text`);
     }
     for (let i = 0; i < els.length; i++) {
@@ -130,7 +134,8 @@ test.describe("Sessions navigator header", () => {
     const headingBox = (await header.getByRole("heading", { name: "Sessions" }).boundingBox())!;
     const filtersBox = (await nav.getByTestId("session-filters").boundingBox())!;
     expect(filtersBox.y).toBeGreaterThan(headingBox.y);
-    await expect(nav.getByRole("list", { name: "Sessions" })).toBeVisible();
+    // Sessions are grouped by status by default.
+    await expect(nav.getByTestId("session-group").first()).toBeVisible();
     const filters = nav.getByRole("radiogroup", { name: "Session filter" });
     const active = filters.getByRole("radio", { name: /^Active/ });
     const attention = filters.getByRole("radio", { name: /^Needs input/ });
@@ -161,6 +166,13 @@ test.describe("Sessions navigator header", () => {
     await expect(nav.getByTestId("filter-count-active")).toHaveText("1");
     // One filter clears on its own; Clear appears once two are set.
     await expect(nav.getByTestId("clear-filters")).toHaveCount(0);
+    if (phone) {
+      // On the phone the search field takes the title row; Cancel puts the scope back and
+      // clears the query. Needs input is the second filter there.
+      await nav.getByTestId("toggle-search").tap();
+      await expect(header.getByRole("searchbox")).toHaveCount(0);
+      await attention.tap();
+    }
 
     // A selected view is highlighted with its own clear.
     const v = await api("POST", "/api/scopes", {
@@ -198,7 +210,8 @@ test.describe("Sessions navigator header", () => {
     await page.getByRole("menuitemcheckbox", { name: "Show session details" }).click();
     await expect(long.getByTestId("row-where")).toHaveText(`herdr default on ${state.hostName}`);
 
-    // The location picker works in the default ungrouped list.
+    // The location picker works in an ungrouped list.
+    await chooseGroup(page, /^None\b/);
     await filterLocation(page, `herdr default on ${state.hostName}`);
     await expect(nav.getByTestId("session-group")).toHaveCount(0);
     await expect(nav.getByTestId("where-chip")).toContainText(`herdr default on ${state.hostName}`);
@@ -275,7 +288,7 @@ test.describe("Sessions navigator header", () => {
   }, info) => {
     const phone = viewportOf(info) === "mobile";
     const branch = `presentation-${uid(info)}`;
-    const title = `A long primary session title that wraps onto two lines ${branch}`;
+    const title = `A long primary session title that is cut to one line ${branch}`;
     const first = await api("POST", "/api/branches/open", {
       projectId: state.projectId,
       branch,
@@ -349,8 +362,14 @@ test.describe("Sessions navigator header", () => {
           const lineHeight = await row
             .getByTestId("session-title")
             .evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight));
-          expect(titleBox.height).toBeGreaterThan(lineHeight * 1.5);
-          expect(titleBox.height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+          // Rows have one height: the title stays on one line and ends in an ellipsis.
+          expect(titleBox.height).toBeLessThanOrEqual(lineHeight + 1);
+          expect(
+            await row
+              .getByTestId("session-title")
+              .evaluate((el) => el.scrollWidth > el.clientWidth),
+          ).toBe(true);
+          expect((await row.boundingBox())!.height).toBe((await sibling.boundingBox())!.height);
           expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(timeBox.x + 1);
           expect(
             Math.abs((await row.boundingBox())!.x - (await sibling.boundingBox())!.x),

@@ -53,7 +53,8 @@ test.describe("phone gestures", () => {
     const sheet = page.getByTestId("action-sheet");
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("menuitem", { name: "Rename" })).toBeVisible();
-    await page.getByRole("button", { name: "Cancel" }).click();
+    // The sheet's Cancel (the header's search has one too).
+    await page.getByRole("button", { name: "Cancel" }).last().click();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(/\/code$/);
   });

@@ -28,19 +28,19 @@ import {
 import { Link, useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
 import { ActionSheet } from "../../components/ui/ActionSheet";
-import { TONE_CLASSES, TONE_TEXT } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ChipTabs } from "../../components/ui/ChipTabs";
 import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { Spinner } from "../../components/ui/Spinner";
+import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import {
   REVIEW_STATUS,
   RUNTIME_STATUS,
   StatusChip,
   type StatusInfo,
 } from "../../components/ui/StatusChip";
+import { StatusGlyph } from "../../components/ui/StatusGlyph";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
@@ -104,6 +104,8 @@ interface NavPrefs {
   showSubagents: boolean;
   showSessionDetails: boolean;
   needsInputFirst: boolean;
+  /** 1 once the list has been changed since grouping by status became the default. */
+  rev?: number;
 }
 
 const FILTER_VALUES = ["active", "attention", "current", "archived"] as const;
@@ -112,7 +114,7 @@ function defaultPrefs(): NavPrefs {
   return {
     filter: "active",
     query: "",
-    groupBy: "none",
+    groupBy: "status",
     sort: "activity",
     showSubagents: false,
     showSessionDetails: false,
@@ -141,7 +143,8 @@ export function Navigator({
 }: NavigatorProps) {
   const screen = variant === "screen";
   const defaults = defaultPrefs();
-  const [stored, setPrefs] = useFilter<NavPrefs>(screen ? "sessionList" : "navigator", defaults);
+  const [stored, storePrefs] = useFilter<NavPrefs>(screen ? "sessionList" : "navigator", defaults);
+  const setPrefs = (next: NavPrefs) => storePrefs({ ...next, rev: 1 });
   const prefs = {
     filter: readNavFilter(stored.filter ?? defaults.filter),
     query: stored.query ?? defaults.query,
@@ -476,7 +479,7 @@ export function Navigator({
     );
   } else {
     body = (
-      <div className="flex min-w-0 flex-col gap-4 pb-4">
+      <div className="flex min-w-0 flex-col gap-2 pb-4">
         {list.sections.map((section) => {
           const host = section.hostId ? hostsMap[section.hostId] : null;
           const location: Where | null =
@@ -526,6 +529,30 @@ export function Navigator({
     </button>
   );
 
+  const searchField = (
+    <div className="relative min-w-0 flex-1">
+      <Search
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle"
+      />
+      <TextInput
+        type="search"
+        aria-label="Search sessions"
+        data-keyboard-search
+        placeholder="Search sessions"
+        title={screen ? undefined : `Search everything: ${isMac() ? "⌘K" : "Ctrl+K"}`}
+        value={prefs.query}
+        autoFocus={screen && searchOpen && !prefs.query}
+        onChange={(e) => setPrefs({ ...prefs, query: e.target.value })}
+        className="h-9 rounded-lg border-transparent bg-surface pl-8"
+      />
+    </div>
+  );
+  const closeSearch = () => {
+    setSearchOpen(false);
+    if (prefs.query) setPrefs({ ...prefs, query: "" });
+  };
+
   return (
     <nav
       data-testid="navigator"
@@ -537,142 +564,85 @@ export function Navigator({
       style={style}
       className={cn("flex min-h-0 min-w-0 flex-col bg-bg", className)}
     >
-      <div data-testid="navigator-header" className="@container shrink-0 border-b border-border">
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-1.5 px-2.5 py-2">
-          <h2 className="col-start-1 row-start-1 min-w-0 text-lg font-semibold tracking-tight @min-[320px]:text-[20px]">
-            Sessions
-          </h2>
-          {ready && (
-            <div className="col-span-3 col-start-1 row-start-2 min-w-0 @min-[320px]:col-span-1 @min-[320px]:col-start-2 @min-[320px]:row-start-1">
-              {scopePicker}
-            </div>
-          )}
-          {screen && ready && (
-            <IconButton
-              data-testid="toggle-search"
-              label="Search sessions"
-              aria-expanded={searchShown}
-              className="col-start-3 row-start-1 size-11"
-              icon={<Search aria-hidden className="size-[18px]" />}
-              onClick={() => {
-                if (searchShown) {
-                  setSearchOpen(false);
-                  if (prefs.query) setPrefs({ ...prefs, query: "" });
-                } else setSearchOpen(true);
-              }}
-            />
-          )}
-          <Button
-            data-testid="new-session"
-            size="sm"
-            variant="primary"
-            aria-label="New session"
-            className="col-start-4 row-start-1 rounded-lg"
-            icon={<Plus aria-hidden className="size-4" />}
-            onClick={() => onNewSession()}
-            disabled={!canStart}
-            title={
-              hydrated && hosts.length === 0
-                ? "Connect a host to start sessions"
-                : hydrated && projectList.length === 0
-                  ? "Connect GitHub to start project sessions"
-                  : undefined
-            }
-          >
-            New
-          </Button>
-          {ready && searchShown && (
-            <div className="relative col-span-full row-start-3 @min-[320px]:row-start-2">
-              <Search
-                aria-hidden
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle"
-              />
-              <TextInput
-                type="search"
-                aria-label="Search sessions"
-                data-keyboard-search
-                placeholder="Search sessions"
-                title={screen ? undefined : `Search everything: ${isMac() ? "⌘K" : "Ctrl+K"}`}
-                value={prefs.query}
-                autoFocus={screen && searchOpen && !prefs.query}
-                onChange={(e) => setPrefs({ ...prefs, query: e.target.value })}
-                className="pl-8"
-              />
-            </div>
-          )}
-          {ready && (
+      <div data-testid="navigator-header" className="shrink-0">
+        <PageHeader
+          title={
+            <h2 aria-label="Sessions" className="flex min-w-0 flex-1">
+              {ready ? scopePicker : <span className={TITLE}>Sessions</span>}
+            </h2>
+          }
+          actions={
             <>
-              <div
-                data-testid="session-filters"
-                className={cn(
-                  "col-span-full min-w-0 @min-[320px]:pr-12",
-                  searchShown
-                    ? "row-start-4 @min-[320px]:row-start-3"
-                    : "row-start-3 @min-[320px]:row-start-2",
-                )}
-              >
-                {/* Below 240 px the four segments do not fit: a native picker takes over. */}
-                <select
-                  aria-label="Session filter"
-                  data-testid="session-filter-select"
-                  value={prefs.filter}
-                  onChange={(e) =>
-                    setPrefs({ ...prefs, filter: e.currentTarget.value as NavFilter })
-                  }
-                  className="tap min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-2 text-sm @min-[240px]:hidden"
-                >
-                  {filterOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.count === null ? o.label : `${o.label} (${o.count})`}
-                    </option>
-                  ))}
-                </select>
-                <div className="hidden @min-[240px]:block">
-                  <SegmentedControl
-                    label="Session filter"
-                    block
-                    className="min-w-0 [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:flex-col [&>button]:gap-0 [&>button]:px-0.5 [&>button]:text-[11px] [&>button:nth-of-type(2)]:flex-[1.3] @min-[400px]:[&>button]:flex-row @min-[400px]:[&>button]:gap-1.5 @min-[400px]:[&>button]:text-[13px]"
-                    options={filterOptions.map(({ count, ...option }) => ({
-                      ...option,
-                      badge: <FilterCount value={option.value} count={count} />,
-                    }))}
-                    value={prefs.filter}
-                    onChange={(v) => setPrefs({ ...prefs, filter: v })}
-                  />
-                </div>
-              </div>
-              <div
-                className={cn(
-                  "col-start-4 row-start-2 justify-self-end",
-                  searchShown ? "@min-[320px]:row-start-3" : "@min-[320px]:row-start-2",
-                )}
-              >
-                <Menu
-                  label="View options"
-                  items={viewItems}
-                  trigger={(p) => (
-                    <IconButton
-                      {...p}
-                      size="sm"
-                      label="View options"
-                      className="size-11"
-                      icon={<SlidersHorizontal aria-hidden className="size-[18px]" />}
-                    />
-                  )}
+              {screen && ready && (
+                <IconButton
+                  data-testid="toggle-search"
+                  label="Search sessions"
+                  aria-expanded={false}
+                  className="size-11 pointer-fine:size-9"
+                  icon={<Search aria-hidden className="size-5" />}
+                  onClick={() => setSearchOpen(true)}
                 />
-              </div>
+              )}
+              <button
+                type="button"
+                data-testid="new-session"
+                aria-label="New session"
+                className="tap inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-55 pointer-fine:size-8"
+                onClick={() => onNewSession()}
+                disabled={!canStart}
+                title={
+                  hydrated && hosts.length === 0
+                    ? "Connect a host to start sessions"
+                    : hydrated && projectList.length === 0
+                      ? "Connect GitHub to start project sessions"
+                      : "New session"
+                }
+              >
+                <Plus aria-hidden className="size-5" />
+              </button>
             </>
+          }
+          search={
+            screen && ready && searchShown
+              ? { field: searchField, onCancel: closeSearch, cancelTestId: "toggle-search" }
+              : null
+          }
+        >
+          {!screen && ready && <div className="flex pb-1.5">{searchField}</div>}
+          {ready && (
+            <div data-testid="session-filters" className="flex min-w-0 items-center gap-1 pb-1">
+              <ChipTabs
+                className="flex-1"
+                label="Session filter"
+                options={filterOptions.map(({ count, ...option }) => ({
+                  ...option,
+                  badge: <FilterCount value={option.value} count={count} />,
+                }))}
+                value={prefs.filter}
+                onChange={(v) => setPrefs({ ...prefs, filter: v })}
+              />
+              <Menu
+                label="View options"
+                items={viewItems}
+                trigger={(p) => (
+                  <IconButton
+                    {...p}
+                    size="sm"
+                    label="View options"
+                    className="size-11 shrink-0 pointer-fine:size-8"
+                    icon={<SlidersHorizontal aria-hidden className="size-[18px]" />}
+                  />
+                )}
+              />
+            </div>
           )}
           {ready && (whereName || anyFilter) && (
-            <div
-              data-testid="navigator-filters"
-              className="col-span-full flex min-w-0 items-center gap-2"
-            >
+            <div data-testid="navigator-filters" className="flex min-w-0 items-center gap-2 pb-1">
               {whereName && <RunLocationChip value={whereName} onClear={() => setWhere(null)} />}
               {clearButton}
             </div>
           )}
-        </div>
+        </PageHeader>
         <ScopeDialog
           editing={editingScope}
           onClose={() => setEditingScope(null)}
@@ -721,12 +691,12 @@ export function Navigator({
   );
 }
 
-const SECTION_HEADING = "text-xs font-semibold text-muted";
+const SECTION_HEADING = "text-xs font-semibold text-subtle";
 
 function FilterCount({ value, count }: { value: string; count: number | null }) {
   if (count === null) return null;
   return (
-    <span data-testid={`filter-count-${value}`} className="text-xs tabular-nums text-muted">
+    <span data-testid={`filter-count-${value}`} className="text-xs tabular-nums opacity-60">
       {count}
     </span>
   );
@@ -752,17 +722,11 @@ function ViewFilter({
     <div
       data-testid="scope-chip"
       data-active={scope ? "true" : undefined}
-      className="relative flex h-11 min-w-0 max-w-40 items-center rounded-lg bg-surface-2 pointer-fine:h-9 @min-[320px]:max-w-[84px] @min-[360px]:max-w-28"
+      className="relative flex h-11 w-fit max-w-full min-w-0 items-center pointer-fine:h-9"
     >
-      <span
-        aria-hidden
-        className={cn(
-          "pointer-events-none flex min-w-0 items-center gap-1 px-2 text-[13px] font-medium",
-          scope ? "text-accent" : "text-muted",
-        )}
-      >
-        <span className="truncate">{scope?.name ?? "Scope"}</span>
-        <ChevronDown className="size-3 shrink-0" />
+      <span aria-hidden className="pointer-events-none flex min-w-0 items-center gap-1.5">
+        <span className={TITLE}>{scope?.name ?? "All sessions"}</span>
+        <ChevronDown className="size-4 shrink-0 text-subtle" />
       </span>
       <select
         aria-label="Scope"
@@ -906,28 +870,6 @@ const BADGE_TONE = {
 
 const NO_BADGES: ReturnType<typeof useSessionBadges>[string] = [];
 
-/** A row's state as a mark: the icon's shape and a spoken label, colour only reinforcing. */
-function StatusMark({ status }: { status: StatusInfo }) {
-  const Icon = status.icon;
-  return (
-    <span
-      data-testid="row-status"
-      title={status.label}
-      className={cn(
-        "inline-flex size-5 shrink-0 items-center justify-center rounded-md @min-[304px]:size-6",
-        TONE_CLASSES[status.tone],
-      )}
-    >
-      {status.spin ? (
-        <Spinner className={"size-3.5"} />
-      ) : (
-        <Icon aria-hidden className={cn("size-3.5", status.pulse && "motion-safe:animate-pulse")} />
-      )}
-      <span className="sr-only">{status.label}</span>
-    </span>
-  );
-}
-
 function SessionGroup({
   section,
   groupBy,
@@ -946,7 +888,7 @@ function SessionGroup({
   const count = section.rows.filter((row) => !row.outside).length;
   return (
     <section data-testid="session-group" aria-labelledby={headingId} className="min-w-0">
-      <div className="flex min-w-0 items-center gap-1.5 px-1.5">
+      <div className="flex min-w-0 items-center gap-1.5 px-2 pt-2 pb-0.5">
         <h3
           id={headingId}
           title={section.label}
@@ -957,7 +899,7 @@ function SessionGroup({
         {section.hostState && section.hostState !== "connected" && (
           <StatusChip kind="host" value={section.hostState} size="sm" />
         )}
-        <span className="shrink-0 text-xs text-muted tabular-nums">
+        <span className="shrink-0 text-xs text-subtle tabular-nums">
           {count}
           <span className="sr-only"> {count === 1 ? "session" : "sessions"}</span>
         </span>
@@ -1009,6 +951,7 @@ function SessionRowContent({
   badges,
   scopeName,
   outsideLabel,
+  activity,
 }: {
   row: NavRow;
   groupBy: NavGrouping;
@@ -1017,6 +960,8 @@ function SessionRowContent({
   badges: typeof NO_BADGES;
   scopeName: string | null;
   outsideLabel: RowProps["outsideLabel"];
+  /** The last-activity time, beside the title. */
+  activity: ReactNode;
 }) {
   const { session, where, issue } = row;
   const status = row.attention ? RUNTIME_STATUS.waiting_input : rowStatusFor(row);
@@ -1028,99 +973,87 @@ function SessionRowContent({
   ]
     .filter(Boolean)
     .join(" · ");
+  const meta = [identity, issue ? `#${issue.number}` : null].filter(Boolean).join(" · ");
   const preview =
     showDetails || pending?.trim() || session.runtime === "failed"
       ? rowPreview(session, pending)
       : null;
+  const showPreview = !!preview && preview.trim() !== session.title.trim();
   return (
     <>
-      <StatusMark status={status} />
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span
-          data-testid="session-title"
-          className="line-clamp-2 break-words text-sm leading-5 font-semibold @min-[304px]:text-[15px]"
-          title={session.title}
-        >
-          {session.title}
-        </span>
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs leading-4 text-muted @min-[304px]:flex-nowrap">
-          {identity && (
-            <span className="min-w-0 flex-[0_1_auto] truncate" title={identity}>
-              {identity}
-            </span>
-          )}
-          {issue && (
-            <span className="shrink-0 tabular-nums" title={issue.title}>
-              #{issue.number}
-            </span>
-          )}
-          {(identity || issue) && (
-            <span aria-hidden className="hidden shrink-0 text-subtle @min-[304px]:inline">
-              ·
-            </span>
-          )}
-          <span aria-hidden className={cn("min-w-0 shrink-0 font-medium", TONE_TEXT[status.tone])}>
-            {status.label}
-          </span>
-        </span>
-        {showDetails && where && (groupBy !== "host" || where.kind === "terminal") && (
+      <StatusGlyph data-testid="row-status" status={status} />
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+        <span className="flex min-w-0 items-baseline gap-2">
           <span
-            data-testid="row-where"
-            title={where.label}
-            className="flex min-w-0 items-center gap-1.5 text-xs text-muted"
+            data-testid="session-title"
+            className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm"
+            title={session.title}
           >
-            {where.kind === "terminal" ? (
-              <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
-            ) : (
-              <Server aria-hidden className="size-3.5 shrink-0" />
-            )}
-            <span className="truncate">{where.label}</span>
+            {session.title}
           </span>
-        )}
-        {preview && preview.trim() !== session.title.trim() && (
-          <span data-testid="row-preview" className="truncate text-xs text-muted" title={preview}>
-            {preview}
-          </span>
-        )}
-        {(row.leaves || row.outside || badges.length > 0) && (
-          <span
-            data-testid="row-annotations"
-            className="flex min-w-0 flex-wrap gap-1 text-xs text-muted"
-          >
-            {row.leaves && (
-              <span
-                data-testid="row-no-issue"
-                className="rounded bg-surface-2 px-1.5"
-                title={`In ${scopeName ?? "this scope"} only while it is live. Pin it or link an issue to keep it.`}
-              >
-                No issue
-              </span>
-            )}
-            {row.outside && (
-              <span
-                data-testid="row-outside"
-                data-reason={row.outside}
-                className="min-w-0 truncate rounded bg-surface-2 px-1.5"
-                title="Listed because it is open"
-              >
-                {outsideLabel(row.outside)}
-              </span>
-            )}
-            {badges.map((b) => (
-              <span
-                key={`${b.adapterId}:${b.id}`}
-                data-testid="row-badge"
-                title={b.text}
-                className={cn(
-                  "min-w-0 truncate rounded bg-surface-2 px-1.5",
-                  BADGE_TONE[b.tone ?? "muted"],
-                )}
-              >
-                {b.text}
-              </span>
-            ))}
-          </span>
-        )}
+          {activity}
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
+          {showDetails && where && (groupBy !== "host" || where.kind === "terminal") && (
+            <span
+              data-testid="row-where"
+              title={where.label}
+              className="flex max-w-[45%] shrink-0 items-center gap-1"
+            >
+              {where.kind === "terminal" ? (
+                <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
+              ) : (
+                <Server aria-hidden className="size-3.5 shrink-0" />
+              )}
+              <span className="truncate">{where.label}</span>
+            </span>
+          )}
+          {showPreview ? (
+            <span
+              data-testid="row-preview"
+              className={cn("min-w-0 flex-1 truncate", pending?.trim() && "text-warning")}
+              title={preview}
+            >
+              {preview}
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
+              {meta || "\u00a0"}
+            </span>
+          )}
+          {row.leaves && (
+            <span
+              data-testid="row-no-issue"
+              className="shrink-0 rounded bg-surface-2 px-1.5"
+              title={`In ${scopeName ?? "this scope"} only while it is live. Pin it or link an issue to keep it.`}
+            >
+              No issue
+            </span>
+          )}
+          {row.outside && (
+            <span
+              data-testid="row-outside"
+              data-reason={row.outside}
+              className="max-w-[40%] shrink-0 truncate rounded bg-surface-2 px-1.5"
+              title="Listed because it is open"
+            >
+              {outsideLabel(row.outside)}
+            </span>
+          )}
+          {badges.slice(0, 2).map((b) => (
+            <span
+              key={`${b.adapterId}:${b.id}`}
+              data-testid="row-badge"
+              title={b.text}
+              className={cn(
+                "max-w-[30%] shrink-0 truncate rounded bg-surface-2 px-1.5",
+                BADGE_TONE[b.tone ?? "muted"],
+              )}
+            >
+              {b.text}
+            </span>
+          ))}
+        </span>
       </span>
     </>
   );
@@ -1204,8 +1137,8 @@ function SessionRow({
         state={BACK_STATE}
         aria-current={selected ? "page" : undefined}
         className={cn(
-          "tap flex min-w-0 items-start gap-2 rounded-lg px-1.5 py-2 outline-offset-[-2px]",
-          selected ? "bg-accent-soft" : "hover:bg-surface-2",
+          "flex h-[60px] min-w-0 items-center gap-3 rounded-lg px-2 outline-offset-[-2px] pointer-fine:h-[52px]",
+          selected ? "bg-surface-2" : "hover:bg-surface",
           swipeable && cn(LONG_PRESS_CLASS, "sy-press-row"),
         )}
       >
@@ -1217,16 +1150,18 @@ function SessionRow({
           badges={badges}
           scopeName={scopeName}
           outsideLabel={outsideLabel}
+          activity={
+            <time
+              data-testid="row-activity"
+              dateTime={valid ? activity.toISOString() : undefined}
+              title={activityLabel}
+              className="max-w-16 shrink-0 truncate text-xs text-subtle tabular-nums"
+            >
+              <span aria-hidden>{shortActivity(at, now)}</span>
+              <span className="sr-only">{activityLabel}</span>
+            </time>
+          }
         />
-        <time
-          data-testid="row-activity"
-          dateTime={valid ? activity.toISOString() : undefined}
-          title={activityLabel}
-          className="max-w-16 shrink-0 truncate text-right text-xs leading-5 text-muted tabular-nums"
-        >
-          <span aria-hidden>{shortActivity(at, now)}</span>
-          <span className="sr-only">{activityLabel}</span>
-        </time>
       </Link>
       {swipeable && (
         <button

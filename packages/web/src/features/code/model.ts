@@ -227,7 +227,7 @@ export const NAV_SORTS: { value: NavSort; label: string; hint: string }[] = [
   { value: "activity", label: "Recent activity", hint: "Latest activity first" },
   { value: "created", label: "Newest", hint: "Most recently started first" },
   { value: "name", label: "Name", hint: "A to Z" },
-  { value: "status", label: "Status", hint: "Waiting and running first" },
+  { value: "status", label: "Status", hint: "Needs you first" },
 ];
 
 export function readNavPresentation(stored: unknown): { groupBy: NavGrouping; sort: NavSort } {
@@ -249,8 +249,11 @@ export function readNavPresentation(stored: unknown): { groupBy: NavGrouping; so
     : oldLayout === "hosts"
       ? sorts.where
       : undefined;
+  const groupBy = validGroup ? (prefs.groupBy as NavGrouping) : (layouts.get(oldLayout) ?? "none");
+  // Before rev 1 the list was ungrouped by default; it now groups by status until you choose.
+  const rev = typeof prefs.rev === "number" ? prefs.rev : 0;
   return {
-    groupBy: validGroup ? (prefs.groupBy as NavGrouping) : (layouts.get(oldLayout) ?? "none"),
+    groupBy: rev < 1 && groupBy === "none" ? "status" : groupBy,
     sort: validSort(prefs.sort) ? prefs.sort : validSort(oldSort) ? oldSort : "activity",
   };
 }
@@ -260,16 +263,16 @@ export type StatusBucket = "needs_input" | "failed" | "running" | "review" | "id
 export const STATUS_BUCKETS: { value: StatusBucket; label: string; short: string }[] = [
   { value: "needs_input", label: "Needs input", short: "needs you" },
   { value: "failed", label: "Failed", short: "failed" },
-  { value: "running", label: "Working", short: "working" },
   { value: "review", label: "Ready to review", short: "to review" },
+  { value: "running", label: "Working", short: "working" },
   { value: "idle", label: "Idle", short: "idle" },
 ];
 
 const BUCKET_RANK: Record<StatusBucket, number> = {
   needs_input: 0,
   failed: 1,
-  running: 2,
-  review: 3,
+  review: 2,
+  running: 3,
   idle: 4,
 };
 

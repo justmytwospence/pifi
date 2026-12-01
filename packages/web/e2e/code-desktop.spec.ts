@@ -701,15 +701,19 @@ test.describe("desktop coding view", () => {
     const projectHeading = nav
       .getByTestId("session-group")
       .getByRole("heading", { name: /Demo project/ });
+    // Grouped by status by default.
+    const statusHeading = nav
+      .getByTestId("session-group")
+      .getByRole("heading", { name: /Needs input/ });
     await expect(projectHeading).toHaveCount(0);
-    await expect(nav.getByRole("list", { name: "Sessions" })).toBeVisible();
+    await expect(statusHeading).toBeVisible();
     await expect(nav.getByRole("link", { name: /Question session/ })).toBeVisible();
 
     await page.reload();
-    await expect(nav.getByRole("list", { name: "Sessions" })).toBeVisible();
+    await expect(statusHeading).toBeVisible();
 
     await nav.getByRole("button", { name: "View options" }).click();
-    await expect(page.getByRole("menuitemradio", { name: /^None\b/ })).toHaveAttribute(
+    await expect(page.getByRole("menuitemradio", { name: /^Status\b/ }).first()).toHaveAttribute(
       "aria-checked",
       "true",
     );
