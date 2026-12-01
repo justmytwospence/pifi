@@ -33,6 +33,7 @@ import {
   screenTail,
   shortSocketPath,
 } from "./rpc-process.js";
+import { probePty } from "./terminal/spawn-helper.js";
 import type { PiTransport } from "./transport.js";
 import type { BridgeEvent, PiUiRequest, PiUiResponseBody } from "./types.js";
 
@@ -53,15 +54,20 @@ export function terminalExtensionPath(): string {
   return resolveDist("bridge/switchyard-terminal.js");
 }
 
-/** Whether this machine can run terminal sessions (node-pty loads, the holder is built). */
+let terminalProbed = false;
+
+/**
+ * Whether this machine can run terminal sessions: the holder is built and node-pty really starts
+ * a pseudo-terminal (probed once per process; a failure is probed again, since it can be fixed
+ * while the agent runs).
+ */
 export function terminalSupport(): { ok: true } | { ok: false; reason: string } {
-  try {
-    createRequire(import.meta.url)("node-pty");
-  } catch (err) {
-    return { ok: false, reason: `node-pty is not available: ${(err as Error).message}` };
-  }
   const holder = holderScriptPath();
   if (!existsSync(holder)) return { ok: false, reason: `Terminal holder not built: ${holder}` };
+  if (terminalProbed) return { ok: true };
+  const reason = probePty(createRequire(import.meta.url));
+  if (reason) return { ok: false, reason };
+  terminalProbed = true;
   return { ok: true };
 }
 

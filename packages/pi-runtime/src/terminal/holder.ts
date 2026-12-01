@@ -19,6 +19,7 @@ import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LineSplitter } from "../bridge/lines.js";
+import { ensureSpawnHelper } from "./spawn-helper.js";
 
 const require = createRequire(import.meta.url);
 
@@ -67,21 +68,6 @@ const EXIT_WAIT_MS = 5 * 60_000;
 export const HOLDER_QUEUE_FULL =
   "Pi's Switchyard extension is not connected and too many commands are waiting";
 
-/** node-pty's prebuilt `spawn-helper` must be executable; some installs drop the mode bits. */
-export function ensureSpawnHelper(req: NodeJS.Require = require): void {
-  try {
-    const root = dirname(req.resolve("node-pty/package.json"));
-    for (const p of [
-      join(root, "prebuilds", `${process.platform}-${process.arch}`, "spawn-helper"),
-      join(root, "build", "Release", "spawn-helper"),
-    ]) {
-      if (existsSync(p) && (statSync(p).mode & 0o111) === 0) chmodSync(p, 0o755);
-    }
-  } catch {
-    // node-pty reports its own error on spawn
-  }
-}
-
 function signalName(signal: number): string {
   for (const [name, n] of Object.entries(constants.signals)) if (n === signal) return name;
   return String(signal);
@@ -124,7 +110,7 @@ export function lastScreenLines(
 }
 
 export function runHolder(cfg: HolderConfig): void {
-  ensureSpawnHelper();
+  ensureSpawnHelper(require);
   const pty = require("node-pty") as PtyModule;
   const { Terminal } = require("@xterm/headless") as typeof import("@xterm/headless");
   const { SerializeAddon } =

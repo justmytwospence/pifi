@@ -15,11 +15,11 @@ The herdr and tmux sessions that show these sessions as tabs are [clients](clien
 
 ## Turning it off
 
-Terminal sessions are on by default. To run a host's sessions over RPC, set `"terminalSessions": false` in its `host.json` or `SWITCHYARD_TERMINAL_SESSIONS=0`, and restart the host agent. The agent logs `terminal sessions enabled` at start, or the reason they are unavailable (for example `node-pty is not available`), in which case sessions run over RPC.
+Terminal sessions are on by default. To run a host's sessions over RPC, set `"terminalSessions": false` in its `host.json` or `SWITCHYARD_TERMINAL_SESSIONS=0`, and restart the host agent. At start the agent starts a real pseudo-terminal and lets it go, then logs `terminal sessions enabled`, or the reason they are unavailable (for example `node-pty is not available`, or `node-pty cannot start a terminal`), in which case sessions run over RPC.
 
 Requirements:
 
-- `node-pty`, an optional native dependency. It ships prebuilt binaries for macOS; on Linux it compiles on install (python3, make and a C++ compiler). The container image includes it.
+- `node-pty`, an optional native dependency. It ships prebuilt binaries for macOS; on Linux it compiles on install (python3, make and a C++ compiler). The container image includes it. npm may install it without running its install script, which leaves its `spawn-helper` not executable; the agent and each holder set that right themselves before starting a terminal.
 - A coordinator that relays terminals (this version or later). An older coordinator simply never opens a terminal.
 
 ## Using it
