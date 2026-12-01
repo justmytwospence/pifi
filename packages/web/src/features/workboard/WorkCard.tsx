@@ -7,7 +7,6 @@ import {
   type Ref,
   useState,
 } from "react";
-import { TONE_TEXT } from "../../components/ui/Badge";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
 import { REVIEW_STATUS, RUNTIME_STATUS, type StatusInfo } from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
@@ -203,19 +202,7 @@ export function WorkCard({
           </span>
         )}
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-          {status && (
-            <>
-              <StatusGlyph status={status} size="sm" />
-              <span className={cn("shrink-0 font-medium", TONE_TEXT[status.tone])}>
-                {status.label}
-              </span>
-              {facts.length > 0 && (
-                <span aria-hidden className="text-subtle">
-                  ·
-                </span>
-              )}
-            </>
-          )}
+          {status && <StatusGlyph status={status} size="sm" />}
           <span className="min-w-0 flex-1 truncate">
             {facts.map((f, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of facts

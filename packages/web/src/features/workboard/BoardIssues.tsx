@@ -1,3 +1,4 @@
+import { Info, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { Link, useNavigationType } from "react-router";
 import { ROUTES } from "../../app/routes";
@@ -173,35 +174,49 @@ export function useRestoreColumnAnchor(board: WorkBoard) {
 export function BoardStartNotice({ board, className }: { board: WorkBoard; className?: string }) {
   if (!board.needsSourceRefresh) return null;
   return (
-    <p
+    <Link
       role="status"
+      to={ROUTES.settings("scopes")}
+      title="Some issues cannot start until their source is refreshed. Open Scopes to sync it."
       className={cn(
-        "flex min-w-0 items-center gap-2 rounded-xl bg-warning-soft px-3 py-2 text-xs text-warning",
+        "inline-flex h-7 w-fit shrink-0 items-center gap-1.5 rounded-full bg-warning-soft px-2.5 text-xs font-medium text-warning hover:underline",
         className,
       )}
     >
-      <span className="min-w-0 flex-1">
-        Some issues cannot start until their source is refreshed.
-      </span>
-      <Link
-        to={ROUTES.settings("scopes")}
-        className="shrink-0 font-semibold text-text hover:underline"
-      >
-        Open scopes
-      </Link>
-    </p>
+      <TriangleAlert aria-hidden className="size-3.5" />
+      Source needs a refresh
+    </Link>
   );
 }
 
 export function BoardColumnCoverage({
   board,
   className = "border-b border-border px-4 py-2",
+  hint,
 }: {
   board: WorkBoard;
   className?: string;
+  /** Desktop header: what the columns cover is a hint on an icon, not a line of text. */
+  hint?: boolean;
 }) {
   const context = discoveryContext(board.scope, Object.values(board.projects));
   const project = board.projects[board.projectId ?? context.fixedProjectId ?? ""];
+  const listed = board.inventory.coverage === "source" || board.inventory.coverage === "pins";
+  if (hint && !listed) {
+    const text = project
+      ? `Known work in ${project.name}. Switch to Issue list to browse issues.`
+      : KNOWN_WORK_COVERAGE;
+    return (
+      <span
+        role="note"
+        aria-label={text}
+        title={text}
+        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-surface-2 hover:text-text"
+      >
+        <Info aria-hidden className="size-4" />
+      </span>
+    );
+  }
   return (
     <section aria-label="Column coverage" className={cn("text-xs text-muted", className)}>
       {board.inventory.coverage === "source" || board.inventory.coverage === "pins" ? (

@@ -979,6 +979,7 @@ function SessionRowContent({
       ? rowPreview(session, pending)
       : null;
   const showPreview = !!preview && preview.trim() !== session.title.trim();
+  const showWhere = showDetails && !!where && (groupBy !== "host" || where.kind === "terminal");
   return (
     <>
       <StatusGlyph data-testid="row-status" status={status} />
@@ -993,67 +994,69 @@ function SessionRowContent({
           </span>
           {activity}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
-          {showDetails && where && (groupBy !== "host" || where.kind === "terminal") && (
-            <span
-              data-testid="row-where"
-              title={where.label}
-              className="flex max-w-[45%] shrink-0 items-center gap-1"
-            >
-              {where.kind === "terminal" ? (
-                <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
-              ) : (
-                <Server aria-hidden className="size-3.5 shrink-0" />
-              )}
-              <span className="truncate">{where.label}</span>
-            </span>
-          )}
-          {showPreview ? (
-            <span
-              data-testid="row-preview"
-              className={cn("min-w-0 flex-1 truncate", pending?.trim() && "text-warning")}
-              title={preview}
-            >
-              {preview}
-            </span>
-          ) : (
-            <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
-              {meta || "\u00a0"}
-            </span>
-          )}
-          {row.leaves && (
-            <span
-              data-testid="row-no-issue"
-              className="shrink-0 rounded bg-surface-2 px-1.5"
-              title={`In ${scopeName ?? "this scope"} only while it is live. Pin it or link an issue to keep it.`}
-            >
-              No issue
-            </span>
-          )}
-          {row.outside && (
-            <span
-              data-testid="row-outside"
-              data-reason={row.outside}
-              className="max-w-[40%] shrink-0 truncate rounded bg-surface-2 px-1.5"
-              title="Listed because it is open"
-            >
-              {outsideLabel(row.outside)}
-            </span>
-          )}
-          {badges.slice(0, 2).map((b) => (
-            <span
-              key={`${b.adapterId}:${b.id}`}
-              data-testid="row-badge"
-              title={b.text}
-              className={cn(
-                "max-w-[30%] shrink-0 truncate rounded bg-surface-2 px-1.5",
-                BADGE_TONE[b.tone ?? "muted"],
-              )}
-            >
-              {b.text}
-            </span>
-          ))}
-        </span>
+        {(showWhere || showPreview || meta || row.leaves || row.outside || badges.length > 0) && (
+          <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
+            {showWhere && where && (
+              <span
+                data-testid="row-where"
+                title={where.label}
+                className="flex max-w-[45%] shrink-0 items-center gap-1"
+              >
+                {where.kind === "terminal" ? (
+                  <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
+                ) : (
+                  <Server aria-hidden className="size-3.5 shrink-0" />
+                )}
+                <span className="truncate">{where.label}</span>
+              </span>
+            )}
+            {showPreview ? (
+              <span
+                data-testid="row-preview"
+                className={cn("min-w-0 flex-1 truncate", pending?.trim() && "text-warning")}
+                title={preview}
+              >
+                {preview}
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
+                {meta}
+              </span>
+            )}
+            {row.leaves && (
+              <span
+                data-testid="row-no-issue"
+                className="shrink-0 rounded bg-surface-2 px-1.5"
+                title={`In ${scopeName ?? "this scope"} only while it is live. Pin it or link an issue to keep it.`}
+              >
+                No issue
+              </span>
+            )}
+            {row.outside && (
+              <span
+                data-testid="row-outside"
+                data-reason={row.outside}
+                className="max-w-[40%] shrink-0 truncate rounded bg-surface-2 px-1.5"
+                title="Listed because it is open"
+              >
+                {outsideLabel(row.outside)}
+              </span>
+            )}
+            {badges.slice(0, 2).map((b) => (
+              <span
+                key={`${b.adapterId}:${b.id}`}
+                data-testid="row-badge"
+                title={b.text}
+                className={cn(
+                  "max-w-[30%] shrink-0 truncate rounded bg-surface-2 px-1.5",
+                  BADGE_TONE[b.tone ?? "muted"],
+                )}
+              >
+                {b.text}
+              </span>
+            ))}
+          </span>
+        )}
       </span>
     </>
   );

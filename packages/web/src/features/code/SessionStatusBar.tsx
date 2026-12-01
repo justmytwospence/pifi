@@ -39,10 +39,10 @@ const ACTION_ICON: Record<SessionStatusAction, LucideIcon> = {
   return: Bot,
 };
 const TONE = {
-  neutral: { row: "border-border-strong bg-surface-2", icon: "text-muted" },
-  info: { row: "border-info bg-surface-2", icon: "text-info" },
-  warning: { row: "border-warning bg-warning-soft", icon: "text-warning" },
-  danger: { row: "border-danger bg-danger-soft", icon: "text-danger" },
+  neutral: { row: "border-border-strong text-text", icon: "text-muted" },
+  info: { row: "border-info/40 text-text", icon: "text-info" },
+  warning: { row: "border-transparent bg-warning-soft text-text", icon: "text-warning" },
+  danger: { row: "border-transparent bg-danger-soft text-text", icon: "text-danger" },
 } as const;
 
 /** The session's one status line, directly above the composer: one message, one action. */
@@ -95,38 +95,44 @@ export function SessionStatusBar({
             Policies: {protectionLabel(ctx.session)}
           </p>
         )}
-      <div
-        data-testid="session-status"
-        data-kind={status.kind}
-        role={status.tone === "danger" ? "alert" : "status"}
-        className={cn(
-          "mx-auto flex w-full max-w-[80ch] min-w-0 items-center gap-2 rounded-md border-l-2 px-3 py-1.5 text-sm",
-          tone.row,
-        )}
-      >
-        {status.pending ? (
-          <Spinner className={cn("size-4 shrink-0", tone.icon)} />
-        ) : (
-          <Icon aria-hidden className={cn("size-4 shrink-0", tone.icon)} />
-        )}
-        <span className="min-w-0 flex-1 break-words">{status.text}</span>
-        {status.link && (
-          <TextLink to={status.link.to} size="xs" className="shrink-0">
-            {status.link.label}
-          </TextLink>
-        )}
-        {act && run && (
-          <Button
-            size="sm"
-            variant={act.kind === "return" ? "secondary" : "primary"}
-            className="shrink-0"
-            icon={ActIcon ? <ActIcon className="size-3.5" /> : undefined}
-            busy={busy}
-            onClick={run}
-          >
-            {act.label}
-          </Button>
-        )}
+      {/* The conversation ends in this marker: a rule on each side, the state between them. */}
+      <div className="mx-auto flex w-full max-w-[80ch] min-w-0 items-center gap-3">
+        <span aria-hidden className="h-px min-w-3 flex-1 bg-border" />
+        <div
+          data-testid="session-status"
+          data-kind={status.kind}
+          role={status.tone === "danger" ? "alert" : "status"}
+          className={cn(
+            "flex max-w-full min-w-0 items-center gap-2 rounded-2xl border py-1 pr-1 pl-3 text-xs",
+            !(act && run) && "pr-3",
+            tone.row,
+          )}
+        >
+          {status.pending ? (
+            <Spinner className={cn("size-4 shrink-0", tone.icon)} />
+          ) : (
+            <Icon aria-hidden className={cn("size-3.5 shrink-0", tone.icon)} />
+          )}
+          <span className="min-w-0 break-words">{status.text}</span>
+          {status.link && (
+            <TextLink to={status.link.to} size="xs" className="shrink-0">
+              {status.link.label}
+            </TextLink>
+          )}
+          {act && run && (
+            <Button
+              size="sm"
+              variant={act.kind === "return" ? "secondary" : "primary"}
+              className="h-7 shrink-0 rounded-full px-3 text-xs"
+              icon={ActIcon ? <ActIcon className="size-3.5" /> : undefined}
+              busy={busy}
+              onClick={run}
+            >
+              {act.label}
+            </Button>
+          )}
+        </div>
+        <span aria-hidden className="h-px min-w-3 flex-1 bg-border" />
       </div>
     </div>
   );

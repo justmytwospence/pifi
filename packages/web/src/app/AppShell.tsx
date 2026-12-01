@@ -190,25 +190,27 @@ function Rail() {
             className="flex h-9 items-center gap-3 px-3 text-xs text-muted"
             title={`Connection: ${conn.label}`}
           >
-            {conn.spin ? (
-              <Spinner
-                className={cn(
-                  "size-4",
-                  conn.tone === "warning" && "text-warning",
-                  conn.tone === "info" && "text-info",
-                )}
-              />
-            ) : (
-              <ConnIcon
-                aria-hidden
-                className={cn(
-                  "size-4 shrink-0",
-                  conn.tone === "success" && "text-success",
-                  conn.tone === "warning" && "text-warning",
-                  conn.tone === "danger" && "text-danger",
-                )}
-              />
-            )}
+            <span className="flex size-5 shrink-0 items-center justify-center">
+              {conn.spin ? (
+                <Spinner
+                  className={cn(
+                    "size-4",
+                    conn.tone === "warning" && "text-warning",
+                    conn.tone === "info" && "text-info",
+                  )}
+                />
+              ) : (
+                <ConnIcon
+                  aria-hidden
+                  className={cn(
+                    "size-4 shrink-0",
+                    conn.tone === "success" && "text-success",
+                    conn.tone === "warning" && "text-warning",
+                    conn.tone === "danger" && "text-danger",
+                  )}
+                />
+              )}
+            </span>
             <span
               className={cn(
                 "sy-motion min-w-0 truncate transition-opacity duration-200",

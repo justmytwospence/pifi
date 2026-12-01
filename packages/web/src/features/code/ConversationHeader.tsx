@@ -230,17 +230,18 @@ export function ConversationHeader({
       </h1>
       <div
         data-testid="session-meta"
-        className="flex min-w-0 shrink items-center justify-end gap-x-3"
+        className="flex min-w-0 shrink items-center justify-end gap-x-2.5"
       >
         <StatusChip kind="runtime" value={session.runtime} size="sm" className="shrink-0" />
         <ControlChip ctx={ctx} className="shrink-0" />
+        {wide(560) && <span aria-hidden className="h-4 w-px shrink-0 bg-border-strong" />}
         {wide(900) && (
-          <span className="max-w-32 min-w-0 truncate text-xs text-muted">
+          <span className="max-w-32 min-w-0 truncate text-xs font-medium text-text">
             {project?.name ?? "No project"}
           </span>
         )}
         {wide(560) && (
-          <span className="inline-flex max-w-44 min-w-0 items-center gap-1 text-xs text-muted">
+          <span className="inline-flex h-6 max-w-44 min-w-0 items-center gap-1 rounded-md bg-surface-2 px-1.5 text-xs text-muted">
             <GitBranch aria-hidden className="size-3.5 shrink-0" />
             <span className="sr-only">Branch </span>
             <span className="truncate font-mono">{workspaceLabel(workspace, session.cwd)}</span>

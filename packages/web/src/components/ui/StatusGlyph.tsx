@@ -69,18 +69,7 @@ function shape(kind: GlyphKind): ReactNode {
         </>
       );
     case "stopped":
-      return (
-        <rect
-          x={3}
-          y={3}
-          width={10}
-          height={10}
-          rx={2.5}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-        />
-      );
+      return <rect x={3} y={3} width={10} height={10} rx={2.5} fill="currentColor" />;
     case "none":
       return <circle {...RING} strokeDasharray="2.5 2.5" />;
     default:
@@ -130,6 +119,7 @@ export function StatusGlyph({
 
 const DOT: Record<Tone, string> = {
   neutral: "bg-subtle",
+  strong: "bg-text",
   info: "bg-info",
   success: "bg-success",
   warning: "bg-warning",

@@ -65,12 +65,11 @@ export function WorkBoardDesktop({ board }: { board: WorkBoard }) {
         <BoardSearch board={board} className="w-56 max-w-full" />
         {board.prefs.layout !== "issues" && board.githubBoard && <ColumnsControl board={board} />}
         {board.prefs.layout !== "issues" && <EmptyWorktreesToggle board={board} />}
-        {board.scope && (
-          <p className="ml-auto truncate text-xs text-subtle">{board.describe(board.scope)}</p>
+        <BoardStartNotice board={board} />
+        {board.hydrated && board.prefs.layout !== "issues" && (
+          <BoardColumnCoverage board={board} hint className="basis-full" />
         )}
       </header>
-      {board.hydrated && board.prefs.layout !== "issues" && <BoardColumnCoverage board={board} />}
-      <BoardStartNotice board={board} className="mx-4 mt-2" />
       {!board.hydrated ? (
         <LoadingState label="Loading the board…" />
       ) : board.prefs.layout === "issues" ? (
@@ -158,12 +157,16 @@ export function EmptyWorktreesToggle({ board }: { board: WorkBoard }) {
     <button
       type="button"
       aria-pressed={board.prefs.empty}
-      title="Worktrees with no session, issue or pull request"
+      aria-label={`${board.prefs.empty ? "Hide" : "Show"} ${n} ${n === 1 ? "worktree" : "worktrees"} without a session`}
       onClick={() => board.setPrefs({ ...board.prefs, empty: !board.prefs.empty })}
-      className="rounded-md px-2 py-1 text-xs text-subtle hover:bg-surface-2 hover:text-fg"
+      title={`${board.prefs.empty ? "Hide" : "Show"} ${n} ${n === 1 ? "worktree" : "worktrees"} with no session, issue or pull request`}
+      className={cn(
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
+        board.prefs.empty ? "bg-text text-bg" : "bg-surface text-muted hover:text-text",
+      )}
     >
-      {board.prefs.empty ? "Hide" : "Show"} {n} {n === 1 ? "worktree" : "worktrees"} without a
-      session
+      Empty worktrees
+      <span className="tabular-nums opacity-60">{n}</span>
     </button>
   );
 }

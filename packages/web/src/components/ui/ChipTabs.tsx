@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 
 export interface ChipOption<T extends string> {
@@ -26,6 +26,24 @@ export function ChipTabs<T extends string>({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const idx = options.findIndex((o) => o.value === value);
+  // Chips that continue past an edge fade out there instead of being cut off.
+  const [fade, setFade] = useState({ left: false, right: false });
+  const measure = () => {
+    const el = root.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setFade((f) => (f.left === left && f.right === right ? f : { left, right }));
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measure reads the element, not state
+  useEffect(() => {
+    measure();
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [options.length]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: keep the selection in view when it changes
   useEffect(() => {
     root.current
@@ -38,6 +56,14 @@ export function ChipTabs<T extends string>({
       role="radiogroup"
       aria-label={label}
       data-chip-scroll
+      onScroll={measure}
+      style={
+        fade.left || fade.right
+          ? {
+              maskImage: `linear-gradient(to right, ${fade.left ? "transparent, black 28px" : "black, black"}, ${fade.right ? "black calc(100% - 28px), transparent" : "black"})`,
+            }
+          : undefined
+      }
       className={cn("sy-scroll-x flex min-w-0 items-center gap-1.5", className)}
       onKeyDown={(e) => {
         let next = -1;

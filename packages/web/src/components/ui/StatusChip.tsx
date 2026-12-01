@@ -67,7 +67,7 @@ export const RUNTIME_STATUS: Record<RuntimeState, StatusInfo> = {
   },
   interrupted: { label: "Interrupted", icon: CirclePause, tone: "warning", glyph: "paused" },
   failed: { label: "Failed", icon: CircleX, tone: "danger", glyph: "failed" },
-  stopped: { label: "Stopped", icon: Square, tone: "neutral", glyph: "stopped" },
+  stopped: { label: "Stopped", icon: Square, tone: "strong", glyph: "stopped" },
 };
 
 /** A finished session nobody has looked at yet. */
@@ -239,7 +239,12 @@ export function StatusChip(props: StatusChipProps) {
       ) : (
         <Icon
           aria-hidden
-          className={cn(sm ? "size-3" : "size-3.5", "shrink-0", info.pulse && "animate-pulse")}
+          className={cn(
+            sm ? "size-3" : "size-3.5",
+            "shrink-0",
+            info.pulse && "animate-pulse",
+            info.glyph === "stopped" && "fill-current",
+          )}
         />
       )}
       <span className="truncate">{props.label ?? info.label}</span>

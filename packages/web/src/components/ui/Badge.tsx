@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
 
-export type Tone = "neutral" | "info" | "success" | "warning" | "danger" | "accent";
+export type Tone = "neutral" | "strong" | "info" | "success" | "warning" | "danger" | "accent";
 
 export const TONE_CLASSES: Record<Tone, string> = {
   neutral: "bg-surface-2 text-muted border-border",
+  strong: "bg-surface-3 text-text border-border-strong",
   info: "bg-info-soft text-info border-transparent",
   success: "bg-success-soft text-success border-transparent",
   warning: "bg-warning-soft text-warning border-transparent",
@@ -15,6 +16,7 @@ export const TONE_CLASSES: Record<Tone, string> = {
 /** Text colour for each tone (the Badge classes colour the background too). */
 export const TONE_TEXT: Record<Tone, string> = {
   neutral: "text-muted",
+  strong: "text-text",
   info: "text-info",
   success: "text-success",
   warning: "text-warning",
