@@ -45,7 +45,7 @@ function Section({
 }) {
   return (
     <section aria-label={title} className={cn("flex min-w-0 flex-col gap-2", className)}>
-      <h3 className="text-sm font-semibold">{title}</h3>
+      <h3 className="text-xs font-semibold text-subtle">{title}</h3>
       {children}
     </section>
   );
@@ -103,7 +103,7 @@ export function ControlButtons({ ctx, actions }: { ctx: SessionContext; actions:
 
 function RunRow({ run }: { run: Run }) {
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border px-2 py-1.5">
+    <li className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">Attempt {run.attempt}</span>
         <StatusChip kind="run" value={run.state} size="sm" />
@@ -177,7 +177,9 @@ export function TaskSection({
   const runs = useRunsForTask(task?.id);
   const tasks = useSyncStore((s) => s.tasks);
   if (!task) {
-    return <p className="text-sm text-muted">No linked task: this session was started directly.</p>;
+    return (
+      <p className="text-xs text-subtle">No linked task: this session was started directly.</p>
+    );
   }
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -267,7 +269,7 @@ const ADAPTER_STATUS = {
 function AdapterRow({ a }: { a: AdapterInfo }) {
   const s = ADAPTER_STATUS[a.status];
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border px-2 py-1.5">
+    <li className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="min-w-0 truncate font-mono text-sm">{a.id}</span>
         <span className="text-xs text-muted">v{a.version}</span>
@@ -327,7 +329,7 @@ export function ExtensionsDisclosure({
         onToggle={(e) => setOpen(e.currentTarget.open)}
         className="group min-w-0"
       >
-        <summary className="tap flex cursor-pointer list-none items-center gap-1.5 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <summary className="tap flex cursor-pointer list-none items-center gap-1.5 text-xs font-semibold text-subtle [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden
             className="size-4 shrink-0 text-subtle transition-transform group-open:rotate-90"

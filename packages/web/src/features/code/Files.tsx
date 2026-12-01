@@ -271,7 +271,7 @@ export function FilesTab({
         placeholder="Filter files"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
-        className="w-full"
+        className="h-9 w-full rounded-lg border-transparent bg-surface"
       />
       {root && !Array.isArray(root) && root !== "loading" ? (
         <ErrorState

@@ -65,7 +65,7 @@ export function AdapterPanel({
       className={
         bare
           ? "flex min-w-0 flex-col gap-3"
-          : "flex min-w-0 flex-col gap-2 rounded-md border border-border p-2"
+          : "flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3"
       }
     >
       {!hideTitle && (

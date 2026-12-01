@@ -604,7 +604,7 @@ test.describe("desktop coding view", () => {
       await expect(first).toHaveAttribute("aria-current", "true");
       await expect(inspector.getByText(/^Commit [0-9a-f]{7}/)).toBeVisible();
       await all.click();
-      await expect(inspector.getByText(/^Against .+ · updated /)).toBeVisible();
+      await expect(inspector.getByRole("heading", { name: /^Against / })).toBeVisible();
       await expect(inspector.getByText(/^Commit [0-9a-f]{7}/)).toHaveCount(0);
     },
   );

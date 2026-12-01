@@ -201,7 +201,7 @@ function ScopeRow({
         className={cn(
           "tap flex w-full min-w-0 flex-col rounded-md px-2 text-left text-sm hover:bg-surface-2",
           large ? "min-h-12 py-2" : "py-1.5",
-          current && "bg-accent-soft",
+          current && "bg-surface-2",
         )}
       >
         <span className="block truncate" title={title}>
@@ -243,7 +243,7 @@ function ScopePicker({
   const n = log.uncommitted;
   return (
     <section className="flex min-w-0 flex-col gap-1">
-      <h3 className="text-xs font-semibold text-muted">{commitsHeading(log)}</h3>
+      <h3 className="text-xs font-semibold text-subtle">{commitsHeading(log)}</h3>
       <ul
         aria-label="Commits"
         className={cn(
@@ -371,7 +371,7 @@ function ChangedFileList({
               className={cn(
                 "tap flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-2",
                 large ? "min-h-12 py-2" : "py-1.5",
-                selected === f.path && "bg-accent-soft",
+                selected === f.path && "bg-surface-2",
               )}
             >
               <span className="min-w-0 flex-1">
@@ -567,7 +567,7 @@ function ReviewPanel({
           {review.comments.map((c) => (
             <li
               key={c.id}
-              className="flex min-w-0 items-start gap-2 rounded-md border border-border px-2 py-1.5"
+              className="flex min-w-0 items-start gap-2 rounded-xl bg-surface px-3 py-2"
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate font-mono text-xs text-muted">
@@ -617,7 +617,7 @@ function ReviewPanel({
       )}
 
       {task && inReview && (
-        <div className="mt-2 flex flex-col gap-2 rounded-md border border-border p-3">
+        <div className="mt-2 flex flex-col gap-2 rounded-xl bg-surface p-3">
           <h3 className="text-sm font-semibold">Task review: {task.title}</h3>
           <label htmlFor="sy-overall-feedback" className="text-xs font-medium text-muted">
             Overall feedback (optional, sent with the comments above)
@@ -739,21 +739,29 @@ function RefreshRow({
   onRefresh: () => void;
 }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted">
-      <span className="min-w-0 flex-1">
-        {label}
-        {diff.fetchedAt && ` · updated ${formatTime(diff.fetchedAt)}`}
-        {diff.outdated && " · workspace changed since"}
-      </span>
-      <Button
+    // A heading for the files below, not a sentence: what they are compared with, when that was
+    // read (on the button), and a mark when the workspace has moved on since.
+    <div className="flex min-w-0 items-center gap-2">
+      <h3 className="text-xs font-semibold text-subtle min-w-0 flex-1 truncate">{label}</h3>
+      {diff.outdated && (
+        <span className="shrink-0 rounded-full bg-warning-soft px-2 text-xs leading-5 font-medium text-warning">
+          Changed since
+        </span>
+      )}
+      <IconButton
         size="sm"
-        variant={diff.outdated ? "secondary" : "ghost"}
-        icon={<RefreshCw className="size-3.5" />}
-        busy={diff.loading}
+        label="Refresh"
+        title={
+          diff.loading
+            ? "Refreshing…"
+            : diff.fetchedAt
+              ? `Refresh · updated ${formatTime(diff.fetchedAt)}`
+              : "Refresh"
+        }
+        disabled={diff.loading}
+        icon={<RefreshCw className={cn("size-3.5", diff.loading && "animate-spin")} />}
         onClick={onRefresh}
-      >
-        {diff.loading ? "Refreshing…" : "Refresh"}
-      </Button>
+      />
     </div>
   );
 }
@@ -986,7 +994,7 @@ function FullScreenDiff({
         }
       }}
     >
-      <header className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-surface px-2 py-1.5">
+      <header className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 py-1.5">
         <IconButton
           ref={backRef}
           label="Back to changed files"

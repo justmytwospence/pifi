@@ -47,41 +47,43 @@ export function GitHubStatus({
 }) {
   return (
     <section aria-label="GitHub" className="flex flex-col gap-2 text-sm">
-      <h3 className="font-semibold">GitHub</h3>
-      <p>
-        {ctx.workspace
-          ? githubStatus(state.snapshot, state.github?.available ?? null)
-          : "No workspace linked to this session."}
-      </p>
-      {state.github?.reason && <p className="text-warning">{state.github.reason}</p>}
-      {state.snapshot && (
-        <p className="text-xs text-muted">
-          {state.snapshot.fetchedAt
-            ? `Fetched ${formatRelative(state.snapshot.fetchedAt)}`
-            : "Never successfully fetched"}
-          {state.error || !githubFresh(state.snapshot, Date.now()) ? " · Stale" : ""}
-          {` · Attempted ${formatRelative(state.snapshot.attemptedAt)}`}
+      <h3 className="text-xs font-semibold text-subtle">GitHub</h3>
+      <div className="flex flex-col gap-2 rounded-xl bg-surface p-3">
+        <p>
+          {ctx.workspace
+            ? githubStatus(state.snapshot, state.github?.available ?? null)
+            : "No workspace linked to this session."}
         </p>
-      )}
-      {state.error && (
-        <p role="alert" className="text-danger">
-          {state.error} Showing cached data, if available.
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          busy={state.loading}
-          disabled={!ctx.workspace || !!ctx.workspace.archivedAt}
-          onClick={() => void (onRefresh ? onRefresh() : state.refresh())}
-        >
-          Refresh
-        </Button>
-        {state.snapshot?.pullRequest && onOpen && (
-          <Button size="sm" onClick={onOpen}>
-            Open PR
-          </Button>
+        {state.github?.reason && <p className="text-warning">{state.github.reason}</p>}
+        {state.snapshot && (
+          <p className="text-xs text-muted">
+            {state.snapshot.fetchedAt
+              ? `Fetched ${formatRelative(state.snapshot.fetchedAt)}`
+              : "Never successfully fetched"}
+            {state.error || !githubFresh(state.snapshot, Date.now()) ? " · Stale" : ""}
+            {` · Attempted ${formatRelative(state.snapshot.attemptedAt)}`}
+          </p>
         )}
+        {state.error && (
+          <p role="alert" className="text-danger">
+            {state.error} Showing cached data, if available.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            busy={state.loading}
+            disabled={!ctx.workspace || !!ctx.workspace.archivedAt}
+            onClick={() => void (onRefresh ? onRefresh() : state.refresh())}
+          >
+            Refresh
+          </Button>
+          {state.snapshot?.pullRequest && onOpen && (
+            <Button size="sm" onClick={onOpen}>
+              Open PR
+            </Button>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -354,7 +356,7 @@ export function PullRequest({
               </p>
             )}
             {snapshot.threads.map((t) => (
-              <article key={t.id} className="rounded border border-border p-2 text-sm">
+              <article key={t.id} className="rounded-xl bg-surface p-3 text-sm">
                 <p className="break-words font-mono text-xs">
                   {cleanGitHubText(t.path ?? "Unknown file")}
                   {t.line ? `:${t.startLine ? `${t.startLine}–` : ""}${t.line}` : ""}

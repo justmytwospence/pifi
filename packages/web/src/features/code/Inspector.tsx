@@ -83,7 +83,7 @@ export function Inspector({
       data-keyboard-pane
       tabIndex={-1}
       aria-label="Inspector"
-      className={cn("flex min-h-0 min-w-0 flex-col bg-surface", className)}
+      className={cn("flex min-h-0 min-w-0 flex-col bg-bg", className)}
     >
       {!hideTitle && <h2 className="sr-only">Inspector</h2>}
       <Tabs
