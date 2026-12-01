@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Branch previews: a throwaway coordinator per branch on the NUC, from the branch's CI image
-# (ghcr.io/justmytwospence/switchyard:br-<slug>), at https://<slug>.switchyard-dev.spencerboucher.com,
-# with pairing-only sign-in and its own data, plus a host agent on this Mac running this
-# checkout's build (launchd com.switchyard.host.pv-<slug>).
+# Branch previews, in one of two forms:
+#   frontend  the branch's web app (ghcr.io/justmytwospence/switchyard:web-br-<slug>) at
+#             https://<slug>.switchyard.spencerboucher.com, against the one real backend and signed
+#             in like switchyard.spencerboucher.com. It acts on real data. The default when the
+#             branch changes only packages/web/, docs/, site/ or top-level *.md.
+#   backend   a throwaway coordinator per branch on the NUC, from the branch's CI image
+#             (:br-<slug>), at https://<slug>.switchyard-dev.spencerboucher.com, with pairing-only
+#             sign-in and its own data, plus a host agent on this Mac running this checkout's
+#             build (launchd com.switchyard.host.pv-<slug>).
 #
-#   scripts/preview.sh up [branch]     deploy the pushed branch (default: the current one)
-#   scripts/preview.sh pair [branch]   print a fresh single-use sign-in link
-#   scripts/preview.sh down [branch]   remove the coordinator, its data and the Mac host agent
+#   scripts/preview.sh up [--frontend|--backend] [branch]   deploy the pushed branch (default: the current one)
+#   scripts/preview.sh pair [branch]   print a fresh single-use sign-in link (backend previews)
+#   scripts/preview.sh down [branch]   remove the preview (and its data and Mac host agent)
 #   scripts/preview.sh ls              list previews
 #   scripts/preview.sh prune           remove previews whose branch is gone or merged into dev
 set -euo pipefail
@@ -14,7 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
 
-usage() { sed -n '7,11s/^# //p' "$0" >&2; exit 2; }
+usage() { sed -n '12,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 setup() {
   BRANCH=${1:-$(git rev-parse --abbrev-ref HEAD)}
@@ -23,6 +28,9 @@ setup() {
   HOST=$SLUG.switchyard-dev.$DOMAIN
   URL=https://$HOST
   IMAGE=ghcr.io/justmytwospence/switchyard:br-$SLUG
+  WEB_NAME=switchyard-web-pv-$SLUG
+  WEB_HOST=$SLUG.switchyard.$DOMAIN
+  WEB_IMAGE=ghcr.io/justmytwospence/switchyard:web-br-$SLUG
   DIR="\$HOME/.local/share/switchyard-previews/$SLUG" # expanded on the NUC
   CFG=$HOME/.config/switchyard-preview/$SLUG
   STATE="$HOME/Library/Application Support/switchyard-preview/$SLUG"
@@ -32,15 +40,56 @@ setup() {
 
 refuse_trunk() {
   case "$BRANCH" in
-    main | dev) echo "main is production and dev deploys with scripts/deploy-dev.sh" >&2; exit 1 ;;
+    main | dev) echo "main and dev deploy with scripts/promote.sh and scripts/deploy-dev.sh" >&2; exit 1 ;;
+  esac
+  case "$SLUG" in
+    dev | main) echo "the slug $SLUG is taken by a deployment; rename the branch" >&2; exit 1 ;;
   esac
 }
 
-pair_link() { ssh -t "$NUC" "docker exec $NAME switchyard pair"; }
+# preview_mode: frontend when the branch changes only the web app and docs, else backend.
+preview_mode() {
+  local files
+  git fetch -q origin dev
+  files=$(git diff --name-only "$(git merge-base origin/dev HEAD)" HEAD)
+  if printf '%s' "$files" | grep -qvE '^(packages/web/|docs/|site/|[^/]+\.md$)'; then
+    echo backend
+  else
+    echo frontend
+  fi
+}
+
+backend_exists() { ssh "$NUC" "docker ps -a --format '{{.Names}}'" | grep -qx "$NAME"; }
+
+pair_link() {
+  backend_exists || { echo "$SLUG has no backend preview" >&2; exit 1; }
+  ssh -t "$NUC" "docker exec $NAME switchyard pair"
+}
+
+up_frontend() {
+  wait_for_image "$SHA" "$BRANCH" "web-br-$SLUG"
+  step "Starting $WEB_NAME on $NUC"
+  ssh "$NUC" "NAME=$WEB_NAME IMAGE=$WEB_IMAGE HOST=$WEB_HOST \
+    docker compose -p $WEB_NAME -f - up -d --wait" < deploy/preview-web.compose.yaml
+  REV=$(image_revision "$WEB_NAME")
+  [ "$REV" = "$SHA" ] || { echo "$WEB_NAME runs $REV, expected $SHA" >&2; exit 1; }
+  step "Preview ready"
+  echo "https://$WEB_HOST  (revision ${SHA:0:7}; frontend against the real backend)"
+  report_tests
+}
 
 up() {
+  local mode=""
+  case "${1:-}" in
+    --frontend) mode=frontend; shift ;;
+    --backend) mode=backend; shift ;;
+  esac
+  setup "$@"
   refuse_trunk
   require_pushed "$BRANCH"
+  [ -n "$mode" ] || mode=$(preview_mode)
+  echo "Preview mode: $mode"
+  if [ "$mode" = frontend ]; then up_frontend; return; fi
   [ -d node_modules ] || pnpm install --frozen-lockfile
   local build_log build_pid
   build_log=$(mktemp)
@@ -78,18 +127,26 @@ up() {
 
 down() {
   step "Removing preview $SLUG"
-  ssh "$NUC" "docker compose -p $NAME down && rm -rf $DIR"
+  ssh "$NUC" "docker compose -p $WEB_NAME down; docker compose -p $NAME down && rm -rf $DIR"
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$PLIST"
   rm -rf "$CFG" "$STATE"
   echo "Removed preview $SLUG"
 }
 
-slugs() { ssh "$NUC" "docker ps -a --format '{{.Names}}'" | sed -n 's/^switchyard-preview-//p'; }
+slugs() {
+  ssh "$NUC" "docker ps -a --format '{{.Names}}'" |
+    sed -n -e 's/^switchyard-preview-//p' -e 's/^switchyard-web-pv-//p' | sort -u
+}
 
 ls_previews() {
-  local s
-  for s in $(slugs); do echo "$s  https://$s.switchyard-dev.$DOMAIN"; done
+  local names s
+  names=$(ssh "$NUC" "docker ps -a --format '{{.Names}}'")
+  for s in $(slugs); do
+    grep -qx "switchyard-web-pv-$s" <<<"$names" && echo "$s  frontend https://$s.switchyard.$DOMAIN"
+    grep -qx "switchyard-preview-$s" <<<"$names" && echo "$s  backend https://$s.switchyard-dev.$DOMAIN"
+  done
+  return 0
 }
 
 prune() {
@@ -117,7 +174,7 @@ prune() {
 cmd=${1:-}
 [ $# -gt 0 ] && shift
 case "$cmd" in
-  up) setup "$@"; up ;;
+  up) up "$@" ;;
   pair) setup "$@"; refuse_trunk; pair_link ;;
   down) setup "$@"; down ;;
   ls) ls_previews ;;

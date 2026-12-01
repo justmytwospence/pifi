@@ -1,4 +1,4 @@
-# Shared by scripts/deploy-dev.sh and scripts/preview.sh (sourced, not run).
+# Shared by scripts/deploy-dev.sh, scripts/promote.sh and scripts/preview.sh (sourced, not run).
 REPO=justmytwospence/switchyard
 NUC=${SWITCHYARD_DEV_NUC:-nuc}
 HOMELAB=${SWITCHYARD_DEV_HOMELAB:-'~/Projects/homelab'}
@@ -38,9 +38,9 @@ find_ci_run() {
   exit 1
 }
 
-# tag_revision <tag>: the commit (org.opencontainers.image.revision) that ghcr's <tag> of the image
-# was built from, read anonymously from the registry; empty when the tag does not exist.
-tag_revision() {
+# tag_label <tag> <label>: an image label of ghcr's <tag> (the amd64 image of an index), read
+# anonymously from the registry; empty when the tag or label does not exist.
+tag_label() {
   local api=https://ghcr.io/v2/$REPO token manifest digest config
   local accept=application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json
   accept=$accept,application/vnd.docker.distribution.manifest.list.v2+json
@@ -57,8 +57,11 @@ tag_revision() {
   config=$(jq -r '.config.digest // empty' <<<"$manifest")
   [ -n "$config" ] || return 0
   curl -fsSL -H "Authorization: Bearer $token" "$api/blobs/$config" |
-    jq -r '.config.Labels["org.opencontainers.image.revision"] // empty'
+    jq -r --arg l "$2" '.config.Labels[$l] // empty'
 }
+
+# tag_revision <tag>: the commit (org.opencontainers.image.revision) ghcr's <tag> was built from.
+tag_revision() { tag_label "$1" org.opencontainers.image.revision; }
 
 # wait_for_image <sha> <branch> <tag>: wait until ghcr's <tag> is the image built from <sha>. CI's
 # image job pushes it about 40 s before the job ends (the build cache export comes after), so this

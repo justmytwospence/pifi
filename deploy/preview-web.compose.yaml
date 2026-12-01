@@ -1,0 +1,23 @@
+# A frontend branch preview (scripts/preview.sh): the branch's web app (:web-br-<slug>) at
+# https://<slug>.switchyard.<domain> (WireGuard/LAN only), against the one coordinator, whose
+# Traefik router serves every *.switchyard host's /api/, /ws/, /adapter-frames/ (homelab
+# switchyard/). Piped to `docker compose -p switchyard-web-pv-<slug> -f -` with NAME, IMAGE, HOST.
+services:
+  web:
+    container_name: ${NAME}
+    image: ${IMAGE}
+    pull_policy: always
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${NAME}.rule=Host(`${HOST}`)
+      - traefik.http.routers.${NAME}.priority=1
+      - traefik.http.routers.${NAME}.middlewares=lan-only@file
+      - traefik.http.services.${NAME}.loadbalancer.server.port=8080
+    networks: [traefik]
+networks:
+  traefik:
+    external: true
