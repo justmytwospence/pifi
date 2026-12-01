@@ -42,6 +42,7 @@ const canonical = new URL("/", Astro.site);
         <span class="sp"></span>
         <a class="hide-sm" href="#features">Features</a>
         <a class="hide-sm" href="#how">How it works</a>
+        <a class="hide-sm" href="#deploy">Self-host</a>
         <a class="hide-sm" href="/docs/getting-started/">Docs</a>
         <a class="gh" href={GITHUB}>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -308,6 +309,35 @@ const canonical = new URL("/", Astro.site);
           <p class="more"><a href="/docs/model/">Read the model <span aria-hidden="true">→</span></a></p>
         </section>
 
+        <section id="deploy" aria-labelledby="dep">
+          <p class="eyebrow">Self-host it</p>
+          <h2 id="dep">Your server, your way in</h2>
+          <p class="sub">
+            Ready-to-run Docker Compose setups for every common front door. Copy one, fill in <code>.env</code>,
+            run <code>docker compose up -d</code>.
+          </p>
+          <div class="recipes">
+            {[
+              { id: "caddy", name: "Caddy", text: "Automatic Let's Encrypt on a public name.", tags: ["HTTPS auto", "80 · 443"] },
+              { id: "traefik", name: "Traefik", text: "Label-based routing; drop into an existing Traefik.", tags: ["HTTPS auto", "80 · 443"] },
+              { id: "nginx", name: "nginx", text: "Bring your own certificate: certbot, DNS challenge or a private CA.", tags: ["your certs", "80 · 443"] },
+              { id: "tailscale", name: "Tailscale", text: "Only your devices reach it, with a real ts.net certificate.", tags: ["HTTPS auto", "no open ports"] },
+              { id: "cloudflare-tunnel", name: "Cloudflare Tunnel", text: "A public name without opening a single port.", tags: ["HTTPS auto", "no open ports"] },
+              { id: "host-agent-in-a-container", name: "Host agent", text: "Run the Pi side in a container too, on a machine you manage with Compose.", tags: ["Pi included", "dials out"] },
+            ].map((r) => (
+              <a class="recipe" href={`/docs/docker-compose/#${r.id}`}>
+                <h3>{r.name}</h3>
+                <p>{r.text}</p>
+                <span class="tags">{r.tags.map((t) => <span>{t}</span>)}</span>
+              </a>
+            ))}
+          </div>
+          <pre class="term deploy-cmd" aria-label="Start the Tailscale recipe"><span class="p" aria-hidden="true">$ </span>git clone --depth 1 {GITHUB} && cd switchyard/deploy/compose/tailscale
+<span class="p" aria-hidden="true">$ </span>cp .env.example .env   <span class="c"># your tailnet and single sign-on</span>
+<span class="p" aria-hidden="true">$ </span>docker compose up -d</pre>
+          <p class="more"><a href="/docs/docker-compose/">All the recipes <span aria-hidden="true">→</span></a></p>
+        </section>
+
         <section class="extend" aria-labelledby="ext">
           <div>
             <p class="eyebrow">Build on it</p>
@@ -345,7 +375,8 @@ const canonical = new URL("/", Astro.site);
             <summary>Do I need a server?</summary>
             <p>
               No. <code>switchyard up</code> runs the coordinator and a host in one process on one machine. Move the
-              coordinator to a server when you want your phone to reach it from anywhere.
+              coordinator to a server, with one of the <a href="/docs/docker-compose/">Compose recipes</a>, when you
+              want your phone to reach it from anywhere.
             </p>
           </details>
           <details>

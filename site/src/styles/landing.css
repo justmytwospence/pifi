@@ -874,6 +874,56 @@ h3 {
   text-decoration: underline;
 }
 
+/* Deploy recipes */
+.recipes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+.recipe {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg2);
+  text-decoration: none;
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
+}
+.recipe:hover {
+  border-color: var(--blue);
+}
+.recipe h3 {
+  margin: 0;
+  font-size: 19px;
+}
+.recipe p {
+  margin: 0;
+  color: var(--mute);
+  font-size: 15px;
+}
+.recipe .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.recipe .tags span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--green);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 1px 9px;
+}
+.deploy-cmd {
+  margin-top: 18px;
+}
+
 /* Extend */
 .extend {
   display: grid;
@@ -1068,7 +1118,8 @@ footer a:not(.brand):hover {
 
 @media (max-width: 960px) {
   .timeline,
-  .minis {
+  .minis,
+  .recipes {
     grid-template-columns: repeat(2, 1fr);
   }
   .timeline::before {
@@ -1133,7 +1184,8 @@ footer a:not(.brand):hover {
 }
 @media (max-width: 560px) {
   .timeline,
-  .minis {
+  .minis,
+  .recipes {
     grid-template-columns: 1fr;
   }
   .facts li {
