@@ -707,9 +707,10 @@ export function Composer({
       data-testid="composer"
       aria-label="Composer"
       className={cn(
-        // The conversation scrolls under the top of this: clear at the edge, solid by the box.
-        "shrink-0 px-3 pt-1.5 md:px-6",
-        full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--sy-bg)_40px)]",
+        // The conversation fades out under the top edge; everything on the composer stays on a
+        // solid ground, so neither it nor the text behind is hard to read.
+        "shrink-0 px-3 pt-4 md:px-6",
+        full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--sy-bg)_14px)]",
         mobile ? "safe-pb-2" : "pb-2.5",
         full && "flex min-h-0 flex-1 flex-col",
         className,

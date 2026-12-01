@@ -10,7 +10,7 @@ import {
 } from "react";
 import { isDocumentPresentation } from "../../components/intent/InteractionCard";
 import { Button } from "../../components/ui/Button";
-import { ErrorState, LoadingState } from "../../components/ui/states";
+import { ErrorState, TranscriptLoading } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/time";
 import { usePrefs } from "../../prefs";
@@ -462,7 +462,7 @@ export function Transcript({
                 onRetry={() => void loadTranscript(sessionId, { force: true })}
               />
             ) : !t.loaded && entries.length === 0 ? (
-              <LoadingState label="Loading transcript…" />
+              <TranscriptLoading label="Loading transcript…" />
             ) : entries.length === 0 && !starting ? (
               <p className="py-10 text-center text-sm text-muted">
                 No messages yet. Write a prompt below to start.

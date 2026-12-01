@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { ErrorBoundary } from "../components/ui/ErrorBoundary";
-import { EmptyState, LoadingState } from "../components/ui/states";
+import { EmptyState, PageLoading } from "../components/ui/states";
 import { AppShell } from "./AppShell";
 import { AuthGate } from "./AuthGate";
 import { lazyWithReload } from "./lazyWithReload";
@@ -45,7 +45,7 @@ function Page({ children }: { children: React.ReactNode }) {
   const segment = pathname.split("/")[1] ?? "";
   return (
     <ErrorBoundary key={SECTION_ALIASES[segment] ?? segment}>
-      <Suspense fallback={<LoadingState />}>{children}</Suspense>
+      <Suspense fallback={<PageLoading />}>{children}</Suspense>
     </ErrorBoundary>
   );
 }
@@ -72,7 +72,7 @@ export function AppRoutes() {
       <Route
         path="/sign-in"
         element={
-          <Suspense fallback={<LoadingState />}>
+          <Suspense fallback={<PageLoading />}>
             <EnrollView />
           </Suspense>
         }
@@ -82,7 +82,7 @@ export function AppRoutes() {
         <Route
           path="terminal-login"
           element={
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<PageLoading />}>
               <TerminalLoginView />
             </Suspense>
           }

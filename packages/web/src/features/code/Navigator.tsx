@@ -43,7 +43,7 @@ import {
 } from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
-import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states";
+import { EmptyState, ErrorState, ListLoading } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { cn } from "../../lib/cn";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
@@ -370,7 +370,7 @@ export function Navigator({
   };
   let body: ReactNode;
   if (!hydrated) {
-    body = <LoadingState label="Loading sessions…" />;
+    body = <ListLoading label="Loading sessions…" />;
   } else if (hosts.length === 0 && list.rows.length === 0 && list.sections.length === 0) {
     body = (
       <EmptyState
@@ -395,7 +395,7 @@ export function Navigator({
       />
     );
   } else if (prefs.filter === "archived" && archived.loading && navRowCount(list) === 0) {
-    body = <LoadingState label="Loading archived sessions…" />;
+    body = <ListLoading label="Loading archived sessions…" />;
   } else if (prefs.filter === "archived" && archived.error && navRowCount(list) === 0) {
     body = <ErrorState compact title="Could not load archived sessions" error={archived.error} />;
   } else if (!counts[prefs.filter]) {

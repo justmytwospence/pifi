@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
 import { Drawer } from "../../components/ui/Overlay";
 import { Splitter } from "../../components/ui/Splitter";
-import { EmptyState, LoadingState } from "../../components/ui/states";
+import { EmptyState, PageLoading } from "../../components/ui/states";
 import { PANE_LIMITS, usePrefs } from "../../prefs";
 import type { IssueLocator } from "../discovery/model";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
@@ -138,7 +138,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
       />
       <div className="relative min-h-0 min-w-0 flex-1" style={{ minWidth: CONVERSATION_MIN }}>
         {!props.hydrated && props.sessionId ? (
-          <LoadingState label="Loading session…" />
+          <PageLoading label="Loading session…" />
         ) : ctx ? (
           <SessionPanes
             key={ctx.session.id}
@@ -326,7 +326,7 @@ export function CodeMobile(props: LayoutProps) {
     [navigate, setNewFor],
   );
   if (props.sessionId) {
-    if (!props.hydrated) return <LoadingState label="Loading session…" />;
+    if (!props.hydrated) return <PageLoading label="Loading session…" />;
     if (!ctx) return <NoSession missing error={props.loadError} />;
     return (
       <MobileSessionScreen

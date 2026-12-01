@@ -17,7 +17,7 @@ export function startTranscriptPersistence(): () => void {
         setTimeout(() => {
           timers.delete(id);
           const cur = useSyncStore.getState().transcripts[id];
-          if (!cur || !cur.loaded || cur.stale || cur.epoch === null || cur.rev === null) return;
+          if (!cur?.loaded || cur.stale || cur.epoch === null || cur.rev === null) return;
           void saveTranscriptCache({
             sessionId: id,
             epoch: cur.epoch,

@@ -100,6 +100,108 @@ export function LoadingState({
   );
 }
 
+/**
+ * A whole screen that is not there yet (the app starting, a page or a session opening): the
+ * mark, breathing, in the middle of the space, with what is loading under it.
+ */
+export function PageLoading({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="sy-fade-in flex h-full min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6"
+    >
+      <img src="/icon.svg" alt="" className="size-11 rounded-xl motion-safe:animate-pulse" />
+      <span className="text-xs text-subtle">{label}</span>
+    </div>
+  );
+}
+
+const BONE = "rounded-full bg-surface-2 motion-safe:animate-pulse";
+/** Widths that repeat without looking like a pattern. */
+const WIDTHS = ["62%", "44%", "78%", "53%", "70%", "38%", "66%", "48%"];
+
+/** A list that is loading, drawn as the rows it will become (the session and attention lists). */
+export function ListLoading({ label, rows = 6 }: { label: string; rows?: number }) {
+  return (
+    <div role="status" aria-live="polite" className="sy-fade-in flex min-w-0 flex-col">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity
+          key={i}
+          aria-hidden
+          className="flex h-[60px] min-w-0 items-center gap-3 px-2 pointer-fine:h-[52px]"
+          style={{ opacity: 1 - i / (rows + 1) }}
+        >
+          <span className={cn(BONE, "size-3.5 shrink-0")} />
+          <span className="flex min-w-0 flex-1 flex-col gap-2">
+            <span className={cn(BONE, "h-3")} style={{ width: WIDTHS[i % WIDTHS.length] }} />
+            <span
+              className={cn(BONE, "h-2.5 opacity-60")}
+              style={{ width: WIDTHS[(i + 3) % WIDTHS.length] }}
+            />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A board column that is loading, drawn as the cards it will hold. */
+export function CardsLoading({ label, cards = 4 }: { label: string; cards?: number }) {
+  return (
+    <div role="status" aria-live="polite" className="sy-fade-in flex min-w-0 flex-col gap-2">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: cards }, (_, i) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity
+          key={i}
+          aria-hidden
+          className="flex min-w-0 items-center gap-3 rounded-xl bg-surface p-3"
+          style={{ opacity: 1 - i / (cards + 1) }}
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-2.5 py-0.5">
+            <span className={cn(BONE, "h-3")} style={{ width: WIDTHS[(i + 1) % WIDTHS.length] }} />
+            <span
+              className={cn(BONE, "h-2.5 opacity-60")}
+              style={{ width: WIDTHS[(i + 4) % WIDTHS.length] }}
+            />
+          </span>
+          <span className={cn(BONE, "size-9 shrink-0")} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A conversation that is loading, drawn as a prompt and the lines of a reply. */
+export function TranscriptLoading({ label }: { label: string }) {
+  const line = (w: string, key: number) => (
+    <span key={key} className={cn(BONE, "h-3")} style={{ width: w }} />
+  );
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="sy-fade-in mx-auto flex w-full max-w-[80ch] min-w-0 flex-col gap-6 py-2"
+    >
+      <span className="sr-only">{label}</span>
+      {[0, 1].map((turn) => (
+        <div
+          key={turn}
+          aria-hidden
+          className="flex flex-col gap-3"
+          style={{ opacity: 1 - turn / 3 }}
+        >
+          <span className="h-10 w-[70%] self-end rounded-2xl bg-surface motion-safe:animate-pulse" />
+          {["92%", "84%", "96%", "58%"].map(line)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** 2. Empty state with a next action. */
 export function EmptyState({
   title,

@@ -14,7 +14,7 @@ import { SquareKanban } from "lucide-react";
 import { useState } from "react";
 import { Drawer } from "../../components/ui/Overlay";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { EmptyState, LoadingState } from "../../components/ui/states";
+import { EmptyState, PageLoading } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { usePrefs } from "../../prefs";
 import { ScopeSelect } from "../scopes/ScopeSelect";
@@ -71,7 +71,7 @@ export function WorkBoardDesktop({ board }: { board: WorkBoard }) {
         )}
       </header>
       {!board.hydrated ? (
-        <LoadingState label="Loading the board…" />
+        <PageLoading label="Loading the board…" />
       ) : board.prefs.layout === "issues" ? (
         <div className="flex min-h-0 flex-1">
           <BoardIssueList board={board} />

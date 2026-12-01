@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from "react-router";
-import { ErrorState, LoadingState } from "../components/ui/states";
+import { ErrorState, PageLoading } from "../components/ui/states";
 import {
   CATALOG_CALLBACK_PATH,
   captureCatalogCallback,
@@ -37,7 +37,7 @@ export function AuthGate() {
   if (status === "checking" && !hydrated) {
     return (
       <div className="flex min-h-dvh items-center justify-center">
-        <LoadingState label="Connecting to Switchyard…" />
+        <PageLoading label="Connecting to Switchyard…" />
       </div>
     );
   }

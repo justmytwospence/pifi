@@ -31,6 +31,7 @@ import {
   ErrorState,
   HostUnavailable,
   LastKnownNote,
+  ListLoading,
   LoadingState,
   UnsupportedCapability,
 } from "../../components/ui/states";
@@ -203,7 +204,7 @@ export default function AttentionView() {
       </div>
     );
   } else if (!hydrated) {
-    body = <LoadingState label="Loading attention…" />;
+    body = <ListLoading label="Loading attention…" rows={4} />;
   } else if (items.length === 0) {
     body =
       show === "dismissed" ? (

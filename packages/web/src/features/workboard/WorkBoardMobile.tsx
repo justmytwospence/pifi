@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Sheet } from "../../components/ui/Overlay";
 import { PageHeader, TITLE } from "../../components/ui/PageHeader";
-import { LoadingState } from "../../components/ui/states";
+import { CardsLoading } from "../../components/ui/states";
 import { Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
@@ -148,7 +148,7 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
           <div ref={swipe.innerRef} className="min-h-full flex-1">
             <BoardStartNotice board={board} className="mb-2" />
             {!board.hydrated ? (
-              <LoadingState label="Loading the board…" />
+              <CardsLoading label="Loading the board…" />
             ) : board.total === 0 ? (
               <BoardEmpty board={board} />
             ) : !column || column.cards.length === 0 ? (
