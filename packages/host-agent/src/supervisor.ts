@@ -2861,15 +2861,33 @@ export class SessionSupervisor {
     this.db.tx(() => this.insertInteraction(l, interaction));
   }
 
+  /** Unanswered "Waiting in the terminal" items, which outlive a host-agent restart in the database. */
+  private openTerminalPrompts(sessionId: string): Interaction[] {
+    return this.db
+      .allJson<Interaction>(
+        "SELECT json FROM interactions WHERE session_id = ? AND state = 'unsupported' AND json_extract(json, '$.resolution') IS NULL ORDER BY rowid",
+        [sessionId],
+      )
+      .filter((i) => i.source.kind === "unsupported_custom" && i.title === TERMINAL_PROMPT_TITLE);
+  }
+
   /**
    * Terminal sessions: a `custom()` interface (or any dialog, when remote answers are unavailable)
    * can only be answered in the terminal. Show that, and mark it answered when the prompt ends.
+   * The open item's id is kept in memory, but a restarted host agent reattaches with none, so the
+   * database is consulted too: a prompt that started before the restart and ends after it must
+   * still be marked answered, and must not be shown twice.
    */
   private onTerminalPrompt(l: Live, b: BridgeEvent): void {
     if (b.type === "ui_prompt_start") {
       if (b.kind === "custom" && b.remoteBacked) return;
       if (b.kind !== "custom" && l.ms?.remoteDialogs) return;
       if (l.terminalPrompt) return;
+      const existing = this.openTerminalPrompts(l.rec.id)[0];
+      if (existing) {
+        l.terminalPrompt = existing.id;
+        return;
+      }
       const interaction: Interaction = {
         id: newId("int"),
         sessionId: l.rec.id,
@@ -2886,10 +2904,12 @@ export class SessionSupervisor {
       this.db.tx(() => this.insertInteraction(l, interaction));
       return;
     }
-    if (b.type === "ui_prompt_end" && l.terminalPrompt) {
-      const current = this.interaction(l.terminalPrompt);
+    if (b.type === "ui_prompt_end") {
+      const tracked = l.terminalPrompt ? this.interaction(l.terminalPrompt) : undefined;
       l.terminalPrompt = null;
-      if (current && current.resolution === null) {
+      const open = tracked ? [tracked] : this.openTerminalPrompts(l.rec.id);
+      for (const current of open) {
+        if (current.resolution !== null) continue;
         this.updateInteraction(current, {
           resolution: { by: "terminal", summary: TERMINAL_ANSWERED, at: nowIso() },
         });

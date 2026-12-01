@@ -311,6 +311,30 @@ describe("session adapter reload races", () => {
       }
     },
   );
+
+  it("clears a terminal prompt that started before a host-agent restart and ended after it", async () => {
+    const f = await reloadRace();
+    f.ms.emit("bridge", { type: "ui_prompt_start", kind: "custom", title: null });
+    await f.live.chain;
+    const id = f.live.terminalPrompt!;
+    expect(f.sup.interaction(id)).toMatchObject({ state: "unsupported", resolution: null });
+    // A reattached host agent starts with no prompt id in memory.
+    f.live.terminalPrompt = null;
+    f.ms.emit("bridge", { type: "ui_prompt_start", kind: "custom", title: null });
+    await f.live.chain;
+    expect(f.live.terminalPrompt).toBe(id);
+    f.live.terminalPrompt = null;
+    f.ms.emit("bridge", { type: "ui_prompt_end", kind: "custom", title: null });
+    await f.live.chain;
+    expect(f.sup.interaction(id)).toMatchObject({
+      resolution: { by: "terminal", summary: "Answered in the terminal" },
+    });
+    const open = f.sup["db"].all(
+      "SELECT id FROM interactions WHERE session_id = ? AND json_extract(json, '$.resolution') IS NULL",
+      ["ses_race"],
+    );
+    expect(open).toEqual([]);
+  });
 });
 
 describe("session adapter reload", () => {
