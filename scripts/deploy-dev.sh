@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Deploy the current dev branch to https://dev.switchyard.spencerboucher.com:
-#   1. require a clean dev that is pushed (HEAD == origin/dev);
-#   2. wait for CI's image job on that commit, which publishes ghcr.io/justmytwospence/switchyard:dev
-#      (the tests keep running; promote.sh requires them);
-#   3. on the NUC, pull and recreate the dev coordinator and its host (homelab's switchyard-dev
+# Deploy origin/dev to https://dev.switchyard.spencerboucher.com, from any checkout whose HEAD is
+# origin/dev (the main checkout, or a worktree right after `git push origin HEAD:dev`):
+#   1. wait for CI to push ghcr.io/justmytwospence/switchyard:dev built from that commit (the tests
+#      keep running; promote.sh requires them);
+#   2. on the NUC, pull and recreate the dev coordinator and its host (homelab's switchyard-dev
 #      compose project) and check the running image is this commit. When dev's data is more than a
 #      day old (--refresh forces it, --no-refresh skips it), scripts/refresh-dev-data.sh does this
 #      step and first refreshes dev from a snapshot of production's data;
-#   4. on this Mac, rebuild this checkout (started first, alongside CI) and restart the dev host agent
-#      (launchd com.switchyard.host.dev runs packages/cli/dist/main.js from this checkout).
+#   3. on this Mac, build that commit (alongside CI) into its own directory, $APP, and restart the dev
+#      host agent (launchd com.switchyard.host.dev) on it. No checkout is touched, so a deploy never
+#      waits on, or rewrites, the main checkout or another session's files.
 # Prints the URL and revision for review. Branches use scripts/preview.sh instead.
 set -euo pipefail
 
@@ -25,19 +26,29 @@ done
 URL=https://dev.switchyard.$DOMAIN
 LABEL=com.switchyard.host.dev
 
-require_pushed dev
+APP="$HOME/Library/Application Support/switchyard-dev-app"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
-# The Mac's dev host agent runs this checkout's build; rebuild it while CI builds the image.
+step "Checking HEAD is origin/dev"
+git fetch -q origin dev
+SHA=$(git rev-parse origin/dev)
+[ "$(git rev-parse HEAD)" = "$SHA" ] || {
+  echo "HEAD is not origin/dev ($SHA); push it first (git push origin HEAD:dev)" >&2
+  exit 1
+}
+echo "$SHA"
+
+# build_mac_host: a fresh tree of $SHA in $APP.next, installed (from pnpm's store) and built.
+build_mac_host() {
+  rm -rf "$APP.next"
+  mkdir -p "$APP.next"
+  git archive "$SHA" | tar -x -C "$APP.next"
+  (cd "$APP.next" && pnpm install --frozen-lockfile --prefer-offline && pnpm build)
+}
 BUILD_PID=""
-if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
-  PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-  grep -qF "$PWD/packages/cli/dist/main.js" "$PLIST" || {
-    echo "$LABEL runs another checkout. Reinstall it from here:" >&2
-    echo "  node packages/cli/dist/main.js host install-service --instance dev --config ~/.config/switchyard-dev/host.json --state-dir \"\$HOME/Library/Application Support/switchyard-dev\"" >&2
-    exit 1
-  }
+if [ -f "$PLIST" ]; then
   BUILD_LOG=$(mktemp)
-  pnpm build >"$BUILD_LOG" 2>&1 &
+  build_mac_host >"$BUILD_LOG" 2>&1 &
   BUILD_PID=$!
 fi
 
@@ -60,9 +71,25 @@ REV=$(image_revision switchyard-dev)
 echo "switchyard-dev runs $REV"
 
 if [ -n "$BUILD_PID" ]; then
-  step "Restarting $LABEL on this checkout's build"
-  wait "$BUILD_PID" || { echo "pnpm build failed:" >&2; cat "$BUILD_LOG" >&2; exit 1; }
-  launchctl kickstart -k "gui/$(id -u)/$LABEL"
+  step "Restarting $LABEL on ${SHA:0:7} ($APP)"
+  wait "$BUILD_PID" || { echo "Building the Mac host failed:" >&2; cat "$BUILD_LOG" >&2; exit 1; }
+  rm -rf "$APP.old"
+  [ ! -d "$APP" ] || mv "$APP" "$APP.old"
+  mv "$APP.next" "$APP"
+  if grep -qF "$APP/packages/cli/dist/main.js" "$PLIST"; then
+    launchctl kickstart -k "gui/$(id -u)/$LABEL"
+  else
+    # First deploy since it ran from a checkout: point the service at $APP, keeping its config
+    # and state.
+    args=$(plutil -extract ProgramArguments json -o - "$PLIST")
+    arg_after() { jq -r --arg f "$1" '. as $a | ($a | index($f)) as $i | $a[$i + 1]' <<<"$args"; }
+    # Run it with the service's own Node, which install-service writes into the new plist.
+    node_bin=$(jq -r '(map(test("/packages/cli/dist/main\\.js$")) | index(true)) as $i | .[$i - 1]' \
+      <<<"$args")
+    "$node_bin" "$APP/packages/cli/dist/main.js" host install-service --instance dev \
+      --config "$(arg_after --config)" --state-dir "$(arg_after --state-dir)"
+  fi
+  rm -rf "$APP.old"
 fi
 
 step "Ready for review"
