@@ -672,7 +672,7 @@ export function Composer({
       data-testid="composer"
       aria-label="Composer"
       className={cn(
-        "shrink-0 border-t border-border/50 bg-bg px-3 pt-1.5 md:px-6",
+        "shrink-0 bg-bg px-3 pt-1.5 md:px-6",
         mobile ? "safe-pb-2" : "pb-2.5",
         full && "flex min-h-0 flex-1 flex-col",
         className,
@@ -1216,47 +1216,85 @@ export function Composer({
             controlTrackers.length > 0 ||
             metricTrackers.length > 0 ||
             pillPanels.length > 0 ||
-            (!pills && modelSummary(session))) && (
-            <div data-testid="status-footer" className="flex min-w-0 flex-col gap-0.5 px-0.5">
-              {(pills ||
-                (controls && session.model) ||
-                controlTrackers.length > 0 ||
-                (!pills && modelSummary(session))) && (
-                <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
-                  {pills ? (
-                    <div
-                      data-testid="session-controls"
-                      className="inline-flex max-w-full min-w-0 items-center gap-1"
-                    >
-                      {pills}
-                    </div>
-                  ) : (
+            (!pills && modelSummary(session))) &&
+            (mobile ? (
+              <div
+                data-testid="status-footer"
+                className="sy-scroll-x flex min-w-0 items-center gap-1.5 px-0.5 [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
+              >
+                {pills ? (
+                  <div
+                    data-testid="session-controls"
+                    className="inline-flex shrink-0 items-center gap-1"
+                  >
+                    {pills}
+                  </div>
+                ) : (
+                  modelSummary(session) && (
                     <span
-                      className="min-w-0 truncate px-1 text-xs text-muted"
+                      className="shrink-0 px-1 text-xs whitespace-nowrap text-muted"
                       title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
                     >
                       {modelSummary(session)}
                     </span>
-                  )}
-                  {controls && session.model && (
-                    <ContextRing session={session} enabled={controls} mobile={mobile} showPercent />
-                  )}
-                  <FooterControlSlot sessionId={session.id} />
-                </div>
-              )}
-              {(metricTrackers.length > 0 || pillPanels.length > 0) && (
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
-                  <FooterMetricSlot sessionId={session.id} />
-                  {metricTrackers.length > 0 && pillPanels.length > 0 && (
-                    <span aria-hidden className="text-xs text-subtle/60 select-none">
-                      ·
-                    </span>
-                  )}
-                  <AdapterSlot sessionId={session.id} placement="composer.pill" />
-                </div>
-              )}
-            </div>
-          )}
+                  )
+                )}
+                {controls && session.model && (
+                  <span className="shrink-0">
+                    <ContextRing session={session} enabled={controls} mobile showPercent />
+                  </span>
+                )}
+                <FooterControlSlot sessionId={session.id} nowrap />
+                <FooterMetricSlot sessionId={session.id} nowrap chip />
+                <AdapterSlot sessionId={session.id} placement="composer.pill" nowrap chip />
+                <span aria-hidden className="w-4 shrink-0" />
+              </div>
+            ) : (
+              <div data-testid="status-footer" className="flex min-w-0 flex-col gap-0.5 px-0.5">
+                {(pills ||
+                  (controls && session.model) ||
+                  controlTrackers.length > 0 ||
+                  (!pills && modelSummary(session))) && (
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+                    {pills ? (
+                      <div
+                        data-testid="session-controls"
+                        className="inline-flex max-w-full min-w-0 items-center gap-1"
+                      >
+                        {pills}
+                      </div>
+                    ) : (
+                      <span
+                        className="min-w-0 truncate px-1 text-xs text-muted"
+                        title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
+                      >
+                        {modelSummary(session)}
+                      </span>
+                    )}
+                    {controls && session.model && (
+                      <ContextRing
+                        session={session}
+                        enabled={controls}
+                        mobile={mobile}
+                        showPercent
+                      />
+                    )}
+                    <FooterControlSlot sessionId={session.id} />
+                  </div>
+                )}
+                {(metricTrackers.length > 0 || pillPanels.length > 0) && (
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
+                    <FooterMetricSlot sessionId={session.id} />
+                    {metricTrackers.length > 0 && pillPanels.length > 0 && (
+                      <span aria-hidden className="text-xs text-subtle/60 select-none">
+                        ·
+                      </span>
+                    )}
+                    <AdapterSlot sessionId={session.id} placement="composer.pill" />
+                  </div>
+                )}
+              </div>
+            ))}
           {dictation.listening && (
             <p className="text-xs text-muted" aria-live="polite">
               Listening… {dictation.interim}

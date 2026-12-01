@@ -271,6 +271,8 @@ ctx.setContribution("todo", {
 
 Statuses that no adapter presented (`onStatus` returning `true`) show as one tracker named Status, from the host, in place of the Status panel.
 
+The Status Footer colours items from these fields, with no extra contract: a metric tracker (`role: "metric"`) gets a dot and text in the colour of its `status` (`ok` green, `attention` amber, `error` red), a `composer.pill` whose `node` is `text` takes the node's `tone`, and a `progress` node draws its `value` as a small bar (red when `status` is `error`). On the phone the footer is one line that scrolls sideways; on wider screens it wraps.
+
 ### Dialog kinds
 
 `Claim.kind` says what a dialog is: `"question"`, `"approval"` or `"plan"`. A question hides the row of the tool call it belongs to (the dock shows the question, and the transcript its answer) and can be answered with the number keys 1 to 9. An approval keeps its row, which is the command being approved, and is never answered by a key. Leave `kind` out when the adapter cannot tell: such a dialog gets neither. The tool call is the claim's `ownerToolCallId` when it names a running call, otherwise the running call when there is exactly one; Pi does not say which call opened a dialog, so with several in flight it stays unknown.

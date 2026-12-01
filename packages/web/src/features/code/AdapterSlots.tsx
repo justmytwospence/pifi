@@ -51,9 +51,15 @@ export function useFooterTrackers(sessionId: string | null | undefined): {
 export function AdapterSlot({
   sessionId,
   placement,
+  nowrap,
+  chip,
 }: {
   sessionId: string | null | undefined;
   placement: "sidebar.header" | "sidebar.footer" | "composer.pill";
+  /** Composer pills: one line, no separators (the phone's scrolling footer). */
+  nowrap?: boolean;
+  /** Composer pills: draw each as a filled chip. */
+  chip?: boolean;
 }) {
   const panels = useAdapterSlot(sessionId, placement);
   const session = useSyncStore((s) => (sessionId ? s.sessions[sessionId] : undefined));
@@ -63,16 +69,19 @@ export function AdapterSlot({
     return (
       <section
         aria-label="Adapter pills"
-        className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+        className={cn(
+          "inline-flex items-center",
+          nowrap ? "shrink-0 flex-nowrap gap-1.5" : "min-w-0 flex-wrap gap-x-2 gap-y-1",
+        )}
       >
         {panels.map((p, i) => (
           <Fragment key={JSON.stringify([p.adapterId, p.contribution?.id])}>
-            {i > 0 && (
+            {i > 0 && !nowrap && (
               <span aria-hidden className="text-xs text-subtle/60 select-none">
                 ·
               </span>
             )}
-            <AdapterPill ctx={ctx} panel={p} />
+            <AdapterPill ctx={ctx} panel={p} chip={chip} />
           </Fragment>
         ))}
       </section>
@@ -190,7 +199,14 @@ function TrackerOverflowPill({ ctx, panels }: { ctx: SessionContext; panels: Pan
 }
 
 /** Interactive plugin controls (`role: "control"`) in the Status Footer beside Model & Context. */
-export function FooterControlSlot({ sessionId }: { sessionId: string }) {
+export function FooterControlSlot({
+  sessionId,
+  nowrap,
+}: {
+  sessionId: string;
+  /** One line (the phone's scrolling footer). */
+  nowrap?: boolean;
+}) {
   const { controls } = useFooterTrackers(sessionId);
   const session = useSyncStore((s) => s.sessions[sessionId]);
   const ctx = useSessionContext(session);
@@ -198,7 +214,10 @@ export function FooterControlSlot({ sessionId }: { sessionId: string }) {
   return (
     <section
       aria-label="Plugin controls"
-      className="inline-flex min-w-0 flex-wrap items-center gap-1"
+      className={cn(
+        "inline-flex items-center gap-1",
+        nowrap ? "shrink-0 flex-nowrap" : "min-w-0 flex-wrap",
+      )}
     >
       {controls.map((p) => (
         <FooterControlChip
@@ -212,7 +231,17 @@ export function FooterControlSlot({ sessionId }: { sessionId: string }) {
 }
 
 /** Quiet, borderless tappable telemetry items (`role: "metric"`) in the Status Footer. */
-export function FooterMetricSlot({ sessionId }: { sessionId: string }) {
+export function FooterMetricSlot({
+  sessionId,
+  nowrap,
+  chip,
+}: {
+  sessionId: string;
+  /** One line, no separators (the phone's scrolling footer). */
+  nowrap?: boolean;
+  /** Draw each item as a filled chip. */
+  chip?: boolean;
+}) {
   const { metrics } = useFooterTrackers(sessionId);
   const session = useSyncStore((s) => s.sessions[sessionId]);
   const ctx = useSessionContext(session);
@@ -220,16 +249,19 @@ export function FooterMetricSlot({ sessionId }: { sessionId: string }) {
   return (
     <section
       aria-label="Session telemetry"
-      className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
+      className={cn(
+        "inline-flex items-center",
+        nowrap ? "shrink-0 flex-nowrap gap-1.5" : "min-w-0 flex-wrap gap-x-2 gap-y-0.5",
+      )}
     >
       {metrics.map((p, i) => (
         <Fragment key={JSON.stringify([p.adapterId, p.contribution?.id])}>
-          {i > 0 && (
+          {i > 0 && !nowrap && (
             <span aria-hidden className="text-xs text-subtle/60 select-none">
               ·
             </span>
           )}
-          <FooterMetricItem ctx={ctx} panel={p} />
+          <FooterMetricItem ctx={ctx} panel={p} chip={chip} />
         </Fragment>
       ))}
     </section>
@@ -426,7 +458,15 @@ function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }
   );
 }
 
-function FooterMetricItem({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
+function FooterMetricItem({
+  ctx,
+  panel,
+  chip,
+}: {
+  ctx: SessionContext;
+  panel: Panel;
+  chip?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const tracker = panel.contribution?.tracker;
   const status = tracker?.status;
@@ -443,17 +483,25 @@ function FooterMetricItem({ ctx, panel }: { ctx: SessionContext; panel: Panel })
           data-testid="tracker"
           data-status={status}
           title={trackerText(panel.title, tracker)}
-          className="inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className={cn(
+            "inline-flex max-w-full min-w-0 items-center gap-1 text-xs transition-colors hover:bg-surface-2 hover:text-text",
+            chip ? "h-7 shrink-0 rounded-full bg-surface px-2.5" : "min-h-6 rounded px-1 py-0.5",
+            status === "error"
+              ? "text-danger"
+              : status === "attention"
+                ? "text-warning"
+                : "text-muted",
+          )}
         >
           {status === "running" ? (
             <Spinner className="size-3 text-info" />
-          ) : status && status !== "idle" && status !== "ok" ? (
+          ) : status && status !== "idle" ? (
             <span
               aria-hidden
               className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])}
             />
           ) : null}
-          <span className="shrink-0 font-medium text-muted">{panel.title}</span>
+          <span className="shrink-0 font-medium">{panel.title}</span>
           {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
           {tracker?.step && <span className="min-w-0 truncate">{tracker.step}</span>}
           {status && status !== "running" && <span className="sr-only">({status})</span>}
@@ -464,8 +512,24 @@ function FooterMetricItem({ ctx, panel }: { ctx: SessionContext; panel: Panel })
 }
 
 /** One adapter pill in the Status Footer's telemetry row: its short text, and its panel on demand. */
-function AdapterPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
+const PILL_TONE = {
+  success: "text-success",
+  warning: "text-warning",
+  danger: "text-danger",
+  muted: "text-subtle",
+  default: "text-text",
+} as const;
+
+function AdapterPill({ ctx, panel, chip }: { ctx: SessionContext; panel: Panel; chip?: boolean }) {
   const [open, setOpen] = useState(false);
+  const node = panel.node;
+  const tone =
+    node?.t === "text"
+      ? node.tone
+      : node?.t === "progress" && node.status === "error"
+        ? "danger"
+        : undefined;
+  const value = node?.t === "progress" ? node.value : undefined;
   const text =
     panel.node?.t === "text"
       ? panel.node.text
@@ -483,9 +547,23 @@ function AdapterPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
           type="button"
           {...p}
           title={panel.title}
-          className="inline-flex min-h-6 max-w-full min-w-0 items-center rounded px-1 py-0.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className={cn(
+            "inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text",
+            chip ? "h-7 shrink-0 rounded-full bg-surface px-2.5" : "min-h-6 rounded px-1 py-0.5",
+          )}
         >
-          <span className="min-w-0 truncate">{text}</span>
+          {typeof value === "number" && (
+            <span
+              aria-hidden
+              className="h-1 w-6 shrink-0 overflow-hidden rounded-full bg-surface-3"
+            >
+              <span
+                className="block h-full bg-current"
+                style={{ width: `${Math.round(value * 100)}%` }}
+              />
+            </span>
+          )}
+          <span className={cn("min-w-0 truncate", tone && PILL_TONE[tone])}>{text}</span>
         </button>
       )}
     />
