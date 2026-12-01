@@ -58,7 +58,7 @@ export function AppShell() {
         Skip to content
       </a>
       {!mobile && <Rail />}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <ReconnectingBanner
           state={connState}
           lastSyncedAt={staleSince}
@@ -68,6 +68,7 @@ export function AppShell() {
           id="main"
           tabIndex={-1}
           className="relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
+          style={{ paddingBottom: mobile ? "var(--shell-bottom, 0px)" : undefined }}
         >
           <ScrollReset />
           <Outlet />
@@ -147,7 +148,7 @@ function Rail() {
                   className={cn(
                     "tap relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium",
                     active
-                      ? "bg-accent-soft text-text"
+                      ? "bg-surface-2 text-text"
                       : "text-muted hover:bg-surface-2 hover:text-text",
                   )}
                 >
@@ -252,16 +253,23 @@ function BottomNav() {
   const hiddenByView = useChrome((s) => s.hideBottomNav > 0);
   const nav = useNavLayout();
   const hidden = composing || hiddenByView;
+  // Lists pad their end by this much so the floating bar never covers their last row.
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty(
+      "--shell-bottom",
+      hidden ? "0px" : "calc(var(--tabbar-space) + var(--safe-bottom))",
+    );
+    return () => {
+      document.documentElement.style.removeProperty("--shell-bottom");
+    };
+  }, [hidden]);
   if (hidden) return null;
   return (
     <nav
       aria-label="Primary"
-      className="shrink-0 border-t border-border bg-surface safe-pb safe-px"
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center bg-linear-to-t from-bg/95 to-bg/0 pt-4 safe-pb-2"
     >
-      <ul
-        className="grid"
-        style={{ gridTemplateColumns: `repeat(${nav.bar.length + 1}, minmax(0, 1fr))` }}
-      >
+      <ul className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-border-strong bg-surface-2/90 p-1 shadow-pop backdrop-blur-md">
         {[
           ...nav.bar,
           {
@@ -277,7 +285,7 @@ function BottomNav() {
           const active = isActive(d, pathname);
           const Icon = d.icon;
           return (
-            <li key={d.to} className="min-w-0">
+            <li key={d.to}>
               <Link
                 to={d.to}
                 aria-current={active ? "page" : undefined}
@@ -288,21 +296,19 @@ function BottomNav() {
                   }
                 }}
                 className={cn(
-                  "flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-xs font-medium",
-                  active ? "text-accent" : "text-muted",
+                  "relative flex h-11 min-w-12 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors",
+                  active ? "bg-text text-bg" : "text-muted",
                 )}
               >
-                <span className="relative">
-                  <Icon aria-hidden className="size-5" />
-                  {d.badge === "attention" && (
-                    <CountBadge
-                      count={count}
-                      label="need attention"
-                      className="absolute -top-1.5 left-3"
-                    />
-                  )}
-                </span>
-                <span className="max-w-full truncate px-1">{d.label}</span>
+                <Icon aria-hidden className="size-5 shrink-0" />
+                {d.badge === "attention" && (
+                  <CountBadge
+                    count={count}
+                    label="need attention"
+                    className="absolute -top-1 right-0.5"
+                  />
+                )}
+                <span className={active ? "whitespace-nowrap" : "sr-only"}>{d.label}</span>
               </Link>
             </li>
           );

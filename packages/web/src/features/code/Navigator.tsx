@@ -695,7 +695,10 @@ export function Navigator({
       <AdapterSlot sessionId={selectedId} placement="sidebar.header" />
       <div
         data-scroll-root
-        className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-2"
+        className={cn(
+          "@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-2",
+          screen && "pb-[var(--shell-bottom,0px)]",
+        )}
       >
         {body}
         {prefs.filter === "archived" && archived.more && (
