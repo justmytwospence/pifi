@@ -82,7 +82,7 @@ export function validateInventory(files, configured, select = memberships) {
 export function validateSelectors(scripts, workflow, runner) {
   const errors = [];
   if (scripts.test !== "vitest run") errors.push("test script must remain unfiltered");
-  if (scripts["test:fast"] !== "vitest run --tags-filter=!slow") errors.push("fast selector drift");
+  if (scripts["test:fast"] !== "node scripts/test-fast.mjs") errors.push("fast selector drift");
   if (scripts["test:plugins"] !== "node scripts/check-plugin-compat.mjs")
     errors.push("pinned script drift");
   if (scripts["test:slow"] !== "vitest run --tags-filter='slow && !compat'")
@@ -135,6 +135,12 @@ export async function configuredInventory(base = root) {
   }
 }
 
+export function validateFastRunner(runner) {
+  return /"--tags-filter=!slow"/.test(runner) && /memberships\(file\)\.fast/.test(runner)
+    ? []
+    : ["fast runner selector drift"];
+}
+
 export async function main() {
   const files = scanInventory();
   const result = validateInventory(files, await configuredInventory());
@@ -144,6 +150,7 @@ export async function main() {
       readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
       readFileSync(join(root, "scripts/check-plugin-compat.mjs"), "utf8"),
     ),
+    ...validateFastRunner(readFileSync(join(root, "scripts/test-fast.mjs"), "utf8")),
   );
   if (result.errors.length) throw new Error(result.errors.join("\n  "));
   console.log(
