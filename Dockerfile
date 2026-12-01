@@ -1,5 +1,6 @@
 # Switchyard coordinator image (hub mode). Build from the repo root:
 #   docker build -t switchyard:latest .
+# `--target web` builds the web app alone (Caddy on :8080).
 #
 # By default the image runs only the coordinator. Pi never runs in the coordinator: host agents
 # run it on the machines that own the repositories and credentials, and connect outbound. The
@@ -37,6 +38,14 @@ RUN pnpm build
 RUN rm -rf node_modules packages/*/node_modules
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     CI=true pnpm install --frozen-lockfile --prod --filter "@switchyard/cli..."
+
+# ---- web: the web app alone behind Caddy, for deployments that serve it apart from the
+# coordinator and route /api, /ws and /adapter-frames to it (homelab's web-main and web-dev).
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS web
+COPY deploy/web.Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/packages/web/dist /srv
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO /dev/null http://127.0.0.1:8080/ || exit 1
 
 # ---- runtime ----------------------------------------------------------------------------------
 FROM node:26-bookworm-slim@sha256:bc0a2afd3b74ce12222fc8bab99271e66257f021078f5f4a5d687a77d280c1d9 AS runtime

@@ -112,7 +112,8 @@ jobs:
   # Every push to a branch publishes the coordinator image as soon as it builds, in parallel with
   # the tests: dev as :dev (dev.switchyard, scripts/deploy-dev.sh), any other branch as
   # :br-<slug> (scripts/preview-slug.sh, for scripts/preview.sh), each also as :sha-<short>.
-  # These are review deployments; production is gated on the whole run: main moves only by
+  # The coordinator image (:dev, :br-<slug>) and the web app image (:web-dev, :web-br-<slug>) are
+  # built together. These are review deployments; production is gated on the whole run: main moves only by
   # fast-forward to a dev whose CI run (tests included) is green (scripts/promote.sh), and
   # production images and the npm package come only from v* tags on main (release.yml).
   image:
@@ -132,6 +133,26 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: migration
+        run: echo "level=$(ls packages/coordinator/src/db/migrations | sed -n 's/^0*\([0-9][0-9]*\)_.*/\1/p' | sort -n | tail -1)" >> "$GITHUB_OUTPUT"
+      - id: meta-web
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/justmytwospence/switchyard
+          tags: |
+            type=raw,value=web-dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=raw,value=web-br-${{ steps.slug.outputs.slug }},enable=${{ github.ref != 'refs/heads/dev' }}
+            type=sha,prefix=web-sha-,format=short
+      # The web app image first: the coordinator build below reuses the builder's `build` stage.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: web
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta-web.outputs.tags }}
+          labels: ${{ steps.meta-web.outputs.labels }}
+          cache-from: type=gha
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -140,9 +161,12 @@ jobs:
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=raw,value=br-${{ steps.slug.outputs.slug }},enable=${{ github.ref != 'refs/heads/dev' }}
             type=sha,prefix=sha-,format=short
+          labels: |
+            switchyard.migration=${{ steps.migration.outputs.level }}
       - uses: docker/build-push-action@v6
         with:
           context: .
+          target: runtime
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

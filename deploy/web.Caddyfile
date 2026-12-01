@@ -1,0 +1,27 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# The web app only. A proxy in front sends /api/, /ws/, /adapter-frames/, /healthz and
+# /readyz to the coordinator.
+:8080 {
+	root * /srv
+	encode zstd gzip
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle /settings/projects/connect/callback {
+		header Cache-Control "no-store"
+		header Referrer-Policy "no-referrer"
+		rewrite * /index.html
+		file_server
+	}
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
