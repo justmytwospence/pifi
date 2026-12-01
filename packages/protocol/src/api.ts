@@ -8,6 +8,7 @@ import {
   Device,
   DeviceKind,
   ExtraArg,
+  FormFactor,
   Passkey,
   Platform,
   Priority,
@@ -457,18 +458,12 @@ export const PushSubscriptionRequest = z.object({
   endpoint: z.string().url(),
   keys: z.object({ p256dh: z.string(), auth: z.string() }),
   permission: z.enum(["granted", "denied", "default", "unknown"]).default("granted"),
+  formFactor: FormFactor.optional(),
 });
 
 export const NotificationSettings = z.object({
-  quietHours: z
-    .object({
-      start: z.string().regex(/^\d{2}:\d{2}$/),
-      end: z.string().regex(/^\d{2}:\d{2}$/),
-      timezone: z.string(),
-    })
-    .nullable(),
-  privatePreviews: z.boolean(),
-  preferredDeviceId: z.string().nullable(),
+  /** Minutes without input on any computer before phones and tablets are notified. */
+  awayAfterMinutes: z.number().int().min(1).max(120),
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
@@ -480,8 +475,14 @@ export const PushPayload = z.union([
     tag: z.string(),
     url: z.string(),
     renotify: z.boolean(),
+    timestamp: z.number().int().optional(),
+    badge: z.number().int().nonnegative().optional(),
   }),
-  z.object({ type: z.literal("clear"), tag: z.string() }),
+  z.object({
+    type: z.literal("clear"),
+    tag: z.string(),
+    badge: z.number().int().nonnegative().optional(),
+  }),
 ]);
 export type PushPayload = z.infer<typeof PushPayload>;
 

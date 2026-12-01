@@ -41,6 +41,8 @@ export interface CoordinatorEventMap {
   "attention.raised": [AttentionItem];
   "attention.resolved": [AttentionItem];
   "device.revoked": [{ deviceId: string }];
+  /** Presence (a client report, a host's input, or the away setting) changed. */
+  "presence.changed": [];
 }
 
 export type CoordinatorEventName = keyof CoordinatorEventMap;

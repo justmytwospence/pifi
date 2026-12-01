@@ -1,11 +1,4 @@
-export {
-  DESKTOP_RECENT_MS,
-  inQuietHours,
-  NotificationRouter,
-  notificationTag,
-  PRIVATE_PREVIEW_TEXT,
-  type RouteDecision,
-} from "./attention/router.js";
+export { NotificationReconciler, RETRY_AFTER_MS } from "./attention/notifications.js";
 export { AttentionService, deepLinkFor, type RaiseInput } from "./attention.js";
 export {
   ADMIN_DEVICE_ID,
@@ -70,6 +63,7 @@ export {
   type PasskeyAvailability,
 } from "./owner.js";
 export { PASSKEY_CHALLENGE_TTL_MS, Passkeys } from "./passkeys.js";
+export { AWAY_AFTER_MS, PresenceService } from "./presence.js";
 export type {
   AuthStart,
   DeviceAuthPoll,
@@ -81,7 +75,6 @@ export type {
   RepositoryProvider,
 } from "./project-catalog.js";
 export {
-  DEFAULT_NOTIFICATION_SETTINGS,
   type PushSender,
   PushService,
   type PushTarget,

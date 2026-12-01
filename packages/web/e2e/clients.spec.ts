@@ -72,13 +72,6 @@ test.describe("settings clients", () => {
         const devices = page.getByTestId("device-list");
         const cli = devices.getByTestId("device-row").filter({ hasText: deviceName });
         await expect(cli).toContainText("1 herdr or tmux session");
-        await expect(
-          cli.getByRole("button", { name: "Set as preferred mobile device" }),
-        ).toHaveCount(0);
-        const browser = devices.getByTestId("device-row").filter({ hasText: "This device" });
-        await expect(
-          browser.getByRole("button", { name: "Set as preferred mobile device" }),
-        ).toBeVisible();
       } finally {
         await api("DELETE", `/api/clients/${encodeURIComponent(herdrId)}`).catch(() => {});
         await api("DELETE", `/api/clients/${encodeURIComponent(tmuxId)}`).catch(() => {});

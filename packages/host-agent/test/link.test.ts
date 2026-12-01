@@ -5,6 +5,7 @@ import {
   AGENT_FRAME_MAX_BYTES,
   type AgentRequestFrame,
   CHECKOUT_PROVISION_FEATURE,
+  HOST_ACTIVITY_FEATURE,
   type HostToCoordinator,
 } from "@switchyard/protocol";
 import { makeRepo, type TempRepo } from "@switchyard/test-fixtures";
@@ -303,6 +304,42 @@ describe("agent request transport", () => {
       "gitLog.v1",
       "queueClear.v1",
     ]);
+  });
+
+  it("sends activity only after the coordinator accepts hostActivity.v1", async () => {
+    await link.stop();
+    frames.length = 0;
+    link = new CoordinatorLink({
+      db,
+      coordinatorUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      hostId: "hst_agent",
+      credential: "secret",
+      hello: () => ({
+        name: "host",
+        agentVersion: "test",
+        piVersion: null,
+        piCompatible: false,
+        platform: "darwin",
+        capabilities: null,
+        protocolVersion: 1,
+        features: [HOST_ACTIVITY_FEATURE],
+      }),
+      onCommand,
+      log: silentLogger(),
+      backoffMs: [10],
+    });
+    link.start();
+    await waitFor(() => frames.some((f) => f.type === "hello"));
+    expect(link.sendActivity(5)).toBe(false);
+    await welcome([]);
+    expect(link.sendActivity(5)).toBe(false);
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 2);
+    await welcome([HOST_ACTIVITY_FEATURE]);
+    expect(link.sendActivity(5)).toBe(true);
+    await waitFor(() => frames.some((f) => f.type === "activity"));
+    expect(frames.find((f) => f.type === "activity")).toEqual({ type: "activity", idleMs: 5 });
   });
 
   it("intersects welcome features and gates policy requests independently", async () => {

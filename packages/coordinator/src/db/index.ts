@@ -24,6 +24,7 @@ import { sql as terminalPresence } from "./migrations/022_terminal_presence.js";
 import { sql as scopesClients } from "./migrations/023_scopes_clients.js";
 import { sql as issueWork } from "./migrations/024_issue_work.js";
 import { sql as projectCatalog } from "./migrations/025_project_catalog.js";
+import { sql as notificationDeliveries } from "./migrations/026_notification_deliveries.js";
 
 export interface Migration {
   version: number;
@@ -58,6 +59,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 23, name: "023_scopes_clients", sql: scopesClients },
   { version: 24, name: "024_issue_work", sql: issueWork },
   { version: 25, name: "025_project_catalog", sql: projectCatalog },
+  { version: 26, name: "026_notification_deliveries", sql: notificationDeliveries },
 ];
 export const LATEST_MIGRATION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 

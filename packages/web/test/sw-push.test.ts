@@ -12,6 +12,43 @@ const text = (t: string) => ({
   text: () => t,
 });
 
+describe("parsePushData timestamp and badge", () => {
+  it("passes numbers through on show and clear and drops anything else", () => {
+    expect(
+      parsePushData(
+        json({ type: "show", title: "t", body: "b", tag: "x", url: "/", timestamp: 5, badge: 2 }),
+      ),
+    ).toEqual({
+      type: "show",
+      title: "t",
+      body: "b",
+      tag: "x",
+      url: "/",
+      renotify: false,
+      timestamp: 5,
+      badge: 2,
+    });
+    expect(parsePushData(json({ type: "clear", tag: "x", badge: 0 }))).toEqual({
+      type: "clear",
+      tag: "x",
+      badge: 0,
+    });
+    expect(
+      parsePushData(
+        json({
+          type: "show",
+          title: "t",
+          body: "b",
+          tag: "x",
+          url: "/",
+          timestamp: "5",
+          badge: "2",
+        }),
+      ),
+    ).toEqual({ type: "show", title: "t", body: "b", tag: "x", url: "/", renotify: false });
+  });
+});
+
 describe("parsePushData", () => {
   it("shows the fallback when there is no data", () => {
     expect(parsePushData(null)).toEqual(FALLBACK_PUSH);

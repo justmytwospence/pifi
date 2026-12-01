@@ -8,6 +8,7 @@ import type { HostHub } from "./host-hub.js";
 import type { Oidc } from "./oidc.js";
 import type { Owner } from "./owner.js";
 import type { Passkeys } from "./passkeys.js";
+import type { PresenceService } from "./presence.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { Store } from "./store.js";
 import type { TerminalLogins } from "./terminal-login.js";
@@ -45,6 +46,8 @@ export interface CoordinatorConfig {
   unreachableAfterMs: number;
   /** Client presence foreground lease (default 45 s). */
   foregroundLeaseMs: number;
+  /** Default away time before phones are notified, until the owner sets one in Settings (default 5 min). */
+  awayAfterMs: number;
   /** Default timeout for host commands (default 30 s). */
   commandTimeoutMs: number;
   /** Interactive session-start acknowledgement budget (default 17 min). */
@@ -65,6 +68,7 @@ export interface CoordinatorContext {
   hub: EventHub;
   hostHub: HostHub;
   clientHub: ClientHub;
+  presence: PresenceService;
   auth: Auth;
   attention: AttentionService;
   owner: Owner;

@@ -53,7 +53,7 @@ describe("coordinator migrations", () => {
       "now",
     );
     db.prepare("INSERT INTO checkouts VALUES (?,?,?,?,?)").run("c", "p", "mac", "/current", "{}");
-    expect(migrate(db)).toBe(25);
+    expect(migrate(db)).toBe(LATEST_MIGRATION);
     expect(
       db
         .prepare("SELECT id,json_extract(json,'$.checkoutRoot') AS root FROM hosts ORDER BY id")
@@ -70,6 +70,31 @@ describe("coordinator migrations", () => {
       project_id: "p",
       path: "/current",
     });
+    db.close();
+  });
+  it("026 keeps subscriptions, drops preferredMobile and the old notification settings", () => {
+    const db = dbAt(25);
+    db.prepare(
+      "INSERT INTO push_subscriptions (device_id, endpoint, json, created_at) VALUES (?,?,?,?)",
+    ).run("dev_1", "https://push.example/1", "{}", "2026-01-01");
+    db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(
+      "notificationSettings",
+      '{"quietHours":null,"privatePreviews":false,"preferredDeviceId":null}',
+    );
+    db.prepare(
+      "INSERT INTO devices (id, name, kind, credential_hash, created_at, json) VALUES (?,?,?,?,?,?)",
+    ).run("dev_1", "phone", "pwa", "hash", "2026-01-01", '{"id":"dev_1","preferredMobile":true}');
+    expect(migrate(db)).toBe(LATEST_MIGRATION);
+    expect(db.prepare("SELECT form_factor FROM push_subscriptions").get()).toEqual({
+      form_factor: null,
+    });
+    expect(db.prepare("SELECT * FROM settings WHERE key = 'notificationSettings'").all()).toEqual(
+      [],
+    );
+    expect(db.prepare("SELECT json FROM devices WHERE id = 'dev_1'").get()).toEqual({
+      json: '{"id":"dev_1"}',
+    });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM notification_deliveries").get()).toEqual({ n: 0 });
     db.close();
   });
   it("024 creates sparse issue work keyed by project and node, allowing shared branches", () => {

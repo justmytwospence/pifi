@@ -23,6 +23,7 @@ export function registerPushRoutes(app: FastifyInstance, ctx: CoordinatorContext
       device.id,
       { endpoint: body.endpoint, keys: body.keys },
       body.permission,
+      body.formFactor ?? null,
     );
     return reply.code(201).send(updated);
   });
@@ -49,10 +50,10 @@ export function registerPushRoutes(app: FastifyInstance, ctx: CoordinatorContext
     return { ok: r.sent > 0, ...r };
   });
 
-  app.get("/api/me/notification-settings", async () => push().settings());
+  app.get("/api/me/notification-settings", async () => ctx.presence.settings());
 
   app.patch("/api/me/notification-settings", async (req) => {
     const body = parse(NotificationSettings.partial(), req.body);
-    return push().updateSettings(body);
+    return ctx.presence.updateSettings(body);
   });
 }

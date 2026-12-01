@@ -12,7 +12,6 @@ import {
   ShieldOff,
   Smartphone,
   SquareTerminal,
-  Star,
   Terminal,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -203,7 +202,6 @@ export function ClientsSection() {
   const [forgetting, setForgetting] = useState<Client | null>(null);
   const [forgetBusy, setForgetBusy] = useState(false);
   const [forgetError, setForgetError] = useState<unknown>(null);
-  const [preferBusy, setPreferBusy] = useState<string | null>(null);
 
   const revoke = async () => {
     if (!revoking) return;
@@ -232,18 +230,6 @@ export function ClientsSection() {
       setForgetError(e);
     } finally {
       setForgetBusy(false);
-    }
-  };
-
-  const prefer = async (d: Device) => {
-    setPreferBusy(d.id);
-    try {
-      await apiPatch(`/api/devices/${encodeURIComponent(d.id)}`, { preferredMobile: true });
-      toast.success(`${d.name} is now the preferred mobile device`);
-    } catch (e) {
-      toast.error(`Could not set the preferred device: ${errorMessage(e)}`);
-    } finally {
-      setPreferBusy(null);
     }
   };
 
@@ -338,9 +324,6 @@ export function ClientsSection() {
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="min-w-0 break-words font-medium">{d.name}</span>
                         {isThis && <InlineStatus icon={Laptop} tone="info" label="This device" />}
-                        {d.preferredMobile && (
-                          <InlineStatus icon={Star} tone="success" label="Preferred mobile" />
-                        )}
                       </div>
                       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
                         <span>{DEVICE_KIND_LABEL[d.kind]}</span>
@@ -364,16 +347,6 @@ export function ClientsSection() {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {pushes && !d.preferredMobile && (
-                        <Button
-                          size="sm"
-                          icon={<Star className="size-4" />}
-                          busy={preferBusy === d.id}
-                          onClick={() => prefer(d)}
-                        >
-                          Set as preferred mobile device
-                        </Button>
-                      )}
                       <Button
                         size="sm"
                         variant="ghost"

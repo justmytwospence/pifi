@@ -346,6 +346,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<HostHarne
       scope.launch(async () => {
         const agent = await runHostAgent({
           config,
+          reportActivity: false,
           stateDir: scope.root,
           piBin: opts.piBin ?? piBin(),
           env: pi?.env ?? { PI_CODING_AGENT_DIR: join(scope.root, "no-pi") },

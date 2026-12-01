@@ -11,7 +11,6 @@ import { deviceOf, parse } from "../http.js";
 
 const UpdateDeviceRequest = z.object({
   name: z.string().min(1).max(80).optional(),
-  preferredMobile: z.boolean().optional(),
 });
 
 export async function enrollmentResponse(
@@ -46,18 +45,7 @@ export function registerDeviceRoutes(app: FastifyInstance, ctx: CoordinatorConte
     const body = parse(UpdateDeviceRequest, req.body);
     return ctx.store.tx(() => {
       const d = ctx.store.devices.require(id);
-      if (body.preferredMobile) {
-        for (const other of ctx.store.devices.list("is_admin = 0")) {
-          if (other.id !== id && other.preferredMobile) {
-            ctx.store.putDevice({ ...other, preferredMobile: false });
-          }
-        }
-      }
-      return ctx.store.putDevice({
-        ...d,
-        name: body.name ?? d.name,
-        preferredMobile: body.preferredMobile ?? d.preferredMobile,
-      });
+      return ctx.store.putDevice({ ...d, name: body.name ?? d.name });
     });
   });
 

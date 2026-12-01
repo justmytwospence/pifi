@@ -25,6 +25,8 @@ import { InteractionResponseSchema } from "./ui.js";
 
 const Origin = z.enum(["human", "automation"]);
 
+/** Host feature: the host sends `activity` frames (system-wide input idle time). */
+export const HOST_ACTIVITY_FEATURE = "hostActivity.v1";
 /** Host feature: the host answers `workspace.log` and `workspace.diff` with `rev`. */
 export const GIT_LOG_FEATURE = "gitLog.v1";
 /** Host feature: safe checkout preview, confirmed clone, and targeted checkout location. */
@@ -433,6 +435,7 @@ export const HostToCoordinator = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stream"), delta: StreamDelta }),
   z.object({ type: z.literal("receipt"), receipt: Receipt }),
   z.object({ type: z.literal("pong") }),
+  z.object({ type: z.literal("activity"), idleMs: z.number().int().nonnegative() }),
   z.object({ type: z.literal("usage"), usage: z.array(ProviderUsage) }),
   z.object({ type: z.literal("term"), streamId: z.string(), msg: TermServerToViewer }),
 ]);

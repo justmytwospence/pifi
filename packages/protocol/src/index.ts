@@ -14,6 +14,7 @@ export * from "./github.js";
 export * from "./host-wire.js";
 export * from "./ids.js";
 export * from "./issues.js";
+export * from "./notifications.js";
 export * from "./policies.js";
 export * from "./projection.js";
 export * from "./repository-provider.js";

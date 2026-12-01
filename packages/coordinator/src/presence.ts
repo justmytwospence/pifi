@@ -1,0 +1,156 @@
+import {
+  type Device,
+  type FormFactor,
+  NotificationSettings,
+  type Presence,
+} from "@switchyard/protocol";
+import type { EventHub } from "./event-hub.js";
+import type { PresenceRow, Store } from "./store.js";
+
+export const AWAY_AFTER_MS = 5 * 60_000;
+const SETTINGS_KEY = "notificationSettings";
+
+/**
+ * Where the owner is: presence leases from clients, and system-wide input idle time reported by
+ * hosts. "At a desktop" means a computer saw input within the away time (a setting); phones are
+ * notified only once nobody is at a desktop.
+ */
+export class PresenceService {
+  /** Host id -> when its machine last saw input (ms since epoch). */
+  private hostInput = new Map<string, number>();
+  private readonly onHostGone = ({ hostId }: { hostId: string }) => this.forgetHost(hostId);
+
+  constructor(
+    private readonly store: Store,
+    private readonly hub: EventHub,
+    private readonly opts: { foregroundLeaseMs: number; defaultAwayAfterMs: number },
+  ) {}
+
+  start(): void {
+    this.hub.on("host.disconnected", this.onHostGone);
+  }
+
+  stop(): void {
+    this.hub.off("host.disconnected", this.onHostGone);
+  }
+
+  // ---- settings ---------------------------------------------------------------------------
+
+  settings(): NotificationSettings {
+    const stored = NotificationSettings.safeParse(this.store.getSetting(SETTINGS_KEY, null));
+    if (stored.success) return stored.data;
+    return {
+      awayAfterMinutes: Math.min(
+        120,
+        Math.max(1, Math.round(this.opts.defaultAwayAfterMs / 60_000)),
+      ),
+    };
+  }
+
+  updateSettings(patch: Partial<NotificationSettings>): NotificationSettings {
+    const next = NotificationSettings.parse({ ...this.settings(), ...patch });
+    this.store.setSetting(SETTINGS_KEY, next);
+    this.hub.emit("presence.changed");
+    return next;
+  }
+
+  awayAfterMs(): number {
+    const stored = NotificationSettings.safeParse(this.store.getSetting(SETTINGS_KEY, null));
+    return stored.success ? stored.data.awayAfterMinutes * 60_000 : this.opts.defaultAwayAfterMs;
+  }
+
+  // ---- reports ----------------------------------------------------------------------------
+
+  /** A client presence frame. */
+  report(deviceId: string, p: Presence): void {
+    const now = this.store.now();
+    this.store.upsertPresence({
+      deviceId,
+      clientId: p.clientId ?? p.terminalId ?? null,
+      foregroundUntil: p.foreground
+        ? new Date(now.getTime() + this.opts.foregroundLeaseMs).toISOString()
+        : null,
+      interactedAt: p.interactedAt,
+      viewingSessionId: p.viewing?.sessionId ?? null,
+      formFactor: p.formFactor ?? null,
+      updatedAt: now.toISOString(),
+    });
+    if (p.foreground && p.viewing?.sessionId) {
+      const s = this.store.sessions.get(p.viewing.sessionId);
+      if (s?.unreadSince) {
+        this.store.tx(() => this.store.putSession({ ...s, unreadSince: null }));
+      }
+    }
+    this.hub.emit("presence.changed");
+  }
+
+  noteHostActivity(hostId: string, idleMs: number): void {
+    this.hostInput.set(hostId, this.store.now().getTime() - Math.max(0, idleMs));
+    this.hub.emit("presence.changed");
+  }
+
+  forgetHost(hostId: string): void {
+    if (this.hostInput.delete(hostId)) this.hub.emit("presence.changed");
+  }
+
+  // ---- queries ----------------------------------------------------------------------------
+
+  private rows(): { row: PresenceRow; factor: FormFactor }[] {
+    const devices = new Map<string, Device>();
+    const out: { row: PresenceRow; factor: FormFactor }[] = [];
+    for (const row of this.store.listPresence()) {
+      let d = devices.get(row.deviceId);
+      if (!d) {
+        d = this.store.devices.get(row.deviceId);
+        if (d) devices.set(d.id, d);
+      }
+      if (!d || d.revokedAt !== null) continue;
+      out.push({ row, factor: row.formFactor ?? (d.kind === "pwa" ? "mobile" : "desktop") });
+    }
+    return out;
+  }
+
+  /** The latest input on any computer: a desktop client's own input, or a host machine's. */
+  desktopActiveAt(): number | null {
+    let best: number | null = null;
+    for (const { row, factor } of this.rows()) {
+      if (factor !== "desktop" || !row.interactedAt) continue;
+      const t = Date.parse(row.interactedAt);
+      if (best === null || t > best) best = t;
+    }
+    for (const t of this.hostInput.values()) if (best === null || t > best) best = t;
+    return best;
+  }
+
+  isAtDesktop(now = this.store.now().getTime()): boolean {
+    const at = this.desktopActiveAt();
+    return at !== null && now - at <= this.awayAfterMs();
+  }
+
+  /** A client has the session open in the foreground, and someone is still at a computer. */
+  isViewed(sessionId: string, now = this.store.now().getTime()): boolean {
+    const away = this.awayAfterMs();
+    const desktop = this.desktopActiveAt();
+    for (const { row } of this.rows()) {
+      if (row.viewingSessionId !== sessionId) continue;
+      if (row.foregroundUntil === null || Date.parse(row.foregroundUntil) <= now) continue;
+      const at = row.interactedAt ? Date.parse(row.interactedAt) : desktop;
+      if (at === null || now - at <= away) return true;
+    }
+    return false;
+  }
+
+  /** The next moment `isAtDesktop` or `isViewed` can change by the clock alone. */
+  nextChangeAt(now = this.store.now().getTime()): number | null {
+    const away = this.awayAfterMs();
+    const times: number[] = [];
+    const desktop = this.desktopActiveAt();
+    if (desktop !== null) times.push(desktop + away);
+    for (const { row } of this.rows()) {
+      if (row.foregroundUntil) times.push(Date.parse(row.foregroundUntil));
+      if (row.interactedAt) times.push(Date.parse(row.interactedAt) + away);
+    }
+    const future = times.filter((t) => t > now);
+    return future.length ? Math.min(...future) : null;
+  }
+}

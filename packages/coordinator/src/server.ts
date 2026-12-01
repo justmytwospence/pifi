@@ -20,6 +20,7 @@ import { hasOwnerMatch, Oidc } from "./oidc.js";
 import { acquireLock, dbPath, releaseLock } from "./ops.js";
 import { isLoopbackUrl, Owner } from "./owner.js";
 import { Passkeys } from "./passkeys.js";
+import { PresenceService } from "./presence.js";
 import { AUTH_RATE_LIMIT, HOSTS_RATE_LIMIT, RateLimiter } from "./rate-limit.js";
 import { registerAttentionRoutes } from "./routes/attention.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -58,6 +59,8 @@ export interface CreateCoordinatorOptions extends BuiltinOptions {
   clock?: Clock;
   unreachableAfterMs?: number;
   foregroundLeaseMs?: number;
+  /** Default away time before phones are notified (default 5 min); the owner can change it. */
+  awayAfterMs?: number;
   commandTimeoutMs?: number;
   /** Interactive session-start acknowledgement budget (default 17 min). */
   sessionStartTimeoutMs?: number;
@@ -219,6 +222,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     secureCookies: publicUrl.startsWith("https:"),
     unreachableAfterMs: opts.unreachableAfterMs ?? 60_000,
     foregroundLeaseMs: opts.foregroundLeaseMs ?? 45_000,
+    awayAfterMs: opts.awayAfterMs ?? 300_000,
     commandTimeoutMs: opts.commandTimeoutMs ?? 30_000,
     sessionStartTimeoutMs: opts.sessionStartTimeoutMs ?? 17 * 60_000,
     hostEnrollSecret: opts.hostEnrollSecret ?? null,
@@ -250,21 +254,25 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
   };
   seedDefaultProfiles({ store });
   const attention = new AttentionService(store, hub);
+  const presence = new PresenceService(store, hub, {
+    foregroundLeaseMs: config.foregroundLeaseMs,
+    defaultAwayAfterMs: config.awayAfterMs,
+  });
   const hostHub = new HostHub(store, hub, attention, log.child({ mod: "host-hub" }), {
     unreachableAfterMs: config.unreachableAfterMs,
     commandTimeoutMs: config.commandTimeoutMs,
+    presence,
   });
   const terminalHub = new TerminalHub(store, hostHub, log.child({ mod: "terminal-hub" }));
   hostHub.setTerminalSink(terminalHub);
-  const clientHub = new ClientHub(store, hub, log.child({ mod: "client-hub" }), {
-    foregroundLeaseMs: config.foregroundLeaseMs,
-  });
+  const clientHub = new ClientHub(store, hub, log.child({ mod: "client-hub" }), { presence });
   const ctx: CoordinatorContext = {
     config,
     store,
     hub,
     hostHub,
     clientHub,
+    presence,
     auth,
     attention,
     owner,
@@ -372,6 +380,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
       if (started) return;
       started = true;
       await staticReady;
+      presence.start();
       await builtins.start();
       for (const plugin of opts.plugins ?? []) await plugin(coordinator);
       hostHub.start();
@@ -420,6 +429,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
       hostHub.stop();
       await builtinsStopped;
       clientHub.stop();
+      presence.stop();
       await app.close();
       db.close();
       releaseLock(dataDir);

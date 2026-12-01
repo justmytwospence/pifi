@@ -12,6 +12,7 @@ import {
   type EventEnvelope,
   type EventScope,
   type EventType,
+  type FormFactor,
   type Host,
   type Interaction,
   isLiveRuntime,
@@ -180,6 +181,8 @@ export interface PresenceRow {
   foregroundUntil: string | null;
   interactedAt: string | null;
   viewingSessionId: string | null;
+  /** What kind of device reported; null for clients that do not say. */
+  formFactor?: FormFactor | null;
   updatedAt: string;
 }
 
@@ -187,15 +190,16 @@ export interface PushSubscriptionRow {
   deviceId: string;
   endpoint: string;
   subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
+  formFactor: FormFactor | null;
   createdAt: string;
 }
 
-export interface NotificationRow {
-  sessionId: string;
-  attentionId: string | null;
-  sentToDevice: string | null;
-  sentAt: string | null;
-  tag: string | null;
+export interface DeliveryRow {
+  endpoint: string;
+  tag: string;
+  noticeId: string;
+  digest: string;
+  sentAt: string;
 }
 
 function isTerminalTask(task: Task): boolean {
@@ -1179,7 +1183,7 @@ export class Store {
   upsertPresence(p: PresenceRow): void {
     this.st
       .get(
-        "INSERT INTO presence (device_id, client_id, foreground_until, interacted_at, viewing_session_id, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(device_id, client_id) DO UPDATE SET foreground_until = excluded.foreground_until, interacted_at = excluded.interacted_at, viewing_session_id = excluded.viewing_session_id, updated_at = excluded.updated_at",
+        "INSERT INTO presence (device_id, client_id, foreground_until, interacted_at, viewing_session_id, form_factor, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id, client_id) DO UPDATE SET foreground_until = excluded.foreground_until, interacted_at = excluded.interacted_at, viewing_session_id = excluded.viewing_session_id, form_factor = excluded.form_factor, updated_at = excluded.updated_at",
       )
       .run(
         p.deviceId,
@@ -1187,6 +1191,7 @@ export class Store {
         p.foregroundUntil,
         p.interactedAt,
         p.viewingSessionId,
+        p.formFactor ?? null,
         p.updatedAt,
       );
   }
@@ -1198,6 +1203,7 @@ export class Store {
       foregroundUntil: (r.foreground_until as string | null) ?? null,
       interactedAt: (r.interacted_at as string | null) ?? null,
       viewingSessionId: (r.viewing_session_id as string | null) ?? null,
+      formFactor: (r.form_factor as FormFactor | null) ?? null,
       updatedAt: r.updated_at as string,
     };
   }
@@ -1218,9 +1224,15 @@ export class Store {
   upsertPushSubscription(row: PushSubscriptionRow): void {
     this.st
       .get(
-        "INSERT INTO push_subscriptions (device_id, endpoint, json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, json = excluded.json",
+        "INSERT INTO push_subscriptions (device_id, endpoint, json, form_factor, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, json = excluded.json, form_factor = COALESCE(excluded.form_factor, push_subscriptions.form_factor)",
       )
-      .run(row.deviceId, row.endpoint, JSON.stringify(row.subscription), row.createdAt);
+      .run(
+        row.deviceId,
+        row.endpoint,
+        JSON.stringify(row.subscription),
+        row.formFactor,
+        row.createdAt,
+      );
   }
 
   deletePushSubscription(endpoint: string): void {
@@ -1236,40 +1248,46 @@ export class Store {
       deviceId
         ? this.st.get("SELECT * FROM push_subscriptions WHERE device_id = ?").all(deviceId)
         : this.st.get("SELECT * FROM push_subscriptions").all()
-    ) as { device_id: string; endpoint: string; json: string; created_at: string }[];
+    ) as {
+      device_id: string;
+      endpoint: string;
+      json: string;
+      form_factor: FormFactor | null;
+      created_at: string;
+    }[];
     return rows.map((r) => ({
       deviceId: r.device_id,
       endpoint: r.endpoint,
       subscription: JSON.parse(r.json),
+      formFactor: r.form_factor ?? null,
       createdAt: r.created_at,
     }));
   }
 
-  getNotification(sessionId: string): NotificationRow | undefined {
-    const r = this.st.get("SELECT * FROM notifications WHERE session_id = ?").get(sessionId) as
-      | Record<string, string | null>
-      | undefined;
-    return r
-      ? {
-          sessionId: r.session_id!,
-          attentionId: r.attention_id ?? null,
-          sentToDevice: r.sent_to_device ?? null,
-          sentAt: r.sent_at ?? null,
-          tag: r.tag ?? null,
-        }
-      : undefined;
+  listDeliveries(): DeliveryRow[] {
+    return (
+      this.st.get("SELECT * FROM notification_deliveries").all() as Record<string, string>[]
+    ).map((r) => ({
+      endpoint: r.endpoint!,
+      tag: r.tag!,
+      noticeId: r.notice_id!,
+      digest: r.digest!,
+      sentAt: r.sent_at!,
+    }));
   }
 
-  putNotification(n: NotificationRow): void {
+  putDelivery(d: DeliveryRow): void {
     this.st
       .get(
-        "INSERT INTO notifications (session_id, attention_id, sent_to_device, sent_at, tag) VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET attention_id = excluded.attention_id, sent_to_device = excluded.sent_to_device, sent_at = excluded.sent_at, tag = excluded.tag",
+        "INSERT INTO notification_deliveries (endpoint, tag, notice_id, digest, sent_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint, tag) DO UPDATE SET notice_id = excluded.notice_id, digest = excluded.digest, sent_at = excluded.sent_at",
       )
-      .run(n.sessionId, n.attentionId, n.sentToDevice, n.sentAt, n.tag);
+      .run(d.endpoint, d.tag, d.noticeId, d.digest, d.sentAt);
   }
 
-  deleteNotification(sessionId: string): void {
-    this.st.get("DELETE FROM notifications WHERE session_id = ?").run(sessionId);
+  deleteDelivery(endpoint: string, tag: string): void {
+    this.st
+      .get("DELETE FROM notification_deliveries WHERE endpoint = ? AND tag = ?")
+      .run(endpoint, tag);
   }
 
   // ---- settings --------------------------------------------------------------------------

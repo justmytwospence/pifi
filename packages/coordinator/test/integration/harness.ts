@@ -509,6 +509,7 @@ export class Integration {
     const agent = await this.terminalScope.launch(async () => {
       const handle = await runHostAgent({
         configPath: this.configPath,
+        reportActivity: false,
         stateDir: this.stateDir,
         piBin: overrides.piBin ?? piBin(),
         // The dummy GitHub origin is an identity only; never use the operator's gh login.

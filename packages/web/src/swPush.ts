@@ -30,7 +30,11 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
     }
     return text ? { ...FALLBACK_PUSH, body: text } : FALLBACK_PUSH;
   }
-  if (v?.type === "clear" && isString(v.tag)) return { type: "clear", tag: v.tag };
+  const num = (x: unknown): number | undefined => (typeof x === "number" ? x : undefined);
+  if (v?.type === "clear" && isString(v.tag)) {
+    const badge = num(v.badge);
+    return { type: "clear", tag: v.tag, ...(badge === undefined ? {} : { badge }) };
+  }
   if (
     v?.type === "show" &&
     isString(v.title) &&
@@ -45,6 +49,8 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
       tag: v.tag,
       url: v.url,
       renotify: v.renotify === true,
+      ...(num(v.timestamp) === undefined ? {} : { timestamp: num(v.timestamp) }),
+      ...(num(v.badge) === undefined ? {} : { badge: num(v.badge) }),
     };
   }
   return FALLBACK_PUSH;

@@ -1,6 +1,6 @@
 import type { MessageService } from "./agents/messages.js";
 import type { AgentService } from "./agents/service.js";
-import type { NotificationRouter } from "./attention/router.js";
+import type { NotificationReconciler } from "./attention/notifications.js";
 import type { Scheduler } from "./automations/scheduler.js";
 import type { AutomationService } from "./automations/service.js";
 import type { CacheAlertService } from "./cache-alerts.js";
@@ -28,7 +28,7 @@ export interface BuiltinServices {
   automations: AutomationService;
   scheduler: Scheduler;
   push: PushService;
-  notifications: NotificationRouter;
+  notifications: NotificationReconciler;
   catalog: ProjectCatalog;
   checkoutProvision: CheckoutProvisionService;
   cacheAlerts: CacheAlertService;

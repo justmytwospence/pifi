@@ -1,3 +1,4 @@
+import type { FormFactor } from "@switchyard/protocol";
 import { api, apiGet, apiPost } from "./sync/api";
 
 /** Web push helpers (Settings > Notifications). */
@@ -27,6 +28,12 @@ export function isIos(): boolean {
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
   );
+}
+
+/** Phones and tablets are notified only while nobody is at a desktop. */
+export function formFactor(): FormFactor {
+  if (typeof navigator === "undefined") return "desktop";
+  return isIos() || /Android|Mobi/i.test(navigator.userAgent) ? "mobile" : "desktop";
 }
 
 export function pushPermission(): PushPermission {
@@ -77,6 +84,7 @@ export async function subscribePush(): Promise<PushPermission> {
     endpoint: json.endpoint,
     keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" },
     permission: "granted",
+    formFactor: formFactor(),
   });
   return "granted";
 }
@@ -101,7 +109,43 @@ export async function reportPermission(permission: NotificationPermission): Prom
     endpoint: json.endpoint,
     keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" },
     permission,
+    formFactor: formFactor(),
   });
+}
+
+/** Re-register this browser's subscription so the coordinator knows its current form factor. */
+export async function refreshPushSubscription(): Promise<void> {
+  if (pushPermission() !== "granted") return;
+  try {
+    await reportPermission("granted");
+  } catch {
+    // best effort
+  }
+}
+
+/** Close the notification for a session (it is on screen now). */
+export async function closeSessionNotifications(sessionId: string): Promise<void> {
+  if (!pushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    for (const n of (await reg?.getNotifications({ tag: `session-${sessionId}` })) ?? []) n.close();
+  } catch {
+    // best effort
+  }
+}
+
+/** The app icon badge (installed apps on iOS and desktop); a count of 0 clears it. */
+export function setAppBadge(count: number): void {
+  const nav = navigator as Navigator & {
+    setAppBadge?: (n?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  try {
+    const p = count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.();
+    void p?.catch(() => undefined);
+  } catch {
+    // unsupported
+  }
 }
 
 /** Close "Resolved" notices left by clear pushes (called when the app is in the foreground). */

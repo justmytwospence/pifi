@@ -5,18 +5,16 @@ import {
   BellRing,
   CircleSlash,
   type LucideIcon,
-  Save,
   Send,
   Smartphone,
 } from "lucide-react";
-import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { Tone } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { Field, fieldControlProps } from "../../components/ui/Field";
 import { Select } from "../../components/ui/Select";
 import { InlineStatus } from "../../components/ui/StatusChip";
-import { SwitchRow } from "../../components/ui/Switch";
 import {
   ErrorState,
   FatalError,
@@ -24,7 +22,6 @@ import {
   LoadingState,
   UnsupportedCapability,
 } from "../../components/ui/states";
-import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { isObject, useApiResource } from "../../lib/useResource";
 import {
@@ -38,7 +35,6 @@ import {
   unsubscribePush,
 } from "../../push";
 import { ApiClientError, apiPatch, errorMessage } from "../../sync/api";
-import { useSyncStore } from "../../sync/store";
 import { SectionPage } from "./shared";
 
 const PERMISSION: Record<
@@ -63,7 +59,7 @@ const PERMISSION: Record<
     label: "Not requested yet",
     tone: "neutral",
     guidance:
-      "Enable notifications to hear about sessions that need input, failed, or are ready for review.",
+      "Enable notifications to hear about sessions that need input, finished, failed, or are ready for review.",
   },
   unknown: {
     icon: Bell,
@@ -80,25 +76,11 @@ const PERMISSION: Record<
   },
 };
 
-function defaultTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
-
 /** Accept the settings object directly or wrapped as `{ settings }`. */
 function normalizeSettings(v: unknown): NotificationSettings | null {
   const s = isObject(v) && isObject(v.settings) ? v.settings : v;
-  if (!isObject(s) || typeof s.privatePreviews !== "boolean") return null;
-  return {
-    quietHours: isObject(s.quietHours)
-      ? (s.quietHours as NotificationSettings["quietHours"])
-      : null,
-    privatePreviews: s.privatePreviews,
-    preferredDeviceId: typeof s.preferredDeviceId === "string" ? s.preferredDeviceId : null,
-  };
+  if (!isObject(s) || !Number.isInteger(s.awayAfterMinutes)) return null;
+  return { awayAfterMinutes: s.awayAfterMinutes as number };
 }
 
 /** Settings › Notifications (spec 16). */
@@ -179,7 +161,7 @@ export function NotificationsSection() {
     <SectionPage
       testId="settings-notifications"
       title="Notifications"
-      description="Push notifications for sessions that need input, failed, or are ready for review."
+      description="Push notifications for sessions that are waiting on you."
     >
       <Card title="This device">
         <div className="flex min-w-0 flex-col gap-3">
@@ -255,6 +237,24 @@ export function NotificationsSection() {
       </Card>
 
       <PreferencesCard />
+
+      <Card title="How delivery works">
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="text-sm text-muted">
+            Each session has one notification. It updates in place as the session moves on (a
+            question, a failure, a review, a finished turn) and clears once nothing is waiting.
+          </p>
+          <p className="text-sm text-muted">
+            While you are using a computer (this app on a desktop, or any Mac running a Switchyard
+            host), only computers are notified. Phones and tablets get the notification once no
+            computer has been used for the time set above.
+          </p>
+          <p className="text-sm text-muted">
+            Quiet hours and hidden previews come from each device: use Focus or Do Not Disturb, and
+            the system's notification preview setting.
+          </p>
+        </div>
+      </Card>
     </SectionPage>
   );
 }
@@ -268,10 +268,7 @@ function PreferencesCard() {
   const notFound = res.error instanceof ApiClientError && res.error.status === 404;
 
   return (
-    <Card
-      title="Delivery preferences"
-      description="Shared by all your devices. Attention items in Switchyard are unaffected."
-    >
+    <Card title="Delivery" description="Shared by all your devices.">
       {notFound ? (
         <UnsupportedCapability
           capability="Notification settings"
@@ -289,58 +286,37 @@ function PreferencesCard() {
       ) : !settings ? (
         <LoadingState label="Loading notification settings…" />
       ) : (
-        <PreferencesForm settings={settings} onSaved={(s) => res.setData(s)} />
+        <AwayForm settings={settings} onSaved={(s) => res.setData(s)} />
       )}
     </Card>
   );
 }
 
-const TIME_RE = /^\d{2}:\d{2}$/;
+const AWAY_CHOICES = [1, 2, 5, 10, 15, 30];
+const minutes = (n: number) => `${n} minute${n === 1 ? "" : "s"}`;
 
-function PreferencesForm({
+function AwayForm({
   settings,
   onSaved,
 }: {
   settings: NotificationSettings;
   onSaved: (s: NotificationSettings) => void;
 }) {
-  const ids = useId();
-  const devicesById = useSyncStore((s) => s.devices);
-  const devices = useMemo(
-    () =>
-      Object.values(devicesById)
-        .filter((d) => d.revokedAt === null)
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [devicesById],
-  );
-  const [quiet, setQuiet] = useState(settings.quietHours !== null);
-  const [start, setStart] = useState(settings.quietHours?.start ?? "22:00");
-  const [end, setEnd] = useState(settings.quietHours?.end ?? "07:00");
-  const [timezone, setTimezone] = useState(settings.quietHours?.timezone ?? defaultTimezone());
-  const [privatePreviews, setPrivatePreviews] = useState(settings.privatePreviews);
-  const [preferred, setPreferred] = useState(settings.preferredDeviceId ?? "");
+  const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const current = settings.awayAfterMinutes;
+  const choices = AWAY_CHOICES.includes(current)
+    ? AWAY_CHOICES
+    : [...AWAY_CHOICES, current].sort((a, b) => a - b);
 
-  const startError = quiet && !TIME_RE.test(start) ? "Use a time like 22:00." : null;
-  const endError = quiet && !TIME_RE.test(end) ? "Use a time like 07:00." : null;
-  const tzError = quiet && !timezone.trim() ? "Enter a time zone, e.g. Europe/Berlin." : null;
-  const preferredKnown = !preferred || devices.some((d) => d.id === preferred);
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    if (startError || endError || tzError) return;
-    const body: NotificationSettings = {
-      quietHours: quiet ? { start, end, timezone: timezone.trim() } : null,
-      privatePreviews,
-      preferredDeviceId: preferred || null,
-    };
+  const save = async (awayAfterMinutes: number) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await apiPatch<unknown>("/api/me/notification-settings", body);
-      onSaved(normalizeSettings(res) ?? body);
-      toast.success("Notification preferences saved");
+      const res = await apiPatch<unknown>("/api/me/notification-settings", { awayAfterMinutes });
+      onSaved(normalizeSettings(res) ?? { awayAfterMinutes });
+      toast.success(`Phones and tablets now wait ${minutes(awayAfterMinutes)}`);
     } catch (err) {
       setError(err);
     } finally {
@@ -349,78 +325,27 @@ function PreferencesForm({
   };
 
   return (
-    <form className="flex min-w-0 flex-col gap-4" onSubmit={save} noValidate>
-      <SwitchRow
-        label="Quiet hours"
-        description="No push notifications during these hours. Attention items still collect in Switchyard."
-        checked={quiet}
-        onChange={setQuiet}
-      />
-      {quiet && (
-        <div className="grid min-w-0 gap-4 sm:grid-cols-3">
-          <Field id={`${ids}-start`} label="From" error={startError}>
-            <TextInput
-              id={`${ids}-start`}
-              type="time"
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-              {...fieldControlProps(`${ids}-start`, { error: startError })}
-            />
-          </Field>
-          <Field id={`${ids}-end`} label="Until" error={endError}>
-            <TextInput
-              id={`${ids}-end`}
-              type="time"
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-              {...fieldControlProps(`${ids}-end`, { error: endError })}
-            />
-          </Field>
-          <Field id={`${ids}-tz`} label="Time zone" error={tzError}>
-            <TextInput
-              id={`${ids}-tz`}
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              autoCapitalize="off"
-              spellCheck={false}
-              {...fieldControlProps(`${ids}-tz`, { error: tzError })}
-            />
-          </Field>
-        </div>
-      )}
-      <SwitchRow
-        label="Private previews"
-        description="Hide task and session text in notifications; show only the status, e.g. Needs input."
-        checked={privatePreviews}
-        onChange={setPrivatePreviews}
-      />
+    <div className="flex min-w-0 flex-col gap-4">
       <Field
-        id={`${ids}-device`}
-        label="Preferred device"
-        hint="Receives push when no desktop was recently active."
+        id={`${id}-away`}
+        label="Notify phones and tablets after"
+        hint="Minutes without activity on any computer (this app on a desktop, or a Mac running a Switchyard host)."
       >
         <Select
-          id={`${ids}-device`}
-          value={preferred}
-          onChange={(e) => setPreferred(e.target.value)}
-          {...fieldControlProps(`${ids}-device`, { hint: true })}
+          id={`${id}-away`}
+          value={String(current)}
+          disabled={busy}
+          onChange={(e) => void save(Number(e.target.value))}
+          {...fieldControlProps(`${id}-away`, { hint: true })}
         >
-          <option value="">Automatic (the preferred mobile device)</option>
-          {devices.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-              {d.push.subscribed ? "" : " (no push subscription)"}
+          {choices.map((n) => (
+            <option key={n} value={n}>
+              {minutes(n)}
             </option>
           ))}
-          {!preferredKnown && <option value={preferred}>Unknown device ({preferred})</option>}
         </Select>
       </Field>
       <InlineError error={error} />
-      <div>
-        <Button type="submit" variant="primary" busy={busy} icon={<Save className="size-4" />}>
-          Save preferences
-        </Button>
-      </div>
-    </form>
+    </div>
   );
 }

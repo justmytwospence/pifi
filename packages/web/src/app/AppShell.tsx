@@ -17,6 +17,7 @@ import { syncClient } from "../sync/client";
 import { useAttentionCount, useConnectionState, useStaleSince } from "../sync/store";
 import { useChrome } from "./chrome";
 import { isActive, useNavLayout } from "./navigation";
+import { useAppBadge } from "./useAppBadge";
 import { useBreakpoint } from "./useBreakpoint";
 import { useComposingWithKeyboard } from "./useComposing";
 import { useEdgeSwipeBack } from "./useEdgeSwipeBack";
@@ -43,6 +44,7 @@ export function AppShell() {
   const staleSince = useStaleSince();
   const mobile = bp === "mobile";
   useGlobalShortcuts();
+  useAppBadge();
   useEdgeSwipeBack(mobile && isIos() && isStandalone());
   return (
     <div

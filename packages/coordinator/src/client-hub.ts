@@ -11,10 +11,11 @@ import type { WebSocket } from "ws";
 import type { AuthedDevice } from "./auth.js";
 import { projectClientMessage, projectionIdFor } from "./client-projection.js";
 import type { EventHub } from "./event-hub.js";
+import type { PresenceService } from "./presence.js";
 import type { Store } from "./store.js";
 
 export interface ClientHubOptions {
-  foregroundLeaseMs: number;
+  presence: PresenceService;
   /** Cursors further behind than this get a snapshot instead of a replay. */
   maxReplay?: number;
   pingIntervalMs?: number;
@@ -116,27 +117,9 @@ export class ClientHub {
       case "ping":
         this.sendTo(conn, { type: "pong" });
         return;
-      case "presence": {
-        const now = this.store.now();
-        const p = msg.presence;
-        this.store.upsertPresence({
-          deviceId: conn.deviceId,
-          clientId: p.clientId ?? p.terminalId ?? null,
-          foregroundUntil: p.foreground
-            ? new Date(now.getTime() + this.opts.foregroundLeaseMs).toISOString()
-            : null,
-          interactedAt: p.interactedAt,
-          viewingSessionId: p.viewing?.sessionId ?? null,
-          updatedAt: now.toISOString(),
-        });
-        if (p.foreground && p.viewing?.sessionId) {
-          const s = this.store.sessions.get(p.viewing.sessionId);
-          if (s?.unreadSince) {
-            this.store.tx(() => this.store.putSession({ ...s, unreadSince: null }));
-          }
-        }
+      case "presence":
+        this.opts.presence.report(conn.deviceId, msg.presence);
         return;
-      }
     }
   }
 

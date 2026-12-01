@@ -1,6 +1,7 @@
 import type { MeResponse } from "@switchyard/protocol";
 import { create } from "zustand";
 import { startPresence } from "../presence";
+import { refreshPushSubscription } from "../push";
 import { ApiClientError, apiGet, onUnauthorized } from "../sync/api";
 import { clearCache } from "../sync/cache";
 import { syncClient } from "../sync/client";
@@ -33,7 +34,10 @@ let stopPresence: (() => void) | null = null;
 
 function startSync(): void {
   syncClient.start();
-  stopPresence ??= startPresence(syncClient);
+  if (!stopPresence) {
+    stopPresence = startPresence(syncClient);
+    void refreshPushSubscription();
+  }
 }
 
 function stopSync(): void {

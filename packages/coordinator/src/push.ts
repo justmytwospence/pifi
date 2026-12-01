@@ -1,9 +1,5 @@
-import {
-  type Device,
-  NotificationSettings,
-  type PushPayload,
-  SwitchyardError,
-} from "@switchyard/protocol";
+import { createHash } from "node:crypto";
+import type { Device, FormFactor, PushPayload } from "@switchyard/protocol";
 import webpush from "web-push";
 import type { CoordinatorContext } from "./context.js";
 import type { PushSubscriptionRow } from "./store.js";
@@ -26,10 +22,11 @@ export type PushSender = (
   subscription: PushTarget,
   payload: PushPayload,
   vapid: VapidKeys & { subject: string },
+  options: { topic: string },
 ) => Promise<void>;
 
 /** The real sender: web-push with VAPID. */
-export const webPushSender: PushSender = async (subscription, payload, vapid) => {
+export const webPushSender: PushSender = async (subscription, payload, vapid, options) => {
   await webpush.sendNotification(subscription, JSON.stringify(payload), {
     vapidDetails: {
       subject: vapid.subject,
@@ -37,18 +34,13 @@ export const webPushSender: PushSender = async (subscription, payload, vapid) =>
       privateKey: vapid.privateKey,
     },
     TTL: 24 * 3600,
+    // Pushes queued for an offline device collapse into the newest one per session.
+    topic: options.topic,
     urgency: payload.type === "show" ? "high" : "normal",
   });
 };
 
 const VAPID_KEY = "vapid";
-const SETTINGS_KEY = "notificationSettings";
-
-export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
-  quietHours: null,
-  privatePreviews: false,
-  preferredDeviceId: null,
-};
 
 export interface SendResult {
   sent: number;
@@ -56,7 +48,7 @@ export interface SendResult {
   failed: number;
 }
 
-/** VAPID keys, subscriptions per device, notification settings and delivery. */
+/** VAPID keys, subscriptions per device and delivery. */
 export class PushService {
   constructor(
     private readonly ctx: CoordinatorContext,
@@ -77,36 +69,17 @@ export class PushService {
     return url.startsWith("https://") ? url : "mailto:switchyard@localhost";
   }
 
-  settings(): NotificationSettings {
-    return {
-      ...DEFAULT_NOTIFICATION_SETTINGS,
-      ...this.ctx.store.getSetting<Partial<NotificationSettings>>(SETTINGS_KEY, {}),
-    };
-  }
-
-  updateSettings(patch: Partial<NotificationSettings>): NotificationSettings {
-    const next = NotificationSettings.parse({ ...this.settings(), ...patch });
-    if (next.quietHours) {
-      try {
-        new Intl.DateTimeFormat("en-US", { timeZone: next.quietHours.timezone });
-      } catch {
-        throw new SwitchyardError(
-          "invalid_request",
-          `Unknown timezone "${next.quietHours.timezone}"`,
-        );
-      }
-    }
-    if (next.preferredDeviceId) this.ctx.store.devices.require(next.preferredDeviceId);
-    this.ctx.store.setSetting(SETTINGS_KEY, next);
-    return next;
-  }
-
   subscriptions(deviceId: string): PushSubscriptionRow[] {
     return this.ctx.store.listPushSubscriptions(deviceId);
   }
 
   /** Store a browser subscription for a device and record its permission state. */
-  subscribe(deviceId: string, sub: PushTarget, permission: Device["push"]["permission"]): Device {
+  subscribe(
+    deviceId: string,
+    sub: PushTarget,
+    permission: Device["push"]["permission"],
+    formFactor: FormFactor | null = null,
+  ): Device {
     const { store } = this.ctx;
     return store.tx(() => {
       if (permission === "granted") {
@@ -114,6 +87,7 @@ export class PushService {
           deviceId,
           endpoint: sub.endpoint,
           subscription: { endpoint: sub.endpoint, keys: sub.keys },
+          formFactor,
           createdAt: store.nowIso(),
         });
       } else {
@@ -148,29 +122,35 @@ export class PushService {
     return store.putDevice({ ...d, push });
   }
 
-  /** Send to every subscription of a device. 404/410 deletes the subscription. */
-  async sendToDevice(deviceId: string, payload: PushPayload): Promise<SendResult> {
-    const subs = this.ctx.store.listPushSubscriptions(deviceId);
-    const result: SendResult = { sent: 0, removed: 0, failed: 0 };
-    if (subs.length === 0) return result;
+  /** Send one message to one subscription. A 404 or 410 deletes the subscription. */
+  async send(sub: PushSubscriptionRow, payload: PushPayload): Promise<"sent" | "gone" | "failed"> {
     const vapid = { ...this.vapid(), subject: this.subject() };
-    for (const s of subs) {
-      try {
-        await this.sender(s.subscription, payload, vapid);
-        result.sent++;
-      } catch (err) {
-        const status = (err as { statusCode?: number }).statusCode;
-        if (status === 404 || status === 410) {
-          this.ctx.store.tx(() => {
-            this.ctx.store.deletePushSubscription(s.endpoint);
-            if (this.ctx.store.devices.get(deviceId)) this.syncDevice(deviceId);
-          });
-          result.removed++;
-        } else {
-          result.failed++;
-          this.ctx.log.warn({ err, deviceId, status }, "push delivery failed");
-        }
+    const topic = createHash("sha256").update(payload.tag).digest("base64url").slice(0, 32);
+    try {
+      await this.sender(sub.subscription, payload, vapid, { topic });
+      return "sent";
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode;
+      if (status === 404 || status === 410) {
+        this.ctx.store.tx(() => {
+          this.ctx.store.deletePushSubscription(sub.endpoint);
+          if (this.ctx.store.devices.get(sub.deviceId)) this.syncDevice(sub.deviceId);
+        });
+        return "gone";
       }
+      this.ctx.log.warn({ err, deviceId: sub.deviceId, status }, "push delivery failed");
+      return "failed";
+    }
+  }
+
+  /** Send to every subscription of a device. */
+  async sendToDevice(deviceId: string, payload: PushPayload): Promise<SendResult> {
+    const result: SendResult = { sent: 0, removed: 0, failed: 0 };
+    for (const s of this.ctx.store.listPushSubscriptions(deviceId)) {
+      const r = await this.send(s, payload);
+      if (r === "sent") result.sent++;
+      else if (r === "gone") result.removed++;
+      else result.failed++;
     }
     return result;
   }

@@ -1,5 +1,6 @@
 import type { Presence } from "@switchyard/protocol";
 import { useEffect } from "react";
+import { closeSessionNotifications, formFactor } from "./push";
 import type { SyncClient } from "./sync/client";
 
 /**
@@ -27,6 +28,7 @@ export function currentPresence(): Presence {
     foreground: isForeground(),
     interactedAt,
     viewing: viewing && isForeground() ? { sessionId: viewing } : null,
+    formFactor: formFactor(),
   };
 }
 
@@ -52,14 +54,18 @@ function onInteraction(): void {
 function onVisibility(): void {
   if (isForeground()) interactedAt = new Date().toISOString();
   send(true);
+  if (isForeground() && viewing) void closeSessionNotifications(viewing);
 }
 
 /** Start reporting presence over the sync client. Returns a stop function. */
 export function startPresence(c: SyncClient): () => void {
   client = c;
+  if (isForeground()) interactedAt = new Date().toISOString();
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pointerdown", onInteraction, { passive: true });
   window.addEventListener("keydown", onInteraction, { passive: true });
+  window.addEventListener("wheel", onInteraction, { passive: true });
+  window.addEventListener("touchstart", onInteraction, { passive: true });
   window.addEventListener("focus", onVisibility);
   const offLive = c.onLive(() => send(true));
   timer = setInterval(() => send(true), HEARTBEAT_MS);
@@ -68,6 +74,8 @@ export function startPresence(c: SyncClient): () => void {
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("pointerdown", onInteraction);
     window.removeEventListener("keydown", onInteraction);
+    window.removeEventListener("wheel", onInteraction);
+    window.removeEventListener("touchstart", onInteraction);
     window.removeEventListener("focus", onVisibility);
     offLive();
     if (timer) clearInterval(timer);
@@ -81,6 +89,7 @@ export function setViewing(sessionId: string | null): void {
   if (viewing === sessionId) return;
   viewing = sessionId;
   send();
+  if (sessionId && isForeground()) void closeSessionNotifications(sessionId);
 }
 
 /** Report the session on screen while the calling component is mounted. */

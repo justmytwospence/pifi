@@ -37,22 +37,44 @@ self.addEventListener("fetch", (event) => {
 });
 
 const ICON = "/icon-192.png";
+/** Monochrome, for the Android status bar. */
+const BADGE = "/badge-96.png";
 
 self.addEventListener("push", (event) => {
   const p = parsePushData(event.data);
   event.waitUntil(
-    p.type === "clear"
-      ? clearTag(p.tag)
-      : self.registration.showNotification(p.title, {
+    (async () => {
+      if (p.type === "clear") await clearTag(p.tag);
+      else {
+        await self.registration.showNotification(p.title, {
           body: p.body,
           tag: p.tag,
           data: { url: p.url },
           renotify: p.renotify,
+          timestamp: p.timestamp,
           icon: ICON,
-          badge: ICON,
-        } as NotificationOptions),
+          badge: BADGE,
+        } as NotificationOptions);
+      }
+      await updateBadge(p.badge);
+    })(),
   );
 });
+
+/** The app icon count, where the platform allows it from a worker. */
+async function updateBadge(count: number | undefined): Promise<void> {
+  if (count === undefined) return;
+  const nav = self.navigator as Navigator & {
+    setAppBadge?: (n?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  try {
+    if (count > 0) await nav.setAppBadge?.(count);
+    else await nav.clearAppBadge?.();
+  } catch {
+    // unsupported
+  }
+}
 
 /**
  * A `clear` push must still show something or the browser may show its own "updated in the
@@ -71,7 +93,7 @@ async function clearTag(tag: string): Promise<void> {
   await self.registration.showNotification(n.title, {
     ...n.options,
     icon: ICON,
-    badge: ICON,
+    badge: BADGE,
   } as NotificationOptions);
 }
 

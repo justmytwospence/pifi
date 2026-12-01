@@ -420,18 +420,4 @@ describe("revocation", () => {
     const r = await t.admin("POST", "/api/devices/dev_localadmin/revoke");
     expect(r.status).toBe(403);
   });
-
-  it("sets preferredMobile exclusively", async () => {
-    t = await startCoordinator();
-    const a = await enrollDevice(t, "pwa", "a");
-    const b = await enrollDevice(t, "pwa", "b");
-    await t.admin("PATCH", `/api/devices/${a.deviceId}`, { preferredMobile: true });
-    await t.admin("PATCH", `/api/devices/${b.deviceId}`, { preferredMobile: true });
-    const list = (await t.admin("GET", "/api/devices")).body as {
-      id: string;
-      preferredMobile: boolean;
-    }[];
-    expect(list.find((d) => d.id === a.deviceId)!.preferredMobile).toBe(false);
-    expect(list.find((d) => d.id === b.deviceId)!.preferredMobile).toBe(true);
-  });
 });

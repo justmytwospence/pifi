@@ -16,10 +16,16 @@ if (!bg || start < 0) {
 const mark = svg.slice(start, svg.lastIndexOf("</g>") + 4);
 const wrap = (body) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="${bg[1]}"/>${body}</svg>`;
+// Android status-bar badge: the mark in one colour on transparent (only alpha is used).
+const mono = mark
+  .replace(new RegExp(`fill="${bg[1]}"`, "g"), 'fill="none"')
+  .replace(/(fill|stroke)="#[0-9a-fA-F]{3,8}"/g, '$1="#fff"');
 const dir = mkdtempSync(join(tmpdir(), "icons-"));
 const full = join(dir, "full.svg");
 const maskable = join(dir, "maskable.svg");
 writeFileSync(full, wrap(mark));
+const badge = join(dir, "badge.svg");
+writeFileSync(badge, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${mono}</svg>`);
 writeFileSync(maskable, wrap(`<g transform="translate(51.2 51.2) scale(0.8)">${mark}</g>`));
 
 const render = (input, size, out) => {
@@ -42,6 +48,7 @@ const render = (input, size, out) => {
 render(join(pub, "icon.svg"), 192, "icon-192.png");
 render(join(pub, "icon.svg"), 512, "icon-512.png");
 render(full, 180, "apple-touch-icon.png");
+render(badge, 96, "badge-96.png");
 render(maskable, 512, "maskable-512.png");
 rmSync(dir, { recursive: true, force: true });
-console.log("Wrote icon-192, icon-512, apple-touch-icon and maskable-512 PNGs");
+console.log("Wrote icon-192, icon-512, apple-touch-icon, maskable-512 and badge-96 PNGs");

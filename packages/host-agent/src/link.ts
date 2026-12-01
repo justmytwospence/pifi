@@ -11,6 +11,7 @@ import {
   CHECKOUT_PROVISION_FEATURE,
   CoordinatorToHost,
   GIT_LOG_FEATURE,
+  HOST_ACTIVITY_FEATURE,
   HostAgentRequestFrame,
   type HostEvent,
   type HostEventType,
@@ -442,7 +443,10 @@ export class CoordinatorLink {
       const hello = this.opts.hello();
       this.advertisedFeatures = new Set(
         (hello.features ?? AGENT_FEATURES).filter(
-          (f) => f === ADAPTER_CONTRACT_FEATURE || AGENT_FEATURES.some((known) => known === f),
+          (f) =>
+            f === ADAPTER_CONTRACT_FEATURE ||
+            f === HOST_ACTIVITY_FEATURE ||
+            AGENT_FEATURES.some((known) => known === f),
         ),
       );
       this.hostFeatures = new Set((hello.features ?? []).filter((f) => HOST_FEATURES.includes(f)));
@@ -672,6 +676,12 @@ export class CoordinatorLink {
         this.flush();
       });
     }
+  }
+
+  /** Report how long this machine has seen no input; only once the coordinator accepted it. */
+  sendActivity(idleMs: number): boolean {
+    if (!this.ready || !this.features.has(HOST_ACTIVITY_FEATURE)) return false;
+    return this.send({ type: "activity", idleMs });
   }
 
   private send(frame: HostToCoordinator, encoded?: string): boolean {

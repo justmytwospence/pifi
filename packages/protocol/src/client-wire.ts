@@ -6,6 +6,7 @@ import {
   Checkout,
   Client,
   Device,
+  FormFactor,
   Host,
   Interaction,
   Panel,
@@ -49,6 +50,8 @@ export const Presence = z.object({
   foreground: z.boolean(),
   interactedAt: z.string().nullable(),
   viewing: z.object({ sessionId: z.string() }).nullable(),
+  /** What kind of device reports; absent from older clients (the device kind decides then). */
+  formFactor: FormFactor.optional(),
   /**
    * A herdr or tmux daemon reporting the session focused in its client (kept apart from the
    * device's own presence).

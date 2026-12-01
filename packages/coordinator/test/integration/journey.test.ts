@@ -27,9 +27,9 @@ describe("acceptance journey", { timeout: 180_000 }, () => {
       body: {
         endpoint: "https://push.example.test/phone",
         keys: { p256dh: "p256dh-key", auth: "auth-key" },
+        formFactor: "mobile",
       },
     });
-    await env.ok("PATCH", `/api/devices/${mobile.id}`, { body: { preferredMobile: true } });
     const clients = {
       terminal: await env.connect(terminal),
       desktop: await env.connect(desktop),

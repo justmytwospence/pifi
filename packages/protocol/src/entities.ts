@@ -18,6 +18,9 @@ export const Platform = z.enum(["darwin", "linux"]);
 export type Platform = z.infer<typeof Platform>;
 export const DeviceKind = z.enum(["browser", "pwa", "terminal", "cli"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
+
+export const FormFactor = z.enum(["mobile", "desktop"]);
+export type FormFactor = z.infer<typeof FormFactor>;
 export const DiagnosticLevel = z.enum(["info", "warning", "error"]);
 export type DiagnosticLevel = z.infer<typeof DiagnosticLevel>;
 /** Default managed worktree folder, relative to the checkout root. */
@@ -773,7 +776,6 @@ export const Device = z.object({
     subscribed: z.boolean(),
     permission: z.enum(["granted", "denied", "default", "unknown"]),
   }),
-  preferredMobile: z.boolean(),
   enrolledVia: z.enum(["enrollment", "passkey", "oidc", "admin", "approval"]).default("enrollment"),
 });
 export type Device = z.infer<typeof Device>;

@@ -1,8 +1,16 @@
 // @module-tag slow
-import type { AttentionItem, PushPayload } from "@switchyard/protocol";
+import type { PushPayload } from "@switchyard/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { type PushSender, requireService } from "../src/index.js";
-import { enrollDevice, startCoordinator, type TestCoordinator, until } from "./helpers.js";
+import { type PushSender, RETRY_AFTER_MS, requireService } from "../src/index.js";
+import {
+  enrollDevice,
+  enrollHost,
+  FakeHost,
+  hostSession,
+  startCoordinator,
+  type TestCoordinator,
+  until,
+} from "./helpers.js";
 
 let t: TestCoordinator | undefined;
 afterEach(async () => {
@@ -27,11 +35,15 @@ interface Sent {
   payload: PushPayload;
 }
 
+const NAMES = ["phone", "legacyPhone", "androidTab", "laptop"] as const;
+
 async function setup(fail: Record<string, number> = {}) {
   const sent: Sent[] = [];
+  const calls: string[] = [];
   const sender: PushSender = async (sub, payload) => {
+    calls.push(sub.endpoint);
     if (fail[sub.endpoint])
-      throw Object.assign(new Error("gone"), { statusCode: fail[sub.endpoint] });
+      throw Object.assign(new Error("push failed"), { statusCode: fail[sub.endpoint] });
     sent.push({ endpoint: sub.endpoint, payload });
   };
   t = await startCoordinator({ pushSender: sender });
@@ -52,140 +64,62 @@ async function setup(fail: Record<string, number> = {}) {
   });
   const devices = {
     phone: await enrollDevice(t, "pwa", "phone"),
-    oldPhone: await enrollDevice(t, "pwa", "old phone"),
+    legacyPhone: await enrollDevice(t, "pwa", "legacy phone"),
+    androidTab: await enrollDevice(t, "browser", "android tab"),
     laptop: await enrollDevice(t, "browser", "laptop"),
     term: await enrollDevice(t, "terminal", "terminal"),
   };
-  for (const [name, d] of Object.entries(devices)) {
-    if (name === "term") continue;
-    const r = await as(d, "POST", "/api/push/subscriptions", {
+  const factor = { phone: "mobile", androidTab: "mobile", laptop: "desktop" } as const;
+  for (const name of NAMES) {
+    const r = await as(devices[name], "POST", "/api/push/subscriptions", {
       endpoint: `https://push.example/${name}`,
       keys: { p256dh: "p", auth: "a" },
+      ...(name in factor ? { formFactor: factor[name as keyof typeof factor] } : {}),
     });
     expect(r.status).toBe(201);
     expect(r.body.push).toEqual({ subscribed: true, permission: "granted" });
   }
-  // phone seen most recently.
-  for (const [d, ago] of [
-    [devices.phone, 1000],
-    [devices.oldPhone, 60_000],
-  ] as const) {
-    const dev = t.c.store.devices.require(d.deviceId);
-    t.c.store.putDevice({ ...dev, lastSeenAt: new Date(t.clock.now - ago).toISOString() });
-  }
   const router = requireService(t.c.ctx, "notifications");
   router.stop(); // drive it directly
-  return { sent, devices, router };
+  return { sent, calls, devices, router };
 }
 
-function item(over: Partial<AttentionItem> = {}): AttentionItem {
-  return {
-    id: `att_${Math.random().toString(36).slice(2)}`,
-    sessionId: "ses_n",
-    taskId: null,
-    projectId: "prj_n",
+const names = (sent: Sent[]) => sent.map((s) => s.endpoint.split("/").pop()).sort();
+
+function raiseQuestion(summary = "Pick a database", interactionId = "int_1") {
+  return t!.c.attention.raise({
     reason: "needs_input",
-    severity: "warning",
-    summary: "Pick a database",
-    interactionId: "int_1",
-    deepLink: "/code/ses_n?interaction=int_1",
-    acknowledgedAt: null,
-    resolvedAt: null,
-    createdAt: new Date().toISOString(),
-    ...over,
-  };
+    sessionId: "ses_n",
+    projectId: "prj_n",
+    interactionId,
+    summary,
+  });
 }
 
 function presence(
   deviceId: string,
-  p: { foregroundMs?: number | null; interactedAgoMs?: number | null; viewing?: string | null },
+  p: {
+    interactedAgoMs?: number | null;
+    viewing?: string | null;
+    formFactor?: "mobile" | "desktop";
+  },
 ) {
   const now = t!.clock.now;
-  t!.c.store.upsertPresence({
-    deviceId,
-    foregroundUntil:
-      p.foregroundMs === undefined || p.foregroundMs === null
-        ? null
-        : new Date(now + p.foregroundMs).toISOString(),
+  t!.c.ctx.presence.report(deviceId, {
+    foreground: true,
     interactedAt:
-      p.interactedAgoMs === undefined || p.interactedAgoMs === null
-        ? null
-        : new Date(now - p.interactedAgoMs).toISOString(),
-    viewingSessionId: p.viewing ?? null,
-    updatedAt: new Date(now).toISOString(),
+      p.interactedAgoMs == null ? null : new Date(now - p.interactedAgoMs).toISOString(),
+    viewing: p.viewing ? { sessionId: p.viewing } : null,
+    ...(p.formFactor ? { formFactor: p.formFactor } : {}),
   });
 }
 
-describe("notification routing", () => {
-  it("viewing the session with a live foreground lease stays inline", async () => {
-    const { sent, devices, router } = await setup();
-    presence(devices.laptop.deviceId, {
-      foregroundMs: 30_000,
-      viewing: "ses_n",
-      interactedAgoMs: 1000,
-    });
-    expect(await router.route(item())).toEqual({
-      action: "inline",
-      deviceId: devices.laptop.deviceId,
-    });
-    expect(sent).toHaveLength(0);
-  });
-
-  it("an expired lease no longer counts as viewing", async () => {
-    const { sent, devices, router } = await setup();
-    presence(devices.laptop.deviceId, { foregroundMs: -1000, viewing: "ses_n" });
-    const d = await router.route(item());
-    expect(d).toMatchObject({ action: "push", target: "mobile", deviceId: devices.phone.deviceId });
-    expect(sent.map((s) => s.endpoint)).toEqual(["https://push.example/phone"]);
-  });
-
-  it("a recently active desktop browser gets the push and mobile is suppressed", async () => {
-    const { sent, devices, router } = await setup();
-    presence(devices.laptop.deviceId, {
-      interactedAgoMs: 2 * 60_000,
-      viewing: "ses_other",
-      foregroundMs: 30_000,
-    });
-    const d = await router.route(item());
-    expect(d).toMatchObject({
-      action: "push",
-      target: "desktop",
-      deviceId: devices.laptop.deviceId,
-    });
-    expect(sent.map((s) => s.endpoint)).toEqual(["https://push.example/laptop"]);
-  });
-
-  it("a recently active terminal suppresses mobile without a push", async () => {
-    const { sent, devices, router } = await setup();
-    presence(devices.term.deviceId, { interactedAgoMs: 60_000 });
-    expect(await router.route(item())).toEqual({
-      action: "suppressed",
-      reason: "desktop_active",
-      deviceId: devices.term.deviceId,
-    });
-    expect(sent).toHaveLength(0);
-  });
-
-  it("desktop activity older than 5 minutes routes to the preferred mobile device", async () => {
-    const { sent, devices, router } = await setup();
-    presence(devices.laptop.deviceId, { interactedAgoMs: 10 * 60_000 });
-    const s = await t!.admin("PATCH", "/api/me/notification-settings", {
-      preferredDeviceId: devices.oldPhone.deviceId,
-    });
-    expect(s.body.preferredDeviceId).toBe(devices.oldPhone.deviceId);
-    const d = await router.route(item());
-    expect(d).toMatchObject({
-      action: "push",
-      target: "mobile",
-      deviceId: devices.oldPhone.deviceId,
-    });
-    expect(sent.map((x) => x.endpoint)).toEqual(["https://push.example/oldPhone"]);
-  });
-
-  it("without a preference the most recently seen PWA gets it, with the protocol payload", async () => {
-    const { sent, devices, router } = await setup();
-    const d = await router.route(item({ sessionId: "ses_n" }));
-    expect(d).toMatchObject({ deviceId: devices.phone.deviceId });
+describe("notification reconciler", () => {
+  it("with nobody at a desktop, every subscription gets one rich notification", async () => {
+    const { sent, router } = await setup();
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
     expect(sent[0]!.payload).toEqual({
       type: "show",
       title: "Shop · Switchyard",
@@ -193,47 +127,170 @@ describe("notification routing", () => {
       tag: "session-ses_n",
       url: "/code/ses_n?interaction=int_1",
       renotify: true,
+      timestamp: expect.any(Number),
+      badge: 1,
     });
+    await router.reconcile();
+    expect(sent).toHaveLength(4); // nothing changed: nothing re-sent
   });
 
-  it("quiet hours suppress the push; private previews hide the summary", async () => {
+  it("while you are at a desktop only computers are notified; phones follow once you step away", async () => {
+    const { sent, devices, router } = await setup();
+    presence(devices.laptop.deviceId, { interactedAgoMs: 1000 });
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toEqual(["laptop"]);
+    t!.clock.advance(5 * 60_000 + 1000);
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
+  });
+
+  it("a Mac's host input counts as being at a desktop until the host goes away", async () => {
     const { sent, router } = await setup();
-    const hhmm = (ms: number) => new Date(t!.clock.now + ms).toISOString().slice(11, 16);
-    await t!.admin("PATCH", "/api/me/notification-settings", {
-      quietHours: { start: hhmm(-3_600_000), end: hhmm(3_600_000), timezone: "UTC" },
-    });
-    expect(await router.route(item())).toMatchObject({
-      action: "suppressed",
-      reason: "quiet_hours",
-    });
+    t!.c.ctx.presence.noteHostActivity("hst_mac", 0);
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toEqual(["laptop"]);
+    t!.c.ctx.hub.emit("host.disconnected", { hostId: "hst_mac" });
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
+  });
+
+  it("a terminal's input holds phones back too, and a phone's own input does not", async () => {
+    const { sent, devices, router } = await setup();
+    presence(devices.term.deviceId, { interactedAgoMs: 1000 });
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toEqual(["laptop"]);
+    const second = await setup();
+    presence(second.devices.phone.deviceId, { interactedAgoMs: 1000, formFactor: "mobile" });
+    raiseQuestion();
+    await second.router.reconcile();
+    expect(names(second.sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
+  });
+
+  it("a session you are watching gets no new notification until you stop", async () => {
+    const { sent, devices, router } = await setup();
+    const interactedAgoMs = 1000;
+    presence(devices.laptop.deviceId, { interactedAgoMs, viewing: "ses_n" });
+    raiseQuestion();
+    await router.reconcile();
     expect(sent).toHaveLength(0);
-    await t!.admin("PATCH", "/api/me/notification-settings", {
-      quietHours: null,
-      privatePreviews: true,
-    });
-    await router.route(item({ reason: "failed", summary: "Checks failed: npm test" }));
-    expect((sent[0]!.payload as { body: string }).body).toBe("Failed: Open Switchyard to view");
+    t!.clock.advance(5 * 60_000 + 1000);
+    presence(devices.laptop.deviceId, { interactedAgoMs: 5 * 60_000 + 2000, viewing: "ses_n" });
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
   });
 
-  it("resolving clears the notification on the device last notified", async () => {
+  it("updates in place, then clears everywhere when the wait ends", async () => {
     const { sent, router } = await setup();
-    const it1 = item();
-    await router.route(it1);
-    expect(await router.route(it1)).toEqual({ action: "suppressed", reason: "already_notified" });
-    expect(await router.clear({ ...it1, resolvedAt: new Date().toISOString() })).toBe(true);
-    expect(sent.map((s) => s.payload)).toEqual([
-      expect.objectContaining({ type: "show" }),
-      { type: "clear", tag: "session-ses_n" },
-    ]);
-    expect(t!.c.store.getNotification("ses_n")).toBeUndefined();
+    raiseQuestion();
+    await router.reconcile();
+    sent.length = 0;
+    raiseQuestion("Pick a different database");
+    await router.reconcile();
+    expect(names(sent)).toHaveLength(4);
+    expect(sent[0]!.payload).toMatchObject({
+      type: "show",
+      body: "Needs input: Pick a different database",
+      renotify: false,
+    });
+    sent.length = 0;
+    t!.c.attention.resolve({ sessionId: "ses_n" });
+    await router.reconcile();
+    expect(names(sent)).toHaveLength(4);
+    expect(sent[0]!.payload).toEqual({ type: "clear", tag: "session-ses_n", badge: 0 });
+    expect(t!.c.store.listDeliveries()).toEqual([]);
+  });
+
+  it("a new question replaces the old one and alerts again", async () => {
+    const { sent, router } = await setup();
+    raiseQuestion();
+    await router.reconcile();
+    sent.length = 0;
+    t!.c.attention.resolve({ sessionId: "ses_n" });
+    raiseQuestion("Second question", "int_2");
+    await router.reconcile();
+    expect(names(sent)).toHaveLength(4);
+    expect(sent[0]!.payload).toMatchObject({ type: "show", renotify: true, tag: "session-ses_n" });
+    expect(sent.some((s) => s.payload.type === "clear")).toBe(false);
+  });
+
+  it("acknowledging an item clears its notification", async () => {
+    const { sent, router } = await setup();
+    const a = raiseQuestion();
+    await router.reconcile();
+    sent.length = 0;
+    t!.c.attention.acknowledge(a.id);
+    await router.reconcile();
+    expect(sent.map((s) => s.payload.type)).toEqual(["clear", "clear", "clear", "clear"]);
+  });
+
+  it("an unread session without a task notifies as finished, and viewing it clears that", async () => {
+    const { sent, devices, router } = await setup();
+    const creds = await enrollHost(t!);
+    const h = await FakeHost.connect(t!, creds);
+    await h.event("session.updated", hostSession("ses_u", { runtime: "running" }));
+    await h.event(
+      "session.updated",
+      hostSession("ses_u", { runtime: "idle", lastAssistantText: "## Done\nAll good" }),
+    );
+    await router.reconcile();
+    expect(names(sent)).toHaveLength(4);
+    expect(sent[0]!.payload).toMatchObject({
+      type: "show",
+      body: "Finished: Done",
+      tag: "session-ses_u",
+      url: "/code/ses_u",
+    });
+    sent.length = 0;
+    presence(devices.laptop.deviceId, { interactedAgoMs: 0, viewing: "ses_u" });
+    await router.reconcile();
+    expect(sent.map((s) => s.payload)).toEqual(
+      Array(4).fill({ type: "clear", tag: "session-ses_u", badge: 0 }),
+    );
+    await h.close();
+  });
+
+  it("does not send what began before the subscription or the baseline", async () => {
+    const { sent, router } = await setup();
+    raiseQuestion();
+    t!.clock.advance(1000);
+    const late = await enrollDevice(t!, "pwa", "late");
+    await as(late, "POST", "/api/push/subscriptions", {
+      endpoint: "https://push.example/late",
+      keys: { p256dh: "p", auth: "a" },
+    });
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
+    const second = await setup();
+    t!.c.store.setSetting("notifications.baseline", new Date(t!.clock.now + 10_000).toISOString());
+    raiseQuestion();
+    await second.router.reconcile();
+    expect(second.sent).toHaveLength(0);
   });
 
   it("410 from the push service deletes the subscription", async () => {
     const { devices, router } = await setup({ "https://push.example/phone": 410 });
-    const d = await router.route(item());
-    expect(d).toMatchObject({ action: "push", sent: 0 });
+    raiseQuestion();
+    await router.reconcile();
     expect(t!.c.store.listPushSubscriptions(devices.phone.deviceId)).toHaveLength(0);
     expect(t!.c.store.devices.require(devices.phone.deviceId).push.subscribed).toBe(false);
+  });
+
+  it("a failing endpoint is retried after a pause, not at once", async () => {
+    const fail = { "https://push.example/laptop": 500 };
+    const { sent, calls, router } = await setup(fail);
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).not.toContain("laptop");
+    const attempts = calls.filter((c) => c.endsWith("laptop")).length;
+    await router.reconcile();
+    expect(calls.filter((c) => c.endsWith("laptop"))).toHaveLength(attempts);
+    delete (fail as Record<string, number>)["https://push.example/laptop"];
+    t!.clock.advance(RETRY_AFTER_MS + 1);
+    await router.reconcile();
+    expect(names(sent)).toContain("laptop");
   });
 
   it("routes raised attention end to end and serves VAPID and test pushes", async () => {
@@ -250,20 +307,44 @@ describe("notification routing", () => {
       projectId: "prj_n",
       summary: "Launch failed",
     });
-    await until(() => sent.length === 1);
+    await until(() => sent.length === 4);
     expect(sent[0]!.payload).toMatchObject({ tag: "task-tsk_x", url: "/tasks/tsk_x" });
     t!.c.attention.resolve({ taskId: "tsk_x" });
-    await until(() => sent.length === 2);
-    expect(sent[1]!.payload).toEqual({ type: "clear", tag: "task-tsk_x" });
+    await until(() => sent.length === 8);
+    expect(sent[4]!.payload).toMatchObject({ type: "clear", tag: "task-tsk_x" });
+    router.stop();
 
     const test = await as(devices.laptop, "POST", "/api/push/test");
     expect(test.body).toMatchObject({ ok: true, sent: 1 });
-    expect(sent[2]!.payload).toMatchObject({ body: "Test notification from Switchyard" });
+    expect(sent[8]!.payload).toMatchObject({ body: "Test notification from Switchyard" });
     const none = await as(devices.term, "POST", "/api/push/test");
     expect(none.status).toBe(409);
     const del = await as(devices.laptop, "DELETE", "/api/push/subscriptions", {
       endpoint: "https://push.example/laptop",
     });
     expect(del.body.push.subscribed).toBe(false);
+  });
+
+  it("the away time is a setting that changes when phones are notified", async () => {
+    const { sent, devices, router } = await setup();
+    expect((await t!.admin("GET", "/api/me/notification-settings")).body).toEqual({
+      awayAfterMinutes: 5,
+    });
+    const set = await t!.admin("PATCH", "/api/me/notification-settings", { awayAfterMinutes: 1 });
+    expect(set.body).toEqual({ awayAfterMinutes: 1 });
+    presence(devices.laptop.deviceId, { interactedAgoMs: 0 });
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toEqual(["laptop"]);
+    t!.clock.advance(61_000);
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
+    for (const bad of [0, 121, 1.5]) {
+      const r = await t!.admin("PATCH", "/api/me/notification-settings", { awayAfterMinutes: bad });
+      expect(r.status).toBe(400);
+    }
+    const old = await t!.admin("PATCH", "/api/me/notification-settings", { quietHours: null });
+    expect(old.status).toBe(200);
+    expect(old.body).toEqual({ awayAfterMinutes: 1 });
   });
 });

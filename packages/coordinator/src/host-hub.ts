@@ -12,6 +12,7 @@ import {
   Diagnostic,
   endedByLettingGo,
   GIT_LOG_FEATURE,
+  HOST_ACTIVITY_FEATURE,
   type Host,
   HostAgentRequestFrame,
   HostCommand,
@@ -46,6 +47,7 @@ import { safeEqualHex, sha256 } from "./auth.js";
 import { COORDINATOR_VERSION } from "./context.js";
 import type { EventHub } from "./event-hub.js";
 import { githubForBranch } from "./github.js";
+import type { PresenceService } from "./presence.js";
 import { letGoArchives } from "./session-retention.js";
 import { linkSubagentItem } from "./sessions/subagents.js";
 import type { Store } from "./store.js";
@@ -55,6 +57,7 @@ export interface HostHubOptions {
   commandTimeoutMs: number;
   pingIntervalMs?: number;
   helloTimeoutMs?: number;
+  presence?: PresenceService;
 }
 
 // biome-ignore lint/suspicious/noConfusingVoidType: A ready synchronous guard returns void.
@@ -599,8 +602,8 @@ export class HostHub {
     const hostId = hello.hostId;
     const old = this.conns.get(hostId);
     const features = new Set(
-      [...this.availableAgentFeatures, ADAPTER_CONTRACT_FEATURE].filter((f) =>
-        hello.features?.includes(f),
+      [...this.availableAgentFeatures, ADAPTER_CONTRACT_FEATURE, HOST_ACTIVITY_FEATURE].filter(
+        (f) => hello.features?.includes(f),
       ),
     );
     const checkoutProvision = hello.features?.includes(CHECKOUT_PROVISION_FEATURE) === true;
@@ -718,6 +721,9 @@ export class HostHub {
         return;
       }
       case "pong":
+        return;
+      case "activity":
+        this.opts.presence?.noteHostActivity(hostId, frame.idleMs);
         return;
       case "usage":
         // Legacy hosts (<=0.24) may still emit usage frames; subscription usage is adapter-owned.
@@ -1280,13 +1286,7 @@ export class HostHub {
 
   /** Whether a device has this session open in the foreground right now. */
   private beingViewed(sessionId: string): boolean {
-    const now = this.store.nowIso();
-    return this.store
-      .listPresence()
-      .some(
-        (p) =>
-          p.viewingSessionId === sessionId && p.foregroundUntil !== null && p.foregroundUntil > now,
-      );
+    return this.opts.presence?.isViewed(sessionId) ?? false;
   }
 
   private projectInteraction(hostId: string, i: Interaction): void {

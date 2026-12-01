@@ -8,7 +8,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { createMessageDeliveryTransport, MessageService } from "./agents/messages.js";
 import { AgentService } from "./agents/service.js";
-import { NotificationRouter } from "./attention/router.js";
+import { NotificationReconciler } from "./attention/notifications.js";
 import { Scheduler } from "./automations/scheduler.js";
 import { AutomationService } from "./automations/service.js";
 import { CacheAlertService } from "./cache-alerts.js";
@@ -46,8 +46,6 @@ export interface BuiltinOptions {
   schedulerTickMs?: number;
   /** `checks.run` timeout (default 2 h). */
   checksTimeoutMs?: number;
-  /** Desktop "recently active" window for notification routing (default 5 min). */
-  desktopRecentMs?: number;
   /** @deprecated Old test callers may still pass this; project folders are not scanned. */
   projectScanIntervalMs?: number;
   repositoryProvider?: RepositoryProvider;
@@ -177,9 +175,7 @@ export function installBuiltins(
   const automations = new AutomationService(ctx);
   const scheduler = new Scheduler(ctx, automations, { tickMs: opts.schedulerTickMs ?? 15_000 });
   const push = new PushService(ctx, opts.pushSender);
-  const notifications = new NotificationRouter(ctx, push, {
-    desktopRecentMs: opts.desktopRecentMs ?? 5 * 60_000,
-  });
+  const notifications = new NotificationReconciler(ctx, push);
   const catalog = new ProjectCatalog(ctx, opts.repositoryProvider);
   const cacheAlerts = new CacheAlertService(ctx, { tickMs: opts.cacheAlertTickMs ?? 15_000 });
   const github = new GitHubService(ctx);

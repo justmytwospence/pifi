@@ -75,7 +75,6 @@ export class Auth {
             lastSeenAt: null,
             revokedAt: null,
             push: { subscribed: false, permission: "unknown" },
-            preferredMobile: false,
             enrolledVia: "admin",
           };
       this.store.devices.upsert(device, { credential_hash: hash, is_admin: 1 });
@@ -178,7 +177,6 @@ export class Auth {
         lastSeenAt: this.store.nowIso(),
         revokedAt: null,
         push: { subscribed: false, permission: "unknown" },
-        preferredMobile: false,
         enrolledVia: via,
       };
       this.store.devices.upsert(d, { credential_hash: sha256(credential), is_admin: 0 });

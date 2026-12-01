@@ -4,6 +4,7 @@ import {
   ADAPTER_CONTRACT_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
   GIT_LOG_FEATURE,
+  HOST_ACTIVITY_FEATURE,
   PROTOCOL_VERSION,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
@@ -25,6 +26,7 @@ import {
 import { type HostDb, openHostDb, PRUNE_INTERVAL_MS, pruneHostDb } from "./db/index.js";
 import { Dispatcher } from "./dispatch.js";
 import { ExternalSessionWatcher } from "./external-sessions.js";
+import { startActivityReports } from "./idle.js";
 import { CoordinatorLink } from "./link.js";
 import { createLogger, type Logger } from "./logger.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
@@ -72,6 +74,12 @@ export interface RunHostAgentOptions {
    * `terminalSessions`, then `SWITCHYARD_TERMINAL_SESSIONS` (`1`/`0`), then true.
    */
   terminalSessions?: boolean;
+  /**
+   * Report this machine's input idle time to the coordinator so working here counts as being at
+   * a desktop (macOS only; default true). Tests turn it off: the machine running them is not the
+   * scenario.
+   */
+  reportActivity?: boolean;
 }
 
 /** The coordinator refused this host's credential: unknown (`unauthorized`) or revoked (`forbidden`). */
@@ -135,6 +143,7 @@ export function terminalSessionsWanted(
 
 /** Start the host agent: DB, Pi detection, adapters, supervisor, router and coordinator link. */
 export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<HostAgentHandle> {
+  const reportActivity = (opts.reportActivity ?? true) && process.platform === "darwin";
   const env = opts.env ?? {};
   const mergedEnv = { ...process.env, ...env };
   const log = opts.logger ?? createLogger();
@@ -203,6 +212,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
       features: [
         ...(agentSupport ? ["agentRequests.v1", "policies.v1"] : []),
         ADAPTER_CONTRACT_FEATURE,
+        ...(reportActivity ? [HOST_ACTIVITY_FEATURE] : []),
         QUEUE_CLEAR_FEATURE,
         GIT_LOG_FEATURE,
         CHECKOUT_PROVISION_FEATURE,
@@ -368,6 +378,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
   // Reattached bridges need their authenticated coordinator binding before resource inspection.
   // The router, recovery and owner catalog are ready; starting the outbound link here avoids
   // waiting for that binding before the link that establishes it has even started.
+  const activity = reportActivity ? startActivityReports(link) : null;
   link.start();
   // After discovery: a reattached session opens its adapters, and a dialog Pi asks again must be
   // claimed by them (a plan, a question form), not shown as the generic fallback.
@@ -456,6 +467,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         await Promise.all([supervisor.stopAll(stopOpts), stopAllShells()]);
         // Let the final session.updated events go out before closing the socket.
         await new Promise((r) => setTimeout(r, 50));
+        activity?.stop();
         await link.stop();
         clearInterval(pruneTimer);
         db.close();
