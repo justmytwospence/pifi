@@ -225,7 +225,7 @@ test.describe("desktop coding view", () => {
     await api("POST", `/api/sessions/${id}/prompt`, {
       text: "Another message while reading",
     });
-    await expect(jump).toHaveText(/Jump to latest \(\d+\)/);
+    await expect(page.getByTestId("jump-count")).toHaveText(/^\d+$/);
     await expect(transcript.getByText("Received: Another message while reading")).toBeAttached();
     expect(Math.abs((await transcript.evaluate((el) => el.scrollTop)) - reading)).toBeLessThan(3);
     await expect(

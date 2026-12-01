@@ -8,7 +8,7 @@ import {
   SquareKanban,
   SquareTerminal,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
 import { backLinkClick, useBackTo } from "../../app/useBackTo";
@@ -18,10 +18,10 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Sheet } from "../../components/ui/Overlay";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { StatusChip } from "../../components/ui/StatusChip";
+import { RUNTIME_STATUS } from "../../components/ui/StatusChip";
+import { StatusDot } from "../../components/ui/StatusGlyph";
 import { toast } from "../../components/ui/Toast";
 import { appendQuote, useDraft, useReplyNotes } from "../../drafts";
-import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
@@ -294,7 +294,6 @@ export function MobileSession({
   const github = usePullRequest(ctx, tab === "pr");
   const [visited, setVisited] = useState<Set<MobileTab>>(() => new Set([tab]));
   const [infoOpen, setInfoOpen] = useState(false);
-  const [headerHidden, setHeaderHidden] = useState(false);
   const dock = useRequestDock(session.id, focusInteractionId);
   const pending = dock.pending;
   const full = dock.size === "full";
@@ -313,14 +312,6 @@ export function MobileSession({
 
   // Changes and Details mount on first visit, then stay mounted.
   useEffect(() => setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))), [tab]);
-  // Always reveal the header when leaving Chat or switching sessions.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset visibility on tab or session change
-  useEffect(() => setHeaderHidden(false), [tab, session.id]);
-  const onScrollDirection = useCallback((dir: "up" | "down" | "bottom") => {
-    if (dir === "up") setHeaderHidden(true);
-    else setHeaderHidden(false);
-  }, []);
-  const hideBar = tab === "chat" && headerHidden;
 
   const latest = useRef(setTab);
   latest.current = setTab;
@@ -386,137 +377,122 @@ export function MobileSession({
   return (
     <CodeContext.Provider value={codeCtx}>
       <div className="absolute inset-0 flex min-w-0 flex-col overflow-x-clip bg-bg">
-        <div className="sticky top-0 z-20 shrink-0 bg-bg safe-pt">
-          <div
-            data-testid="mobile-header-shell"
-            data-hidden={hideBar ? "true" : "false"}
-            className={cn(
-              "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-              hideBar
-                ? "pointer-events-none grid-rows-[0fr] opacity-0"
-                : "grid-rows-[1fr] opacity-100",
-            )}
-          >
-            <div className="overflow-hidden border-b border-border">
-              {tab === "chat" ? (
-                <header className="flex min-w-0 items-center gap-0.5 px-1.5 py-1">
-                  <Link
-                    to="/code"
-                    onClick={backLinkClick(back)}
-                    aria-label="Back to sessions"
-                    title="Back to sessions"
-                    className={buttonClasses("ghost", "md", "size-10 px-0")}
-                  >
-                    <ArrowLeft aria-hidden className="size-5" />
-                  </Link>
-                  <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      onClick={() => setInfoOpen(true)}
-                      className="tap block w-full truncate text-left"
-                    >
-                      {session.title}
-                    </button>
-                  </h1>
-                  <StatusChip
-                    kind="runtime"
-                    value={session.runtime}
-                    size="sm"
-                    className="shrink-0"
-                  />
-                  {session.nativeHandle && (
-                    <IconButton
-                      label="Conversation tree"
-                      icon={<ListTree className="size-4" />}
-                      onClick={() => tree.setTreeOpen(true)}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    data-testid="session-panel-button"
-                    aria-label={
-                      changed > 0
-                        ? `Changes and details, ${changed} changed ${changed === 1 ? "file" : "files"}`
-                        : "Changes and details"
-                    }
-                    title="Changes and details"
-                    onClick={() => setTab("changes")}
-                    className={buttonClasses("ghost", "md", "h-10 min-w-10 shrink-0 gap-1 px-2")}
-                  >
-                    <FileDiff aria-hidden className="size-5" />
-                    {changed > 0 && (
-                      <span aria-hidden className="text-xs text-muted tabular-nums">
-                        {changed}
-                      </span>
-                    )}
-                  </button>
-                  <Menu
-                    label="Session actions"
-                    items={menuItems}
-                    trigger={(p) => (
-                      <IconButton
-                        {...p}
-                        label="More actions"
-                        icon={<EllipsisVertical className="size-5" />}
-                      />
-                    )}
-                  />
-                </header>
-              ) : (
-                <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
-                  <button
-                    type="button"
-                    aria-label={
-                      pending.length > 0
-                        ? `Back to chat, ${pending.length} pending ${pending.length === 1 ? "question" : "questions"}`
-                        : "Back to chat"
-                    }
-                    title="Back to chat"
-                    onClick={() => setTab("chat")}
-                    className={buttonClasses("ghost", "md", "relative size-11 shrink-0 px-0")}
-                  >
-                    <ArrowLeft aria-hidden className="size-5" />
-                    {pending.length > 0 && (
-                      <span
-                        aria-hidden
-                        className="absolute top-2 right-2 size-2 rounded-full bg-warning"
-                      />
-                    )}
-                  </button>
-                  {tab === "terminal" ? (
-                    <h1 className="min-w-0 flex-1 truncate text-base leading-6 font-semibold">
-                      Terminal
-                    </h1>
-                  ) : (
-                    <div className="min-w-0 flex-1 pr-1.5" data-testid="session-panel-tabs">
-                      <SegmentedControl<MobileTab>
-                        label="Session panel"
-                        progress={swipe.progress}
-                        block
-                        value={tab}
-                        onChange={setTab}
-                        options={[
-                          {
-                            value: "changes",
-                            label: "Changes",
-                            badge:
-                              changed > 0 ? (
-                                <CountBadge count={changed} label="changed files" tone="neutral" />
-                              ) : undefined,
-                          },
-                          ...(github.snapshot?.pullRequest || tab === "pr"
-                            ? [{ value: "pr" as const, label: "PR" }]
-                            : []),
-                          { value: "details", label: "Details" },
-                        ]}
-                      />
-                    </div>
-                  )}
-                </header>
+        <div
+          data-testid="mobile-header-shell"
+          className="sticky top-0 z-20 shrink-0 border-b border-border bg-bg safe-pt"
+        >
+          {tab === "chat" ? (
+            <header className="flex h-11 min-w-0 items-center gap-0.5 px-1.5">
+              <Link
+                to="/code"
+                onClick={backLinkClick(back)}
+                aria-label="Back to sessions"
+                title="Back to sessions"
+                className={buttonClasses("ghost", "md", "size-10 px-0")}
+              >
+                <ArrowLeft aria-hidden className="size-5" />
+              </Link>
+              <StatusDot status={RUNTIME_STATUS[session.runtime]} className="mx-1" />
+              <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => setInfoOpen(true)}
+                  className="tap block w-full truncate text-left"
+                >
+                  {session.title}
+                </button>
+              </h1>
+              {session.nativeHandle && (
+                <IconButton
+                  label="Conversation tree"
+                  icon={<ListTree className="size-4" />}
+                  onClick={() => tree.setTreeOpen(true)}
+                />
               )}
-            </div>
-          </div>
+              <button
+                type="button"
+                data-testid="session-panel-button"
+                aria-label={
+                  changed > 0
+                    ? `Changes and details, ${changed} changed ${changed === 1 ? "file" : "files"}`
+                    : "Changes and details"
+                }
+                title="Changes and details"
+                onClick={() => setTab("changes")}
+                className={buttonClasses("ghost", "md", "h-10 min-w-10 shrink-0 gap-1 px-2")}
+              >
+                <FileDiff aria-hidden className="size-5" />
+                {changed > 0 && (
+                  <span aria-hidden className="text-xs text-muted tabular-nums">
+                    {changed}
+                  </span>
+                )}
+              </button>
+              <Menu
+                label="Session actions"
+                items={menuItems}
+                trigger={(p) => (
+                  <IconButton
+                    {...p}
+                    label="More actions"
+                    icon={<EllipsisVertical className="size-5" />}
+                  />
+                )}
+              />
+            </header>
+          ) : (
+            <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
+              <button
+                type="button"
+                aria-label={
+                  pending.length > 0
+                    ? `Back to chat, ${pending.length} pending ${pending.length === 1 ? "question" : "questions"}`
+                    : "Back to chat"
+                }
+                title="Back to chat"
+                onClick={() => setTab("chat")}
+                className={buttonClasses("ghost", "md", "relative size-11 shrink-0 px-0")}
+              >
+                <ArrowLeft aria-hidden className="size-5" />
+                {pending.length > 0 && (
+                  <span
+                    aria-hidden
+                    className="absolute top-2 right-2 size-2 rounded-full bg-warning"
+                  />
+                )}
+              </button>
+              {tab === "terminal" ? (
+                <h1 className="min-w-0 flex-1 truncate text-base leading-6 font-semibold">
+                  Terminal
+                </h1>
+              ) : (
+                <div className="min-w-0 flex-1 pr-1.5" data-testid="session-panel-tabs">
+                  <SegmentedControl<MobileTab>
+                    label="Session panel"
+                    progress={swipe.progress}
+                    block
+                    value={tab}
+                    onChange={setTab}
+                    options={[
+                      {
+                        value: "changes",
+                        label: "Changes",
+                        badge:
+                          changed > 0 ? (
+                            <CountBadge count={changed} label="changed files" tone="neutral" />
+                          ) : undefined,
+                      },
+                      ...(github.snapshot?.pullRequest || tab === "pr"
+                        ? [{ value: "pr" as const, label: "PR" }]
+                        : []),
+                      { value: "details", label: "Details" },
+                    ]}
+                  />
+                </div>
+              )}
+            </header>
+          )}
         </div>
         <div ref={swipe.innerRef} {...swipe.bind} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <section
@@ -534,7 +510,6 @@ export function MobileSession({
               active={tab === "chat" && !full}
               hidden={full}
               jumpToEntry={tree.jumpToEntry}
-              onScrollDirection={tab === "chat" ? onScrollDirection : undefined}
               footer={<SessionStatusBar ctx={ctx} actions={actions} />}
             />
             <div data-no-swipe className="contents">

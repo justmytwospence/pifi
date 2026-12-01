@@ -46,6 +46,9 @@ const LOAD_OLDER_THRESHOLD_PX = 160;
 /** A scroller shorter than this (a dock fills the pane) hides its floating buttons. */
 const CRAMPED_PX = 160;
 const HIGHLIGHT_MS = 4000;
+/** A round floating control over the transcript. */
+const FLOAT =
+  "tap inline-flex size-10 items-center justify-center rounded-full border border-border-strong bg-surface-2/90 text-muted shadow-pop backdrop-blur-xs transition-colors hover:text-text";
 /** Every row sits in one centered column so the left edge stays aligned; plans span the full width. */
 const ROW =
   "mx-auto w-full min-w-0 max-w-[80ch] has-[[data-testid=document-interaction]]:max-w-none";
@@ -70,8 +73,6 @@ export interface TranscriptProps {
   jumpToEntry?: { entryId: string; key: number } | null;
   /** Hidden behind a full-size dock. */
   hidden?: boolean;
-  /** Reports deliberate scroll direction changes for auto-hiding mobile chrome. */
-  onScrollDirection?: (dir: "up" | "down" | "bottom") => void;
 }
 
 /**
@@ -91,7 +92,6 @@ export function Transcript({
   onComment,
   jumpToEntry,
   hidden,
-  onScrollDirection,
 }: TranscriptProps) {
   const t = useTranscript(sessionId);
   const streams = useStreams(sessionId);
@@ -130,11 +130,22 @@ export function Transcript({
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const savedTop = useRef(0);
-  const lastScrollTop = useRef(0);
-  const dirAnchor = useRef(0);
-  const lastDir = useRef<"up" | "down" | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [cramped, setCramped] = useState(false);
+  // Previous and next prompt show while the reader scrolls back, then fade.
+  const [scrolling, setScrolling] = useState(false);
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showControls = () => {
+    setScrolling(true);
+    if (scrollTimer.current) clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => setScrolling(false), 2000);
+  };
+  useEffect(
+    () => () => {
+      if (scrollTimer.current) clearTimeout(scrollTimer.current);
+    },
+    [],
+  );
   const [baselineKey, setBaselineKey] = useState<string | null>(null);
   const prependHeight = useRef<number | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -151,9 +162,6 @@ export function Transcript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the session changes
   useEffect(() => {
     atBottomRef.current = true;
-    lastScrollTop.current = 0;
-    dirAnchor.current = 0;
-    lastDir.current = null;
     setAtBottom(true);
     setBaselineKey(null);
     prependHeight.current = null;
@@ -180,28 +188,7 @@ export function Transcript({
       setAtBottom(at);
       setBaselineKey(at ? null : lastKey);
     }
-    if (onScrollDirection) {
-      if (at) {
-        dirAnchor.current = top;
-        lastDir.current = null;
-        onScrollDirection("bottom");
-      } else if (top > 0 && top + el.clientHeight < el.scrollHeight - 2) {
-        const moving =
-          top < lastScrollTop.current ? "up" : top > lastScrollTop.current ? "down" : null;
-        if (moving && moving !== lastDir.current) {
-          lastDir.current = moving;
-          dirAnchor.current = lastScrollTop.current;
-        }
-        if (moving === "up" && dirAnchor.current - top >= 24) {
-          dirAnchor.current = top;
-          onScrollDirection("up");
-        } else if (moving === "down" && top - dirAnchor.current >= 24) {
-          dirAnchor.current = top;
-          onScrollDirection("down");
-        }
-      }
-    }
-    lastScrollTop.current = top;
+    if (!at) showControls();
     if (top < LOAD_OLDER_THRESHOLD_PX) requestOlder();
   };
 
@@ -354,7 +341,6 @@ export function Transcript({
     atBottomRef.current = true;
     setAtBottom(true);
     setBaselineKey(null);
-    onScrollDirection?.("bottom");
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
@@ -395,13 +381,14 @@ export function Transcript({
     scroller.scrollTo({ top: Math.max(0, target.offsetTop - 12), behavior: "smooth" });
     const itemId = target.getAttribute("data-user-message");
     if (itemId) setHighlightItemId(itemId);
+    showControls();
   };
 
   const unseen = atBottom ? 0 : countAfter(entries, baselineKey);
 
   return (
     <div hidden={hidden} className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", className)}>
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="group/transcript relative flex min-h-0 min-w-0 flex-1 flex-col">
         {onQuote && onComment && (
           <ReplySelectionMenu containerRef={scrollRef} onQuote={onQuote} onComment={onComment} />
         )}
@@ -501,43 +488,57 @@ export function Transcript({
             )}
           </div>
         </div>
-        {!atBottom && !cramped && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-            <Button
-              data-testid="jump-to-latest"
-              size="sm"
-              variant="secondary"
-              className="pointer-events-auto shadow-pop"
-              icon={<ArrowDown className="size-4" />}
-              onClick={jumpToLatest}
-            >
-              Jump to latest{unseen > 0 ? ` (${unseen})` : ""}
-            </Button>
-          </div>
-        )}
-        {!cramped && (userMessageCount >= 2 || (userMessageCount >= 1 && t.hasMore)) && (
-          <div
-            data-testid="prompt-jump"
-            className="pointer-events-auto absolute right-3 bottom-3 z-10 flex flex-col gap-0.5 rounded-full border border-border/80 bg-surface/90 p-0.5 shadow-pop backdrop-blur-xs"
-          >
-            <button
-              type="button"
-              aria-label="Previous user message"
-              title="Previous user message"
-              onClick={() => jumpPrompt(-1)}
-              className="inline-flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
-            >
-              <ChevronUp aria-hidden className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next user message"
-              title="Next user message"
-              onClick={() => jumpPrompt(1)}
-              className="inline-flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
-            >
-              <ChevronDown aria-hidden className="size-4" />
-            </button>
+        {!cramped && (
+          <div className="pointer-events-none absolute right-3 bottom-3 z-10 flex flex-col items-center gap-2">
+            {(userMessageCount >= 2 || (userMessageCount >= 1 && t.hasMore)) && (
+              <div
+                data-testid="prompt-jump"
+                className={cn(
+                  "flex flex-col gap-2 transition-opacity duration-200 pointer-fine:group-hover/transcript:pointer-events-auto pointer-fine:group-hover/transcript:opacity-100",
+                  scrolling ? "pointer-events-auto opacity-100" : "opacity-0",
+                )}
+              >
+                <button
+                  type="button"
+                  aria-label="Previous user message"
+                  title="Previous user message"
+                  onClick={() => jumpPrompt(-1)}
+                  className={FLOAT}
+                >
+                  <ChevronUp aria-hidden className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next user message"
+                  title="Next user message"
+                  onClick={() => jumpPrompt(1)}
+                  className={FLOAT}
+                >
+                  <ChevronDown aria-hidden className="size-4" />
+                </button>
+              </div>
+            )}
+            {!atBottom && (
+              <button
+                type="button"
+                data-testid="jump-to-latest"
+                aria-label={unseen > 0 ? `Jump to latest, ${unseen} new` : "Jump to latest"}
+                title="Jump to latest"
+                onClick={jumpToLatest}
+                className={cn(FLOAT, "pointer-events-auto relative text-text")}
+              >
+                <ArrowDown aria-hidden className="size-4" />
+                {unseen > 0 && (
+                  <span
+                    data-testid="jump-count"
+                    aria-hidden
+                    className="absolute -top-1.5 -right-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg tabular-nums"
+                  >
+                    {unseen > 99 ? "99+" : unseen}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         )}
       </div>
