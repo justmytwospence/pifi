@@ -34,3 +34,22 @@
   display: table;
   overflow: visible;
 }
+
+/* The landing page's look carried into the docs: a translucent header and the mono wordmark. */
+.header {
+  background-color: color-mix(in srgb, var(--sl-color-bg-nav) 82%, transparent);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+}
+.site-title {
+  font-family: var(--sl-font-mono);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.sl-markdown-content h1,
+.sl-markdown-content h2 {
+  letter-spacing: -0.02em;
+}
+.sl-markdown-content :is(h1, h2, h3, h4) {
+  scroll-margin-top: calc(var(--sl-nav-height) + 1rem);
+}

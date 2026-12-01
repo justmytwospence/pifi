@@ -21,9 +21,11 @@ const canonical = new URL("/", Astro.site);
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonical} />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="color-scheme" content="dark light" />
     <script is:inline>
       // Follow a theme picked in the docs (Starlight keeps it in localStorage), else the system.
+      document.documentElement.classList.add("js");
       try {
         const t = localStorage.getItem("starlight-theme");
         if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
@@ -32,72 +34,149 @@ const canonical = new URL("/", Astro.site);
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <div class="wrap">
-      <nav aria-label="Site">
-        <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28" />switchyard</a>
-        <span class="tag">v{VERSION}</span>
-        <span class="sp"></span>
-        <a class="hide-sm" href="/docs/getting-started/">Docs</a>
-        <a class="hide-sm" href="/docs/model/">Model</a>
-        <a href={GITHUB}>GitHub</a>
-      </nav>
 
-      <main id="main">
-        <header class="hero">
-          <svg class="tracks" viewBox="0 0 1200 520" preserveAspectRatio="none" aria-hidden="true">
-            <g fill="none" stroke-width="2">
-              <path d="M0 470 H520 C640 470 700 330 820 330 H1200" />
-              <path d="M0 470 H520 C640 470 700 410 820 410 H1200" />
-              <path d="M0 470 H1200" />
-            </g>
-          </svg>
-          <p class="kicker">Pi coding agents, on your own machines</p>
-          <h1>Agents where the code is. <em>You</em>, anywhere.</h1>
+    <nav class="top" aria-label="Site">
+      <div class="wrap row">
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26" />switchyard</a>
+        <a class="tag" href={`${GITHUB}/releases`}>v{VERSION}</a>
+        <span class="sp"></span>
+        <a class="hide-sm" href="#features">Features</a>
+        <a class="hide-sm" href="#how">How it works</a>
+        <a class="hide-sm" href="/docs/getting-started/">Docs</a>
+        <a class="gh" href={GITHUB}>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          GitHub
+        </a>
+      </div>
+    </nav>
+
+    <main id="main">
+      <header class="hero">
+        <div class="glow" aria-hidden="true"></div>
+        <svg class="tracks" viewBox="0 0 1200 600" preserveAspectRatio="none" aria-hidden="true">
+          <g class="rail" fill="none">
+            <path d="M-20 520 H480 C620 520 680 340 820 340 H1220" />
+            <path d="M-20 520 H480 C620 520 680 430 820 430 H1220" />
+            <path d="M-20 520 H1220" />
+          </g>
+          <g class="train" fill="none">
+            <path class="t1" pathLength="100" d="M-20 520 H480 C620 520 680 340 820 340 H1220" />
+            <path class="t2" pathLength="100" d="M-20 520 H480 C620 520 680 430 820 430 H1220" />
+            <path class="t3" pathLength="100" d="M-20 520 H1220" />
+          </g>
+        </svg>
+
+        <div class="wrap">
+          <a class="pill" href="/docs/getting-started/">
+            <span class="dot" aria-hidden="true"></span>
+            <span>Self-hosted · open source · v{VERSION}</span>
+            <span class="arr" aria-hidden="true">→</span>
+          </a>
+          <h1>Agents where the code is.<br /> <em>You, anywhere.</em></h1>
           <p class="lede">
             Switchyard runs <a href="https://github.com/earendil-works/pi">Pi</a> on your laptop, workstation
-            or home server and lets you follow every session from your phone, your browser or your terminal.
-            Answer the question it asks from the train; take over in a terminal when you sit down.
+            or home server and puts every session in your pocket. Answer its question from the train; take
+            over in a terminal when you sit down. The work never stops because you walked away.
           </p>
           <div class="cta">
-            <pre class="term" aria-label="Install"><span class="p" aria-hidden="true">$ </span>{INSTALL}
-<span class="p" aria-hidden="true">$ </span>switchyard up   <span class="c"># http://localhost:7400</span></pre>
-            <a class="btn pri" href="/docs/getting-started/">Get started</a>
-            <a class="btn" href="/docs/model/">How it works</a>
+            <div class="term install-cmd">
+              <pre aria-label="Install command"><span class="p" aria-hidden="true">$ </span>{INSTALL}</pre>
+              <button class="copy" type="button" data-copy={INSTALL} aria-label="Copy install command">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 9h10v10H9zM5 15V5h10" /></svg>
+              </button>
+            </div>
+            <a class="btn pri" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a>
+            <a class="btn" href="#how">How it works</a>
           </div>
-          <div class="stage">
-            <Shot
-              class="desk"
-              name="sessions"
-              alt="The Sessions page: sessions grouped by project, each with its status and the host it runs on, and a finished session's summary and changes"
-              sizes="(max-width: 1180px) 100vw, 1132px"
-              eager
-            />
-            <Shot
-              class="phone"
-              name="phone-question"
-              alt="A question from the agent shown as a card on a phone, with three options"
-              widths={[240, 360, 520]}
-              sizes="(max-width: 820px) 36vw, 260px"
-              eager
-            />
-          </div>
-        </header>
 
-        <section aria-labelledby="what">
-          <h2 id="what">What it does that nothing else does</h2>
+          <div class="stage">
+            <div class="window">
+              <div class="chrome" aria-hidden="true">
+                <span class="lights"><i></i><i></i><i></i></span>
+                <span class="url">switchyard.home/code</span>
+              </div>
+              <Shot
+                name="sessions"
+                alt="The Sessions page: sessions grouped by Needs input, Ready to review and Working, and a finished session's summary and changes"
+                sizes="(max-width: 1180px) 100vw, 1132px"
+                eager
+              />
+            </div>
+            <div class="phone">
+              <Shot
+                name="phone-question"
+                alt="A question from the agent shown as a card on a phone, with three options"
+                widths={[240, 360, 520]}
+                sizes="(max-width: 820px) 36vw, 260px"
+                eager
+              />
+            </div>
+            <div class="toast" role="img" aria-label="A notification: storefront, Retry declined card. Needs input: how many times should a temporary decline be retried?">
+              <img src="/icon.svg" alt="" width="34" height="34" />
+              <div>
+                <p class="tt"><b>storefront · Retry declined card</b><span>now</span></p>
+                <p>Needs input: How many times should a temporary decline be retried?</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="wrap">
+        <ul class="facts" aria-label="At a glance">
+          <li><b>0</b><span>open ports on your hosts: they dial out</span></li>
+          <li><b>1</b><span>live session, on every screen at once</span></li>
+          <li><b>3</b><span>ways in: phone, browser, terminal</span></li>
+          <li><b>MIT</b><span>licensed, runs on your own hardware</span></li>
+        </ul>
+
+        <section class="day" aria-labelledby="day">
+          <p class="eyebrow">A day with Switchyard</p>
+          <h2 id="day">Start it at your desk. Steer it from anywhere.</h2>
+          <ol class="timeline">
+            <li>
+              <time>09:10</time>
+              <span class="chip blue">laptop</span>
+              <h3>Pick an issue off the board</h3>
+              <p>Starting an issue assigned to you makes its branch, a worktree for it and a Pi session on your home server.</p>
+            </li>
+            <li>
+              <time>11:42</time>
+              <span class="chip amber">phone</span>
+              <h3>Answer a question on the train</h3>
+              <p>Pi asks how often to retry a declined card. Your phone buzzes, because no computer has seen you for five minutes. One tap and it keeps going.</p>
+            </li>
+            <li>
+              <time>14:05</time>
+              <span class="chip green">terminal</span>
+              <h3>Take over in the real TUI</h3>
+              <p><code>switchyard tui</code>, or the herdr tab it already opened, attaches to the same Pi. Nothing restarts, nothing is lost.</p>
+            </li>
+            <li>
+              <time>17:30</time>
+              <span class="chip violet">GitHub</span>
+              <h3>Merged, and cleaned up</h3>
+              <p>The branch follows its pull request to In review and Merged; the worktree is removed and its sessions archived.</p>
+            </li>
+          </ol>
+        </section>
+
+        <section id="features" aria-labelledby="what">
+          <p class="eyebrow">What it does</p>
+          <h2 id="what">What nothing else does</h2>
           <p class="sub">
-            For people who already work with Pi and want their agents to keep going when they walk away from
-            the keyboard.
+            For people who already work with Pi and want their agents to keep going when they leave the keyboard.
           </p>
-          <div class="grid">
-            <article class="cell">
-              <p class="n">01</p>
-              <h3>Your machines, every screen</h3>
-              <p>
-                Hosts run Pi as you, with your repositories, worktrees and logins, and dial out to the
-                coordinator, so they need no open ports. Phone, browser and terminal all show the same live
-                session; closing one never stops the work.
-              </p>
+
+          <div class="bento">
+            <article class="tile span4 fan-tile">
+              <div class="copy-block">
+                <h3>Your machines, every screen</h3>
+                <p>
+                  Hosts run Pi as you, with your repositories, worktrees and logins, and dial out to the
+                  coordinator. Phone, browser and terminal show the same live session; closing one never stops the work.
+                </p>
+              </div>
               <svg class="fan" viewBox="0 0 520 210" role="img" aria-label="Two hosts dial out to the coordinator; a phone, a browser and a terminal look at the same sessions through it.">
                 <g class="rails" fill="none" stroke-width="3">
                   <path d="M120 55 C190 55 200 105 260 105" />
@@ -106,102 +185,225 @@ const canonical = new URL("/", Astro.site);
                   <path d="M260 105 H400" />
                   <path d="M260 105 C320 105 330 170 400 170" />
                 </g>
+                <g class="flow" fill="none" stroke-width="3">
+                  <path pathLength="100" d="M120 55 C190 55 200 105 260 105" />
+                  <path pathLength="100" d="M120 155 C190 155 200 105 260 105" />
+                  <path pathLength="100" d="M260 105 C320 105 330 40 400 40" />
+                  <path pathLength="100" d="M260 105 H400" />
+                  <path pathLength="100" d="M260 105 C320 105 330 170 400 170" />
+                </g>
                 <g class="nodes">
-                  <rect x="20" y="38" width="100" height="34" rx="6" /><rect x="20" y="138" width="100" height="34" rx="6" />
-                  <rect x="400" y="23" width="100" height="34" rx="6" /><rect x="400" y="88" width="100" height="34" rx="6" /><rect x="400" y="153" width="100" height="34" rx="6" />
-                  <circle cx="260" cy="105" r="13" />
+                  <rect x="20" y="38" width="100" height="34" rx="8" /><rect x="20" y="138" width="100" height="34" rx="8" />
+                  <rect x="400" y="23" width="100" height="34" rx="8" /><rect x="400" y="88" width="100" height="34" rx="8" /><rect x="400" y="153" width="100" height="34" rx="8" />
+                  <circle class="hub" cx="260" cy="105" r="14" />
                 </g>
                 <g class="labels">
                   <text x="70" y="60">laptop</text><text x="70" y="160">server</text>
                   <text x="450" y="45">phone</text><text x="450" y="110">browser</text><text x="450" y="175">terminal</text>
-                  <text x="260" y="140">coordinator</text>
+                  <text x="260" y="142">coordinator</text>
                 </g>
               </svg>
             </article>
-            <article class="cell">
-              <p class="n">02</p>
-              <h3>Questions become cards</h3>
-              <p>
-                When Pi or a plugin asks, the question shows in every client and as a notification on the device
-                you are using. Answer once, anywhere; the terminal dialog closes by itself.
-              </p>
-              <Shot name="question" alt="A question card in the web app, with the agent's work above it" sizes="(max-width: 820px) 100vw, 520px" />
+
+            <article class="tile span2 tall phone-tile">
+              <div class="copy-block">
+                <h3>A board in your pocket</h3>
+                <p>Installs as an app on your phone, with the Board, Sessions and Attention one thumb away.</p>
+              </div>
+              <div class="mini-phone">
+                <Shot name="phone-board" alt="The Board on a phone, with issues grouped by column" widths={[240, 360, 520]} sizes="(max-width: 820px) 60vw, 240px" />
+              </div>
             </article>
-            <article class="cell">
-              <p class="n">03</p>
-              <h3>Work before there is a session</h3>
-              <p>
-                Branches, GitHub scopes and a board: issues assigned to you wait in Not started, starting one
-                makes its worktree and session, and the branch follows its pull request to In review and Merged.
-              </p>
-              <Shot name="board" alt="The Board with Not started, Working, In review and Merged columns" sizes="(max-width: 820px) 100vw, 520px" />
+
+            <article class="tile span3">
+              <div class="copy-block">
+                <h3>Questions become cards</h3>
+                <p>
+                  When Pi or a plugin asks, the question shows in every client and as a notification on the device
+                  you are using. Answer once, anywhere; the terminal dialog closes by itself.
+                </p>
+              </div>
+              <Shot class="framed" name="question" alt="A question card in the web app, with the agent's work above it" sizes="(max-width: 820px) 100vw, 560px" />
             </article>
-            <article class="cell">
-              <p class="n">04</p>
-              <h3>The terminal is first-class</h3>
-              <p>
-                Sessions run Pi's own TUI: open one from any terminal with <code>switchyard tui</code>. A herdr or tmux
-                session is a client: Pi you start there shows up in Switchyard, and you bind it to mirror everything or
-                one scope, a tab per active branch.
-              </p>
-              <Shot name="terminal" alt="Pi's own terminal interface for a session, asking the same question" sizes="(max-width: 820px) 100vw, 520px" />
+
+            <article class="tile span3">
+              <div class="copy-block">
+                <h3>The terminal is first-class</h3>
+                <p>
+                  Sessions run Pi's own TUI: open one from any terminal with <code>switchyard tui</code>. In herdr or tmux,
+                  Pi you start shows up in Switchyard, and a bound session mirrors a tab per active branch.
+                </p>
+              </div>
+              <Shot class="framed crop" name="terminal" alt="Pi's own terminal interface for a session, asking the same question" sizes="(max-width: 820px) 100vw, 560px" />
+            </article>
+
+            <article class="tile span6 wide">
+              <div class="copy-block">
+                <h3>Work before there is a session</h3>
+                <p>
+                  Branches, GitHub scopes and a board: issues assigned to you wait in Not started, starting one
+                  makes its worktree and session, and the branch follows its pull request to In review and Merged.
+                </p>
+                <ul class="ticks">
+                  <li>A git worktree per branch</li>
+                  <li>Pull request, checks and review threads on every branch</li>
+                  <li>Merged worktrees removed for you</li>
+                </ul>
+              </div>
+              <Shot class="framed" name="board" alt="The Board with Not started, Working, In review and Merged columns" sizes="(max-width: 820px) 100vw, 760px" />
+            </article>
+          </div>
+
+          <div class="minis">
+            <article>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+              <h3>Notifications that know where you are</h3>
+              <p>Phones buzz only once no computer has seen your input for a while. Watching a session counts as reading it.</p>
+            </article>
+            <article>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+              <h3>Locked down by default</h3>
+              <p>Off localhost the coordinator refuses to start without single sign-on. Add passkeys; revoke any device.</p>
+            </article>
+            <article>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+              <h3>No inbound ports</h3>
+              <p>Hosts dial out to the coordinator, so a laptop behind NAT or a server at home just works.</p>
+            </article>
+            <article>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 15l2 2 4-4" /></svg>
+              <h3>Review before you merge</h3>
+              <p>Changes, files, commits and the pull request sit next to the conversation, and a guarded squash merge is one confirmation away.</p>
             </article>
           </div>
         </section>
 
-        <section aria-labelledby="fits">
-          <h2 id="fits">How it fits together</h2>
-          <p class="sub">Three questions, kept apart, so a session is the same thing wherever you look at it.</p>
+        <section id="how" aria-labelledby="fits">
+          <p class="eyebrow">How it works</p>
+          <h2 id="fits">Three questions, kept apart</h2>
+          <p class="sub">So a session is the same thing wherever you look at it.</p>
           <div class="model">
             <article class="q">
               <p class="k">What work</p>
               <h3>Scopes</h3>
-              <p>A scope is a named part of your work: some projects, or the GitHub issues assigned to you, and your pins.</p>
+              <p>A named part of your work: some projects, or the GitHub issues assigned to you, and your pins.</p>
               <ul><li>project › branch › session</li><li>issues from GitHub</li></ul>
             </article>
             <article class="q">
               <p class="k">Where it runs</p>
               <h3>Hosts</h3>
               <p>
-                A session runs on a host, in a worktree: as a terminal session Switchyard holds, or in a pane you started it in.
-                The coordinator never runs code.
+                A session runs on a host, in a worktree: as a terminal session Switchyard holds, or in a pane you
+                started it in. The coordinator never runs code.
               </p>
               <ul><li>your laptop, your server</li><li>a worktree per branch</li></ul>
             </article>
             <article class="q">
               <p class="k">Where you look</p>
               <h3>Clients</h3>
-              <p>
-                The web app and your phone, or a herdr or tmux session that mirrors nothing, everything or one scope.
-              </p>
+              <p>The web app and your phone, or a herdr or tmux session that mirrors nothing, everything or one scope.</p>
               <ul><li>browser · phone</li><li>herdr · tmux</li></ul>
             </article>
           </div>
-          <p class="more"><a href="/docs/model/">Read the model →</a></p>
+          <p class="more"><a href="/docs/model/">Read the model <span aria-hidden="true">→</span></a></p>
         </section>
 
-        <section class="install" aria-labelledby="try">
+        <section class="extend" aria-labelledby="ext">
           <div>
-            <h2 id="try">Try it on one machine</h2>
+            <p class="eyebrow">Build on it</p>
+            <h2 id="ext">Script it, extend it</h2>
             <p class="sub">
-              Node {NODE} or newer, git and Pi on your PATH. <code>up</code> runs the coordinator and a host in one
-              process and opens a sign-in link.
+              A typed client SDK drives sessions and tasks from your own tools, and modules add sources, clients
+              and triggers without touching the core.
             </p>
-            <p><a class="btn pri" href="/docs/getting-started/">Getting started</a></p>
+            <p class="links">
+              <a href="/docs/client-sdk/">Client SDK <span aria-hidden="true">→</span></a>
+              <a href="/docs/modules/">Modules <span aria-hidden="true">→</span></a>
+              <a href="/docs/cli/">CLI <span aria-hidden="true">→</span></a>
+            </p>
           </div>
-          <pre class="term" aria-label="Install and start"><span class="p" aria-hidden="true">$ </span>{INSTALL}
-<span class="p" aria-hidden="true">$ </span>switchyard up
-<span class="c"># then add a repository in Settings › Projects</span></pre>
+          <pre class="term code" aria-label="Client SDK example"><span class="c">// start a session and wait for it to finish</span>
+<span class="k">const</span> session = <span class="k">await</span> client.sessions.<span class="f">create</span>({"{"}
+  projectId,
+  workspace: {"{"} existingId {"}"},
+  prompt: <span class="s">"Inspect the tests"</span>,
+{"}"});
+<span class="k">await</span> client.sessions.<span class="f">send</span>(session.id, {"{"} text: <span class="s">"Fix it"</span> {"}"});
+<span class="k">await</span> client.sessions.<span class="f">waitForFinish</span>(session.id);</pre>
         </section>
-      </main>
 
-      <footer>
+        <section class="faq" aria-labelledby="faq">
+          <h2 id="faq">Questions</h2>
+          <details>
+            <summary>Does my code leave my machines?</summary>
+            <p>
+              Pi runs on your hosts, with your checkouts and your model credentials. The coordinator keeps state and
+              relays events between hosts and clients; it never runs code.
+            </p>
+          </details>
+          <details>
+            <summary>Do I need a server?</summary>
+            <p>
+              No. <code>switchyard up</code> runs the coordinator and a host in one process on one machine. Move the
+              coordinator to a server when you want your phone to reach it from anywhere.
+            </p>
+          </details>
+          <details>
+            <summary>Is there a phone app?</summary>
+            <p>The web app installs to your home screen and sends push notifications; there is nothing to download from a store.</p>
+          </details>
+          <details>
+            <summary>Can I keep working in my own terminal?</summary>
+            <p>
+              Yes. Pi you start yourself in herdr or tmux shows up in Switchyard, and a terminal session opens in Pi's own
+              TUI from any terminal. Pick whether Switchyard or your terminal tools own starting and cleaning up work.
+            </p>
+          </details>
+        </section>
+
+        <section class="final" aria-labelledby="try">
+          <div class="glow" aria-hidden="true"></div>
+          <h2 id="try">Try it on one machine</h2>
+          <p class="sub">
+            Node {NODE} or newer, git and Pi on your PATH. <code>up</code> runs the coordinator and a host in one
+            process and opens a sign-in link.
+          </p>
+          <pre class="term" aria-label="Install and start"><span class="p" aria-hidden="true">$ </span>{INSTALL}
+<span class="p" aria-hidden="true">$ </span>switchyard up   <span class="c"># http://localhost:7400</span></pre>
+          <p class="cta center">
+            <a class="btn pri" href="/docs/getting-started/">Getting started <span aria-hidden="true">→</span></a>
+            <a class="btn" href={GITHUB}>Star on GitHub</a>
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap row">
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="20" height="20" />switchyard</a>
         <span>MIT licensed</span>
+        <span class="sp"></span>
         <a href="/docs/getting-started/">Docs</a>
         <a href={GITHUB}>GitHub</a>
         <a href={NPM_URL}>npm</a>
         <span>Screenshots are from a seeded demo.</span>
-      </footer>
-    </div>
+      </div>
+    </footer>
+
+    <script>
+      for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(button.dataset.copy ?? "");
+            button.dataset.done = "";
+            button.setAttribute("aria-label", "Copied");
+            setTimeout(() => {
+              delete button.dataset.done;
+              button.setAttribute("aria-label", "Copy install command");
+            }, 1600);
+          } catch {}
+        });
+      }
+    </script>
   </body>
 </html>
