@@ -129,7 +129,8 @@ export function TrackerSlot({ sessionId }: { sessionId: string }) {
     .map((p, i) => ({ p, i, prio: priorityOf(p) }))
     .sort((a, b) => a.prio - b.prio || a.i - b.i)
     .map((x) => x.p);
-  const limit = mobile ? 3 : 5;
+  // A phone folds the rest behind "+N"; a wider screen has the room to show them all.
+  const limit = mobile ? 3 : sorted.length;
   const visible = sorted.slice(0, limit);
   const overflow = sorted.slice(limit);
   return (
