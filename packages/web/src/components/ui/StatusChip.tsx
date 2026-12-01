@@ -40,6 +40,7 @@ import { cn } from "../../lib/cn";
 import type { ConnectionState } from "../../sync/store";
 import { TONE_CLASSES, type Tone } from "./Badge";
 import { Spinner } from "./Spinner";
+import type { GlyphKind } from "./StatusGlyph";
 
 /** A status presentation: always an icon plus a text label (never color alone). */
 export interface StatusInfo {
@@ -50,20 +51,32 @@ export interface StatusInfo {
   spin?: boolean;
   /** Pulse the icon (ongoing, not transitional). */
   pulse?: boolean;
+  /** The shape StatusGlyph draws; without it the glyph is the icon. */
+  glyph?: GlyphKind;
 }
 
 export const RUNTIME_STATUS: Record<RuntimeState, StatusInfo> = {
-  starting: { label: "Starting…", icon: LoaderCircle, tone: "info", spin: true },
-  idle: { label: "Idle", icon: CircleDot, tone: "neutral" },
-  running: { label: "Running", icon: Activity, tone: "info", pulse: true },
-  waiting_input: { label: "Needs input", icon: MessageCircleQuestion, tone: "warning" },
-  interrupted: { label: "Interrupted", icon: CirclePause, tone: "warning" },
-  failed: { label: "Failed", icon: CircleX, tone: "danger" },
-  stopped: { label: "Stopped", icon: Square, tone: "neutral" },
+  starting: { label: "Starting…", icon: LoaderCircle, tone: "info", spin: true, glyph: "running" },
+  idle: { label: "Idle", icon: CircleDot, tone: "neutral", glyph: "idle" },
+  running: { label: "Running", icon: Activity, tone: "info", pulse: true, glyph: "running" },
+  waiting_input: {
+    label: "Needs input",
+    icon: MessageCircleQuestion,
+    tone: "warning",
+    glyph: "needs_input",
+  },
+  interrupted: { label: "Interrupted", icon: CirclePause, tone: "warning", glyph: "paused" },
+  failed: { label: "Failed", icon: CircleX, tone: "danger", glyph: "failed" },
+  stopped: { label: "Stopped", icon: Square, tone: "neutral", glyph: "stopped" },
 };
 
 /** A finished session nobody has looked at yet. */
-export const REVIEW_STATUS: StatusInfo = { label: "Ready to review", icon: Eye, tone: "success" };
+export const REVIEW_STATUS: StatusInfo = {
+  label: "Ready to review",
+  icon: Eye,
+  tone: "success",
+  glyph: "review",
+};
 
 export const TASK_STATUS: Record<TaskState, StatusInfo> = {
   backlog: { label: "Backlog", icon: Inbox, tone: "neutral" },
@@ -103,7 +116,12 @@ export const CONNECTION_STATUS: Record<ConnectionState, StatusInfo> = {
 };
 
 export const INTERACTION_STATUS: Record<InteractionState, StatusInfo> = {
-  pending: { label: "Needs input", icon: MessageCircleQuestion, tone: "warning" },
+  pending: {
+    label: "Needs input",
+    icon: MessageCircleQuestion,
+    tone: "warning",
+    glyph: "needs_input",
+  },
   resolved: { label: "Answered", icon: CircleCheck, tone: "success" },
   expired: { label: "Expired", icon: Hourglass, tone: "neutral" },
   canceled: { label: "Canceled", icon: CircleSlash, tone: "neutral" },
@@ -111,9 +129,14 @@ export const INTERACTION_STATUS: Record<InteractionState, StatusInfo> = {
 };
 
 export const ATTENTION_STATUS: Record<AttentionReason, StatusInfo> = {
-  needs_input: { label: "Needs input", icon: MessageCircleQuestion, tone: "warning" },
-  failed: { label: "Failed", icon: CircleX, tone: "danger" },
-  ready_for_review: { label: "Ready for review", icon: Eye, tone: "info" },
+  needs_input: {
+    label: "Needs input",
+    icon: MessageCircleQuestion,
+    tone: "warning",
+    glyph: "needs_input",
+  },
+  failed: { label: "Failed", icon: CircleX, tone: "danger", glyph: "failed" },
+  ready_for_review: { label: "Ready for review", icon: Eye, tone: "success", glyph: "review" },
   unsupported_interaction: {
     label: "Unsupported interaction",
     icon: TriangleAlert,

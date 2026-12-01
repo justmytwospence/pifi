@@ -2,6 +2,7 @@ export { Badge, CountBadge, TONE_CLASSES, TONE_TEXT, type Tone } from "./Badge";
 export { Button, type ButtonProps, buttonClasses } from "./Button";
 export { Card, type CardProps } from "./Card";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
+export { type ChipOption, ChipTabs } from "./ChipTabs";
 export { CopyBlock, CopyButton, copyText } from "./Copy";
 export { DangerZone } from "./DangerZone";
 export { ErrorBoundary } from "./ErrorBoundary";
@@ -23,6 +24,7 @@ export {
   type OverlayProps,
   Sheet,
 } from "./Overlay";
+export { PageHeader, TITLE } from "./PageHeader";
 export { Popover, type PopoverProps } from "./Popover";
 export { PRIORITY_INFO, PriorityIcon, PriorityLabel, PrioritySelect } from "./Priority";
 export { type RadioCardOption, RadioCards } from "./RadioCards";
@@ -45,6 +47,7 @@ export {
   statusInfo,
   TASK_STATUS,
 } from "./StatusChip";
+export { type GlyphKind, StatusDot, StatusGlyph } from "./StatusGlyph";
 export { Switch, SwitchRow } from "./Switch";
 export {
   EmptyState,
