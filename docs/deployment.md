@@ -73,7 +73,8 @@ The coordinator container needs neither a home directory nor the Docker socket, 
 | Variable | Applies to | Default | Meaning |
 |---|---|---|---|
 | `SWITCHYARD_PUBLIC_URL` | coordinator, `up` | `http://localhost:<port>` | The URL clients and hosts use. Drives sign-in and enrollment links, the OIDC redirect URI, the `Secure` cookie flag (https) and the passkey domain. |
-| `SWITCHYARD_TRUSTED_ORIGINS` | coordinator, `up` | the public URL's origin | Comma-separated browser origins allowed to call the API and open sockets. Set it only when browsers also use other origins (for example a LAN name next to a public name). Passkeys are verified against these origins. |
+| `SWITCHYARD_TRUSTED_ORIGINS` | coordinator, `up` | the public URL's origin | Comma-separated browser origins allowed to call the API and open sockets. Set it only when browsers also use other origins (for example a LAN name next to a public name). Passkeys are verified against these origins. An entry may use `*` as its whole first label (`https://*.example.com`) to trust every single-label subdomain. |
+| `SWITCHYARD_SHARED_DOMAIN` | coordinator, `up` | unset | A domain that is the public URL's host or a parent of it. Web apps on it and its subdomains share sign-in: the device cookie is set for that domain and passkeys use it as their RP ID. Changing it later invalidates passkeys registered under another RP ID. |
 | `SWITCHYARD_TRUSTED_PROXIES` | coordinator, `up` | none | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-For` is trusted for the client IP (rate limits). Set it when a proxy is in front. See [auth.md](auth.md#trusted-proxies). |
 | `SWITCHYARD_DATA_DIR` | coordinator, CLI | platform default; `/data` in the image | Data directory: `coordinator.db`, `admin.token`, `coordinator.lock`. |
 | `SWITCHYARD_LISTEN` | `coordinator start` | `0.0.0.0:7400` | `host:port` to listen on. |
@@ -152,6 +153,10 @@ server {
     }
 }
 ```
+
+### Serving the web app separately
+
+`docker build --target web .` builds an image of the web app alone (Caddy on port 8080). Put it behind a proxy that sends `/api/`, `/ws/`, `/adapter-frames/`, `/healthz` and `/readyz` to the coordinator and everything else to the web container, preserving `Host` and `Origin`. Several web apps can then share one coordinator, for example a stable one and one for the next version: each web app's origin must be trusted (`SWITCHYARD_TRUSTED_ORIGINS`, where `https://*.example.com` covers every single-label subdomain), and `SWITCHYARD_SHARED_DOMAIN` lets all of them share one sign-in. The coordinator's own web app (`SWITCHYARD_WEB_DIST`) keeps working for deployments that do not split them. The coordinator reports an API level the web app checks; a web app outside the coordinator's range shows a banner.
 
 ### VPN or tailnet
 
