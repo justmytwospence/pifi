@@ -41,6 +41,7 @@ const canonical = new URL("/", Astro.site);
         <a class="tag" href={`${GITHUB}/releases`}>v{VERSION}</a>
         <span class="sp"></span>
         <a class="hide-sm" href="#features">Features</a>
+        <a class="hide-sm" href="#why">Why</a>
         <a class="hide-sm" href="#how">How it works</a>
         <a class="hide-sm" href="#deploy">Self-host</a>
         <a class="hide-sm" href="/docs/getting-started/">Docs</a>
@@ -277,6 +278,76 @@ const canonical = new URL("/", Astro.site);
               <p>Changes, files, commits and the pull request sit next to the conversation, and a guarded squash merge is one confirmation away.</p>
             </article>
           </div>
+        </section>
+
+        <section id="why" aria-labelledby="whyh">
+          <p class="eyebrow">Why it exists</p>
+          <h2 id="whyh">The one you run yourself</h2>
+          <p class="sub">
+            Every big name will now let you poke an agent from your phone, through their cloud, their account and
+            their agent. Switchyard is for when the agent, the control plane and the data should all be yours.
+          </p>
+          <div class="pillars">
+            <article>
+              <p class="k">Self-hosted, headless</p>
+              <h3>Your server is the product</h3>
+              <p>
+                The coordinator runs in Docker on a box you own. Hosts are always-on services that dial out, many under
+                one roof. No vendor account, relay or transcript store in the path.
+              </p>
+            </article>
+            <article>
+              <p class="k">Pi, all the way down</p>
+              <h3>Plugins shape the UI</h3>
+              <p>
+                One agent, on purpose. Any Pi extension's dialogs become cards on your phone, and an adapter turns a
+                plugin's state into panels and tool cards. Install a plugin; the app grows its interface.
+              </p>
+            </article>
+            <article>
+              <p class="k">A real model</p>
+              <h3>Work, place and view, kept apart</h3>
+              <p>
+                Scopes say what work, hosts say where it runs, clients say where you look. An issue is work before any
+                session exists, and a session is one attempt at a branch, not the work itself.
+              </p>
+            </article>
+          </div>
+          <div class="compare" role="region" aria-label="Comparison by kind of tool" tabindex="0">
+            <table>
+              <caption class="sr-only">How Switchyard compares with other kinds of agent tools</caption>
+              <thead>
+                <tr>
+                  <td></td>
+                  <th scope="col" class="us">Switchyard</th>
+                  <th scope="col">Cloud agents<span>Codex, Cursor, Copilot, Claude on the web</span></th>
+                  <th scope="col">Vendor remote control<span>Claude Remote Control, Codex on your computer</span></th>
+                  <th scope="col">Open-source meta-harnesses<span>Orca, t3code, Paseo, Omnigent, Happy, herdr</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  ["A server you host, for all your machines", "yes", "no", "no", "Rarely"],
+                  ["Agent loop on your machines", "yes", "no", "yes", "yes"],
+                  ["Headless servers as hosts", "yes", "Some", "Some", "Some"],
+                  ["Same live session in terminal and phone", "yes", "no", "Some", "Most"],
+                  ["Issues wait on a board before a session", "yes", "Some", "no", "Rarely"],
+                  ["The agent's own extensions become UI", "yes", "?", "?", "?"],
+                  ["Open source", "yes", "no", "no", "yes"],
+                ].map(([label, ...cells]) => (
+                  <tr>
+                    <th scope="row">{label}</th>
+                    {cells.map((c, i) => (
+                      <td class:list={[{ us: i === 0 }, c === "yes" ? "y" : c === "no" ? "n" : c === "?" ? "u" : "p"]}>
+                        <span class="mark">{c === "yes" ? "Yes" : c === "no" ? "No" : c === "?" ? "Not documented" : c}</span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="more"><a href="/docs/comparison/">Product by product, Omnigent to Orca, with sources <span aria-hidden="true">→</span></a></p>
         </section>
 
         <section id="how" aria-labelledby="fits">
