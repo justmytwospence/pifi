@@ -188,6 +188,56 @@ describe("passkey availability", () => {
   });
 });
 
+describe("passkeys on a shared domain", () => {
+  const SHARED = {
+    publicUrl: "https://switchyard.example.com",
+    sharedDomain: "switchyard.example.com",
+    trustedOrigins: ["https://switchyard.example.com", "https://*.switchyard.example.com"],
+    pairingOnly: true,
+  };
+
+  async function registerOn(origin: string) {
+    const auth = new SoftAuthenticator("switchyard.example.com", origin);
+    const opts = await t.admin("POST", "/api/auth/passkeys/register/options");
+    expect(opts.status).toBe(200);
+    expect(opts.body.options.rp.id).toBe("switchyard.example.com");
+    const verify = await t.admin("POST", "/api/auth/passkeys/register/verify", {
+      challengeId: opts.body.challengeId,
+      name: "Key",
+      response: auth.register(opts.body.options),
+    });
+    return { auth, verify };
+  }
+
+  it("verifies a passkey from a wildcard-trusted origin against the shared RP ID", async () => {
+    t = await startCoordinator(SHARED);
+    const { auth, verify } = await registerOn("https://switchyard.example.com");
+    expect(verify.status).toBe(201);
+    // Same key, asserted from a preview origin.
+    const opts = await t.api("POST", "/api/auth/passkey/options");
+    const res = await t.api("POST", "/api/auth/passkey/verify", {
+      headers: {},
+      body: {
+        challengeId: opts.body.challengeId,
+        response: Object.assign(auth, { origin: "https://pr-1.switchyard.example.com" }).assert(
+          opts.body.options,
+          1,
+        ),
+        deviceName: "Phone",
+        kind: "pwa",
+      },
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it("rejects a passkey from an untrusted origin", async () => {
+    t = await startCoordinator(SHARED);
+    const { verify } = await registerOn("https://evil.example.com");
+    expect(verify.status).toBe(400);
+    expect(verify.body.error.message).toMatch(/not trusted/);
+  });
+});
+
 describe("passkeys", () => {
   it("registers a passkey and signs in with it, minting a passkey device", async () => {
     t = await startCoordinator();

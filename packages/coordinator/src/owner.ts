@@ -38,9 +38,9 @@ export class Owner {
     });
   }
 
-  /** WebAuthn relying party ID: the public URL's hostname. */
+  /** WebAuthn relying party ID: the shared domain, else the public URL's hostname. */
   rpId(): string {
-    return new URL(this.config.publicUrl).hostname;
+    return this.config.sharedDomain ?? new URL(this.config.publicUrl).hostname;
   }
 
   passkeyAvailability(): PasskeyAvailability {

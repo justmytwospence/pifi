@@ -39,6 +39,8 @@ export interface CoordinatorConfig {
   publicUrl: string;
   /** Origins accepted for cookie-authenticated mutations and browser WebSockets. */
   trustedOrigins: string[];
+  /** Parent domain whose subdomains share sign-in (cookie Domain, passkey RP ID), or null. */
+  sharedDomain: string | null;
   webDist: string | null;
   /** True when `publicUrl` is https (cookie `Secure`). */
   secureCookies: boolean;

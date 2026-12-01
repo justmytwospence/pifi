@@ -68,6 +68,43 @@ function errorOf(res: Response) {
   return { error: loc.searchParams.get("error"), detail: loc.searchParams.get("detail") ?? "" };
 }
 
+describe("OIDC return origin", () => {
+  async function setupTrusting() {
+    idp = await startMockOidc({ claims: { ...OWNER, preferred_username: "owner" } });
+    t = await startCoordinator({
+      trustedOrigins: ["https://*.example.com"],
+      oidc: {
+        issuer: idp.issuer,
+        clientId: "switchyard",
+        clientSecret: "client-secret",
+        label: "Sign in with Mock",
+        scopes: "openid profile email groups",
+        owner: { subject: null, email: "owner@example.com", group: null },
+      },
+    });
+  }
+  const beginFrom = async (origin?: string) => {
+    const r = await t!.api("POST", "/api/auth/oidc/begin", {
+      headers: origin ? { origin, "x-switchyard-request": "1" } : {},
+      body: { deviceName: "Laptop", kind: "browser", next: "/sessions", handoff: false },
+    });
+    expect(r.status).toBe(200);
+    return r.body.authorizeUrl as string;
+  };
+
+  it("returns to a trusted origin that began sign-in", async () => {
+    await setupTrusting();
+    const res = await complete(await beginFrom("https://dev.example.com"));
+    expect(res.headers.get("location")).toBe("https://dev.example.com/sessions");
+  });
+
+  it("ignores an untrusted Origin and returns to the path", async () => {
+    await setupTrusting();
+    const res = await complete(await beginFrom("https://evil.test"));
+    expect(res.headers.get("location")).toBe("/sessions");
+  });
+});
+
 describe("OIDC owner sign-in", () => {
   it("direct flow: claims only in userinfo match, the cookie is set and it redirects to next", async () => {
     await setup({ email: "owner@example.com" });

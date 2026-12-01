@@ -100,7 +100,11 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: CoordinatorContext
     limitAuth(req);
     const oidc = requireOidc(ctx);
     const body = parse(OidcBeginRequest, req.body);
-    return oidc.begin(body);
+    const origin = req.headers.origin;
+    return oidc.begin({
+      ...body,
+      returnOrigin: ctx.auth.isTrustedOrigin(origin) ? origin : null,
+    });
   });
 
   app.get(OIDC_CALLBACK_PATH, async (req, reply) => {

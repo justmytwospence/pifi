@@ -7,6 +7,7 @@ import {
   coordinatorOptions,
   localUrlFor,
   parseListen,
+  parseTrustedOrigins,
 } from "../src/commands/coordinator.js";
 import { hostEnroll } from "../src/commands/host.js";
 import { DEV_ORIGINS, upOptions } from "../src/commands/up.js";
@@ -30,6 +31,25 @@ describe("paths and options", () => {
     expect(defaultDataDir({}, "linux", "/home/me")).toBe("/home/me/.local/share/switchyard");
     expect(defaultDataDir({ XDG_DATA_HOME: "/xdg" }, "linux", "/home/me")).toBe("/xdg/switchyard");
     expect(defaultDataDir({ SWITCHYARD_DATA_DIR: "/data" }, "linux", "/home/me")).toBe("/data");
+  });
+
+  it("accepts single-label wildcard trusted origins and rejects other patterns", () => {
+    expect(parseTrustedOrigins("https://a.example.com, https://*.example.com/")).toEqual([
+      "https://a.example.com",
+      "https://*.example.com",
+    ]);
+    for (const bad of ["https://a.*.example.com", "*", "example.com"]) {
+      expect(() => parseTrustedOrigins(bad)).toThrow(/must be an origin/);
+    }
+  });
+
+  it("reads SWITCHYARD_SHARED_DOMAIN lowercased and rejects a malformed one", () => {
+    expect(authOptionsFromEnv({ SWITCHYARD_SHARED_DOMAIN: "Switchyard.Example.com" })).toEqual({
+      sharedDomain: "switchyard.example.com",
+    });
+    expect(() => authOptionsFromEnv({ SWITCHYARD_SHARED_DOMAIN: "localhost" })).toThrow(
+      /SWITCHYARD_SHARED_DOMAIN must be a domain name/,
+    );
   });
 
   it("parses listen addresses", () => {

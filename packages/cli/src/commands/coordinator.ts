@@ -5,6 +5,7 @@ import {
   type CreateCoordinatorOptions,
   createCoordinator,
   dbPath,
+  isOriginPattern,
   LATEST_MIGRATION,
   lockHolder,
   migrate,
@@ -57,6 +58,19 @@ export function parseOrigins(v: string | undefined): string[] | undefined {
     .filter(Boolean);
 }
 
+/** `SWITCHYARD_TRUSTED_ORIGINS`: exact origins, or `https://*.example.com` single-label wildcards. */
+export function parseTrustedOrigins(v: string | undefined): string[] | undefined {
+  const origins = parseOrigins(v);
+  for (const o of origins ?? []) {
+    if (!isOriginPattern(o)) {
+      throw new CliError(
+        `Trusted origin "${o}" must be an origin like https://app.example.com, or use * only as its whole first label, as in https://*.example.com`,
+      );
+    }
+  }
+  return origins;
+}
+
 export const DEFAULT_OIDC_LABEL = "Sign in with single sign-on";
 export const DEFAULT_OIDC_SCOPES = "openid profile email groups";
 
@@ -73,11 +87,23 @@ function envValue(env: Env, key: string): string | undefined {
  */
 export function authOptionsFromEnv(
   env: Env,
-): Pick<CreateCoordinatorOptions, "hostEnrollSecret" | "trustedProxies" | "oidc" | "pairingOnly"> {
+): Pick<
+  CreateCoordinatorOptions,
+  "hostEnrollSecret" | "trustedProxies" | "oidc" | "pairingOnly" | "sharedDomain"
+> {
   const out: Pick<
     CreateCoordinatorOptions,
-    "hostEnrollSecret" | "trustedProxies" | "oidc" | "pairingOnly"
+    "hostEnrollSecret" | "trustedProxies" | "oidc" | "pairingOnly" | "sharedDomain"
   > = {};
+  const shared = envValue(env, "SWITCHYARD_SHARED_DOMAIN")?.toLowerCase();
+  if (shared) {
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(shared)) {
+      throw new CliError(
+        `SWITCHYARD_SHARED_DOMAIN must be a domain name like switchyard.example.com, got "${shared}"`,
+      );
+    }
+    out.sharedDomain = shared;
+  }
   const secret = envValue(env, "SWITCHYARD_HOST_ENROLL_SECRET");
   if (secret) out.hostEnrollSecret = secret;
   const proxies = parseOrigins(env.SWITCHYARD_TRUSTED_PROXIES);
@@ -122,7 +148,9 @@ export function coordinatorOptions(flags: CoordinatorFlags, env: Env): CreateCoo
   if (publicUrl && !/^https?:\/\//.test(publicUrl)) {
     throw new CliError(`Public URL must start with http:// or https://, got "${publicUrl}"`);
   }
-  const trustedOrigins = parseOrigins(flags.trustedOrigins ?? env.SWITCHYARD_TRUSTED_ORIGINS);
+  const trustedOrigins = parseTrustedOrigins(
+    flags.trustedOrigins ?? env.SWITCHYARD_TRUSTED_ORIGINS,
+  );
   return {
     dataDir,
     listen,

@@ -54,6 +54,8 @@ export interface CreateCoordinatorOptions extends BuiltinOptions {
   listen?: { host?: string; port?: number };
   /** Defaults to the origin of `publicUrl`. */
   trustedOrigins?: string[];
+  /** A domain that is the public URL's host or a parent of it; its web apps share sign-in. */
+  sharedDomain?: string | null;
   webDist?: string | null;
   logger?: Logger;
   clock?: Clock;
@@ -176,6 +178,16 @@ function validateAuthOptions(opts: CreateCoordinatorOptions): void {
       `SWITCHYARD_HOST_ENROLL_SECRET must be at least ${MIN_HOST_ENROLL_SECRET_LENGTH} characters`,
     );
   }
+  if (opts.sharedDomain && opts.publicUrl) {
+    const host = new URL(opts.publicUrl).hostname;
+    const d = opts.sharedDomain;
+    if (host !== d && !host.endsWith(`.${d}`)) {
+      throw new SwitchyardError(
+        "invalid_request",
+        `SWITCHYARD_SHARED_DOMAIN (${d}) must be the public URL's host name or a parent domain of it`,
+      );
+    }
+  }
   if (opts.pairingOnly && opts.oidc) {
     throw new SwitchyardError(
       "invalid_request",
@@ -218,6 +230,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     dataDir,
     publicUrl,
     trustedOrigins: opts.trustedOrigins ?? [originOf(publicUrl)],
+    sharedDomain: opts.sharedDomain ?? null,
     webDist: opts.webDist ? resolve(opts.webDist) : null,
     secureCookies: publicUrl.startsWith("https:"),
     unreachableAfterMs: opts.unreachableAfterMs ?? 60_000,

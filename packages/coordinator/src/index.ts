@@ -56,6 +56,7 @@ export {
   safeNext,
 } from "./oidc.js";
 export { backup, DB_FILE, dbPath, LOCK_FILE, lockHolder, restore } from "./ops.js";
+export { isOriginPattern, matchesTrustedOrigin, originMatches } from "./origins.js";
 export {
   AuthFlows,
   isLoopbackUrl,

@@ -271,6 +271,58 @@ describe("enrollment", () => {
   });
 });
 
+describe("shared domain", () => {
+  const OPTS = {
+    publicUrl: "https://switchyard.example.com",
+    sharedDomain: "switchyard.example.com",
+    trustedOrigins: ["https://switchyard.example.com", "https://*.switchyard.example.com"],
+    oidc: TEST_OIDC,
+  };
+
+  it("with a shared domain, sets the device cookie for that domain and clears the host-only one", async () => {
+    t = await startCoordinator(OPTS);
+    const e = await t.admin("POST", "/api/enrollments", { kind: "device" });
+    const r = await t.api("POST", "/api/enroll", {
+      body: { token: e.body.token, name: "phone", kind: "browser" },
+    });
+    expect(r.status).toBe(201);
+    const cookies = r.headers.getSetCookie();
+    const shared = cookies.find((c) => /Domain=switchyard\.example\.com/i.test(c));
+    const hostOnly = cookies.find((c) => !/Domain=/i.test(c));
+    expect(shared).toMatch(/^sy_device=[^;]+/);
+    expect(shared).toMatch(/Secure/i);
+    expect(hostOnly).toMatch(/^sy_device=;/);
+    expect(hostOnly).toMatch(/Expires=Thu, 01 Jan 1970/i);
+  });
+
+  it("refuses a shared domain that is not the public URL's host or a parent", async () => {
+    await expect(startCoordinator({ ...OPTS, sharedDomain: "other.example.com" })).rejects.toThrow(
+      /SWITCHYARD_SHARED_DOMAIN/,
+    );
+  });
+
+  it("accepts a cookie-authenticated mutation from a wildcard-trusted origin and rejects one from outside it", async () => {
+    t = await startCoordinator(OPTS);
+    const e = await t.admin("POST", "/api/enrollments", { kind: "device" });
+    const r = await t.api("POST", "/api/enroll", {
+      body: { token: e.body.token, name: "phone", kind: "browser" },
+    });
+    const cookie = r.headers
+      .getSetCookie()
+      .find((c) => /Domain=/i.test(c))!
+      .split(";")[0]!;
+    const post = (origin: string) =>
+      t.api("POST", "/api/logout", {
+        cookie,
+        headers: { origin, "x-switchyard-request": "1" },
+      });
+    expect((await post("https://preview-a.switchyard.example.com")).status).toBe(200);
+    expect((await post("https://switchyard.example.com")).status).toBe(200);
+    expect((await post("https://a.b.switchyard.example.com")).status).toBe(403);
+    expect((await post("https://evil.example.com")).status).toBe(403);
+  });
+});
+
 describe("request authentication", () => {
   it("rejects unauthenticated API calls", async () => {
     t = await startCoordinator();

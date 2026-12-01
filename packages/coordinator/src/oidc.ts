@@ -15,6 +15,7 @@ interface OidcFlow {
   nonce: string;
   deviceName: string;
   kind: "browser" | "pwa";
+  /** A same-origin path, or a trusted origin plus path. */
   next: string;
   handoff: boolean;
   pollTokenHash: string | null;
@@ -139,6 +140,8 @@ export class Oidc {
     kind: "browser" | "pwa";
     next?: string;
     handoff: boolean;
+    /** A trusted origin to return to after sign-in (the web app that began it). */
+    returnOrigin?: string | null;
   }): Promise<OidcBeginResponse> {
     const o = this.oidc;
     const cfg = await this.configuration();
@@ -152,7 +155,10 @@ export class Oidc {
       nonce,
       deviceName: input.deviceName,
       kind: input.kind,
-      next: safeNext(input.next),
+      next:
+        input.returnOrigin && input.returnOrigin !== new URL(this.config.publicUrl).origin
+          ? input.returnOrigin + safeNext(input.next)
+          : safeNext(input.next),
       handoff: input.handoff,
       pollTokenHash: pollToken ? sha256(pollToken) : null,
       result: null,

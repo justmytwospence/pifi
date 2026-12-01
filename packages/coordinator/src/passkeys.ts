@@ -9,6 +9,7 @@ import {
 import { type Device, type Passkey, SwitchyardError } from "@switchyard/protocol";
 import type { Auth } from "./auth.js";
 import type { CoordinatorConfig } from "./context.js";
+import { matchesTrustedOrigin } from "./origins.js";
 import { AuthFlows, newFlowId, type Owner } from "./owner.js";
 import type { Store } from "./store.js";
 
@@ -51,6 +52,25 @@ export class Passkeys {
     private readonly auth: Auth,
   ) {
     this.flows = new AuthFlows(store);
+  }
+
+  /** The origin the browser reported in the signed client data, if it is trusted. */
+  private expectedOrigin(response: unknown): string {
+    let origin: unknown;
+    try {
+      const data = (response as { response?: { clientDataJSON?: string } })?.response
+        ?.clientDataJSON;
+      origin = JSON.parse(Buffer.from(String(data), "base64url").toString("utf8"))?.origin;
+    } catch {
+      origin = undefined;
+    }
+    if (typeof origin === "string" && matchesTrustedOrigin(this.config.trustedOrigins, origin)) {
+      return origin;
+    }
+    throw new SwitchyardError(
+      "invalid_request",
+      `Passkey origin ${typeof origin === "string" ? origin : "(none)"} is not trusted`,
+    );
   }
 
   private requireAvailable(): string {
@@ -120,7 +140,7 @@ export class Passkeys {
       verified = await verifyRegistrationResponse({
         response: response as RegistrationResponseJSON,
         expectedChallenge: flow.challenge,
-        expectedOrigin: this.config.trustedOrigins,
+        expectedOrigin: this.expectedOrigin(response),
         expectedRPID: rpID,
         requireUserVerification: false,
       });
@@ -200,7 +220,7 @@ export class Passkeys {
       verified = await verifyAuthenticationResponse({
         response: res,
         expectedChallenge: flow.challenge,
-        expectedOrigin: this.config.trustedOrigins,
+        expectedOrigin: this.expectedOrigin(res),
         expectedRPID: rpID,
         credential: {
           id: row.id,

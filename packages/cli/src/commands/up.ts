@@ -15,7 +15,12 @@ import { CliError, writeEndpoint } from "../config.js";
 import type { Ctx } from "../context.js";
 import { defaultDataDir, type Env, resolveWebDist, standaloneHostPaths } from "../paths.js";
 import { printSignInLink } from "./auth.js";
-import { authOptionsFromEnv, localUrlFor, parseOrigins, waitForSignal } from "./coordinator.js";
+import {
+  authOptionsFromEnv,
+  localUrlFor,
+  parseTrustedOrigins,
+  waitForSignal,
+} from "./coordinator.js";
 
 export interface UpFlags {
   port?: string;
@@ -49,7 +54,7 @@ export function upOptions(flags: UpFlags, env: Env) {
     explicitPublic || port !== 0
       ? (explicitPublic || `http://localhost:${port}`).replace(/\/+$/, "")
       : undefined;
-  let trusted = parseOrigins(flags.trustedOrigins ?? env.SWITCHYARD_TRUSTED_ORIGINS);
+  let trusted = parseTrustedOrigins(flags.trustedOrigins ?? env.SWITCHYARD_TRUSTED_ORIGINS);
   if (!trusted && publicUrl) {
     trusted = [new URL(publicUrl).origin];
     // The default URL is also reached over loopback.

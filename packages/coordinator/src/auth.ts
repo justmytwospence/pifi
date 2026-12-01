@@ -5,6 +5,7 @@ import { type Device, type Host, newId, SwitchyardError } from "@switchyard/prot
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { CoordinatorConfig } from "./context.js";
 import type { EventHub } from "./event-hub.js";
+import { matchesTrustedOrigin } from "./origins.js";
 import type { Store } from "./store.js";
 
 export const DEVICE_COOKIE = "sy_device";
@@ -275,7 +276,7 @@ export class Auth {
   }
 
   isTrustedOrigin(origin: string | undefined): boolean {
-    return !!origin && this.config.trustedOrigins.includes(origin);
+    return matchesTrustedOrigin(this.config.trustedOrigins, origin);
   }
 
   /**
@@ -312,22 +313,29 @@ export class Auth {
   }
 
   setDeviceCookie(reply: FastifyReply, credential: string): void {
+    const shared = this.config.sharedDomain;
+    // A host-only cookie from before the shared domain was set would shadow the shared one.
+    if (shared) this.clearDeviceCookie(reply, { onlyHostOnly: true });
     reply.setCookie(DEVICE_COOKIE, credential, {
       httpOnly: true,
       sameSite: "strict",
       secure: this.config.secureCookies,
       path: "/",
       maxAge: 400 * 86_400,
+      ...(shared ? { domain: shared } : {}),
     });
   }
 
-  clearDeviceCookie(reply: FastifyReply): void {
-    reply.clearCookie(DEVICE_COOKIE, {
+  clearDeviceCookie(reply: FastifyReply, opts: { onlyHostOnly?: boolean } = {}): void {
+    const base = {
       path: "/",
       httpOnly: true,
-      sameSite: "strict",
+      sameSite: "strict" as const,
       secure: this.config.secureCookies,
-    });
+    };
+    reply.clearCookie(DEVICE_COOKIE, base);
+    const shared = this.config.sharedDomain;
+    if (shared && !opts.onlyHostOnly) reply.clearCookie(DEVICE_COOKIE, { ...base, domain: shared });
   }
 
   /** Revoke a device; its sockets get `force_logout` via the `device.revoked` hub event. */
