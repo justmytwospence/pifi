@@ -120,7 +120,7 @@ function Rail() {
         aria-label="Primary"
         data-keyboard-scope
         tabIndex={-1}
-        className="flex h-full w-full flex-col overflow-hidden border-r border-border bg-surface safe-pt safe-pb"
+        className="flex h-full w-full flex-col overflow-hidden border-r border-border bg-bg safe-pt safe-pb"
       >
         <div className="flex h-14 items-center gap-2 px-3.5" aria-hidden={!expanded}>
           <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-lg" />

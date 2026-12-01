@@ -535,7 +535,7 @@ export function Navigator({
       tabIndex={-1}
       aria-label="Sessions"
       style={style}
-      className={cn("flex min-h-0 min-w-0 flex-col bg-surface", className)}
+      className={cn("flex min-h-0 min-w-0 flex-col bg-bg", className)}
     >
       <div data-testid="navigator-header" className="@container shrink-0 border-b border-border">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-1.5 px-2.5 py-2">
@@ -695,7 +695,7 @@ export function Navigator({
       <AdapterSlot sessionId={selectedId} placement="sidebar.header" />
       <div
         data-scroll-root
-        className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-surface px-2 pt-2"
+        className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-2"
       >
         {body}
         {prefs.filter === "archived" && archived.more && (

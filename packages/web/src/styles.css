@@ -3,24 +3,24 @@
 /*
  * Design tokens. Components use the Tailwind utilities generated from @theme
  * (bg-surface, text-muted, border-border, ...); the raw values switch with the
- * system color scheme. Status is never conveyed by color alone (StatusChip pairs
- * an icon with text), so tones only reinforce meaning.
+ * system color scheme. Status is never conveyed by color alone (a status is a glyph
+ * with its own shape and a spoken label), so tones only reinforce meaning.
  */
 :root {
   color-scheme: light dark;
-  --sy-bg: #f8fafc;
+  --sy-bg: #f7f7f8;
   --sy-surface: #ffffff;
-  --sy-surface-2: #f1f5f9;
-  --sy-surface-3: #e2e8f0;
-  --sy-border: #d5dce5;
-  --sy-border-strong: #94a3b8;
-  --sy-text: #0f172a;
-  --sy-muted: #475569;
-  --sy-subtle: #64748b;
-  --sy-accent: #2563eb;
-  --sy-accent-hover: #1d4ed8;
+  --sy-surface-2: #f0f1f3;
+  --sy-surface-3: #e4e6ea;
+  --sy-border: rgb(17 19 24 / 0.1);
+  --sy-border-strong: rgb(17 19 24 / 0.24);
+  --sy-text: #111318;
+  --sy-muted: #555966;
+  --sy-subtle: #6c707d;
+  --sy-accent: #3b63e6;
+  --sy-accent-hover: #2f52c9;
   --sy-accent-fg: #ffffff;
-  --sy-accent-soft: #dbeafe;
+  --sy-accent-soft: #e3eaff;
   --sy-success: #15803d;
   --sy-success-soft: #dcfce7;
   --sy-warning: #b45309;
@@ -34,13 +34,13 @@
   --sy-diff-add: #e6f6ea;
   --sy-diff-del: #fbe9e9;
   --sy-diff-hunk: #eef2f7;
-  --sy-focus: #2563eb;
+  --sy-focus: #3b63e6;
   --sy-overlay: rgb(15 23 42 / 0.4);
   --sy-shadow: 0 10px 30px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.08);
 
   --rail-width: 64px;
   --rail-expanded-width: 200px;
-  --bottom-nav-height: 56px;
+  --tabbar-space: 68px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -49,33 +49,33 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --sy-bg: #0f1115;
-    --sy-surface: #161a20;
-    --sy-surface-2: #1d222a;
-    --sy-surface-3: #262c36;
-    --sy-border: #2e3541;
-    --sy-border-strong: #4b5565;
-    --sy-text: #e6e9ee;
-    --sy-muted: #a3acb9;
-    --sy-subtle: #8892a0;
-    --sy-accent: #60a5fa;
-    --sy-accent-hover: #93c5fd;
-    --sy-accent-fg: #0b1220;
-    --sy-accent-soft: #1e3a5f;
-    --sy-success: #4ade80;
-    --sy-success-soft: #14321f;
-    --sy-warning: #fbbf24;
-    --sy-warning-soft: #3a2c0c;
-    --sy-danger: #f87171;
-    --sy-danger-hover: #fca5a5;
+    --sy-bg: #0d0e11;
+    --sy-surface: #15171b;
+    --sy-surface-2: #1c1f25;
+    --sy-surface-3: #262a32;
+    --sy-border: rgb(255 255 255 / 0.08);
+    --sy-border-strong: rgb(255 255 255 / 0.16);
+    --sy-text: #ececf0;
+    --sy-muted: #9a9ca8;
+    --sy-subtle: #7d808c;
+    --sy-accent: #6b93ff;
+    --sy-accent-hover: #8aa9ff;
+    --sy-accent-fg: #0a1020;
+    --sy-accent-soft: rgb(107 147 255 / 0.16);
+    --sy-success: #3ecf8e;
+    --sy-success-soft: rgb(62 207 142 / 0.14);
+    --sy-warning: #f2b63c;
+    --sy-warning-soft: rgb(242 182 60 / 0.15);
+    --sy-danger: #f16a6f;
+    --sy-danger-hover: #f58a8e;
     --sy-danger-fg: #1f0a0a;
-    --sy-danger-soft: #3b1515;
-    --sy-info: #38bdf8;
-    --sy-info-soft: #0c2a3a;
+    --sy-danger-soft: rgb(241 106 111 / 0.15);
+    --sy-info: #52b4ff;
+    --sy-info-soft: rgb(82 180 255 / 0.14);
     --sy-diff-add: #12291b;
     --sy-diff-del: #2f1517;
     --sy-diff-hunk: #1b2330;
-    --sy-focus: #93c5fd;
+    --sy-focus: #8aa9ff;
     --sy-overlay: rgb(0 0 0 / 0.55);
     --sy-shadow: 0 10px 30px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
   }
@@ -269,6 +269,37 @@
   }
   .sy-slide-from-left {
     animation: sy-slide-from-left 180ms ease-out;
+  }
+  /* A row that scrolls sideways without a visible scrollbar (chips, the phone footer). */
+  .sy-scroll-x {
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  .sy-scroll-x::-webkit-scrollbar {
+    display: none;
+  }
+  /* The dictation level meter. */
+  .sy-wave > i {
+    width: 2px;
+    border-radius: 1px;
+    background: currentColor;
+    animation: sy-wave 900ms ease-in-out infinite;
+  }
+  .sy-wave > i:nth-child(2) {
+    animation-delay: 150ms;
+  }
+  .sy-wave > i:nth-child(3) {
+    animation-delay: 300ms;
+  }
+  .sy-wave > i:nth-child(4) {
+    animation-delay: 450ms;
+  }
+}
+
+@keyframes sy-wave {
+  50% {
+    transform: scaleY(0.4);
   }
 }
 

@@ -386,7 +386,7 @@ export function MobileSession({
   return (
     <CodeContext.Provider value={codeCtx}>
       <div className="absolute inset-0 flex min-w-0 flex-col overflow-x-clip bg-bg">
-        <div className="sticky top-0 z-20 shrink-0 bg-surface safe-pt">
+        <div className="sticky top-0 z-20 shrink-0 bg-bg safe-pt">
           <div
             data-testid="mobile-header-shell"
             data-hidden={hideBar ? "true" : "false"}
