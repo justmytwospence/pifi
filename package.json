@@ -12,7 +12,7 @@
     "build": "tsc -b && pnpm --filter @switchyard/web --if-present build",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "test:fast": "vitest run --tags-filter=!slow",
+    "test:fast": "node scripts/test-fast.mjs",
     "test:slow": "vitest run --tags-filter='slow && !compat'",
     "test:scripts": "node --test scripts/dev-refresh.test.mjs",
     "test:tiers": "node --test scripts/check-test-tiers.test.mjs && node scripts/check-test-tiers.mjs",

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { memberships, validateInventory, validateSelectors } from "./check-test-tiers.mjs";
+import {
+  memberships,
+  validateFastRunner,
+  validateInventory,
+  validateSelectors,
+} from "./check-test-tiers.mjs";
 
 const files = [
   { project: "a", path: "packages/a/test/fast.test.ts", source: "" },
@@ -76,4 +81,10 @@ test("script and workflow selector drift fails", () => {
     ).join(),
     /pinned runner/,
   );
+});
+test("fast runner selector drift fails", () => {
+  const runner = readFileSync(new URL("./test-fast.mjs", import.meta.url), "utf8");
+  assert.deepEqual(validateFastRunner(runner), []);
+  assert.match(validateFastRunner(runner.replace("--tags-filter=!slow", "")).join(), /fast runner/);
+  assert.match(validateFastRunner(runner.replace(".fast)", ".slow)")).join(), /fast runner/);
 });
