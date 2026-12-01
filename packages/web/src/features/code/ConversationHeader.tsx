@@ -6,6 +6,7 @@ import {
   Bot,
   CircleDot,
   EllipsisVertical,
+  FolderGit2,
   GitBranch,
   Hand,
   Info,
@@ -54,7 +55,7 @@ export function ControlChip({ ctx, className }: { ctx: SessionContext; className
 
 export function HostChip({ ctx }: { ctx: SessionContext }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted">
+    <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle">
       <Server aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">{ctx.hostName}</span>
       {ctx.link !== "connected" && (
@@ -222,26 +223,27 @@ export function ConversationHeader({
       ref={ref}
       className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-bg px-4 py-2"
     >
-      <h1
-        className="min-w-24 flex-[1_1_16rem] truncate text-base font-semibold"
-        title={session.title}
-      >
-        {session.title}
-      </h1>
-      <div
-        data-testid="session-meta"
-        className="flex min-w-0 shrink items-center justify-end gap-x-2.5"
-      >
+      {/* The title and its state read together; where it runs is a row of facts at the far end. */}
+      <div className="flex min-w-24 flex-[1_1_16rem] items-center gap-2.5">
+        <h1 className="min-w-0 truncate text-base font-semibold" title={session.title}>
+          {session.title}
+        </h1>
         <StatusChip kind="runtime" value={session.runtime} size="sm" className="shrink-0" />
         <ControlChip ctx={ctx} className="shrink-0" />
-        {wide(560) && <span aria-hidden className="h-4 w-px shrink-0 bg-border-strong" />}
+      </div>
+      <div
+        data-testid="session-meta"
+        className="flex min-w-0 shrink items-center justify-end gap-x-1.5"
+      >
         {wide(900) && (
-          <span className="max-w-32 min-w-0 truncate text-xs font-medium text-text">
-            {project?.name ?? "No project"}
+          <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle max-w-36">
+            <FolderGit2 aria-hidden className="size-3.5 shrink-0" />
+            <span className="sr-only">Project </span>
+            <span className="truncate">{project?.name ?? "No project"}</span>
           </span>
         )}
         {wide(560) && (
-          <span className="inline-flex h-6 max-w-44 min-w-0 items-center gap-1 rounded-md bg-surface-2 px-1.5 text-xs text-muted">
+          <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle max-w-44">
             <GitBranch aria-hidden className="size-3.5 shrink-0" />
             <span className="sr-only">Branch </span>
             <span className="truncate font-mono">{workspaceLabel(workspace, session.cwd)}</span>
@@ -255,7 +257,7 @@ export function ConversationHeader({
             target="_blank"
             rel="noreferrer"
             title={place.issue.title}
-            className="inline-flex shrink-0 items-center gap-1 text-xs text-muted hover:underline"
+            className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle shrink-0 hover:bg-surface-2"
           >
             <CircleDot aria-hidden className="size-3.5 shrink-0" />
             <span className="sr-only">Issue </span>#{place.issue.number}

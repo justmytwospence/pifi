@@ -186,9 +186,11 @@ function Rail() {
               Keyboard shortcuts (?)
             </span>
           </button>
-          <div
-            className="flex h-9 items-center gap-3 px-3 text-xs text-muted"
+          <Link
+            to="/settings/hosts"
+            aria-label={`Connection: ${conn.label}. Open hosts`}
             title={`Connection: ${conn.label}`}
+            className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
           >
             <span className="flex size-5 shrink-0 items-center justify-center">
               {conn.spin ? (
@@ -219,7 +221,7 @@ function Rail() {
             >
               {conn.label}
             </span>
-          </div>
+          </Link>
           <button
             type="button"
             className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"

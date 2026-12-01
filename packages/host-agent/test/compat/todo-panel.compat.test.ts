@@ -49,7 +49,7 @@ describe.skipIf(skip !== null)(`todo tracker compat${skip ? ` (${skip})` : ""}`,
     await h?.dispose();
   });
 
-  it("todo tool results update the Todo tracker and badge", async () => {
+  it("todo tool results update the Todo tracker", async () => {
     const s = await h.startSession();
     const before = s.settledCount();
     await s.prompt("please plan the work");
@@ -68,7 +68,7 @@ describe.skipIf(skip !== null)(`todo tracker compat${skip ? ` (${skip})` : ""}`,
       return;
     }
 
-    // On a contract v2 host the adapter publishes a tracker and a badge instead of a panel.
+    // On a contract v2 host the adapter publishes a tracker instead of a panel.
     const mine = () => s.panels().filter((p) => p.adapterId === "todo" && p.node);
     const tracker = mine().find((p) => p.contribution?.id === "todo-tracker");
     results.tracker = tracker;
@@ -93,12 +93,15 @@ describe.skipIf(skip !== null)(`todo tracker compat${skip ? ` (${skip})` : ""}`,
       },
       mobileFallback: "[~] Write the compat tests\n[ ] Update the docs",
     });
+    // Suites before the badge was dropped also publish one on the session's row.
     const badge = mine().find((p) => p.contribution?.id === "todo-badge");
-    results.badge = badge;
-    expect(badge).toMatchObject({
-      contribution: { placement: "session.badge" },
-      node: { t: "badge", text: "Todo 0/2" },
-    });
+    results.badge = badge ?? null;
+    if (badge) {
+      expect(badge).toMatchObject({
+        contribution: { placement: "session.badge" },
+        node: { t: "badge", text: "Todo 0/2" },
+      });
+    }
     // The tracker replaces the old panel and pill; they are not shown beside it.
     expect(
       mine().filter(

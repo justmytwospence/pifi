@@ -610,9 +610,10 @@ export function Navigator({
         >
           {!screen && ready && <div className="flex pb-1.5">{searchField}</div>}
           {ready && (
-            <div data-testid="session-filters" className="flex min-w-0 items-center gap-1 pb-1">
+            <div data-testid="session-filters" className="flex min-w-0 items-start gap-1 pb-1">
               <ChipTabs
                 className="flex-1"
+                wrap={!screen}
                 label="Session filter"
                 options={filterOptions.map(({ count, ...option }) => ({
                   ...option,

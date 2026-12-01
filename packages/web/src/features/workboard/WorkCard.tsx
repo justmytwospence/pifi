@@ -179,7 +179,7 @@ export function WorkCard({
       data-testid="work-card"
       data-board-card-id={card.issue?.id ?? card.key}
       className={cn(
-        "group/card flex min-w-0 items-stretch gap-2 rounded-xl bg-surface p-3",
+        "group/card flex min-w-0 items-stretch gap-2 rounded-xl border border-transparent bg-surface p-3 transition-colors pointer-fine:hover:border-border-strong pointer-fine:hover:bg-surface-2",
         phone && LONG_PRESS_CLASS,
         dragging && "opacity-40",
       )}

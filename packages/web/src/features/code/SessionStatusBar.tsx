@@ -85,7 +85,7 @@ export function SessionStatusBar({
     : false;
   const ActIcon = act ? ACTION_ICON[act.kind] : null;
   return (
-    <div className="shrink-0 px-3 pb-2 md:px-6">
+    <div className="shrink-0 pt-2">
       {!["stopped", "failed", "interrupted"].includes(ctx.session.runtime) &&
         protectionLabel(ctx.session).startsWith("Not enforced") && (
           <p

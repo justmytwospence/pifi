@@ -62,7 +62,7 @@ export interface TranscriptProps {
   /** `?interaction=<id>` deep link: scroll to and highlight it once. */
   focusInteractionId: string | null;
   className?: string;
-  /** Rendered under the transcript, above the composer (the session status bar). */
+  /** Rendered as the transcript's last row (the session status marker). */
   footer?: ReactNode;
   /** False while the transcript is hidden (mobile tabs); restores the scroll position when shown. */
   active?: boolean;
@@ -476,6 +476,7 @@ export function Transcript({
                 />
               </div>
             )}
+            {footer}
             {t.cachedAt && conn !== "live" && (
               <p role="status" className="text-center text-xs text-muted">
                 Showing what was saved at {formatTime(t.cachedAt)}
@@ -542,7 +543,6 @@ export function Transcript({
           </div>
         )}
       </div>
-      {footer}
     </div>
   );
 }

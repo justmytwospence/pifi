@@ -16,6 +16,7 @@ export function ChipTabs<T extends string>({
   onChange,
   label,
   className,
+  wrap,
 }: {
   options: ChipOption<T>[];
   value: T;
@@ -23,6 +24,8 @@ export function ChipTabs<T extends string>({
   /** Accessible name. */
   label: string;
   className?: string;
+  /** Show every chip, on more lines if needed, instead of scrolling (where there is room). */
+  wrap?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const idx = options.findIndex((o) => o.value === value);
@@ -64,7 +67,11 @@ export function ChipTabs<T extends string>({
             }
           : undefined
       }
-      className={cn("sy-scroll-x flex min-w-0 items-center gap-1.5", className)}
+      className={cn(
+        "flex min-w-0 items-center gap-1.5",
+        wrap ? "flex-wrap gap-y-0.5" : "sy-scroll-x",
+        className,
+      )}
       onKeyDown={(e) => {
         let next = -1;
         if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (idx + 1) % options.length;
