@@ -52,12 +52,17 @@ export function useDictation(opts: { onFinal: (text: string) => void }) {
   const ctor = speechRecognitionCtor();
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const rec = useRef<SpeechRecognitionLike | null>(null);
   const onFinal = useRef(opts.onFinal);
   onFinal.current = opts.onFinal;
 
   const stop = useCallback(() => {
     rec.current?.stop();
+  }, []);
+  /** Stop without delivering what is still being recognised. */
+  const abort = useCallback(() => {
+    rec.current?.abort();
   }, []);
 
   const start = useCallback(() => {
@@ -87,18 +92,21 @@ export function useDictation(opts: { onFinal: (text: string) => void }) {
       rec.current = null;
       setListening(false);
       setInterim("");
+      setStartedAt(null);
     };
     rec.current = r;
     setListening(true);
+    setStartedAt(Date.now());
     try {
       r.start();
     } catch {
       rec.current = null;
       setListening(false);
+      setStartedAt(null);
     }
   }, [ctor]);
 
   useEffect(() => () => rec.current?.abort(), []);
 
-  return { supported: ctor !== null, listening, interim, start, stop };
+  return { supported: ctor !== null, listening, interim, startedAt, start, stop, abort };
 }

@@ -6,7 +6,6 @@ import {
   ImagePlus,
   MessageSquare,
   Mic,
-  MicOff,
   Plus,
   Slash,
   Sparkles,
@@ -14,7 +13,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { useHideBottomNav } from "../../app/chrome";
@@ -30,6 +29,7 @@ import { TextLink } from "../../components/ui/TextLink";
 import { toast } from "../../components/ui/Toast";
 import { applyReplyNotes, type ReplyNotes } from "../../drafts";
 import { cn } from "../../lib/cn";
+import { formatDuration } from "../../lib/time";
 import { usePrefs } from "../../prefs";
 import { errorMessage } from "../../sync/api";
 import { useContributions, useSyncStore } from "../../sync/store";
@@ -50,7 +50,7 @@ import { CommandViewDrawer } from "./CommandViewDrawer";
 import { useCodeContext } from "./context";
 import { spliceAtCaret, useDictation } from "./dictation";
 import type { DockSize } from "./dockState";
-import type { SessionContext } from "./hooks";
+import { type SessionContext, useNow } from "./hooks";
 import { ImageEditor } from "./ImageEditor";
 import {
   activeArgumentHint,
@@ -165,16 +165,46 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const hintId = useId();
+  // Dictated text goes where the caret was when dictation started, and follows itself.
+  const dictCaret = useRef<{ start: number; end: number } | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const dictation = useDictation({
     onFinal: (t) => {
-      const el = textRef.current;
-      const start = el?.selectionStart ?? draft.length;
-      const end = el?.selectionEnd ?? draft.length;
-      const next = spliceAtCaret(draft, start, end, t);
+      const cur = draftRef.current;
+      const pos = dictCaret.current ?? { start: cur.length, end: cur.length };
+      const next = spliceAtCaret(cur, pos.start, pos.end, t);
+      dictCaret.current = { start: next.caret, end: next.caret };
+      draftRef.current = next.text;
       setDraft(next.text);
-      requestAnimationFrame(() => textRef.current?.setSelectionRange(next.caret, next.caret));
     },
   });
+  const startDictation = () => {
+    const el = textRef.current;
+    dictCaret.current = {
+      start: el?.selectionStart ?? draft.length,
+      end: el?.selectionEnd ?? draft.length,
+    };
+    dictation.start();
+  };
+  // What is still being recognised shows in the box itself, at the dictation caret.
+  const interimShown =
+    dictation.listening && dictation.interim.trim()
+      ? spliceAtCaret(
+          draft,
+          dictCaret.current?.start ?? draft.length,
+          dictCaret.current?.end ?? draft.length,
+          dictation.interim,
+        )
+      : null;
+  const shownDraft = interimShown?.text ?? draft;
+  const dictationNow = useNow(dictation.listening);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follow the interim text
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (interimShown && el && document.activeElement === el)
+      el.setSelectionRange(interimShown.caret, interimShown.caret);
+  }, [shownDraft]);
   useHideBottomNav(mobile && focused);
 
   // Attachments, errors, dismissed suggestions and send-mode overrides belong to one session.
@@ -194,7 +224,7 @@ export function Composer({
   const block = composerBlockReason({ session, hostLink: ctx.link, hostName: ctx.hostName });
   const modes = sendModes(session, host?.capabilities);
   const running = isBusy(session);
-  const text = draft.trim();
+  const text = shownDraft.trim();
   const notesApply = !!replyNotes && replyNotes.notes.length > 0 && !text.startsWith("/");
   const noText = !text && !notesApply;
   const slashOpen = !mobile && !slashDismissed && /^\/\S*$/.test(draft) && focused;
@@ -333,7 +363,7 @@ export function Composer({
       setAdapterRequest({ panel: adapterPanel, source: "slash", draft: rawText });
       return;
     }
-    dictation.stop();
+    dictation.abort();
     setBusy(mode);
     setError(null);
     try {
@@ -366,7 +396,10 @@ export function Composer({
     }
   };
 
-  const send = (mode: PromptMode) => sendText(mode, draft, true);
+  const send = (mode: PromptMode) => {
+    if (dictation.listening) dictation.abort();
+    return sendText(mode, shownDraft, true);
+  };
 
   const runClientCommand = async (cmd: NonNullable<typeof clientCmd>) => {
     switch (cmd.kind) {
@@ -952,7 +985,7 @@ export function Composer({
                 ref={textRef}
                 bare
                 className="px-3.5 pt-3 pb-1.5"
-                value={draft}
+                value={shownDraft}
                 minRows={mobile ? 1 : 2}
                 maxHeight="33vh"
                 disabled={session.readOnly}
@@ -970,6 +1003,7 @@ export function Composer({
                 aria-describedby={sendReason ? `${hintId}-reason` : undefined}
                 placeholder={placeholder}
                 onChange={(e) => {
+                  if (dictation.listening) dictation.abort();
                   setDraft(e.target.value);
                   if (!e.target.value.startsWith("/")) setSlashDismissed(false);
                 }}
@@ -1108,24 +1142,39 @@ export function Composer({
                     onClick={openCommands}
                   />
                 )}
-                {dictation.supported && (
-                  <IconButton
-                    label={dictation.listening ? "Stop dictation" : "Dictate"}
-                    icon={
-                      dictation.listening ? (
-                        <MicOff className="size-4" />
-                      ) : (
-                        <Mic className="size-4" />
-                      )
-                    }
-                    variant={dictation.listening ? "danger" : "ghost"}
-                    className="rounded-full"
-                    aria-pressed={dictation.listening}
-                    disabled={session.readOnly}
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
-                  />
-                )}
+                {dictation.supported &&
+                  (dictation.listening ? (
+                    <button
+                      type="button"
+                      aria-label="Stop dictation"
+                      aria-pressed
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={dictation.stop}
+                      className="tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 text-xs font-medium text-danger"
+                    >
+                      <span aria-hidden className="sy-wave flex h-3.5 items-center gap-0.5">
+                        <i className="h-1.5" />
+                        <i className="h-3.5" />
+                        <i className="h-2" />
+                        <i className="h-3" />
+                      </span>
+                      <span className="tabular-nums">
+                        {formatDuration(
+                          Math.max(0, dictationNow - (dictation.startedAt ?? dictationNow)),
+                        )}
+                      </span>
+                      <span>Done</span>
+                    </button>
+                  ) : (
+                    <IconButton
+                      label="Dictate"
+                      icon={<Mic className="size-4" />}
+                      className="rounded-full"
+                      disabled={session.readOnly}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={startDictation}
+                    />
+                  ))}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {running &&
@@ -1296,9 +1345,9 @@ export function Composer({
               </div>
             ))}
           {dictation.listening && (
-            <p className="text-xs text-muted" aria-live="polite">
-              Listening… {dictation.interim}
-            </p>
+            <span className="sr-only" role="status">
+              Listening
+            </span>
           )}
           {sendReason && !block && (
             <p id={`${hintId}-reason`} className="text-xs text-muted">

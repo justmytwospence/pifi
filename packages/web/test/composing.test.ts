@@ -77,4 +77,13 @@ describe("spliceAtCaret", () => {
   it("replaces a selection", () => {
     expect(spliceAtCaret("a OLD b", 2, 5, "new")).toEqual({ text: "a new b", caret: 5 });
   });
+  it("splices interim text at the caret dictation started from", () => {
+    expect(spliceAtCaret("fix the bug", 4, 4, "flaky").text).toBe("fix flaky the bug");
+  });
+  it("advances the caret past what a final result inserted", () => {
+    const first = spliceAtCaret("fix the bug", 4, 4, "flaky");
+    expect(first.caret).toBe("fix flaky ".length);
+    const second = spliceAtCaret(first.text, first.caret, first.caret, "login");
+    expect(second.text).toBe("fix flaky login the bug");
+  });
 });
