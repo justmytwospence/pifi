@@ -1,5 +1,5 @@
 export const RECONNECT_MESSAGE = "Reconnect provider: GitHub credentials are missing or invalid";
-export const PERMISSION_HINT = "Accept the updated PiFi permissions on GitHub";
+export const PERMISSION_HINT = "Accept the updated PiFi App permissions on GitHub";
 
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_API_VERSION = "2022-11-28";

@@ -4,7 +4,7 @@
 
 Connect GitHub in **Settings › Projects** using either of two coordinator-side connection kinds:
 
-- **GitHub App (`PiFi`):** Connect with 1-click Web OAuth (when `PIFI_GITHUB_APP_CLIENT_SECRET` is configured) or zero-config Device Flow, then install the app on your personal account and any organizations whose repositories you want to share. `PiFi` requests `Contents: Read & write`, `Issues: Read & write`, `Pull requests: Read & write`, `Checks: Read-only`, `Actions: Read-only`, `Metadata: Read-only`, and `Projects: Read & write`.
+- **GitHub App (`PiFi App`):** Connect with 1-click Web OAuth (when `PIFI_GITHUB_APP_CLIENT_SECRET` is configured) or zero-config Device Flow, then install the app on your personal account and any organizations whose repositories you want to share. `PiFi App` requests `Contents: Read & write`, `Issues: Read & write`, `Pull requests: Read & write`, `Checks: Read-only`, `Actions: Read-only`, `Metadata: Read-only`, and `Projects: Read & write`.
 - **Personal Access Token (`pat`):** Use **Connect work organizations without installing an app?** in Settings › Projects to paste a Classic PAT (`repo`, `read:org`, `project` scopes) or Fine-Grained PAT for organizations where you cannot install an app, then pick which organizations and individual repositories to include in PiFi. Use **Edit repositories** on the connection row to update the selection at any time.
 
 One connection covers its selected repositories for the project catalog, pull requests, failed CI logs, squash merges, repository issues, linked branches, and GitHub Scopes / Projects v2 boards. When a repository appears in both a `github_app` and a `pat` connection, PiFi prefers `github_app`.

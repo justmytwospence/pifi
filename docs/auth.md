@@ -4,7 +4,7 @@ PiFi has one owner. Browsers sign in with **single sign-on** (any OpenID Connect
 
 ## Git provider connections are not sign-in
 
-**Connect GitHub** in Settings › Projects connects via the `PiFi` GitHub App (1-click Web OAuth when `PIFI_GITHUB_APP_CLIENT_SECRET` is configured, or zero-config Device Flow) or via a **Personal Access Token** (`Connect work organizations without installing an app?`). Choosing repositories via app installation or the in-app PAT org/repository picker determines which repositories PiFi lists and operates on, not who can sign in to PiFi. A confirmed private clone uses the connection ephemerally and never installs a login for Pi, Git, or `gh` on execution hosts. See [github.md](github.md).
+**Connect GitHub** in Settings › Projects connects via the `PiFi App` GitHub App (1-click Web OAuth when `PIFI_GITHUB_APP_CLIENT_SECRET` is configured, or zero-config Device Flow) or via a **Personal Access Token** (`Connect work organizations without installing an app?`). Choosing repositories via app installation or the in-app PAT org/repository picker determines which repositories PiFi lists and operates on, not who can sign in to PiFi. A confirmed private clone uses the connection ephemerally and never installs a login for Pi, Git, or `gh` on execution hosts. See [github.md](github.md).
 
 ## Single sign-on is required
 

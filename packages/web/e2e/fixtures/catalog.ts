@@ -114,7 +114,7 @@ export function e2eRepositoryProvider(root: string): RepositoryProvider {
       return {
         status: "complete",
         account,
-        installUrl: "https://github.com/apps/pifi/installations/new",
+        installUrl: "https://github.com/apps/pifi-app/installations/new",
       };
     },
     async connectPat(connectionId, token) {

@@ -131,7 +131,7 @@ export class FakeRepositoryProvider {
     return {
       status: "complete" as const,
       account: this.account,
-      installUrl: `https://${this.authority}/apps/pifi/installations/new`,
+      installUrl: `https://${this.authority}/apps/pifi-app/installations/new`,
     };
   }
 

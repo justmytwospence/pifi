@@ -54,7 +54,7 @@ import { failedPullRequestLogs, mergePullRequest, viewPullRequest } from "./gith
 export { RECONNECT_MESSAGE } from "./github-client.js";
 
 export const DEFAULT_GITHUB_APP_CLIENT_ID = "Iv23lim0IgWf12rjO2B2";
-export const DEFAULT_GITHUB_APP_SLUG = "pifi";
+export const DEFAULT_GITHUB_APP_SLUG = "pifi-app";
 export const PAT_MANAGE_URL = "https://github.com/settings/tokens";
 
 const MAX_AVAILABLE_REPOSITORIES = 10_000;
