@@ -7,11 +7,11 @@ You need Node 24 or newer, git, and [Pi](https://github.com/earendil-works/pi) 1
 ## 1. Install and start
 
 ```sh
-npm install -g @spencerboucher/switchyard
-switchyard up
+npm install -g @spencerboucher/pifi
+pifi up
 ```
 
-`up` runs the coordinator and a host in one process at `http://localhost:7400`. On first start it prints a single-use sign-in link with a QR code and opens it in your browser. Lost the link? `switchyard pair` prints a new one. See [Local: `switchyard up`](deployment.md#local-switchyard-up).
+`up` runs the coordinator and a host in one process at `http://localhost:7400`. On first start it prints a single-use sign-in link with a QR code and opens it in your browser. Lost the link? `pifi pair` prints a new one. See [Local: `pifi up`](deployment.md#local-pifi-up).
 
 ## 2. Your first host
 
@@ -31,24 +31,24 @@ Sessions, branches, scopes and the Board are explained in [the model](model.md).
 
 A phone reaches the coordinator at a URL it can open, so a coordinator on `localhost` is not enough. Either:
 
-- run `switchyard up --public-url <url>` with an address your phone reaches (a LAN or VPN address), or
+- run `pifi up --public-url <url>` with an address your phone reaches (a LAN or VPN address), or
 - run the coordinator as a server behind HTTPS, for example with `tailscale serve` ([VPN or tailnet](deployment.md#vpn-or-tailnet)).
 
-Then sign the phone in: open a fresh `switchyard pair` link on it, or use single sign-on ([sign-in and devices](auth.md)). Over HTTPS you can add Switchyard to the Home Screen and turn on notifications in Settings › Notifications, so questions reach you as they are asked ([iOS Home Screen push](deployment.md#ios-home-screen-push)).
+Then sign the phone in: open a fresh `pifi pair` link on it, or use single sign-on ([sign-in and devices](auth.md)). Over HTTPS you can add PiFi to the Home Screen and turn on notifications in Settings › Notifications, so questions reach you as they are asked ([iOS Home Screen push](deployment.md#ios-home-screen-push)).
 
 ## 5. Your terminal and herdr
 
-A session Switchyard starts runs Pi's own TUI in a holder on its host (a terminal session). Sign a terminal in once, then open any of them in it:
+A session PiFi starts runs Pi's own TUI in a holder on its host (a terminal session). Sign a terminal in once, then open any of them in it:
 
 ```sh
-switchyard login --coordinator http://localhost:7400
-switchyard tui <session id>       # Ctrl+] detaches; the session keeps running
+pifi login --coordinator http://localhost:7400
+pifi tui <session id>       # Ctrl+] detaches; the session keeps running
 ```
 
-With the herdr plugin linked (`herdr plugin link <repo>/modules/herdr`), every herdr session is a Switchyard **client**: Pi you start in it by hand shows up in Switchyard, and the session mirrors nothing until you choose. Bind it to everything or to one scope with `switchyard clients bind herdr:<session> --all` (or `--scope <name>`), or in Settings › Clients, and it shows a space per workspace and a tab per active branch, in sync with the web app. tmux works the same way. See [clients](clients.md), [terminal sessions](terminal-sessions.md) and the [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules.
+With the herdr plugin linked (`herdr plugin link <repo>/modules/herdr`), every herdr session is a PiFi **client**: Pi you start in it by hand shows up in PiFi, and the session mirrors nothing until you choose. Bind it to everything or to one scope with `pifi clients bind herdr:<session> --all` (or `--scope <name>`), or in Settings › Clients, and it shows a space per workspace and a tab per active branch, in sync with the web app. tmux works the same way. See [clients](clients.md), [terminal sessions](terminal-sessions.md) and the [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules.
 
 ## Next
 
 - [The model](model.md): what work it is, where it runs, where you look at it.
 - [Deployment](deployment.md): an always-on server, reverse proxies, every setting.
-- [CLI](cli.md): every `switchyard` command.
+- [CLI](cli.md): every `pifi` command.

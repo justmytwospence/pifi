@@ -3,7 +3,7 @@ import {
   type Panel,
   type TrackerRole,
   trackerText,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { ChevronDown } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Sheet } from "../../components/ui/Overlay";

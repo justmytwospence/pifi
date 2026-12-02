@@ -1,4 +1,4 @@
-import { HostEnrollRequest, SwitchyardError, UpdateHostRequest } from "@switchyard/protocol";
+import { HostEnrollRequest, PiFiError, UpdateHostRequest } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
@@ -7,7 +7,7 @@ import { enrollmentResponse } from "./devices.js";
 export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
   /**
    * Host side of enrollment: unauthenticated, authorized by a single-use token or by the shared
-   * `SWITCHYARD_HOST_ENROLL_SECRET` when the server enables it.
+   * `PIFI_HOST_ENROLL_SECRET` when the server enables it.
    */
   app.post("/api/hosts/enroll", async (req, reply) => {
     ctx.limiters.hosts.check(req);
@@ -35,7 +35,7 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
   app.patch("/api/hosts/:id", async (req) => {
     const { id } = req.params as { id: string };
     if (req.body && typeof req.body === "object" && "projectFolders" in req.body) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Projects come from your Git provider. Set this host's Checkout location instead.",
       );
@@ -43,14 +43,14 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
     const { checkoutRoot } = parse(UpdateHostRequest, req.body);
     return ctx.store.tx(() => {
       const host = ctx.store.hosts.require(id);
-      if (host.revokedAt) throw new SwitchyardError("forbidden", "This host was revoked");
+      if (host.revokedAt) throw new PiFiError("forbidden", "This host was revoked");
       if (checkoutRoot === undefined || checkoutRoot === host.checkoutRoot) return host;
       return ctx.store.putHost({ ...host, checkoutRoot });
     });
   });
 
   app.post("/api/hosts/:id/scan-projects", async () => {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "unsupported_capability",
       "Folder scanning is no longer available. Select repositories on your Git provider instead.",
     );

@@ -3,7 +3,7 @@ import {
   parseFrameMessage,
   renderMessage,
   type UINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 

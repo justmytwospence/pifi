@@ -1,4 +1,4 @@
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 
 /** Prompt-cache lifetime in seconds for a session, or null when unknown. */

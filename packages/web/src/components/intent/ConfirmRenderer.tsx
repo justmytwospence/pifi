@@ -1,4 +1,4 @@
-import type { UINode } from "@switchyard/protocol";
+import type { UINode } from "@pifi/protocol";
 import { Button } from "../ui/Button";
 import { useIntent } from "./context";
 import { Markdown } from "./Markdown";

@@ -8,7 +8,7 @@ import type {
   Session,
   StreamDelta,
   Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 /** Payload of `session.settled`: a session went from running/waiting_input to idle. */
 export interface SessionSettled {

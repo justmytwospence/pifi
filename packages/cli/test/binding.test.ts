@@ -1,8 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Client, Scope } from "@switchyard/protocol";
-import { ApiClient } from "@switchyard/terminal";
+import type { Client, Scope } from "@pifi/protocol";
+import { ApiClient } from "@pifi/terminal";
 import { describe, expect, it } from "vitest";
 import { pickerBinding, recordedBinding, seedBinding, syncClient } from "../src/mirror/binding.js";
 import { writePairFile } from "../src/mirror/pair.js";
@@ -57,19 +57,19 @@ describe("recordedBinding", () => {
 
 describe("seedBinding", () => {
   const st = { scopes: [WORK, PERSONAL] };
-  it("takes SWITCHYARD_VIEW, by name or id", () => {
-    expect(seedBinding({ SWITCHYARD_VIEW: "work" }, "personal", st, false)).toEqual({
+  it("takes PIFI_VIEW, by name or id", () => {
+    expect(seedBinding({ PIFI_VIEW: "work" }, "personal", st, false)).toEqual({
       mirror: "scope",
       scopeId: WORK.id,
     });
-    expect(seedBinding({ SWITCHYARD_VIEW: WORK.id }, "x", st, true)).toEqual({
+    expect(seedBinding({ PIFI_VIEW: WORK.id }, "x", st, true)).toEqual({
       mirror: "scope",
       scopeId: WORK.id,
     });
   });
 
-  it("waits while SWITCHYARD_VIEW names no scope", () => {
-    expect(seedBinding({ SWITCHYARD_VIEW: "later" }, "personal", st, true)).toBeUndefined();
+  it("waits while PIFI_VIEW names no scope", () => {
+    expect(seedBinding({ PIFI_VIEW: "later" }, "personal", st, true)).toBeUndefined();
   });
 
   it("takes the scope named after the session only if it was mirroring", () => {
@@ -83,10 +83,10 @@ describe("seedBinding", () => {
 });
 
 describe("pickerBinding", () => {
-  it("uses the recorded binding when there is one, else SWITCHYARD_VIEW, never the name", () => {
+  it("uses the recorded binding when there is one, else PIFI_VIEW, never the name", () => {
     const scopes = [WORK, PERSONAL];
     expect(pickerBinding({ scopes, clients: [client({ mirror: "all" })] }, {}, ID)).toBeNull();
-    expect(pickerBinding({ scopes, clients: [] }, { SWITCHYARD_VIEW: "work" }, ID)).toBe(WORK);
+    expect(pickerBinding({ scopes, clients: [] }, { PIFI_VIEW: "work" }, ID)).toBe(WORK);
     expect(pickerBinding({ scopes, clients: [] }, {}, ID)).toBe("off");
   });
 });
@@ -110,7 +110,7 @@ describe("syncClient", () => {
         listeners.push(fn);
         return () => {};
       },
-      env: { SWITCHYARD_VIEW: "work" },
+      env: { PIFI_VIEW: "work" },
       wasMirroring: false,
       shows: () => ["ses_1"],
       log: () => {},
@@ -148,7 +148,7 @@ describe("syncClient", () => {
         listeners.push(fn);
         return () => {};
       },
-      env: { SWITCHYARD_VIEW: "personal" },
+      env: { PIFI_VIEW: "personal" },
       wasMirroring: true,
       log: (l) => lines.push(l),
     });
@@ -171,9 +171,9 @@ describe("writePairFile", () => {
     const dir = mkdtempSync(join(tmpdir(), "sy-pair-"));
     try {
       const ctx = { env: { XDG_CONFIG_HOME: dir }, out: () => {}, err: () => {} } as any;
-      const path = writePairFile(ctx, "zellij", "work", { cli: "/usr/local/bin/switchyard" });
-      expect(path).toBe(join(dir, "switchyard-zellij", "work.env"));
-      expect(readFileSync(path, "utf8")).toBe('SWITCHYARD_CLI="/usr/local/bin/switchyard"\n');
+      const path = writePairFile(ctx, "zellij", "work", { cli: "/usr/local/bin/pifi" });
+      expect(path).toBe(join(dir, "pifi-zellij", "work.env"));
+      expect(readFileSync(path, "utf8")).toBe('PIFI_CLI="/usr/local/bin/pifi"\n');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

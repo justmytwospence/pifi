@@ -1,16 +1,16 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
-import { ADMIN_DEVICE_ID, type Coordinator, createCoordinator } from "@switchyard/coordinator";
+import { ADMIN_DEVICE_ID, type Coordinator, createCoordinator } from "@pifi/coordinator";
 import {
   enroll,
   type HostAgentHandle,
   type HostConfig,
   loadConfig,
   runHostAgent,
-} from "@switchyard/host-agent";
-import { DEFAULT_PORT } from "@switchyard/protocol";
-import { ApiClient } from "@switchyard/terminal";
+} from "@pifi/host-agent";
+import { DEFAULT_PORT } from "@pifi/protocol";
+import { ApiClient } from "@pifi/terminal";
 import { CliError, writeEndpoint } from "../config.js";
 import type { Ctx } from "../context.js";
 import { defaultDataDir, type Env, resolveWebDist, standaloneHostPaths } from "../paths.js";
@@ -47,14 +47,14 @@ export function upOptions(flags: UpFlags, env: Env) {
   }
   const listenHost = flags.bind ?? flags.host ?? "0.0.0.0";
   const dataDir = flags.dataDir ?? defaultDataDir(env);
-  const explicitPublic = (flags.publicUrl ?? env.SWITCHYARD_PUBLIC_URL)?.trim();
+  const explicitPublic = (flags.publicUrl ?? env.PIFI_PUBLIC_URL)?.trim();
   // Port 0 (tests): the coordinator derives the URL and origins once it is listening.
   // `localhost` rather than 127.0.0.1: passkeys need a host name.
   const publicUrl =
     explicitPublic || port !== 0
       ? (explicitPublic || `http://localhost:${port}`).replace(/\/+$/, "")
       : undefined;
-  let trusted = parseTrustedOrigins(flags.trustedOrigins ?? env.SWITCHYARD_TRUSTED_ORIGINS);
+  let trusted = parseTrustedOrigins(flags.trustedOrigins ?? env.PIFI_TRUSTED_ORIGINS);
   if (!trusted && publicUrl) {
     trusted = [new URL(publicUrl).origin];
     // The default URL is also reached over loopback.
@@ -163,10 +163,10 @@ export async function startStandalone(
   flags: UpFlags,
   deps: StandaloneDeps = {},
 ): Promise<StandaloneHandle> {
-  if (flags.dev && !ctx.env.SWITCHYARD_LOG_LEVEL) process.env.SWITCHYARD_LOG_LEVEL = "debug";
+  if (flags.dev && !ctx.env.PIFI_LOG_LEVEL) process.env.PIFI_LOG_LEVEL = "debug";
   const opts = upOptions(flags, ctx.env);
-  // `up` prints the first sign-in link itself below, so no "run switchyard pair" hint.
-  const { CatalogBridge } = await import("@switchyard/catalog-github");
+  // `up` prints the first sign-in link itself below, so no "run pifi pair" hint.
+  const { CatalogBridge } = await import("@pifi/catalog-github");
   const repositoryProvider = new CatalogBridge(opts.dataDir);
   const coordinator = createCoordinator({ ...opts, setupHint: false, repositoryProvider });
   try {
@@ -223,17 +223,17 @@ export async function startStandalone(
 }
 
 export async function up(ctx: Ctx, flags: UpFlags): Promise<void> {
-  if (flags.host !== undefined) ctx.err("switchyard: `up --host` is deprecated; use --bind");
+  if (flags.host !== undefined) ctx.err("pifi: `up --host` is deprecated; use --bind");
   const s = await startStandalone(ctx, flags);
   const c = s.coordinator;
   ctx.err(
     [
-      `Switchyard is up: ${c.config.publicUrl} (listening on port ${c.port})`,
+      `PiFi is up: ${c.config.publicUrl} (listening on port ${c.port})`,
       `Data: ${c.config.dataDir}`,
       c.config.webDist ? null : "Web app bundle not found: API only (run `pnpm build`)",
       c.config.oidc
-        ? `Sign in with single sign-on at ${c.config.publicUrl}    Terminal: switchyard login --coordinator ${c.config.publicUrl}`
-        : `Another browser: switchyard pair    Terminal: switchyard login --coordinator ${c.config.publicUrl}`,
+        ? `Sign in with single sign-on at ${c.config.publicUrl}    Terminal: pifi login --coordinator ${c.config.publicUrl}`
+        : `Another browser: pifi pair    Terminal: pifi login --coordinator ${c.config.publicUrl}`,
       "Schedules run only while this process is running.",
     ]
       .filter(Boolean)

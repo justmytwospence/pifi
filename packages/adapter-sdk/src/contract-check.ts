@@ -1,4 +1,4 @@
-import type * as protocol from "@switchyard/protocol";
+import type * as protocol from "@pifi/protocol";
 import type * as contract from "./contract.js";
 import type { ADAPTER_FEATURES, AdapterContext, Claim, ServerAdapter } from "./types.js";
 

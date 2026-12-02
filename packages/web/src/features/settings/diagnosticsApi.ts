@@ -1,4 +1,4 @@
-import type { AdapterInfo, Connectivity, Diagnostic, Session } from "@switchyard/protocol";
+import type { AdapterInfo, Connectivity, Diagnostic, Session } from "@pifi/protocol";
 import { isObject } from "../../lib/useResource";
 
 export type ScopedDiagnostic = Diagnostic & { seq?: number; hostId?: string | null };

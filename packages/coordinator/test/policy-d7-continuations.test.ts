@@ -1,5 +1,5 @@
 // @module-tag slow
-import { type Run, type Session, SwitchyardError } from "@switchyard/protocol";
+import { type Run, type Session, PiFiError } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../src/services.js";
 import {
@@ -624,7 +624,7 @@ describe("D.7 permanent invalidation never hides behind unavailable transport", 
     vi.spyOn(hub, "send").mockImplementation((hostId, command, options) => {
       if (command.type === "session.prompt") {
         vi.spyOn(policies(), "checkReservedContinuation").mockImplementationOnce(() => {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "unsupported_capability",
             "Upgrade the host policy implementation",
           );

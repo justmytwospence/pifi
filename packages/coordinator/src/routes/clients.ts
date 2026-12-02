@@ -4,8 +4,8 @@ import {
   type ClientMirror,
   ClientReport,
   parseClientId,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
@@ -42,7 +42,7 @@ export function reportClient(
 ): Client {
   const { store } = ctx;
   if (id !== `${body.kind}:${body.name}@${body.machine}`) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       "Client id does not match its kind, name and machine",
     );
@@ -104,7 +104,7 @@ export function bindClient(
   const { store } = ctx;
   const parts = parseClientId(id);
   if (!parts) {
-    throw new SwitchyardError("invalid_request", "A client id is <kind>:<name>@<machine>");
+    throw new PiFiError("invalid_request", "A client id is <kind>:<name>@<machine>");
   }
   return store.tx(() => {
     const b = checkedBinding(ctx, input);
@@ -126,7 +126,7 @@ export function bindClient(
   });
 }
 
-/** Clients: herdr and tmux sessions Switchyard knows about (see docs/clients.md). */
+/** Clients: herdr and tmux sessions PiFi knows about (see docs/clients.md). */
 export function registerClientRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
   const { store } = ctx;
   const idOf = (req: { params: unknown }) => (req.params as { id: string }).id;

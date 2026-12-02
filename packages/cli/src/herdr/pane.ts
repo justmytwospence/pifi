@@ -1,4 +1,4 @@
-import { runRawTerminal } from "@switchyard/terminal";
+import { runRawTerminal } from "@pifi/terminal";
 import type { ConnectionFlags } from "../config.js";
 import type { Ctx } from "../context.js";
 import { type PaneHooks, runSessionPane } from "../mirror/session-pane.js";
@@ -19,7 +19,7 @@ const defaultDeps = (): PaneDeps => ({
 });
 
 /**
- * `switchyard herdr pane <id>`: a mirrored tab's pane. Claims the pane for the session (so herdr
+ * `pifi herdr pane <id>`: a mirrored tab's pane. Claims the pane for the session (so herdr
  * can resume it after a restart), then shows the session's Pi TUI. `q` closes the tab, which archives the session.
  */
 export async function herdrPane(

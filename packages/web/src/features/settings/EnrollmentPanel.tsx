@@ -1,4 +1,4 @@
-import type { CreateEnrollmentResponse } from "@switchyard/protocol";
+import type { CreateEnrollmentResponse } from "@pifi/protocol";
 import { Clock, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { InlineError, LoadingState } from "../../components/ui/states";

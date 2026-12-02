@@ -49,7 +49,7 @@ function text(value: unknown): string {
  */
 export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
   if (typeof pi.on !== "function")
-    throw new Error("Switchyard policies require Pi's awaited tool_call hook API (Pi 1.5).");
+    throw new Error("PiFi policies require Pi's awaited tool_call hook API (Pi 1.5).");
 
   let protectedActionSeen = false;
   pi.on("tool_call", async (event, ctx) => {
@@ -183,7 +183,7 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
         if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
           throw new Error("Invalid policy approval URL.");
         if (signal?.aborted) throw new Error("Policy approval canceled.");
-        ctx.ui?.notify(`Approval required in Switchyard: ${evaluation.interactionUrl}`, "warning");
+        ctx.ui?.notify(`Approval required in PiFi: ${evaluation.interactionUrl}`, "warning");
         while (true) {
           // Each successful 25-second long poll is healthy communication. There is no deadline
           // on the human's answer; the channel bounds each communication loss to 30 seconds.

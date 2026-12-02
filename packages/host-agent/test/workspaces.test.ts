@@ -1,6 +1,6 @@
 // @module-tag slow
 import { join } from "node:path";
-import { makeRepo } from "@switchyard/test-fixtures";
+import { makeRepo } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { type CoordinatorLink, openHostDb, silentLogger, WorkspaceService } from "../src/index.js";
 import { tempDir } from "./helpers.js";

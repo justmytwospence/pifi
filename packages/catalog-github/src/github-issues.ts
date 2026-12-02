@@ -8,7 +8,7 @@ import type {
   IssueSetStatusResult,
   IssueSyncResult,
   SyncedIssue,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   GitHubRepository,
   ISSUE_DESCRIPTION_MAX_LENGTH,
@@ -19,8 +19,8 @@ import {
   RepoIssueResult,
   RepoIssuesPageRequest,
   RepoIssuesPageResult,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { GitHubApiClient } from "./github-client.js";
 
 const PAGE = 50;
@@ -82,7 +82,7 @@ export async function describeIssue(
     { owner, name, number: req.number },
   );
   if (data?.repository?.issue === null) {
-    throw new SwitchyardError("not_found", "Issue not found on GitHub");
+    throw new PiFiError("not_found", "Issue not found on GitHub");
   }
   const body = data?.repository?.issue?.body;
   if (typeof body !== "string") throw new Error("Invalid GitHub issue description response");
@@ -225,7 +225,7 @@ export async function repoIssuesPage(
     { owner, name, after: req.after },
   );
   if (data?.repository === null) {
-    throw new SwitchyardError("not_found", "Repository not found on GitHub");
+    throw new PiFiError("not_found", "Repository not found on GitHub");
   }
   const page = data?.repository?.issues;
   const info = page?.pageInfo;
@@ -260,7 +260,7 @@ export async function repoIssue(
     { owner, name, number: req.number },
   );
   if (data?.repository === null || data?.repository?.issue === null) {
-    throw new SwitchyardError("not_found", "Issue or repository not found on GitHub");
+    throw new PiFiError("not_found", "Issue or repository not found on GitHub");
   }
   const issue = data?.repository?.issue;
   if (!same(issue?.repository?.nameWithOwner, req.repository) || issue?.number !== req.number) {
@@ -417,7 +417,7 @@ export async function createLinkedBranch(
 ): Promise<{ branch: string }> {
   const repository = GitHubRepository.parse(input.repository);
   if (typeof input.number !== "number" || !Number.isSafeInteger(input.number) || input.number < 1) {
-    throw new SwitchyardError("invalid_request", "Invalid GitHub issue number");
+    throw new PiFiError("invalid_request", "Invalid GitHub issue number");
   }
   const branch = input.branch;
   const base = input.base;
@@ -431,7 +431,7 @@ export async function createLinkedBranch(
     base.length > 255 ||
     /\s/.test(base)
   ) {
-    throw new SwitchyardError("invalid_request", "Invalid branch or base ref");
+    throw new PiFiError("invalid_request", "Invalid branch or base ref");
   }
   const [owner, name] = repository.split("/");
   const baseRef = base.startsWith("refs/heads/") ? base : `refs/heads/${base}`;
@@ -444,18 +444,18 @@ export async function createLinkedBranch(
     branchRef,
   });
   if (!preflight?.repository) {
-    throw new SwitchyardError("not_found", "Repository not found on GitHub");
+    throw new PiFiError("not_found", "Repository not found on GitHub");
   }
   const issueId = preflight.repository.issue?.id;
   if (typeof issueId !== "string" || !issueId) {
-    throw new SwitchyardError("not_found", "Issue not found on GitHub");
+    throw new PiFiError("not_found", "Issue not found on GitHub");
   }
   if (preflight.repository.existingRef?.id) {
-    throw new SwitchyardError("conflict", `Branch ${branch} already exists on GitHub`);
+    throw new PiFiError("conflict", `Branch ${branch} already exists on GitHub`);
   }
   const oid = preflight.repository.baseRef?.target?.oid;
   if (typeof oid !== "string" || !/^[0-9a-f]{40}$/i.test(oid)) {
-    throw new SwitchyardError("conflict", `Base branch ${base} not found on GitHub`);
+    throw new PiFiError("conflict", `Base branch ${base} not found on GitHub`);
   }
   const result = await client.graphql(CREATE_LINKED_BRANCH, {
     issueId,

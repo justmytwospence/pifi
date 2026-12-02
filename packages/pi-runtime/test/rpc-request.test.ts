@@ -13,7 +13,7 @@ import {
 } from "../src/bridge-wire.js";
 import { JsonlReader, writeJsonl } from "../src/jsonl.js";
 import { PiRpcError, PiRpcProcess } from "../src/rpc-process.js";
-import { ManagedSession, piErrorToSwitchyard } from "../src/session-runtime.js";
+import { ManagedSession, piErrorToPiFi } from "../src/session-runtime.js";
 import { PiTerminalProcess } from "../src/terminal-process.js";
 import type { PiTransport } from "../src/transport.js";
 
@@ -38,11 +38,11 @@ afterEach(() => {
 
 describe("Pi request errors", () => {
   it("maps Pi rejections to invalid_request and transport failures to internal", () => {
-    expect(piErrorToSwitchyard(new PiRpcError("x", "nope", "rejected")).code).toBe(
+    expect(piErrorToPiFi(new PiRpcError("x", "nope", "rejected")).code).toBe(
       "invalid_request",
     );
-    expect(piErrorToSwitchyard(new PiRpcError("x", "slow", "timeout")).code).toBe("internal");
-    const t = piErrorToSwitchyard(new PiRpcError("x", "gone", "transport"));
+    expect(piErrorToPiFi(new PiRpcError("x", "slow", "timeout")).code).toBe("internal");
+    const t = piErrorToPiFi(new PiRpcError("x", "gone", "transport"));
     expect(t.code).toBe("internal");
     expect(t.details).toMatchObject({ command: "x", kind: "transport" });
   });
@@ -169,7 +169,7 @@ const configuration: BridgeConfiguration = {
   features: ["agentRequests.v1", "policies.v1"],
   coordinatorConnected: true,
   policyRequired: true,
-  sessionUrl: "https://switchyard.example/code/ses_fake",
+  sessionUrl: "https://pifi.example/code/ses_fake",
 };
 const configured = {
   configured: true,
@@ -575,7 +575,7 @@ it("policy waits preserve busy state and actual bridge protection needs a config
     expect(ms.runtime).toBe("running");
     ms.setPolicyWaiting("decision-a", true);
     proc.emit("event", {
-      type: "switchyard_native",
+      type: "pifi_native",
       sessionId: "native-new",
       sessionFile: "/tmp/native-new.jsonl",
     });

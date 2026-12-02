@@ -4,7 +4,7 @@ export {
   ApiRequestError,
   type ClientOptions,
   type FetchLike,
-  SwitchyardClient,
+  PiFiClient,
   wsUrlFor,
 } from "./client.js";
 export * from "./raw-terminal.js";

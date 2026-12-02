@@ -2,27 +2,27 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { defaultConfigPath, defaultStateDir } from "@switchyard/host-agent";
+import { defaultConfigPath, defaultStateDir } from "@pifi/host-agent";
 import { CliError } from "../config.js";
 import type { Ctx } from "../context.js";
 import { cliEntry, deployDir } from "../paths.js";
 
 /**
- * `switchyard host install-service`: render the launchd plist (macOS) or systemd user unit
+ * `pifi host install-service`: render the launchd plist (macOS) or systemd user unit
  * (Linux) from the templates in `deploy/`, write it, and load it. It acts only when the user runs
  * it, and prints every file and command.
  */
 
 export type ServiceKind = "launchd" | "systemd";
 
-export const LAUNCHD_LABEL = "com.switchyard.host";
-export const SYSTEMD_UNIT = "switchyard-host.service";
+export const LAUNCHD_LABEL = "com.pifi.host";
+export const SYSTEMD_UNIT = "pifi-host.service";
 
-/** Built-in copies of `deploy/launchd/com.switchyard.host.plist` and `deploy/systemd/...`. */
+/** Built-in copies of `deploy/launchd/com.pifi.host.plist` and `deploy/systemd/...`. */
 export const TEMPLATES: Record<ServiceKind, string> = {
   launchd: `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Switchyard host agent (launchd user agent). Written by \`switchyard host install-service\`. -->
+<!-- PiFi host agent (launchd user agent). Written by \`pifi host install-service\`. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -70,9 +70,9 @@ export const TEMPLATES: Record<ServiceKind, string> = {
 </dict>
 </plist>
 `,
-  systemd: `# Switchyard host agent (systemd user unit). Written by \`switchyard host install-service\`.
+  systemd: `# PiFi host agent (systemd user unit). Written by \`pifi host install-service\`.
 [Unit]
-Description=Switchyard host agent
+Description=PiFi host agent
 After=network-online.target
 Wants=network-online.target
 
@@ -169,7 +169,7 @@ export function serviceNames(instance?: string): { label: string; unit: string }
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(instance)) {
     throw new CliError("Instance names use lowercase letters, digits and dashes (at most 32)");
   }
-  return { label: `${LAUNCHD_LABEL}.${instance}`, unit: `switchyard-host-${instance}.service` };
+  return { label: `${LAUNCHD_LABEL}.${instance}`, unit: `pifi-host-${instance}.service` };
 }
 
 export function serviceFilePath(kind: ServiceKind, home = homedir(), instance?: string): string {
@@ -262,7 +262,7 @@ export async function installService(
   const config = flags.config ?? defaultConfigPath(ctx.env, deps.home);
   if (!existsSync(config) && !flags.print) {
     throw new CliError(
-      `No host config at ${config}. Enroll first: switchyard host enroll --coordinator <url> --token <t>`,
+      `No host config at ${config}. Enroll first: pifi host enroll --coordinator <url> --token <t>`,
     );
   }
   const stateDir = flags.stateDir

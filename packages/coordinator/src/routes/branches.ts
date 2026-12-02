@@ -1,4 +1,4 @@
-import { OpenBranchRequest } from "@switchyard/protocol";
+import { OpenBranchRequest } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { openBranch } from "../branches.js";
 import type { CoordinatorContext } from "../context.js";

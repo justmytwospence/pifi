@@ -1,4 +1,4 @@
-import { DEFAULT_TASK_POLICY, githubIssueFromUrl } from "@switchyard/protocol";
+import { DEFAULT_TASK_POLICY, githubIssueFromUrl } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

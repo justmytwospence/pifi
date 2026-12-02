@@ -1,5 +1,5 @@
-import type { Panel } from "@switchyard/protocol";
-import { contributionKey } from "@switchyard/protocol";
+import type { Panel } from "@pifi/protocol";
+import { contributionKey } from "@pifi/protocol";
 
 export function adapterTabId(panel: Panel): `adapter:${string}` {
   return `adapter:${encodeURIComponent(contributionKey(panel.adapterId, panel.contribution!.id))}`;

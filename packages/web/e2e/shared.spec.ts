@@ -160,7 +160,7 @@ test.describe("shared behavior", () => {
     // Not enrolled: the app redirects to /enroll (sign-in) and remembers the link.
     await page.goto(deepLink);
     await expect(page).toHaveURL(/\/sign-in\?next=/);
-    await expect(page.getByText("Sign in to Switchyard")).toBeVisible();
+    await expect(page.getByText("Sign in to PiFi")).toBeVisible();
 
     // Open an enrollment link (as from a QR code on another device).
     const e = await api<{ token: string }>("POST", "/api/devices/enrollments");

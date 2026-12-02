@@ -14,7 +14,7 @@ import type {
   GitHubMergeResult,
   GitHubViewResult,
   Project,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { RepositoryProvider } from "../../../coordinator/dist/index.js";
 import { FakeRepositoryProvider } from "../../../test-fixtures/dist/index.js";
 import type { Api } from "../support";
@@ -114,7 +114,7 @@ export function e2eRepositoryProvider(root: string): RepositoryProvider {
       return {
         status: "complete",
         account,
-        installUrl: "https://github.com/apps/switchyard/installations/new",
+        installUrl: "https://github.com/apps/pifi/installations/new",
       };
     },
     async connectPat(connectionId, token) {

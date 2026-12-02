@@ -1,5 +1,5 @@
-# A Switchyard host agent in a container, for a machine you manage with Compose. Most machines
-# should run the host natively instead (`switchyard host install-service`, docs/deployment.md).
+# A PiFi host agent in a container, for a machine you manage with Compose. Most machines
+# should run the host natively instead (`pifi host install-service`, docs/deployment.md).
 #
 #   cp .env.example .env   # set the coordinator, the secret, and the home to work in
 #   docker compose up -d --build
@@ -7,9 +7,9 @@
 # Pi runs with the full privileges of the user that owns HOST_HOME: it reads and writes
 # everything that home holds. Mount the least you need, and never the Docker socket.
 # Guide: docs/docker-compose.md.
-name: switchyard-host
+name: pifi-host
 services:
-  switchyard-host:
+  pifi-host:
     build:
       context: .
       args:
@@ -25,8 +25,8 @@ services:
       - ${HOST_HOME}:${HOST_HOME}
     environment:
       HOME: ${HOST_HOME}
-      SWITCHYARD_COORDINATOR_URL: ${SWITCHYARD_COORDINATOR_URL:?set SWITCHYARD_COORDINATOR_URL in .env}
+      PIFI_COORDINATOR_URL: ${PIFI_COORDINATOR_URL:?set PIFI_COORDINATOR_URL in .env}
       # With the secret and URL set, a host without host.json enrolls itself and waits for the
-      # coordinator if it is not up yet. Without the secret, run `switchyard host enroll` first.
-      SWITCHYARD_HOST_ENROLL_SECRET: ${SWITCHYARD_HOST_ENROLL_SECRET:-}
-      SWITCHYARD_HOST_NAME: ${SWITCHYARD_HOST_NAME:-}
+      # coordinator if it is not up yet. Without the secret, run `pifi host enroll` first.
+      PIFI_HOST_ENROLL_SECRET: ${PIFI_HOST_ENROLL_SECRET:-}
+      PIFI_HOST_NAME: ${PIFI_HOST_NAME:-}

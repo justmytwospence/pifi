@@ -8,7 +8,7 @@ import type {
   ToolInfo,
   ToolViewData,
   UINode,
-} from "@switchyard/adapter-sdk/contract";
+} from "@pifi/adapter-sdk/contract";
 
 /**
  * Example adapter on contract v2, for a fictional Pi extension `pi-tasks` with two tools:

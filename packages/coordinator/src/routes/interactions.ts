@@ -2,8 +2,8 @@ import {
   AnswerRequest,
   AnswerResult,
   InteractionState,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
@@ -52,13 +52,13 @@ export function registerInteractionRoutes(app: FastifyInstance, ctx: Coordinator
       interaction.state === "pending" ||
       (interaction.state === "unsupported" && !interaction.resolution);
     if (!answerable) {
-      throw new SwitchyardError("already_answered", "This question was already answered", {
+      throw new PiFiError("already_answered", "This question was already answered", {
         interaction,
       });
     }
     if (interaction.permission?.kind === "policy") {
       if (body.response.kind !== "confirm") {
-        throw new SwitchyardError("invalid_request", "Policy approvals require a confirm response");
+        throw new PiFiError("invalid_request", "Policy approvals require a confirm response");
       }
       const result = AnswerResult.parse(
         await requireService(ctx, "policies").answer(
@@ -69,7 +69,7 @@ export function registerInteractionRoutes(app: FastifyInstance, ctx: Coordinator
         ),
       );
       if (result.status === "already_answered") {
-        throw new SwitchyardError("already_answered", "This question was already answered", {
+        throw new PiFiError("already_answered", "This question was already answered", {
           interaction: result.interaction,
         });
       }
@@ -103,7 +103,7 @@ export function registerInteractionRoutes(app: FastifyInstance, ctx: Coordinator
       return result.interaction;
     });
     if (result.status === "already_answered") {
-      throw new SwitchyardError("already_answered", "This question was already answered", {
+      throw new PiFiError("already_answered", "This question was already answered", {
         interaction: latest,
       });
     }

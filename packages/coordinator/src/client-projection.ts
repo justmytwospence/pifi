@@ -12,7 +12,7 @@ import {
   type SyncState,
   type TranscriptItem,
   type UiReader,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { legacyTerminal, legacyView } from "./legacy.js";
 
 export function projectionIdFor(capabilities: ReadonlySet<ClientCapability>): string {

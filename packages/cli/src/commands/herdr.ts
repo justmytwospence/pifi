@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "no
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { CliError, type ConnectionFlags, localHostId } from "../config.js";
 import { type Ctx, connect, table } from "../context.js";
 import {
@@ -51,11 +51,11 @@ export interface DaemonFlags extends ConnectionFlags {
 
 export { daemonEnv, type PairFlags, pairBinding, writePairFile };
 
-/** `switchyard herdr daemon`: mirror Switchyard into this (paired) herdr session. */
+/** `pifi herdr daemon`: mirror PiFi into this (paired) herdr session. */
 export async function herdrDaemon(ctx: Ctx, flags: DaemonFlags): Promise<void> {
   const env = ctx.env;
-  if (env.SWITCHYARD_HERDR_ROOT) {
-    writeStableLauncher(herdrStateDir(env), env.SWITCHYARD_HERDR_ROOT);
+  if (env.PIFI_HERDR_ROOT) {
+    writeStableLauncher(herdrStateDir(env), env.PIFI_HERDR_ROOT);
   } else if (!launcherExists(env)) {
     throw new CliError("Run this through the herdr plugin once, so it can write its launcher");
   }
@@ -204,7 +204,7 @@ export function ownsSpaces(dir: string): boolean {
   }
 }
 
-/** `switchyard herdr pair`: pair a herdr session (default: the unnamed one) with Switchyard. */
+/** `pifi herdr pair`: pair a herdr session (default: the unnamed one) with PiFi. */
 export async function herdrPair(ctx: Ctx, flags: PairFlags): Promise<void> {
   const session = flags.session ?? "default";
   const path = writePairFile(ctx, "herdr", session, flags);
@@ -213,7 +213,7 @@ export async function herdrPair(ctx: Ctx, flags: PairFlags): Promise<void> {
   ctx.out(`Start it with: ${session === "default" ? "herdr" : `herdr --session ${session}`}`);
 }
 
-/** `switchyard herdr status`: which tab shows which session. */
+/** `pifi herdr status`: which tab shows which session. */
 export async function herdrStatus(ctx: Ctx, flags: ConnectionFlags): Promise<void> {
   const { api } = connect(ctx, flags);
   const sessions = await api.get<Session[]>("/api/sessions");

@@ -8,10 +8,10 @@ afterEach(() => {
 
 const marker = (humanInputId: string) => ({
   type: "custom",
-  customType: "switchyard-human-input",
+  customType: "pifi-human-input",
   data: { version: 1, humanInputId },
 });
-const message = (deliveryId: string, customType = "switchyard-inbox") => ({
+const message = (deliveryId: string, customType = "pifi-inbox") => ({
   type: "custom_message",
   customType,
   details: { deliveryId },
@@ -72,7 +72,7 @@ describe("human input marker replay", () => {
       marker("old"),
       message("earlier-message"),
       marker("latest"),
-      message("latest-message", "switchyard-completion"),
+      message("latest-message", "pifi-completion"),
     ]);
     const before = [...f.branch()];
     expect(f.channel.noteHumanInput("old")).toBe("old");
@@ -125,7 +125,7 @@ describe("human input marker replay", () => {
     const f = fixture([marker("abandoned")]);
     f.setBranch([marker("current"), message("notification")]);
     expect(f.channel.noteHumanInput("abandoned")).toBe("abandoned");
-    expect(f.appendEntry).toHaveBeenCalledExactlyOnceWith("switchyard-human-input", {
+    expect(f.appendEntry).toHaveBeenCalledExactlyOnceWith("pifi-human-input", {
       version: 1,
       humanInputId: "abandoned",
     });

@@ -8,8 +8,8 @@ import type {
   Scope,
   Task,
   TaskState,
-} from "@switchyard/protocol";
-import { PRIORITY_LABELS, taskInScope } from "@switchyard/protocol";
+} from "@pifi/protocol";
+import { PRIORITY_LABELS, taskInScope } from "@pifi/protocol";
 
 /**
  * Pure board helpers (filters, sorting, move planning, eligibility wording).

@@ -1,4 +1,4 @@
-import type { HostCommand } from "@switchyard/protocol";
+import type { HostCommand } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { queueKey, READ_ONLY_COMMANDS } from "../src/commands.js";
 

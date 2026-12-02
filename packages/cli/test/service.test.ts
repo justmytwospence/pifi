@@ -18,13 +18,13 @@ import { testCtx } from "./helpers.js";
 
 const vars: ServiceVars = {
   node: "/opt/homebrew/bin/node",
-  cli: "/Users/me/Projects/switchyard/packages/cli/dist/main.js",
-  config: "/Users/me/.config/switchyard/host.json",
-  stateDir: "/Users/me/Library/Application Support/switchyard",
-  label: "com.switchyard.host",
+  cli: "/Users/me/Projects/pifi/packages/cli/dist/main.js",
+  config: "/Users/me/.config/pifi/host.json",
+  stateDir: "/Users/me/Library/Application Support/pifi",
+  label: "com.pifi.host",
   home: "/Users/me",
   path: "/opt/homebrew/bin:/usr/bin:/bin",
-  logDir: "/Users/me/Library/Application Support/switchyard/logs",
+  logDir: "/Users/me/Library/Application Support/pifi/logs",
 };
 
 describe("service files", () => {
@@ -52,11 +52,11 @@ describe("service files", () => {
     const unit = renderService("systemd", {
       ...vars,
       home: "/home/me",
-      config: "/home/me/.config/switchyard/host 100%.json",
+      config: "/home/me/.config/pifi/host 100%.json",
       path: "/usr/bin:/bin:$HOME/x",
     });
     expect(unit).toContain(
-      `ExecStart="/opt/homebrew/bin/node" "${vars.cli}" host run --config "/home/me/.config/switchyard/host 100%%.json"`,
+      `ExecStart="/opt/homebrew/bin/node" "${vars.cli}" host run --config "/home/me/.config/pifi/host 100%%.json"`,
     );
     expect(unit).toContain('Environment="PATH=/usr/bin:/bin:$HOME/x"');
     expect(unit).toContain("WorkingDirectory=/home/me");
@@ -73,13 +73,13 @@ describe("service files", () => {
     expect(serviceKindFor("linux")).toBe("systemd");
     expect(() => serviceKindFor("win32")).toThrow();
     expect(serviceFilePath("launchd", "/Users/me")).toBe(
-      "/Users/me/Library/LaunchAgents/com.switchyard.host.plist",
+      "/Users/me/Library/LaunchAgents/com.pifi.host.plist",
     );
     expect(serviceFilePath("systemd", "/home/me")).toBe(
-      "/home/me/.config/systemd/user/switchyard-host.service",
+      "/home/me/.config/systemd/user/pifi-host.service",
     );
     expect(loadCommands("launchd", "/f.plist", 501)).toEqual([
-      ["launchctl", "bootout", "gui/501/com.switchyard.host"],
+      ["launchctl", "bootout", "gui/501/com.pifi.host"],
       ["launchctl", "bootstrap", "gui/501", "/f.plist"],
     ]);
     expect(loadCommands("systemd", "/u", 1000)[1]).toEqual([
@@ -87,7 +87,7 @@ describe("service files", () => {
       "--user",
       "enable",
       "--now",
-      "switchyard-host.service",
+      "pifi-host.service",
     ]);
   });
 
@@ -104,8 +104,8 @@ describe("service files", () => {
   it("writes the unit and runs the load commands, printing both", async () => {
     const ctx = testCtx(async () => new Response("{}"));
     const home = join(ctx.dir, "home");
-    const config = join(home, ".config", "switchyard", "host.json");
-    mkdirSync(join(home, ".config", "switchyard"), { recursive: true });
+    const config = join(home, ".config", "pifi", "host.json");
+    mkdirSync(join(home, ".config", "pifi"), { recursive: true });
     writeFileSync(config, "{}");
     ctx.env.PATH = "/usr/bin:/bin";
     const ran: string[][] = [];
@@ -122,13 +122,13 @@ describe("service files", () => {
         },
       },
     );
-    expect(file).toBe(join(home, ".config/systemd/user/switchyard-host.service"));
+    expect(file).toBe(join(home, ".config/systemd/user/pifi-host.service"));
     expect(statSync(file).isFile()).toBe(true);
     expect(readFileSync(file, "utf8")).toContain(`--config "${config}"`);
     expect(ran.map((c) => c.join(" "))).toEqual([
       "systemctl --user daemon-reload",
-      "systemctl --user enable --now switchyard-host.service",
-      "systemctl --user restart switchyard-host.service",
+      "systemctl --user enable --now pifi-host.service",
+      "systemctl --user restart pifi-host.service",
     ]);
     expect(ctx.lines[0]).toBe(`Wrote ${file}`);
   });
@@ -136,8 +136,8 @@ describe("service files", () => {
   it("retries a launchd bootstrap that races the previous bootout", async () => {
     const ctx = testCtx(async () => new Response("{}"));
     const home = join(ctx.dir, "home");
-    const config = join(home, ".config", "switchyard", "host.json");
-    mkdirSync(join(home, ".config", "switchyard"), { recursive: true });
+    const config = join(home, ".config", "pifi", "host.json");
+    mkdirSync(join(home, ".config", "pifi"), { recursive: true });
     writeFileSync(config, "{}");
     let bootstraps = 0;
     await installService(
@@ -161,26 +161,26 @@ describe("service files", () => {
   });
 
   it("passes the state dir and names a second instance", async () => {
-    const plist = renderService("launchd", { ...vars, label: "com.switchyard.host.dev" });
-    expect(plist).toContain("<string>com.switchyard.host.dev</string>");
+    const plist = renderService("launchd", { ...vars, label: "com.pifi.host.dev" });
+    expect(plist).toContain("<string>com.pifi.host.dev</string>");
     expect(plist).toContain(`<string>--state-dir</string>\n    <string>${vars.stateDir}</string>`);
     expect(serviceNames()).toEqual({
-      label: "com.switchyard.host",
-      unit: "switchyard-host.service",
+      label: "com.pifi.host",
+      unit: "pifi-host.service",
     });
     expect(serviceNames("dev")).toEqual({
-      label: "com.switchyard.host.dev",
-      unit: "switchyard-host-dev.service",
+      label: "com.pifi.host.dev",
+      unit: "pifi-host-dev.service",
     });
     expect(() => serviceNames("Dev!")).toThrow(/Instance names/);
     expect(serviceFilePath("systemd", "/home/me", "dev")).toBe(
-      "/home/me/.config/systemd/user/switchyard-host-dev.service",
+      "/home/me/.config/systemd/user/pifi-host-dev.service",
     );
 
     const ctx = testCtx(async () => new Response("{}"));
     const home = join(ctx.dir, "home");
-    const config = join(home, ".config", "switchyard-dev", "host.json");
-    mkdirSync(join(home, ".config", "switchyard-dev"), { recursive: true });
+    const config = join(home, ".config", "pifi-dev", "host.json");
+    mkdirSync(join(home, ".config", "pifi-dev"), { recursive: true });
     writeFileSync(config, "{}");
     const deps = {
       platform: "darwin" as const,
@@ -205,11 +205,11 @@ describe("service files", () => {
         },
       },
     );
-    expect(file).toBe(join(home, "Library", "LaunchAgents", "com.switchyard.host.dev.plist"));
+    expect(file).toBe(join(home, "Library", "LaunchAgents", "com.pifi.host.dev.plist"));
     expect(content).toContain(`<string>${stateDir}</string>`);
     expect(content).toContain(`<string>${stateDir}/logs/host.log</string>`);
     expect(ran).toEqual([
-      ["launchctl", "bootout", "gui/501/com.switchyard.host.dev"],
+      ["launchctl", "bootout", "gui/501/com.pifi.host.dev"],
       ["launchctl", "bootstrap", "gui/501", file],
     ]);
   });
@@ -240,7 +240,7 @@ describe("entryFor", () => {
   });
   it("points at the bundle itself in the npm package", async () => {
     const { entryFor } = await import("../src/paths.js");
-    const bundle = "/opt/lib/node_modules/@spencerboucher/switchyard/dist/switchyard.mjs";
-    expect(entryFor(bundle, "/opt/lib/node_modules/@spencerboucher/switchyard")).toBe(bundle);
+    const bundle = "/opt/lib/node_modules/@spencerboucher/pifi/dist/pifi.mjs";
+    expect(entryFor(bundle, "/opt/lib/node_modules/@spencerboucher/pifi")).toBe(bundle);
   });
 });

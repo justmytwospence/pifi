@@ -1,5 +1,5 @@
-import type { Session } from "@switchyard/protocol";
-import { ApiRequestError, type runRawTerminal } from "@switchyard/terminal";
+import type { Session } from "@pifi/protocol";
+import { ApiRequestError, type runRawTerminal } from "@pifi/terminal";
 import type { ConnectionFlags } from "../config.js";
 import { type Ctx, connect } from "../context.js";
 

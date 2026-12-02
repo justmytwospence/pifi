@@ -14,10 +14,10 @@ function git(cwd: string, args: string[]): string {
     encoding: "utf8",
     env: {
       ...process.env,
-      GIT_AUTHOR_NAME: "Switchyard Test",
-      GIT_AUTHOR_EMAIL: "test@switchyard.invalid",
-      GIT_COMMITTER_NAME: "Switchyard Test",
-      GIT_COMMITTER_EMAIL: "test@switchyard.invalid",
+      GIT_AUTHOR_NAME: "PiFi Test",
+      GIT_AUTHOR_EMAIL: "test@pifi.invalid",
+      GIT_COMMITTER_NAME: "PiFi Test",
+      GIT_COMMITTER_EMAIL: "test@pifi.invalid",
       GIT_CONFIG_NOSYSTEM: "1",
     },
   });
@@ -25,10 +25,10 @@ function git(cwd: string, args: string[]): string {
 
 /** A temporary git repository with one commit on `main`, optionally with an `origin` remote. */
 export function makeRepo(opts: { remote?: string } = {}): TempRepo {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), "switchyard-repo-")));
+  const path = realpathSync(mkdtempSync(join(tmpdir(), "pifi-repo-")));
   git(path, ["init", "-q", "-b", "main"]);
-  git(path, ["config", "user.name", "Switchyard Test"]);
-  git(path, ["config", "user.email", "test@switchyard.invalid"]);
+  git(path, ["config", "user.name", "PiFi Test"]);
+  git(path, ["config", "user.email", "test@pifi.invalid"]);
   git(path, ["config", "commit.gpgsign", "false"]);
   writeFileSync(join(path, "README.md"), "# test repo\n");
   git(path, ["add", "README.md"]);

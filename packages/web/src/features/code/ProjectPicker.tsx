@@ -1,4 +1,4 @@
-import type { Project } from "@switchyard/protocol";
+import type { Project } from "@pifi/protocol";
 import { Check, ChevronDown } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { Popover } from "../../components/ui/Popover";

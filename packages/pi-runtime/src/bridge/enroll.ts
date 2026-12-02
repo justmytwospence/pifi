@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { defaultStateDir } from "./state-dir.js";
 
 /*
- * Enrolment: an interactive Pi the user started themselves (not by Switchyard) offers itself to
+ * Enrolment: an interactive Pi the user started themselves (not by PiFi) offers itself to
  * the local host agent through a socket in the agent's runtime directory; see
  * docs/terminal-sessions.md#sessions-you-start-yourself.
  */
@@ -31,8 +31,8 @@ function tmuxSessionName(env: Env): string | null {
 const EXPLICIT_CLIENT_ID = /^[a-z][a-z0-9-]{0,31}:[^\s@]+(?:@[^\s@]+)?$/;
 
 /**
- * The terminal this Pi runs in, as Switchyard names clients (`<kind>:<session>@<machine>`), or
- * null. Generic `SWITCHYARD_CLIENT_ID` (set by any client module) wins; native `HERDR_*` and
+ * The terminal this Pi runs in, as PiFi names clients (`<kind>:<session>@<machine>`), or
+ * null. Generic `PIFI_CLIENT_ID` (set by any client module) wins; native `HERDR_*` and
  * `TMUX*` probes remain as fallback for user-opened panes in herdr and tmux.
  */
 export function clientId(
@@ -40,7 +40,7 @@ export function clientId(
   host: string = hostname(),
   tmuxName: (env: Env) => string | null = tmuxSessionName,
 ): string | null {
-  const explicit = env.SWITCHYARD_CLIENT_ID?.trim();
+  const explicit = env.PIFI_CLIENT_ID?.trim();
   if (explicit && EXPLICIT_CLIENT_ID.test(explicit)) {
     return explicit.includes("@") ? explicit : `${explicit}@${host}`;
   }
@@ -53,22 +53,22 @@ export function clientId(
   return tmux ? `tmux:${tmux}@${host}` : null;
 }
 
-/** The pane this Pi runs in (`SWITCHYARD_PANE_ID`, else `HERDR_PANE_ID` or `TMUX_PANE`), or null. */
+/** The pane this Pi runs in (`PIFI_PANE_ID`, else `HERDR_PANE_ID` or `TMUX_PANE`), or null. */
 export function paneId(env: Env): string | null {
-  const explicit = env.SWITCHYARD_PANE_ID?.trim();
+  const explicit = env.PIFI_PANE_ID?.trim();
   if (explicit) return explicit;
   if (env.HERDR_ENV === "1") return env.HERDR_PANE_ID?.trim() || null;
   return env.TMUX ? env.TMUX_PANE?.trim() || null : null;
 }
 
 /**
- * The runtime directory to enrol in, or null when this Pi must not enrol: Switchyard started it,
- * the user opted out (`SWITCHYARD_ENROLL=0`), it has no terminal, or no host agent runs here.
+ * The runtime directory to enrol in, or null when this Pi must not enrol: PiFi started it,
+ * the user opted out (`PIFI_ENROLL=0`), it has no terminal, or no host agent runs here.
  */
 export function enrollRuntimeDir(env: Env, tty: boolean): string | null {
-  if (env.SWITCHYARD_CONTROL_SOCKET || env.SWITCHYARD_BRIDGE_SOCKET) return null;
-  if (env.SWITCHYARD_ENROLL === "0" || !tty) return null;
-  const stateDir = env.SWITCHYARD_ENROLL_STATE_DIR?.trim() || defaultStateDir(env);
+  if (env.PIFI_CONTROL_SOCKET || env.PIFI_BRIDGE_SOCKET) return null;
+  if (env.PIFI_ENROLL === "0" || !tty) return null;
+  const stateDir = env.PIFI_ENROLL_STATE_DIR?.trim() || defaultStateDir(env);
   const dir = join(stateDir, "runtime");
   return existsSync(dir) ? dir : null;
 }

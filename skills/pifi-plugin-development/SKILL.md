@@ -1,9 +1,9 @@
 ---
-name: switchyard-plugin-development
-description: Develop new Pi plugins or change tools, commands, dialogs, structured results, entries, statuses, widgets, custom UI, or transport behavior with Switchyard compatibility.
+name: pifi-plugin-development
+description: Develop new Pi plugins or change tools, commands, dialogs, structured results, entries, statuses, widgets, custom UI, or transport behavior with PiFi compatibility.
 ---
 
-# Switchyard plugin development
+# PiFi plugin development
 
 Before implementation, read [authoring](references/authoring.md) and [verification](references/verification.md).
 

@@ -1,4 +1,4 @@
-import type { GitHubLogs, WorkspaceGitHub } from "@switchyard/protocol";
+import type { GitHubLogs, WorkspaceGitHub } from "@pifi/protocol";
 
 export const GITHUB_POLL_MS = 60_000;
 export const GITHUB_PROMPT_BYTES = 128 * 1024;

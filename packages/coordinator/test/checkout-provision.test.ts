@@ -1,8 +1,8 @@
 // @module-tag slow
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHECKOUT_PROVISION_FEATURE, type HostCommand } from "@switchyard/protocol";
-import { FakeRepositoryProvider, fixtureRepository } from "@switchyard/test-fixtures";
+import { CHECKOUT_PROVISION_FEATURE, type HostCommand } from "@pifi/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RepositoryProvider } from "../src/index.js";
 import { requireService } from "../src/services.js";

@@ -1,6 +1,6 @@
 # One branch preview (scripts/preview.sh): a throwaway coordinator from the branch's CI image
-# (:br-<slug>), pairing-only sign-in, its own data, at https://<slug>.switchyard-dev.<domain>
-# (WireGuard/LAN only). Piped to `docker compose -p switchyard-preview-<slug> -f -` on the NUC
+# (:br-<slug>), pairing-only sign-in, its own data, at https://<slug>.pifi-dev.<domain>
+# (WireGuard/LAN only). Piped to `docker compose -p pifi-preview-<slug> -f -` on the NUC
 # with NAME, IMAGE, HOST and DIR in the environment.
 services:
   coordinator:
@@ -12,9 +12,9 @@ services:
       resources:
         limits: { cpus: "1", memory: 512M }
     environment:
-      SWITCHYARD_PUBLIC_URL: https://${HOST}
-      SWITCHYARD_TRUSTED_PROXIES: 10.0.74.0/24
-      SWITCHYARD_PAIRING_ONLY: "true"
+      PIFI_PUBLIC_URL: https://${HOST}
+      PIFI_TRUSTED_PROXIES: 10.0.74.0/24
+      PIFI_PAIRING_ONLY: "true"
     labels:
       - traefik.enable=true
       - traefik.http.routers.${NAME}.rule=Host(`${HOST}`)

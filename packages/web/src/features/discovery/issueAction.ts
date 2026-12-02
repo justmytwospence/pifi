@@ -1,4 +1,4 @@
-import type { Checkout, Host, OpenIssueRequest, Project, Scope } from "@switchyard/protocol";
+import type { Checkout, Host, OpenIssueRequest, Project, Scope } from "@pifi/protocol";
 import { isActiveProject } from "../../sync/store";
 import { discoveryWriteBackHint, sourceNeedsRefresh } from "../scopes/describe";
 import type { IssueInventoryItem, IssueLocator } from "./model";

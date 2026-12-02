@@ -5,8 +5,8 @@ import type {
   DeliveryEvidence,
   DeliveryOffer,
   DeliveryStatusArgs,
-} from "@switchyard/pi-runtime";
-import { SwitchyardError } from "@switchyard/protocol";
+} from "@pifi/pi-runtime";
+import { PiFiError } from "@pifi/protocol";
 import type { HostDb } from "./db/index.js";
 
 export interface MessageDeliveryInput {
@@ -143,7 +143,7 @@ export class MessageDeliveryWorker {
       !Number.isFinite(Date.parse(input.holdUntil)) ||
       new Date(input.holdUntil).toISOString() !== input.holdUntil
     ) {
-      throw new SwitchyardError("invalid_request", "Invalid message delivery");
+      throw new PiFiError("invalid_request", "Invalid message delivery");
     }
     const offer: DeliveryOffer = {
       deliveryId: input.messageId,
@@ -153,7 +153,7 @@ export class MessageDeliveryWorker {
       holdUntil: input.holdUntil,
     };
     if (Buffer.byteLength(JSON.stringify(offer), "utf8") > 96 * 1024) {
-      throw new SwitchyardError("invalid_request", "Message delivery offer exceeds 96 KiB");
+      throw new PiFiError("invalid_request", "Message delivery offer exceeds 96 KiB");
     }
     const offerHash = createHash("sha256")
       .update(
@@ -170,7 +170,7 @@ export class MessageDeliveryWorker {
       const existing = this.row(input.sessionId, input.messageId);
       if (existing) {
         if (existing.offer_hash !== offerHash) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "Message delivery ID reused with different content",
           );

@@ -1,4 +1,4 @@
-import { runRawTerminal } from "@switchyard/terminal";
+import { runRawTerminal } from "@pifi/terminal";
 import type { ConnectionFlags } from "../config.js";
 import type { Ctx } from "../context.js";
 import { type PaneHooks, runSessionPane } from "../mirror/session-pane.js";
@@ -14,7 +14,7 @@ export interface TmuxPaneDeps {
 
 const defaultDeps = (): TmuxPaneDeps => ({ run: tmuxRun, runRaw: runRawTerminal, readKey });
 
-/** `switchyard tmux pane <id>`: a mirrored window's pane. `q` closes the window (archives the session). */
+/** `pifi tmux pane <id>`: a mirrored window's pane. `q` closes the window (archives the session). */
 export async function tmuxPane(
   ctx: Ctx,
   sessionId: string,

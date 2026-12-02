@@ -3,7 +3,7 @@ import type {
   CatalogConnectionStatus,
   CatalogSelection,
   Project,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { Check, Copy, ExternalLink, KeyRound, Plus, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -29,7 +29,7 @@ const PROJECTS = settingsPath("projects");
 export const CATALOG_CONNECT_PATH = settingsPath("projects/connect");
 export const CATALOG_CONNECT_PAT_PATH = settingsPath("projects/connect/pat");
 export function patTokenUrl(authority = "github.com"): string {
-  return `https://${authority}/settings/tokens/new?scopes=repo,read:org,project&description=Switchyard`;
+  return `https://${authority}/settings/tokens/new?scopes=repo,read:org,project&description=PiFi`;
 }
 export const GITHUB_NEW_PAT_URL = patTokenUrl();
 const back = { to: PROJECTS, label: "Projects" };
@@ -116,7 +116,7 @@ const statusCopy: Record<CatalogConnectionStatus["state"], string> = {
   stale: "Sync failed. Showing the last known repositories.",
   suspended: "Installation suspended. Check its status on GitHub.",
   removed: "Installation removed on GitHub",
-  disconnected: "Disconnected from Switchyard",
+  disconnected: "Disconnected from PiFi",
 };
 
 const statusTone: Record<
@@ -378,7 +378,7 @@ function ConnectionRow({
           open={editRepos}
           onClose={() => setEditRepos(false)}
           title={`Edit repositories · ${c.account}`}
-          description="Choose organizations and individual repositories to include in Switchyard."
+          description="Choose organizations and individual repositories to include in PiFi."
         >
           <CatalogPatPicker
             connectionId={c.id}
@@ -531,7 +531,7 @@ function PendingInstallCard({
     <div className="space-y-3">
       <p className="text-sm font-medium">Signed in as {connection.account}</p>
       <p className="text-sm text-muted">
-        Choose which repositories to share on GitHub. Switchyard syncs them automatically when you
+        Choose which repositories to share on GitHub. PiFi syncs them automatically when you
         return to this tab.
       </p>
       <InlineError error={error} />
@@ -656,7 +656,7 @@ export function CatalogConnect() {
         ) : flow ? (
           <div className="space-y-4">
             <p className="text-sm text-muted">
-              Enter this code on GitHub to authorize Switchyard. This page updates automatically
+              Enter this code on GitHub to authorize PiFi. This page updates automatically
               once you approve it.
             </p>
             <div className="flex flex-wrap items-center gap-3">
@@ -1037,7 +1037,7 @@ export function CatalogConnectPat() {
       }
       description={
         connection
-          ? "Choose which organizations and individual repositories to include in Switchyard."
+          ? "Choose which organizations and individual repositories to include in PiFi."
           : "Use a Classic or Fine-Grained Personal Access Token to access work organizations without installing an app."
       }
       back={back}

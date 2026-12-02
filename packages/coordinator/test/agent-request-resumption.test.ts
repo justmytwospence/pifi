@@ -4,8 +4,8 @@ import {
   type PolicyEvaluation,
   type Profile,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentService, type AgentServiceOptions } from "../src/agents/service.js";
 import { migrate, openDb } from "../src/db/index.js";
@@ -28,7 +28,7 @@ const ask: PolicyEvaluation = {
   verdict: "ASK",
   decisionId: "pol_test",
   interactionId: "int_test",
-  interactionUrl: "https://switchyard.example/code/ses_caller",
+  interactionUrl: "https://pifi.example/code/ses_caller",
 };
 let now: number;
 let store: Store;
@@ -375,7 +375,7 @@ describe("fixed tool request deadline", () => {
   });
 
   it.each([
-    new SwitchyardError("timeout", "Policy signal timed out"),
+    new PiFiError("timeout", "Policy signal timed out"),
     new DOMException("Signal timed out", "TimeoutError"),
     new DOMException("Signal aborted", "AbortError"),
   ])(
@@ -433,7 +433,7 @@ describe("final synchronous authorization and idempotence", () => {
       });
       expect(options.messages!.recordContext).not.toHaveBeenCalled();
       if (store.tasks.require(parent.id).state === "done") {
-        throw new SwitchyardError("stale_control", "Root authority changed");
+        throw new PiFiError("stale_control", "Root authority changed");
       }
     });
     expect(await service.handle("hst_test", frame())).toMatchObject({
@@ -453,7 +453,7 @@ describe("final synchronous authorization and idempotence", () => {
     expect(first).toMatchObject({ ok: true, result: { task: { state: "ready" } } });
     now += 60_000;
     options.assertAuthorization = vi.fn(() => {
-      throw new SwitchyardError("forbidden", "Root ended");
+      throw new PiFiError("forbidden", "Root ended");
     });
     expect(await service.handle("hst_test", { ...request, requestId: "req-replay" })).toEqual({
       ...first,

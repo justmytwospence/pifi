@@ -28,7 +28,7 @@ version="$(node -p "require('$root/dist-npm/package.json').version")"
 tarball="$(cd "$tmp" && npm pack "$root/dist-npm" --silent)"
 echo "packed $tarball"
 npm install -g --prefix "$tmp/prefix" "$tmp/$tarball" --silent
-bin="$tmp/prefix/bin/switchyard"
+bin="$tmp/prefix/bin/pifi"
 
 got="$("$bin" --version)"
 [[ "$got" == "$version" ]] || { echo "FAIL version: $got != $version"; exit 1; }
@@ -43,7 +43,7 @@ import { once } from "node:events";
 const [entry, tmp] = process.argv.slice(2);
 const worker = fork(entry, ["--data-dir", `${tmp}/compiled-data`], {
   execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
-  env: { ...process.env, SWITCHYARD_GITHUB_APP_CLIENT_ID: "" },
+  env: { ...process.env, PIFI_GITHUB_APP_CLIENT_ID: "" },
 });
 const exited = once(worker, "exit");
 const timeout = setTimeout(() => worker.kill("SIGKILL"), 10_000);
@@ -55,7 +55,7 @@ try {
   worker.send({ id: 1, method: "beginDeviceAuth", args: ["smoke"] });
   const reply = await response;
   assert.equal(reply.id, 1);
-  assert.match(reply.error, /SWITCHYARD_GITHUB_APP_CLIENT_ID/);
+  assert.match(reply.error, /PIFI_GITHUB_APP_CLIENT_ID/);
 } finally {
   if (worker.connected) worker.disconnect();
   try { assert.deepEqual(await exited, [0, null]); } finally { clearTimeout(timeout); }
@@ -67,7 +67,7 @@ JS
 # catalog sync, real checkout attachment and existing policy smoke use the installed package.
 cat > "$tmp/github-fixture.mjs" <<'JS'
 if (process.argv[1]?.endsWith("/catalog/worker.js") || process.argv[1]?.endsWith("/worker-entry.js")) {
-  process.env.SWITCHYARD_GITHUB_APP_CLIENT_ID = "Iv23liSmokeTest";
+  process.env.PIFI_GITHUB_APP_CLIENT_ID = "Iv23liSmokeTest";
   const fetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = new URL(input);
@@ -93,7 +93,7 @@ if (process.argv[1]?.endsWith("/catalog/worker.js") || process.argv[1]?.endsWith
     if (url.origin !== "https://api.github.com") return fetch(input, init);
     switch (url.pathname) {
       case "/user":
-        return Response.json({ id: 101, login: "switchyard-smoke" });
+        return Response.json({ id: 101, login: "pifi-smoke" });
       case "/user/installations":
         return Response.json({
           total_count: 1,
@@ -102,10 +102,10 @@ if (process.argv[1]?.endsWith("/catalog/worker.js") || process.argv[1]?.endsWith
       case "/user/installations/102/repositories":
         return Response.json({ total_count: 1, repositories: [{
           id: 103,
-          owner: { login: "switchyard-smoke" },
+          owner: { login: "pifi-smoke" },
           name: "policy-smoke",
-          full_name: "switchyard-smoke/policy-smoke",
-          html_url: "https://github.com/switchyard-smoke/policy-smoke",
+          full_name: "pifi-smoke/policy-smoke",
+          html_url: "https://github.com/pifi-smoke/policy-smoke",
           default_branch: "main",
         }] });
       default:
@@ -116,9 +116,9 @@ if (process.argv[1]?.endsWith("/catalog/worker.js") || process.argv[1]?.endsWith
 JS
 
 HOME="$tmp/home" PI_CODING_AGENT_DIR="$tmp/home/pi" \
-  SWITCHYARD_HOST_CONFIG="$tmp/home/host.json" SWITCHYARD_STATE_DIR="$tmp/home/state" \
-  SWITCHYARD_OIDC_ISSUER= SWITCHYARD_OIDC_CLIENT_ID= SWITCHYARD_PUBLIC_URL= \
-  SWITCHYARD_HOST_ENROLL_SECRET= SWITCHYARD_TRUSTED_PROXIES= SWITCHYARD_TRUSTED_ORIGINS= \
+  PIFI_HOST_CONFIG="$tmp/home/host.json" PIFI_STATE_DIR="$tmp/home/state" \
+  PIFI_OIDC_ISSUER= PIFI_OIDC_CLIENT_ID= PIFI_PUBLIC_URL= \
+  PIFI_HOST_ENROLL_SECRET= PIFI_TRUSTED_PROXIES= PIFI_TRUSTED_ORIGINS= \
   node --input-type=module - "$bin" "$port" "$tmp" <<'JS' &
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
@@ -237,7 +237,7 @@ echo "ok sign-in"
 mkdir -p "$tmp/repo"
 git -C "$tmp/repo" init -q -b main
 git -C "$tmp/repo" -c user.name=Smoke -c user.email=smoke@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m 'chore: initialize smoke repository'
-git -C "$tmp/repo" remote add origin 'https://github.com/switchyard-smoke/policy-smoke.git'
+git -C "$tmp/repo" remote add origin 'https://github.com/pifi-smoke/policy-smoke.git'
 node --input-type=module - "$port" "$tmp/data/admin.token" "$tmp/repo" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, realpathSync } from "node:fs";
@@ -283,7 +283,7 @@ const polled = await ok("POST", `${connections}/poll`, { flowId: started.flowId 
 assert.equal(polled.status, "complete");
 assert.equal(polled.connection.state, "ready");
 const project = (await ok("GET", "/api/projects")).find((p) => p.catalog?.externalId === "103");
-assert.equal(project?.repoIdentity, "https://github.com/switchyard-smoke/policy-smoke");
+assert.equal(project?.repoIdentity, "https://github.com/pifi-smoke/policy-smoke");
 assert.equal(project.defaultHostId, null);
 console.log("ok packaged catalog worker");
 const attached = await ok("POST", `/api/projects/${project.id}/checkouts`, {

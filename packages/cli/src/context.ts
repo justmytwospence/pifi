@@ -1,5 +1,5 @@
-import type { FetchLike } from "@switchyard/terminal";
-import { ApiClient } from "@switchyard/terminal";
+import type { FetchLike } from "@pifi/terminal";
+import { ApiClient } from "@pifi/terminal";
 import { type Connection, type ConnectionFlags, resolveConnection } from "./config.js";
 import type { Env } from "./paths.js";
 

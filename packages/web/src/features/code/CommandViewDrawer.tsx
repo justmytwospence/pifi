@@ -1,4 +1,4 @@
-import type { CommandView } from "@switchyard/protocol";
+import type { CommandView } from "@pifi/protocol";
 import { UINodeRenderer } from "../../components/intent/UINodeRenderer";
 import { Button } from "../../components/ui/Button";
 import { Drawer, Sheet } from "../../components/ui/Overlay";

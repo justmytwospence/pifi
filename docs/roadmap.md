@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap tracks the 2026 competitor review (Paseo, Orca, Omnigent, Ovis, Collie, omp-deck). Phase 1 shipped in v0.10.0 (session UX), phase 2 in v0.11.0 (live session control), and phase 3 in v0.12.0 (orchestration, policies and GitHub). Phase 4 shipped in v0.13.0; v0.14.0 adds the reviewed plugin-development workflow and keyboard navigation. v0.15.0 adds GitHub trackers, per-project worktree rules and Pi sessions you start yourself ([scopes.md](scopes.md), [terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)). v0.16.0 explains views and filters the Board by them, manages trackers in Settings, lets a tracker include repositories of other owners, and files sessions in worktrees Switchyard had not seen yet. v0.17.0 lists a worktree's commits in the Changes tab and diffs one commit at a time. v0.18.0 makes branches the unit of work ([model.md](model.md)): one primary session per branch, trackers that follow issues or a whole board without creating tasks, and a branch Board. It also lets a tracker only watch, archives ended sessions a branch has moved past, supports Pi 1.6, and stops ticking status panels from flooding the event log. v0.21.0 renames the vocabulary: views and trackers become [scopes](scopes.md), herdr and tmux sessions become [clients](clients.md), "terminal" means only a [terminal session](terminal-sessions.md), and the herdr and tmux plugins are client modules under `modules/`.
+This roadmap tracks the 2026 competitor review (Paseo, Orca, Omnigent, Ovis, Collie, omp-deck). Phase 1 shipped in v0.10.0 (session UX), phase 2 in v0.11.0 (live session control), and phase 3 in v0.12.0 (orchestration, policies and GitHub). Phase 4 shipped in v0.13.0; v0.14.0 adds the reviewed plugin-development workflow and keyboard navigation. v0.15.0 adds GitHub trackers, per-project worktree rules and Pi sessions you start yourself ([scopes.md](scopes.md), [terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)). v0.16.0 explains views and filters the Board by them, manages trackers in Settings, lets a tracker include repositories of other owners, and files sessions in worktrees PiFi had not seen yet. v0.17.0 lists a worktree's commits in the Changes tab and diffs one commit at a time. v0.18.0 makes branches the unit of work ([model.md](model.md)): one primary session per branch, trackers that follow issues or a whole board without creating tasks, and a branch Board. It also lets a tracker only watch, archives ended sessions a branch has moved past, supports Pi 1.6, and stops ticking status panels from flooding the event log. v0.21.0 renames the vocabulary: views and trackers become [scopes](scopes.md), herdr and tmux sessions become [clients](clients.md), "terminal" means only a [terminal session](terminal-sessions.md), and the herdr and tmux plugins are client modules under `modules/`.
 
 Each phase below is a scope, not an implementation plan. Before a phase starts, write a detailed plan against the code as it stands then, and check each assumption here against that code. Feature placement and failure behavior follow the [core/plugin ownership contract](plugin-boundaries.md).
 
@@ -20,15 +20,15 @@ Released in v0.12.0. The approved plan deferred pre-provider `model_request` enf
 
 The bridge extension registers three Pi tools, so a session can start and coordinate other work:
 
-- **`switchyard_create_task`** creates a task from inside a session. Its arguments are:
+- **`pifi_create_task`** creates a task from inside a session. Its arguments are:
   - `objective`
   - `acceptance` (a list)
   - `dependencies` (task ids)
   - `parentTaskId`, which defaults to the calling session's task
   - `hostId` and `profileId` hints
   - `notifyOnFinish` (boolean, default true)
-- **`switchyard_send`** sends a message to another session, as `steer` or `queue`.
-- **`switchyard_inbox`** reads messages addressed to this session.
+- **`pifi_send`** sends a message to another session, as `steer` or `queue`.
+- **`pifi_inbox`** reads messages addressed to this session.
 
 How the tools behave:
 - **Idempotency:** every call that changes something carries an idempotency key, the tool-call id. A retried call returns the first result instead of creating a second task or message.
@@ -51,7 +51,7 @@ How the tools behave:
 - **Verdicts:** `ALLOW`, `ASK` or `DENY`, optionally with `state_updates` that carry counters between evaluations.
 - **Phases:**
   - `tool_call` (before Pi runs a tool)
-  - `request` (a Switchyard API action by an agent)
+  - `request` (a PiFi API action by an agent)
   - `model_request` (before a provider call): deferred, not enforced
 - **Levels:** rules are evaluated per session, then per profile, then server-wide. The first non-ALLOW verdict wins, except that a session-level ALLOW can override a profile-level ASK.
 - **Rules:** written in CEL, over `tool.name`, `tool.args`, `session`, `task`, `cost` and `counters`. Built-in rules:
@@ -105,7 +105,7 @@ Each slot's content is a UI node validated against the existing zod `UINodeSchem
 
 - **Capabilities in `hello`:** clients announce their capabilities in the WebSocket `hello`. The server sends new message shapes only to clients that announced them, so old PWAs and CLIs keep working.
 - **Temporary shims** are tagged `COMPAT(name): remove after YYYY-MM-DD` and listed in `docs/compatibility.md`.
-- **`@spencerboucher/switchyard-client`:** a typed Node REST and WebSocket client prepared for publication, sharing the connection and store extracted from `packages/terminal`. Its API:
+- **`@spencerboucher/pifi-client`:** a typed Node REST and WebSocket client prepared for publication, sharing the connection and store extracted from `packages/terminal`. Its API:
   - `sessions.create`, `sessions.send`, `sessions.waitForFinish`, `sessions.transcript`
   - `tasks.create`, `tasks.list`, `tasks.waitForState`
   - `events.subscribe`, with reconnect and cursor resume
@@ -126,7 +126,7 @@ Spencer chose to defer the relay. This is not part of the Phase 4 implementation
 
 ## Session experience: the 2026-11 review
 
-A review of the session UI against Ovis, Collie, Paseo, T3 Code, opencode, Orca, Omnigent, pi-agent-dashboard and the Claude, Codex, Cursor and Conductor apps (revisions pinned in [sources.md](sources.md)) found one shape they share and Switchyard lacks: the transcript is a quiet document, everything live sits at the composer, and plugins describe what a thing is instead of shipping an opaque card.
+A review of the session UI against Ovis, Collie, Paseo, T3 Code, opencode, Orca, Omnigent, pi-agent-dashboard and the Claude, Codex, Cursor and Conductor apps (revisions pinned in [sources.md](sources.md)) found one shape they share and PiFi lacks: the transcript is a quiet document, everything live sits at the composer, and plugins describe what a thing is instead of shipping an opaque card.
 
 Principles:
 
@@ -144,7 +144,7 @@ Each phase ships and is reviewed on a deployment on its own. A phase is a scope;
 - **S1 Transcript** (on `dev` since 2026-11-26, web only). One line per tool call with typed detail; unboxed messages; a turn fold with a sentence summary; Tool activity Detailed / Normal / Summary.
 - **S2 Request dock and composer** (on `dev` since 2026-11-26, web only). A pending question, approval or plan answer is docked above the input, not in the transcript; the transcript keeps one outcome line where it happened. A plan keeps its reader in the transcript column and its answers in the dock; a form with several questions gets step chips. The "Needs input" strip goes. The input is one card with one row: a `+` menu, mic, the model and effort pills, a context ring that opens context, tokens, cost, subscription limits and Compact, and one round button (Send when idle, Stop when running with an empty draft, Send with a small Stop beside it when running with a draft). A per-device setting chooses what Send does while Pi works (Queue, the default, or Steer); Cmd/Ctrl+Enter or the `+` menu does the other. Queued messages are listed above the input. A suggested next message is a chip in the card. A tracker row above the input holds a Changes pill and the adapters' pills.
 - **S2b Session chrome** (on `dev` since 2026-11-26, web only). The desktop header is one row: title, status, then branch, host, issue and project as the width allows. On a phone the tab strip is gone: the chat fills the screen, a header button with the changed-file count opens Changes, PR and Details as one panel over the chat, and Terminal opens from the overflow menu. The panel is a history entry, so Back returns to the chat.
-- **S3 Adapter contract v2** (on `dev` since 2026-11-26; protocol, adapter-sdk, host-agent, coordinator, web). `describeTool` lives in `@switchyard/protocol`; the host adds what Pi's result says (an edit's real diff, a failed command's exit code) and an adapter's `toolView(tool, ctx)` (kind, verbs, target, counts, a detail node, `hide`) goes on top; `toolCard` stays as the legacy form. New nodes `checklist`, `facts`, `rows` and `badge`, `section.open`, and a `url` ref. New placements `composer.tracker` (title, count, status, current step, detail node) and `session.badge` (carried to the web store; S5 draws it); `composer.pill` is unchanged. `Claim.kind` and `Interaction.kind` and `toolCallId`: a question hides its tool call's row and takes number keys, an approval does neither. `session.clearQueue` and Edit queue. Unclaimed statuses are one Status tracker. Negotiation: host feature `adapterContract.v2` and client capabilities `tool.views.v1`, `ui.nodes.v2` and `adapter.trackers.v1`, with the host and the coordinator each sending version 1 shapes to a peer that did not ask for more; adapters read `ctx.features`. The contract as one type file: `packages/adapter-sdk/src/contract.ts`.
+- **S3 Adapter contract v2** (on `dev` since 2026-11-26; protocol, adapter-sdk, host-agent, coordinator, web). `describeTool` lives in `@pifi/protocol`; the host adds what Pi's result says (an edit's real diff, a failed command's exit code) and an adapter's `toolView(tool, ctx)` (kind, verbs, target, counts, a detail node, `hide`) goes on top; `toolCard` stays as the legacy form. New nodes `checklist`, `facts`, `rows` and `badge`, `section.open`, and a `url` ref. New placements `composer.tracker` (title, count, status, current step, detail node) and `session.badge` (carried to the web store; S5 draws it); `composer.pill` is unchanged. `Claim.kind` and `Interaction.kind` and `toolCallId`: a question hides its tool call's row and takes number keys, an approval does neither. `session.clearQueue` and Edit queue. Unclaimed statuses are one Status tracker. Negotiation: host feature `adapterContract.v2` and client capabilities `tool.views.v1`, `ui.nodes.v2` and `adapter.trackers.v1`, with the host and the coordinator each sending version 1 shapes to a peer that did not ask for more; adapters read `ctx.features`. The contract as one type file: `packages/adapter-sdk/src/contract.ts`.
 - **S4 pi-plugins adapters on v2** (released as pi-plugins v0.1.113 on 2026-11-26; pinned by `.github/compat-pi-plugins.json`). ask-user-question: a dock form with step chips, the tool row hidden, an outcome line. tool-gate: an approval as facts plus the command, structured from a plugin-published entry instead of title parsing, and a mode tracker. plan-mode: the reader plus dock answers, and a Plan tracker. todo: a checklist tracker (`Todo 2/5 · current step`) and grouped update rows. subagents and bg: trackers with rows (name, status, elapsed, open link), verbs for their tools, and structured job data instead of status-text parsing. Small tool-view adapters for next-prompt, issues, ship, herdr and system1.
 - **S5 Navigator and attention** (on `dev` since 2026-11-26, web only). A session row is a status mark, the title and the time, then its context, the adapters' `session.badge` words and a one-line preview (the pending question, the failure, else the first line of the last reply, all from fields the client already has). The Extensions tab is gone: extension panels and an Extensions line with the adapter diagnostics are in Details. On the Attention page a pending question looks as it does in the dock. The site screenshots were regenerated on 2026-11-26, after S4 and S5.
 

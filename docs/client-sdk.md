@@ -1,12 +1,12 @@
 # Node client SDK
 
-Install `@spencerboucher/switchyard-client` on Node 24+ (ESM). Browser clients use the browser-specific sync implementation. Supply a device bearer credential via the environment; do not embed it in source or logs:
+Install `@spencerboucher/pifi-client` on Node 24+ (ESM). Browser clients use the browser-specific sync implementation. Supply a device bearer credential via the environment; do not embed it in source or logs:
 
 ```ts
-import { SwitchyardClient, WaitError } from "@spencerboucher/switchyard-client";
-const client = new SwitchyardClient({
-  coordinatorUrl: process.env.SWITCHYARD_URL!,
-  credential: process.env.SWITCHYARD_DEVICE_CREDENTIAL!,
+import { PiFiClient, WaitError } from "@spencerboucher/pifi-client";
+const client = new PiFiClient({
+  coordinatorUrl: process.env.PIFI_URL!,
+  credential: process.env.PIFI_DEVICE_CREDENTIAL!,
 });
 try {
   const session = await client.sessions.create({

@@ -5,9 +5,9 @@ import type {
   Project,
   Scope,
   TrackedIssue,
-} from "@switchyard/protocol";
-import { findScope, openClients, sourceFollow } from "@switchyard/protocol";
-import type { ApiClient } from "@switchyard/terminal";
+} from "@pifi/protocol";
+import { findScope, openClients, sourceFollow } from "@pifi/protocol";
+import type { ApiClient } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { type Ctx, connect, printList } from "../context.js";
 import { listClients } from "./clients.js";
@@ -385,7 +385,7 @@ export async function scopesRemoveSource(ctx: Ctx, ref: string, flags: ScopeFlag
   const v = await resolveScope(api, ref);
   await api.request<Scope>("PATCH", `/api/scopes/${encodeURIComponent(v.id)}`, { source: null });
   ctx.out(
-    `Removed the GitHub source of scope ${v.name}; "switchyard scopes delete" deletes the scope`,
+    `Removed the GitHub source of scope ${v.name}; "pifi scopes delete" deletes the scope`,
   );
 }
 

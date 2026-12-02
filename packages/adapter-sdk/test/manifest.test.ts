@@ -74,11 +74,11 @@ describe("manifest", () => {
   it("loads from a directory and resolves paths", async () => {
     const dir = tmp();
     writeFileSync(
-      join(dir, "switchyard-adapter.json"),
+      join(dir, "pifi-adapter.json"),
       JSON.stringify(manifest("a", { webRenderer: "web/r.html" })),
     );
     const m = await loadManifest(dir);
-    expect(m.manifestPath).toBe(join(dir, "switchyard-adapter.json"));
+    expect(m.manifestPath).toBe(join(dir, "pifi-adapter.json"));
     expect(m.serverPath).toBe(join(dir, "server.mjs"));
     expect(m.webRendererPath).toBe(join(dir, "web/r.html"));
   });
@@ -87,7 +87,7 @@ describe("manifest", () => {
     const dir = tmp();
     await expect(loadManifest(dir)).rejects.toThrow(/cannot read manifest/);
     mkdirSync(join(dir, "b"));
-    writeFileSync(join(dir, "b", "switchyard-adapter.json"), "{nope");
+    writeFileSync(join(dir, "b", "pifi-adapter.json"), "{nope");
     await expect(loadManifest(join(dir, "b"))).rejects.toThrow(/not valid JSON/);
   });
 });

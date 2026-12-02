@@ -5,7 +5,7 @@ import rehypeMermaid from "rehype-mermaid";
 import { GITHUB, SIDEBAR } from "./src/docs-sources.ts";
 
 export default defineConfig({
-  site: process.env.SITE_URL ?? "https://switchyard-site.pages.dev",
+  site: process.env.SITE_URL ?? "https://pifi-site.pages.dev",
   trailingSlash: "always",
   redirects: {
     "/docs": "/docs/getting-started/",
@@ -18,7 +18,7 @@ export default defineConfig({
   },
   integrations: [
     starlight({
-      title: "Switchyard",
+      title: "PiFi",
       description:
         "Run Pi coding agents on your own machines, and drive them from your phone, your browser or your terminal.",
       logo: { src: "./src/assets/icon.svg" },

@@ -1,4 +1,4 @@
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import {
   ArrowLeft,
   EllipsisVertical,

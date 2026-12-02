@@ -6,7 +6,7 @@ import {
   primarySession,
   type Scope,
   type Session,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { ChevronDown, ChevronRight, GitBranch, TriangleAlert, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";

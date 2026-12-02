@@ -3,7 +3,7 @@ import {
   type Interaction,
   isInputAttentionReason,
   type Session,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 type Runtime = Session["runtime"];
 

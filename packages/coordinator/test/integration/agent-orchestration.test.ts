@@ -1,8 +1,8 @@
 // @module-tag slow
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentInbox, AgentRequestFrame, AgentResultFrame } from "@switchyard/protocol";
-import type { MockReply, MockRequest } from "@switchyard/test-fixtures";
+import type { AgentInbox, AgentRequestFrame, AgentResultFrame } from "@pifi/protocol";
+import type { MockReply, MockRequest } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../../src/services.js";
 import { FakeHost, hostSession } from "../helpers.js";
@@ -65,11 +65,11 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
           when: () => true,
           reply: (req) => {
             if (req.lastRole === "tool") {
-              if (req.lastToolName === "switchyard_inbox") {
+              if (req.lastToolName === "pifi_inbox") {
                 const inbox = toolResult<AgentInbox>(req);
                 const incoming = inbox.messages.find((message) => message.body === PRIVATE_BODY);
                 if (incoming)
-                  return call("switchyard_send", {
+                  return call("pifi_send", {
                     sessionId: incoming.senderSessionId,
                     body: REPLY_BODY,
                     mode: "queue",
@@ -80,18 +80,18 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
               return { text: DONE_TEXT };
             }
             if (
-              req.lastText.includes("[Switchyard message ") ||
-              req.lastText.includes("[Switchyard task completion ")
+              req.lastText.includes("[PiFi message ") ||
+              req.lastText.includes("[PiFi task completion ")
             )
-              return call("switchyard_inbox", {});
+              return call("pifi_inbox", {});
             if (req.lastText.includes("ORCHESTRATION_PARENT"))
-              return call("switchyard_create_task", {
+              return call("pifi_create_task", {
                 objective: CHILD_OBJECTIVE,
                 acceptance: ["Return the delegated result"],
                 notifyOnFinish: true,
               });
             if (req.lastText.includes("ORCHESTRATION_SEND"))
-              return call("switchyard_send", {
+              return call("pifi_send", {
                 sessionId: receiverId,
                 body: PRIVATE_BODY,
                 mode: "queue",
@@ -142,7 +142,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
     const completion = await waitForValue(async () => {
       const message = (await inbox(creatorId)).messages.find((m) => m.kind === "completion");
       return message?.readAt && message.deliveryState === "appended" ? message : undefined;
-    }, "completion appended in real Pi and read with switchyard_inbox");
+    }, "completion appended in real Pi and read with pifi_inbox");
     expect(completion).toMatchObject({
       senderSessionId: childRun.sessionId,
       recipientSessionId: creatorId,
@@ -171,7 +171,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
     expect(
       env.mock!.requests.some(
         (req) =>
-          req.lastToolName === "switchyard_inbox" &&
+          req.lastToolName === "pifi_inbox" &&
           toolResult<AgentInbox>(req).messages.some((message) => message.id === completion.id),
       ),
     ).toBe(true);
@@ -198,7 +198,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
     });
     const injected = nativeDeliveries(env, receiverId, received.id);
     expect(injected).toHaveLength(1);
-    expect(JSON.stringify(injected[0].content)).toContain(`Call switchyard_inbox to read it.`);
+    expect(JSON.stringify(injected[0].content)).toContain(`Call pifi_inbox to read it.`);
     expect(JSON.stringify(injected[0])).not.toContain(PRIVATE_BODY);
     expect(nativeDeliveries(env, creatorId, reply.id)).toHaveLength(1);
     expect(
@@ -222,7 +222,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
             when: () => true,
             reply: (req) =>
               req.lastRole === "user" && req.lastText.includes("RESTART_CREATE")
-                ? call("switchyard_create_task", { objective, notifyOnFinish: true }, callId)
+                ? call("pifi_create_task", { objective, notifyOnFinish: true }, callId)
                 : { text: "Create acknowledged." },
           },
         ],
@@ -275,16 +275,16 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
       try {
         await waitFor(
           () =>
-            !!captured || nativeToolResults(env, creator.id, "switchyard_create_task").length > 0,
+            !!captured || nativeToolResults(env, creator.id, "pifi_create_task").length > 0,
           "task persisted before its acknowledgement",
         );
         expect(
           captured,
-          JSON.stringify(nativeToolResults(env, creator.id, "switchyard_create_task")),
+          JSON.stringify(nativeToolResults(env, creator.id, "pifi_create_task")),
         ).toBeDefined();
         expect(captured!.result.ok, JSON.stringify(captured!.result)).toBe(true);
         expect(
-          env.mock!.requests.some((req) => req.lastToolName === "switchyard_create_task"),
+          env.mock!.requests.some((req) => req.lastToolName === "pifi_create_task"),
         ).toBe(false);
         const task = env.c.store.tasks.list().find((t) => t.objective === objective)!;
         expect(task).toBeDefined();
@@ -341,7 +341,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
           expect(env.session(creator.id).nativeHandle!.sessionFile).toBe(
             creator.nativeHandle!.sessionFile,
           );
-          priorResults = nativeToolResults(env, creator.id, "switchyard_create_task").length;
+          priorResults = nativeToolResults(env, creator.id, "pifi_create_task").length;
           // Deliberately re-emit the same logical model call through real Pi, not AgentService.
           await env.ok("POST", `/api/sessions/${creator.id}/prompt`, {
             body: { text: "RESTART_CREATE", mode: "prompt" },
@@ -350,7 +350,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
           await env.waitHostConnected();
         }
         const acknowledged = await waitForValue(() => {
-          const results = nativeToolResults(env, creator.id, "switchyard_create_task");
+          const results = nativeToolResults(env, creator.id, "pifi_create_task");
           return results.length > priorResults ? results.at(-1) : undefined;
         }, "replayed tool result persisted by real Pi");
         expect(env.session(creator.id).nativeHandle!.sessionId).toBe(nativeId);

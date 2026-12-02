@@ -1,4 +1,4 @@
-import type { GitHubViewResponse } from "@switchyard/protocol";
+import type { GitHubViewResponse } from "@pifi/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../sync/api";
 import { codeApi } from "./api";

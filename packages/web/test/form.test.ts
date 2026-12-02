@@ -1,4 +1,4 @@
-import type { Field } from "@switchyard/protocol";
+import type { Field } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   buildValues,

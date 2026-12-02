@@ -6,7 +6,7 @@ export type {
   TaskState,
   TranscriptItem,
   TranscriptPage,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 export {
   ApiClient,
   type ApiClientOptions,
@@ -20,7 +20,7 @@ export {
   type EventSubscribeOptions,
   type PromptInput,
   type PromptResponse,
-  SwitchyardClient,
+  PiFiClient,
   type TaskListQuery,
   type TranscriptQuery,
 } from "./client.js";

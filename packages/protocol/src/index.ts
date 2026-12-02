@@ -33,7 +33,7 @@ export const MIN_WEB_API_LEVEL = 1;
 export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.8.0";
 export const DEFAULT_PORT = 7400;
 export const MARKERS = {
-  done: "SWITCHYARD: DONE",
-  blocked: "SWITCHYARD: BLOCKED",
-  noChange: "SWITCHYARD: NO_CHANGE",
+  done: "PIFI: DONE",
+  blocked: "PIFI: BLOCKED",
+  noChange: "PIFI: NO_CHANGE",
 } as const;

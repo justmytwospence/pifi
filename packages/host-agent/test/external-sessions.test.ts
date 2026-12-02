@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EnrollMeta } from "@switchyard/pi-runtime";
+import type { EnrollMeta } from "@pifi/pi-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExternalSessionWatcher } from "../src/external-sessions.js";
 import { silentLogger } from "../src/logger.js";

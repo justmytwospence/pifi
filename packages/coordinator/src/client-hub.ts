@@ -7,7 +7,7 @@ import {
   type ServerToClient,
   type StreamDelta,
   WEB_API_LEVEL,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
 import type { AuthedDevice } from "./auth.js";

@@ -128,7 +128,7 @@ describe("delivery coordinator readiness fence", () => {
     f.connection(true);
     expect(await f.receipt(f.accept())).toMatchObject({ ok: true, result: { state: "queued" } });
     expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ customType: "switchyard-inbox" }),
+      expect.objectContaining({ customType: "pifi-inbox" }),
       { triggerTurn: true },
     );
   });
@@ -233,7 +233,7 @@ describe("delivery coordinator readiness fence", () => {
     f.entries.push({
       type: "custom_message",
       id: "entry",
-      customType: "switchyard-inbox",
+      customType: "pifi-inbox",
       details: {
         version: 1,
         deliveryId: f.offer.deliveryId,

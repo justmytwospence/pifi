@@ -1,4 +1,4 @@
-import type { UINode, UIRef } from "@switchyard/protocol";
+import type { UINode, UIRef } from "@pifi/protocol";
 import {
   ChevronRight,
   Circle,

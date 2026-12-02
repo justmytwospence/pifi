@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { PROTOCOL_VERSION } from "@switchyard/protocol";
+import { PROTOCOL_VERSION } from "@pifi/protocol";
 import { validRange } from "semver";
 import { z } from "zod";
 
-export const MANIFEST_FILE = "switchyard-adapter.json";
+export const MANIFEST_FILE = "pifi-adapter.json";
 
 /** Informational: shown in Settings and session details; the host does not enforce them. */
 export const ADAPTER_CAPABILITIES = [
@@ -92,7 +92,7 @@ export function parseManifest(input: unknown, path: string | null = null): Adapt
 }
 
 /**
- * Read and validate `switchyard-adapter.json`. `pathOrDir` may be the manifest file or the
+ * Read and validate `pifi-adapter.json`. `pathOrDir` may be the manifest file or the
  * directory containing it. Returns the manifest plus resolved absolute paths.
  */
 export async function loadManifest(pathOrDir: string): Promise<{

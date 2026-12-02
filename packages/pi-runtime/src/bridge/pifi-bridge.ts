@@ -1,8 +1,8 @@
 /**
- * Switchyard bridge extension, loaded into every managed Pi with `-e`.
+ * PiFi bridge extension, loaded into every managed Pi with `-e`.
  *
  * Forwards `ui_prompt_start` / `ui_prompt_end` (kinds select|confirm|input|editor|custom) as JSON
- * lines over the Unix socket named by `SWITCHYARD_BRIDGE_SOCKET`. This reveals terminal-only
+ * lines over the Unix socket named by `PIFI_BRIDGE_SOCKET`. This reveals terminal-only
  * `ctx.ui.custom()` calls (which RPC mode answers with `undefined`) and dialogs that Pi resolved
  * itself (timeout or abort). It imports only Node built-ins, is a no-op without the variable, and
  * never throws: any socket error disables forwarding for the rest of the process.
@@ -27,8 +27,8 @@ export interface BridgeMessage {
   pid: number;
 }
 
-export default function switchyardBridge(pi: any): void {
-  const socketPath = process.env.SWITCHYARD_BRIDGE_SOCKET;
+export default function pifiBridge(pi: any): void {
+  const socketPath = process.env.PIFI_BRIDGE_SOCKET;
   if (!socketPath) return;
 
   let socket: Socket | null = null;
@@ -58,7 +58,7 @@ export default function switchyardBridge(pi: any): void {
       toolPolicy,
       resourceSnapshot: snapshotRegistered,
     }),
-    policyRequired: process.env.SWITCHYARD_POLICY_REQUIRED === "1",
+    policyRequired: process.env.PIFI_POLICY_REQUIRED === "1",
   });
   const removeSnapshot = channel.registerCommand("resources.snapshot", () => {
     if (!ctx) throw new Error("Session is not ready");

@@ -1,4 +1,4 @@
-import type { MeResponse } from "@switchyard/protocol";
+import type { MeResponse } from "@pifi/protocol";
 import { create } from "zustand";
 import { startPresence } from "../presence";
 import { refreshPushSubscription } from "../push";

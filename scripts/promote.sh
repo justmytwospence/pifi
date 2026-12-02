@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promote dev to main: fast-forward origin/main to the pushed, CI-green dev HEAD, then move
-# https://switchyard.spencerboucher.com, which serves main's web app (the web-main workflow retags
+# https://pifi.spencerboucher.com, which serves main's web app (the web-main workflow retags
 # the :web-main image; this script deploys it). The backend is deployed by deploy-dev.sh.
 # A v* tag is only a public release (npm and the image), see docs/development.md, Releases.
 set -euo pipefail
@@ -26,8 +26,8 @@ for _ in $(seq 1 60); do [ "$(tag_revision web-main)" = "$SHA" ] && break; sleep
   exit 1
 }
 step "Deploying main's web app on $NUC"
-ssh "$NUC" "cd $HOMELAB && docker compose -f switchyard/docker-compose.yaml pull -q switchyard-web-main \
-  && docker compose -f switchyard/docker-compose.yaml up -d switchyard-web-main"
-REV=$(image_revision switchyard-web-main)
-[ "$REV" = "$SHA" ] || { echo "switchyard-web-main runs $REV, expected $SHA" >&2; exit 1; }
-echo "https://switchyard.$DOMAIN serves main at ${SHA:0:7}. Tag vX.Y.Z only to publish a public release."
+ssh "$NUC" "cd $HOMELAB && docker compose -f pifi/docker-compose.yaml pull -q pifi-web-main \
+  && docker compose -f pifi/docker-compose.yaml up -d pifi-web-main"
+REV=$(image_revision pifi-web-main)
+[ "$REV" = "$SHA" ] || { echo "pifi-web-main runs $REV, expected $SHA" >&2; exit 1; }
+echo "https://pifi.$DOMAIN serves main at ${SHA:0:7}. Tag vX.Y.Z only to publish a public release."

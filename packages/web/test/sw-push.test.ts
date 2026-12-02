@@ -114,7 +114,7 @@ describe("resolvedNotice", () => {
   it("falls back to /attention without a previous notification", () => {
     const n = resolvedNotice("ses_1", null);
     expect(n.options.data).toEqual({ url: "/attention", resolved: true });
-    expect(n.options.body).toBe("A Switchyard item no longer needs you.");
+    expect(n.options.body).toBe("A PiFi item no longer needs you.");
     expect(resolvedNotice("t", { title: "x", data: { url: 5 } }).options.data.url).toBe(
       "/attention",
     );

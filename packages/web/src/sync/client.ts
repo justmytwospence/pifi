@@ -2,7 +2,7 @@ import {
   CLIENT_CAPABILITIES,
   type ClientToServer,
   type ServerToClient,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { apiGet } from "./api";
 import { apiMismatch } from "./apiLevel";
 import { clearCache, loadCache, saveCache } from "./cache";

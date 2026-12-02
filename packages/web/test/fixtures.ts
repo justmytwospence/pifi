@@ -7,8 +7,8 @@ import type {
   SyncState,
   Task,
   TranscriptItem,
-} from "@switchyard/protocol";
-import { DEFAULT_TASK_POLICY } from "@switchyard/protocol";
+} from "@pifi/protocol";
+import { DEFAULT_TASK_POLICY } from "@pifi/protocol";
 
 const T0 = "2026-11-01T10:00:00.000Z";
 

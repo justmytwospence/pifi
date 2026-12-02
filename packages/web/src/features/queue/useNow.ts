@@ -1,4 +1,4 @@
-import type { NowResponse } from "@switchyard/protocol";
+import type { NowResponse } from "@pifi/protocol";
 import { useEffect, useRef } from "react";
 import { type Resource, useResource } from "../../lib/useResource";
 import { apiGet } from "../../sync/api";

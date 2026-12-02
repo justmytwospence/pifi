@@ -27,30 +27,30 @@ test("default and CI pinned checks require the exact clean counterpart", () => {
 });
 
 test("reverse current-suite CI accepts clean newer suite without circular pin equality", () => {
-  const opts = options(["--current-suite"], { CI: "true", SWITCHYARD_PI_PLUGINS_DIR: "/suite" });
+  const opts = options(["--current-suite"], { CI: "true", PIFI_PI_PLUGINS_DIR: "/suite" });
   validatePair(core, { ...suite, commit: "c".repeat(40), version: "0.1.76" }, pin, opts);
   assert.throws(() => validatePair(core, { ...suite, dirty: true }, pin, opts), /requires clean/);
 });
 
 test("dirty and mismatched development inputs are explicit and local-only", () => {
-  const opts = options(["--", "--allow-dirty"], { SWITCHYARD_PI_PLUGINS_DIR: "/suite" });
+  const opts = options(["--", "--allow-dirty"], { PIFI_PI_PLUGINS_DIR: "/suite" });
   validatePair({ ...core, dirty: true }, { ...suite, dirty: true, version: "dev" }, pin, opts);
   assert.throws(
-    () => options(["--allow-dirty"], { CI: "true", SWITCHYARD_PI_PLUGINS_DIR: "/suite" }),
+    () => options(["--allow-dirty"], { CI: "true", PIFI_PI_PLUGINS_DIR: "/suite" }),
     /local-only/,
   );
   assert.throws(
     () =>
       options(["--current-suite", "--allow-dirty"], {
         CI: "1",
-        SWITCHYARD_PI_PLUGINS_DIR: "/suite",
+        PIFI_PI_PLUGINS_DIR: "/suite",
       }),
     /local-only/,
   );
   assert.throws(() => options(["--allow-dirty"], {}), /explicit/);
   assert.throws(() => options(["--current-suite"], {}), /explicit/);
   assert.throws(() => options(["--unknown"], {}), /Unknown flag/);
-  assert.throws(() => options([], { SWITCHYARD_SKIP_REAL_PI: "1" }), /cannot skip/);
+  assert.throws(() => options([], { PIFI_SKIP_REAL_PI: "1" }), /cannot skip/);
 });
 
 test("checkout reports real root, version, commit and untracked dirty state", () => {

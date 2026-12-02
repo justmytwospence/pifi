@@ -1,8 +1,8 @@
 // @module-tag slow
 // biome-ignore-all lint/complexity/useLiteralKeys: Bracket access tests private wiring without starting Pi.
 import { EventEmitter } from "node:events";
-import type { ManagedSession } from "@switchyard/pi-runtime";
-import type { SessionStats } from "@switchyard/protocol";
+import type { ManagedSession } from "@pifi/pi-runtime";
+import type { SessionStats } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import { HostDb } from "../src/db/index.js";

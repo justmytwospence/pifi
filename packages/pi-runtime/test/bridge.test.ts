@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import bridge from "../src/bridge/switchyard-bridge.js";
+import bridge from "../src/bridge/pifi-bridge.js";
 import {
   BridgeAgentResult,
   BridgeCommand,
@@ -36,15 +36,15 @@ function fakePi() {
   };
 }
 
-const saved = process.env.SWITCHYARD_BRIDGE_SOCKET;
+const saved = process.env.PIFI_BRIDGE_SOCKET;
 afterEach(() => {
-  if (saved === undefined) delete process.env.SWITCHYARD_BRIDGE_SOCKET;
-  else process.env.SWITCHYARD_BRIDGE_SOCKET = saved;
+  if (saved === undefined) delete process.env.PIFI_BRIDGE_SOCKET;
+  else process.env.PIFI_BRIDGE_SOCKET = saved;
 });
 
 describe("bridge extension", () => {
-  it("is a no-op without SWITCHYARD_BRIDGE_SOCKET", () => {
-    delete process.env.SWITCHYARD_BRIDGE_SOCKET;
+  it("is a no-op without PIFI_BRIDGE_SOCKET", () => {
+    delete process.env.PIFI_BRIDGE_SOCKET;
     const pi = fakePi();
     bridge(pi);
     expect(pi.handlers.size).toBe(0);
@@ -57,7 +57,7 @@ describe("bridge extension", () => {
     const server = createServer((s) => JsonlReader.attach(s, (r) => lines.push(r)));
     await new Promise<void>((r) => server.listen(path, r));
     try {
-      process.env.SWITCHYARD_BRIDGE_SOCKET = path;
+      process.env.PIFI_BRIDGE_SOCKET = path;
       const pi = fakePi();
       bridge(pi);
       pi.fire("session_start", { type: "session_start" });
@@ -100,10 +100,10 @@ describe("bridge extension", () => {
       JsonlReader.attach(s, (r) => lines.push(r));
     });
     await new Promise<void>((r) => server.listen(path, r));
-    const previous = process.env.SWITCHYARD_POLICY_REQUIRED;
+    const previous = process.env.PIFI_POLICY_REQUIRED;
     try {
-      process.env.SWITCHYARD_BRIDGE_SOCKET = path;
-      process.env.SWITCHYARD_POLICY_REQUIRED = "1";
+      process.env.PIFI_BRIDGE_SOCKET = path;
+      process.env.PIFI_POLICY_REQUIRED = "1";
       const pi = fakePi();
       bridge(pi);
       pi.fire(
@@ -180,15 +180,15 @@ describe("bridge extension", () => {
       );
       pi.fire("session_shutdown", {});
     } finally {
-      if (previous === undefined) delete process.env.SWITCHYARD_POLICY_REQUIRED;
-      else process.env.SWITCHYARD_POLICY_REQUIRED = previous;
+      if (previous === undefined) delete process.env.PIFI_POLICY_REQUIRED;
+      else process.env.PIFI_POLICY_REQUIRED = previous;
       server.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("never throws when the socket is unreachable", async () => {
-    process.env.SWITCHYARD_BRIDGE_SOCKET = join(tmpdir(), "sy-missing-dir", "nope.sock");
+    process.env.PIFI_BRIDGE_SOCKET = join(tmpdir(), "sy-missing-dir", "nope.sock");
     const pi = fakePi();
     expect(() => bridge(pi)).not.toThrow();
     expect(() => pi.fire("session_start", {})).not.toThrow();

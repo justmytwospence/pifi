@@ -1,4 +1,4 @@
-# Switchyard's site
+# PiFi's site
 
 The public site: a landing page and the docs. It is an [Astro](https://astro.build) [Starlight](https://starlight.astro.build) site with its own dependencies (outside the pnpm workspace, so the product's installs and CI never load them).
 

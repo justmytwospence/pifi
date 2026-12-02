@@ -130,7 +130,7 @@ describe("runs", () => {
   it("DONE runs the checks and moves the task to Review; accept marks it Done", async () => {
     h = await setupHarness({ checks: ["npm test"] });
     const { task: tk, run } = await startRun(h);
-    await settle(h, run.sessionId!, "Fixed it.\nSWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "Fixed it.\nPIFI: DONE");
     await until(() => task(h!, tk.id).state === "review");
     const [checks] = commandsOf(h.host, "checks.run");
     expect(checks).toMatchObject({
@@ -182,7 +182,7 @@ describe("runs", () => {
   it("new attempt from Review prompts the same session with the feedback", async () => {
     h = await setupHarness();
     const { task: tk, run } = await startRun(h);
-    await settle(h, run.sessionId!, "SWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "PIFI: DONE");
     await until(() => task(h!, tk.id).state === "review");
     await h.t.admin("POST", `/api/tasks/${tk.id}/request-changes`, {
       feedback: ["Use bcrypt"],
@@ -210,7 +210,7 @@ describe("runs", () => {
   it("refuses a new attempt on a session that cannot resume unless fresh", async () => {
     h = await setupHarness();
     const { task: tk, run } = await startRun(h);
-    await settle(h, run.sessionId!, "SWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "PIFI: DONE");
     await until(() => task(h!, tk.id).state === "review");
     const s = h.t.c.store.sessions.require(run.sessionId!);
     h.t.c.store.putSession({ ...s, runtime: "stopped", nativeHandle: null });
@@ -231,7 +231,7 @@ describe("runs", () => {
     h = await setupHarness({ checks: ["npm test", "npm run lint"] });
     h.state.checkExit["npm run lint"] = 1;
     const { task: tk, run } = await startRun(h);
-    await settle(h, run.sessionId!, "SWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "PIFI: DONE");
     await until(() => task(h!, tk.id).blocked !== null);
     expect(task(h, tk.id)).toMatchObject({
       state: "in_progress",
@@ -256,7 +256,7 @@ describe("runs", () => {
   it("BLOCKED blocks the task with the agent's reason", async () => {
     h = await setupHarness({ checks: ["npm test"] });
     const { task: tk, run } = await startRun(h);
-    await settle(h, run.sessionId!, "I need credentials.\nSWITCHYARD: BLOCKED missing API key");
+    await settle(h, run.sessionId!, "I need credentials.\nPIFI: BLOCKED missing API key");
     await until(() => task(h!, tk.id).blocked !== null);
     expect(task(h, tk.id).blocked).toEqual({ reason: "missing API key" });
     expect(runOf(h, tk.id)).toMatchObject({
@@ -303,8 +303,8 @@ describe("runs", () => {
     const tk = h.t.c.store.tasks.list("automation_id = ?", [a.body.id])[0]!;
     expect(tk.origin).toMatchObject({ kind: "automation", routine: true });
     const run = await untilRun(h, tk.id, "running");
-    expect(commandsOf(h.host, "dispatch.start")[0]!.prompt).toContain("SWITCHYARD: NO_CHANGE");
-    await settle(h, run.sessionId!, "Nothing new.\nSWITCHYARD: NO_CHANGE");
+    expect(commandsOf(h.host, "dispatch.start")[0]!.prompt).toContain("PIFI: NO_CHANGE");
+    await settle(h, run.sessionId!, "Nothing new.\nPIFI: NO_CHANGE");
     await until(() => task(h!, tk.id).state === "done");
     expect(task(h, tk.id).hiddenFromBoard).toBe(true);
     expect(runOf(h, tk.id).outcome).toEqual({
@@ -346,7 +346,7 @@ describe("runs", () => {
       controlRevision: 1,
     });
     expect(prompts[0]!.text).toBe(
-      "Continue working toward the objective: Make login work. Continuation 1 of 2. End with `SWITCHYARD: DONE` when finished or `SWITCHYARD: BLOCKED <reason>`.",
+      "Continue working toward the objective: Make login work. Continuation 1 of 2. End with `PIFI: DONE` when finished or `PIFI: BLOCKED <reason>`.",
     );
     await settle(h, run.sessionId!, "More progress.");
     await until(() => commandsOf(h!.host, "session.prompt").length === 2);
@@ -540,7 +540,7 @@ describe("runs", () => {
       store.noteRunSettle(run.id);
       store.putSession({
         ...session,
-        lastAssistantText: "SWITCHYARD: DONE",
+        lastAssistantText: "PIFI: DONE",
         stats: {
           tokens: 850,
           costUsd: null,
@@ -800,14 +800,14 @@ describe("runs", () => {
     h = await setupHarness({ checks: ["npm test"] });
     h.state.checkExit["npm test"] = 2;
     const { task: tk, run } = await startRun(h, { policy: continuation() });
-    await settle(h, run.sessionId!, "SWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "PIFI: DONE");
     await until(() => commandsOf(h!.host, "session.prompt").length === 1);
     const [p] = commandsOf(h.host, "session.prompt");
     expect(p!.text).toContain("The acceptance checks failed");
     expect(p!.text).toContain("`npm test` exited 2");
     expect(runOf(h, tk.id).state).toBe("running");
     h.state.checkExit["npm test"] = 0;
-    await settle(h, run.sessionId!, "SWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "PIFI: DONE");
     await until(() => task(h!, tk.id).state === "review");
   });
 
@@ -865,7 +865,7 @@ describe("runs", () => {
     await settle(h, run.sessionId!, "Partway there.");
     await until(() => commandsOf(h!.host, "session.prompt").length === 1);
     // The continuation is still awaiting its receipt when the next settle (DONE) arrives.
-    await settle(h, run.sessionId!, "All done.\nSWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "All done.\nPIFI: DONE");
     h.state.promptGate = null;
     release();
     await until(() => task(h!, tk.id).state === "review");
@@ -884,7 +884,7 @@ describe("runs", () => {
       store.putSession({
         ...s,
         runtime: "idle",
-        lastAssistantText: "Done.\nSWITCHYARD: DONE",
+        lastAssistantText: "Done.\nPIFI: DONE",
       });
       store.noteRunSettle(run.id);
     });
@@ -937,7 +937,7 @@ describe("runs", () => {
     h = await setupHarness({ checks: ["npm test"], coordinator: { checksTimeoutMs: 200 } });
     h.override = (cmd) => (cmd.type === "checks.run" ? new Promise(() => {}) : undefined);
     const { task: tk, run } = await startRun(h);
-    await settle(h, run.sessionId!, "Fixed it.\nSWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "Fixed it.\nPIFI: DONE");
     await until(() => runOf(h!, tk.id).state === "failed");
     expect(commandsOf(h.host, "checks.run")).toHaveLength(1);
     expect(runOf(h, tk.id).outcome).toMatchObject({ kind: "failed" });
@@ -953,7 +953,7 @@ describe("runs", () => {
     h = await setupHarness({ checks: ["npm test"], coordinator: { checksTimeoutMs: 1000 } });
     h.override = (cmd) => (cmd.type === "checks.run" ? new Promise(() => {}) : undefined);
     const { task: tk, run } = await startRun(h);
-    await settle(h, run.sessionId!, "Fixed it.\nSWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "Fixed it.\nPIFI: DONE");
     await until(() => commandsOf(h!.host, "checks.run").length === 1);
     // The human takes over while the checks are still out.
     const store = h.t.c.store;

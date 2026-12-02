@@ -1,8 +1,8 @@
 import {
   NotificationSettings,
   PushSubscriptionRequest,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
@@ -37,13 +37,13 @@ export function registerPushRoutes(app: FastifyInstance, ctx: CoordinatorContext
   app.post("/api/push/test", async (req) => {
     const device = deviceOf(req);
     if (push().subscriptions(device.id).length === 0) {
-      throw new SwitchyardError("conflict", "This device has no push subscription");
+      throw new PiFiError("conflict", "This device has no push subscription");
     }
     const r = await push().sendToDevice(device.id, {
       type: "show",
-      title: "Switchyard",
-      body: "Test notification from Switchyard",
-      tag: "switchyard-test",
+      title: "PiFi",
+      body: "Test notification from PiFi",
+      tag: "pifi-test",
       url: "/settings",
       renotify: true,
     });

@@ -190,7 +190,7 @@ describe("message delivery", () => {
       type: "custom_message",
       id: "entry",
       message: {
-        customType: "switchyard-inbox",
+        customType: "pifi-inbox",
         details: {
           version: 1,
           deliveryId: f.offer.deliveryId,

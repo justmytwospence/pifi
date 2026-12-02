@@ -1,4 +1,4 @@
-# Switchyard on your tailnet only, with a real HTTPS certificate from Tailscale.
+# PiFi on your tailnet only, with a real HTTPS certificate from Tailscale.
 #
 #   cp .env.example .env   # set TS_AUTHKEY, TS_TAILNET and single sign-on
 #   docker compose up -d
@@ -7,15 +7,15 @@
 # reach https://<TS_HOSTNAME>.<TS_TAILNET>. Turn on MagicDNS and HTTPS certificates in the
 # tailnet's DNS settings first. Passkeys, push and the installed app all work with this name.
 # Guide: docs/docker-compose.md.
-name: switchyard
+name: pifi
 services:
   tailscale:
     image: tailscale/tailscale:stable
     restart: unless-stopped
-    hostname: ${TS_HOSTNAME:-switchyard}
+    hostname: ${TS_HOSTNAME:-pifi}
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:?set TS_AUTHKEY in .env}
-      TS_HOSTNAME: ${TS_HOSTNAME:-switchyard}
+      TS_HOSTNAME: ${TS_HOSTNAME:-pifi}
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
       TS_USERSPACE: "true"
@@ -23,28 +23,28 @@ services:
       - tailscale-state:/var/lib/tailscale
       - ./serve.json:/config/serve.json:ro
 
-  switchyard:
-    image: ghcr.io/justmytwospence/switchyard:0.31.1
+  pifi:
+    image: ghcr.io/justmytwospence/pifi:0.31.1
     restart: unless-stopped
     # Share the tailscale container's network: the coordinator is reachable only on your tailnet,
     # through `tailscale serve`, which connects from loopback.
     network_mode: service:tailscale
     volumes:
       # coordinator.db, admin.token and catalog-secrets/. Back it up with
-      # `docker compose exec switchyard switchyard coordinator backup /data/backup.db`.
+      # `docker compose exec pifi pifi coordinator backup /data/backup.db`.
       - data:/data
     environment:
-      SWITCHYARD_PUBLIC_URL: https://${TS_HOSTNAME:-switchyard}.${TS_TAILNET:?set TS_TAILNET in .env}
-      SWITCHYARD_TRUSTED_PROXIES: 127.0.0.1
+      PIFI_PUBLIC_URL: https://${TS_HOSTNAME:-pifi}.${TS_TAILNET:?set TS_TAILNET in .env}
+      PIFI_TRUSTED_PROXIES: 127.0.0.1
       # Single sign-on: required whenever the public URL is not localhost (docs/auth.md).
-      SWITCHYARD_OIDC_ISSUER: ${SWITCHYARD_OIDC_ISSUER:-}
-      SWITCHYARD_OIDC_CLIENT_ID: ${SWITCHYARD_OIDC_CLIENT_ID:-}
-      SWITCHYARD_OIDC_CLIENT_SECRET: ${SWITCHYARD_OIDC_CLIENT_SECRET:-}
-      SWITCHYARD_OIDC_OWNER_EMAIL: ${SWITCHYARD_OIDC_OWNER_EMAIL:-}
-      SWITCHYARD_OIDC_OWNER_SUBJECT: ${SWITCHYARD_OIDC_OWNER_SUBJECT:-}
-      SWITCHYARD_OIDC_OWNER_GROUP: ${SWITCHYARD_OIDC_OWNER_GROUP:-}
+      PIFI_OIDC_ISSUER: ${PIFI_OIDC_ISSUER:-}
+      PIFI_OIDC_CLIENT_ID: ${PIFI_OIDC_CLIENT_ID:-}
+      PIFI_OIDC_CLIENT_SECRET: ${PIFI_OIDC_CLIENT_SECRET:-}
+      PIFI_OIDC_OWNER_EMAIL: ${PIFI_OIDC_OWNER_EMAIL:-}
+      PIFI_OIDC_OWNER_SUBJECT: ${PIFI_OIDC_OWNER_SUBJECT:-}
+      PIFI_OIDC_OWNER_GROUP: ${PIFI_OIDC_OWNER_GROUP:-}
       # Optional: lets hosts started with the same secret enroll themselves.
-      SWITCHYARD_HOST_ENROLL_SECRET: ${SWITCHYARD_HOST_ENROLL_SECRET:-}
+      PIFI_HOST_ENROLL_SECRET: ${PIFI_HOST_ENROLL_SECRET:-}
     depends_on:
       - tailscale
 

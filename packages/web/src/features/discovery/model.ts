@@ -13,7 +13,7 @@ import {
   type SyncedIssue,
   type TrackedIssue,
   type Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { isActiveProject } from "../../sync/store";
 
 export interface DiscoveryContext {

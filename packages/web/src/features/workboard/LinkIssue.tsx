@@ -5,7 +5,7 @@ import {
   issueUnlinkProblem,
   type TrackedIssue,
   type Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { useMemo, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Overlay";

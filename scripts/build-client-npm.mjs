@@ -55,7 +55,7 @@ function copyDeclaration(source, target) {
     join(out, "dist/types/protocol/index.js"),
   ).replaceAll("\\", "/");
   text = text.replaceAll(
-    '"@switchyard/protocol"',
+    '"@pifi/protocol"',
     `"${protocolIndex.startsWith(".") ? protocolIndex : `./${protocolIndex}`}"`,
   );
   writeFileSync(target, text);
@@ -67,12 +67,12 @@ cpSync(join(root, "LICENSE"), join(out, "LICENSE"));
 const clientPkg = readJson(join(root, "packages/client/package.json"));
 const protocolPkg = readJson(join(root, "packages/protocol/package.json"));
 const pkg = {
-  name: "@spencerboucher/switchyard-client",
+  name: "@spencerboucher/pifi-client",
   version: readJson(join(root, "package.json")).version,
-  description: "Node.js REST and WebSocket SDK for Switchyard",
+  description: "Node.js REST and WebSocket SDK for PiFi",
   license: "MIT",
   // npm checks provenance against this.
-  repository: { type: "git", url: "git+https://github.com/justmytwospence/switchyard.git" },
+  repository: { type: "git", url: "git+https://github.com/justmytwospence/pifi.git" },
   type: "module",
   engines: { node: ">=24" },
   exports: { ".": { types: "./dist/types/index.d.ts", import: "./dist/index.js" } },
@@ -95,7 +95,7 @@ function check(directory) {
     if (item.isDirectory()) check(path);
     else if (
       /\.(?:js|ts|json)$/.test(item.name) &&
-      /["']workspace:|@switchyard\//.test(readFileSync(path, "utf8"))
+      /["']workspace:|@pifi\//.test(readFileSync(path, "utf8"))
     )
       throw new Error(`Private workspace reference in ${path}`);
   }

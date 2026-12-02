@@ -1,4 +1,4 @@
-import { PI_SUPPORTED_RANGE } from "@switchyard/protocol";
+import { PI_SUPPORTED_RANGE } from "@pifi/protocol";
 import { CircleCheck, Copy, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";

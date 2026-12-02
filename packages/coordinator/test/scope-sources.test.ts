@@ -8,11 +8,11 @@ import {
   type RepoIssueRequest,
   type RepoIssuesPageRequest,
   type Scope,
-  SwitchyardError,
+  PiFiError,
   type SyncedIssue,
   type Task,
-} from "@switchyard/protocol";
-import { FakeRepositoryProvider, fixtureRepository } from "@switchyard/test-fixtures";
+} from "@pifi/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/index.js";
 import {
@@ -135,7 +135,7 @@ beforeEach(async () => {
       repoIssue: (_cid, input) => {
         repoIssueCalls.push(input);
         const found = items.find((i) => i.number === input.number);
-        if (!found) throw new SwitchyardError("not_found", "missing");
+        if (!found) throw new PiFiError("not_found", "missing");
         return { state: repoIssueState, issue: found };
       },
     },
@@ -337,7 +337,7 @@ describe("scope source sync", () => {
     const baseSync = provider.handlers.syncIssues!;
     provider.handlers.syncIssues = (cid, input) => {
       if (input.repositories?.[0] === "other/lib") {
-        throw new SwitchyardError("internal", "boom");
+        throw new PiFiError("internal", "boom");
       }
       return baseSync(cid, input);
     };
@@ -854,7 +854,7 @@ describe("shared issue work", () => {
       items = items.map((i) =>
         i.number === input.number ? { ...i, branches: [input.branch] } : i,
       );
-      throw new SwitchyardError("timeout", "receipt lost");
+      throw new PiFiError("timeout", "receipt lost");
     };
     const previous = h.override!;
     h.override = (cmd, id) => {
@@ -1165,7 +1165,7 @@ describe("board write-back", () => {
       allowUnassigned: false,
     });
     expect(tracked(t.id)[0]!.board!.status).toBe("In progress");
-    // A person moves it back on GitHub: Switchyard does not fight them.
+    // A person moves it back on GitHub: PiFi does not fight them.
     await sync(t.id);
     expect(setStatusCalls).toHaveLength(1);
   });

@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { HostCommand } from "@switchyard/protocol";
+import type { HostCommand } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openBranch } from "../src/branches.js";
 import { enrollHost, FakeHost, until } from "./helpers.js";

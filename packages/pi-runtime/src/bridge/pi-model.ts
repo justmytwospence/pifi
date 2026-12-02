@@ -1,5 +1,5 @@
 /**
- * Model and thinking-level helpers shared by the Switchyard Pi extensions and `ManagedSession`.
+ * Model and thinking-level helpers shared by the PiFi extensions and `ManagedSession`.
  * Imports nothing, so it can be loaded by Pi next to the extensions.
  */
 

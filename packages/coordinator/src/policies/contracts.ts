@@ -4,7 +4,7 @@ import type {
   HostToolPolicyContext,
   PolicyRuleResult,
   Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 export type PolicyOwner = {
   authenticatedHostId: string;

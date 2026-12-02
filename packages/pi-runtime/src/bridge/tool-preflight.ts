@@ -45,7 +45,7 @@ function state(channel: AgentChannel): State {
   return value;
 }
 
-/** Register only names belonging to the actual Switchyard tool adapters. */
+/** Register only names belonging to the actual PiFi tool adapters. */
 export function registerAgentToolMethod(
   channel: AgentChannel,
   name: string,

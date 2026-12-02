@@ -130,7 +130,7 @@ describe("defaultDeviceName", () => {
 describe("worktree folder validation", () => {
   it("accepts repo-relative folders", () => {
     expect(worktreeDirProblem(".worktrees")).toBeNull();
-    expect(worktreeDirProblem(".git/worktrees-switchyard")).toBeNull();
+    expect(worktreeDirProblem(".git/worktrees-pifi")).toBeNull();
     expect(worktreeDirProblem(" wt ")).toBeNull();
   });
 

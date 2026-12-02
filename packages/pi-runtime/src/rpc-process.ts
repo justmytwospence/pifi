@@ -20,10 +20,10 @@ import type { BridgeEvent, PiEvent, PiUiRequest, PiUiResponseBody } from "./type
 
 /** Absolute path of the compiled bridge extension loaded into every managed Pi. */
 export function bridgeExtensionPath(): string {
-  const sibling = fileURLToPath(new URL("./bridge/switchyard-bridge.js", import.meta.url));
+  const sibling = fileURLToPath(new URL("./bridge/pifi-bridge.js", import.meta.url));
   if (existsSync(sibling)) return sibling;
   // Running from src/ (tests): use the compiled copy.
-  return fileURLToPath(new URL("../dist/bridge/switchyard-bridge.js", import.meta.url));
+  return fileURLToPath(new URL("../dist/bridge/pifi-bridge.js", import.meta.url));
 }
 
 export interface PiRpcStartOptions {
@@ -34,7 +34,7 @@ export interface PiRpcStartOptions {
   args?: string[];
   /** Extra environment, merged over `process.env`. `undefined` values remove a variable. */
   env?: Record<string, string | undefined>;
-  /** Directory for the bridge socket (default `<tmpdir>/switchyard`). */
+  /** Directory for the bridge socket (default `<tmpdir>/pifi`). */
   runtimeDir?: string;
   /** Load the bridge extension and listen on its socket (default true). */
   bridge?: boolean;
@@ -177,7 +177,7 @@ export class PiRpcProcess extends EventEmitter {
     let proc: PiRpcProcess | null = null;
     const early: Socket[] = [];
     if (useBridge) {
-      socketPath = shortSocketPath(opts.runtimeDir ?? join(tmpdir(), "switchyard"), "bridge");
+      socketPath = shortSocketPath(opts.runtimeDir ?? join(tmpdir(), "pifi"), "bridge");
       server = createServer((socket) => {
         if (proc) proc.attachBridgeSocket(socket);
         else early.push(socket);
@@ -201,8 +201,8 @@ export class PiRpcProcess extends EventEmitter {
     for (const [k, v] of Object.entries({ ...process.env, ...(opts.env ?? {}) })) {
       if (v !== undefined) env[k] = v;
     }
-    if (socketPath) env.SWITCHYARD_BRIDGE_SOCKET = socketPath;
-    else delete env.SWITCHYARD_BRIDGE_SOCKET;
+    if (socketPath) env.PIFI_BRIDGE_SOCKET = socketPath;
+    else delete env.PIFI_BRIDGE_SOCKET;
 
     const child = spawn(opts.piBin ?? "pi", args, {
       cwd: opts.cwd,
@@ -444,7 +444,7 @@ export class PiRpcProcess extends EventEmitter {
       return;
     }
     if (
-      rec.type === "switchyard_native" &&
+      rec.type === "pifi_native" &&
       this.bridgeFeatures &&
       rec.sessionId !== this.bridgeFeatures.nativeSessionId
     ) {

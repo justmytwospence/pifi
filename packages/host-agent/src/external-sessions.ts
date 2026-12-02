@@ -1,6 +1,6 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type EnrollMeta, metaPath, readEnrollMeta, socketDirs } from "@switchyard/pi-runtime";
+import { type EnrollMeta, metaPath, readEnrollMeta, socketDirs } from "@pifi/pi-runtime";
 import type { Logger } from "./logger.js";
 import type { SessionSupervisor } from "./supervisor.js";
 

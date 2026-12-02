@@ -1,31 +1,31 @@
-# Switchyard behind Caddy, with certificates from Let's Encrypt.
+# PiFi behind Caddy, with certificates from Let's Encrypt.
 #
-#   cp .env.example .env   # set SWITCHYARD_DOMAIN and single sign-on
+#   cp .env.example .env   # set PIFI_DOMAIN and single sign-on
 #   docker compose up -d
 #
 # Needs a public DNS name pointing at this machine and ports 80 and 443 reachable for the ACME
 # challenge. The coordinator publishes no port: only Caddy reaches it. Guide: docs/docker-compose.md.
-name: switchyard
+name: pifi
 services:
-  switchyard:
-    image: ghcr.io/justmytwospence/switchyard:0.31.1
+  pifi:
+    image: ghcr.io/justmytwospence/pifi:0.31.1
     restart: unless-stopped
     volumes:
       # coordinator.db, admin.token and catalog-secrets/. Back it up with
-      # `docker compose exec switchyard switchyard coordinator backup /data/backup.db`.
+      # `docker compose exec pifi pifi coordinator backup /data/backup.db`.
       - data:/data
     environment:
-      SWITCHYARD_PUBLIC_URL: https://${SWITCHYARD_DOMAIN:?set SWITCHYARD_DOMAIN in .env}
-      SWITCHYARD_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+      PIFI_PUBLIC_URL: https://${PIFI_DOMAIN:?set PIFI_DOMAIN in .env}
+      PIFI_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
       # Single sign-on: required whenever the public URL is not localhost (docs/auth.md).
-      SWITCHYARD_OIDC_ISSUER: ${SWITCHYARD_OIDC_ISSUER:-}
-      SWITCHYARD_OIDC_CLIENT_ID: ${SWITCHYARD_OIDC_CLIENT_ID:-}
-      SWITCHYARD_OIDC_CLIENT_SECRET: ${SWITCHYARD_OIDC_CLIENT_SECRET:-}
-      SWITCHYARD_OIDC_OWNER_EMAIL: ${SWITCHYARD_OIDC_OWNER_EMAIL:-}
-      SWITCHYARD_OIDC_OWNER_SUBJECT: ${SWITCHYARD_OIDC_OWNER_SUBJECT:-}
-      SWITCHYARD_OIDC_OWNER_GROUP: ${SWITCHYARD_OIDC_OWNER_GROUP:-}
+      PIFI_OIDC_ISSUER: ${PIFI_OIDC_ISSUER:-}
+      PIFI_OIDC_CLIENT_ID: ${PIFI_OIDC_CLIENT_ID:-}
+      PIFI_OIDC_CLIENT_SECRET: ${PIFI_OIDC_CLIENT_SECRET:-}
+      PIFI_OIDC_OWNER_EMAIL: ${PIFI_OIDC_OWNER_EMAIL:-}
+      PIFI_OIDC_OWNER_SUBJECT: ${PIFI_OIDC_OWNER_SUBJECT:-}
+      PIFI_OIDC_OWNER_GROUP: ${PIFI_OIDC_OWNER_GROUP:-}
       # Optional: lets hosts started with the same secret enroll themselves.
-      SWITCHYARD_HOST_ENROLL_SECRET: ${SWITCHYARD_HOST_ENROLL_SECRET:-}
+      PIFI_HOST_ENROLL_SECRET: ${PIFI_HOST_ENROLL_SECRET:-}
 
   caddy:
     image: caddy:2
@@ -35,13 +35,13 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      SWITCHYARD_DOMAIN: ${SWITCHYARD_DOMAIN}
+      PIFI_DOMAIN: ${PIFI_DOMAIN}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      switchyard:
+      pifi:
         condition: service_healthy
 
 volumes:

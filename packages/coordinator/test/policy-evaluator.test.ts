@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { PolicyContext, PolicyRule } from "@switchyard/protocol";
+import type { PolicyContext, PolicyRule } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { PolicyEvaluator } from "../src/policies/evaluator.js";
 import { policyContext, policyRule } from "./policy-evaluator-fixtures.js";

@@ -1,4 +1,4 @@
-import type { Workspace } from "@switchyard/protocol";
+import type { Workspace } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";

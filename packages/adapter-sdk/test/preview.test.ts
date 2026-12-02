@@ -7,7 +7,7 @@ import {
   AdapterPreviewSchema,
   parseAdapterPreviewFixtureJson,
   parseAdapterPreviewJson,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdapterPreview } from "../src/preview.js";
 
@@ -16,10 +16,10 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 async function adapter(server: string) {
-  const dir = await mkdtemp(join(tmpdir(), "switchyard-preview-"));
+  const dir = await mkdtemp(join(tmpdir(), "pifi-preview-"));
   dirs.push(dir);
   await writeFile(
-    join(dir, "switchyard-adapter.json"),
+    join(dir, "pifi-adapter.json"),
     JSON.stringify({
       id: "preview-test",
       version: "1.0.0",

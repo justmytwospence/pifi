@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { PROTOCOL_VERSION, SwitchyardError } from "@switchyard/protocol";
+import { PROTOCOL_VERSION, PiFiError } from "@pifi/protocol";
 import { LATEST_MIGRATION, migrationLevel } from "./db/index.js";
 
 export const DB_FILE = "coordinator.db";
@@ -45,7 +45,7 @@ export function lockHolder(dataDir: string): number | null {
 export function acquireLock(dataDir: string): void {
   const holder = lockHolder(dataDir);
   if (holder !== null && holder !== process.pid) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       `Another coordinator (pid ${holder}) is using ${dataDir}`,
     );
@@ -63,9 +63,9 @@ export function releaseLock(dataDir: string): void {
 /** Consistent online backup with `VACUUM INTO`. Safe while the coordinator runs. */
 export function backup(dataDir: string, outFile: string): { file: string; migrationLevel: number } {
   const src = dbPath(dataDir);
-  if (!existsSync(src)) throw new SwitchyardError("not_found", `No database at ${src}`);
+  if (!existsSync(src)) throw new PiFiError("not_found", `No database at ${src}`);
   const out = resolve(outFile);
-  if (existsSync(out)) throw new SwitchyardError("conflict", `${out} already exists`);
+  if (existsSync(out)) throw new PiFiError("conflict", `${out} already exists`);
   mkdirSync(dirname(out), { recursive: true });
   const db = new DatabaseSync(src);
   try {
@@ -88,19 +88,19 @@ export function restore(
 ): { restoredFrom: string; previous: string | null; migrationLevel: number } {
   const holder = lockHolder(dataDir);
   if (holder !== null) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       `Coordinator (pid ${holder}) is running on ${dataDir}; stop it before restoring`,
     );
   }
   const src = resolve(file);
-  if (!existsSync(src)) throw new SwitchyardError("not_found", `${src} does not exist`);
+  if (!existsSync(src)) throw new PiFiError("not_found", `${src} does not exist`);
   let level: number;
   const check = new DatabaseSync(src, { readOnly: true });
   try {
     const ok = check.prepare("PRAGMA integrity_check").get() as { integrity_check: string };
     if (ok.integrity_check !== "ok") {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         `Backup failed integrity check: ${ok.integrity_check}`,
       );
@@ -110,9 +110,9 @@ export function restore(
     check.close();
   }
   if (level === 0)
-    throw new SwitchyardError("invalid_request", "Not a Switchyard coordinator backup");
+    throw new PiFiError("invalid_request", "Not a PiFi coordinator backup");
   if (level > LATEST_MIGRATION) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       `Backup schema ${level} is newer than this coordinator (${LATEST_MIGRATION}); upgrade first`,
     );

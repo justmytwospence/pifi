@@ -1,4 +1,4 @@
-import type { Panel, ServerToClient, SyncState, TranscriptItem } from "@switchyard/protocol";
+import type { Panel, ServerToClient, SyncState, TranscriptItem } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { projectClientMessage, projectionIdFor } from "../src/client-projection.js";
 

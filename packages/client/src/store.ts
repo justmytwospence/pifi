@@ -19,8 +19,8 @@ import type {
   Task,
   TrackedIssue,
   Workspace,
-} from "@switchyard/protocol";
-import { canonicalEventType } from "@switchyard/protocol";
+} from "@pifi/protocol";
+import { canonicalEventType } from "@pifi/protocol";
 
 /**
  * Normalized client state of coordinator entities and its pure reducers: durable events apply

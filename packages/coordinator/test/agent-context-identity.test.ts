@@ -1,4 +1,4 @@
-import type { AgentRequestFrame, PolicyEvaluation, Profile, Session } from "@switchyard/protocol";
+import type { AgentRequestFrame, PolicyEvaluation, Profile, Session } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageService } from "../src/agents/messages.js";
 import { AgentService, type AgentServiceOptions } from "../src/agents/service.js";

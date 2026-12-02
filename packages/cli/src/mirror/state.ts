@@ -8,9 +8,9 @@ import type {
   Session,
   TrackedIssue,
   Workspace,
-} from "@switchyard/protocol";
-import { buildBranches, issueBranchSet, sessionInScope } from "@switchyard/protocol";
-import { SwitchyardClient } from "@switchyard/terminal";
+} from "@pifi/protocol";
+import { buildBranches, issueBranchSet, sessionInScope } from "@pifi/protocol";
+import { PiFiClient } from "@pifi/terminal";
 import { CliError, type ConnectionFlags, resolveConnection } from "../config.js";
 import type { Ctx } from "../context.js";
 
@@ -58,21 +58,21 @@ export function agentState(runtime: Session["runtime"]): AgentState {
   return "idle";
 }
 
-/** Connect a live client and read the mirror's view of Switchyard. */
+/** Connect a live client and read the mirror's view of PiFi. */
 export async function loadMirrorState(
   ctx: Ctx,
   flags: ConnectionFlags,
   timeoutMs = 15_000,
-): Promise<{ client: SwitchyardClient; state: () => MirrorState }> {
+): Promise<{ client: PiFiClient; state: () => MirrorState }> {
   const conn = resolveConnection(flags, ctx.env, ctx.paths);
-  const client = new SwitchyardClient({ coordinatorUrl: conn.url, credential: conn.credential });
+  const client = new PiFiClient({ coordinatorUrl: conn.url, credential: conn.credential });
   client.connect();
   await new Promise<void>((resolve, reject) => {
     if (client.store.getState().synced) return resolve();
     const timer = setTimeout(() => {
       off();
       client.close();
-      reject(new CliError("Switchyard is not reachable"));
+      reject(new CliError("PiFi is not reachable"));
     }, timeoutMs);
     const off = client.onLive(() => {
       clearTimeout(timer);
@@ -83,7 +83,7 @@ export async function loadMirrorState(
   return { client, state: () => mirrorStateOf(client) };
 }
 
-export function mirrorStateOf(client: SwitchyardClient): MirrorState {
+export function mirrorStateOf(client: PiFiClient): MirrorState {
   const s = client.store.getState();
   return {
     sessions: Object.values(s.sessions),
@@ -228,7 +228,7 @@ function capLabel(label: string): string {
   return label.length > SPACE_LABEL_MAX ? `${label.slice(0, SPACE_LABEL_MAX - 1)}…` : label;
 }
 
-/** The Switchyard space a session belongs to: its workspace, else its host and cwd. */
+/** The PiFi space a session belongs to: its workspace, else its host and cwd. */
 export function spaceKey(s: Session): string {
   return s.workspaceId ?? `cwd:${s.hostId}:${s.cwd}`;
 }

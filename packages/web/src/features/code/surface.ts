@@ -1,4 +1,4 @@
-import type { Host, Session } from "@switchyard/protocol";
+import type { Host, Session } from "@pifi/protocol";
 import { useCallback, useState } from "react";
 
 export type Surface = "chat" | "terminal";

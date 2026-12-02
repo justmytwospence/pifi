@@ -1,4 +1,4 @@
-import type { AdapterInfo, Diagnostic } from "@switchyard/protocol";
+import type { AdapterInfo, Diagnostic } from "@pifi/protocol";
 import { CircleCheck, CircleSlash, CircleX, Info, Puzzle, TriangleAlert } from "lucide-react";
 import { useMemo } from "react";
 import { Link } from "react-router";
@@ -79,7 +79,7 @@ export function AdaptersSection() {
   return (
     <SectionPage
       title="Adapters"
-      description="Adapters translate Pi extensions into Switchyard cards, panels and interactions. Each host reports its own."
+      description="Adapters translate Pi extensions into PiFi cards, panels and interactions. Each host reports its own."
     >
       <LastKnownNote />
       {diag.error !== null && !diag.loading && !diag.fatal && (

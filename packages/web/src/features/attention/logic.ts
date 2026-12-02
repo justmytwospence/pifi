@@ -1,4 +1,4 @@
-import type { AttentionItem, AttentionReason, Project, Session, Task } from "@switchyard/protocol";
+import type { AttentionItem, AttentionReason, Project, Session, Task } from "@pifi/protocol";
 
 export const ATTENTION_GROUPS: AttentionReason[] = [
   "needs_input",
@@ -41,11 +41,11 @@ export function visibleAttention(all: AttentionItem[], show: AttentionShow): Att
   return all.filter((a) => (show === "open" ? !a.acknowledgedAt : !!a.acknowledgedAt));
 }
 
-/** "project · task · session" (session only when its title differs from the task's), else "Switchyard". */
+/** "project · task · session" (session only when its title differs from the task's), else "PiFi". */
 export function attentionMeta(project?: Project, task?: Task, session?: Session): string {
   return (
     [project?.name, task?.title, session && session.title !== task?.title ? session.title : null]
       .filter(Boolean)
-      .join(" · ") || "Switchyard"
+      .join(" · ") || "PiFi"
   );
 }

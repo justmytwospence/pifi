@@ -1,4 +1,4 @@
-import type { Presence } from "@switchyard/protocol";
+import type { Presence } from "@pifi/protocol";
 
 /** Refresh a focus report this often; the coordinator's foreground lease is 45 s. */
 const EVERY_MS = 15_000;

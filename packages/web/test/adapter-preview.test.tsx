@@ -1,4 +1,4 @@
-import type { AdapterPreview as Preview } from "@switchyard/protocol";
+import type { AdapterPreview as Preview } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";

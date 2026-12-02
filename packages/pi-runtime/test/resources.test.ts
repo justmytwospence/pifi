@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { piBin, requirePi, skipRealPi } from "@switchyard/test-fixtures";
+import { piBin, requirePi, skipRealPi } from "@pifi/test-fixtures";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resourceSnapshot } from "../src/bridge/resource-snapshot.js";
 import { resolveInstalledPiResources } from "../src/resources.js";

@@ -35,7 +35,7 @@ const configuration: BridgeConfiguration = {
   features: ["agentRequests.v1", "policies.v1"],
   coordinatorConnected: true,
   policyRequired: true,
-  sessionUrl: "https://switchyard.example/sessions/ses_agent",
+  sessionUrl: "https://pifi.example/sessions/ses_agent",
 };
 const configured = {
   configured: true,
@@ -257,7 +257,7 @@ describe("ManagedSession agent bridge contract", () => {
     const lost = vi.fn();
     session.on("bridge_lost", lost);
     proc.emit("event", {
-      type: "switchyard_native",
+      type: "pifi_native",
       sessionId: "native-b",
       sessionFile: "/tmp/native-b.jsonl",
     });

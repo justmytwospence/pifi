@@ -1,4 +1,4 @@
-import type { Eligibility, Task, TaskState } from "@switchyard/protocol";
+import type { Eligibility, Task, TaskState } from "@pifi/protocol";
 import {
   Bell,
   ExternalLink,

@@ -1,4 +1,4 @@
-import { UpdateSessionLifecycleSettings } from "@switchyard/protocol";
+import { UpdateSessionLifecycleSettings } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { COORDINATOR_VERSION, type CoordinatorContext } from "../context.js";
 import { LATEST_MIGRATION, migrationLevel } from "../db/index.js";

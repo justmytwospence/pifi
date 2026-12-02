@@ -3,8 +3,8 @@ import {
   type ErrorCode,
   type HostCommandOf,
   type ReconcileResult,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { HostDb } from "./db/index.js";
 import type { Logger } from "./logger.js";
 import type { SessionSupervisor } from "./supervisor.js";
@@ -151,13 +151,13 @@ export class Dispatcher {
   private storedOutcome(row: DispatchRow): DispatchStartResult {
     if (row.state === "started" && row.result) return { ...row.result, reused: true };
     if (row.state === "failed") {
-      throw new SwitchyardError(
+      throw new PiFiError(
         row.error?.code ?? "internal",
         row.error?.message ?? "Dispatch failed",
         { ...(row.error?.details ?? {}), dispatchKey: row.dispatchKey, reused: true },
       );
     }
-    throw new SwitchyardError("conflict", `Dispatch ${row.dispatchKey} is still ${row.state}`, {
+    throw new PiFiError("conflict", `Dispatch ${row.dispatchKey} is still ${row.state}`, {
       dispatchKey: row.dispatchKey,
       state: row.state,
     });
@@ -198,7 +198,7 @@ export class Dispatcher {
         db.tx(() => this.update(key, { workspace_path: workspacePath }));
         const setup = await created.setupDone;
         if (setup.state === "failed") {
-          throw new SwitchyardError("internal", `Workspace setup failed for ${workspacePath}`, {
+          throw new PiFiError("internal", `Workspace setup failed for ${workspacePath}`, {
             setupLogTail: setup.log.slice(-2000),
           });
         }
@@ -231,12 +231,12 @@ export class Dispatcher {
       return result;
     } catch (err) {
       const body =
-        err instanceof SwitchyardError
+        err instanceof PiFiError
           ? { code: err.code, message: err.message }
           : { code: "internal" as const, message: (err as Error).message };
       log.warn({ dispatchKey: key, error: body }, "dispatch failed");
       db.tx(() => this.update(key, { state: "failed", error: JSON.stringify(body) }));
-      throw err instanceof SwitchyardError ? err : new SwitchyardError("internal", body.message);
+      throw err instanceof PiFiError ? err : new PiFiError("internal", body.message);
     }
   }
 }

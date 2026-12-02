@@ -1,4 +1,4 @@
-import { ApiClient } from "@switchyard/terminal";
+import { ApiClient } from "@pifi/terminal";
 import { describe, expect, it } from "vitest";
 import {
   hostsFolders,
@@ -42,7 +42,7 @@ describe("hosts commands", () => {
       await main(
         [
           "node",
-          "switchyard",
+          "pifi",
           "hosts",
           "location",
           "NUC",

@@ -137,13 +137,13 @@ describe("host db", () => {
 
 describe("config", () => {
   it("resolves paths from env overrides", () => {
-    expect(defaultConfigPath({ SWITCHYARD_HOST_CONFIG: "/x/host.json" })).toBe("/x/host.json");
-    expect(defaultConfigPath({}, "/home/u")).toBe("/home/u/.config/switchyard/host.json");
-    expect(defaultStateDir({ SWITCHYARD_STATE_DIR: "/s" })).toBe("/s");
+    expect(defaultConfigPath({ PIFI_HOST_CONFIG: "/x/host.json" })).toBe("/x/host.json");
+    expect(defaultConfigPath({}, "/home/u")).toBe("/home/u/.config/pifi/host.json");
+    expect(defaultStateDir({ PIFI_STATE_DIR: "/s" })).toBe("/s");
     expect(defaultStateDir({}, "darwin", "/Users/u")).toBe(
-      "/Users/u/Library/Application Support/switchyard",
+      "/Users/u/Library/Application Support/pifi",
     );
-    expect(defaultStateDir({}, "linux", "/home/u")).toBe("/home/u/.local/state/switchyard");
+    expect(defaultStateDir({}, "linux", "/home/u")).toBe("/home/u/.local/state/pifi");
     expect(hostSocketUrl("https://sy.example.com/")).toBe("wss://sy.example.com/ws/host");
     expect(hostSocketUrl("http://127.0.0.1:7400")).toBe("ws://127.0.0.1:7400/ws/host");
   });

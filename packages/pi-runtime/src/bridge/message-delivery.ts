@@ -84,7 +84,7 @@ export function createMessageDelivery(
             ? entry.message
             : null;
       if (
-        (m?.customType === "switchyard-inbox" || m?.customType === "switchyard-completion") &&
+        (m?.customType === "pifi-inbox" || m?.customType === "pifi-completion") &&
         m.details?.version === 1 &&
         m.details.deliveryId === deliveryId &&
         id(m.details.attemptId) &&
@@ -230,7 +230,7 @@ export function createMessageDelivery(
       try {
         pi.sendMessage(
           {
-            customType: offer.kind === "message" ? "switchyard-inbox" : "switchyard-completion",
+            customType: offer.kind === "message" ? "pifi-inbox" : "pifi-completion",
             content: offer.text,
             display: true,
             details: {

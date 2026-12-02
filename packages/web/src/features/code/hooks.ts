@@ -6,7 +6,7 @@ import type {
   Session,
   Task,
   Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "../../components/ui/Toast";
 import { errorMessage, isApiError } from "../../sync/api";

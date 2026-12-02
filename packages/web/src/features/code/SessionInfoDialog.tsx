@@ -1,4 +1,4 @@
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { Dialog } from "../../components/ui/Overlay";
 import { formatTime } from "../../lib/time";
 import { contextMeter } from "./model";
@@ -26,7 +26,7 @@ export function SessionInfoDialog({ session, hostLabel, open, onClose }: Session
   return (
     <Dialog open={open} onClose={onClose} title="Session info">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-        <InfoRow label="Switchyard session" value={session.id} />
+        <InfoRow label="PiFi session" value={session.id} />
         <InfoRow label="Pi session id" value={session.nativeHandle?.sessionId ?? "Not started"} />
         <InfoRow label="Session file" value={session.nativeHandle?.sessionFile ?? "None yet"} />
         <InfoRow label="Host" value={hostLabel} />

@@ -15,11 +15,11 @@ import {
   type SessionModel,
   type SlashCommand,
   type StreamDelta,
-  SwitchyardError,
+  PiFiError,
   ThinkingLevel,
   type ToolItemData,
   type TranscriptItem,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { z } from "zod";
 import { modelInfo } from "./bridge/pi-model.js";
 import type {
@@ -77,7 +77,7 @@ export interface ModelState {
 }
 
 export interface ManagedSessionOptions {
-  /** Switchyard session id (`ses_...`), stamped on every item and stream delta. */
+  /** PiFi session id (`ses_...`), stamped on every item and stream delta. */
   sessionId: string;
   /** Working directory for Pi. */
   cwd: string;
@@ -254,8 +254,8 @@ interface Block {
 }
 
 /** Pi rejecting a command is the caller's problem; Pi or its transport failing is ours. */
-export function piErrorToSwitchyard(err: PiRpcError): SwitchyardError {
-  return new SwitchyardError(
+export function piErrorToPiFi(err: PiRpcError): PiFiError {
+  return new PiFiError(
     err.kind === "rejected" ? "invalid_request" : "internal",
     err.message,
     { command: err.command, kind: err.kind },
@@ -414,7 +414,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     options?: BridgeRequestOptions,
   ): Promise<T> {
     if (!this.proc || this.proc.exited) {
-      return Promise.reject(new SwitchyardError("host_unreachable", "Bridge is not connected"));
+      return Promise.reject(new PiFiError("host_unreachable", "Bridge is not connected"));
     }
     return this.proc.bridgeRequest<T>(method, args, options);
   }
@@ -423,22 +423,22 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   async resources(): Promise<ResourceSnapshot> {
     const features = this._bridgeFeatures;
     if (!features?.capabilities.resourceSnapshot)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "The live Pi bridge does not support resource inspection",
       );
     const binding = this.resourceBinding;
     if (!binding)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Configure the live Pi bridge before resource inspection",
       );
     const result = await this.bridgeRequest("resources.snapshot", {}, { timeoutMs: 5000 });
     if (this._bridgeFeatures !== features || this.resourceBinding !== binding)
-      throw new SwitchyardError("conflict", "Bridge identity changed during resource inspection");
+      throw new PiFiError("conflict", "Bridge identity changed during resource inspection");
     const parsed = ResourceSnapshotData.safeParse(result);
     if (!parsed.success)
-      throw new SwitchyardError("invalid_request", "Invalid resource snapshot response");
+      throw new PiFiError("invalid_request", "Invalid resource snapshot response");
     return {
       ...parsed.data,
       runtimeId: features.runtimeId,
@@ -468,7 +468,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   ): Promise<unknown> {
     const features = this._bridgeFeatures;
     if (!features)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "The live bridge does not support agent requests",
       );
@@ -477,7 +477,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       args.runtimeId !== features.runtimeId ||
       args.nativeSessionId !== features.nativeSessionId
     ) {
-      throw new SwitchyardError("conflict", "Bridge configuration identity changed");
+      throw new PiFiError("conflict", "Bridge configuration identity changed");
     }
     this.resourceBinding = null;
     // A hello advertises installed capabilities, not negotiated or active protection.
@@ -494,10 +494,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     const result = await this.bridgeRequest("configure", args, options);
     // Every hello (even the same runtime/native pair) fences the old controller binding.
     if (this._bridgeFeatures !== features)
-      throw new SwitchyardError("conflict", "Bridge runtime changed during configuration");
+      throw new PiFiError("conflict", "Bridge runtime changed during configuration");
     const receipt = ConfiguredBridge.safeParse(result);
     if (!receipt.success)
-      throw new SwitchyardError("invalid_request", "Invalid bridge configure receipt");
+      throw new PiFiError("invalid_request", "Invalid bridge configure receipt");
     this._bridge = {
       version: features.version,
       runtimeId: features.runtimeId,
@@ -560,7 +560,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     if (this._native && !existsSync(this._native.sessionFile)) {
       const message = `Native session file not found: ${this._native.sessionFile}`;
       this.fail(message);
-      throw new SwitchyardError("native_session_missing", message, {
+      throw new PiFiError("native_session_missing", message, {
         sessionFile: this._native.sessionFile,
       });
     }
@@ -587,7 +587,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     } catch (err) {
       if (signal?.aborted || this.closeRequested) return this.cancelStart();
       this.fail((err as Error).message);
-      throw new SwitchyardError("internal", (err as Error).message);
+      throw new PiFiError("internal", (err as Error).message);
     }
     this.wire(this.proc);
     if (this.proc instanceof PiTerminalProcess) {
@@ -609,26 +609,26 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       );
     } catch (err) {
       if (this.detachedDuring) {
-        throw new SwitchyardError("host_unreachable", "Host agent is shutting down");
+        throw new PiFiError("host_unreachable", "Host agent is shutting down");
       }
       if (signal?.aborted || this.closeRequested) return this.cancelStart();
       const message = `Pi did not start: ${(err as Error).message}`;
       this.fail(message);
       void this.proc.close({ graceMs: 1000, termMs: 1000 });
-      throw new SwitchyardError("internal", message);
+      throw new PiFiError("internal", message);
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }
     if (!state.sessionFile) {
       this.fail("Pi reported no session file");
       void this.proc.close({ graceMs: 1000, termMs: 1000 });
-      throw new SwitchyardError("internal", "Pi reported no session file");
+      throw new PiFiError("internal", "Pi reported no session file");
     }
     if (state.sessionId !== expectedId) {
       const message = `Pi opened session ${state.sessionId} instead of ${expectedId}`;
       this.fail(message);
       void this.proc.close({ graceMs: 1000, termMs: 1000 });
-      throw new SwitchyardError(this._native ? "native_session_missing" : "internal", message);
+      throw new PiFiError(this._native ? "native_session_missing" : "internal", message);
     }
     this._native = { sessionId: state.sessionId, sessionFile: state.sessionFile };
     this.started = true;
@@ -661,7 +661,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       this.proc = await PiTerminalProcess.attach(socketPath);
     } catch (err) {
       this.fail((err as Error).message);
-      throw new SwitchyardError("internal", (err as Error).message);
+      throw new PiFiError("internal", (err as Error).message);
     }
     this.wire(this.proc);
     // A holder whose Pi had not finished starting when the last agent stopped: wait like a start.
@@ -681,7 +681,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       );
     } catch (err) {
       if (this.detachedDuring) {
-        throw new SwitchyardError("host_unreachable", "Host agent is shutting down");
+        throw new PiFiError("host_unreachable", "Host agent is shutting down");
       }
       if (signal?.aborted || this.closeRequested) return this.cancelStart();
       const exited = this.proc.exited;
@@ -691,7 +691,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       this.fail(message);
       // Never leave a holder running that nothing controls.
       await this.proc.close({ graceMs: 1000, termMs: 3000 });
-      throw new SwitchyardError("internal", message);
+      throw new PiFiError("internal", message);
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }
@@ -738,7 +738,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     if (mode === "prompt") {
       // Extension commands (`/name`) run immediately even during a run.
       if (this.busy && !text.startsWith("/")) {
-        throw new SwitchyardError("invalid_request", RUNNING_MESSAGE);
+        throw new PiFiError("invalid_request", RUNNING_MESSAGE);
       }
       if (!this.busy) this.runAssistantText = null;
       // An RPC slash command can wait on a dialog (an answer that takes as long as a person
@@ -757,7 +757,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     if (data?.disposition === "view") {
       const view = CommandView.safeParse(data.view);
       if (!view.success) {
-        throw new SwitchyardError("invalid_request", "The command returned an invalid view");
+        throw new PiFiError("invalid_request", "The command returned an invalid view");
       }
       return { disposition: "view", view: view.data };
     }
@@ -775,7 +775,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   ): Promise<{ leafId: string | null; editorText: string | null; entries: unknown[] }> {
     const proc = this.requireAlive();
     if (!(proc instanceof PiTerminalProcess)) {
-      throw new SwitchyardError("invalid_request", "Rewind needs a terminal session");
+      throw new PiFiError("invalid_request", "Rewind needs a terminal session");
     }
     const data = await this.call<any>(
       proc,
@@ -804,18 +804,18 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   async reload(): Promise<void> {
     const proc = this.requireAlive();
     if (!(proc instanceof PiTerminalProcess)) {
-      throw new SwitchyardError("invalid_request", "Reload needs a terminal session");
+      throw new PiFiError("invalid_request", "Reload needs a terminal session");
     }
     const before = this._bridgeFeatures;
     if (!before?.capabilities.resourceSnapshot)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "The live Pi bridge cannot confirm native reload completion",
       );
-    if (this.reloading) throw new SwitchyardError("conflict", "Pi reload is already in progress");
+    if (this.reloading) throw new PiFiError("conflict", "Pi reload is already in progress");
     this.reloading = true;
     const unknown = () =>
-      new SwitchyardError(
+      new PiFiError(
         "timeout",
         "Pi reload was requested but completion could not be confirmed. Check the terminal before retrying.",
       );
@@ -825,7 +825,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       const replacement = new Promise<void>((resolve, reject) => {
         const changed = (next: BridgeFeatures) => {
           if (next.nativeSessionId !== before.nativeSessionId) {
-            reject(new SwitchyardError("conflict", "Native session changed during Pi reload"));
+            reject(new PiFiError("conflict", "Native session changed during Pi reload"));
           } else if (next.runtimeId !== before.runtimeId) resolve();
         };
         const exited = () => reject(unknown());
@@ -1122,7 +1122,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
 
   private requireAlive(): PiTransport {
     if (!this.proc || this.proc.exited || !this.started) {
-      throw new SwitchyardError("invalid_request", `Session is not running (${this._runtime})`);
+      throw new PiFiError("invalid_request", `Session is not running (${this._runtime})`);
     }
     return this.proc;
   }
@@ -1135,7 +1135,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     try {
       return await proc.request<T>(cmd, timeoutMs);
     } catch (err) {
-      if (err instanceof PiRpcError) throw piErrorToSwitchyard(err);
+      if (err instanceof PiRpcError) throw piErrorToPiFi(err);
       throw err;
     }
   }
@@ -1563,7 +1563,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       case "session_info_changed":
         this.emit("title", typeof ev.name === "string" ? ev.name : null);
         break;
-      case "switchyard_native":
+      case "pifi_native":
         if (typeof ev.sessionId === "string" && typeof ev.sessionFile === "string") {
           if (this._bridgeFeatures && ev.sessionId !== this._bridgeFeatures.nativeSessionId)
             this.loseBridge();

@@ -1,5 +1,5 @@
-import type { Host, Session } from "@switchyard/protocol";
-import { isLiveRuntime } from "@switchyard/protocol";
+import type { Host, Session } from "@pifi/protocol";
+import { isLiveRuntime } from "@pifi/protocol";
 import { useFilter } from "../../prefs";
 
 /**
@@ -22,7 +22,7 @@ export function clientName(id: string): string {
 }
 
 /**
- * `herdr:default@mac-pro` -> `herdr default on Mac`: the client, on the Switchyard name of the
+ * `herdr:default@mac-pro` -> `herdr default on Mac`: the client, on the PiFi name of the
  * host it runs on (`hostName`), or else the machine name in the id.
  */
 export function clientLabel(id: string, hostName?: string | null): string {
@@ -132,7 +132,7 @@ export function sessionWhereToken(
 
 /**
  * Details' "Runs in" line for a Pi started by hand: the terminal it runs in now, or the one it
- * last ran in after it stopped (until Switchyard starts it). Null for a session Switchyard holds.
+ * last ran in after it stopped (until PiFi starts it). Null for a session PiFi holds.
  */
 export function runsIn(
   s: WhereSession & Partial<Pick<Session, "place" | "runtime">>,

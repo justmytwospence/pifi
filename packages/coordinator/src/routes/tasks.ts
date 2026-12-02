@@ -2,11 +2,11 @@ import {
   CreateTaskRequest,
   MoveTaskRequest,
   RequestChangesRequest,
-  SwitchyardError,
+  PiFiError,
   type Task,
   type TaskState,
   UpdateTaskRequest,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
@@ -69,7 +69,7 @@ export async function applyMove(
     } else {
       const session = run.sessionId ? store.sessions.get(run.sessionId) : undefined;
       if (!session || !LIVE_RUNTIMES.includes(session.runtime)) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "conflict",
           "The launch is not confirmed yet; wait for the host or pause automation instead",
         );
@@ -82,7 +82,7 @@ export async function applyMove(
     const curRun = cur.currentRunId ? store.runs.get(cur.currentRunId) : undefined;
     // Pausing or stopping was awaited: the task may have moved meanwhile, so validate again.
     if (cur.state !== plan.from) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_transition",
         `The task moved to ${STATE_LABELS[cur.state]} while this move was applied; try again`,
         { from: plan.from, current: cur.state, to },
@@ -204,7 +204,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: CoordinatorContext
     store.tx(() => {
       const task = store.tasks.require(idOf(req));
       if (task.state !== "backlog" && task.state !== "canceled") {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_transition",
           "Only Backlog or Canceled tasks can be deleted; cancel it first",
         );
@@ -229,7 +229,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: CoordinatorContext
     const body = parse(AcceptRequest, req.body);
     const task = store.tasks.require(idOf(req));
     if (task.state !== "review") {
-      throw new SwitchyardError("invalid_transition", "Only tasks in Review can be accepted");
+      throw new PiFiError("invalid_transition", "Only tasks in Review can be accepted");
     }
     return applyMove(ctx, task.id, "done", { confirm: body.confirm, accepted: true });
   });
@@ -239,7 +239,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: CoordinatorContext
     return store.tx(() => {
       const task = store.tasks.require(idOf(req));
       if (task.state !== "review") {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_transition",
           "Changes can only be requested while the task is in Review",
         );
@@ -263,7 +263,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: CoordinatorContext
     const body = parse(ReopenRequest, req.body);
     const task = store.tasks.require(idOf(req));
     if (task.state !== "done") {
-      throw new SwitchyardError("invalid_transition", "Only Done tasks can be reopened");
+      throw new PiFiError("invalid_transition", "Only Done tasks can be reopened");
     }
     return applyMove(ctx, task.id, body.to, {});
   });

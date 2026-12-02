@@ -163,7 +163,7 @@ export function createAgentChannel(options: {
     for (const e of entries) {
       if (
         e?.type === "custom" &&
-        e.customType === "switchyard-human-input" &&
+        e.customType === "pifi-human-input" &&
         typeof e.data?.humanInputId === "string"
       ) {
         result.humanInputId = e.data.humanInputId;
@@ -171,7 +171,7 @@ export function createAgentChannel(options: {
       }
       const m = e?.type === "message" || e?.type === "custom_message" ? (e.message ?? e) : null;
       if (
-        (m?.customType === "switchyard-inbox" || m?.customType === "switchyard-completion") &&
+        (m?.customType === "pifi-inbox" || m?.customType === "pifi-completion") &&
         typeof m.details?.deliveryId === "string"
       )
         result.causalMessageId = m.details.deliveryId;
@@ -290,10 +290,10 @@ export function createAgentChannel(options: {
     const existing = entries.some(
       (entry: any) =>
         entry?.type === "custom" &&
-        entry.customType === "switchyard-human-input" &&
+        entry.customType === "pifi-human-input" &&
         entry.data?.humanInputId === id,
     );
-    if (!existing) options.appendEntry("switchyard-human-input", { version: 1, humanInputId: id });
+    if (!existing) options.appendEntry("pifi-human-input", { version: 1, humanInputId: id });
     return id;
   };
   const receipt = (r: any, result: unknown, error?: any) => {

@@ -9,8 +9,8 @@ import {
   type HostToolPolicyContext,
   PolicyEvaluateRequest,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { z } from "zod";
 import type { CoordinatorLink } from "./link.js";
 
@@ -135,16 +135,16 @@ export interface AgentBrokerOptions {
 const MAX_WAIT_MS = 30_000;
 function deadlineMs(value = MAX_WAIT_MS): number {
   if (!Number.isFinite(value) || value <= 0)
-    throw new SwitchyardError("invalid_request", "A finite positive broker timeout is required");
+    throw new PiFiError("invalid_request", "A finite positive broker timeout is required");
   return Math.min(value, MAX_WAIT_MS);
 }
-function stale(): SwitchyardError {
-  return new SwitchyardError("stale_control", "Bridge identity or local binding is obsolete");
+function stale(): PiFiError {
+  return new PiFiError("stale_control", "Bridge identity or local binding is obsolete");
 }
 function body(error: unknown) {
-  return error instanceof SwitchyardError
+  return error instanceof PiFiError
     ? error.toBody()
-    : new SwitchyardError("internal", "Agent broker request failed").toBody();
+    : new PiFiError("internal", "Agent broker request failed").toBody();
 }
 
 /** Owns only the authenticated agent lane; no prompts, native RPC, outbox or session lifecycle. */
@@ -163,9 +163,9 @@ export class AgentBroker {
   }
 
   attach(session: AgentBrokerSession): AgentBrokerHandle {
-    if (this.closed) throw new SwitchyardError("host_unreachable", "Agent broker is closed");
+    if (this.closed) throw new PiFiError("host_unreachable", "Agent broker is closed");
     // Explicitly fencing a controller replacement also prevents an old handle from replying
-    // through a newly attached ManagedSession with the same Switchyard session id.
+    // through a newly attached ManagedSession with the same PiFi session id.
     this.sessions.get(session.sessionId)?.close();
     const handle = new AgentBrokerHandle(this, session);
     this.sessions.set(session.sessionId, handle);
@@ -233,7 +233,7 @@ export class AgentBrokerHandle {
   async hello(record: unknown): Promise<void> {
     const parsed = Hello.safeParse(record);
     if (!parsed.success || parsed.data.mode !== this.session.mode)
-      throw new SwitchyardError("invalid_request", "Invalid or substituted bridge hello");
+      throw new PiFiError("invalid_request", "Invalid or substituted bridge hello");
     if (this.closed) throw stale();
     this.invalidate();
     this.helloRecord = parsed.data;
@@ -262,7 +262,7 @@ export class AgentBrokerHandle {
           configuration.features.includes("agentRequests.v1") &&
           (require === "agentRequests" || this.state?.policyState === "active");
         if (!supported)
-          throw new SwitchyardError(
+          throw new PiFiError(
             "unsupported_capability",
             "The live bridge is not protected/supported",
           );
@@ -303,12 +303,12 @@ export class AgentBrokerHandle {
     );
     try {
       if (Buffer.byteLength(JSON.stringify(record)) > AGENT_FRAME_MAX_BYTES)
-        throw new SwitchyardError("invalid_request", "Agent request exceeds 128 KiB");
+        throw new PiFiError("invalid_request", "Agent request exceeds 128 KiB");
       if (frame.sessionId !== this.sessionId)
-        throw new SwitchyardError("forbidden", "Agent request does not belong to this session");
+        throw new PiFiError("forbidden", "Agent request does not belong to this session");
       this.assertBinding(frame);
       if (frame.method === "session.bind")
-        throw new SwitchyardError("forbidden", "Session binding is broker-only");
+        throw new PiFiError("forbidden", "Session binding is broker-only");
       if (
         (frame.method === "task.create" ||
           frame.method === "message.send" ||
@@ -316,30 +316,30 @@ export class AgentBrokerHandle {
           frame.receiptReplay !== undefined) &&
         !frame.toolCallId
       )
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "Tool mutation or receipt requires toolCallId",
         );
       if (frame.method === "receipt.peek" && !AgentReceiptPeekRequest.safeParse(frame.args).success)
-        throw new SwitchyardError("invalid_request", "Invalid receipt lookup arguments");
+        throw new PiFiError("invalid_request", "Invalid receipt lookup arguments");
       const policy = frame.method.startsWith("policy.");
       if (
         !this.configuration?.features.includes("agentRequests.v1") ||
         (policy && !this.configuration.features.includes("policies.v1"))
       )
-        throw new SwitchyardError("unsupported_capability", "Agent method is not negotiated");
+        throw new PiFiError("unsupported_capability", "Agent method is not negotiated");
       if (!this.configuration.coordinatorConnected || !this.broker.link.connected)
-        throw new SwitchyardError("host_unreachable", "Coordinator is disconnected");
+        throw new PiFiError("host_unreachable", "Coordinator is disconnected");
       if (this.pending.size >= 256)
-        throw new SwitchyardError("rate_limited", "Too many pending broker requests");
+        throw new PiFiError("rate_limited", "Too many pending broker requests");
       if (frame.method === "policy.status" || frame.method === "policy.cancel") {
         const decision = z.object({ decisionId: Id }).safeParse(frame.args);
         if (!decision.success)
-          throw new SwitchyardError("invalid_request", "Policy request requires decisionId");
+          throw new PiFiError("invalid_request", "Policy request requires decisionId");
         decisionId = decision.data.decisionId;
       }
       if (!policy && !this.state?.agentTools)
-        throw new SwitchyardError(
+        throw new PiFiError(
           "unsupported_capability",
           "The extension has no agent tools installed",
         );
@@ -347,7 +347,7 @@ export class AgentBrokerHandle {
       if (frame.method === "policy.evaluate") {
         const parsed = PolicyEvaluateRequest.safeParse(frame.args);
         if (!parsed.success || parsed.data.toolCallId !== frame.toolCallId)
-          throw new SwitchyardError("invalid_request", "Invalid policy evaluation or toolCallId");
+          throw new PiFiError("invalid_request", "Invalid policy evaluation or toolCallId");
         evaluation = parsed.data;
       }
       // This context was produced by the trusted local channel's native-branch scan.
@@ -355,7 +355,7 @@ export class AgentBrokerHandle {
       if (frame.method === "policy.cancel" && decisionId) this.cancelDecision(decisionId, false);
       this.pending.set(controller, decisionId);
       timer = setTimeout(
-        () => controller.abort(new SwitchyardError("timeout", "Agent request timed out")),
+        () => controller.abort(new PiFiError("timeout", "Agent request timed out")),
         this.remaining(deadline),
       );
       timer.unref();
@@ -397,7 +397,7 @@ export class AgentBrokerHandle {
       const reply = result as { verdict?: unknown; decisionId?: unknown; state?: unknown } | null;
       if (frame.method === "policy.evaluate" && reply?.verdict === "ASK") {
         if (!Id.safeParse(reply.decisionId).success)
-          throw new SwitchyardError(
+          throw new PiFiError(
             "invalid_request",
             "Policy ASK is missing its decision identity",
           );
@@ -411,7 +411,7 @@ export class AgentBrokerHandle {
         const wait = AgentToolPolicyWait.safeParse(result);
         if (wait.success) this.beginDecision(wait.data.decisionId);
         else if ((result as { type?: unknown } | null)?.type === "policy.required")
-          throw new SwitchyardError("invalid_request", "Invalid tool policy wait result");
+          throw new PiFiError("invalid_request", "Invalid tool policy wait result");
       }
       keepWaiting = frame.method === "policy.status" && reply?.state === "pending";
       if (keepWaiting && decisionId) this.beginDecision(decisionId);
@@ -451,7 +451,7 @@ export class AgentBrokerHandle {
       : await this.ready({ ...options, require: "agentRequests" });
     const generation = this.generation;
     const humanInputId = randomUUID();
-    // The helper appends switchyard-human-input before returning this receipt. The caller
+    // The helper appends pifi-human-input before returning this receipt. The caller
     // must await us before sending a native prompt; no host-side transcript fabrication.
     await this.session.bridgeRequest(
       "input.human",
@@ -488,7 +488,7 @@ export class AgentBrokerHandle {
   disconnect(): void {
     if (this.closed) return;
     for (const controller of this.pending.keys())
-      controller.abort(new SwitchyardError("host_unreachable", "Coordinator disconnected"));
+      controller.abort(new PiFiError("host_unreachable", "Coordinator disconnected"));
     this.clearDecisions();
     if (this.configuration) {
       this.configuration.coordinatorConnected = false;
@@ -516,7 +516,7 @@ export class AgentBrokerHandle {
     const timer = setTimeout(
       () =>
         controller.abort(
-          new SwitchyardError("timeout", "Agent bridge startup/reconnection timed out"),
+          new PiFiError("timeout", "Agent bridge startup/reconnection timed out"),
         ),
       this.broker.timeoutMs,
     );
@@ -529,7 +529,7 @@ export class AgentBrokerHandle {
           return;
         } catch (error) {
           this.check(generation, controller.signal);
-          if (!(error instanceof SwitchyardError) || error.code !== "host_unreachable") throw error;
+          if (!(error instanceof PiFiError) || error.code !== "host_unreachable") throw error;
           if (!this.broker.link.connected) await this.changed(deadline, controller.signal);
           else throw error;
         }
@@ -595,7 +595,7 @@ export class AgentBrokerHandle {
           policyBoundary = parsed.data;
         } catch {
           this.check(generation, signal);
-          throw new SwitchyardError(
+          throw new PiFiError(
             "forbidden",
             "Cannot verify workspace boundary for policy enforcement.",
           );
@@ -621,7 +621,7 @@ export class AgentBrokerHandle {
       this.check(generation, signal);
       const parsed = BindResult.safeParse(result);
       if (!parsed.success)
-        throw new SwitchyardError("invalid_request", "Invalid session.bind result (A.1 required)");
+        throw new PiFiError("invalid_request", "Invalid session.bind result (A.1 required)");
       bind = parsed.data;
       if (
         bind.sessionId !== this.sessionId ||
@@ -629,7 +629,7 @@ export class AgentBrokerHandle {
         bind.nativeSessionId !== hello.nativeSessionId ||
         (this.required && !bind.policyRequired)
       )
-        throw new SwitchyardError(
+        throw new PiFiError(
           "stale_control",
           "session.bind result substituted identity or protection",
         );
@@ -647,12 +647,12 @@ export class AgentBrokerHandle {
         (features.has("policies.v1") &&
           (!features.has("agentRequests.v1") || !hello.capabilities.toolPolicy))
       )
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "session.bind returned unnegotiated bridge features",
         );
       if (features.has("policies.v1") && !bind.sessionUrl)
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "Protected binding requires its coordinator session URL",
         );
@@ -677,7 +677,7 @@ export class AgentBrokerHandle {
       );
       this.check(generation, signal);
       if (!this.broker.link.connected)
-        throw new SwitchyardError("host_unreachable", "Coordinator disconnected during reconnect");
+        throw new PiFiError("host_unreachable", "Coordinator disconnected during reconnect");
       previous.coordinatorConnected = true;
       this.publish(this.policyActive(hello, bind.features) ? "active" : "unsupported");
     } else {
@@ -706,7 +706,7 @@ export class AgentBrokerHandle {
       });
       this.check(generation, signal);
       if (!this.broker.link.connected)
-        throw new SwitchyardError("host_unreachable", "Coordinator disconnected during configure");
+        throw new PiFiError("host_unreachable", "Coordinator disconnected during configure");
       const parsed = Configured.safeParse(receipt);
       const active = this.policyActive(hello, bind.features);
       const agent = bind.features.includes("agentRequests.v1");
@@ -722,13 +722,13 @@ export class AgentBrokerHandle {
           (!parsed.data.policyPhases.includes("tool_call") ||
             !parsed.data.policyPhases.includes("request")))
       )
-        throw new SwitchyardError("invalid_request", "Invalid or inconsistent configure receipt");
+        throw new PiFiError("invalid_request", "Invalid or inconsistent configure receipt");
       this.configuration = configuration;
       this.publish(parsed.data.policyState);
     }
     this.notify();
     if (this.required && this.state?.policyState !== "active")
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Required bridge policies are unavailable",
       );
@@ -759,7 +759,7 @@ export class AgentBrokerHandle {
   private remaining(deadline: number): number {
     const remaining = deadline - Date.now();
     if (remaining <= 0)
-      throw new SwitchyardError("timeout", "Agent bridge startup/reconnection timed out");
+      throw new PiFiError("timeout", "Agent bridge startup/reconnection timed out");
     return remaining;
   }
   private publish(policyState: AgentBrokerState["policyState"]): void {
@@ -814,7 +814,7 @@ export class AgentBrokerHandle {
     this.endDecision(id);
     for (const [controller, decisionId] of this.pending) {
       if (decisionId === id)
-        controller.abort(new SwitchyardError("conflict", "Policy wait canceled"));
+        controller.abort(new PiFiError("conflict", "Policy wait canceled"));
     }
     const configuration = this.configuration;
     if (!waiting || !notifyCoordinator || !configuration) return;
@@ -893,7 +893,7 @@ export class AgentBrokerHandle {
       };
       const timer = setTimeout(() => {
         cleanup();
-        reject(new SwitchyardError("timeout", "Agent bridge startup/reconnection timed out"));
+        reject(new PiFiError("timeout", "Agent bridge startup/reconnection timed out"));
       }, remaining);
       this.changes.add(wake);
       signal?.addEventListener("abort", abort, { once: true });

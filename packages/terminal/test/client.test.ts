@@ -1,14 +1,14 @@
 // @module-tag slow
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { CLIENT_CAPABILITIES } from "@switchyard/protocol";
+import { CLIENT_CAPABILITIES } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
-import { ApiRequestError, SwitchyardClient, wsUrlFor } from "../src/client.js";
+import { ApiRequestError, PiFiClient, wsUrlFor } from "../src/client.js";
 import { event, session, syncState } from "./fixtures.js";
 
 let wss: WebSocketServer | null = null;
-let client: SwitchyardClient | null = null;
+let client: PiFiClient | null = null;
 
 afterEach(async () => {
   client?.close();
@@ -36,7 +36,7 @@ describe("wsUrlFor", () => {
   });
 });
 
-describe("SwitchyardClient", () => {
+describe("PiFiClient", () => {
   it("authenticates with bearer, syncs from a snapshot, applies events, handles force_logout", async () => {
     const received: unknown[] = [];
     let auth: string | undefined;
@@ -58,7 +58,7 @@ describe("SwitchyardClient", () => {
       });
     });
     const port = (wss.address() as AddressInfo).port;
-    client = new SwitchyardClient({
+    client = new PiFiClient({
       coordinatorUrl: `http://127.0.0.1:${port}`,
       credential: "cred-1",
     });
@@ -102,7 +102,7 @@ describe("SwitchyardClient", () => {
       });
     });
     const port = (wss.address() as AddressInfo).port;
-    client = new SwitchyardClient({
+    client = new PiFiClient({
       coordinatorUrl: `http://127.0.0.1:${port}`,
       credential: "c",
       random: () => 0,
@@ -113,7 +113,7 @@ describe("SwitchyardClient", () => {
   });
 
   it("maps API errors", async () => {
-    client = new SwitchyardClient({
+    client = new PiFiClient({
       coordinatorUrl: "http://coord",
       credential: "c",
       fetch: async () =>
@@ -153,7 +153,7 @@ describe("SwitchyardClient", () => {
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     try {
       const port = (server.address() as AddressInfo).port;
-      client = new SwitchyardClient({
+      client = new PiFiClient({
         coordinatorUrl: `http://127.0.0.1:${port}`,
         credential: "c",
         random: () => 0,

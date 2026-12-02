@@ -1,4 +1,4 @@
-import { newId, Profile, ProfileInput, SwitchyardError } from "@switchyard/protocol";
+import { newId, Profile, ProfileInput, PiFiError } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
@@ -68,11 +68,11 @@ export function registerProfileRoutes(app: FastifyInstance, ctx: CoordinatorCont
     return ctx.store.tx(() => {
       ctx.store.profiles.require(id);
       if (ctx.store.profiles.count() <= 1) {
-        throw new SwitchyardError("conflict", "At least one profile is required");
+        throw new PiFiError("conflict", "At least one profile is required");
       }
       const users = ctx.store.projects.list().filter((p) => p.defaultProfileId === id);
       if (users.length > 0) {
-        throw new SwitchyardError("conflict", "Profile is the default of a project", {
+        throw new PiFiError("conflict", "Profile is the default of a project", {
           projectIds: users.map((p) => p.id),
         });
       }

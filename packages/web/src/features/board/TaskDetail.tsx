@@ -1,4 +1,4 @@
-import type { Eligibility, Priority, Run, Task } from "@switchyard/protocol";
+import type { Eligibility, Priority, Run, Task } from "@pifi/protocol";
 import {
   CircleAlert,
   CircleCheck,
@@ -326,7 +326,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
             offlineHost.connectivity === "reconnecting" ? "reconnecting" : "unreachable"
           }
           lastSeenAt={offlineHost.lastSeenAt}
-          detail="The run keeps its last known state. Switchyard does not restart it on another host."
+          detail="The run keeps its last known state. PiFi does not restart it on another host."
         />
       )}
 
@@ -558,7 +558,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
         {host && !host.piCompatible && (
           <UnsupportedCapability
             capability="Running on this host"
-            reason={`Pi ${host.piVersion ?? "(unknown version)"} on ${host.name} is not compatible with Switchyard.`}
+            reason={`Pi ${host.piVersion ?? "(unknown version)"} on ${host.name} is not compatible with PiFi.`}
           />
         )}
       </Section>

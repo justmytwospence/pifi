@@ -5,7 +5,7 @@ import {
   type PolicyRule,
   type Profile,
   type Session,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";

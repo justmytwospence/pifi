@@ -1,4 +1,4 @@
-import type { SlashCommand } from "@switchyard/protocol";
+import type { SlashCommand } from "@pifi/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { codeApi } from "./api";
 

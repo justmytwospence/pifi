@@ -1,4 +1,4 @@
-import type { PushPayload } from "@switchyard/protocol";
+import type { PushPayload } from "@pifi/protocol";
 
 /** Pure push helpers for the service worker (kept out of sw.ts so Node tests can import them). */
 
@@ -6,9 +6,9 @@ type Show = Extract<PushPayload, { type: "show" }>;
 
 export const FALLBACK_PUSH: Show = {
   type: "show",
-  title: "Switchyard",
-  body: "Something changed. Open Switchyard to see it.",
-  tag: "switchyard",
+  title: "PiFi",
+  body: "Something changed. Open PiFi to see it.",
+  tag: "pifi",
   url: "/attention",
   renotify: false,
 };
@@ -67,7 +67,7 @@ export function resolvedNotice(tag: string, prev: { title: string; data: unknown
     options: {
       body: prev?.title
         ? `${prev.title} no longer needs you.`
-        : "A Switchyard item no longer needs you.",
+        : "A PiFi item no longer needs you.",
       tag,
       silent: true,
       renotify: false,

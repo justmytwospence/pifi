@@ -1,8 +1,8 @@
 // @module-tag slow
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Workspace } from "@switchyard/protocol";
-import { fixtureRepository, makeRepo } from "@switchyard/test-fixtures";
+import type { Workspace } from "@pifi/protocol";
+import { fixtureRepository, makeRepo } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { git, Integration, tempDir, worktreePaths } from "./harness.js";
 
@@ -123,7 +123,7 @@ describe("worktrees via the API", { timeout: 120_000 }, () => {
   });
 
   it("uses the project's worktree folder: worktreeDir 'wt' creates <repo>/wt/feat-x", async () => {
-    const repository = fixtureRepository("switchyard-fixture", "wt-folder");
+    const repository = fixtureRepository("pifi-fixture", "wt-folder");
     const repo = makeRepo({ remote: repository.cloneUrl });
     try {
       const listed = await env.listProject(repository);
@@ -167,9 +167,9 @@ describe("worktrees via the API", { timeout: 120_000 }, () => {
       });
       expect(patched.status).toBe(400);
       const ok = await env.ok("PATCH", `/api/projects/${project.id}`, {
-        body: { worktreeDir: ".git/worktrees-switchyard" },
+        body: { worktreeDir: ".git/worktrees-pifi" },
       });
-      expect(ok.worktreeDir).toBe(".git/worktrees-switchyard");
+      expect(ok.worktreeDir).toBe(".git/worktrees-pifi");
 
       await env.ok("POST", `/api/workspaces/${ws.id}/remove`, {
         body: { force: { dirty: true, unmerged: true } },

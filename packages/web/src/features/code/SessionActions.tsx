@@ -3,7 +3,7 @@ import {
   isInputAttentionReason,
   primarySession,
   type TrackedIssue,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { type ReactNode, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../../components/ui/Button";

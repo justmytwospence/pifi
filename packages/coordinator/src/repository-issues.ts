@@ -7,9 +7,9 @@ import {
   type RepoIssuesPage,
   RepoIssuesPageResult,
   repoIdentityUrl,
-  SwitchyardError,
+  PiFiError,
   type SyncedIssue,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { resolveIssueWork } from "./issue-work.js";
 import { getService, requireService } from "./services.js";
@@ -21,7 +21,7 @@ export class RepositoryIssuesService {
   private repository(projectId: string) {
     const project = this.ctx.store.projects.require(projectId);
     const parsed = parseRepoIdentity(project.repoIdentity);
-    if (!parsed) throw new SwitchyardError("invalid_request", "Project is not a GitHub repository");
+    if (!parsed) throw new PiFiError("invalid_request", "Project is not a GitHub repository");
     return { project, authority: parsed.authority, repository: parsed.repository };
   }
 
@@ -33,14 +33,14 @@ export class RepositoryIssuesService {
     const catalog = getService(this.ctx, "catalog");
     const provider = catalog?.provider;
     if (!catalog || !provider?.[method]) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "GitHub repository issues are unavailable",
       );
     }
     const resolved = catalog.resolveProjectConnection(project);
     if (!resolved) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Connect GitHub in Settings › Projects to access repository issues",
       );
@@ -57,7 +57,7 @@ export class RepositoryIssuesService {
       (authority &&
         project.repoIdentity.toLowerCase() !== repoIdentityUrl(authority, repository).toLowerCase())
     )
-      throw new SwitchyardError("conflict", "Project repository changed while reading issues");
+      throw new PiFiError("conflict", "Project repository changed while reading issues");
   }
 
   private item(projectId: string, issue: SyncedIssue): RepoIssueItem {
@@ -83,7 +83,7 @@ export class RepositoryIssuesService {
     this.verify(projectId, repository);
     const page = RepoIssuesPageResult.parse(raw);
     if (page.items.some((i) => i.repository.toLowerCase() !== repository.toLowerCase()))
-      throw new SwitchyardError("conflict", "Provider returned an issue from another repository");
+      throw new PiFiError("conflict", "Provider returned an issue from another repository");
     return {
       items: page.items.map((i) => this.item(projectId, i)),
       nextCursor: page.nextCursor,
@@ -102,7 +102,7 @@ export class RepositoryIssuesService {
           "repoIssue",
         );
         const changed = () =>
-          new SwitchyardError(
+          new PiFiError(
             "conflict",
             "The issue changed or is no longer open; refresh the repository issues and try again",
           );
@@ -110,7 +110,7 @@ export class RepositoryIssuesService {
         try {
           raw = await provider.repoIssue!(connectionId, { repository, number });
         } catch (err) {
-          if (err instanceof SwitchyardError && err.code === "not_found") throw changed();
+          if (err instanceof PiFiError && err.code === "not_found") throw changed();
           throw err;
         }
         const { state, issue } = RepoIssueResult.parse(raw);

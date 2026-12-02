@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import type { CheckResult, ChecksResult } from "@switchyard/protocol";
+import type { CheckResult, ChecksResult } from "@pifi/protocol";
 
 export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 export const OUTPUT_TAIL_BYTES = 8 * 1024;

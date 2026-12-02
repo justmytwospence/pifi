@@ -1,4 +1,4 @@
-import type { Eligibility, Run, Task, TaskPolicyPatch, TaskState } from "@switchyard/protocol";
+import type { Eligibility, Run, Task, TaskPolicyPatch, TaskState } from "@pifi/protocol";
 import { apiDelete, apiGet, apiPatch, apiPost, isApiError } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 

@@ -55,7 +55,7 @@ function startHolder(
   };
   const child = spawn(process.execPath, [holderScriptPath()], {
     stdio: ["ignore", "ignore", "inherit"],
-    env: { ...process.env, SWITCHYARD_HOLDER_CONFIG: JSON.stringify(cfg) },
+    env: { ...process.env, PIFI_HOLDER_CONFIG: JSON.stringify(cfg) },
   });
   const done = new Promise<number | null>((resolve) => child.once("exit", (c) => resolve(c)));
   holders.push({ child, done, socketPath });

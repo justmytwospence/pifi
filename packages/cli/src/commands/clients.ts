@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
-import type { Client, ClientBindingInput, Scope } from "@switchyard/protocol";
-import { clientOpen, findScope } from "@switchyard/protocol";
-import type { ApiClient } from "@switchyard/terminal";
+import type { Client, ClientBindingInput, Scope } from "@pifi/protocol";
+import { clientOpen, findScope } from "@pifi/protocol";
+import type { ApiClient } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { ago, type Ctx, connect, printList } from "../context.js";
 import { isUnknownRoute } from "../mirror/binding.js";
@@ -88,7 +88,7 @@ export async function recordBinding(
   }
 }
 
-/** `switchyard clients list` */
+/** `pifi clients list` */
 export async function clientsList(ctx: Ctx, flags: ClientFlags): Promise<void> {
   const { api } = connect(ctx, flags);
   const [clients, scopes] = await Promise.all([listClients(api), api.get<Scope[]>("/api/scopes")]);
@@ -103,11 +103,11 @@ export async function clientsList(ctx: Ctx, flags: ClientFlags): Promise<void> {
       String(t.shows?.length ?? 0),
       clientOpen(t) ? `seen ${ago(t.lastSeenAt)}` : "not running",
     ]),
-    "No clients yet: start a herdr or tmux session with the Switchyard plugin.",
+    "No clients yet: start a herdr or tmux session with the PiFi plugin.",
   );
 }
 
-/** `switchyard clients bind <client> --scope <name> | --all | --none` */
+/** `pifi clients bind <client> --scope <name> | --all | --none` */
 export async function clientsBind(ctx: Ctx, ref: string, flags: ClientFlags): Promise<void> {
   const { api } = connect(ctx, flags);
   const binding = await bindingFromFlags(api, flags);
@@ -119,7 +119,7 @@ export async function clientsBind(ctx: Ctx, ref: string, flags: ClientFlags): Pr
   ctx.out(`${t.id} mirrors ${mirrorText(t, scopes)}`);
 }
 
-/** `switchyard clients forget <client>`: drop a client and its binding. */
+/** `pifi clients forget <client>`: drop a client and its binding. */
 export async function clientsForget(ctx: Ctx, ref: string, flags: ClientFlags): Promise<void> {
   const { api } = connect(ctx, flags);
   const id = resolveClientRef(ref, await listClients(api));

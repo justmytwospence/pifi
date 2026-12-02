@@ -5,7 +5,7 @@ import {
   AgentToolPolicyWait,
   canonicalPolicyJson,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../src/services.js";
 import {

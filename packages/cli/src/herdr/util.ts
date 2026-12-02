@@ -6,10 +6,10 @@ import { CliError } from "../config.js";
 import type { Env } from "../paths.js";
 import { type HerdrCall, herdrSessionName } from "./client.js";
 
-/** `${XDG_STATE_HOME:-~/.local/state}/switchyard-herdr` */
+/** `${XDG_STATE_HOME:-~/.local/state}/pifi-herdr` */
 export function herdrStateDir(env: Env = process.env, home = homedir()): string {
   const xdg = env.XDG_STATE_HOME?.trim();
-  return join(xdg || join(home, ".local", "state"), "switchyard-herdr");
+  return join(xdg || join(home, ".local", "state"), "pifi-herdr");
 }
 
 /** State of the mirror for this herdr session: `<state>/<herdr session>`. */
@@ -21,11 +21,11 @@ export function sessionStateDir(env: Env = process.env): string {
 
 /** The stable launcher path used in typed commands and resume commands. */
 export function stableLauncherPath(env: Env = process.env): string {
-  return env.SWITCHYARD_HERDR_LAUNCHER || join(herdrStateDir(env), "switchyard-herdr");
+  return env.PIFI_HERDR_LAUNCHER || join(herdrStateDir(env), "pifi-herdr");
 }
 
 /**
- * Write `<stateRoot>/switchyard-herdr`, which runs the current plugin's launcher. herdr's resume
+ * Write `<stateRoot>/pifi-herdr`, which runs the current plugin's launcher. herdr's resume
  * commands must start with a plain command name, and plugin directories change on update, so
  * panes always go through this file.
  */
@@ -38,13 +38,13 @@ export function writeStableLauncher(
     throw new CliError("Plugin path contains an apostrophe");
   }
   mkdirSync(stateRoot, { recursive: true, mode: 0o700 });
-  const path = join(stateRoot, "switchyard-herdr");
+  const path = join(stateRoot, "pifi-herdr");
   // Not Homebrew's versioned Cellar directory: it is gone after the next `brew upgrade node`.
   const nodeDir = dirname(stableNodePath(execPath));
   if (nodeDir.includes("'")) throw new CliError("Node path contains an apostrophe");
   writeFileSync(
     path,
-    `#!/bin/sh\n# Panes run under the user's shell rc, which may put another node first.\nPATH='${nodeDir}':"$PATH"\nexport PATH\nexec sh '${pluginRoot}/switchyard-herdr.sh' "$@"\n`,
+    `#!/bin/sh\n# Panes run under the user's shell rc, which may put another node first.\nPATH='${nodeDir}':"$PATH"\nexport PATH\nexec sh '${pluginRoot}/pifi-herdr.sh' "$@"\n`,
     {
       mode: 0o755,
     },

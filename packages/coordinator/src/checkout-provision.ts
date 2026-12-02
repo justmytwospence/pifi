@@ -8,8 +8,8 @@ import {
   type Host,
   type Project,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { isLoopbackUrl } from "./owner.js";
 import { getService } from "./services.js";
@@ -58,7 +58,7 @@ function contains(directory: string, path: string) {
 
 function inspected(info: CheckoutInfo): CheckoutInfo {
   if (!absolute(info.root) || !absolute(info.commonDir) || !info.defaultBranch) {
-    throw new SwitchyardError("conflict", "The host did not report a usable checkout");
+    throw new PiFiError("conflict", "The host did not report a usable checkout");
   }
   return info;
 }
@@ -73,15 +73,15 @@ function sameRepository(a: CatalogRepository, b: CatalogRepository) {
 }
 
 function changed() {
-  return new SwitchyardError(
+  return new PiFiError(
     "conflict",
     "The checkout preview changed. Check checkout status and preview again.",
   );
 }
 
-function unknownCheckout(err: unknown): err is SwitchyardError {
+function unknownCheckout(err: unknown): err is PiFiError {
   return (
-    err instanceof SwitchyardError &&
+    err instanceof PiFiError &&
     !!err.details &&
     typeof err.details === "object" &&
     "checkCheckoutStatus" in err.details &&
@@ -99,7 +99,7 @@ export class CheckoutProvisionService {
   private catalog() {
     const catalog = getService(this.ctx, "catalog");
     if (!catalog)
-      throw new SwitchyardError("unsupported_capability", "Git provider catalog is unavailable");
+      throw new PiFiError("unsupported_capability", "Git provider catalog is unavailable");
     return catalog;
   }
 
@@ -111,14 +111,14 @@ export class CheckoutProvisionService {
 
   private host(hostId: string): Host {
     const host = this.ctx.store.hosts.require(hostId);
-    if (host.revokedAt) throw new SwitchyardError("forbidden", "This host was revoked");
+    if (host.revokedAt) throw new PiFiError("forbidden", "This host was revoked");
     requireConnected(this.ctx, hostId);
     return host;
   }
 
   private requireProvision(hostId: string) {
     if (!this.ctx.hostHub.supportsCheckoutProvision(hostId)) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Update the host agent to prepare a checkout, or attach an existing checkout by path",
       );
@@ -128,7 +128,7 @@ export class CheckoutProvisionService {
   private requireSecureGrantTransport() {
     const url = new URL(this.ctx.config.publicUrl);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackUrl(url.href))) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Configure HTTPS before using this coordinator to clone repositories",
       );
@@ -171,7 +171,7 @@ export class CheckoutProvisionService {
     if (absolute(path) && this.ctx.hostHub.supportsCheckoutProvision(hostId)) {
       const result = await this.locate(hostId, path);
       if (!result)
-        throw new SwitchyardError("not_a_git_repo", "The path is not in an available checkout");
+        throw new PiFiError("not_a_git_repo", "The path is not in an available checkout");
       return result.checkout;
     }
     return inspected(await inspectCheckout(this.ctx, hostId, path));
@@ -204,7 +204,7 @@ export class CheckoutProvisionService {
         }
       } catch (err) {
         if (
-          !(err instanceof SwitchyardError) ||
+          !(err instanceof PiFiError) ||
           !["not_a_git_repo", "not_found"].includes(err.code)
         )
           throw err;
@@ -212,12 +212,12 @@ export class CheckoutProvisionService {
     }
     this.requireProvision(id);
     if (!checkoutRoot)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Set a Checkout location for this host or attach an existing checkout by path",
       );
     if (/[\\/\0]/.test(folderName) || [".", "..", ".git"].includes(folderName.toLowerCase())) {
-      throw new SwitchyardError("invalid_request", "Choose a single checkout folder name");
+      throw new PiFiError("invalid_request", "Choose a single checkout folder name");
     }
     const raw = await this.ctx.hostHub.request(
       id,
@@ -226,7 +226,7 @@ export class CheckoutProvisionService {
     );
     const { root, path, state, checkout: info } = CheckoutPreviewResult.parse(raw);
     if (!absolute(root) || !absolute(path) || posix.join(root, folderName) !== path) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Host reported a checkout outside the configured location",
       );
@@ -259,7 +259,7 @@ export class CheckoutProvisionService {
     if (target.action === "clone") {
       this.requireSecureGrantTransport();
       if (!initial.repo.defaultBranch)
-        throw new SwitchyardError("conflict", "No default branch to start work on");
+        throw new PiFiError("conflict", "No default branch to start work on");
     }
     const now = this.ctx.store.now().getTime();
     this.prunePreviews(now);
@@ -282,7 +282,7 @@ export class CheckoutProvisionService {
   private async atDestination<T>(hostId: string, path: string, act: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([hostId, path]);
     if (this.destinations.has(key))
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Checkout preparation is already in progress at this path",
       );
@@ -298,7 +298,7 @@ export class CheckoutProvisionService {
     this.prunePreviews(this.ctx.store.now().getTime());
     const preview = this.previews.get(previewId);
     if (!preview || preview.deviceId !== deviceId || preview.projectId !== projectId) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "The checkout preview is invalid or expired. Preview again.",
       );
@@ -333,7 +333,7 @@ export class CheckoutProvisionService {
           requiredWorktreePath: checkout.path,
         });
       } catch {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "conflict",
           "Checkout is present, but workspace discovery failed. Check checkout status and try discovery again.",
           {
@@ -356,7 +356,7 @@ export class CheckoutProvisionService {
       const current = this.current(preview);
       if (initial.connectionId !== current.connectionId || !preview.checkoutRoot) throw changed();
       if (Date.parse(grant.expiresAt) <= this.ctx.store.now().getTime()) {
-        throw new SwitchyardError("conflict", "Checkout authorization expired. Preview again.");
+        throw new PiFiError("conflict", "Checkout authorization expired. Preview again.");
       }
       this.requireSecureGrantTransport();
       const owner = this.ownerAt(preview.hostId, preview.target.path);
@@ -378,14 +378,14 @@ export class CheckoutProvisionService {
           // No receipt and a possible send: leave the in-flight grant alone and let it expire.
           if (!unknownCheckout(err)) throw err;
           uncertain = true;
-          throw new SwitchyardError(err.code, err.message, {
+          throw new PiFiError(err.code, err.message, {
             path: preview.target.path,
             checkCheckoutStatus: true,
           });
         });
       if (!receipt.ok) {
         const noDefaultBranch = receipt.error.message === "No default branch to start work on";
-        throw new SwitchyardError(
+        throw new PiFiError(
           receipt.error.code,
           noDefaultBranch
             ? receipt.error.message
@@ -403,7 +403,7 @@ export class CheckoutProvisionService {
         info.data.root !== preview.target.path ||
         info.data.repoIdentity.toLowerCase() !== current.repo.webUrl.toLowerCase()
       ) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "repo_mismatch",
           "The host did not report the expected checkout. Check checkout status before retrying.",
           {
@@ -474,7 +474,7 @@ export class CheckoutProvisionService {
     this.host(hostId);
     const info = await this.inspect(hostId, path);
     if (!(await this.catalog().matchesRemote(initial.project, info.repoIdentity))) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "repo_mismatch",
         "The checkout's origin does not match the listed repository",
       );
@@ -506,7 +506,7 @@ export class CheckoutProvisionService {
     } catch {
       // The retired path cannot select a new repo or resolve an ambiguous attachment.
     }
-    throw new SwitchyardError("conflict", PROJECT_SOURCE);
+    throw new PiFiError("conflict", PROJECT_SOURCE);
   }
 
   async adoptImported(session: Session) {

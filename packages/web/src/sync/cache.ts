@@ -1,4 +1,4 @@
-import type { SyncState, TranscriptItem } from "@switchyard/protocol";
+import type { SyncState, TranscriptItem } from "@pifi/protocol";
 
 /**
  * Offline cache of the last synced state and its cursor, so the UI shows
@@ -14,7 +14,7 @@ export interface CachedSync {
   savedAt: string;
 }
 
-const DB_NAME = "switchyard";
+const DB_NAME = "pifi";
 const STORE = "kv";
 const KEY = "sync";
 const TRANSCRIPTS = "transcripts";

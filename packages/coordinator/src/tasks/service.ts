@@ -4,11 +4,11 @@ import {
   githubIssueFromUrl,
   mergePatch,
   newId,
-  SwitchyardError,
+  PiFiError,
   type Task,
   TaskPolicy,
   type TaskPolicyPatch,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
@@ -43,11 +43,11 @@ export function validateDependencies(
 ): void {
   for (const id of dependencies) {
     if (id === taskId) {
-      throw new SwitchyardError("dependency_cycle", "A task cannot depend on itself");
+      throw new PiFiError("dependency_cycle", "A task cannot depend on itself");
     }
     const dependency = ctx.store.tasks.require(id);
     if (dependency.projectId !== projectId && !previous.includes(id)) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Dependencies must belong to the task's project",
       );
@@ -68,7 +68,7 @@ export function validateParent(
   let id = parentTaskId;
   while (id !== null) {
     if (seen.has(id)) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "A task's parent cannot introduce an ancestry cycle",
       );
@@ -76,10 +76,10 @@ export function validateParent(
     seen.add(id);
     const parent = ctx.store.tasks.require(id);
     if (parent.projectId !== projectId) {
-      throw new SwitchyardError("invalid_request", "Parent tasks must belong to the same project");
+      throw new PiFiError("invalid_request", "Parent tasks must belong to the same project");
     }
     if (++depth > MAX_PARENT_DEPTH) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         `Task hierarchy depth cannot exceed ${MAX_PARENT_DEPTH}`,
       );
@@ -91,13 +91,13 @@ export function validateParent(
   const visit = (childId: string, childDepth: number): void => {
     for (const child of ctx.store.tasks.list("parent_task_id = ?", [childId])) {
       if (seen.has(child.id)) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "A task's parent cannot introduce an ancestry cycle",
         );
       }
       if (childDepth + 1 > MAX_PARENT_DEPTH) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           `Task hierarchy depth cannot exceed ${MAX_PARENT_DEPTH}`,
         );
@@ -132,9 +132,9 @@ export function createTask(
       if (policy.hostId) {
         const host = store.hosts.require(policy.hostId);
         if (host.revokedAt)
-          throw new SwitchyardError("invalid_request", "The hinted host has been revoked");
+          throw new PiFiError("invalid_request", "The hinted host has been revoked");
         if (!store.checkouts.count("project_id = ? AND host_id = ?", [body.projectId, host.id])) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "invalid_request",
             "The hinted host has no checkout for this project",
           );

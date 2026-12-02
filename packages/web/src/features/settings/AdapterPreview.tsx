@@ -5,7 +5,7 @@ import {
   type AdapterPreview as Preview,
   parseAdapterPreviewJson,
   type UINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { useId, useRef, useState } from "react";
 import { UINodeRenderer } from "../../components/intent/UINodeRenderer";
 import { Button } from "../../components/ui/Button";

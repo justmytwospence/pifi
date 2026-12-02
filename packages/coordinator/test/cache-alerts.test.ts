@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { CacheAlertService, cacheTtlSec, cacheWarning } from "../src/cache-alerts.js";
 import { hostSession } from "./helpers.js";

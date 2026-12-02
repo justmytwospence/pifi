@@ -3,8 +3,8 @@ import {
   HostPolicySampleResult,
   PolicyCancelRequest,
   PolicyStatusRequest,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { createMessageDeliveryTransport, MessageService } from "./agents/messages.js";
 import { AgentService } from "./agents/service.js";
@@ -86,7 +86,7 @@ export function installBuiltins(
       signal?.throwIfAborted();
       const session = ctx.store.sessions.require(request.sessionId);
       if (!ctx.hostHub.negotiatedFeatures(session.hostId).has("policies.v1")) {
-        throw new SwitchyardError("unsupported_capability", "Host policies were not negotiated");
+        throw new PiFiError("unsupported_capability", "Host policies were not negotiated");
       }
       if (
         session.bridge?.policyState !== "active" ||
@@ -96,7 +96,7 @@ export function installBuiltins(
         (session.nativeHandle !== null &&
           session.nativeHandle.sessionId !== request.nativeSessionId)
       ) {
-        throw new SwitchyardError("stale_control", "The policy test runtime binding changed.");
+        throw new PiFiError("stale_control", "The policy test runtime binding changed.");
       }
       const result = await ctx.hostHub.request(
         session.hostId,
@@ -150,7 +150,7 @@ export function installBuiltins(
       switch (frame.method) {
         case "policy.evaluate":
           if (!hostContext) {
-            throw new SwitchyardError("forbidden", "Host policy context is required");
+            throw new PiFiError("forbidden", "Host policy context is required");
           }
           return policies.authorize({
             kind: "tool",
@@ -164,7 +164,7 @@ export function installBuiltins(
         case "policy.cancel":
           return policies.cancel(owner, parse(PolicyCancelRequest, frame.args));
         default:
-          throw new SwitchyardError("invalid_request", "Invalid policy request method");
+          throw new PiFiError("invalid_request", "Invalid policy request method");
       }
     },
   });
@@ -234,7 +234,7 @@ export function installBuiltins(
     },
     async stop() {
       ctx.hostHub.setAgentHandler(null);
-      lifetime.abort(new SwitchyardError("host_unreachable", "The coordinator is stopping."));
+      lifetime.abort(new PiFiError("host_unreachable", "The coordinator is stopping."));
       const messagesStopped = messages.stop();
       scopeSources.stop();
       workspaceLifecycle.stop();

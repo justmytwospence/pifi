@@ -1,4 +1,4 @@
-import { CAPABILITY_KEYS, type CapabilityKey, type Host } from "@switchyard/protocol";
+import { CAPABILITY_KEYS, type CapabilityKey, type Host } from "@pifi/protocol";
 import {
   ChevronRight,
   CircleCheck,
@@ -72,7 +72,7 @@ export function HostsSection() {
     <SectionPage
       testId="settings-hosts"
       title="Hosts"
-      description="Machines that run Pi sessions through the Switchyard host agent."
+      description="Machines that run Pi sessions through the PiFi host agent."
       actions={
         <Button
           variant="primary"
@@ -166,11 +166,11 @@ function HostRow({ host }: { host: Host }) {
   );
 }
 
-export const NPM_PACKAGE = "@spencerboucher/switchyard";
+export const NPM_PACKAGE = "@spencerboucher/pifi";
 
 /** Install, enroll and run as a service: what a new host needs, in order. */
 export function hostSetupScript(enrollCommand: string): string {
-  return [`npm install -g ${NPM_PACKAGE}`, enrollCommand, "switchyard host install-service"].join(
+  return [`npm install -g ${NPM_PACKAGE}`, enrollCommand, "pifi host install-service"].join(
     "\n",
   );
 }

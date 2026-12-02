@@ -5,7 +5,7 @@ import {
   PRIORITY_LABELS,
   type Priority,
   type Trigger,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 /*
  * Pure helpers for the Automations feature: a small cron describer, trigger

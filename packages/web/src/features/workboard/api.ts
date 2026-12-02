@@ -5,7 +5,7 @@ import {
   RepoIssuesPage,
   type Session,
   type TrackedIssue,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { apiDelete, apiGet, apiPost } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import type { IssueLocator } from "../discovery/model";

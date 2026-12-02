@@ -12,8 +12,8 @@ import {
   migrationLevel,
   openDb,
   restore,
-} from "@switchyard/coordinator";
-import { DEFAULT_PORT } from "@switchyard/protocol";
+} from "@pifi/coordinator";
+import { DEFAULT_PORT } from "@pifi/protocol";
 import { CliError, writeEndpoint } from "../config.js";
 import type { Ctx } from "../context.js";
 import { defaultDataDir, type Env, resolveWebDist } from "../paths.js";
@@ -58,7 +58,7 @@ export function parseOrigins(v: string | undefined): string[] | undefined {
     .filter(Boolean);
 }
 
-/** `SWITCHYARD_TRUSTED_ORIGINS`: exact origins, or `https://*.example.com` single-label wildcards. */
+/** `PIFI_TRUSTED_ORIGINS`: exact origins, or `https://*.example.com` single-label wildcards. */
 export function parseTrustedOrigins(v: string | undefined): string[] | undefined {
   const origins = parseOrigins(v);
   for (const o of origins ?? []) {
@@ -81,8 +81,8 @@ function envValue(env: Env, key: string): string | undefined {
 
 /**
  * Auth settings from env: the shared host secret, trusted proxies and OIDC (enabled when
- * `SWITCHYARD_OIDC_ISSUER` and `SWITCHYARD_OIDC_CLIENT_ID` are both set) or pairing-only sign-in
- * (`SWITCHYARD_PAIRING_ONLY`). The coordinator
+ * `PIFI_OIDC_ISSUER` and `PIFI_OIDC_CLIENT_ID` are both set) or pairing-only sign-in
+ * (`PIFI_PAIRING_ONLY`). The coordinator
  * validates them (secret length, mandatory owner match) and refuses to start when unsafe.
  */
 export function authOptionsFromEnv(
@@ -95,61 +95,61 @@ export function authOptionsFromEnv(
     CreateCoordinatorOptions,
     "hostEnrollSecret" | "trustedProxies" | "oidc" | "pairingOnly" | "sharedDomain"
   > = {};
-  const shared = envValue(env, "SWITCHYARD_SHARED_DOMAIN")?.toLowerCase();
+  const shared = envValue(env, "PIFI_SHARED_DOMAIN")?.toLowerCase();
   if (shared) {
     if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(shared)) {
       throw new CliError(
-        `SWITCHYARD_SHARED_DOMAIN must be a domain name like switchyard.example.com, got "${shared}"`,
+        `PIFI_SHARED_DOMAIN must be a domain name like pifi.example.com, got "${shared}"`,
       );
     }
     out.sharedDomain = shared;
   }
-  const secret = envValue(env, "SWITCHYARD_HOST_ENROLL_SECRET");
+  const secret = envValue(env, "PIFI_HOST_ENROLL_SECRET");
   if (secret) out.hostEnrollSecret = secret;
-  const proxies = parseOrigins(env.SWITCHYARD_TRUSTED_PROXIES);
+  const proxies = parseOrigins(env.PIFI_TRUSTED_PROXIES);
   if (proxies) out.trustedProxies = proxies;
-  const pairingOnly = envValue(env, "SWITCHYARD_PAIRING_ONLY");
+  const pairingOnly = envValue(env, "PIFI_PAIRING_ONLY");
   if (pairingOnly !== undefined) {
     if (/^(1|true)$/i.test(pairingOnly)) out.pairingOnly = true;
     else if (!/^(0|false)$/i.test(pairingOnly))
-      throw new CliError(`SWITCHYARD_PAIRING_ONLY must be true or false, got "${pairingOnly}"`);
+      throw new CliError(`PIFI_PAIRING_ONLY must be true or false, got "${pairingOnly}"`);
   }
-  const issuer = envValue(env, "SWITCHYARD_OIDC_ISSUER");
-  const clientId = envValue(env, "SWITCHYARD_OIDC_CLIENT_ID");
+  const issuer = envValue(env, "PIFI_OIDC_ISSUER");
+  const clientId = envValue(env, "PIFI_OIDC_CLIENT_ID");
   if (issuer && clientId) {
     if (!/^https?:\/\//.test(issuer)) {
-      throw new CliError(`SWITCHYARD_OIDC_ISSUER must be an http(s) URL, got "${issuer}"`);
+      throw new CliError(`PIFI_OIDC_ISSUER must be an http(s) URL, got "${issuer}"`);
     }
     out.oidc = {
       issuer,
       clientId,
-      clientSecret: envValue(env, "SWITCHYARD_OIDC_CLIENT_SECRET") ?? null,
-      label: envValue(env, "SWITCHYARD_OIDC_LABEL") ?? DEFAULT_OIDC_LABEL,
-      scopes: envValue(env, "SWITCHYARD_OIDC_SCOPES") ?? DEFAULT_OIDC_SCOPES,
+      clientSecret: envValue(env, "PIFI_OIDC_CLIENT_SECRET") ?? null,
+      label: envValue(env, "PIFI_OIDC_LABEL") ?? DEFAULT_OIDC_LABEL,
+      scopes: envValue(env, "PIFI_OIDC_SCOPES") ?? DEFAULT_OIDC_SCOPES,
       owner: {
-        subject: envValue(env, "SWITCHYARD_OIDC_OWNER_SUBJECT") ?? null,
-        email: envValue(env, "SWITCHYARD_OIDC_OWNER_EMAIL") ?? null,
-        group: envValue(env, "SWITCHYARD_OIDC_OWNER_GROUP") ?? null,
+        subject: envValue(env, "PIFI_OIDC_OWNER_SUBJECT") ?? null,
+        email: envValue(env, "PIFI_OIDC_OWNER_EMAIL") ?? null,
+        group: envValue(env, "PIFI_OIDC_OWNER_GROUP") ?? null,
       },
     };
   } else if (issuer || clientId) {
     throw new CliError(
-      "Single sign-on needs both SWITCHYARD_OIDC_ISSUER and SWITCHYARD_OIDC_CLIENT_ID",
+      "Single sign-on needs both PIFI_OIDC_ISSUER and PIFI_OIDC_CLIENT_ID",
     );
   }
   return out;
 }
 
-/** Coordinator options from flags with env fallbacks (`SWITCHYARD_*`). */
+/** Coordinator options from flags with env fallbacks (`PIFI_*`). */
 export function coordinatorOptions(flags: CoordinatorFlags, env: Env): CreateCoordinatorOptions {
   const dataDir = flags.dataDir ? resolve(flags.dataDir) : defaultDataDir(env);
-  const listen = parseListen(flags.listen ?? env.SWITCHYARD_LISTEN ?? `0.0.0.0:${DEFAULT_PORT}`);
-  const publicUrl = (flags.publicUrl ?? env.SWITCHYARD_PUBLIC_URL)?.trim() || undefined;
+  const listen = parseListen(flags.listen ?? env.PIFI_LISTEN ?? `0.0.0.0:${DEFAULT_PORT}`);
+  const publicUrl = (flags.publicUrl ?? env.PIFI_PUBLIC_URL)?.trim() || undefined;
   if (publicUrl && !/^https?:\/\//.test(publicUrl)) {
     throw new CliError(`Public URL must start with http:// or https://, got "${publicUrl}"`);
   }
   const trustedOrigins = parseTrustedOrigins(
-    flags.trustedOrigins ?? env.SWITCHYARD_TRUSTED_ORIGINS,
+    flags.trustedOrigins ?? env.PIFI_TRUSTED_ORIGINS,
   );
   return {
     dataDir,
@@ -176,7 +176,7 @@ export function waitForSignal(): Promise<NodeJS.Signals> {
 
 export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promise<void> {
   const opts = coordinatorOptions(flags, ctx.env);
-  const { CatalogBridge } = await import("@switchyard/catalog-github");
+  const { CatalogBridge } = await import("@pifi/catalog-github");
   const repositoryProvider = new CatalogBridge(opts.dataDir);
   const c = createCoordinator({ ...opts, repositoryProvider });
   try {
@@ -190,7 +190,7 @@ export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promi
     publicUrl: c.config.publicUrl,
   });
   ctx.err(
-    `Switchyard coordinator listening on ${opts.listen!.host}:${c.port} (public URL ${c.config.publicUrl}; data ${opts.dataDir}${
+    `PiFi coordinator listening on ${opts.listen!.host}:${c.port} (public URL ${c.config.publicUrl}; data ${opts.dataDir}${
       opts.webDist ? "" : "; web app not found, API only"
     })`,
   );

@@ -14,9 +14,9 @@ import {
   type GitCommit,
   type GitState,
   type LogResult,
-  SwitchyardError,
+  PiFiError,
   WorktreeDir,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { spawnShell, tailBytes } from "./checks.js";
 import { mapLimit } from "./concurrency.js";
 
@@ -61,7 +61,7 @@ export function runGit(
         }
         if (result.code !== 0 && !opts.allowFail) {
           reject(
-            new SwitchyardError(
+            new PiFiError(
               "internal",
               result.stderr.trim() || `git ${args[0] ?? ""} failed (${result.code})`,
             ),
@@ -202,8 +202,8 @@ async function commonDirOf(path: string): Promise<string> {
   return realpathOr(resolve(path, stdout.trim()));
 }
 
-function notARepo(path: string): SwitchyardError {
-  return new SwitchyardError("not_a_git_repo", `${path} is not a git repository`);
+function notARepo(path: string): PiFiError {
+  return new PiFiError("not_a_git_repo", `${path} is not a git repository`);
 }
 
 /** Describe the checkout containing `path`: root, common git dir, repository identity, default branch. */
@@ -352,7 +352,7 @@ export async function discoverWorktrees(
 
 /** Reject names git would not accept as a branch. */
 export async function validateBranch(name: string): Promise<void> {
-  const invalid = () => new SwitchyardError("branch_invalid", `Invalid branch name: ${name}`);
+  const invalid = () => new PiFiError("branch_invalid", `Invalid branch name: ${name}`);
   if (name === "" || name.startsWith("-") || name.includes("\0")) throw invalid();
   const res = await runGit(tmpdir(), ["check-ref-format", "--branch", name], { allowFail: true });
   if (res.code !== 0 || res.stdout.trim() !== name) throw invalid();
@@ -363,7 +363,7 @@ export function checkWorktreeDir(worktreeDir: string): string {
   const parsed = WorktreeDir.safeParse(worktreeDir);
   if (!parsed.success) {
     const reason = parsed.error.issues[0]?.message ?? "invalid";
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       `Invalid worktree folder ${JSON.stringify(worktreeDir)}: ${reason}`,
     );
@@ -371,7 +371,7 @@ export function checkWorktreeDir(worktreeDir: string): string {
   return parsed.data;
 }
 
-/** Where Switchyard creates the worktree for `branch`. */
+/** Where PiFi creates the worktree for `branch`. */
 export function managedWorktreePath(
   root: string,
   branch: string,
@@ -422,7 +422,7 @@ export async function copyWorktreeIncludes(
   const matched = await list("--exclude-from=.worktreeinclude");
   const files = matched.filter((f) => ignored.has(f) && !f.startsWith(`${worktreeDir}/`));
   if (files.length > limit) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       `.worktreeinclude matches ${files.length} files; the limit is ${limit}`,
     );
@@ -455,24 +455,24 @@ export async function createWorktree(
   const info = await inspectCheckout(checkoutPath);
   await validateBranch(branch);
   if (base === "" || base.startsWith("-")) {
-    throw new SwitchyardError("invalid_request", `Invalid base: ${base}`);
+    throw new PiFiError("invalid_request", `Invalid base: ${base}`);
   }
   const path = managedWorktreePath(info.root, branch, dir);
-  if (await exists(path)) throw new SwitchyardError("path_collision", `${path} already exists`);
+  if (await exists(path)) throw new PiFiError("path_collision", `${path} already exists`);
 
   const slug = branchSlug(branch);
   for (const w of await listWorktrees(info.root)) {
     if (w.real === path || w.path === path) {
-      throw new SwitchyardError("path_collision", `${path} already exists`);
+      throw new PiFiError("path_collision", `${path} already exists`);
     }
     if (w.branch === branch) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "path_collision",
         `Branch ${branch} is already checked out at ${w.real}`,
       );
     }
     if (w.branch !== null && branchSlug(w.branch) === slug) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "path_collision",
         `Branch ${w.branch} at ${w.real} already maps to ${path}`,
       );
@@ -504,7 +504,7 @@ export async function createWorktree(
   }
   if (commonDir !== info.commonDir) {
     await runGit(info.root, ["worktree", "remove", "--force", path], { allowFail: true });
-    throw new SwitchyardError(
+    throw new PiFiError(
       "repo_mismatch",
       `Worktree at ${path} does not belong to the repository at ${info.root}`,
     );
@@ -514,8 +514,8 @@ export async function createWorktree(
   } catch (err) {
     await runGit(info.root, ["worktree", "remove", "--force", path], { allowFail: true });
     if (known.code !== 0) await runGit(info.root, ["branch", "-D", branch], { allowFail: true });
-    throw new SwitchyardError(
-      err instanceof SwitchyardError ? err.code : "internal",
+    throw new PiFiError(
+      err instanceof PiFiError ? err.code : "internal",
       `Could not copy .worktreeinclude files: ${(err as Error).message}`,
     );
   }
@@ -728,7 +728,7 @@ export async function diffWorkspace(
         ? await runGit(top, ["merge-base", "--is-ancestor", rev, "HEAD"], { allowFail: true })
         : null;
     if (onBranch?.code !== 0) {
-      throw new SwitchyardError("not_found", "That commit is not on this branch");
+      throw new PiFiError("not_found", "That commit is not on this branch");
     }
     range = [(await refResolves(top, `${rev}^`)) ? `${rev}^` : EMPTY_TREE, rev];
     label = `${rev.slice(0, 7)}^`;
@@ -863,20 +863,20 @@ export async function removeWorktree(opts: {
   try {
     real = await realpath(opts.path);
   } catch {
-    throw new SwitchyardError("not_found", `Workspace not found: ${opts.path}`);
+    throw new PiFiError("not_found", `Workspace not found: ${opts.path}`);
   }
   const info = await inspectCheckout(opts.checkoutPath);
   const worktrees = await listWorktrees(info.root);
   // The first entry of `git worktree list` is always the main worktree.
   if (real === info.root || real === worktrees[0]?.real) {
-    throw new SwitchyardError("forbidden", "Cannot remove the main checkout");
+    throw new PiFiError("forbidden", "Cannot remove the main checkout");
   }
   const wt = worktrees.find((w) => w.real === real);
   if (!wt) {
-    throw new SwitchyardError("not_found", `${opts.path} is not a worktree of ${info.root}`);
+    throw new PiFiError("not_found", `${opts.path} is not a worktree of ${info.root}`);
   }
   if (opts.hasActiveSession?.(real)) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "workspace_active_sessions",
       "Stop the sessions in this workspace before removing it",
     );
@@ -884,10 +884,10 @@ export async function removeWorktree(opts: {
   const base = opts.base ?? info.defaultBranch;
   const status = await worktreeStatus(real, base);
   if (status.dirty && !opts.force.dirty) {
-    throw new SwitchyardError("workspace_dirty", "Workspace has uncommitted changes");
+    throw new PiFiError("workspace_dirty", "Workspace has uncommitted changes");
   }
   if (status.unmerged && !opts.force.unmerged) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "workspace_unmerged",
       `Workspace has commits not merged into ${base}`,
     );
@@ -950,9 +950,9 @@ export async function assertLocalBranchAbsent(checkoutPath: string, branch: stri
     },
   );
   if (local.code === 0)
-    throw new SwitchyardError("conflict", `Local branch ${branch} already exists`);
+    throw new PiFiError("conflict", `Local branch ${branch} already exists`);
   if (local.code !== 1)
-    throw new SwitchyardError("internal", local.stderr.trim() || "git show-ref failed");
+    throw new PiFiError("internal", local.stderr.trim() || "git show-ref failed");
 }
 
 export async function prepareTrackingBranch(
@@ -989,7 +989,7 @@ export async function prepareTrackingBranch(
       !(remote === "origin" && ref === `refs/heads/${branch}`) &&
       known.stdout.trim() !== tip.stdout.trim()
     ) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         `Local branch ${branch} does not match origin/${branch}`,
       );

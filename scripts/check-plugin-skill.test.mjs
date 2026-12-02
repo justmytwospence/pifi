@@ -11,9 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { validateSkill } from "../skills/switchyard-plugin-development/scripts/check.mjs";
+import { validateSkill } from "../skills/pifi-plugin-development/scripts/check.mjs";
 
-const source = resolve("skills/switchyard-plugin-development");
+const source = resolve("skills/pifi-plugin-development");
 function fixture(fn) {
   const root = mkdtempSync(join(tmpdir(), "skill-check-"));
   try {
@@ -31,11 +31,11 @@ function lock(hash) {
   return {
     version: 1,
     skills: {
-      "switchyard-plugin-development": {
-        source: "justmytwospence/switchyard",
+      "pifi-plugin-development": {
+        source: "justmytwospence/pifi",
         sourceType: "github",
         ref: "a".repeat(40),
-        skillPath: "skills/switchyard-plugin-development/SKILL.md",
+        skillPath: "skills/pifi-plugin-development/SKILL.md",
         computedHash: hash,
       },
     },
@@ -45,7 +45,7 @@ function lock(hash) {
 test("valid bundle, pinned lock and mirror", () =>
   fixture(({ root, dir }) => {
     const { name, hash, files } = validateSkill(dir);
-    assert.equal(name, "switchyard-plugin-development");
+    assert.equal(name, "pifi-plugin-development");
     assert.equal(files.length, 4);
     const mirror = join(root, "mirror"),
       lockFile = join(root, "lock.json");
@@ -56,8 +56,8 @@ test("valid bundle, pinned lock and mirror", () =>
 
 test("metadata, references and links are validated", () => {
   for (const [from, to, error] of [
-    ["name: switchyard-plugin-development", "name: wrong", /name/],
-    ["name: switchyard-plugin-development", "other: x", /name/],
+    ["name: pifi-plugin-development", "name: wrong", /name/],
+    ["name: pifi-plugin-development", "other: x", /name/],
     [/description: [^\n]*/, "description: ", /description/],
     [/description: [^\n]*/, "other: missing", /description/],
     [/description: [^\n]*/, `description: ${"x".repeat(1025)}`, /description/],
@@ -99,7 +99,7 @@ test("lock fields and content integrity", () =>
       valid = lock(validateSkill(dir).hash);
     for (const key of ["source", "sourceType", "ref", "skillPath", "computedHash"]) {
       const bad = structuredClone(valid);
-      bad.skills["switchyard-plugin-development"][key] = "bad";
+      bad.skills["pifi-plugin-development"][key] = "bad";
       writeFileSync(lockFile, JSON.stringify(bad));
       assert.throws(() => validateSkill(dir, { lockFile }), new RegExp(key));
     }

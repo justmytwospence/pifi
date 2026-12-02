@@ -1,4 +1,4 @@
-import type { InteractionResponse } from "@switchyard/protocol";
+import type { InteractionResponse } from "@pifi/protocol";
 import { createContext, useContext } from "react";
 
 /** Handlers available to a rendered UINode tree. */

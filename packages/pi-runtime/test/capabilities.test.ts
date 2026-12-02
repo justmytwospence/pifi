@@ -2,8 +2,8 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RuntimeCapabilities } from "@switchyard/protocol";
-import { piBin, requirePi, skipRealPi } from "@switchyard/test-fixtures";
+import { RuntimeCapabilities } from "@pifi/protocol";
+import { piBin, requirePi, skipRealPi } from "@pifi/test-fixtures";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   assertCompatible,

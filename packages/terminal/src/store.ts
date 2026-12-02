@@ -1,1 +1,1 @@
-export * from "@switchyard/client/store";
+export * from "@pifi/client/store";

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import fastifyStatic from "@fastify/static";
-import { SwitchyardError } from "@switchyard/protocol";
+import { PiFiError } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { sendError } from "../http.js";
@@ -21,7 +21,7 @@ export async function registerStaticRoutes(
     const { hostId, adapterId } = req.params as { hostId?: string; adapterId: string };
     const html = ctx.store.getRenderer(hostId ?? null, adapterId);
     if (html === undefined) {
-      return sendError(reply, new SwitchyardError("not_found", "No web renderer for this adapter"));
+      return sendError(reply, new PiFiError("not_found", "No web renderer for this adapter"));
     }
     return reply
       .header("Content-Type", "text/html; charset=utf-8")
@@ -56,6 +56,6 @@ export async function registerStaticRoutes(
       }
       return reply.header("Cache-Control", "no-cache").sendFile("index.html");
     }
-    return sendError(reply, new SwitchyardError("not_found", `No route ${req.method} ${path}`));
+    return sendError(reply, new PiFiError("not_found", `No route ${req.method} ${path}`));
   });
 }

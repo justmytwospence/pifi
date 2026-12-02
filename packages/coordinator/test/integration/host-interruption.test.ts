@@ -62,7 +62,7 @@ describe("Pi process interruption and resume", { timeout: 180_000 }, () => {
     // The resumed Pi has the earlier conversation and continues it in the same file.
     await env.waitSession(
       s.id,
-      (x) => x.runtime === "idle" && /SWITCHYARD: DONE/.test(x.lastAssistantText ?? ""),
+      (x) => x.runtime === "idle" && /PIFI: DONE/.test(x.lastAssistantText ?? ""),
       "continued",
     );
     const last = env.mock!.requests.at(-1)!;
@@ -79,7 +79,7 @@ describe("Pi process interruption and resume", { timeout: 180_000 }, () => {
     const s = await env.createSession(terminal, `Hello ${steps("done")}`, "Lose my file");
     await env.waitSession(
       s.id,
-      (x) => x.runtime === "idle" && /SWITCHYARD: DONE/.test(x.lastAssistantText ?? ""),
+      (x) => x.runtime === "idle" && /PIFI: DONE/.test(x.lastAssistantText ?? ""),
       "first turn",
     );
     await env.livePi(s.id);

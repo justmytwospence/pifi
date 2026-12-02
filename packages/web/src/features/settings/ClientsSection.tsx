@@ -1,5 +1,5 @@
-import type { Client, ClientBindingInput, Device, Scope } from "@switchyard/protocol";
-import { clientOpen } from "@switchyard/protocol";
+import type { Client, ClientBindingInput, Device, Scope } from "@pifi/protocol";
+import { clientOpen } from "@pifi/protocol";
 import {
   BellOff,
   BellRing,
@@ -274,8 +274,8 @@ export function ClientsSection() {
             </p>
             {clients.length === 0 ? (
               <p className="text-sm text-muted">
-                None yet. A session appears once the Switchyard plugin runs in it, or after
-                switchyard clients bind.
+                None yet. A session appears once the PiFi plugin runs in it, or after
+                pifi clients bind.
               </p>
             ) : (
               <ul

@@ -1,4 +1,4 @@
-import { SwitchyardError } from "@switchyard/protocol";
+import { PiFiError } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   GitHubApiClient,
@@ -583,11 +583,11 @@ describe("direct GitHub PR operations", () => {
     expect(unknown.status).toBe("outcome_unknown");
     expect(putCalls).toBe(3);
 
-    // 4. 405 -> SwitchyardError("conflict")
+    // 4. 405 -> PiFiError("conflict")
     mode = "denied_405";
     await expect(mergePullRequest(client, input)).rejects.toSatisfy(
       (err: unknown) =>
-        err instanceof SwitchyardError &&
+        err instanceof PiFiError &&
         err.code === "conflict" &&
         err.message.includes("not mergeable"),
     );
@@ -701,7 +701,7 @@ describe("direct GitHub issues & board operations", () => {
     expect(desc.body.length).toBe(32767);
 
     await expect(describeIssue(client, { repository: "acme/app", number: 404 })).rejects.toSatisfy(
-      (err: unknown) => err instanceof SwitchyardError && err.code === "not_found",
+      (err: unknown) => err instanceof PiFiError && err.code === "not_found",
     );
   });
 
@@ -891,7 +891,7 @@ describe("direct GitHub issues & board operations", () => {
       }),
     ).rejects.toSatisfy(
       (err: unknown) =>
-        err instanceof SwitchyardError &&
+        err instanceof PiFiError &&
         err.code === "conflict" &&
         err.message.includes("already exists"),
     );

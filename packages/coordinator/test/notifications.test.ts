@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { PushPayload } from "@switchyard/protocol";
+import type { PushPayload } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type PushSender, RETRY_AFTER_MS, requireService } from "../src/index.js";
 import {
@@ -26,7 +26,7 @@ function as(d: Dev, method: string, path: string, body?: unknown) {
   return t!.api(method, path, {
     cookie: d.cookie!,
     body,
-    headers: { "x-switchyard-request": "1", origin: t!.c.localUrl },
+    headers: { "x-pifi-request": "1", origin: t!.c.localUrl },
   });
 }
 
@@ -122,7 +122,7 @@ describe("notification reconciler", () => {
     expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
     expect(sent[0]!.payload).toEqual({
       type: "show",
-      title: "Shop · Switchyard",
+      title: "Shop · PiFi",
       body: "Needs input: Pick a database",
       tag: "session-ses_n",
       url: "/code/ses_n?interaction=int_1",
@@ -316,7 +316,7 @@ describe("notification reconciler", () => {
 
     const test = await as(devices.laptop, "POST", "/api/push/test");
     expect(test.body).toMatchObject({ ok: true, sent: 1 });
-    expect(sent[8]!.payload).toMatchObject({ body: "Test notification from Switchyard" });
+    expect(sent[8]!.payload).toMatchObject({ body: "Test notification from PiFi" });
     const none = await as(devices.term, "POST", "/api/push/test");
     expect(none.status).toBe(409);
     const del = await as(devices.laptop, "DELETE", "/api/push/subscriptions", {

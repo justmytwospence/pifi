@@ -6,7 +6,7 @@ import type {
   PolicyTestResult,
   UpdatePolicyRuleRequest,
   UpdatePolicySettingsRequest,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { api, apiGet, apiPatch, apiPost, apiPut } from "../../sync/api";
 
 const rulePath = (id: string) => `/api/policies/${encodeURIComponent(id)}`;

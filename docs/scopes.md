@@ -30,10 +30,10 @@ Sources and clients never talk to each other; both meet at branches and sessions
 
 | Concept | What it is | Who owns the truth |
 |---|---|---|
-| Scope | A name, a mode (matching sessions plus pins, or pins only), projects, pins, and optionally a source | Switchyard |
+| Scope | A name, a mode (matching sessions plus pins, or pins only), projects, pins, and optionally a source | PiFi |
 | GitHub source | Open assigned issues for a GitHub connection's account in one GitHub owner (optionally some repositories), plus repositories of other owners you add, optionally with a Projects board. With `--follow board`: every open issue on its Projects board, assigned or not | GitHub owns issues, assignees and board columns |
-| Issue (tracked issue) | One open issue a source follows: its title, board priority, parent and sub-issue count, linked branches, pull request and board column, and the branch and worktree Switchyard works on | GitHub; Switchyard keeps a snapshot |
-| Keep a session in every worktree (project setting) | Every non-main worktree gets one session when it first appears | Switchyard |
+| Issue (tracked issue) | One open issue a source follows: its title, board priority, parent and sub-issue count, linked branches, pull request and board column, and the branch and worktree PiFi works on | GitHub; PiFi keeps a snapshot |
+| Keep a session in every worktree (project setting) | Every non-main worktree gets one session when it first appears | PiFi |
 | Remove merged worktrees (project setting) | When a worktree's pull request has merged, archive its sessions and remove the worktree and its local branch | GitHub (PR state) and host git |
 
 ## What a scope holds
@@ -45,12 +45,12 @@ Sources and clients never talk to each other; both meet at branches and sessions
 
 ## What happens in a GitHub scope
 
-1. **An issue is assigned to you** in the source's owner: it appears in the Board's Not started column, under the scope. With `--follow board` an issue appears once it is on the board and outside the backlog columns. Issues in repositories that have no project in Switchyard are counted in the scope's sync error, which names the repositories.
+1. **An issue is assigned to you** in the source's owner: it appears in the Board's Not started column, under the scope. With `--follow board` an issue appears once it is on the board and outside the backlog columns. Issues in repositories that have no project in PiFi are counted in the scope's sync error, which names the repositories.
 2. **Work starts** when the issue has a branch: a linked branch (the issue's Development sidebar) or the head branch of an open pull request that closes it. **Start session** on the Board or in New session → From an issue creates the linked branch (`<number>-<title>`) directly through the GitHub connection when there is no existing link, fetches it into a worktree on the project's default host (or any connected host with a checkout), and opens an idle session titled `#<number> <title>`. A branch that already exists gets its worktree on its own at the next sync, or the worktree you already have is linked.
 3. **The pull request opens**: the branch moves to In review on the Board. **It merges**: the branch moves to Merged, and with "Remove merged worktrees" on, about ten minutes later its sessions are archived and the worktree and local branch removed.
 4. **The issue closes, is unassigned, leaves the board or returns to a backlog column with no branch or pull request**: it disappears from the scope. The branch, its worktree and its sessions stay.
 
-**Browse before starting.** On the Board, use **Issue list**, or choose **From an issue** in New session. In a scope with a source, both show its tracked issues; picking a repository only narrows that list. Under All work or a scope of projects you choose, selecting one GitHub repository shows its open issues, including unassigned and off-board issues. A single-repository scope skips the redundant selector. Select a title to read it without starting anything. The original GitHub link still works if Switchyard cannot load the description. Start session does not send the description to Pi.
+**Browse before starting.** On the Board, use **Issue list**, or choose **From an issue** in New session. In a scope with a source, both show its tracked issues; picking a repository only narrows that list. Under All work or a scope of projects you choose, selecting one GitHub repository shows its open issues, including unassigned and off-board issues. A single-repository scope skips the redundant selector. Select a title to read it without starting anything. The original GitHub link still works if PiFi cannot load the description. Start session does not send the description to Pi.
 
 Repository browsing loads one repository at a time. **Load more** retrieves the next page; search is limited to loaded issues until all pages arrive. A failed board sync is shown as stale, not as an empty board or a repository-wide list. A repo issue and the same issue on a board share their branch and session. Starting directly from the repo creates a GitHub-linked branch when there is no existing link and requires write access for that action. It neither assigns the issue nor moves a card.
 
@@ -63,32 +63,32 @@ Scopes create no tasks. Tasks are for automations ([spec.md](spec.md)).
 A scope of projects you choose needs only a name:
 
 ```sh
-switchyard scopes create scratch --mode pinned
-switchyard scopes create apps --project web --project api
+pifi scopes create scratch --mode pinned
+pifi scopes create apps --project web --project api
 ```
 
-A GitHub source uses a GitHub connection from Settings › Projects (either a GitHub App or a Personal Access Token), with no `gh` CLI required on any host. For a Projects board, the connection needs Projects permission (built into `Switchyard Pi`, or the `project` scope on a Classic PAT). Work runs on each project's default host (or whichever connected host has a checkout).
+A GitHub source uses a GitHub connection from Settings › Projects (either a GitHub App or a Personal Access Token), with no `gh` CLI required on any host. For a Projects board, the connection needs Projects permission (built into `PiFi`, or the `project` scope on a Classic PAT). Work runs on each project's default host (or whichever connected host has a checkout).
 
 1. Connect GitHub in Settings › Projects so the repositories appear as projects, and turn on the two project settings if you want them.
 2. Create the scope in Settings › Scopes (New scope, then GitHub issues), or with the CLI:
 
    ```sh
-   switchyard scopes create work --github-connection my-account --owner acme
-   switchyard scopes create customers --github-connection my-account --owner acme-customers \
+   pifi scopes create work --github-connection my-account --owner acme
+   pifi scopes create customers --github-connection my-account --owner acme-customers \
      --board 3 --on-start "In progress" --on-review "In review" --write-back
    ```
 
    `--github-connection <id|account>` selects the GitHub connection. `--repo owner/name` (repeatable) limits it to some repositories. `--status-field` names the board's status field (default `Status`). `--also owner/name` (repeatable) adds a repository of another owner, for work that lives outside the organization: its project joins the scope and your assigned issues there are tracked too. An issue belongs to one scope, so do not cover the same repository with two GitHub scopes.
-3. `switchyard scopes sync <name>` syncs now; otherwise every GitHub scope syncs every two minutes. `switchyard scopes list` shows the last sync and error.
+3. `pifi scopes sync <name>` syncs now; otherwise every GitHub scope syncs every two minutes. `pifi scopes list` shows the last sync and error.
 
-`switchyard scopes edit <name>` changes either part. On a scope of projects you choose, `--github-connection` with `--owner` adds a source (in the web app: Edit, then GitHub issues); `--no-github` removes one: its issues leave the Board and the scope keeps its current projects as your own list.
+`pifi scopes edit <name>` changes either part. On a scope of projects you choose, `--github-connection` with `--owner` adds a source (in the web app: Edit, then GitHub issues); `--no-github` removes one: its issues leave the Board and the scope keeps its current projects as your own list.
 
 ### Following a board
 
 For a personal board where issues are triaged by column and not assigned, follow the board instead of your assignments:
 
 ```sh
-switchyard scopes create personal --github-connection my-account --owner your-login \
+pifi scopes create personal --github-connection my-account --owner your-login \
   --board 4 --follow board --backlog Backlog --priority-field Priority \
   --on-start "In progress" --on-review "In review" --write-back
 ```
@@ -97,7 +97,7 @@ switchyard scopes create personal --github-connection my-account --owner your-lo
 - `--backlog <column>` (repeatable; `--no-backlog` on edit) names columns whose cards are not tracked until GitHub shows a branch or closing pull request for them, so a long backlog stays out of Not started. Move an issue to Ready (or any other column) to plan it.
 - `--priority-field <name>` (`--no-priority-field` on edit) names a single-select field such as Priority. Cards show its value; choose **Source priority** to sort by it in Issue list and New session. Those lists default to repository and issue number. Link to issue still lists by priority first. A board without the field has no priority.
 - Sub-issues: a sub-issue's card says "Part of #N" and a parent shows "N/M sub-issues"; a parent stays an ordinary issue you can start.
-- GitHub's own project workflows (new items to Backlog, merged pull requests to Done, auto-archive) keep working; Switchyard moves a card at most once per column.
+- GitHub's own project workflows (new items to Backlog, merged pull requests to Done, auto-archive) keep working; PiFi moves a card at most once per column.
 
 ### In the web app
 
@@ -110,9 +110,9 @@ Settings > Scopes shows each scope as a card: what it contains, where it is mirr
 
 ## Watching only
 
-When something else already starts and finishes your work (for example pi-issues' `issue` tool, which links a branch, makes the worktree and sets the board status, and herdr's worktree-reaper, which removes merged worktrees), let Switchyard watch instead of act, so two tools never move the same card or remove the same worktree:
+When something else already starts and finishes your work (for example pi-issues' `issue` tool, which links a branch, makes the worktree and sets the board status, and herdr's worktree-reaper, which removes merged worktrees), let PiFi watch instead of act, so two tools never move the same card or remove the same worktree:
 
-- create the scope without `--write-back` and with `--no-worktrees` (or `switchyard scopes edit <name> --no-write-back --no-worktrees`), so it neither moves cards nor makes a worktree for an issue branch that has none;
+- create the scope without `--write-back` and with `--no-worktrees` (or `pifi scopes edit <name> --no-write-back --no-worktrees`), so it neither moves cards nor makes a worktree for an issue branch that has none;
 - leave "Keep a session in every worktree" and "Remove merged worktrees" off for its projects;
 - start work your usual way. The Pi you start is adopted ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)), its worktree is found, and a branch GitHub links to an issue shows that issue, its pull request and its board column.
 
@@ -120,11 +120,11 @@ Start session on the Board still works when you want it.
 
 ## Board write-back
 
-With `--write-back`, Switchyard moves a card to the `--on-start` column once its worktree exists, and to the `--on-review` column once a pull request is open, at most once per column, so a card you move back stays where you put it. On the Board, with the scope's board columns shown, you can also drag a card to another column. Every move is verified against GitHub first, and skipped when:
+With `--write-back`, PiFi moves a card to the `--on-start` column once its worktree exists, and to the `--on-review` column once a pull request is open, at most once per column, so a card you move back stays where you put it. On the Board, with the scope's board columns shown, you can also drag a card to another column. Every move is verified against GitHub first, and skipped when:
 
 - the card is assigned to someone else and not to the source's user (following a board, a card assigned to nobody is moved);
 - someone else is assigned too and `--no-move-shared` is set (shared cards move by default);
-- the card is no longer in the column Switchyard last saw (refresh and try again).
+- the card is no longer in the column PiFi last saw (refresh and try again).
 
 Only the status field is ever written. Draft items (not issues) are ignored.
 
@@ -141,7 +141,7 @@ Only the status field is ever written. Draft items (not issues) are ignored.
 Until 0.20 a scope was two things: a **view** (the filter) and a **tracker** (the GitHub side), which kept a view of its own name. They are one thing now.
 
 - Every view is a scope. A tracker and its view became one GitHub scope, with the view's name, mode and pins. It has the tracker's id, so nothing is re-synced and no card moves twice.
-- `switchyard views`, `switchyard trackers` and `--view` still work and print a notice; they will be removed. `scopes create --github-connection` replaces the older `--github-host` and `trackers create --host` flags (in `scopes`, `--host` limits a scope to a host, as it did in `views`). `trackers delete` removed the tracker and kept its view: that is `scopes edit <name> --no-github` now, and `scopes delete` removes the scope.
+- `pifi views`, `pifi trackers` and `--view` still work and print a notice; they will be removed. `scopes create --github-connection` replaces the older `--github-host` and `trackers create --host` flags (in `scopes`, `--host` limits a scope to a host, as it did in `views`). `trackers delete` removed the tracker and kept its view: that is `scopes edit <name> --no-github` now, and `scopes delete` removes the scope.
 - Settings > Trackers is Settings > Scopes, and lists every scope.
 - A browser that had a tracker's view selected shows All sessions once; select the scope again.
 - The upgrade is one-way: back up the coordinator first ([operations.md](operations.md#upgrading)).

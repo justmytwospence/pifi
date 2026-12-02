@@ -1,4 +1,4 @@
-import { type NoticeSources, waitingNotices } from "@switchyard/protocol";
+import { type NoticeSources, waitingNotices } from "@pifi/protocol";
 import { useEffect } from "react";
 import { setAppBadge } from "../push";
 import { useSyncStore } from "../sync/store";

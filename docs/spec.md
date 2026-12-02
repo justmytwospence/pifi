@@ -63,10 +63,10 @@ Vibe Kanban is a historical board-oriented precedent, not a deployment dependenc
 
 - Single owner, multiple trusted devices and hosts.
 - Pi is the harness; do not build another agent loop.
-- One Pi process owns each live session: managed by Switchyard, or started by the user and enrolled.
+- One Pi process owns each live session: managed by PiFi, or started by the user and enrolled.
 - The terminal interface is a new client of the managed session. Stock Pi TUI preservation is not required.
 - Arbitrary Pi terminal widgets need adapters.
-- Import inactive existing Pi sessions. A running Pi is adopted only when it enrols itself through the Switchyard extension; unmanaged processes are never attached to.
+- Import inactive existing Pi sessions. A running Pi is adopted only when it enrols itself through the PiFi extension; unmanaged processes are never attached to.
 - Viewing can move across devices; execution stays on its host.
 - Closing clients never stops execution.
 
@@ -408,7 +408,7 @@ The transcript reads as a document: your messages, Pi's replies, and one line pe
 
 Your message is a right-aligned card with its time and actions under it; a long one folds to eight lines behind Show full message. A reply is plain prose with no header.
 
-A tool call is one line: a verb and what it acted on (`Read src/a.ts`, `Edited src/b.ts +12 −3`, `Ran pnpm test`), the tool's own name when Switchyard has no verb for it, and `failed` when it failed. Opening the line shows the detail for its kind (a command and its output, an edit as a diff, a written or read file, a search and its results, or any other tool's arguments and output) with the tool's name, status and elapsed time. An adapter's tool card shows under its line, open. The host and the tool's adapter can describe the line (contract v2 tool views): an edit shows its real diff with line numbers, a failed command its exit code, and a plugin's tool its own verb, counts and detail; an adapter can also hide a line that something else on screen stands for.
+A tool call is one line: a verb and what it acted on (`Read src/a.ts`, `Edited src/b.ts +12 −3`, `Ran pnpm test`), the tool's own name when PiFi has no verb for it, and `failed` when it failed. Opening the line shows the detail for its kind (a command and its output, an edit as a diff, a written or read file, a search and its results, or any other tool's arguments and output) with the tool's name, status and elapsed time. An adapter's tool card shows under its line, open. The host and the tool's adapter can describe the line (contract v2 tool views): an edit shows its real diff with line numbers, a failed command its exit code, and a plugin's tool its own verb, counts and detail; an adapter can also hide a line that something else on screen stands for.
 
 A finished turn folds its tool calls, thinking and interim text into one line (`Worked for 2m 14s · edited 2 files · ran 3 commands · 1 failed`); the final reply stays outside the fold. While Pi runs, a `Working…` line with the elapsed time ends the transcript. Settings > This device > Tool activity chooses Detailed (nothing folds), Normal, or Summary (a running turn folds too).
 
@@ -688,7 +688,7 @@ A held notification is delivered when presence changes, with one timer for the m
 
 Use notification tags, topics and clear/update where supported. Document platform limitations rather than promising guaranteed cross-device clearing.
 
-Quiet hours and previews are the operating system's (Focus, notification previews), not Switchyard's. Support the away time, permission status, and a test notification.
+Quiet hours and previews are the operating system's (Focus, notification previews), not PiFi's. Support the away time, permission status, and a test notification.
 
 ## 17. Security, pairing, and reliability
 

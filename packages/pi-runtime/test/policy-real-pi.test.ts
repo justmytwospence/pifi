@@ -1,7 +1,7 @@
 // @module-tag slow
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { when } from "@switchyard/test-fixtures";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BridgeAgentRequest, BridgeFeatures } from "../src/bridge-wire.js";
 import { type PiHarness, record, setupPi, skipRealPi, waitFor } from "./helpers.js";
@@ -27,7 +27,7 @@ describe.skipIf(skipRealPi)("real Pi policy hooks", () => {
     ]);
     const session = h.newSession({
       transport: "rpc",
-      env: { ...h.env.env, SWITCHYARD_POLICY_REQUIRED: "1" },
+      env: { ...h.env.env, PIFI_POLICY_REQUIRED: "1" },
     });
     const hello = waitFor<BridgeFeatures>(session, "bridge_features");
     await session.start();

@@ -5,7 +5,7 @@ import {
   PolicyCounterMap,
   PolicyRule,
   PolicyRuleResult,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { EvaluatedRule, PolicyEngineError } from "./contracts.js";
 import {
   checkPolicyJson,

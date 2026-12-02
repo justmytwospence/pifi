@@ -9,7 +9,7 @@ import {
   type Profile,
   type Run,
   type Session,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LATEST_MIGRATION, MIGRATIONS, migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";

@@ -127,9 +127,9 @@ describe("git repo", () => {
 });
 
 describe("pi bin", () => {
-  it("defaults to pi and only skips with SWITCHYARD_SKIP_REAL_PI=1", () => {
-    if (!process.env.SWITCHYARD_PI_BIN) expect(piBin()).toBe("pi");
-    expect(realPiSkipReason() === null).toBe(process.env.SWITCHYARD_SKIP_REAL_PI !== "1");
+  it("defaults to pi and only skips with PIFI_SKIP_REAL_PI=1", () => {
+    if (!process.env.PIFI_PI_BIN) expect(piBin()).toBe("pi");
+    expect(realPiSkipReason() === null).toBe(process.env.PIFI_SKIP_REAL_PI !== "1");
   });
 
   it("ships the compiled fixture extension", () => {
@@ -138,13 +138,13 @@ describe("pi bin", () => {
   });
 
   it("requirePi fails loudly when Pi is missing", () => {
-    const saved = process.env.SWITCHYARD_PI_BIN;
-    process.env.SWITCHYARD_PI_BIN = "/nonexistent/pi";
+    const saved = process.env.PIFI_PI_BIN;
+    process.env.PIFI_PI_BIN = "/nonexistent/pi";
     try {
       expect(() => requirePi()).toThrow(/Real-Pi tests need a working Pi/);
     } finally {
-      if (saved === undefined) delete process.env.SWITCHYARD_PI_BIN;
-      else process.env.SWITCHYARD_PI_BIN = saved;
+      if (saved === undefined) delete process.env.PIFI_PI_BIN;
+      else process.env.PIFI_PI_BIN = saved;
     }
   });
 });

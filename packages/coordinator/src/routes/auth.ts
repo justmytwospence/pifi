@@ -7,10 +7,10 @@ import {
   PasskeyRegisterVerifyRequest,
   PasskeySignInVerifyRequest,
   type SetupState,
-  SwitchyardError,
+  PiFiError,
   TerminalLoginClaimRequest,
   TerminalLoginStartRequest,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
@@ -20,7 +20,7 @@ const HANDOFF_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signed in</title>
 <style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5}</style>
-</head><body><h1>Signed in.</h1><p>Return to the Switchyard app to continue.</p></body></html>
+</head><body><h1>Signed in.</h1><p>Return to the PiFi app to continue.</p></body></html>
 `;
 
 function setupState(ctx: CoordinatorContext): SetupState {
@@ -37,7 +37,7 @@ function setupState(ctx: CoordinatorContext): SetupState {
 
 function requireOidc(ctx: CoordinatorContext) {
   if (!ctx.oidc) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "unsupported_capability",
       "Single sign-on is not configured on this server",
     );
@@ -190,9 +190,9 @@ function redirectError(
   reply: FastifyReply,
   err: unknown,
 ) {
-  const code = err instanceof SwitchyardError ? err.code : "oidc_failed";
+  const code = err instanceof PiFiError ? err.code : "oidc_failed";
   const detail = err instanceof Error ? err.message : String(err);
-  if (!(err instanceof SwitchyardError)) req.log.warn({ err }, "OIDC sign-in failed");
+  if (!(err instanceof PiFiError)) req.log.warn({ err }, "OIDC sign-in failed");
   else if (err.code === "forbidden") ctx.log.info({ detail }, "OIDC sign-in refused");
   const qs = new URLSearchParams({ error: code, detail });
   return reply.redirect(`/sign-in?${qs.toString()}`, 302);

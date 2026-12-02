@@ -1,4 +1,4 @@
-import type { AdapterInfo, Run, Task } from "@switchyard/protocol";
+import type { AdapterInfo, Run, Task } from "@pifi/protocol";
 import { Bot, ChevronRight, CircleCheck, Hand, Square, SquareKanban } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router";

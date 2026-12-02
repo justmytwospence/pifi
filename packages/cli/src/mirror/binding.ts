@@ -4,9 +4,9 @@ import type {
   ClientKind,
   ClientReport,
   Scope,
-} from "@switchyard/protocol";
-import { findScope } from "@switchyard/protocol";
-import { type ApiClient, ApiRequestError } from "@switchyard/terminal";
+} from "@pifi/protocol";
+import { findScope } from "@pifi/protocol";
+import { type ApiClient, ApiRequestError } from "@pifi/terminal";
 import type { Env } from "../paths.js";
 import type { MirrorState } from "./state.js";
 
@@ -16,7 +16,7 @@ import type { MirrorState } from "./state.js";
  */
 export type Bound = Scope | null | "off";
 
-/** A herdr or tmux session as a Switchyard client. */
+/** A herdr or tmux session as a PiFi client. */
 export interface ClientInfo {
   /** `${kind}:${name}@${machine}` */
   id: string;
@@ -42,8 +42,8 @@ export function recordedBinding(st: Pick<MirrorState, "scopes" | "clients">, id:
 
 /**
  * The binding to record for a client that never had one, from how 0.19 bound it: its env
- * file's `SWITCHYARD_VIEW`, else the scope named after it, but only when it was mirroring (it owns
- * spaces or windows). Undefined while `SWITCHYARD_VIEW` names a scope that does not exist yet.
+ * file's `PIFI_VIEW`, else the scope named after it, but only when it was mirroring (it owns
+ * spaces or windows). Undefined while `PIFI_VIEW` names a scope that does not exist yet.
  */
 export function seedBinding(
   env: Env,
@@ -51,7 +51,7 @@ export function seedBinding(
   st: Pick<MirrorState, "scopes">,
   wasMirroring: boolean,
 ): ClientBindingInput | undefined {
-  const ref = env.SWITCHYARD_VIEW?.trim();
+  const ref = env.PIFI_VIEW?.trim();
   if (ref) {
     const v = findScope(st.scopes, ref);
     return v ? { mirror: "scope", scopeId: v.id } : undefined;
@@ -60,14 +60,14 @@ export function seedBinding(
   return named ? { mirror: "scope", scopeId: named.id } : { mirror: "none" };
 }
 
-/** For a one-shot command (the new-session picker): the recorded binding, else `SWITCHYARD_VIEW`. */
+/** For a one-shot command (the new-session picker): the recorded binding, else `PIFI_VIEW`. */
 export function pickerBinding(
   st: Pick<MirrorState, "scopes" | "clients">,
   env: Env,
   id: string,
 ): Bound {
   if (st.clients?.some((t) => t.id === id)) return recordedBinding(st, id);
-  const ref = env.SWITCHYARD_VIEW?.trim();
+  const ref = env.PIFI_VIEW?.trim();
   return (ref && findScope(st.scopes, ref)) || "off";
 }
 
@@ -87,7 +87,7 @@ export async function pinNote(
 }
 
 export function offMessage(kind: ClientKind, id: string): string {
-  return `This ${kind} session mirrors nothing. Choose what it shows with: switchyard clients bind ${id} --all (or --scope <name>)`;
+  return `This ${kind} session mirrors nothing. Choose what it shows with: pifi clients bind ${id} --all (or --scope <name>)`;
 }
 
 const EVERY_MS = 60_000;
@@ -131,7 +131,7 @@ export function syncClient(opts: {
   let stopped = false;
 
   const warnIgnoredEnv = (st: Pick<MirrorState, "scopes" | "clients">) => {
-    const ref = opts.env.SWITCHYARD_VIEW?.trim();
+    const ref = opts.env.PIFI_VIEW?.trim();
     const t = st.clients?.find((x) => x.id === info.id);
     if (!ref || !t?.bindingSetAt) return;
     const want = findScope(st.scopes, ref);
@@ -140,7 +140,7 @@ export function syncClient(opts: {
     if (same || warned === key) return;
     warned = key;
     log(
-      `SWITCHYARD_VIEW=${ref} is ignored: this client's recorded binding wins (switchyard clients bind ${info.id} ...)`,
+      `PIFI_VIEW=${ref} is ignored: this client's recorded binding wins (pifi clients bind ${info.id} ...)`,
     );
   };
 

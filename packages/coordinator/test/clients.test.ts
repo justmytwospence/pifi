@@ -147,7 +147,7 @@ describe("clients", () => {
     expect(t.c.store.clients.get(ID)).toMatchObject({ mirror: "scope", scopeId: work });
   });
 
-  it("accepts a kind Switchyard ships no module for", async () => {
+  it("accepts a kind PiFi ships no module for", async () => {
     t = await startCoordinator();
     const id = "zellij:main@mac";
     const r = await put(t, { kind: "zellij", name: "main", machine: "mac" }, id);

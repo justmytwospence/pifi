@@ -28,7 +28,7 @@ interface LocalServer {
 
 /** A coordinator serving the built web app on `http://localhost:<port>` with a fresh data dir. */
 async function startLocal(over: Partial<CreateCoordinatorOptions> = {}): Promise<LocalServer> {
-  const dataDir = mkdtempSync(join(tmpdir(), "switchyard-e2e-signin-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "pifi-e2e-signin-"));
   const coordinator = createCoordinator({
     dataDir,
     listen: { host: "127.0.0.1", port: 0 },
@@ -103,7 +103,7 @@ test.describe("owner sign-in", () => {
     test.skip(info.project.name !== "desktop-1440x900", "desktop project only");
   });
 
-  test("without single sign-on or a passkey, the page points to switchyard pair", {
+  test("without single sign-on or a passkey, the page points to pifi pair", {
     tag: "@smoke",
   }, async ({ page }) => {
     const server = await startLocal();
@@ -111,7 +111,7 @@ test.describe("owner sign-in", () => {
       await page.goto(`${server.url}/`);
       await expect(page).toHaveURL(/\/sign-in/);
       await expect(page.getByTestId("signin-pair-hint")).toBeVisible();
-      await expect(page.getByText("switchyard pair").first()).toBeVisible();
+      await expect(page.getByText("pifi pair").first()).toBeVisible();
       await expect(page.getByTestId("signin-passkey")).toHaveCount(0);
       await expect(page.getByTestId("signin-oidc")).toHaveCount(0);
     } finally {
@@ -167,7 +167,7 @@ test.describe("owner sign-in", () => {
       }
       await page2.goto(`${server.url}/`);
       await expect(page2).toHaveURL(/\/sign-in/);
-      await expect(page2.getByText("Sign in to Switchyard")).toBeVisible();
+      await expect(page2.getByText("Sign in to PiFi")).toBeVisible();
       await page2.getByTestId("signin-passkey").click();
       await expectAuthenticated(page2, server.url);
       const me = await (await page2.request.get(`${server.url}/api/me`)).json();
@@ -300,7 +300,7 @@ test.describe("owner sign-in", () => {
       server = await startLocal({
         oidc: {
           issuer: idp.issuer,
-          clientId: "switchyard",
+          clientId: "pifi",
           clientSecret: "client-secret",
           label: "Sign in with Mock SSO",
           scopes: "openid profile email groups",
@@ -311,7 +311,7 @@ test.describe("owner sign-in", () => {
       // An OIDC owner sets the server up: sign-in is offered straight away.
       await page.goto(`${server.url}/settings/sign-in`);
       await expect(page).toHaveURL(/\/sign-in\?next=/);
-      await expect(page.getByText("Sign in to Switchyard")).toBeVisible();
+      await expect(page.getByText("Sign in to PiFi")).toBeVisible();
       await expect(page.getByTestId("signin-passkey")).toHaveCount(0);
       await page.getByTestId("signin-oidc").click();
       await expect(page).toHaveURL(`${server.url}/settings/sign-in`);

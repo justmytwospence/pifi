@@ -1,4 +1,4 @@
-import type { Interaction, UINode } from "@switchyard/protocol";
+import type { Interaction, UINode } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { InteractionCard } from "../src/components/intent/InteractionCard";

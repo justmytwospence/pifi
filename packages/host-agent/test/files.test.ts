@@ -2,21 +2,21 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SwitchyardError } from "@switchyard/protocol";
-import { makeRepo, type TempRepo } from "@switchyard/test-fixtures";
+import { PiFiError } from "@pifi/protocol";
+import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listDir, MAX_READ_BYTES, readWorkspaceFile, resolveInside } from "../src/files.js";
 
-async function expectCode(p: Promise<unknown>, code: string): Promise<SwitchyardError> {
+async function expectCode(p: Promise<unknown>, code: string): Promise<PiFiError> {
   const err = await p.then(
     () => {
       throw new Error(`expected ${code}, but it succeeded`);
     },
     (e: unknown) => e,
   );
-  expect(err).toBeInstanceOf(SwitchyardError);
-  expect((err as SwitchyardError).code).toBe(code);
-  return err as SwitchyardError;
+  expect(err).toBeInstanceOf(PiFiError);
+  expect((err as PiFiError).code).toBe(code);
+  return err as PiFiError;
 }
 
 let repo: TempRepo;
@@ -24,7 +24,7 @@ let outside: string;
 
 beforeEach(() => {
   repo = makeRepo();
-  outside = realpathSync(mkdtempSync(join(tmpdir(), "switchyard-outside-")));
+  outside = realpathSync(mkdtempSync(join(tmpdir(), "pifi-outside-")));
   writeFileSync(join(outside, "secret.txt"), "secret\n");
   mkdirSync(join(repo.path, "src", "nested"), { recursive: true });
   writeFileSync(join(repo.path, "src", "b.ts"), "export const b = 1;\n");

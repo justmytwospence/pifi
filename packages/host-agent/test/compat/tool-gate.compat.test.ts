@@ -2,9 +2,9 @@
 // @module-tag compat
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { terminalSupport } from "@switchyard/pi-runtime";
-import type { Interaction } from "@switchyard/protocol";
-import { type MockScript, when } from "@switchyard/test-fixtures";
+import { terminalSupport } from "@pifi/pi-runtime";
+import type { Interaction } from "@pifi/protocol";
+import { type MockScript, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,
@@ -194,7 +194,7 @@ describe.skipIf(terminalSkip !== null)(
       );
       const before = s.settledCount();
       await s.prompt("please say hello");
-      const mirror = existsSync(join(h.suiteDir, "packages/pi-tool-gate/src/switchyard-remote.ts"));
+      const mirror = existsSync(join(h.suiteDir, "packages/pi-tool-gate/src/pifi-remote.ts"));
       await waitFor(
         () =>
           s

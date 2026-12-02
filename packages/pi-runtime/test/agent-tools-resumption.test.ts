@@ -1,4 +1,4 @@
-import { AgentToolPolicyWait } from "@switchyard/protocol";
+import { AgentToolPolicyWait } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentChannel } from "../src/bridge/agent-channel.js";
 import { registerAgentTools } from "../src/bridge/agent-tools.js";
@@ -70,7 +70,7 @@ function fixture() {
       features: ["agentRequests.v1", "policies.v1"],
       coordinatorConnected: true,
       policyRequired: true,
-      sessionUrl: "https://switchyard.test/session",
+      sessionUrl: "https://pifi.test/session",
     });
   };
   configure();
@@ -119,7 +119,7 @@ const ask = (decisionId = "decision") => ({
   type: "policy.required",
   decisionId,
   interactionId: `interaction-${decisionId}`,
-  interactionUrl: `https://switchyard.test/approval/${decisionId}`,
+  interactionUrl: `https://pifi.test/approval/${decisionId}`,
 });
 
 async function beginAsk(f: ReturnType<typeof fixture>, index = 0, args?: unknown) {
@@ -156,7 +156,7 @@ describe("request-phase tool policy resumption", () => {
         expect(done).not.toHaveBeenCalled();
       }
       expect(f.ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
-        "Approval required in Switchyard: https://switchyard.test/approval/decision",
+        "Approval required in PiFi: https://pifi.test/approval/decision",
         "warning",
       );
       f.reply(f.requests("policy.status").at(-1), { state: "allowed" });
@@ -308,7 +308,7 @@ describe("request-phase tool policy resumption", () => {
   it.each([
     { ...ask(), unexpected: true },
     { ...ask(), interactionUrl: "javascript:alert(1)" },
-    { ...ask(), interactionUrl: "https://user:secret@switchyard.test" },
+    { ...ask(), interactionUrl: "https://user:secret@pifi.test" },
     { ...ask(), interactionId: "" },
   ])("rejects malformed or unsafe wait envelopes", async (wait) => {
     const f = fixture();

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Host, Project } from "@switchyard/protocol";
+import type { Host, Project } from "@pifi/protocol";
 import { fixtureRepository, makeRepo } from "../../test-fixtures/dist/index.js";
 import {
   CATALOG_CONNECTIONS,

@@ -6,16 +6,16 @@ import {
   defaultOwnerAdapterDir,
   discoverPiPackages,
   type LoadedAdapter,
-} from "@switchyard/adapter-sdk";
-import type { PiResourceInventory } from "@switchyard/pi-runtime";
-import type { AdapterInfo, SessionAdapterInfo } from "@switchyard/protocol";
+} from "@pifi/adapter-sdk";
+import type { PiResourceInventory } from "@pifi/pi-runtime";
+import type { AdapterInfo, SessionAdapterInfo } from "@pifi/protocol";
 
-export type { SessionAdapterInfo } from "@switchyard/protocol";
+export type { SessionAdapterInfo } from "@pifi/protocol";
 
 export interface AdapterCatalogOptions {
   /** Environment used to find Pi's agent dir (`PI_CODING_AGENT_DIR`). */
   env?: NodeJS.ProcessEnv;
-  /** Owner adapters (default `~/.config/switchyard/adapters`). */
+  /** Owner adapters (default `~/.config/pifi/adapters`). */
   ownerDir?: string;
   /** Bundled adapters (default none: adapters ship with the Pi packages that own them). */
   bundled?: LoadedAdapter[];

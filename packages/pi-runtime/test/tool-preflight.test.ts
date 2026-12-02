@@ -259,7 +259,7 @@ describe("receipt preflight hook-to-execute handoff", () => {
     expect(f.requests("task.create")).toEqual([]);
   });
 
-  it.each(["bash", "switchyard_create_task_extra", "third_party"])(
+  it.each(["bash", "pifi_create_task_extra", "third_party"])(
     "never peeks or exempts %s with a reused tool ID",
     async (toolName) => {
       const f = fixture();

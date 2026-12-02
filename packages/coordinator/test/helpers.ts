@@ -9,8 +9,8 @@ import type {
   Project,
   Receipt,
   ServerToClient,
-} from "@switchyard/protocol";
-import { connectFixtureCatalog } from "@switchyard/test-fixtures";
+} from "@pifi/protocol";
+import { connectFixtureCatalog } from "@pifi/test-fixtures";
 import { WebSocket } from "ws";
 import {
   type Coordinator,

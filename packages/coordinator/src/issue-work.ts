@@ -7,11 +7,11 @@ import {
   type RepoIssueItem,
   repoIdentityUrl,
   type Session,
-  SwitchyardError,
+  PiFiError,
   type SyncedIssue,
   type TrackedIssue,
   type Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { branchPlacement, openBranch } from "./branches.js";
 import type { CoordinatorContext } from "./context.js";
 import { assertPolicyLaunchHost, currentPolicyLaunchRequirement } from "./policies/launch.js";
@@ -229,7 +229,7 @@ export class IssueWorkService {
   }
 
   private branchCollision(): never {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       "The proposed issue branch already exists or is linked; link an existing worktree explicitly or choose another branch",
     );
@@ -275,7 +275,7 @@ export class IssueWorkService {
         opts.hostId &&
         !store.checkouts.list("project_id = ?", [projectId]).some((c) => c.hostId === opts.hostId)
       ) {
-        throw new SwitchyardError("conflict", "Prepare a checkout on this host", {
+        throw new PiFiError("conflict", "Prepare a checkout on this host", {
           hostId: opts.hostId,
         });
       }
@@ -283,7 +283,7 @@ export class IssueWorkService {
       const current = () => {
         requireWorkProject(this.ctx, projectId);
         if (target.issue.itemId !== nodeId)
-          throw new SwitchyardError("conflict", "The issue changed; refresh and try again");
+          throw new PiFiError("conflict", "The issue changed; refresh and try again");
         target.assertCurrent();
         if (scopeId) store.scopes.require(scopeId);
       };
@@ -304,7 +304,7 @@ export class IssueWorkService {
       }
       const reuse = () => {
         if (link.ambiguous) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "This issue has conflicting branch links; resolve them before opening work",
           );
@@ -345,7 +345,7 @@ export class IssueWorkService {
           latest.hostId !== checkout.hostId ||
           latest.path !== checkout.path
         ) {
-          throw new SwitchyardError("conflict", "The work checkout changed; refresh and try again");
+          throw new PiFiError("conflict", "The work checkout changed; refresh and try again");
         }
         requireConnected(this.ctx, checkout.hostId);
         const project = store.projects.require(projectId);
@@ -371,7 +371,7 @@ export class IssueWorkService {
         const catalog = requireService(this.ctx, "catalog");
         const provider = catalog.provider;
         if (!provider?.createLinkedBranch) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "unsupported_capability",
             "GitHub linked branch creation is unavailable",
           );
@@ -379,7 +379,7 @@ export class IssueWorkService {
         let sent = false;
         const beforeCreate = () => {
           if (sent) {
-            throw new SwitchyardError(
+            throw new PiFiError(
               "conflict",
               "The issue branch may have been created; refresh before retrying",
             );
@@ -399,13 +399,13 @@ export class IssueWorkService {
           base: workCheckout.defaultBranch,
         });
         if (confirmation?.branch !== branch) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "The provider did not confirm the issue branch; refresh before retrying",
           );
         }
         if (!projectMatchesIssue(store, { projectId, repository: issue.repository })) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "The project repository changed while creating the linked branch",
           );

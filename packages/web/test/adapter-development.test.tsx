@@ -1,4 +1,4 @@
-import type { Diagnostic, Panel, SessionAdaptersResult, ToolItemData } from "@switchyard/protocol";
+import type { Diagnostic, Panel, SessionAdaptersResult, ToolItemData } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

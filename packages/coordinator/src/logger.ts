@@ -15,9 +15,9 @@ export function createLogger(
   opts: { level?: LoggerOptions["level"]; destination?: DestinationStream } = {},
 ): Logger {
   const options: LoggerOptions = {
-    level: opts.level ?? process.env.SWITCHYARD_LOG_LEVEL ?? "info",
+    level: opts.level ?? process.env.PIFI_LOG_LEVEL ?? "info",
     redact: { paths: REDACT_PATHS, censor: "[redacted]" },
-    base: { app: "switchyard-coordinator" },
+    base: { app: "pifi-coordinator" },
     serializers: {
       req(req) {
         return { method: req.method, url: req.url?.split("?")[0] };

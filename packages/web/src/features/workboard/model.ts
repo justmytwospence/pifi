@@ -10,7 +10,7 @@ import {
   sessionScopeReason,
   sourceBacklog,
   type TrackedIssue,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { sessionsNeedingAttention } from "../../sync/selectors";
 import { type NavInput, type StatusBucket, statusBucket } from "../code/model";
 import { issueInventory } from "../discovery/model";

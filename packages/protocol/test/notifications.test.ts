@@ -129,6 +129,6 @@ describe("waitingNotices", () => {
       task: () => undefined,
       project: () => undefined,
     });
-    expect(n[0]).toMatchObject({ body: "Cache expires in 2 min", title: "Switchyard" });
+    expect(n[0]).toMatchObject({ body: "Cache expires in 2 min", title: "PiFi" });
   });
 });

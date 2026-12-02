@@ -1,4 +1,4 @@
-import type { Project } from "@switchyard/protocol";
+import type { Project } from "@pifi/protocol";
 import { ChevronRight, FolderGit2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";

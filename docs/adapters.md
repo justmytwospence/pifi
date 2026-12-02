@@ -2,11 +2,11 @@
 
 Pi extensions talk to their user through `ctx.ui` dialogs, status entries, widgets, custom messages and tool results. In RPC mode those arrive at the host agent as plain payloads that do not say which extension sent them. An adapter recognizes one extension's payloads and turns them into portable UI: tool cards, forms, panels, subagent links and attention items, rendered the same way on the web, phone and terminal.
 
-Adapters run in the host agent (`@switchyard/adapter-sdk`). They are trusted, installed code and are not sandboxed. Only their optional web renderer runs in an isolated frame. They translate plugin semantics, not arbitrary custom TUIs or plugin workflows; see the [ownership contract](plugin-boundaries.md).
+Adapters run in the host agent (`@pifi/adapter-sdk`). They are trusted, installed code and are not sandboxed. Only their optional web renderer runs in an isolated frame. They translate plugin semantics, not arbitrary custom TUIs or plugin workflows; see the [ownership contract](plugin-boundaries.md).
 
 ## Manifest
 
-Every adapter is a directory with a `switchyard-adapter.json`:
+Every adapter is a directory with a `pifi-adapter.json`:
 
 ```json
 {
@@ -43,9 +43,9 @@ Every adapter is a directory with a `switchyard-adapter.json`:
 
 Adapters are consulted in this order:
 
-1. **Project:** `<project root>/.switchyard/adapters/<name>/switchyard-adapter.json`.
-2. **Owner:** `~/.config/switchyard/adapters/<name>/switchyard-adapter.json`.
-3. **Plugin:** enabled Pi packages whose `package.json` declares `"switchyard": {"adapter": "<dir>"}` (a path or list). Discovery is per session: a read-only helper uses the installed Pi resolver for user settings and, only when Pi confirms project trust, project `.pi/settings.json`, including Pi's resource filters and autoload deltas. It does not install or update packages. The running bridge reports extension paths from registered tools and commands; this is not a complete loaded-extension inventory. An adapter declaring `target.entrypoints` requires an enabled path also reported by the runtime; otherwise it is disabled without import. Legacy manifests use coarser enabled provider-package matching. The target component's matching `package.json`, not necessarily the suite provider's, supplies its version.
+1. **Project:** `<project root>/.pifi/adapters/<name>/pifi-adapter.json`.
+2. **Owner:** `~/.config/pifi/adapters/<name>/pifi-adapter.json`.
+3. **Plugin:** enabled Pi packages whose `package.json` declares `"pifi": {"adapter": "<dir>"}` (a path or list). Discovery is per session: a read-only helper uses the installed Pi resolver for user settings and, only when Pi confirms project trust, project `.pi/settings.json`, including Pi's resource filters and autoload deltas. It does not install or update packages. The running bridge reports extension paths from registered tools and commands; this is not a complete loaded-extension inventory. An adapter declaring `target.entrypoints` requires an enabled path also reported by the runtime; otherwise it is disabled without import. Legacy manifests use coarser enabled provider-package matching. The target component's matching `package.json`, not necessarily the suite provider's, supplies its version.
 4. **Bundled:** adapters the embedding code passes in (`AdapterCatalog`'s `bundled` option). The host agent bundles none: adapters ship with the Pi packages that own them.
 5. **Generic renderer** for anything no adapter handles.
 
@@ -59,19 +59,19 @@ The usual home for an adapter is the Pi package whose extension it understands, 
 {
   "name": "pi-hello",
   "pi": { "extensions": ["./src/index.ts"] },
-  "switchyard": { "adapter": "./src/switchyard" }
+  "pifi": { "adapter": "./src/pifi" }
 }
 ```
 
-`switchyard.adapter` is a path or a list of paths relative to the provider package root, so a suite can declare one adapter per component. An installed package contributes eligible adapters through the plugin tier according to the session's effective Pi resources and trust; installation alone does not enable every component. Nothing is installed into Switchyard.
+`pifi.adapter` is a path or a list of paths relative to the provider package root, so a suite can declare one adapter per component. An installed package contributes eligible adapters through the plugin tier according to the session's effective Pi resources and trust; installation alone does not enable every component. Nothing is installed into PiFi.
 
 The server module may be TypeScript (`"server": "adapter.ts"`), loaded with Node's built-in type stripping:
 
 - **Erasable syntax only:** type annotations, interfaces, type aliases, `as` and `satisfies`, and `import type`. No `enum`, `namespace`, parameter properties or other syntax that needs code generation.
-- **No runtime imports.** The `@switchyard/*` packages are not published, and Pi packages should not depend on Switchyard. Declare the few types the adapter needs (`UINode`, `Claim`, `AdapterContext`, ...) locally, copied structurally from `@switchyard/protocol` and `@switchyard/adapter-sdk`, and build nodes and claims as plain objects.
+- **No runtime imports.** The `@pifi/*` packages are not published, and Pi packages should not depend on PiFi. Declare the few types the adapter needs (`UINode`, `Claim`, `AdapterContext`, ...) locally, copied structurally from `@pifi/protocol` and `@pifi/adapter-sdk`, and build nodes and claims as plain objects.
 - **Not inside `node_modules`.** Node refuses to strip types there. Git and local installs live outside it (`<agentDir>/git/<host>/<path>`); an npm install of a package with a `.ts` adapter fails to load, and the host reports the load error as a diagnostic in Settings > Adapters. Ship compiled `.js` if the package is installed from npm.
 
-The real-world example is [pi-plugins](https://github.com/justmytwospence/pi-plugins): each package keeps its adapter in `packages/<pkg>/src/switchyard/{adapter.ts, switchyard-adapter.json}` with a test beside the package's other tests, and the root `package.json` lists all of them in `switchyard.adapter`. Switchyard's compatibility tests (`packages/host-agent/test/compat/`) load that suite through the plugin tier against real Pi (see [compatibility.md](compatibility.md#plugin-compatibility)).
+The real-world example is [pi-plugins](https://github.com/justmytwospence/pi-plugins): each package keeps its adapter in `packages/<pkg>/src/pifi/{adapter.ts, pifi-adapter.json}` with a test beside the package's other tests, and the root `package.json` lists all of them in `pifi.adapter`. PiFi's compatibility tests (`packages/host-agent/test/compat/`) load that suite through the plugin tier against real Pi (see [compatibility.md](compatibility.md#plugin-compatibility)).
 
 ## Hooks
 
@@ -195,11 +195,11 @@ await session.onToolEnd({ toolCallId, name, args, result, isError, details });
 
 ## Authoring portable presentation
 
-For compatibility assessment and portable verification guidance, see the bundled [plugin-development skill](../skills/switchyard-plugin-development/SKILL.md) and its references. [Development](development.md#plugin-development-skill) describes public installation and reproducible updates.
+For compatibility assessment and portable verification guidance, see the bundled [plugin-development skill](../skills/pifi-plugin-development/SKILL.md) and its references. [Development](development.md#plugin-development-skill) describes public installation and reproducible updates.
 
 Present meaningful facts, rows or tables, checklists, sections and text rather than serializing arguments or plugin state into strings. For a custom tool, `toolView.detail` can contain separately labeled input and result sections; reserve code nodes for actual code. Supply presentable `mobileFallback` text for contributions. Do not put forms in tool details.
 
-For a pending Pi dialog, provide `Claim.presentation` and map its response with `toPiResponse`. For an adapter-owned panel or slash command, use portable form fields and `onAction` to update portable presentation; do not simulate a prompt to invoke a control. When an adapter is absent or disabled, generic tool and dialog presentation remains available. Switchyard does not rewrite arbitrary authored content or custom renderer HTML.
+For a pending Pi dialog, provide `Claim.presentation` and map its response with `toPiResponse`. For an adapter-owned panel or slash command, use portable form fields and `onAction` to update portable presentation; do not simulate a prompt to invoke a control. When an adapter is absent or disabled, generic tool and dialog presentation remains available. PiFi does not rewrite arbitrary authored content or custom renderer HTML.
 
 ## Contract v2
 
@@ -356,7 +356,7 @@ export default adapter;
 
 Session Details exposes adapter inspection and **Reload adapters** on capable hosts: runtime status, provenance, diagnostics, generation and any blocking reason. Reload is explicit and only succeeds for a live, writable, idle session without compaction, active tools, adapter actions, pending or unsupported dialogs, or queued answers. It prepares and restores a fresh context before swapping; it does not restart Pi. Actions carry the generation that rendered them; stale generations are rejected, and after a swap generation-less actions are rejected as well. Refresh the view and act again rather than retrying a stale action.
 
-Terminal Pi `/reload` and pi-reload-all trigger adapter refresh once safe. Switchyard's full Pi reload requires a terminal session, no editor draft or dialogs, and a bridge capable of confirming replacement of the runtime for the same native session. An acknowledgement alone is not completion; a timeout leaves the result unknown and must not be retried blindly. If Pi reload succeeds but adapter refresh fails, the error says so. Browser refresh is not adapter reload.
+Terminal Pi `/reload` and pi-reload-all trigger adapter refresh once safe. PiFi's full Pi reload requires a terminal session, no editor draft or dialogs, and a bridge capable of confirming replacement of the runtime for the same native session. An acknowledgement alone is not completion; a timeout leaves the result unknown and must not be retried blindly. If Pi reload succeeds but adapter refresh fails, the error says so. Browser refresh is not adapter reload.
 
 The server entry module is imported by content hash, with a fresh adapter instance per session. Editing a separately imported runtime helper is not guaranteed to reload it; keep adapter entry modules self-contained. Renderer conflicts across sessions fall back to portable UI.
 
@@ -383,11 +383,11 @@ A `webRenderer` HTML file is served to browsers in `<iframe sandbox="allow-scrip
 | frame to parent | `{type: "action", actionId, payload}`: forwarded to the adapter's `onAction` through the adapter action API |
 | frame to parent | `{type: "resize", height}`: requested height, a finite number from 0 to 4000 (`FRAME_MAX_HEIGHT`) |
 
-The parent validates every frame message with `parseFrameMessage` (`@switchyard/protocol`, re-exported by `@switchyard/adapter-sdk`): an action needs an `actionId` of 1 to 200 characters; anything else is ignored. The web app sizes the frame to the requested height, at least 80 px and at most 4000 px. It also ignores messages from other sources. Renderers should set a restrictive Content-Security-Policy and must render a usable fallback from `node` when `state` is missing. Clients without frames (including mobile) use the portable node or `mobileFallback`. For a typed contribution, only `session.panel` can use this bridge; its optional JSON `state` is passed through to the frame. Legacy `setPanel` keeps its existing renderer behavior. See the pi-bg adapter's renderer in pi-plugins, `packages/pi-bg/src/switchyard/bg-renderer.html`.
+The parent validates every frame message with `parseFrameMessage` (`@pifi/protocol`, re-exported by `@pifi/adapter-sdk`): an action needs an `actionId` of 1 to 200 characters; anything else is ignored. The web app sizes the frame to the requested height, at least 80 px and at most 4000 px. It also ignores messages from other sources. Renderers should set a restrictive Content-Security-Policy and must render a usable fallback from `node` when `state` is missing. Clients without frames (including mobile) use the portable node or `mobileFallback`. For a typed contribution, only `session.panel` can use this bridge; its optional JSON `state` is passed through to the frame. Legacy `setPanel` keeps its existing renderer behavior. See the pi-bg adapter's renderer in pi-plugins, `packages/pi-bg/src/pifi/bg-renderer.html`.
 
 ## Adapters for the pi-plugins suite
 
-These ship in [pi-plugins](https://github.com/justmytwospence/pi-plugins) (`packages/<pkg>/src/switchyard/`), not in Switchyard:
+These ship in [pi-plugins](https://github.com/justmytwospence/pi-plugins) (`packages/<pkg>/src/pifi/`), not in PiFi:
 
 | Adapter | Target | Behavior |
 |---|---|---|
@@ -400,13 +400,13 @@ These ship in [pi-plugins](https://github.com/justmytwospence/pi-plugins) (`pack
 
 ## Worked example: hello
 
-`@switchyard/adapter-examples` holds two documented examples: `tasks`, on contract v2 ([above](#a-complete-v2-adapter)), and `hello` (`packages/adapter-examples/src/hello/`), for a fictional extension `pi-hello` that registers a `hello` tool and reports progress with `ctx.ui.setStatus("hello", text)`. Switchyard does not load it; `exampleAdapters()` returns it for tests and experiments.
+`@pifi/adapter-examples` holds two documented examples: `tasks`, on contract v2 ([above](#a-complete-v2-adapter)), and `hello` (`packages/adapter-examples/src/hello/`), for a fictional extension `pi-hello` that registers a `hello` tool and reports progress with `ctx.ui.setStatus("hello", text)`. PiFi does not load it; `exampleAdapters()` returns it for tests and experiments.
 
 The manifest is the one at the top of this page. The server module (`server.ts`) has no runtime imports, only `import type`, so the same file would work shipped inside a Pi package:
 
 ```ts
-import type { AdapterContext, ServerAdapter, ToolInfo } from "@switchyard/adapter-sdk";
-import type { UINode } from "@switchyard/protocol";
+import type { AdapterContext, ServerAdapter, ToolInfo } from "@pifi/adapter-sdk";
+import type { UINode } from "@pifi/protocol";
 
 const adapter: ServerAdapter = {
   // The hello tool becomes a section with a table of its arguments (plus the result text once
@@ -438,4 +438,4 @@ helloPanel("greeting 2/4") // { t: "progress", label: "greeting 2/4", value: 0.5
 helloPanel("resting")      // { t: "text", text: "resting" }
 ```
 
-To try it on a host, copy the emitted `packages/adapter-examples/dist/hello` directory to `~/.config/switchyard/adapters/hello` (owner tier). Its tests are in `packages/adapter-examples/test/hello.test.ts`. For interactions and dialog sequences, read the `ask-user-question` and `tool-gate` adapters in pi-plugins.
+To try it on a host, copy the emitted `packages/adapter-examples/dist/hello` directory to `~/.config/pifi/adapters/hello` (owner tier). Its tests are in `packages/adapter-examples/test/hello.test.ts`. For interactions and dialog sequences, read the `ask-user-question` and `tool-gate` adapters in pi-plugins.

@@ -5,8 +5,8 @@ import type {
   PolicyScope,
   PolicySettings,
   PolicyTestResult,
-} from "@switchyard/protocol";
-import { PolicyRequestAction } from "@switchyard/protocol";
+} from "@pifi/protocol";
+import { PolicyRequestAction } from "@pifi/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { StructuredValue } from "../../components/ui/StructuredValue";

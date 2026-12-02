@@ -7,7 +7,7 @@ describe("repo labels", () => {
     expect(repoLabel("https://github.com/me/app")).toBe("github.com/me/app");
   });
   it("matches name or remote, case-insensitively", () => {
-    const p = { name: "Switchyard", repoIdentity: "https://github.com/me/aac-touchid" };
+    const p = { name: "PiFi", repoIdentity: "https://github.com/me/aac-touchid" };
     expect(matchesProject(p, "SWITCH")).toBe(true);
     expect(matchesProject(p, "touchid")).toBe(true);
     expect(matchesProject(p, "nope")).toBe(false);

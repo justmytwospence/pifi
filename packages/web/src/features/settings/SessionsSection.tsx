@@ -1,4 +1,4 @@
-import type { SessionLifecycleSettings } from "@switchyard/protocol";
+import type { SessionLifecycleSettings } from "@pifi/protocol";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";

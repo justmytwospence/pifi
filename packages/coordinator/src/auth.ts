@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Device, type Host, newId, SwitchyardError } from "@switchyard/protocol";
+import { type Device, type Host, newId, PiFiError } from "@pifi/protocol";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { CoordinatorConfig } from "./context.js";
 import type { EventHub } from "./event-hub.js";
@@ -9,7 +9,7 @@ import { matchesTrustedOrigin } from "./origins.js";
 import type { Store } from "./store.js";
 
 export const DEVICE_COOKIE = "sy_device";
-export const CSRF_HEADER = "x-switchyard-request";
+export const CSRF_HEADER = "x-pifi-request";
 export const ADMIN_DEVICE_ID = "dev_localadmin";
 export const DEVICE_ENROLLMENT_TTL_MS = 10 * 60_000;
 export const HOST_ENROLLMENT_TTL_MS = 30 * 60_000;
@@ -95,7 +95,7 @@ export class Auth {
   }
 
   hostEnrollCommand(token: string): string {
-    return `switchyard host enroll --coordinator ${this.config.publicUrl} --token ${token}`;
+    return `pifi host enroll --coordinator ${this.config.publicUrl} --token ${token}`;
   }
 
   /**
@@ -135,17 +135,17 @@ export class Auth {
   /** Validate and consume an enrollment token inside the caller's transaction. */
   private consume(token: string, kind: "device" | "host", resultId: string): void {
     const row = this.store.enrollmentByHash(sha256(token));
-    if (!row) throw new SwitchyardError("unauthorized", "Unknown enrollment token");
+    if (!row) throw new PiFiError("unauthorized", "Unknown enrollment token");
     if (row.kind !== kind) {
-      throw new SwitchyardError("forbidden", `This token enrolls a ${row.kind}, not a ${kind}`);
+      throw new PiFiError("forbidden", `This token enrolls a ${row.kind}, not a ${kind}`);
     }
     if (row.used_at)
-      throw new SwitchyardError("enrollment_used", "This enrollment was already used");
+      throw new PiFiError("enrollment_used", "This enrollment was already used");
     if (Date.parse(row.expires_at) <= this.store.now().getTime()) {
-      throw new SwitchyardError("enrollment_expired", "This enrollment has expired");
+      throw new PiFiError("enrollment_expired", "This enrollment has expired");
     }
     if (!this.store.markEnrollmentUsed(row.id, resultId)) {
-      throw new SwitchyardError("enrollment_used", "This enrollment was already used");
+      throw new PiFiError("enrollment_used", "This enrollment was already used");
     }
   }
 
@@ -199,7 +199,7 @@ export class Auth {
     });
   }
 
-  /** Enroll a host with the shared `SWITCHYARD_HOST_ENROLL_SECRET`. Each host stays revocable. */
+  /** Enroll a host with the shared `PIFI_HOST_ENROLL_SECRET`. Each host stays revocable. */
   redeemHostSecret(
     secret: string,
     name: string,
@@ -207,13 +207,13 @@ export class Auth {
   ): { host: Host; credential: string } {
     const expected = this.config.hostEnrollSecret;
     if (!expected) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "forbidden",
         "Shared host enrollment is not enabled on this server",
       );
     }
     if (!safeEqualHex(sha256(secret), sha256(expected))) {
-      throw new SwitchyardError("unauthorized", "Wrong host enrollment secret");
+      throw new PiFiError("unauthorized", "Wrong host enrollment secret");
     }
     return this.createHost(name, platform, newId("hst"));
   }
@@ -250,8 +250,8 @@ export class Auth {
   /** Resolve a device credential; throws `unauthorized` or `device_revoked`. */
   authenticateCredential(credential: string): AuthedDevice {
     const device = this.store.deviceByCredentialHash(sha256(credential));
-    if (!device) throw new SwitchyardError("unauthorized", "Unknown device credential");
-    if (device.revokedAt) throw new SwitchyardError("device_revoked", "This device was revoked");
+    if (!device) throw new PiFiError("unauthorized", "Unknown device credential");
+    if (device.revokedAt) throw new PiFiError("device_revoked", "This device was revoked");
     this.touch(device);
     return device;
   }
@@ -292,26 +292,26 @@ export class Auth {
 
   /**
    * Authenticate a request and enforce CSRF: cookie-authenticated non-GET requests need
-   * `X-Switchyard-Request: 1` and a trusted `Origin`. Cookie-authenticated WebSocket upgrades
+   * `X-PiFi-Request: 1` and a trusted `Origin`. Cookie-authenticated WebSocket upgrades
    * need a trusted `Origin` when one is sent.
    */
   authenticateRequest(req: FastifyRequest, opts: { websocket?: boolean } = {}): AuthedDevice {
     const cred = this.credentialOf(req);
-    if (!cred) throw new SwitchyardError("unauthorized", "Not authenticated");
+    if (!cred) throw new PiFiError("unauthorized", "Not authenticated");
     const device = this.authenticateCredential(cred.credential);
     if (cred.via === "cookie") {
       const safe = req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS";
       if (opts.websocket) {
         const origin = req.headers.origin;
         if (origin && !this.isTrustedOrigin(origin)) {
-          throw new SwitchyardError("forbidden", `Origin ${origin} is not trusted`);
+          throw new PiFiError("forbidden", `Origin ${origin} is not trusted`);
         }
       } else if (!safe) {
         if (req.headers[CSRF_HEADER] !== "1") {
-          throw new SwitchyardError("forbidden", "Missing X-Switchyard-Request header");
+          throw new PiFiError("forbidden", "Missing X-PiFi-Request header");
         }
         if (!this.isTrustedOrigin(req.headers.origin)) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "forbidden",
             `Origin ${req.headers.origin ?? "(none)"} is not trusted`,
           );
@@ -352,7 +352,7 @@ export class Auth {
   /** Revoke a device; its sockets get `force_logout` via the `device.revoked` hub event. */
   revokeDevice(id: string): Device {
     if (id === ADMIN_DEVICE_ID) {
-      throw new SwitchyardError("forbidden", "The local admin token cannot be revoked here");
+      throw new PiFiError("forbidden", "The local admin token cannot be revoked here");
     }
     const device = this.store.tx(() => {
       const d = this.store.devices.require(id);

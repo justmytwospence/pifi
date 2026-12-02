@@ -5,7 +5,7 @@ import {
   type Priority,
   type Task,
   type TaskPolicy,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { ChevronDown, ChevronRight, Inbox, Play } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "../../components/ui/Button";

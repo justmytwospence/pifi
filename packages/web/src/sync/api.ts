@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@switchyard/protocol";
+import type { ErrorCode } from "@pifi/protocol";
 
 /** Client-side error codes in addition to the protocol's shared codes. */
 export type ApiClientErrorCode = ErrorCode | "network" | "http";
@@ -59,14 +59,14 @@ export function buildUrl(path: string, query?: Query): string {
 
 /**
  * fetch wrapper for the coordinator REST API. Sends cookies, the CSRF header
- * `X-Switchyard-Request: 1`, and JSON bodies; maps `ApiError` bodies to
+ * `X-PiFi-Request: 1`, and JSON bodies; maps `ApiError` bodies to
  * `ApiClientError`.
  */
 export async function api<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const method = opts.method ?? (opts.body === undefined ? "GET" : "POST");
   const headers: Record<string, string> = {
     Accept: "application/json",
-    "X-Switchyard-Request": "1",
+    "X-PiFi-Request": "1",
     ...opts.headers,
   };
   let body: string | undefined;

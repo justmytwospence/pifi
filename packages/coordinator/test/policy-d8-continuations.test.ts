@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { Run } from "@switchyard/protocol";
+import type { Run } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../src/services.js";
 import { returnToAutomation, takeover } from "../src/sessions/control.js";
@@ -171,7 +171,7 @@ afterEach(async () => {
 });
 
 describe("D.8 obsolete unspent authorization recovery", () => {
-  it.each(["SWITCHYARD: DONE", "SWITCHYARD: NO_CHANGE"])(
+  it.each(["PIFI: DONE", "PIFI: NO_CHANGE"])(
     "recovers the newest %s through normal checks/Review without takeover or delivery warnings",
     async (marker) => {
       const { store, run } = await setup(true, ["test acceptance"]);
@@ -247,7 +247,7 @@ describe("D.8 obsolete unspent authorization recovery", () => {
   it("discards an old ASK on the live settlement cleanup path, then evaluates the newest settle", async () => {
     const { store, run } = await setup();
     const old = await firstAsk(run);
-    const latest = persistSettle(run, "SWITCHYARD: DONE");
+    const latest = persistSettle(run, "PIFI: DONE");
     await runs().onSessionSettled(latest);
     await until(() => store.runs.require(run.id).state === "succeeded");
     expect(store.tasks.require(run.taskId).state).toBe("review");
@@ -273,7 +273,7 @@ describe("D.8 obsolete unspent authorization recovery", () => {
       });
       const evaluating = runs().onSessionSettled(persistSettle(run, "Old unfinished text"));
       await until(() => !!old);
-      const latest = persistSettle(run, "SWITCHYARD: DONE");
+      const latest = persistSettle(run, "PIFI: DONE");
       await runs().onSessionSettled(latest); // deferred while the old worker holds busy
       release();
       await evaluating;
@@ -307,7 +307,7 @@ describe("D.8 obsolete unspent authorization recovery", () => {
       const evaluating = runs().onSessionSettled(persistSettle(run, "Unfinished work"));
       await until(() => waiting);
       const old = pending(run.id)!;
-      persistSettle(run, "SWITCHYARD: DONE");
+      persistSettle(run, "PIFI: DONE");
       if (change === "human takeover")
         store.putRun({ ...store.runs.require(run.id), controlMode: "human", controlRevision: 2 });
       if (change === "terminal run")
@@ -406,7 +406,7 @@ describe("D.8 obsolete unspent authorization recovery", () => {
       const old = await firstAsk(run);
       runs().stop();
       store.setSetting(CONTINUATION_PREFIX + run.id, { ...old, version });
-      persistSettle(run, "SWITCHYARD: DONE");
+      persistSettle(run, "PIFI: DONE");
       const authorize = vi.spyOn(policies(), "authorize");
       restart();
       await until(() => store.runs.require(run.id).state === "succeeded");
@@ -490,7 +490,7 @@ describe("D.8 obsolete unspent authorization recovery", () => {
       const { store, root, run } = await setup();
       await firstAsk(run);
       runs().stop();
-      persistSettle(run, "SWITCHYARD: DONE");
+      persistSettle(run, "PIFI: DONE");
       if (change === "human")
         store.putRun({ ...store.runs.require(run.id), controlMode: "human", controlRevision: 2 });
       if (change === "terminal run")
@@ -523,7 +523,7 @@ describe("D.8 obsolete unspent authorization recovery", () => {
       );
       if (kind === "delivery" || kind === "inconsistent count")
         store.putRun({ ...store.runs.require(run.id), continuationsUsed: 1 });
-      persistSettle(run, "SWITCHYARD: DONE");
+      persistSettle(run, "PIFI: DONE");
       restart();
       await until(() => store.runs.require(run.id).controlMode === "human");
       expect(pending(run.id)).toBeNull();
@@ -542,7 +542,7 @@ describe("D.8 obsolete unspent authorization recovery", () => {
       const { store, run, sessionId } = await setup();
       const old = await firstAsk(run);
       runs().stop();
-      persistSettle(run, "SWITCHYARD: DONE");
+      persistSettle(run, "PIFI: DONE");
       const session = store.sessions.require(sessionId);
       store.sessions.upsert({
         ...session,

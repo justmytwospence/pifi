@@ -5,14 +5,14 @@ import {
   MANIFEST_FILE,
   parseManifest,
   type ServerAdapter,
-} from "@switchyard/adapter-sdk";
+} from "@pifi/adapter-sdk";
 import hello from "./hello/server.js";
-import helloManifest from "./hello/switchyard-adapter.json" with { type: "json" };
+import helloManifest from "./hello/pifi-adapter.json" with { type: "json" };
 import tasks from "./tasks/server.js";
-import tasksManifest from "./tasks/switchyard-adapter.json" with { type: "json" };
+import tasksManifest from "./tasks/pifi-adapter.json" with { type: "json" };
 
 /**
- * Example adapters for adapter authors. Switchyard does not load them: real adapters ship with the
+ * Example adapters for adapter authors. PiFi does not load them: real adapters ship with the
  * Pi packages that own them (see docs/adapters.md).
  */
 export const EXAMPLE_ADAPTER_NAMES = ["hello", "tasks"] as const;

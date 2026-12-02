@@ -1,4 +1,4 @@
-import type { AttentionItem } from "@switchyard/protocol";
+import type { AttentionItem } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   attentionMeta,
@@ -39,7 +39,7 @@ describe("attention logic", () => {
   });
 
   it("builds the meta line", () => {
-    expect(attentionMeta()).toBe("Switchyard");
+    expect(attentionMeta()).toBe("PiFi");
     const project = { name: "proj" } as never;
     const task = { title: "T" } as never;
     expect(attentionMeta(project, task, { title: "T" } as never)).toBe("proj · T");

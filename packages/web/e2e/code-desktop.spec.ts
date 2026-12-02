@@ -458,7 +458,7 @@ test.describe("desktop coding view", () => {
     await expect(settings).toBeVisible();
     await expect(settings).toContainText("Terminal only");
     await box.fill("/tr");
-    await expect(list.getByRole("option", { name: /^\/tree/ })).toContainText("Switchyard");
+    await expect(list.getByRole("option", { name: /^\/tree/ })).toContainText("PiFi");
     await box.fill("");
     await expect(composer.getByRole("button", { name: /^Context/ })).toBeVisible();
     await expect(box).toHaveAttribute("placeholder", "Message Pi… (/ for commands)");

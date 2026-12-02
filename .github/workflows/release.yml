@@ -37,14 +37,14 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/justmytwospence/switchyard
+          images: ghcr.io/justmytwospence/pifi
       - id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,name=ghcr.io/justmytwospence/switchyard,push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=ghcr.io/justmytwospence/pifi,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.cache }}
           cache-to: type=gha,mode=max,scope=${{ matrix.cache }}
       - run: |
@@ -77,7 +77,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/justmytwospence/switchyard
+          images: ghcr.io/justmytwospence/pifi
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=latest
@@ -87,8 +87,8 @@ jobs:
           # shellcheck disable=SC2046
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf 'ghcr.io/justmytwospence/switchyard@sha256:%s ' *)
-          docker buildx imagetools inspect "ghcr.io/justmytwospence/switchyard:${{ steps.meta.outputs.version }}"
+            $(printf 'ghcr.io/justmytwospence/pifi@sha256:%s ' *)
+          docker buildx imagetools inspect "ghcr.io/justmytwospence/pifi:${{ steps.meta.outputs.version }}"
   npm:
     needs: on-main
     runs-on: ubuntu-latest

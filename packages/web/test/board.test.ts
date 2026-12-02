@@ -1,4 +1,4 @@
-import type { Host, Project } from "@switchyard/protocol";
+import type { Host, Project } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   activeFilterChips,
@@ -41,7 +41,7 @@ function host(id: string, patch: Partial<Host> = {}): Host {
 function project(patch: Partial<Project> = {}): Project {
   return {
     id: "prj_1",
-    name: "Switchyard",
+    name: "PiFi",
     repoIdentity: "github.com/x/y",
     defaultProfileId: null,
     defaultHostId: "hst_1",

@@ -6,7 +6,7 @@ import {
   type Run,
   type Session,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type MessageDeliveryTransport, MessageService } from "../src/agents/messages.js";
 import { formatTaskCompletion, type TaskCompletionSnapshot } from "../src/agents/notifications.js";
@@ -474,7 +474,7 @@ describe("atomic task completion captures", () => {
     const snapshot = h.snapshots()[0]!;
     const text = formatTaskCompletion(snapshot);
     expect(text.split("\n").slice(0, 4)).toEqual([
-      `[Switchyard task completion ${snapshot.completionId}]`,
+      `[PiFi task completion ${snapshot.completionId}]`,
       "Task: AB C (child)",
       "Outcome: Review",
       "Source session: source",

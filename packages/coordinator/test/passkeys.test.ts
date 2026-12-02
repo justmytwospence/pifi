@@ -190,17 +190,17 @@ describe("passkey availability", () => {
 
 describe("passkeys on a shared domain", () => {
   const SHARED = {
-    publicUrl: "https://switchyard.example.com",
-    sharedDomain: "switchyard.example.com",
-    trustedOrigins: ["https://switchyard.example.com", "https://*.switchyard.example.com"],
+    publicUrl: "https://pifi.example.com",
+    sharedDomain: "pifi.example.com",
+    trustedOrigins: ["https://pifi.example.com", "https://*.pifi.example.com"],
     pairingOnly: true,
   };
 
   async function registerOn(origin: string) {
-    const auth = new SoftAuthenticator("switchyard.example.com", origin);
+    const auth = new SoftAuthenticator("pifi.example.com", origin);
     const opts = await t.admin("POST", "/api/auth/passkeys/register/options");
     expect(opts.status).toBe(200);
-    expect(opts.body.options.rp.id).toBe("switchyard.example.com");
+    expect(opts.body.options.rp.id).toBe("pifi.example.com");
     const verify = await t.admin("POST", "/api/auth/passkeys/register/verify", {
       challengeId: opts.body.challengeId,
       name: "Key",
@@ -211,7 +211,7 @@ describe("passkeys on a shared domain", () => {
 
   it("verifies a passkey from a wildcard-trusted origin against the shared RP ID", async () => {
     t = await startCoordinator(SHARED);
-    const { auth, verify } = await registerOn("https://switchyard.example.com");
+    const { auth, verify } = await registerOn("https://pifi.example.com");
     expect(verify.status).toBe(201);
     // Same key, asserted from a preview origin.
     const opts = await t.api("POST", "/api/auth/passkey/options");
@@ -219,7 +219,7 @@ describe("passkeys on a shared domain", () => {
       headers: {},
       body: {
         challengeId: opts.body.challengeId,
-        response: Object.assign(auth, { origin: "https://pr-1.switchyard.example.com" }).assert(
+        response: Object.assign(auth, { origin: "https://pr-1.pifi.example.com" }).assert(
           opts.body.options,
           1,
         ),

@@ -1,5 +1,5 @@
 {
-  "name": "@switchyard/client",
+  "name": "@pifi/client",
   "version": "0.31.1",
   "license": "MIT",
   "private": true,
@@ -20,7 +20,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@switchyard/protocol": "workspace:*",
+    "@pifi/protocol": "workspace:*",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
   },

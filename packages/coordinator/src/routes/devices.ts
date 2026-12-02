@@ -2,7 +2,7 @@ import {
   CreateEnrollmentRequest,
   type CreateEnrollmentResponse,
   type Device,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import QRCode from "qrcode";
 import { z } from "zod";

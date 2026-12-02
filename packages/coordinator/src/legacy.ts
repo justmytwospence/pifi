@@ -1,4 +1,4 @@
-import type { Client, ClientBindingInput, GitHubScope, Scope } from "@switchyard/protocol";
+import type { Client, ClientBindingInput, GitHubScope, Scope } from "@pifi/protocol";
 import { z } from "zod";
 
 /**

@@ -15,9 +15,9 @@ import {
   ReadAgentInbox,
   SendAgentMessage,
   type Session,
-  SwitchyardError,
+  PiFiError,
   titleFrom,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { z } from "zod";
 import { parse } from "../http.js";
 import type { PolicyOwner } from "../policies/contracts.js";
@@ -118,12 +118,12 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
-function errorOf(error: unknown): SwitchyardError {
-  if (error instanceof SwitchyardError) return error;
+function errorOf(error: unknown): PiFiError {
+  if (error instanceof PiFiError) return error;
   if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
-    return new SwitchyardError("timeout", "Agent request was canceled or timed out");
+    return new PiFiError("timeout", "Agent request was canceled or timed out");
   }
-  return new SwitchyardError("internal", "Agent request failed");
+  return new PiFiError("internal", "Agent request failed");
 }
 
 /** Authenticated host-only entry point. This is deliberately not a device/API endpoint. */
@@ -158,14 +158,14 @@ export class AgentService {
       // Measure the original JSON, before Zod strips any unknown keys.
       const json = JSON.stringify(input);
       if (Buffer.byteLength(json) > AGENT_FRAME_MAX_BYTES) {
-        throw new SwitchyardError("invalid_request", "Agent request exceeds 128 KiB");
+        throw new PiFiError("invalid_request", "Agent request exceeds 128 KiB");
       }
       const frame = parse(AgentRequestFrame, JSON.parse(json));
       if (frame.receiptReplay !== undefined && !TOOL_METHODS.has(frame.method)) {
-        throw new SwitchyardError("invalid_request", "Receipt replay is restricted to agent tools");
+        throw new PiFiError("invalid_request", "Receipt replay is restricted to agent tools");
       }
       if ((frame.method === "policy.evaluate") !== (hostPolicyContext !== undefined)) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "forbidden",
           "Host policy context is required only for policy.evaluate",
         );
@@ -180,7 +180,7 @@ export class AgentService {
         Buffer.byteLength(JSON.stringify({ ...frame, policyContext: trustedContext })) >
           AGENT_FRAME_MAX_BYTES
       ) {
-        throw new SwitchyardError("invalid_request", "Agent request exceeds 128 KiB");
+        throw new PiFiError("invalid_request", "Agent request exceeds 128 KiB");
       }
       const caller = this.ownedCaller(authenticatedHostId, frame.sessionId);
       if (frame.method === "session.bind") {
@@ -189,11 +189,11 @@ export class AgentService {
       this.boundCaller(caller, frame);
       if (!TOOL_METHODS.has(frame.method) && frame.method !== "receipt.peek") {
         if (!this.options.negotiatedFeatures?.(authenticatedHostId).has("policies.v1")) {
-          throw new SwitchyardError("unsupported_capability", "Agent policies were not negotiated");
+          throw new PiFiError("unsupported_capability", "Agent policies were not negotiated");
         }
         const context = this.callContext(caller, null);
         if (!this.options.policyRequest) {
-          throw new SwitchyardError("unsupported_capability", "Agent policies are not installed");
+          throw new PiFiError("unsupported_capability", "Agent policies are not installed");
         }
         return {
           ...envelope,
@@ -202,10 +202,10 @@ export class AgentService {
         };
       }
       if (!this.bindings.get(caller.id)?.agentTools) {
-        throw new SwitchyardError("unsupported_capability", "Bridge agent tools are unavailable");
+        throw new PiFiError("unsupported_capability", "Bridge agent tools are unavailable");
       }
       if (!frame.toolCallId) {
-        throw new SwitchyardError("invalid_request", "Agent tools require toolCallId");
+        throw new PiFiError("invalid_request", "Agent tools require toolCallId");
       }
       if (frame.method === "receipt.peek") {
         const peek = parse(AgentReceiptPeekRequest, frame.args);
@@ -218,7 +218,7 @@ export class AgentService {
         };
       }
       if (frame.deadlineAt === undefined) {
-        throw new SwitchyardError("invalid_request", "Agent tools require deadlineAt");
+        throw new PiFiError("invalid_request", "Agent tools require deadlineAt");
       }
       // This request's budget is fixed at ingress, including across an authorization await.
       const deadline = Math.min(Date.parse(frame.deadlineAt), receivedAt + 30_000);
@@ -254,7 +254,7 @@ export class AgentService {
           );
           this.assertDeadline(deadline);
           if (evaluation.verdict === "DENY") {
-            throw new SwitchyardError("forbidden", evaluation.reason);
+            throw new PiFiError("forbidden", evaluation.reason);
           }
           if (evaluation.verdict === "ASK") {
             const wait: AgentToolPolicyWait = {
@@ -282,7 +282,7 @@ export class AgentService {
           this.boundCaller(current, frame);
           const next = this.callContext(current, this.target(method, current, args));
           if (authorizedKey !== this.contextKey(next)) {
-            throw new SwitchyardError(
+            throw new PiFiError(
               "stale_control",
               "Agent request context changed; retry authorization",
             );
@@ -299,22 +299,22 @@ export class AgentService {
 
   private ownedCaller(hostId: string, sessionId: string): Session {
     const host = this.store.hosts.require(hostId);
-    if (host.revokedAt) throw new SwitchyardError("forbidden", "Host has been revoked");
+    if (host.revokedAt) throw new PiFiError("forbidden", "Host has been revoked");
     const caller = this.store.sessions.require(sessionId);
     if (caller.hostId !== hostId)
-      throw new SwitchyardError("forbidden", "Session belongs to another host");
+      throw new PiFiError("forbidden", "Session belongs to another host");
     if (caller.readOnly || caller.archivedAt) {
-      throw new SwitchyardError("forbidden", "Agent tools require a writable, nonarchived session");
+      throw new PiFiError("forbidden", "Agent tools require a writable, nonarchived session");
     }
     if (!LIVE_RUNTIMES.includes(caller.runtime)) {
-      throw new SwitchyardError("conflict", "Agent caller is not live");
+      throw new PiFiError("conflict", "Agent caller is not live");
     }
     return caller;
   }
 
   private bind(caller: Session, frame: AgentRequestFrame): unknown {
     if (frame.toolCallId) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Session binding is broker-only, not an agent tool",
       );
@@ -322,7 +322,7 @@ export class AgentService {
     const args = parse(BindingArgs, frame.args);
     const negotiated = this.options.negotiatedFeatures?.(caller.hostId) ?? new Set<string>();
     if (!negotiated.has("agentRequests.v1")) {
-      throw new SwitchyardError("unsupported_capability", "Agent requests were not negotiated");
+      throw new PiFiError("unsupported_capability", "Agent requests were not negotiated");
     }
     const capabilities = args.capabilities;
     const host = this.store.hosts.require(caller.hostId);
@@ -336,7 +336,7 @@ export class AgentService {
       args.policyBoundary !== undefined &&
       this.options.bindPolicyBoundary !== undefined;
     if (policyRequired && !policyEnabled)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Required policy enforcement is unavailable.",
       );
@@ -344,7 +344,7 @@ export class AgentService {
       (policyEnabled || policyRequired || caller.bridge?.controllerEpoch) &&
       !args.controllerEpoch
     )
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Protected session binding requires a host controller epoch.",
       );
@@ -439,7 +439,7 @@ export class AgentService {
       (caller.nativeHandle !== null && caller.nativeHandle.sessionId !== frame.nativeSessionId) ||
       caller.bridge?.runtimeId !== frame.runtimeId
     ) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "stale_control",
         "Agent session binding is missing or obsolete; bind again",
       );
@@ -460,7 +460,7 @@ export class AgentService {
   /** Keep defaults and permanent validation-error identity identical for all receipt paths. */
   private normalizedArguments(method: ToolMethod, input: unknown) {
     let args = input;
-    let argumentError: SwitchyardError | undefined;
+    let argumentError: PiFiError | undefined;
     try {
       args = this.arguments(method, input);
     } catch (error) {
@@ -477,14 +477,14 @@ export class AgentService {
     if (method !== "message.send") return null;
     const { sessionId } = args as SendAgentMessage;
     if (sessionId === caller.id) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Use your current session directly instead of sending to yourself.",
       );
     }
     const target = this.store.sessions.require(sessionId);
     if (!caller.projectId || target.projectId !== caller.projectId) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Agent messages require sessions in the same project",
       );
@@ -494,7 +494,7 @@ export class AgentService {
       target.archivedAt ||
       (!LIVE_RUNTIMES.includes(target.runtime) && !target.nativeHandle)
     ) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Message target must be writable, nonarchived and live or resumable",
       );
@@ -543,7 +543,7 @@ export class AgentService {
   }
 
   private unavailableReceipt(): never {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       "The recorded tool result is no longer available; no action was executed.",
     );
@@ -566,7 +566,7 @@ export class AgentService {
     }
     if (row.request_hash !== hash) {
       if (replayOnly) this.unavailableReceipt();
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Agent call identity was reused with different arguments",
       );
@@ -576,7 +576,7 @@ export class AgentService {
 
   private assertDeadline(deadline: number): void {
     if (!Number.isFinite(deadline) || this.store.now().getTime() >= deadline) {
-      throw new SwitchyardError("timeout", "Agent request deadline expired");
+      throw new PiFiError("timeout", "Agent request deadline expired");
     }
   }
 
@@ -620,7 +620,7 @@ export class AgentService {
   private execute(method: ToolMethod, caller: Session, toolCallId: string, args: unknown): unknown {
     if (method === "task.create") {
       if (!caller.projectId) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "Start this session in a project before creating a task.",
         );
@@ -652,7 +652,7 @@ export class AgentService {
       return { task };
     }
     if (!this.options.messages) {
-      throw new SwitchyardError("unsupported_capability", "Agent messages are not installed");
+      throw new PiFiError("unsupported_capability", "Agent messages are not installed");
     }
     if (method === "inbox.read")
       return this.options.messages.readInbox(caller.id, args as ReadAgentInbox);

@@ -22,7 +22,7 @@ import {
   RuntimeCapabilities,
   SendAgentMessage,
   Session,
-  SwitchyardError,
+  PiFiError,
   TaskPolicy,
   TaskPolicyPatch,
   titleFrom,
@@ -70,7 +70,7 @@ describe("ui", () => {
   it("rejects deep trees", () => {
     let node: UINode = { t: "text", text: "leaf" };
     for (let i = 0; i < 13; i++) node = { t: "section", children: [node] };
-    expect(() => validateUINode(node)).toThrow(SwitchyardError);
+    expect(() => validateUINode(node)).toThrow(PiFiError);
   });
   it("rejects huge trees", () => {
     const items: UINode[] = Array.from({ length: 2001 }, () => ({ t: "text", text: "x" }));

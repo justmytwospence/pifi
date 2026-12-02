@@ -1,4 +1,4 @@
-import { WEB_API_LEVEL } from "@switchyard/protocol";
+import { WEB_API_LEVEL } from "@pifi/protocol";
 
 export type ApiMismatch = "web_too_old" | "backend_too_old" | null;
 

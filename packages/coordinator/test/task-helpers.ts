@@ -4,8 +4,8 @@ import {
   type HostCommandOf,
   type Run,
   type Task,
-} from "@switchyard/protocol";
-import { FakeRepositoryProvider, fixtureRepository } from "@switchyard/test-fixtures";
+} from "@pifi/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import type { CreateCoordinatorOptions } from "../src/index.js";
 import { requireService } from "../src/index.js";
 import {

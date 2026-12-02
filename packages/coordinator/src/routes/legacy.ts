@@ -1,4 +1,4 @@
-import { ClientBindingInput, ClientReport, hasSource } from "@switchyard/protocol";
+import { ClientBindingInput, ClientReport, hasSource } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";

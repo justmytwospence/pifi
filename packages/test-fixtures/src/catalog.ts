@@ -15,8 +15,8 @@ import {
   type RepoIssueResult,
   type RepoIssuesPageRequest,
   type RepoIssuesPageResult,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 
 export interface FakeDirectPrViewInput {
   repository: string;
@@ -112,7 +112,7 @@ export class FakeRepositoryProvider {
   constructor(
     private readonly inventory: () => CatalogRepository[] | Promise<CatalogRepository[]>,
     readonly authority = "github.com",
-    private readonly account = "switchyard-fixture",
+    private readonly account = "pifi-fixture",
     handlers: FakeRepositoryProviderHandlers = {},
   ) {
     this.handlers = handlers;
@@ -131,7 +131,7 @@ export class FakeRepositoryProvider {
     return {
       status: "complete" as const,
       account: this.account,
-      installUrl: `https://${this.authority}/apps/switchyard/installations/new`,
+      installUrl: `https://${this.authority}/apps/pifi/installations/new`,
     };
   }
 
@@ -233,7 +233,7 @@ export class FakeRepositoryProvider {
 
   async repoIssue(connectionId: string, input: RepoIssueRequest): Promise<RepoIssueResult> {
     if (this.handlers.repoIssue) return this.handlers.repoIssue(connectionId, input);
-    throw new SwitchyardError("not_found", "Fixture issue not found");
+    throw new PiFiError("not_found", "Fixture issue not found");
   }
 
   async describeIssue(
@@ -284,7 +284,7 @@ interface FixtureCatalog {
 /** Connect once via the catalog service, then sync the current fixture inventory. */
 export async function connectFixtureCatalog(catalog: FixtureCatalog): Promise<string> {
   const device = "fixture-device";
-  const account = "switchyard-fixture";
+  const account = "pifi-fixture";
   const connection = () => catalog.status().connections.find((c) => c.account === account);
   if (!connection()) {
     const { flowId } = await catalog.begin(device);

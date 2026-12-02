@@ -4,9 +4,9 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AdapterRegistry } from "@switchyard/adapter-sdk";
-import type { BridgeConfiguration, BridgeFeatures } from "@switchyard/pi-runtime";
-import type { Profile } from "@switchyard/protocol";
+import { AdapterRegistry } from "@pifi/adapter-sdk";
+import type { BridgeConfiguration, BridgeFeatures } from "@pifi/pi-runtime";
+import type { Profile } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import { AgentBroker } from "../src/agent-broker.js";
@@ -28,8 +28,8 @@ const runtime = vi.hoisted(() => ({
   supported: true,
 }));
 
-vi.mock("@switchyard/pi-runtime", async (original) => {
-  const actual = await original<typeof import("@switchyard/pi-runtime")>();
+vi.mock("@pifi/pi-runtime", async (original) => {
+  const actual = await original<typeof import("@pifi/pi-runtime")>();
   const { EventEmitter } = await import("node:events");
   class ManagedSession extends EventEmitter {
     runtime = "starting";
@@ -166,7 +166,7 @@ function fixture(
     terminal?: boolean;
   } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "switchyard-host-lanes-"));
+  const dir = mkdtempSync(join(tmpdir(), "pifi-host-lanes-"));
   const db = openHostDb(join(dir, "host.db"));
   const features = options.features ?? ["agentRequests.v1", "policies.v1"];
   const events = new EventEmitter();
@@ -179,7 +179,7 @@ function fixture(
       runtimeId,
       features: features.filter((f) => f !== "policies.v1" || runtime.supported),
       policyRequired: args.policyRequired,
-      sessionUrl: "https://switchyard.example/code/session",
+      sessionUrl: "https://pifi.example/code/session",
     };
   });
   const link = {
@@ -293,7 +293,7 @@ describe("supervisor A.1 integration", () => {
     });
     await waitForConfigure();
     const ms = runtime.sessions[0];
-    expect(ms.options.env.SWITCHYARD_POLICY_REQUIRED).toBe("1");
+    expect(ms.options.env.PIFI_POLICY_REQUIRED).toBe("1");
     expect(ms.calls.map((c: any) => c.method)).toEqual(["configure"]);
     expect(f.supervisor.record("ses_1")?.bridge?.policyState).toBe("initializing");
     gate.resolve();
@@ -648,7 +648,7 @@ describe("durable message command integration", () => {
     const pending = f.router.handle("dispatch", command);
     await waitForConfigure();
     const ms = runtime.sessions[0];
-    expect(ms.options.env.SWITCHYARD_POLICY_REQUIRED).toBe("1");
+    expect(ms.options.env.PIFI_POLICY_REQUIRED).toBe("1");
     expect(ms.calls.map((c: any) => c.method)).toEqual(["configure"]);
     expect(ms.calls[0].args.policyRequired).toBe(true);
     expect(f.dispatcher.get(command.dispatchKey)?.state).toBe("workspace_ready");

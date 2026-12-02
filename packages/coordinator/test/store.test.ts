@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { DEFAULT_TASK_POLICY, type EventEnvelope, type Task } from "@switchyard/protocol";
+import { DEFAULT_TASK_POLICY, type EventEnvelope, type Task } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { EventHub, migrate, openDb, Store } from "../src/index.js";
 import { tempDir } from "./helpers.js";

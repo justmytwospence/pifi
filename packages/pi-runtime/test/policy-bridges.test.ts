@@ -4,15 +4,15 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import bridge from "../src/bridge/switchyard-bridge.js";
-import terminal from "../src/bridge/switchyard-terminal.js";
+import bridge from "../src/bridge/pifi-bridge.js";
+import terminal from "../src/bridge/pifi-terminal.js";
 import { parseBridgeRecord } from "../src/bridge-wire.js";
 import { JsonlReader } from "../src/jsonl.js";
 
 // Exercise both real entry points over their actual socket lane: no competing test protocol.
 describe.each([
-  ["rpc", "SWITCHYARD_BRIDGE_SOCKET", bridge],
-  ["terminal", "SWITCHYARD_CONTROL_SOCKET", terminal],
+  ["rpc", "PIFI_BRIDGE_SOCKET", bridge],
+  ["terminal", "PIFI_CONTROL_SOCKET", terminal],
 ] as const)("%s policy integration", (mode, variable, extension) => {
   it.each(["DENY", "ASK_ALLOW", "ASK_DENY"])(
     "installs before configure and awaits %s on the actual socket lane",
@@ -27,7 +27,7 @@ describe.each([
       });
       await new Promise<void>((resolve) => server.listen(socketPath, resolve));
       const previousSocket = process.env[variable];
-      const previousRequired = process.env.SWITCHYARD_POLICY_REQUIRED;
+      const previousRequired = process.env.PIFI_POLICY_REQUIRED;
       const handlers = new Map<string, ((event: any, ctx: any) => any)[]>();
       const controller = new AbortController();
       const notify = vi.fn();
@@ -46,7 +46,7 @@ describe.each([
       };
       try {
         process.env[variable] = socketPath;
-        process.env.SWITCHYARD_POLICY_REQUIRED = "1";
+        process.env.PIFI_POLICY_REQUIRED = "1";
         extension({
           on: (name: string, handler: (event: any, ctx: any) => any) => {
             handlers.set(name, [...(handlers.get(name) ?? []), handler]);
@@ -130,7 +130,7 @@ describe.each([
             verdict: "ASK",
             decisionId: "decision",
             interactionId: "interaction",
-            interactionUrl: "https://switchyard.test/code/session",
+            interactionUrl: "https://pifi.test/code/session",
           });
           await vi.waitFor(() =>
             expect(records.some((r) => r.method === "policy.status")).toBe(true),
@@ -169,8 +169,8 @@ describe.each([
         await new Promise<void>((resolve) => server.close(() => resolve()));
         if (previousSocket === undefined) delete process.env[variable];
         else process.env[variable] = previousSocket;
-        if (previousRequired === undefined) delete process.env.SWITCHYARD_POLICY_REQUIRED;
-        else process.env.SWITCHYARD_POLICY_REQUIRED = previousRequired;
+        if (previousRequired === undefined) delete process.env.PIFI_POLICY_REQUIRED;
+        else process.env.PIFI_POLICY_REQUIRED = previousRequired;
         rmSync(dir, { recursive: true, force: true });
       }
     },

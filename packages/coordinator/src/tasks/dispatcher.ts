@@ -15,9 +15,9 @@ import {
   ReconcileResult,
   type Run,
   type Session,
-  SwitchyardError,
+  PiFiError,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import {
   assertPolicyLaunchHost,
@@ -380,7 +380,7 @@ export class Dispatcher {
     try {
       project = requireWorkProject(this.ctx, task.projectId);
     } catch (err) {
-      if (!(err instanceof SwitchyardError)) throw err;
+      if (!(err instanceof PiFiError)) throw err;
       return wait(
         "invalid_configuration",
         err.code === "not_found" ? "The task's project no longer exists" : err.message,
@@ -597,7 +597,7 @@ export class Dispatcher {
   runNow(taskId: string): Run {
     const task = this.ctx.store.tasks.require(taskId);
     if (task.state !== "ready") {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_transition",
         task.state === "backlog"
           ? "Make the task Ready before running it"
@@ -607,7 +607,7 @@ export class Dispatcher {
     const ev = this.evaluate(task, { manual: true });
     if (!ev.eligibility.eligible || !ev.plan) {
       const e = ev.eligibility as Extract<Eligibility, { eligible: false }>;
-      throw new SwitchyardError("conflict", e.message, { wait: e.wait });
+      throw new PiFiError("conflict", e.message, { wait: e.wait });
     }
     return this.launch(task.id, ev.plan, {});
   }
@@ -622,13 +622,13 @@ export class Dispatcher {
     const current = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
     const blockedInProgress = task.state === "in_progress" && !isLiveRun(current);
     if (task.state !== "review" && !blockedInProgress) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_transition",
         "A new attempt starts from Review (or a blocked task)",
       );
     }
     if (current?.controlMode === "human" && isLiveRun(current)) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "A person has taken over this run; return it to automation first",
       );
@@ -645,7 +645,7 @@ export class Dispatcher {
           : probe.policy,
       };
     } else if (session && !LIVE_RUNTIMES.includes(session.runtime) && !session.nativeHandle) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "native_session_missing",
         "The previous session cannot be resumed; start a fresh session instead",
         { alternative: `/api/tasks/${task.id}/new-attempt?fresh=true` },
@@ -654,7 +654,7 @@ export class Dispatcher {
     const ev = this.evaluate(probe, { manual: true });
     if (!ev.eligibility.eligible || !ev.plan) {
       const e = ev.eligibility as Extract<Eligibility, { eligible: false }>;
-      throw new SwitchyardError(
+      throw new PiFiError(
         e.wait === "host_offline" ? "host_unreachable" : "conflict",
         e.message,
         { wait: e.wait },
@@ -858,7 +858,7 @@ export class Dispatcher {
     else {
       const project = store.projects.require(task.projectId);
       const target = this.newWorktree(task, project, session.hostId);
-      if ("error" in target) throw new SwitchyardError("invalid_request", target.error);
+      if ("error" in target) throw new PiFiError("invalid_request", target.error);
       workspace = {
         createFrom: {
           checkoutPath: target.checkout.path,

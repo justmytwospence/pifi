@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AdapterRegistry } from "@switchyard/adapter-sdk";
+import { AdapterRegistry } from "@pifi/adapter-sdk";
 import { expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import { AgentBroker } from "../src/agent-broker.js";
@@ -13,7 +13,7 @@ import { SessionSupervisor } from "../src/supervisor.js";
 import { mockProfile } from "./helpers.js";
 
 it("preserves the failed status and native handle when a protected resume file is missing", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "switchyard-protected-resume-"));
+  const dir = mkdtempSync(join(tmpdir(), "pifi-protected-resume-"));
   const db = openHostDb(join(dir, "host.db"));
   const link = {
     connected: true,

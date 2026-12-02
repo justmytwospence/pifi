@@ -104,7 +104,7 @@ describe("issue locators", () => {
 });
 
 describe("issue description Markdown", () => {
-  it("resolves external-document links against the issue, never against Switchyard", () => {
+  it("resolves external-document links against the issue, never against PiFi", () => {
     const html = renderToStaticMarkup(
       <Markdown
         text="[repo](/acme/widget) [other](18) [section](#details)"

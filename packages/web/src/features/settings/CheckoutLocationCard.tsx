@@ -1,4 +1,4 @@
-import type { Host } from "@switchyard/protocol";
+import type { Host } from "@pifi/protocol";
 import { Save } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "../../components/ui/Button";
@@ -89,7 +89,7 @@ export function CheckoutLocationCard({ host }: { host: Host }) {
           )}
           {!host.checkoutProvision && (
             <p className="text-sm text-muted">
-              Update this host agent to prepare checkouts from Switchyard. Existing clones can still
+              Update this host agent to prepare checkouts from PiFi. Existing clones can still
               be attached manually.
             </p>
           )}

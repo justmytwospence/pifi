@@ -12,7 +12,7 @@ export const MAX_SOCKET_PATH = 100;
 /** Short fallback for long runtime dirs: one private subdirectory per runtime dir, so agents never share it. */
 export function fallbackSocketDir(runtimeDir: string): string {
   const hash = createHash("sha256").update(resolve(runtimeDir)).digest("hex").slice(0, 8);
-  return join("/tmp", `switchyard-${process.getuid?.() ?? "u"}`, hash);
+  return join("/tmp", `pifi-${process.getuid?.() ?? "u"}`, hash);
 }
 
 /** Directories a runtime dir's sockets can live in (for sweeps). */
@@ -28,15 +28,15 @@ export function checkPrivateDir(
 ): "ok" | "chmod" {
   if (st.isSymbolicLink())
     throw new Error(
-      `Socket directory ${dir} is a symlink; remove it so Switchyard can create a private directory`,
+      `Socket directory ${dir} is a symlink; remove it so PiFi can create a private directory`,
     );
   if (!st.isDirectory())
     throw new Error(
-      `Socket directory ${dir} is not a directory; remove it so Switchyard can create a private directory`,
+      `Socket directory ${dir} is not a directory; remove it so PiFi can create a private directory`,
     );
   if (uid !== undefined && st.uid !== uid)
     throw new Error(
-      `Socket directory ${dir} belongs to uid ${st.uid}, not ${uid}; remove it or use a shorter SWITCHYARD_STATE_DIR`,
+      `Socket directory ${dir} belongs to uid ${st.uid}, not ${uid}; remove it or use a shorter PIFI_STATE_DIR`,
     );
   return (st.mode & 0o077) !== 0 ? "chmod" : "ok";
 }
@@ -65,7 +65,7 @@ export function shortSocketPath(runtimeDir: string, prefix: string): string {
   }
   // Unix socket paths are limited (104 bytes on macOS); fall back to a short directory.
   const dir = fallbackSocketDir(runtimeDir);
-  ensurePrivateDir(dirname(dir)); // /tmp/switchyard-<uid>
+  ensurePrivateDir(dirname(dir)); // /tmp/pifi-<uid>
   ensurePrivateDir(dir);
   return join(dir, name);
 }

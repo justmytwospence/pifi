@@ -1,4 +1,4 @@
-import type { FormFactor } from "@switchyard/protocol";
+import type { FormFactor } from "@pifi/protocol";
 import { api, apiGet, apiPost } from "./sync/api";
 
 /** Web push helpers (Settings > Notifications). */

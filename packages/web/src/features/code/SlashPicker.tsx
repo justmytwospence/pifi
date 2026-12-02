@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 import type { CommandEntry, CommandSource } from "./model";
 
 const SOURCE_LABEL: Record<CommandSource, string> = {
-  switchyard: "Switchyard",
+  pifi: "PiFi",
   extension: "Extension",
   prompt: "Prompt",
   skill: "Skill",

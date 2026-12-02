@@ -2,8 +2,8 @@ export {
   ApiClient,
   type ApiClientOptions,
   ApiRequestError,
-  ClientConnection as SwitchyardClient,
+  ClientConnection as PiFiClient,
   type ClientOptions,
   type FetchLike,
   wsUrlFor,
-} from "@switchyard/client";
+} from "@pifi/client";

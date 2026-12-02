@@ -65,7 +65,7 @@ describe("rejected host credential", () => {
     await sleep(800);
     expect(coord.hellos.length).toBe(1);
     expect(agent.link.connected).toBe(false);
-    expect(lines.some((l) => l.includes("switchyard host enroll --coordinator"))).toBe(true);
+    expect(lines.some((l) => l.includes("pifi host enroll --coordinator"))).toBe(true);
   });
 
   it("keeps retrying after a protocol refusal", async () => {

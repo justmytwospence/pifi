@@ -1,4 +1,4 @@
-import { issueBranchSet, issueLookup, sessionInScope } from "@switchyard/protocol";
+import { issueBranchSet, issueLookup, sessionInScope } from "@pifi/protocol";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";

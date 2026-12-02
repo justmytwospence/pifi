@@ -6,8 +6,8 @@ import {
   type Profile,
   type Run,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageService } from "../src/agents/messages.js";
 import { AgentService, type AgentServiceOptions } from "../src/agents/service.js";
@@ -628,7 +628,7 @@ describe("policy integration boundary", () => {
         verdict: "ASK",
         decisionId: "decision",
         interactionId: "interaction",
-        interactionUrl: "https://switchyard.example/code/ses_caller",
+        interactionUrl: "https://pifi.example/code/ses_caller",
       })
       .mockResolvedValue({ verdict: "ALLOW" });
     options.policyRequest = vi.fn(async () => ({ state: "allowed" }));
@@ -642,7 +642,7 @@ describe("policy integration boundary", () => {
         type: "policy.required",
         decisionId: "decision",
         interactionId: "interaction",
-        interactionUrl: "https://switchyard.example/code/ses_caller",
+        interactionUrl: "https://pifi.example/code/ses_caller",
       },
     });
     const expectNoAction = () => {
@@ -712,7 +712,7 @@ describe("policy integration boundary", () => {
 
   it("does not finalize transient communication failures, and cannot advertise policies without an adapter", async () => {
     options.authorize = vi.fn(async () => {
-      throw new SwitchyardError("timeout", "Policy unavailable");
+      throw new PiFiError("timeout", "Policy unavailable");
     });
     expect(await service.handle("hst_test", frame())).toMatchObject({
       ok: false,

@@ -13,8 +13,8 @@ import {
 } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import type { ManagedSession } from "@switchyard/pi-runtime";
-import { canonicalPolicyJson, type HostPolicySampleRequest } from "@switchyard/protocol";
+import type { ManagedSession } from "@pifi/pi-runtime";
+import { canonicalPolicyJson, type HostPolicySampleRequest } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import type { AgentBroker, AgentBrokerSession } from "../src/agent-broker.js";
@@ -69,7 +69,7 @@ function sample(command = "git status"): HostPolicySampleRequest {
 }
 
 function setup() {
-  const dir = tempDir("switchyard-policy-sample-");
+  const dir = tempDir("pifi-policy-sample-");
   cleanup.push(dir.cleanup);
   const root = join(dir.path, "workspace");
   const cwd = join(root, "nested");

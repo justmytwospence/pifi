@@ -4,7 +4,7 @@ import {
   canonicalPolicyJson,
   type Run,
   type Session,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { PolicyAuthorizeInput } from "../policies/contracts.js";
 import type { PolicyService } from "../policies/service.js";
 import type { Store } from "../store.js";

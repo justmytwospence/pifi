@@ -23,10 +23,10 @@ import {
   type Receipt,
   reconnectDelay,
   type StreamDelta,
-  SwitchyardError,
+  PiFiError,
   type TermCoordinatorMsg,
   type TermServerToViewer,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import WebSocket from "ws";
 import { checkoutCommandType } from "./checkout-provision.js";
 import type { HostDb } from "./db/index.js";
@@ -202,7 +202,7 @@ export class CoordinatorLink {
     this.ws = null;
     this.ready = false;
     this.features.clear();
-    this.failAgentRequests(new SwitchyardError("host_unreachable", "Host link stopped"));
+    this.failAgentRequests(new PiFiError("host_unreachable", "Host link stopped"));
     if (!ws) return;
     await new Promise<void>((resolve) => {
       if (ws.readyState === WebSocket.CLOSED) return resolve();
@@ -314,29 +314,29 @@ export class CoordinatorLink {
     args: unknown,
     opts: AgentRequestOptions = {},
   ): Promise<unknown> {
-    if (!this.ready) throw new SwitchyardError("host_unreachable", "Host link is not ready");
+    if (!this.ready) throw new PiFiError("host_unreachable", "Host link is not ready");
     if (!this.features.has("agentRequests.v1")) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Coordinator does not support agent requests",
       );
     }
     if (method.startsWith("policy.") && !this.features.has("policies.v1")) {
-      throw new SwitchyardError("unsupported_capability", "Coordinator does not support policies");
+      throw new PiFiError("unsupported_capability", "Coordinator does not support policies");
     }
     if (opts.signal?.aborted) throw opts.signal.reason ?? new Error("Agent request aborted");
     if (this.pendingAgent.size >= 256) {
-      throw new SwitchyardError("rate_limited", "Too many pending agent requests");
+      throw new PiFiError("rate_limited", "Too many pending agent requests");
     }
     const timeoutMs = opts.timeoutMs ?? 30_000;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
-      throw new SwitchyardError("invalid_request", "A finite positive request timeout is required");
+      throw new PiFiError("invalid_request", "A finite positive request timeout is required");
     const suppliedDeadline = opts.deadlineAt === undefined ? Infinity : Date.parse(opts.deadlineAt);
     if (!HostAgentRequestFrame.shape.deadlineAt.safeParse(opts.deadlineAt).success)
-      throw new SwitchyardError("invalid_request", "Invalid agent request deadline");
+      throw new PiFiError("invalid_request", "Invalid agent request deadline");
     const deadline = Math.min(Date.now() + Math.min(timeoutMs, 30_000), suppliedDeadline);
     if (deadline <= Date.now())
-      throw new SwitchyardError("timeout", "Agent request deadline expired");
+      throw new PiFiError("timeout", "Agent request deadline expired");
     const parsed = HostAgentRequestFrame.safeParse({
       type: "agent.request",
       requestId: randomUUID(),
@@ -362,7 +362,7 @@ export class CoordinatorLink {
         opts.receiptReplay !== undefined) &&
         !opts.toolCallId)
     ) {
-      throw new SwitchyardError("invalid_request", "Invalid agent request or missing toolCallId");
+      throw new PiFiError("invalid_request", "Invalid agent request or missing toolCallId");
     }
     const frame = parsed.data;
     // Check the ENRICHED host frame's actual UTF-8 size, including trusted policy context.
@@ -370,10 +370,10 @@ export class CoordinatorLink {
     try {
       encoded = JSON.stringify(frame);
     } catch {
-      throw new SwitchyardError("invalid_request", "Agent request is not JSON serializable");
+      throw new PiFiError("invalid_request", "Agent request is not JSON serializable");
     }
     if (Buffer.byteLength(encoded) > AGENT_FRAME_MAX_BYTES) {
-      throw new SwitchyardError("invalid_request", "Agent request exceeds 128 KiB");
+      throw new PiFiError("invalid_request", "Agent request exceeds 128 KiB");
     }
     return new Promise((resolve, reject) => {
       const finish = (error: Error) => {
@@ -385,7 +385,7 @@ export class CoordinatorLink {
       };
       const abort = () => finish(opts.signal?.reason ?? new Error("Agent request aborted"));
       const timer = setTimeout(
-        () => finish(new SwitchyardError("timeout", "Agent request timed out")),
+        () => finish(new PiFiError("timeout", "Agent request timed out")),
         Math.max(0, deadline - Date.now()),
       );
       timer.unref();
@@ -400,7 +400,7 @@ export class CoordinatorLink {
       });
       opts.signal?.addEventListener("abort", abort, { once: true });
       if (!this.send(frame, encoded))
-        finish(new SwitchyardError("host_unreachable", "Agent request send failed"));
+        finish(new PiFiError("host_unreachable", "Agent request send failed"));
     });
   }
 
@@ -420,7 +420,7 @@ export class CoordinatorLink {
     if (frame.ok) pending.resolve(frame.result);
     else
       pending.reject(
-        new SwitchyardError(frame.error.code, frame.error.message, frame.error.details),
+        new PiFiError(frame.error.code, frame.error.message, frame.error.details),
       );
   }
 
@@ -528,7 +528,7 @@ export class CoordinatorLink {
       const wasReady = this.ready;
       this.ready = false;
       this.features.clear();
-      this.failAgentRequests(new SwitchyardError("host_unreachable", "Coordinator disconnected"));
+      this.failAgentRequests(new PiFiError("host_unreachable", "Coordinator disconnected"));
       this.stopPing();
       const reason = reasonBuf.toString();
       if (wasReady) this.opts.log.info({ code, reason }, "coordinator link closed");
@@ -624,7 +624,7 @@ export class CoordinatorLink {
         this.ready = false;
         this.features.clear();
         this.failAgentRequests(
-          new SwitchyardError(frame.error.code, frame.error.message, frame.error.details),
+          new PiFiError(frame.error.code, frame.error.message, frame.error.details),
         );
         this.opts.log.warn({ error: frame.error }, "coordinator rejected the host link");
         this.events.emit("rejected", { code: frame.error.code, message: frame.error.message });

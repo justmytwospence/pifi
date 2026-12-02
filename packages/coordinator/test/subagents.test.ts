@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { TranscriptItem } from "@switchyard/protocol";
+import type { TranscriptItem } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   cleanupHarness,

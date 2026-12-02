@@ -1,6 +1,6 @@
 import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
-import { type FileEntry, SwitchyardError } from "@switchyard/protocol";
+import { type FileEntry, PiFiError } from "@pifi/protocol";
 
 export const MAX_READ_BYTES = 1024 * 1024;
 
@@ -25,7 +25,7 @@ async function realRoot(root: string): Promise<string> {
   try {
     return await realpath(root);
   } catch {
-    throw new SwitchyardError("not_found", `Workspace not found: ${root}`);
+    throw new PiFiError("not_found", `Workspace not found: ${root}`);
   }
 }
 
@@ -34,23 +34,23 @@ async function realRoot(root: string): Promise<string> {
  * outside it. An absolute `rel` is taken relative to the root ("/" and "" are the root).
  */
 export async function resolveInside(root: string, rel: string): Promise<string> {
-  if (rel.includes("\0")) throw new SwitchyardError("invalid_request", "Invalid path");
+  if (rel.includes("\0")) throw new PiFiError("invalid_request", "Invalid path");
   const rootReal = await realRoot(root);
   const target = resolve(rootReal, rel.replace(/^[/\\]+/, ""));
   if (!isInside(rootReal, target)) {
-    throw new SwitchyardError("forbidden", "Path is outside the workspace");
+    throw new PiFiError("forbidden", "Path is outside the workspace");
   }
   let real: string;
   try {
     real = await realpath(target);
   } catch (err) {
     if (errnoCode(err) === "EACCES") {
-      throw new SwitchyardError("forbidden", `Permission denied: ${rel}`);
+      throw new PiFiError("forbidden", `Permission denied: ${rel}`);
     }
-    throw new SwitchyardError("not_found", `Path not found: ${rel}`);
+    throw new PiFiError("not_found", `Path not found: ${rel}`);
   }
   if (!isInside(rootReal, real)) {
-    throw new SwitchyardError("forbidden", "Path is outside the workspace");
+    throw new PiFiError("forbidden", "Path is outside the workspace");
   }
   return real;
 }
@@ -63,7 +63,7 @@ export async function listDir(
   const rootReal = await realRoot(root);
   const abs = await resolveInside(rootReal, dir);
   const st = await stat(abs);
-  if (!st.isDirectory()) throw new SwitchyardError("invalid_request", `Not a directory: ${dir}`);
+  if (!st.isDirectory()) throw new PiFiError("invalid_request", `Not a directory: ${dir}`);
   const relDir = toRel(rootReal, abs);
   const names = await readdir(abs);
   const entries: FileEntry[] = [];
@@ -110,9 +110,9 @@ export async function readWorkspaceFile(
   const rootReal = await realRoot(root);
   const abs = await resolveInside(rootReal, file);
   const st = await stat(abs);
-  if (!st.isFile()) throw new SwitchyardError("invalid_request", `Not a regular file: ${file}`);
+  if (!st.isFile()) throw new PiFiError("invalid_request", `Not a regular file: ${file}`);
   const tooLarge = (size: number) =>
-    new SwitchyardError("too_large", "File is larger than 1 MB", { size });
+    new PiFiError("too_large", "File is larger than 1 MB", { size });
   if (st.size > MAX_READ_BYTES) throw tooLarge(st.size);
   const buf = await readFile(abs);
   if (buf.length > MAX_READ_BYTES) throw tooLarge(buf.length);

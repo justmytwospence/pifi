@@ -1,4 +1,4 @@
-import type { Interaction } from "@switchyard/protocol";
+import type { Interaction } from "@pifi/protocol";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { isDocumentPresentation } from "../../components/intent/InteractionCard";

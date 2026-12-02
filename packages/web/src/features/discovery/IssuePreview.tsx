@@ -1,4 +1,4 @@
-import { GitHubIssueUrl, type SyncedIssue } from "@switchyard/protocol";
+import { GitHubIssueUrl, type SyncedIssue } from "@pifi/protocol";
 import type { ReactNode } from "react";
 import { Markdown } from "../../components/intent/Markdown";
 import { Button } from "../../components/ui/Button";

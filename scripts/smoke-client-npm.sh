@@ -6,10 +6,10 @@ trap 'rm -rf "$tmp"' EXIT
 (cd "$root/dist-client-npm" && npm pack --pack-destination "$tmp" --silent >/dev/null)
 npm install --prefix "$tmp" --ignore-scripts --no-audit --no-fund "$tmp"/*.tgz >/dev/null
 cat > "$tmp/consumer.mts" <<'TS'
-import { SwitchyardClient, ApiRequestError, type CreateSessionInput, type EventNotice } from "@spencerboucher/switchyard-client";
+import { PiFiClient, ApiRequestError, type CreateSessionInput, type EventNotice } from "@spencerboucher/pifi-client";
 const input: CreateSessionInput = { projectId: "project", workspace: { existingId: "workspace" } };
 const use = (event: EventNotice) => event.type === "reset" ? event.seq : event.event.seq;
-void input; void use; void SwitchyardClient; void ApiRequestError;
+void input; void use; void PiFiClient; void ApiRequestError;
 TS
 cat > "$tmp/tsconfig.json" <<'JSON'
 {"compilerOptions":{"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"noEmit":true,"skipLibCheck":false},"files":["consumer.mts"]}
@@ -18,7 +18,7 @@ JSON
 cat > "$tmp/fixture.mjs" <<'JS'
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
-import { SwitchyardClient, ApiRequestError } from '@spencerboucher/switchyard-client';
+import { PiFiClient, ApiRequestError } from '@spencerboucher/pifi-client';
 import assert from 'node:assert/strict';
 const http = createServer((req, res) => {
   res.setHeader('content-type', 'application/json');
@@ -34,7 +34,7 @@ ws.on('connection', (socket) => socket.on('message', (raw) => {
   } }));
 }));
 await new Promise((r) => http.listen(0, '127.0.0.1', r));
-const client = new SwitchyardClient({ coordinatorUrl: `http://127.0.0.1:${http.address().port}`, credential: 'fixture' });
+const client = new PiFiClient({ coordinatorUrl: `http://127.0.0.1:${http.address().port}`, credential: 'fixture' });
 try {
   assert.deepEqual(await client.tasks.list(), []);
   await assert.rejects(client.sessions.transcript('404'), (error) => error instanceof ApiRequestError && error.code === 'not_found');

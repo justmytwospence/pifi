@@ -13,7 +13,7 @@ describe("reportError", () => {
   it("prints other errors with the exit code", () => {
     const ctx = testCtx(stubFetch({}).fetch);
     expect(reportError(ctx, new CliError("boom", 2))).toBe(2);
-    expect(ctx.errors).toEqual(["switchyard: boom"]);
+    expect(ctx.errors).toEqual(["pifi: boom"]);
   });
 });
 
@@ -23,7 +23,7 @@ describe("main", () => {
     const code = await main(
       [
         "node",
-        "switchyard",
+        "pifi",
         "tasks",
         "list",
         "--state",

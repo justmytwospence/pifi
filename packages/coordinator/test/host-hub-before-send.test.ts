@@ -1,5 +1,5 @@
 // @module-tag slow
-import { PROTOCOL_VERSION, SwitchyardError } from "@switchyard/protocol";
+import { PROTOCOL_VERSION, PiFiError } from "@pifi/protocol";
 import { describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { sha256 } from "../src/auth.js";
@@ -96,7 +96,7 @@ describe("HostHub continuation beforeSend", () => {
 
   it("propagates a failed initial guard and never replays it", async () => {
     const { hub, first, reconnect } = setup();
-    const stale = new SwitchyardError("stale_control", "stale");
+    const stale = new PiFiError("stale_control", "stale");
     await expect(
       hub.request("host", prompt, {
         commandId: "cont_run_1",
@@ -112,7 +112,7 @@ describe("HostHub continuation beforeSend", () => {
 
   it("rejects every waiter on stale reconnect and cannot replay on another reconnect", async () => {
     const { hub, reconnect } = setup();
-    const stale = new SwitchyardError("stale_control", "changed");
+    const stale = new PiFiError("stale_control", "changed");
     const guard = vi
       .fn()
       .mockImplementationOnce(() => {})

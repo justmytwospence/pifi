@@ -140,7 +140,7 @@ function Rail() {
               expanded ? "opacity-100" : "opacity-0",
             )}
           >
-            Switchyard
+            PiFi
           </span>
         </div>
         <ul className="flex flex-1 flex-col gap-1 px-2 py-2">

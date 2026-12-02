@@ -1,6 +1,6 @@
 # Docker Compose recipes
 
-Ready-to-run Compose setups for an always-on Switchyard server, one per way of reaching it. Each recipe is a directory in [`deploy/compose/`](../deploy/compose/) with a `compose.yaml`, a commented `.env.example` and the proxy's own configuration. Copy the directory to the server, fill in `.env`, and run `docker compose up -d`.
+Ready-to-run Compose setups for an always-on PiFi server, one per way of reaching it. Each recipe is a directory in [`deploy/compose/`](../deploy/compose/) with a `compose.yaml`, a commented `.env.example` and the proxy's own configuration. Copy the directory to the server, fill in `.env`, and run `docker compose up -d`.
 
 | Recipe | Reached at | Certificates | Open ports | Pick it when |
 |---|---|---|---|---|
@@ -11,7 +11,7 @@ Ready-to-run Compose setups for an always-on Switchyard server, one per way of r
 | [Cloudflare Tunnel](#cloudflare-tunnel) | a public name on Cloudflare | Cloudflare, automatic | none | You want a public name without opening ports |
 | [Host agent](#host-agent-in-a-container) | n/a | n/a | none | A machine that runs Pi is itself managed with Compose |
 
-To try Switchyard on one machine, skip all of this and run `switchyard up` ([getting-started.md](getting-started.md)).
+To try PiFi on one machine, skip all of this and run `pifi up` ([getting-started.md](getting-started.md)).
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,7 @@ flowchart LR
   subgraph compose["docker compose"]
     direction LR
     entry["<b>Entry point</b><br/>Caddy · Traefik · nginx<br/>Tailscale · cloudflared"]
-    coord["<b>switchyard</b><br/>coordinator :7400<br/>volume: data"]
+    coord["<b>pifi</b><br/>coordinator :7400<br/>volume: data"]
   end
   devices -- HTTPS --> entry
   hosts -- "wss /ws/host" --> entry
@@ -38,22 +38,22 @@ flowchart LR
 
 ## What every recipe does
 
-- **The coordinator publishes no port.** Only the entry point in the same Compose project reaches it, so it trusts `X-Forwarded-For` from Docker's private ranges (`SWITCHYARD_TRUSTED_PROXIES`) and rate limits count real clients.
-- **State lives in the `data` volume:** `coordinator.db`, `admin.token` and `catalog-secrets/`. Back it up with `docker compose exec switchyard switchyard coordinator backup /data/backup-$(date +%F).db` and copy the file out ([operations.md](operations.md#backup)).
-- **Single sign-on is required.** Off localhost the coordinator refuses to start without an OpenID Connect provider and an owner. Set the `SWITCHYARD_OIDC_*` lines in `.env` and register `<public URL>/api/auth/oidc/callback` as the redirect URI at the provider ([auth.md](auth.md#single-sign-on-oidc)). Any OpenID Connect provider works; [provider notes](auth.md#provider-notes) cover Authelia, Authentik, Keycloak and Pocket ID.
-- **Nothing sits in front of Switchyard's own sign-in.** No basic auth, forward auth or Cloudflare Access: host agents, webhooks and installed apps cannot pass one.
+- **The coordinator publishes no port.** Only the entry point in the same Compose project reaches it, so it trusts `X-Forwarded-For` from Docker's private ranges (`PIFI_TRUSTED_PROXIES`) and rate limits count real clients.
+- **State lives in the `data` volume:** `coordinator.db`, `admin.token` and `catalog-secrets/`. Back it up with `docker compose exec pifi pifi coordinator backup /data/backup-$(date +%F).db` and copy the file out ([operations.md](operations.md#backup)).
+- **Single sign-on is required.** Off localhost the coordinator refuses to start without an OpenID Connect provider and an owner. Set the `PIFI_OIDC_*` lines in `.env` and register `<public URL>/api/auth/oidc/callback` as the redirect URI at the provider ([auth.md](auth.md#single-sign-on-oidc)). Any OpenID Connect provider works; [provider notes](auth.md#provider-notes) cover Authelia, Authentik, Keycloak and Pocket ID.
+- **Nothing sits in front of PiFi's own sign-in.** No basic auth, forward auth or Cloudflare Access: host agents, webhooks and installed apps cannot pass one.
 - **The image is pinned** to the release these files ship with. To upgrade, change the tag (or pull the new `deploy/compose/` files) and `docker compose up -d`; see [operations.md](operations.md#upgrading).
 - **Pi never runs here.** The coordinator only stores state and relays; it needs neither a home directory nor the Docker socket, and no recipe gives it either.
 
-After `docker compose up -d`, open the public URL, sign in with single sign-on, and add a host from Settings › Hosts › Add host (or set `SWITCHYARD_HOST_ENROLL_SECRET` and let hosts enroll themselves, [below](#connecting-hosts)).
+After `docker compose up -d`, open the public URL, sign in with single sign-on, and add a host from Settings › Hosts › Add host (or set `PIFI_HOST_ENROLL_SECRET` and let hosts enroll themselves, [below](#connecting-hosts)).
 
 ## Caddy
 
-[`deploy/compose/caddy/`](../deploy/compose/caddy/): Caddy gets and renews a Let's Encrypt certificate for `SWITCHYARD_DOMAIN` and forwards WebSockets on its own.
+[`deploy/compose/caddy/`](../deploy/compose/caddy/): Caddy gets and renews a Let's Encrypt certificate for `PIFI_DOMAIN` and forwards WebSockets on its own.
 
 ```sh
 cd caddy
-cp .env.example .env    # SWITCHYARD_DOMAIN, SWITCHYARD_OIDC_*
+cp .env.example .env    # PIFI_DOMAIN, PIFI_OIDC_*
 docker compose up -d
 docker compose logs -f caddy   # watch the certificate arrive
 ```
@@ -62,15 +62,15 @@ The name must resolve to the machine, and ports 80 and 443 must be reachable fro
 
 ## Traefik
 
-[`deploy/compose/traefik/`](../deploy/compose/traefik/): Traefik with the Docker provider, an HTTP-to-HTTPS redirect and a Let's Encrypt resolver using the TLS-ALPN challenge. Switchyard is routed by labels on its service.
+[`deploy/compose/traefik/`](../deploy/compose/traefik/): Traefik with the Docker provider, an HTTP-to-HTTPS redirect and a Let's Encrypt resolver using the TLS-ALPN challenge. PiFi is routed by labels on its service.
 
 ```sh
 cd traefik
-cp .env.example .env    # SWITCHYARD_DOMAIN, ACME_EMAIL, SWITCHYARD_OIDC_*
+cp .env.example .env    # PIFI_DOMAIN, ACME_EMAIL, PIFI_OIDC_*
 docker compose up -d
 ```
 
-Already running Traefik? Drop the `traefik` service, attach `switchyard` to Traefik's network (`networks: [proxy]` with `proxy` declared `external: true`), and keep its labels, changing the entrypoint and resolver names to yours. For the file provider, use [`deploy/traefik.example.yaml`](../deploy/traefik.example.yaml). Either way, add no buffering, compression, retry or login middleware to the router.
+Already running Traefik? Drop the `traefik` service, attach `pifi` to Traefik's network (`networks: [proxy]` with `proxy` declared `external: true`), and keep its labels, changing the entrypoint and resolver names to yours. For the file provider, use [`deploy/traefik.example.yaml`](../deploy/traefik.example.yaml). Either way, add no buffering, compression, retry or login middleware to the router.
 
 ## nginx
 
@@ -78,8 +78,8 @@ Already running Traefik? Drop the `traefik` service, attach `switchyard` to Trae
 
 ```sh
 cd nginx
-cp .env.example .env    # SWITCHYARD_DOMAIN, SWITCHYARD_OIDC_*
-mkdir certs && cp /etc/letsencrypt/live/switchyard.example.com/{fullchain,privkey}.pem certs/
+cp .env.example .env    # PIFI_DOMAIN, PIFI_OIDC_*
+mkdir certs && cp /etc/letsencrypt/live/pifi.example.com/{fullchain,privkey}.pem certs/
 docker compose up -d
 ```
 
@@ -91,7 +91,7 @@ Reload nginx after renewing the certificate (`docker compose exec nginx nginx -s
 
 ```sh
 cd tailscale
-cp .env.example .env    # TS_AUTHKEY, TS_HOSTNAME, TS_TAILNET, SWITCHYARD_OIDC_*
+cp .env.example .env    # TS_AUTHKEY, TS_HOSTNAME, TS_TAILNET, PIFI_OIDC_*
 docker compose up -d
 ```
 
@@ -99,15 +99,15 @@ Before the first start, turn on MagicDNS and HTTPS certificates in the tailnet's
 
 ## Cloudflare Tunnel
 
-[`deploy/compose/cloudflare-tunnel/`](../deploy/compose/cloudflare-tunnel/): `cloudflared` holds an outbound tunnel to Cloudflare, which serves `SWITCHYARD_DOMAIN` with its own certificate. No port is opened on the machine.
+[`deploy/compose/cloudflare-tunnel/`](../deploy/compose/cloudflare-tunnel/): `cloudflared` holds an outbound tunnel to Cloudflare, which serves `PIFI_DOMAIN` with its own certificate. No port is opened on the machine.
 
 1. In Cloudflare Zero Trust › Networks › Tunnels, create a tunnel and copy its token.
-2. Add a public hostname: `SWITCHYARD_DOMAIN`, service `http://switchyard:7400`.
+2. Add a public hostname: `PIFI_DOMAIN`, service `http://pifi:7400`.
 3. Fill in `.env` and start it:
 
    ```sh
    cd cloudflare-tunnel
-   cp .env.example .env    # SWITCHYARD_DOMAIN, CLOUDFLARE_TUNNEL_TOKEN, SWITCHYARD_OIDC_*
+   cp .env.example .env    # PIFI_DOMAIN, CLOUDFLARE_TUNNEL_TOKEN, PIFI_OIDC_*
    docker compose up -d
    ```
 
@@ -115,38 +115,38 @@ Do not add a Cloudflare Access application on the hostname: host agents and the 
 
 ## Host agent in a container
 
-[`deploy/compose/host/`](../deploy/compose/host/) runs a host agent, the part that runs Pi, in a container built from the Switchyard image plus Pi. Prefer the native service (`switchyard host install-service`, [deployment.md](deployment.md#native-host-service-recommended)); use this only when the machine with the repositories is itself managed with Compose.
+[`deploy/compose/host/`](../deploy/compose/host/) runs a host agent, the part that runs Pi, in a container built from the PiFi image plus Pi. Prefer the native service (`pifi host install-service`, [deployment.md](deployment.md#native-host-service-recommended)); use this only when the machine with the repositories is itself managed with Compose.
 
 ```sh
 cd host
-cp .env.example .env    # SWITCHYARD_COORDINATOR_URL, SWITCHYARD_HOST_ENROLL_SECRET, HOST_HOME, HOST_UID, HOST_GID
+cp .env.example .env    # PIFI_COORDINATOR_URL, PIFI_HOST_ENROLL_SECRET, HOST_HOME, HOST_UID, HOST_GID
 docker compose up -d --build
 ```
 
 - The home directory is mounted **at the same path** inside the container, and the container runs as that home's owner. The coordinator records worktree paths, and Pi's credentials, sessions, `host.json` and the host state all live in that home.
 - Pi runs with that user's full privileges: it can read and write everything the home holds. Mount the least you need and never the Docker socket ([privilege model](deployment.md#privilege-model)).
 - `PI_VERSION` must be in the supported range ([compatibility.md](compatibility.md)).
-- With `SWITCHYARD_HOST_ENROLL_SECRET` set (on the coordinator too), the host enrolls itself on first start. Without it, run `docker compose run --rm switchyard-host host enroll --coordinator <url> --token <token>` once with a token from Settings › Hosts › Add host.
+- With `PIFI_HOST_ENROLL_SECRET` set (on the coordinator too), the host enrolls itself on first start. Without it, run `docker compose run --rm pifi-host host enroll --coordinator <url> --token <token>` once with a token from Settings › Hosts › Add host.
 
 ## Connecting hosts
 
 Hosts connect outbound to the public URL, so any recipe works for hosts behind NAT. On each machine that should run Pi:
 
 ```sh
-npm install -g @spencerboucher/switchyard
-switchyard host enroll --coordinator https://switchyard.example.com --token <token>
-switchyard host install-service
+npm install -g @spencerboucher/pifi
+pifi host enroll --coordinator https://pifi.example.com --token <token>
+pifi host install-service
 ```
 
-or, with a shared secret, set `SWITCHYARD_COORDINATOR_URL` and `SWITCHYARD_HOST_ENROLL_SECRET` in the service environment and skip `enroll`. Details: [deployment.md](deployment.md#hosts) and [auth.md](auth.md#hosts).
+or, with a shared secret, set `PIFI_COORDINATOR_URL` and `PIFI_HOST_ENROLL_SECRET` in the service environment and skip `enroll`. Details: [deployment.md](deployment.md#hosts) and [auth.md](auth.md#hosts).
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
-| `switchyard` exits at start with a single sign-on error | `SWITCHYARD_OIDC_ISSUER`, `SWITCHYARD_OIDC_CLIENT_ID` or every `SWITCHYARD_OIDC_OWNER_*` is empty in `.env` |
-| The proxy starts but returns 502 | The coordinator is still starting or exited: `docker compose ps`, `docker compose logs switchyard` |
+| `pifi` exits at start with a single sign-on error | `PIFI_OIDC_ISSUER`, `PIFI_OIDC_CLIENT_ID` or every `PIFI_OIDC_OWNER_*` is empty in `.env` |
+| The proxy starts but returns 502 | The coordinator is still starting or exited: `docker compose ps`, `docker compose logs pifi` |
 | Sign-in fails with a redirect mismatch | The provider's redirect URI is not exactly `<public URL>/api/auth/oidc/callback` |
 | The web app loads but stays "Reconnecting" | Something between the browser and the coordinator blocks WebSocket upgrades or buffers responses |
 | Passkeys, push or Add to Home Screen do not work | The certificate is not trusted by the device, or the URL is not HTTPS with a domain name |
-| Every client shares one rate limit | `SWITCHYARD_TRUSTED_PROXIES` does not cover the proxy's address |
+| Every client shares one rate limit | `PIFI_TRUSTED_PROXIES` does not cover the proxy's address |

@@ -1,4 +1,4 @@
-import type { Scope } from "@switchyard/protocol";
+import type { Scope } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { pinNote } from "../src/mirror/binding.js";
 

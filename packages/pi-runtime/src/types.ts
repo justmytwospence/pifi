@@ -1,4 +1,4 @@
-import type { CommandView } from "@switchyard/protocol";
+import type { CommandView } from "@pifi/protocol";
 import type { BridgeAgentRequest, BridgeFeatures } from "./bridge-wire.js";
 
 /** Direct transport lane; it must not wait behind a prompt or ordinary session events. */
@@ -10,7 +10,7 @@ export interface AgentTransportEventMap {
 
 /**
  * Wire shapes of Pi's RPC mode (Pi 1.4.x), from docs/rpc*.md, docs/json.md and rpc-types.d.ts.
- * Only the fields Switchyard reads are typed; everything else stays available on the raw records.
+ * Only the fields PiFi reads are typed; everything else stays available on the raw records.
  */
 
 /** A session event on Pi's stdout (anything that is not a response or an extension UI request). */

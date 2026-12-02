@@ -1,5 +1,5 @@
 {
-  "name": "@switchyard/coordinator",
+  "name": "@pifi/coordinator",
   "version": "0.31.1",
   "license": "MIT",
   "private": true,
@@ -21,7 +21,7 @@
     "@fastify/websocket": "^11.3.4",
     "@marcbachmann/cel-js": "8.0.0",
     "@simplewebauthn/server": "^14.0.3",
-    "@switchyard/protocol": "workspace:*",
+    "@pifi/protocol": "workspace:*",
     "croner": "^11.0.0",
     "fastify": "^5.12.7",
     "openid-client": "^6.8.8",
@@ -32,8 +32,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@switchyard/host-agent": "workspace:*",
-    "@switchyard/test-fixtures": "workspace:*",
+    "@pifi/host-agent": "workspace:*",
+    "@pifi/test-fixtures": "workspace:*",
     "@types/qrcode": "^1.5.6",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2"

@@ -1,5 +1,5 @@
 name: web-main
-# main's web app (switchyard.<domain>): retag the web image CI built from this commit on dev.
+# main's web app (pifi.<domain>): retag the web image CI built from this commit on dev.
 # main only moves by scripts/promote.sh to a CI-green dev commit, so web-sha-<short> exists.
 on:
   push:
@@ -21,5 +21,5 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: |
           docker buildx imagetools create \
-            -t ghcr.io/justmytwospence/switchyard:web-main \
-            "ghcr.io/justmytwospence/switchyard:web-sha-${GITHUB_SHA::7}"
+            -t ghcr.io/justmytwospence/pifi:web-main \
+            "ghcr.io/justmytwospence/pifi:web-sha-${GITHUB_SHA::7}"

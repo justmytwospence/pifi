@@ -6,8 +6,8 @@ import {
   ReadAgentInbox,
   SendAgentMessage,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { z } from "zod";
 import type { HostHub } from "../host-hub.js";
 import { parse } from "../http.js";
@@ -61,7 +61,7 @@ const HostMessageStatus = z.object({ messageId: z.string().min(1), state: Delive
 export function createMessageDeliveryTransport(hostHub: HostHub): MessageDeliveryTransport {
   const requireFeature = (hostId: string) => {
     if (!hostHub.negotiatedFeatures(hostId).has("agentRequests.v1")) {
-      throw new SwitchyardError("unsupported_capability", "Host message delivery is unavailable");
+      throw new PiFiError("unsupported_capability", "Host message delivery is unavailable");
     }
   };
   return {
@@ -81,7 +81,7 @@ export function createMessageDeliveryTransport(hostHub: HostHub): MessageDeliver
         ),
       );
       if (result.messageId !== job.messageId) {
-        throw new SwitchyardError("invalid_request", "Mismatched host message receipt");
+        throw new PiFiError("invalid_request", "Mismatched host message receipt");
       }
       return result;
     },
@@ -97,7 +97,7 @@ export function createMessageDeliveryTransport(hostHub: HostHub): MessageDeliver
       );
       const message = result.messages[0];
       if (message && message.messageId !== messageId) {
-        throw new SwitchyardError("invalid_request", "Mismatched host message status");
+        throw new PiFiError("invalid_request", "Mismatched host message status");
       }
       return message ?? null;
     },
@@ -139,7 +139,7 @@ export function messageSenderTitle(title: string): string {
 }
 
 export function ordinaryMessageHeader(id: string, senderTitle: string): string {
-  return `[Switchyard message ${id} from ${messageSenderTitle(senderTitle)}] Call switchyard_inbox to read it.`;
+  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}] Call pifi_inbox to read it.`;
 }
 
 /** Durable inbox storage. All mutation APIs are synchronous and nest in AgentService's tx. */
@@ -169,19 +169,19 @@ export class MessageService {
       const caller = this.store.sessions.require(callerSessionId);
       const target = this.store.sessions.require(args.sessionId);
       if (caller.id === target.id) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "Use your current session directly instead of sending to yourself.",
         );
       }
       if (!caller.projectId || !target.projectId || caller.projectId !== target.projectId) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "Messages require sessions in the same project.",
         );
       }
       if (target.archivedAt || target.readOnly || !this.isResumable(target)) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "The recipient must be live or resumable and writable.",
         );
@@ -191,14 +191,14 @@ export class MessageService {
       const parentId = args.replyTo ?? causalId;
       const parent = parentId ? this.requireCausalMessage(caller.id, parentId) : undefined;
       if (causal && parent && causal.chainId !== parent.chainId) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "conflict",
           "A reply cannot substitute another causal message chain.",
         );
       }
       const depth = causal || parent ? Math.max(causal?.depth ?? -1, parent?.depth ?? -1) + 1 : 0;
       if (depth > 4) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "Reply limit reached. Wait for human input before continuing this exchange.",
         );
@@ -209,7 +209,7 @@ export class MessageService {
           AND sender_session_id = ? AND recipient_session_id = ? AND created_at > ?`)
         .get(caller.id, target.id, new Date(now.getTime() - 60_000).toISOString()) as { n: number };
       if (count.n >= 10) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "rate_limited",
           "At most 10 messages per recipient per rolling minute.",
         );
@@ -219,7 +219,7 @@ export class MessageService {
           AND recipient_session_id = ? AND delivery_state NOT IN ('appended', 'failed')`)
         .get(target.id) as { n: number };
       if (pending.n >= 100) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "rate_limited",
           "The recipient already has 100 pending messages.",
         );
@@ -306,7 +306,7 @@ export class MessageService {
           Buffer.byteLength(JSON.stringify(candidate)) > INBOX_PAGE_BYTES
         ) {
           if (!page.messages.length) {
-            throw new SwitchyardError(
+            throw new PiFiError(
               "too_large",
               "An inbox item exceeds the serialized page limit.",
             );
@@ -501,7 +501,7 @@ export class MessageService {
   private requireCausalMessage(sessionId: string, id: string): AgentMessage {
     const message = this.get(id);
     if (!message || message.recipientSessionId !== sessionId) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "replyTo must identify a message addressed to this session.",
       );
@@ -569,7 +569,7 @@ export function captureCompletionMessage(
         JSON.stringify(existing.body) !== JSON.stringify(input.body) ||
         store.getSetting<MessagePayload | null>(payloadKey(existing.id), null)?.text !== input.text
       ) {
-        throw new SwitchyardError("conflict", "Completion message identity was reused.");
+        throw new PiFiError("conflict", "Completion message identity was reused.");
       }
       return existing;
     }

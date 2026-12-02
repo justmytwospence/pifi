@@ -12,7 +12,7 @@ import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import switchyardTerminal from "../src/bridge/switchyard-terminal.js";
+import pifiTerminal from "../src/bridge/pifi-terminal.js";
 
 let dir: string;
 let runtime: string;
@@ -83,16 +83,16 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "sy-enr-"));
   runtime = join(dir, "runtime");
   mkdirSync(runtime, { mode: 0o700 });
-  process.env.SWITCHYARD_ENROLL_STATE_DIR = dir;
+  process.env.PIFI_ENROLL_STATE_DIR = dir;
   process.env.HERDR_ENV = "1";
   process.env.HERDR_SOCKET_PATH = "/h/sessions/daily/herdr.sock";
-  delete process.env.SWITCHYARD_CONTROL_SOCKET;
+  delete process.env.PIFI_CONTROL_SOCKET;
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
   Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
 });
 
 afterEach(() => {
-  for (const k of ["SWITCHYARD_ENROLL_STATE_DIR", "HERDR_ENV", "HERDR_SOCKET_PATH"])
+  for (const k of ["PIFI_ENROLL_STATE_DIR", "HERDR_ENV", "HERDR_SOCKET_PATH"])
     delete process.env[k];
   Object.defineProperty(process.stdin, "isTTY", { value: saved.stdin, configurable: true });
   Object.defineProperty(process.stdout, "isTTY", { value: saved.stdout, configurable: true });
@@ -104,8 +104,8 @@ const sockets = () => readdirSync(runtime).filter((f) => /^ext-[0-9a-f]{8}\.sock
 describe("enrolled terminal extension", () => {
   it("listens like a holder, never quits Pi, and cleans up on shutdown", async () => {
     const pi = fakePi();
-    switchyardTerminal(pi);
-    // No Switchyard tools or policy hooks in a Pi the user started.
+    pifiTerminal(pi);
+    // No PiFi tools or policy hooks in a Pi the user started.
     expect(pi.registerTool).not.toHaveBeenCalled();
     const ctx = fakeCtx();
     pi.emit("session_start", { reason: "startup" }, ctx);
@@ -122,7 +122,7 @@ describe("enrolled terminal extension", () => {
     });
     // A second copy in the same process stays out of the way.
     const second = fakePi();
-    switchyardTerminal(second);
+    pifiTerminal(second);
     second.emit("session_start", { reason: "startup" }, ctx);
 
     const c = control(path);
@@ -173,7 +173,7 @@ describe("enrolled terminal extension", () => {
     process.on("SIGHUP", keep);
     try {
       const pi = fakePi();
-      switchyardTerminal(pi);
+      pifiTerminal(pi);
       const ctx = fakeCtx();
       pi.emit("session_start", { reason: "startup" }, ctx);
       await until(() => sockets().length === 1);
@@ -194,7 +194,7 @@ describe("enrolled terminal extension", () => {
 
   it("announces the bridge again to a host that reattaches", async () => {
     const pi = fakePi();
-    switchyardTerminal(pi);
+    pifiTerminal(pi);
     const ctx = fakeCtx();
     pi.emit("session_start", { reason: "startup" }, ctx);
     await until(() => sockets().length === 1);
@@ -218,7 +218,7 @@ describe("enrolled terminal extension", () => {
 
   it("replays what happened before the host attached", async () => {
     const pi = fakePi();
-    switchyardTerminal(pi);
+    pifiTerminal(pi);
     const ctx = fakeCtx();
     pi.emit("session_start", { reason: "startup" }, ctx);
     await until(() => sockets().length === 1);
@@ -230,25 +230,25 @@ describe("enrolled terminal extension", () => {
   });
 
   it("inside a holder, leaves control to the copy the holder loaded", () => {
-    process.env.SWITCHYARD_CONTROL_SOCKET = join(dir, "holder.sock");
-    process.env.SWITCHYARD_TERMINAL_EXTENSION = join(dir, "other-copy.js");
+    process.env.PIFI_CONTROL_SOCKET = join(dir, "holder.sock");
+    process.env.PIFI_TERMINAL_EXTENSION = join(dir, "other-copy.js");
     writeFileSync(join(dir, "other-copy.js"), "");
     try {
       const pi = fakePi();
-      switchyardTerminal(pi);
+      pifiTerminal(pi);
       // A global shim of another version neither connects nor blocks the holder's copy.
       expect(pi.registerTool).not.toHaveBeenCalled();
-      expect((globalThis as any)[Symbol.for("switchyard.terminal.loaded")]).toBeUndefined();
+      expect((globalThis as any)[Symbol.for("pifi.terminal.loaded")]).toBeUndefined();
     } finally {
-      delete process.env.SWITCHYARD_CONTROL_SOCKET;
-      delete process.env.SWITCHYARD_TERMINAL_EXTENSION;
+      delete process.env.PIFI_CONTROL_SOCKET;
+      delete process.env.PIFI_TERMINAL_EXTENSION;
     }
   });
 
   it("does not enrol without a terminal", () => {
     Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
     const pi = fakePi();
-    switchyardTerminal(pi);
+    pifiTerminal(pi);
     pi.emit("session_start", { reason: "startup" }, fakeCtx());
     expect(sockets()).toHaveLength(0);
   });

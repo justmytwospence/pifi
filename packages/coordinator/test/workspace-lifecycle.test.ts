@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { GitState, HostCommand } from "@switchyard/protocol";
+import type { GitState, HostCommand } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../src/index.js";
 import { LANDED_GRACE_MS } from "../src/workspace-lifecycle.js";

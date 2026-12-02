@@ -1,5 +1,5 @@
 // @module-tag slow
-import { DEFAULT_TASK_POLICY, type Project, type Task } from "@switchyard/protocol";
+import { DEFAULT_TASK_POLICY, type Project, type Task } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";

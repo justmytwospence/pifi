@@ -29,8 +29,8 @@ import {
   type RepoIssuesPageRequest,
   type RepoIssuesPageResult,
   type RepositoryProvider,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { RECONNECT_MESSAGE } from "./github-app.js";
 
 export class CatalogProviderReconnectError extends Error {
@@ -46,7 +46,7 @@ export function workerEntryPath(): string {
     const url = new URL(rel, import.meta.url);
     if (existsSync(url)) return fileURLToPath(url);
   }
-  throw new Error("Catalog worker entrypoint is missing. Build @switchyard/catalog-github first.");
+  throw new Error("Catalog worker entrypoint is missing. Build @pifi/catalog-github first.");
 }
 
 /** The worker is lazy: provider failures never prevent coordinator startup. */
@@ -70,7 +70,7 @@ export class CatalogBridge implements RepositoryProvider {
     this.entry = resolved.entry;
     this.authority = GitAuthority.parse(
       resolved.authority ??
-        process.env.SWITCHYARD_GITHUB_AUTHORITY?.trim() ??
+        process.env.PIFI_GITHUB_AUTHORITY?.trim() ??
         DEFAULT_GITHUB_AUTHORITY,
     );
   }
@@ -93,7 +93,7 @@ export class CatalogBridge implements RepositoryProvider {
         item.reject(new CatalogProviderReconnectError(RECONNECT_MESSAGE));
       } else if (typeof message.code === "string" && ErrorCode.safeParse(message.code).success) {
         item.reject(
-          new SwitchyardError(
+          new PiFiError(
             message.code as ErrorCode,
             typeof message.error === "string" ? message.error : "Provider operation failed",
           ),

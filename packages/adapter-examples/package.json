@@ -1,5 +1,5 @@
 {
-  "name": "@switchyard/adapter-examples",
+  "name": "@pifi/adapter-examples",
   "version": "0.31.1",
   "license": "MIT",
   "private": true,
@@ -16,7 +16,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@switchyard/adapter-sdk": "workspace:*",
-    "@switchyard/protocol": "workspace:*"
+    "@pifi/adapter-sdk": "workspace:*",
+    "@pifi/protocol": "workspace:*"
   }
 }

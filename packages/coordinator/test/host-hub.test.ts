@@ -5,8 +5,8 @@ import {
   type AgentResultFrame,
   type Interaction,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionSettled } from "../src/index.js";
 import {
@@ -333,11 +333,11 @@ describe("host link", () => {
     });
     t.c.hostHub.setAgentHandler(async (_hostId, frame) => {
       if (frame.requestId === "forbidden")
-        throw new SwitchyardError("forbidden", "denied", { reason: "test" });
+        throw new PiFiError("forbidden", "denied", { reason: "test" });
       if (frame.requestId === "internal") throw new Error("private details");
       if (frame.requestId === "wrong_ids") return success({ ...frame, requestId: "other" });
       if (frame.requestId === "error_size")
-        throw new SwitchyardError("internal", "large", "x".repeat(AGENT_FRAME_MAX_BYTES));
+        throw new PiFiError("internal", "large", "x".repeat(AGENT_FRAME_MAX_BYTES));
       return success(frame, "é".repeat(AGENT_FRAME_MAX_BYTES / 2));
     });
     for (const [id, code] of [
@@ -586,7 +586,7 @@ describe("host link", () => {
     expect(h.commands.map((c) => c.commandId)).toEqual(["other_1"]);
   });
 
-  it("maps error receipts to SwitchyardError and times out silent hosts", async () => {
+  it("maps error receipts to PiFiError and times out silent hosts", async () => {
     t = await startCoordinator({ commandTimeoutMs: 200 });
     const creds = await enrollHost(t);
     const h = await connect(t, creds);
@@ -615,11 +615,11 @@ describe("host link", () => {
     expect(settled).toHaveLength(0);
     await h.event(
       "session.updated",
-      hostSession("ses_d", { runtime: "idle", lastAssistantText: "done\nSWITCHYARD: DONE" }),
+      hostSession("ses_d", { runtime: "idle", lastAssistantText: "done\nPIFI: DONE" }),
     );
     expect(settled).toHaveLength(1);
     expect(settled[0]!.previousRuntime).toBe("waiting_input");
-    expect(settled[0]!.lastAssistantText).toContain("SWITCHYARD: DONE");
+    expect(settled[0]!.lastAssistantText).toContain("PIFI: DONE");
     expect(settled[0]!.aborted).toBe(false);
   });
 

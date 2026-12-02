@@ -1,4 +1,4 @@
-import type { Scope, Session } from "@switchyard/protocol";
+import type { Scope, Session } from "@pifi/protocol";
 
 import {
   type AgentState,
@@ -27,9 +27,9 @@ export {
 };
 
 /** The herdr source (and agent name) this integration reports as. */
-export const SOURCE = "switchyard";
+export const SOURCE = "pifi";
 /** The pane token naming the session a pane shows (herdr keeps session refs only for its own integrations). */
-export const SESSION_TOKEN = "switchyard_session";
+export const SESSION_TOKEN = "pifi_session";
 const LABEL_MAX = 40;
 
 export interface HerdrPane {
@@ -69,7 +69,7 @@ export interface SpaceRecord {
 }
 
 export interface MirrorMemory {
-  /** herdr workspace id -> the Switchyard space it mirrors (persisted). */
+  /** herdr workspace id -> the PiFi space it mirrors (persisted). */
   spaces: Record<string, SpaceRecord>;
   /** herdr tab id -> session id, for tabs the mirror created (persisted). */
   ownTabs: Record<string, string>;
@@ -147,7 +147,7 @@ export function claimedSession(p: HerdrPane): string | null {
 }
 
 /**
- * Compare Switchyard with the paired herdr session and say what to change. Pure. Tabs are opened
+ * Compare PiFi with the paired herdr session and say what to change. Pure. Tabs are opened
  * for `wantedSessions` (active branches); a tab showing any other session in the scope stays
  * while it exists, unless the mirror opened it and its branch is no longer active.
  */
@@ -325,7 +325,7 @@ export function planMirror(
     if (t.label !== label) plan.renameTabs.push({ tabId: t.tab_id, label });
   }
 
-  // 9. Space labels change only when Switchyard's label changes.
+  // 9. Space labels change only when PiFi's label changes.
   for (const w of workspaces) {
     const key = keyOfSpace.get(w.workspace_id);
     if (!key) continue;

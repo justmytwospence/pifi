@@ -6,9 +6,9 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { AdapterRegistry } from "@switchyard/adapter-sdk";
-import type { ManagedSession } from "@switchyard/pi-runtime";
-import { canonicalPolicyJson, type PolicyEvaluateRequest } from "@switchyard/protocol";
+import { AdapterRegistry } from "@pifi/adapter-sdk";
+import type { ManagedSession } from "@pifi/pi-runtime";
+import { canonicalPolicyJson, type PolicyEvaluateRequest } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import type { AgentBroker, AgentBrokerSession } from "../src/agent-broker.js";
@@ -91,7 +91,7 @@ function record(cwd: string, workspaceRoot?: string): HostSessionRecord {
 }
 
 function setup(options: { cwd?: string; workspaceRoot?: string; legacy?: boolean } = {}) {
-  const dir = tempDir("switchyard-policy-boundary-");
+  const dir = tempDir("pifi-policy-boundary-");
   cleanup.push(dir.cleanup);
   const root = join(dir.path, "workspace");
   const cwd = join(root, "nested");

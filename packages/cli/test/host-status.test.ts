@@ -8,7 +8,7 @@ import { stubFetch, testCtx } from "./helpers.js";
 
 function setup(routes: Parameters<typeof stubFetch>[0] = {}) {
   const { fetch, calls } = stubFetch({ "GET /healthz": () => ({ ok: true }), ...routes });
-  const ctx = testCtx(fetch, { SWITCHYARD_PI_BIN: "/nonexistent/pi" });
+  const ctx = testCtx(fetch, { PIFI_PI_BIN: "/nonexistent/pi" });
   const config = join(ctx.dir, "host.json");
   writeFileSync(
     config,

@@ -1,5 +1,5 @@
-import { type AdapterEffect, AdapterRegistry } from "@switchyard/adapter-sdk";
-import type { AdapterContext, AdapterContribution } from "@switchyard/adapter-sdk/contract";
+import { type AdapterEffect, AdapterRegistry } from "@pifi/adapter-sdk";
+import type { AdapterContext, AdapterContribution } from "@pifi/adapter-sdk/contract";
 import { describe, expect, it } from "vitest";
 import { exampleAdapters } from "../src/index.js";
 import tasks, { supports, TASKS_TOOL } from "../src/tasks/server.js";

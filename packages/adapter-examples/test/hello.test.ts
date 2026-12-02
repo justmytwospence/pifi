@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type AdapterEffect, AdapterRegistry, loadAdapterFromDir } from "@switchyard/adapter-sdk";
+import { type AdapterEffect, AdapterRegistry, loadAdapterFromDir } from "@pifi/adapter-sdk";
 import { describe, expect, it } from "vitest";
 import { EXAMPLE_ADAPTER_NAMES, exampleAdapterDir, exampleAdapters } from "../src/index.js";
 
@@ -24,7 +24,7 @@ describe("example adapters", () => {
     expect(list.map((a) => a.manifest.id)).toEqual([...EXAMPLE_ADAPTER_NAMES]);
     expect(list[0]!.manifest.target.extension).toBe("pi-hello");
     for (const name of EXAMPLE_ADAPTER_NAMES) {
-      expect(existsSync(`${exampleAdapterDir(name)}/switchyard-adapter.json`)).toBe(true);
+      expect(existsSync(`${exampleAdapterDir(name)}/pifi-adapter.json`)).toBe(true);
     }
   });
 

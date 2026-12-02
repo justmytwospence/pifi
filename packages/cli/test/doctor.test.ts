@@ -80,7 +80,7 @@ describe("doctor", () => {
       status: "WARN",
       name: "Sign-in",
       detail:
-        "no single sign-on and no passkey: sign in with a link from `switchyard pair` on the server",
+        "no single sign-on and no passkey: sign in with a link from `pifi pair` on the server",
     });
   });
 
@@ -141,7 +141,7 @@ describe("doctor", () => {
     const r1 = await runDoctor(testCtx(rejected.fetch), deps({}, HOST), flags);
     expect(r1.find((r) => r.name === "Client credential")).toMatchObject({
       status: "FAIL",
-      detail: expect.stringContaining("switchyard login"),
+      detail: expect.stringContaining("pifi login"),
     });
 
     const offline = healthy({

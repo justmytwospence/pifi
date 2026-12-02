@@ -1,4 +1,4 @@
-import { CreateWorkspaceRequest, DiffRev, RemoveWorkspaceRequest } from "@switchyard/protocol";
+import { CreateWorkspaceRequest, DiffRev, RemoveWorkspaceRequest } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";

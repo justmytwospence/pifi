@@ -2,14 +2,14 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdapterDiagnostic, LoadedAdapter } from "@switchyard/adapter-sdk";
-import { SessionAdapterInfo as SessionAdapterInfoSchema } from "@switchyard/protocol";
+import type { AdapterDiagnostic, LoadedAdapter } from "@pifi/adapter-sdk";
+import { SessionAdapterInfo as SessionAdapterInfoSchema } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { AdapterCatalog, type SessionAdapterInput } from "../src/adapters.js";
 
 const dirs: string[] = [];
 function temp(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "switchyard-catalog-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pifi-catalog-")));
   dirs.push(dir);
   return dir;
 }
@@ -32,7 +32,7 @@ const manifest = (id: string, bound = false) => ({
 });
 function adapter(dir: string, id: string, bound = false): string {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "switchyard-adapter.json"), JSON.stringify(manifest(id, bound)));
+  writeFileSync(join(dir, "pifi-adapter.json"), JSON.stringify(manifest(id, bound)));
   const marker = join(dir, "imported");
   writeFileSync(
     join(dir, "server.mjs"),
@@ -53,7 +53,7 @@ function packageFixture(scope: "user" | "project" = "project", bound = true) {
     JSON.stringify({
       name: "fixture-provider",
       version: "99.0.0",
-      switchyard: { adapter: "components/fixture/adapter" },
+      pifi: { adapter: "components/fixture/adapter" },
     }),
   );
   writeFileSync(
@@ -102,7 +102,7 @@ describe("session adapter catalog", () => {
     const ownerMarker = adapter(join(ownerDir, "owner"), "owner");
     const request = input("untrusted");
     const projectMarker = adapter(
-      join(request.cwd, ".switchyard", "adapters", "project"),
+      join(request.cwd, ".pifi", "adapters", "project"),
       "project",
     );
     await c.init();
@@ -163,7 +163,7 @@ describe("session adapter catalog", () => {
       const { catalog: c } = catalog();
       const plugin = packageFixture();
       const request = input(`trust-${trust}`);
-      const marker = adapter(join(request.cwd, ".switchyard", "adapters", "project"), "project");
+      const marker = adapter(join(request.cwd, ".pifi", "adapters", "project"), "project");
       request.projectTrusted = trust;
       request.resources = {
         status: trust === true ? "unavailable" : "available",
@@ -227,7 +227,7 @@ describe("session adapter catalog", () => {
     const reported: AdapterDiagnostic[] = [];
     const { catalog: c } = catalog(reported);
     const request = input("staged");
-    const dir = join(request.cwd, ".switchyard", "adapters", "project");
+    const dir = join(request.cwd, ".pifi", "adapters", "project");
     adapter(dir, "project");
     await c.forSession(request);
     expect(c.renderers()).toEqual({ project: "project" });

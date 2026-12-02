@@ -1,6 +1,6 @@
 // @module-tag slow
-import type { StreamDelta, TranscriptItem } from "@switchyard/protocol";
-import { when } from "@switchyard/test-fixtures";
+import type { StreamDelta, TranscriptItem } from "@pifi/protocol";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ManagedSession } from "../src/index.js";
 import { type PiHarness, setupPi, skipRealPi, waitFor } from "./helpers.js";

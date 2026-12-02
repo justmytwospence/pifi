@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AutomationInput, type AutomationView, newId, SwitchyardError } from "@switchyard/protocol";
+import { AutomationInput, type AutomationView, newId, PiFiError } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { filtersMatch } from "../automations/service.js";
@@ -40,7 +40,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
   app.patch("/api/automations/:id", async (req) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (typeof body !== "object" || Array.isArray(body)) {
-      throw new SwitchyardError("invalid_request", "Expected an object");
+      throw new PiFiError("invalid_request", "Expected an object");
     }
     svc().update(idOf(req), body);
     return view(idOf(req));
@@ -100,13 +100,13 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
     const header = req.headers.authorization ?? "";
     const token = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim() ?? null;
     if (!svc().verifyWebhookToken(automationId, token)) {
-      throw new SwitchyardError("unauthorized", "Invalid webhook token");
+      throw new PiFiError("unauthorized", "Invalid webhook token");
     }
     const a = store.automations.require(automationId);
     if (a.trigger.kind !== "webhook") {
-      throw new SwitchyardError("conflict", "This automation is not triggered by webhooks");
+      throw new PiFiError("conflict", "This automation is not triggered by webhooks");
     }
-    if (!a.enabled) throw new SwitchyardError("conflict", "This automation is disabled");
+    if (!a.enabled) throw new PiFiError("conflict", "This automation is disabled");
     const idem =
       headerValue(req.headers["idempotency-key"]) ?? headerValue(req.headers["x-github-delivery"]);
     const payload = req.body ?? {};

@@ -5,10 +5,10 @@ import { stableNodePath } from "../commands/service.js";
 import { CliError } from "../config.js";
 import type { Env } from "../paths.js";
 
-/** `${XDG_STATE_HOME:-~/.local/state}/switchyard-tmux` */
+/** `${XDG_STATE_HOME:-~/.local/state}/pifi-tmux` */
 export function tmuxStateDir(env: Env = process.env, home = homedir()): string {
   const xdg = env.XDG_STATE_HOME?.trim();
-  return join(xdg || join(home, ".local", "state"), "switchyard-tmux");
+  return join(xdg || join(home, ".local", "state"), "pifi-tmux");
 }
 
 /** State of the mirror for one tmux session: `<state>/<session>`. */
@@ -19,10 +19,10 @@ export function tmuxSessionStateDir(session: string, env: Env = process.env): st
 }
 
 export function stableTmuxLauncherPath(env: Env = process.env): string {
-  return env.SWITCHYARD_TMUX_LAUNCHER || join(tmuxStateDir(env), "switchyard-tmux");
+  return env.PIFI_TMUX_LAUNCHER || join(tmuxStateDir(env), "pifi-tmux");
 }
 
-/** Write `<stateRoot>/switchyard-tmux`, which runs the plugin's launcher. */
+/** Write `<stateRoot>/pifi-tmux`, which runs the plugin's launcher. */
 export function writeStableTmuxLauncher(
   stateRoot: string,
   pluginRoot: string,
@@ -32,13 +32,13 @@ export function writeStableTmuxLauncher(
     throw new CliError("Plugin path contains an apostrophe");
   }
   mkdirSync(stateRoot, { recursive: true, mode: 0o700 });
-  const path = join(stateRoot, "switchyard-tmux");
+  const path = join(stateRoot, "pifi-tmux");
   // Not Homebrew's versioned Cellar directory: it is gone after the next `brew upgrade node`.
   const nodeDir = dirname(stableNodePath(execPath));
   if (nodeDir.includes("'")) throw new CliError("Node path contains an apostrophe");
   writeFileSync(
     path,
-    `#!/bin/sh\n# Panes run under the user's shell rc, which may put another node first.\nPATH='${nodeDir}':"$PATH"\nexport PATH\nexec sh '${pluginRoot}/switchyard-tmux.sh' "$@"\n`,
+    `#!/bin/sh\n# Panes run under the user's shell rc, which may put another node first.\nPATH='${nodeDir}':"$PATH"\nexport PATH\nexec sh '${pluginRoot}/pifi-tmux.sh' "$@"\n`,
     {
       mode: 0o755,
     },

@@ -1,6 +1,6 @@
 // @module-tag slow
 import { existsSync } from "node:fs";
-import type { EventEnvelope, Session, TranscriptItem } from "@switchyard/protocol";
+import type { EventEnvelope, Session, TranscriptItem } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Integration, steps, waitFor } from "./harness.js";
 
@@ -51,7 +51,7 @@ describe("shared session (terminal + web on one native Pi session)", { timeout: 
       (s) =>
         s.runtime === "idle" &&
         s.lastActivityAt !== before &&
-        /SWITCHYARD: DONE/.test(s.lastAssistantText ?? ""),
+        /PIFI: DONE/.test(s.lastAssistantText ?? ""),
       "second settle",
     );
 

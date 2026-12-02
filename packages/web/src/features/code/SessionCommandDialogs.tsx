@@ -1,4 +1,4 @@
-import type { ImportableSession, Session, TreeRow } from "@switchyard/protocol";
+import type { ImportableSession, Session, TreeRow } from "@pifi/protocol";
 import { useEffect, useState } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";

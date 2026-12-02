@@ -14,11 +14,11 @@ async function fixture(
   handler: (url: URL, init: RequestInit) => Response | Promise<Response>,
   clientId = "Iv23liTestClient",
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "switchyard-catalog-"));
+  const dir = await mkdtemp(join(tmpdir(), "pifi-catalog-"));
   dirs.push(dir);
   const app = new GitHubApp(dir, {
     clientId,
-    appSlug: "switchyard-test",
+    appSlug: "pifi-test",
     request: (async (input, init) => handler(new URL(String(input)), init ?? {})) as typeof fetch,
   });
   return { dir, app };
@@ -53,12 +53,12 @@ const repo = (id: number, owner = "alice") => ({
 
 describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
   it("uses web OAuth when clientSecret is configured and exchanges code for user token", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "switchyard-catalog-"));
+    const dir = await mkdtemp(join(tmpdir(), "pifi-catalog-"));
     dirs.push(dir);
     const app = new GitHubApp(dir, {
       clientId: "Iv23liWeb",
       clientSecret: "sec_test_123",
-      appSlug: "switchyard-test",
+      appSlug: "pifi-test",
       request: (async (input, init) => {
         const url = new URL(String(input));
         if (url.pathname === "/login/oauth/access_token") {
@@ -73,7 +73,7 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
     });
     const started = await app.beginAuth({
       connectionId: "cat_web",
-      returnUrl: "https://switchyard.example/settings/projects/connect/callback",
+      returnUrl: "https://pifi.example/settings/projects/connect/callback",
       state: "st_123",
     });
     expect(started.mode).toBe("oauth");
@@ -83,16 +83,16 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
     expect(authUrl.searchParams.get("client_id")).toBe("Iv23liWeb");
     expect(authUrl.searchParams.get("state")).toBe("st_123");
     expect(authUrl.searchParams.get("redirect_uri")).toBe(
-      "https://switchyard.example/settings/projects/connect/callback",
+      "https://pifi.example/settings/projects/connect/callback",
     );
     const done = await app.completeWebAuth({
       connectionId: "cat_web",
       code: "oauth-code",
-      returnUrl: "https://switchyard.example/settings/projects/connect/callback",
+      returnUrl: "https://pifi.example/settings/projects/connect/callback",
     });
     expect(done).toEqual({
       account: "alice",
-      installUrl: "https://github.com/apps/switchyard-test/installations/new",
+      installUrl: "https://github.com/apps/pifi-test/installations/new",
     });
   });
 
@@ -120,7 +120,7 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
     expect(await app.pollDeviceAuth("cat_123")).toEqual({
       status: "complete",
       account: "alice",
-      installUrl: "https://github.com/apps/switchyard-test/installations/new",
+      installUrl: "https://github.com/apps/pifi-test/installations/new",
     });
 
     const file = join(dir, "catalog-secrets/cat_123/token.json");
@@ -132,7 +132,7 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
 
   it("requires a configured Client ID and surfaces missing credentials as reconnect", async () => {
     const { app } = await fixture(() => json({}), "");
-    await expect(app.beginDeviceAuth("cat_1")).rejects.toThrow("SWITCHYARD_GITHUB_APP_CLIENT_ID");
+    await expect(app.beginDeviceAuth("cat_1")).rejects.toThrow("PIFI_GITHUB_APP_CLIENT_ID");
     await expect(app.listRepositories("cat_1")).rejects.toThrow("Reconnect provider");
   });
 
@@ -375,7 +375,7 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
 
   it("routes PAT and catalog traffic to a configured GitHub Enterprise authority", async () => {
     const seen: string[] = [];
-    const dir = await mkdtemp(join(tmpdir(), "switchyard-catalog-ghe-"));
+    const dir = await mkdtemp(join(tmpdir(), "pifi-catalog-ghe-"));
     dirs.push(dir);
     const app = new GitHubApp(dir, {
       authority: "github.corp.example",

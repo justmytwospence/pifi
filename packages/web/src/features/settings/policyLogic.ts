@@ -4,7 +4,7 @@ import {
   PolicyTestRequest,
   type Session,
   UpdatePolicySettingsRequest,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 export const CONTINUATION_BUDGET_HELP = `${POLICY_CAPABILITY_EXPLANATION} At 80% of a continuation budget, approval is required, including for cheap models. At 100%, the next continuation is stopped for expensive or unclassified models; explicitly cheap models have no hard budget stop. Missing or stale usage blocks continuation when a limit is configured. There is no mid-turn spending guarantee.`;
 

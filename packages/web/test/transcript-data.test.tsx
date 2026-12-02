@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ToolItemData } from "@switchyard/protocol";
+import type { ToolItemData } from "@pifi/protocol";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TimelineRow, ToolRow } from "../src/features/code/TranscriptItems";

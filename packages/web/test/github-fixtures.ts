@@ -1,4 +1,4 @@
-import type { GitHubCheck, GitHubLogs, GitHubThread, WorkspaceGitHub } from "@switchyard/protocol";
+import type { GitHubCheck, GitHubLogs, GitHubThread, WorkspaceGitHub } from "@pifi/protocol";
 
 export const SHA = "a".repeat(40);
 export const NOW = Date.parse("2026-11-01T10:00:00.000Z");

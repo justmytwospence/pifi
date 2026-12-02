@@ -1,4 +1,4 @@
-import type { RepoIssueItem, Session } from "@switchyard/protocol";
+import type { RepoIssueItem, Session } from "@pifi/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { type Me, useAuth } from "../../app/auth";

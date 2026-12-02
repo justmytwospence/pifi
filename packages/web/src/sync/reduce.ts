@@ -24,8 +24,8 @@ import type {
   TrackedIssue,
   TranscriptItem,
   Workspace,
-} from "@switchyard/protocol";
-import { canonicalEventType } from "@switchyard/protocol";
+} from "@pifi/protocol";
+import { canonicalEventType } from "@pifi/protocol";
 import { isOpenAttention, isStreamingRuntime } from "./selectors";
 
 /**

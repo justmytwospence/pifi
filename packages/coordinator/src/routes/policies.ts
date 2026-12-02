@@ -1,9 +1,9 @@
 import {
   DeletePolicyRuleQuery,
   PolicyTestRequest,
-  SwitchyardError,
+  PiFiError,
   UpdatePolicySettingsRequest,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
@@ -14,7 +14,7 @@ export function registerPolicyRoutes(app: FastifyInstance, ctx: CoordinatorConte
   const service = (): PolicyService => {
     const registered = ctx.services.get("policies") as PolicyService | undefined;
     if (!registered)
-      throw new SwitchyardError("unsupported_capability", "Policies are unavailable.");
+      throw new PiFiError("unsupported_capability", "Policies are unavailable.");
     return registered;
   };
   const id = (request: { params: unknown }) => (request.params as { id: string }).id;

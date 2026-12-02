@@ -24,7 +24,7 @@ async function until(pred: () => boolean, ms: number): Promise<void> {
 
 let dir: string;
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), "switchyard-checks-")));
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "pifi-checks-")));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });

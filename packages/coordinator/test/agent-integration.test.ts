@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { AgentRequestFrame, AgentResultFrame } from "@switchyard/protocol";
+import type { AgentRequestFrame, AgentResultFrame } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/services.js";
 import {
@@ -215,7 +215,7 @@ describe("coordinator agent builtins", () => {
         payload: {
           deliveryId: message.id,
           kind: "message",
-          text: `[Switchyard message ${message.id} from Host session] Call switchyard_inbox to read it.`,
+          text: `[PiFi message ${message.id} from Host session] Call pifi_inbox to read it.`,
         },
       },
     });

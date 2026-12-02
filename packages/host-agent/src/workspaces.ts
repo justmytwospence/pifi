@@ -1,4 +1,4 @@
-import type { GitState } from "@switchyard/protocol";
+import type { GitState } from "@pifi/protocol";
 import type { HostDb } from "./db/index.js";
 import { createWorktree, removeWorktree, runSetup, worktreeStatus } from "./git.js";
 import type { CoordinatorLink } from "./link.js";

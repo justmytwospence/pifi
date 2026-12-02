@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { HostCommand } from "@switchyard/protocol";
+import type { HostCommand } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CommandRouter,
@@ -22,7 +22,7 @@ const command = {
   type: "session.deliverMessage",
   sessionId: "s1",
   messageId: "m1",
-  payload: { deliveryId: "m1", kind: "message", text: "[Switchyard message m1]" },
+  payload: { deliveryId: "m1", kind: "message", text: "[PiFi message m1]" },
   mode: "steer",
   holdUntil: "2026-01-01T00:10:00.000Z",
 } satisfies HostCommand;

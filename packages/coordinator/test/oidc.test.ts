@@ -1,5 +1,5 @@
 // @module-tag slow
-import { type MockOidc, type MockOidcOptions, startMockOidc } from "@switchyard/test-fixtures";
+import { type MockOidc, type MockOidcOptions, startMockOidc } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OidcConfig } from "../src/index.js";
 import { startCoordinator, type TestCoordinator } from "./helpers.js";
@@ -28,7 +28,7 @@ async function setup(
   t = await startCoordinator({
     oidc: {
       issuer: idp.issuer,
-      clientId: "switchyard",
+      clientId: "pifi",
       clientSecret: "client-secret",
       label: "Sign in with Mock",
       scopes: "openid profile email groups",
@@ -75,7 +75,7 @@ describe("OIDC return origin", () => {
       trustedOrigins: ["https://*.example.com"],
       oidc: {
         issuer: idp.issuer,
-        clientId: "switchyard",
+        clientId: "pifi",
         clientSecret: "client-secret",
         label: "Sign in with Mock",
         scopes: "openid profile email groups",
@@ -85,7 +85,7 @@ describe("OIDC return origin", () => {
   }
   const beginFrom = async (origin?: string) => {
     const r = await t!.api("POST", "/api/auth/oidc/begin", {
-      headers: origin ? { origin, "x-switchyard-request": "1" } : {},
+      headers: origin ? { origin, "x-pifi-request": "1" } : {},
       body: { deviceName: "Laptop", kind: "browser", next: "/sessions", handoff: false },
     });
     expect(r.status).toBe(200);
@@ -113,7 +113,7 @@ describe("OIDC owner sign-in", () => {
     expect(b.pollToken).toBeNull();
     const authorize = new URL(b.authorizeUrl);
     expect(authorize.origin).toBe(idp!.issuer);
-    expect(authorize.searchParams.get("client_id")).toBe("switchyard");
+    expect(authorize.searchParams.get("client_id")).toBe("pifi");
     expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
     expect(authorize.searchParams.get("scope")).toBe("openid profile email groups");
     expect(authorize.searchParams.get("nonce")).toBeTruthy();
@@ -126,7 +126,7 @@ describe("OIDC owner sign-in", () => {
     const me = await t!.api("GET", "/api/me", { cookie: cookie.split(";")[0]! });
     expect(me.body.device).toMatchObject({ name: "Laptop", kind: "browser", enrolledVia: "oidc" });
     expect(idp!.tokenRequests[0]).toEqual({
-      clientId: "switchyard",
+      clientId: "pifi",
       auth: "client_secret_basic",
       redirectUri: `${t!.c.config.publicUrl}/api/auth/oidc/callback`,
     });
@@ -201,7 +201,7 @@ describe("OIDC owner sign-in", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
     const html = await res.text();
     expect(html).toContain("Signed in.");
-    expect(html).toContain("Return to the Switchyard app to continue.");
+    expect(html).toContain("Return to the PiFi app to continue.");
     expect(html).not.toContain("<script");
 
     const wrong = await claim("not-the-token");
@@ -250,7 +250,7 @@ describe("OIDC owner sign-in", () => {
     t = await startCoordinator({
       oidc: {
         issuer,
-        clientId: "switchyard",
+        clientId: "pifi",
         clientSecret: null,
         label: "SSO",
         scopes: "openid",
@@ -271,7 +271,7 @@ describe("OIDC owner sign-in", () => {
       startCoordinator({
         oidc: {
           issuer: "https://idp.example.com",
-          clientId: "switchyard",
+          clientId: "pifi",
           clientSecret: null,
           label: "SSO",
           scopes: "openid",

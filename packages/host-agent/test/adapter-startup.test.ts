@@ -1,8 +1,8 @@
 // @module-tag slow
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ManagedSession, resolvePiPackageRoot } from "@switchyard/pi-runtime";
-import { piBin, skipRealPi, when } from "@switchyard/test-fixtures";
+import { ManagedSession, resolvePiPackageRoot } from "@pifi/pi-runtime";
+import { piBin, skipRealPi, when } from "@pifi/test-fixtures";
 import { describe, expect, it, vi } from "vitest";
 import { AdapterCatalog } from "../src/adapters.js";
 import { slowPi, startCommand, startHarness, waitFor } from "./helpers.js";
@@ -11,7 +11,7 @@ function ownerFixture(stateDir: string) {
   const dir = join(stateDir, "owner-adapters", "startup-fixture");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    join(dir, "switchyard-adapter.json"),
+    join(dir, "pifi-adapter.json"),
     JSON.stringify({
       id: "startup-fixture",
       version: "1.0.0",

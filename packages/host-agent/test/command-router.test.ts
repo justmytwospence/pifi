@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Receipt } from "@switchyard/protocol";
+import type { Receipt } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { CommandRouter } from "../src/commands.js";
 import { type HostDb, openHostDb } from "../src/db/index.js";

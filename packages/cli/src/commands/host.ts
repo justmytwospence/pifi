@@ -9,9 +9,9 @@ import {
   loadConfig,
   runHostAgent,
   waitForConfigChange,
-} from "@switchyard/host-agent";
-import { detectPi, SUPPORTED_RANGE, terminalExtensionPath } from "@switchyard/pi-runtime";
-import { ApiClient } from "@switchyard/terminal";
+} from "@pifi/host-agent";
+import { detectPi, SUPPORTED_RANGE, terminalExtensionPath } from "@pifi/pi-runtime";
+import { ApiClient } from "@pifi/terminal";
 import { CliError, type Connection, resolveConnection, trimUrl } from "../config.js";
 import type { Ctx } from "../context.js";
 import { waitForSignal } from "./coordinator.js";
@@ -21,7 +21,7 @@ export interface HostEnrollFlags {
   coordinator: string;
   /** Single-use host enrollment token; exactly one of `token` or `secret`. */
   token?: string;
-  /** Shared host enrollment secret (`SWITCHYARD_HOST_ENROLL_SECRET` on the coordinator). */
+  /** Shared host enrollment secret (`PIFI_HOST_ENROLL_SECRET` on the coordinator). */
   secret?: string;
   name?: string;
   config?: string;
@@ -42,7 +42,7 @@ export async function hostEnroll(ctx: Ctx, flags: HostEnrollFlags): Promise<void
   ctx.out(`Enrolled host "${cfg.name}" (${cfg.hostId}) with ${cfg.coordinatorUrl}.`);
   ctx.out(`Config written to ${cfg.configPath} (mode 0600).`);
   ctx.out(
-    "Start it with `switchyard host run`, or `switchyard host install-service` to run it at login.",
+    "Start it with `pifi host run`, or `pifi host install-service` to run it at login.",
   );
 }
 
@@ -53,7 +53,7 @@ export async function hostRun(
   const configPath = flags.config ?? defaultConfigPath(ctx.env);
   if (!existsSync(configPath)) {
     ctx.err(
-      `No host config at ${configPath} yet: waiting for it (with SWITCHYARD_HOST_ENROLL_SECRET and SWITCHYARD_COORDINATOR_URL set, the host enrolls itself).`,
+      `No host config at ${configPath} yet: waiting for it (with PIFI_HOST_ENROLL_SECRET and PIFI_COORDINATOR_URL set, the host enrolls itself).`,
     );
   }
   const signal = waitForSignal();
@@ -64,13 +64,13 @@ export async function hostRun(
       stateDir: flags.stateDir,
       handleSignals: false,
     });
-    ctx.err(`Switchyard host agent ${agent.hostId} running (Ctrl+C stops it and its Pi sessions)`);
+    ctx.err(`PiFi host agent ${agent.hostId} running (Ctrl+C stops it and its Pi sessions)`);
     // A rejected credential idles the agent until host.json changes (re-enroll), then it restarts.
     const ac = new AbortController();
     const reenrolled = agent.rejected
       .then((r) => {
         ctx.err(
-          `${r.code === "forbidden" ? "Host revoked" : "Credential rejected"}: waiting for ${configPath} to change (switchyard host enroll); the agent restarts by itself.`,
+          `${r.code === "forbidden" ? "Host revoked" : "Credential rejected"}: waiting for ${configPath} to change (pifi host enroll); the agent restarts by itself.`,
         );
         return waitForConfigChange(configPath, agent.config, { signal: ac.signal });
       })
@@ -166,7 +166,7 @@ export async function hostStatus(
     }
   }
   status.instance = flags.instance ?? null;
-  const pi = await detectPi(ctx.env.SWITCHYARD_PI_BIN ?? "pi");
+  const pi = await detectPi(ctx.env.PIFI_PI_BIN ?? "pi");
   status.pi = { version: pi.version, compatible: pi.compatible, reason: pi.reason };
   try {
     const kind = serviceKindFor(process.platform);
@@ -181,7 +181,7 @@ export async function hostStatus(
   }
   if (!status.enrolled) {
     ctx.out(
-      `Not enrolled (no ${configPath}). Run: switchyard host enroll --coordinator <url> --token <t>`,
+      `Not enrolled (no ${configPath}). Run: pifi host enroll --coordinator <url> --token <t>`,
     );
   } else {
     ctx.out(`Host:         ${status.name} (${status.hostId})`);
@@ -190,7 +190,7 @@ export async function hostStatus(
     );
     const note = status.connectivityNote as string | undefined;
     ctx.out(
-      `Link:         ${status.connectivity}${note ? ` (${note}; run switchyard login --coordinator ${status.coordinatorUrl})` : ""}`,
+      `Link:         ${status.connectivity}${note ? ` (${note}; run pifi login --coordinator ${status.coordinatorUrl})` : ""}`,
     );
   }
   ctx.out(`Config:       ${configPath}`);
@@ -202,7 +202,7 @@ export async function hostStatus(
   if (svc) ctx.out(`Service:      ${svc.installed ? `installed (${svc.file})` : "not installed"}`);
 }
 
-/** `switchyard host pi-extension`: the extension a Pi you start yourself loads to enrol. */
+/** `pifi host pi-extension`: the extension a Pi you start yourself loads to enrol. */
 export function hostPiExtension(ctx: Ctx): void {
   ctx.out(terminalExtensionPath());
 }

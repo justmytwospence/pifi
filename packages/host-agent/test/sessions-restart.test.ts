@@ -1,6 +1,6 @@
 // @module-tag slow
 import { existsSync } from "node:fs";
-import type { TranscriptItem } from "@switchyard/protocol";
+import type { TranscriptItem } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RESTART_NOTICE } from "../src/index.js";
 import { type HostHarness, startCommand, startHarness, waitFor } from "./helpers.js";

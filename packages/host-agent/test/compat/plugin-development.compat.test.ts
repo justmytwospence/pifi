@@ -2,8 +2,8 @@
 // @module-tag compat
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionAdaptersResult } from "@switchyard/protocol";
-import { type MockScript, when } from "@switchyard/test-fixtures";
+import type { SessionAdaptersResult } from "@pifi/protocol";
+import { type MockScript, when } from "@pifi/test-fixtures";
 import { describe, expect, it } from "vitest";
 import {
   compatSkipReason,
@@ -85,10 +85,10 @@ describe.skipIf(skip !== null)(`plugin development compat${skip ? ` (${skip})` :
         tier: "plugin",
         runtimeStatus: "active",
       });
-      const adapterFile = join(h.suiteDir, "packages/pi-todo/src/switchyard/adapter.ts");
+      const adapterFile = join(h.suiteDir, "packages/pi-todo/src/pifi/adapter.ts");
       const original = readFileSync(adapterFile, "utf8");
       const sharedOriginal = readFileSync(
-        join(PLUGINS_DIR, "packages/pi-todo/src/switchyard/adapter.ts"),
+        join(PLUGINS_DIR, "packages/pi-todo/src/pifi/adapter.ts"),
         "utf8",
       );
       expect(original).toContain("export default {");
@@ -118,7 +118,7 @@ describe.skipIf(skip !== null)(`plugin development compat${skip ? ` (${skip})` :
         ]),
       );
       expect(
-        readFileSync(join(PLUGINS_DIR, "packages/pi-todo/src/switchyard/adapter.ts"), "utf8"),
+        readFileSync(join(PLUGINS_DIR, "packages/pi-todo/src/pifi/adapter.ts"), "utf8"),
       ).toBe(sharedOriginal);
       const stale = await h.coord.command({
         type: "session.adapterAction",

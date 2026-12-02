@@ -1,4 +1,4 @@
-import { isLiveRuntime, type Run, type Session, SwitchyardError } from "@switchyard/protocol";
+import { isLiveRuntime, type Run, type Session, PiFiError } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { getService } from "../services.js";
 import { letGoArchives } from "../session-retention.js";
@@ -12,7 +12,7 @@ import { LIVE_RUNTIMES } from "./service.js";
 function requireRun(ctx: CoordinatorContext, session: Session): Run {
   const run = ctx.store.runForSession(session);
   if (!run) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       "This session is not controlled by an automation run",
     );
@@ -199,7 +199,7 @@ export async function stopSession(ctx: CoordinatorContext, sessionId: string): P
   const session = ctx.store.sessions.require(sessionId);
   const pre = ctx.store.runForSession(session);
   if (pre && (pre.state === "dispatching" || pre.state === "uncertain")) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       "The launch is not confirmed yet; wait for the host or pause automation instead",
     );
@@ -246,14 +246,14 @@ export async function archiveSession(ctx: CoordinatorContext, sessionId: string)
   const s = ctx.store.sessions.require(sessionId);
   if (LIVE_RUNTIMES.includes(s.runtime) && !ctx.hostHub.isConnected(s.hostId)) {
     const name = ctx.store.hosts.get(s.hostId)?.name ?? s.hostId;
-    throw new SwitchyardError(
+    throw new PiFiError(
       "host_unreachable",
       `Host ${name} is offline and this session's Pi process may still be running; archive it once the host reconnects`,
       { hostId: s.hostId },
     );
   }
   if (s.runtime === "running" || s.runtime === "waiting_input") {
-    throw new SwitchyardError("conflict", "Stop the session before archiving it");
+    throw new PiFiError("conflict", "Stop the session before archiving it");
   }
   if ((s.runtime === "idle" || s.runtime === "starting") && ctx.hostHub.isConnected(s.hostId)) {
     await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
@@ -265,7 +265,7 @@ export async function archiveSession(ctx: CoordinatorContext, sessionId: string)
 }
 
 /**
- * The place showing a session (its pane, tab or window) was closed by the user. A Pi Switchyard
+ * The place showing a session (its pane, tab or window) was closed by the user. A Pi PiFi
  * holds is stopped (refused while it runs); a Pi started by hand is ending on its own. Letting go
  * archives the session unless letGoArchives keeps it (a worktree branch's primary).
  */
@@ -275,14 +275,14 @@ export async function releaseSession(ctx: CoordinatorContext, sessionId: string)
   if (isLiveRuntime(s.runtime) && !s.external) {
     if (!ctx.hostHub.isConnected(s.hostId)) {
       const name = ctx.store.hosts.get(s.hostId)?.name ?? s.hostId;
-      throw new SwitchyardError(
+      throw new PiFiError(
         "host_unreachable",
         `Host ${name} is offline and this session's Pi process may still be running; close it once the host reconnects`,
         { hostId: s.hostId },
       );
     }
     if (s.runtime === "running" || s.runtime === "waiting_input") {
-      throw new SwitchyardError("conflict", "Stop the session before closing it");
+      throw new PiFiError("conflict", "Stop the session before closing it");
     }
     await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
   }

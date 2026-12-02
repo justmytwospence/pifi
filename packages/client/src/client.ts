@@ -6,7 +6,7 @@ import type {
   Task,
   TaskState,
   TranscriptPage,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { z } from "zod";
 import type { RequestOptions } from "./api.js";
 import { ClientConnection, type ClientOptions, type EventNotice } from "./connection.js";
@@ -52,7 +52,7 @@ function queryPath(
 const entityPath = (kind: string, id: string) => `/api/${kind}/${encodeURIComponent(id)}`;
 
 /** Node-only REST facade with an optional live connection, and independent subscription cursors. */
-export class SwitchyardClient {
+export class PiFiClient {
   readonly connection: ClientConnection;
   private readonly opts: ClientOptions;
   private closed = false;

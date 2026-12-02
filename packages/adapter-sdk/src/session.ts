@@ -10,7 +10,7 @@ import {
   validateContributionCard,
   validateToolView,
   validateUINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { genericClaim } from "./generic.js";
 import {
   type PiUiMethod,

@@ -8,7 +8,7 @@ import {
   type TrackedIssue,
   trackedIssueId,
   type Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { issueAction } from "../src/features/discovery/issueAction";
 import {

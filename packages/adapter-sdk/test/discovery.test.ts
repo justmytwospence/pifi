@@ -39,7 +39,7 @@ function suite() {
     JSON.stringify({
       name: "suite-not-a-component",
       version: "99.0.0",
-      switchyard: {
+      pifi: {
         adapter: ["components/a/adapter", "components/b/adapter", "components/legacy/adapter"],
       },
     }),
@@ -192,7 +192,7 @@ describe("effective Pi inventory discovery", () => {
     const root = tmp();
     const project = join(root, "project");
     writeAdapterDir(
-      join(project, ".switchyard/adapters/project"),
+      join(project, ".pifi/adapters/project"),
       "project",
       'throw new Error("untrusted project executed");',
     );
@@ -227,12 +227,12 @@ describe("effective Pi inventory discovery", () => {
     writeFileSync(join(outside, "entry.ts"), "");
     symlinkSync(join(outside, "entry.ts"), join(root, "components/a/escape.ts"));
     const m = manifest("a", { target: { ...manifest("a").target, entrypoints: ["escape.ts"] } });
-    writeFileSync(join(root, "components/a/adapter/switchyard-adapter.json"), JSON.stringify(m));
+    writeFileSync(join(root, "components/a/adapter/pifi-adapter.json"), JSON.stringify(m));
     writeAdapterDir(join(outside, "adapter"), "escape", 'throw new Error("escape");');
     symlinkSync(join(outside, "adapter"), join(root, "outside-adapter"));
     writeFileSync(
       join(root, "package.json"),
-      JSON.stringify({ switchyard: { adapter: ["components/a/adapter", "outside-adapter"] } }),
+      JSON.stringify({ pifi: { adapter: ["components/a/adapter", "outside-adapter"] } }),
     );
     const d = await discoverPiPackages({ inventory, projectTrusted: true });
     expect(d.candidates).toEqual([]);

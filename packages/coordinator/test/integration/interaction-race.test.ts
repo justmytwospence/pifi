@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { Interaction } from "@switchyard/protocol";
+import type { Interaction } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Integration, steps, uiResponses } from "./harness.js";
 
@@ -51,7 +51,7 @@ describe("interaction answer race", { timeout: 120_000 }, () => {
     // The tool saw the winning value; the run finished.
     await env.waitSession(
       s.id,
-      (x) => x.runtime === "idle" && /SWITCHYARD: DONE/.test(x.lastAssistantText ?? ""),
+      (x) => x.runtime === "idle" && /PIFI: DONE/.test(x.lastAssistantText ?? ""),
       "settled",
     );
     const items = (await env.ok("GET", `/api/sessions/${s.id}/transcript`)).items as any[];

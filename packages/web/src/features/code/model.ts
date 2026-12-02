@@ -16,14 +16,14 @@ import type {
   TrackedIssue,
   TranscriptItem,
   Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   DEFAULT_WORKTREE_DIR,
   issueBranchSet,
   issueLookup,
   sessionScopeReason,
   ThinkingLevel,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { formatDuration } from "../../lib/time";
 import { PANE_LIMITS } from "../../prefs";
 import { isBusyRuntime, isLiveRuntime, sessionsNeedingAttention } from "../../sync/selectors";
@@ -1360,7 +1360,7 @@ export function fitPanes(
 
 // ---- session controls: slash commands, model, effort, context ----
 
-export type CommandSource = "switchyard" | SlashCommand["source"] | "terminal" | "adapter";
+export type CommandSource = "pifi" | SlashCommand["source"] | "terminal" | "adapter";
 
 export interface CommandEntry {
   name: string;
@@ -1373,79 +1373,79 @@ export const CLIENT_COMMANDS: CommandEntry[] = [
   {
     name: "model",
     description: "Switch this session's model",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: "<provider>/<model>",
   },
   {
     name: "thinking",
     description: "Set the effort (thinking level)",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: "<level>",
   },
   {
     name: "compact",
     description: "Compact the session context",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: "[instructions]",
   },
   {
     name: "name",
     description: "Rename this session",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: "<name>",
   },
   {
     name: "new",
     description: "Start a new session in this workspace",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: "[prompt]",
   },
   {
     name: "fork",
     description: "Start a new session from one of your messages",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
   {
     name: "clone",
     description: "Copy this conversation into a new session",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
   {
     name: "tree",
     description: "Start a new session from any point in the conversation tree",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
   {
     name: "resume",
     description: "Open another Pi session from this folder",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
   {
     name: "reload",
     description: "Reload extensions, skills, prompts and context files",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
   {
     name: "export",
     description: "Download this session's .jsonl file",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
   {
     name: "session",
     description: "Show session info and stats",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
   {
     name: "copy",
     description: "Copy the last reply to the clipboard",
-    source: "switchyard",
+    source: "pifi",
     argumentHint: null,
   },
 ];

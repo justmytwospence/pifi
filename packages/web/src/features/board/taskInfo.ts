@@ -1,4 +1,4 @@
-import type { AttentionItem, Eligibility, Interaction, Run, Task } from "@switchyard/protocol";
+import type { AttentionItem, Eligibility, Interaction, Run, Task } from "@pifi/protocol";
 import { CircleAlert, Clock, type LucideIcon } from "lucide-react";
 import { useMemo } from "react";
 import type { StatusInfo } from "../../components/ui/StatusChip";

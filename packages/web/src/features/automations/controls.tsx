@@ -1,4 +1,4 @@
-import type { Automation } from "@switchyard/protocol";
+import type { Automation } from "@pifi/protocol";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { create } from "zustand";

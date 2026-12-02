@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ApiClient } from "@switchyard/terminal";
+import type { ApiClient } from "@pifi/terminal";
 import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
 import { type MirrorState, PENDING_MS, primaryIds, scopedSessions } from "../mirror/state.js";
@@ -46,7 +46,7 @@ export interface TmuxDaemonDeps {
 
 const TRANSIENT_MS = 10_000;
 
-/** Keeps a paired tmux session a mirror of Switchyard: a window per session. */
+/** Keeps a paired tmux session a mirror of PiFi: a window per session. */
 export class TmuxDaemon {
   private readonly mem: TmuxMemory = emptyTmuxMemory();
   private ctl: TmuxControl | null = null;
@@ -353,7 +353,7 @@ export class TmuxDaemon {
           );
         } else if (r.notice) {
           await this.deps
-            .run(["display-message", "-t", this.target, `Switchyard: ${r.notice}`])
+            .run(["display-message", "-t", this.target, `PiFi: ${r.notice}`])
             .catch(() => {});
           this.deps.log(`kept ${s.id}: ${r.notice}`);
         }

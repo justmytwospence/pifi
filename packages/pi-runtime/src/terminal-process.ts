@@ -49,9 +49,9 @@ export function holderScriptPath(): string {
   return resolveDist("terminal/holder.js");
 }
 
-/** Absolute path of the compiled Switchyard terminal extension loaded into interactive Pi. */
+/** Absolute path of the compiled PiFi terminal extension loaded into interactive Pi. */
 export function terminalExtensionPath(): string {
-  return resolveDist("bridge/switchyard-terminal.js");
+  return resolveDist("bridge/pifi-terminal.js");
 }
 
 let terminalProbed = false;
@@ -151,7 +151,7 @@ const MAX_RECONNECTS = 3;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref());
 
 /**
- * Interactive Pi in a Switchyard terminal holder, controlled through the Switchyard terminal
+ * Interactive Pi in a PiFi terminal holder, controlled through the PiFi terminal
  * extension. Same command and event surface as `PiRpcProcess`; the process belongs to the holder,
  * so `detach()` lets a host agent go away and `attach()` come back.
  *
@@ -253,18 +253,18 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
 
   /** Start a holder running interactive Pi and attach to it. */
   static async start(opts: PiTerminalStartOptions): Promise<PiTerminalProcess> {
-    const runtimeDir = opts.runtimeDir ?? join(tmpdir(), "switchyard");
+    const runtimeDir = opts.runtimeDir ?? join(tmpdir(), "pifi");
     const socketPath = shortSocketPath(runtimeDir, "term");
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries({ ...process.env, ...(opts.env ?? {}) })) {
       if (v !== undefined) env[k] = v;
     }
-    delete env.SWITCHYARD_BRIDGE_SOCKET;
-    delete env.SWITCHYARD_HOLDER_CONFIG;
-    env.SWITCHYARD_CONTROL_SOCKET = socketPath;
+    delete env.PIFI_BRIDGE_SOCKET;
+    delete env.PIFI_HOLDER_CONFIG;
+    env.PIFI_CONTROL_SOCKET = socketPath;
     // The copy the holder loads is the one that controls this Pi, not a global shim that may be
-    // another Switchyard version (see switchyard-terminal.ts).
-    env.SWITCHYARD_TERMINAL_EXTENSION = terminalExtensionPath();
+    // another PiFi version (see pifi-terminal.ts).
+    env.PIFI_TERMINAL_EXTENSION = terminalExtensionPath();
     env.TERM = "xterm-256color";
     env.COLORTERM = "truecolor";
     const cfg = {
@@ -276,7 +276,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
       cols: opts.cols ?? 120,
       rows: opts.rows ?? 40,
       sizing: ((v) => (v === "latest" || v === "smallest" ? v : "owner"))(
-        process.env.SWITCHYARD_TERMINAL_SIZING,
+        process.env.PIFI_TERMINAL_SIZING,
       ),
     };
     const logPath =
@@ -297,7 +297,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
       const child = spawn(process.execPath, [holderScriptPath()], {
         detached: true,
         stdio: ["ignore", fd, fd],
-        env: { ...process.env, SWITCHYARD_HOLDER_CONFIG: JSON.stringify(cfg) },
+        env: { ...process.env, PIFI_HOLDER_CONFIG: JSON.stringify(cfg) },
       });
       child.on("error", () => {
         // reported by the connect timeout below
@@ -605,7 +605,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         return;
       default:
         if (
-          rec.type === "switchyard_native" &&
+          rec.type === "pifi_native" &&
           this.bridgeFeatures &&
           rec.sessionId !== this.bridgeFeatures.nativeSessionId
         ) {

@@ -1,4 +1,4 @@
-import type { SessionAdaptersResult, TranscriptItem } from "@switchyard/protocol";
+import type { SessionAdaptersResult, TranscriptItem } from "@pifi/protocol";
 import {
   backToChat,
   createSession,

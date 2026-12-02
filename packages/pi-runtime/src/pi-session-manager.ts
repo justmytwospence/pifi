@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { SwitchyardError, type TreeRow } from "@switchyard/protocol";
+import { PiFiError, type TreeRow } from "@pifi/protocol";
 import { resolvePiPackageRoot } from "./importable.js";
 
 let managerPromise: Promise<any | null> | null = null;
@@ -86,7 +86,7 @@ export async function branchSession(
 ): Promise<{ sessionFile: string | null; prefill: string | null }> {
   const SM = await load(piBin);
   if (!SM) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       "Pi's SessionManager could not be loaded on this host",
     );
@@ -97,7 +97,7 @@ export async function branchSession(
   if (fork) {
     const e = entryId ? sm.getEntry(entryId) : undefined;
     if (!e || e.type !== "message" || e.message?.role !== "user") {
-      throw new SwitchyardError("invalid_request", "Pick one of your messages to fork from");
+      throw new PiFiError("invalid_request", "Pick one of your messages to fork from");
     }
     prefill = messageText(e.message);
     target = e.parentId ?? null;
@@ -105,7 +105,7 @@ export async function branchSession(
   } else {
     target = entryId ?? liveLeaf ?? sm.getLeafId();
     if (!target) {
-      throw new SwitchyardError("invalid_request", "This session has nothing to branch yet");
+      throw new PiFiError("invalid_request", "This session has nothing to branch yet");
     }
   }
   // Pi writes a branch file only once it holds a message; a branch of setup entries alone is empty.
@@ -115,11 +115,11 @@ export async function branchSession(
   );
   if (!hasMessages) {
     if (fork) return { sessionFile: null, prefill };
-    throw new SwitchyardError("invalid_request", "There is no conversation before that point");
+    throw new PiFiError("invalid_request", "There is no conversation before that point");
   }
   const file = sm.createBranchedSession(target);
   if (!file || (checkFile && !existsSync(file))) {
-    throw new SwitchyardError("invalid_request", "Pi did not write a branched session");
+    throw new PiFiError("invalid_request", "Pi did not write a branched session");
   }
   return { sessionFile: file, prefill };
 }

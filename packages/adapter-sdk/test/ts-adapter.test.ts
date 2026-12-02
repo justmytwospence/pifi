@@ -43,7 +43,7 @@ function writeTsAdapter(): string {
   const dir = join(tmp("sy-ts-adapter-"), "hello");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    join(dir, "switchyard-adapter.json"),
+    join(dir, "pifi-adapter.json"),
     JSON.stringify(manifest("hello", { server: "adapter.ts", capabilities: ["toolCards"] })),
   );
   writeFileSync(join(dir, "adapter.ts"), ADAPTER_SOURCE);

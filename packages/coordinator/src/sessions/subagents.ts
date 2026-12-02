@@ -1,4 +1,4 @@
-import { newId, type Session, TranscriptItem } from "@switchyard/protocol";
+import { newId, type Session, TranscriptItem } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import type { Store } from "../store.js";
 

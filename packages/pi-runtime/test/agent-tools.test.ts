@@ -67,15 +67,15 @@ describe("agent tools and channel", () => {
     );
     registerAgentTools({ registerTool: (t: any) => tools.push(t) }, channel);
     expect(tools.map((t) => t.name)).toEqual([
-      "switchyard_create_task",
-      "switchyard_send",
-      "switchyard_inbox",
+      "pifi_create_task",
+      "pifi_send",
+      "pifi_inbox",
     ]);
     configure();
     channel.noteHumanInput("human");
     entries.push({
       type: "custom_message",
-      message: { customType: "switchyard-inbox", details: { deliveryId: "msg" } },
+      message: { customType: "pifi-inbox", details: { deliveryId: "msg" } },
     });
     const args = { objective: "work" };
     const hook = handlers.get("tool_call")!(

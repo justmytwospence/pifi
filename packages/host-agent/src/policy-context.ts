@@ -8,12 +8,12 @@ import {
   HostPolicyBoundary,
   type HostPolicySampleRequest,
   type HostPolicySampleResult,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { parse } from "shell-quote";
 
-export function unverifiedBoundary(): SwitchyardError {
-  return new SwitchyardError(
+export function unverifiedBoundary(): PiFiError {
+  return new PiFiError(
     "forbidden",
     "Cannot verify workspace boundary for policy enforcement.",
   );
@@ -117,7 +117,7 @@ export async function collectToolPolicyContext(
       defaultBranch,
     );
   } catch {
-    throw new SwitchyardError("host_unreachable", "Tool safety classification is unavailable");
+    throw new PiFiError("host_unreachable", "Tool safety classification is unavailable");
   }
   check();
   return {
@@ -136,7 +136,7 @@ export interface ToolSafety {
   reasons: string[];
 }
 
-const unknown = "__SWITCHYARD_UNKNOWN_EXPANSION__";
+const unknown = "__PIFI_UNKNOWN_EXPANSION__";
 const separators = new Set([";", "&&", "||", "|", "|&", "&", ";;", ";&", ";;&", "(", ")"]);
 
 type Word = { text: string; unresolved: boolean };

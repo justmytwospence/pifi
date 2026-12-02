@@ -5,9 +5,9 @@ import {
   newId,
   type Occurrence,
   type OccurrenceState,
-  SwitchyardError,
+  PiFiError,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { newToken, safeEqualHex, sha256 } from "../auth.js";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
@@ -339,7 +339,7 @@ export class AutomationService {
         occ.reason = r.reason;
       }
       if (!store.insertOccurrence(occ)) {
-        throw new SwitchyardError("conflict", "Occurrence already recorded");
+        throw new PiFiError("conflict", "Occurrence already recorded");
       }
       if (occ.state !== "filtered") {
         const label = occurrenceLabel(occ);

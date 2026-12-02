@@ -3,14 +3,14 @@ import {
   ERROR_CODES,
   type GitHubMergeResult,
   type GitHubViewResult,
-  SwitchyardError,
+  PiFiError,
   type WorkspaceGitHub,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   connectFixtureCatalog,
   FakeRepositoryProvider,
   fixtureRepository,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNKNOWN_MERGE_REASON } from "../src/github.js";
 import { requireService } from "../src/services.js";
@@ -247,7 +247,7 @@ describe("E.4 coordinator merge HTTP attempt boundary", () => {
     const message = `Provider rejected with ${code}`;
     mergeImpl = () => {
       expect(fences()).toEqual([expect.objectContaining({ state: "pending" })]);
-      throw new SwitchyardError(code, message, { expectedHeadOid: SHA, actualHeadOid: NEW_SHA });
+      throw new PiFiError(code, message, { expectedHeadOid: SHA, actualHeadOid: NEW_SHA });
     };
     const warn = vi.spyOn(t.c.ctx.log, "warn");
     expectUnknown(await confirm());
@@ -298,7 +298,7 @@ describe("E.4 coordinator merge HTTP attempt boundary", () => {
   it("returns unknown on timeout error after committed insertion without retrying", async () => {
     await setup();
     mergeImpl = () => {
-      throw new SwitchyardError("timeout", "GitHub API request timed out");
+      throw new PiFiError("timeout", "GitHub API request timed out");
     };
     expectUnknown(await confirm());
     expect(mergeCalls).toHaveLength(1);
@@ -310,7 +310,7 @@ describe("E.4 coordinator merge HTTP attempt boundary", () => {
     await setup();
     expect(t.c.hostHub.connectedHostIds()).toEqual([]);
     mergeImpl = () => {
-      throw new SwitchyardError("conflict", "PR head changed on GitHub");
+      throw new PiFiError("conflict", "PR head changed on GitHub");
     };
     expectUnknown(await confirm());
     viewImpl = () =>

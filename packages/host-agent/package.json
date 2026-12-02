@@ -1,5 +1,5 @@
 {
-  "name": "@switchyard/host-agent",
+  "name": "@pifi/host-agent",
   "version": "0.31.1",
   "license": "MIT",
   "private": true,
@@ -16,16 +16,16 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@switchyard/adapter-sdk": "workspace:*",
-    "@switchyard/pi-runtime": "workspace:*",
-    "@switchyard/protocol": "workspace:*",
+    "@pifi/adapter-sdk": "workspace:*",
+    "@pifi/pi-runtime": "workspace:*",
+    "@pifi/protocol": "workspace:*",
     "pino": "^10.4.0",
     "shell-quote": "1.12.0",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@switchyard/test-fixtures": "workspace:*",
+    "@pifi/test-fixtures": "workspace:*",
     "@types/ws": "^8.18.2"
   }
 }

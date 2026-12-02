@@ -44,7 +44,7 @@ describe("socket directories", () => {
       const pb = shortSocketPath(b, "term");
       expect(dirname(pa)).not.toBe(dirname(pb));
       for (const p of [pa, pb]) {
-        expect(dirname(dirname(p))).toBe(join("/tmp", `switchyard-${process.getuid?.() ?? "u"}`));
+        expect(dirname(dirname(p))).toBe(join("/tmp", `pifi-${process.getuid?.() ?? "u"}`));
         expect(statSync(dirname(p)).mode & 0o777).toBe(0o700);
       }
       expect(subs).toContain(dirname(pa));

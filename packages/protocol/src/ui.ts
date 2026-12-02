@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SwitchyardError } from "./errors.js";
+import { PiFiError } from "./errors.js";
 
 /** Portable UI components rendered by every client (web, mobile, terminal). */
 
@@ -290,17 +290,17 @@ function children(node: UINode): UINode[] {
   }
 }
 
-/** Parse and bound a UI tree. Throws SwitchyardError(ui_tree_too_large) past the limits. */
+/** Parse and bound a UI tree. Throws PiFiError(ui_tree_too_large) past the limits. */
 export function validateUINode(input: unknown): UINode {
   const node = UINodeSchema.parse(input);
   let count = 0;
   const walk = (n: UINode, depth: number) => {
     count++;
     if (depth > UI_MAX_DEPTH) {
-      throw new SwitchyardError("ui_tree_too_large", `UI tree deeper than ${UI_MAX_DEPTH}`);
+      throw new PiFiError("ui_tree_too_large", `UI tree deeper than ${UI_MAX_DEPTH}`);
     }
     if (count > UI_MAX_NODES) {
-      throw new SwitchyardError("ui_tree_too_large", `UI tree has more than ${UI_MAX_NODES} nodes`);
+      throw new PiFiError("ui_tree_too_large", `UI tree has more than ${UI_MAX_NODES} nodes`);
     }
     for (const c of children(n)) walk(c, depth + 1);
   };

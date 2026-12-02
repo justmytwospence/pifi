@@ -9,8 +9,8 @@ import {
   type HostPolicyBoundary,
   type HostToolPolicyContext,
   type PolicyEvaluateRequest,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import {
@@ -97,7 +97,7 @@ function brokerFixture(features = FEATURES, toolPolicy = true) {
         features: actualFeatures,
         policyRequired: (args as { policyRequired: boolean }).policyRequired,
         sessionUrl: actualFeatures.includes("policies.v1")
-          ? "https://switchyard.example/code/ses1"
+          ? "https://pifi.example/code/ses1"
           : null,
       };
     },
@@ -353,7 +353,7 @@ describe("D.2 broker host-only policy attestation", () => {
     const f = brokerFixture();
     await f.handle.hello(f.hello);
     f.session.getToolPolicyContext.mockRejectedValueOnce(
-      new SwitchyardError("forbidden", "Boundary changed"),
+      new PiFiError("forbidden", "Boundary changed"),
     );
     await f.handle.request(f.frame());
     expect(f.link.requestAgent).toHaveBeenCalledOnce();

@@ -16,7 +16,7 @@ import { seedCatalogProject } from "./fixtures/catalog";
 import type { E2EState } from "./state";
 import { type Api, test as base, createSession, expect, poll, uid, viewportOf } from "./support";
 
-const REPOSITORY = "switchyard-e2e/fixture";
+const REPOSITORY = "pifi-e2e/fixture";
 const ISSUE_URL = `https://github.com/${REPOSITORY}/issues/17`;
 const SHA = "a".repeat(40);
 const NEXT_SHA = "b".repeat(40);
@@ -88,8 +88,8 @@ const test = base.extend<{ isolated: Isolated }>({
     const path = realpathSync(mkdtempSync(join(state.root, "phase-three-")));
     const git = (...args: string[]) => execFileSync("git", args, { cwd: path });
     git("init", "-q", "-b", "main");
-    git("config", "user.name", "Switchyard E2E");
-    git("config", "user.email", "e2e@switchyard.invalid");
+    git("config", "user.name", "PiFi E2E");
+    git("config", "user.email", "e2e@pifi.invalid");
     git("config", "commit.gpgsign", "false");
     writeFileSync(join(path, "README.md"), "# isolated phase three fixture\n");
     git("add", "README.md");
@@ -411,7 +411,7 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     const blocked = await page.request.post(
       `/api/workspaces/${isolated.state.workspaceId}/pr/merge`,
       {
-        headers: { origin: isolated.state.baseURL, "x-switchyard-request": "1" },
+        headers: { origin: isolated.state.baseURL, "x-pifi-request": "1" },
         data: { expectedHeadOid: SHA },
       },
     );
@@ -455,7 +455,7 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     const response = await page.request.post(
       `/api/workspaces/${isolated.state.workspaceId}/pr/merge`,
       {
-        headers: { origin: isolated.state.baseURL, "x-switchyard-request": "1" },
+        headers: { origin: isolated.state.baseURL, "x-pifi-request": "1" },
         data: { expectedHeadOid: SHA },
       },
     );
@@ -472,9 +472,9 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     const { state } = isolated;
     const launchPrompt = `Work on GitHub issue ${ISSUE_URL}.`;
     const dispatchedPrompt = [
-      "# Issue switchyard-e2e/fixture#17: Fixture issue 17",
+      "# Issue pifi-e2e/fixture#17: Fixture issue 17",
       ISSUE_URL,
-      "Details for switchyard-e2e/fixture#17 fetched via coordinator.",
+      "Details for pifi-e2e/fixture#17 fetched via coordinator.",
     ].join("\n\n");
     await page.goto("/tasks");
     await page.getByRole("button", { name: "New task", exact: true }).click();

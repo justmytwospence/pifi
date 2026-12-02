@@ -1,4 +1,4 @@
-import type { FileEntry } from "@switchyard/protocol";
+import type { FileEntry } from "@pifi/protocol";
 import {
   ArrowLeft,
   ChevronRight,
@@ -194,7 +194,7 @@ export function FilesTab({
     return (
       <UnsupportedCapability
         capability="File browsing"
-        reason={`This session is not linked to a Switchyard workspace (it runs in ${ctx.session.cwd}).`}
+        reason={`This session is not linked to a PiFi workspace (it runs in ${ctx.session.cwd}).`}
       />
     );
   }
@@ -488,7 +488,7 @@ function FilePreview({
     body = isApiError(error, "too_large") ? (
       <EmptyState
         title="Too large to preview"
-        description="Switchyard previews files up to 1 MB."
+        description="PiFi previews files up to 1 MB."
       />
     ) : (
       <ErrorState

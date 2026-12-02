@@ -3,9 +3,9 @@
 import { EventEmitter } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AdapterRegistry, type ServerAdapter } from "@switchyard/adapter-sdk";
-import type { ManagedSession } from "@switchyard/pi-runtime";
-import { when } from "@switchyard/test-fixtures";
+import { AdapterRegistry, type ServerAdapter } from "@pifi/adapter-sdk";
+import type { ManagedSession } from "@pifi/pi-runtime";
+import { when } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import { HostDb } from "../src/db/index.js";
@@ -28,7 +28,7 @@ function fixture(version: string) {
   const dir = join(h!.stateDir, "owner-adapters", "reload-fixture");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    join(dir, "switchyard-adapter.json"),
+    join(dir, "pifi-adapter.json"),
     JSON.stringify({
       id: "reload-fixture",
       version: "1.0.0",

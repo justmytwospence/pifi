@@ -38,7 +38,7 @@ const webDist = join(here, "..", "dist");
 const LONG_TEXT = Array.from(
   { length: 40 },
   (_, i) =>
-    `Paragraph ${i + 1} of the long answer. Switchyard keeps the reading position while new events arrive, so this text is long enough to scroll.`,
+    `Paragraph ${i + 1} of the long answer. PiFi keeps the reading position while new events arrive, so this text is long enough to scroll.`,
 ).join("\n\n");
 
 export const MOCK_SCRIPT: MockScript = [
@@ -127,7 +127,7 @@ export default async function globalSetup(): Promise<void> {
   if (!existsSync(join(webDist, "index.html"))) {
     throw new Error(`packages/web/dist is missing; run \`pnpm build\` first (${webDist})`);
   }
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "switchyard-e2e-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pifi-e2e-")));
   const logFile = join(root, "coordinator.log");
   const hostLog = join(root, "host.log");
   console.log(`[e2e] temp root ${root} (logs: coordinator.log, host.log)`);
@@ -166,7 +166,7 @@ export default async function globalSetup(): Promise<void> {
     {
       when: (req) =>
         req.lastRole === "user" &&
-        req.lastText.startsWith("# Issue switchyard-e2e/fixture#17: Fixture issue 17"),
+        req.lastText.startsWith("# Issue pifi-e2e/fixture#17: Fixture issue 17"),
       reply: { text: "Phase three issue finished." },
     },
     ...MOCK_SCRIPT,
@@ -179,7 +179,7 @@ export default async function globalSetup(): Promise<void> {
   };
 
   // Repo with uncommitted changes in the main checkout: Changes lists three files.
-  const demoRepo = fixtureRepository("switchyard-e2e", "demo");
+  const demoRepo = fixtureRepository("pifi-e2e", "demo");
   const repo = makeRepo({ remote: demoRepo.cloneUrl });
   writeFileSync(join(repo.path, "README.md"), "# test repo\n\nEdited by the e2e setup.\n");
   mkdirSync(join(repo.path, "src"), { recursive: true });

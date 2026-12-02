@@ -1,4 +1,4 @@
-import type { DiffFile as ChangedFile, DiffResult, LogResult } from "@switchyard/protocol";
+import type { DiffFile as ChangedFile, DiffResult, LogResult } from "@pifi/protocol";
 import {
   ArrowLeft,
   Check,
@@ -713,7 +713,7 @@ function ChangesUnavailable({ ctx }: { ctx: SessionContext }) {
     return (
       <UnsupportedCapability
         capability="Changes"
-        reason={`This session is not linked to a Switchyard workspace (it runs in ${ctx.session.cwd}).`}
+        reason={`This session is not linked to a PiFi workspace (it runs in ${ctx.session.cwd}).`}
         fallback="Open a session in a project workspace to review changes."
       />
     );

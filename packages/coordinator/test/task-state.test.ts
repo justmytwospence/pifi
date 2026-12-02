@@ -1,4 +1,4 @@
-import { DEFAULT_TASK_POLICY, type Run, type Task } from "@switchyard/protocol";
+import { DEFAULT_TASK_POLICY, type Run, type Task } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   buildRunPrompt,
@@ -178,13 +178,13 @@ describe("helpers", () => {
   });
 
   it("parses completion markers from the end of the message", () => {
-    expect(parseMarker("all good\nSWITCHYARD: DONE")).toEqual({ kind: "done" });
-    expect(parseMarker("x\n`SWITCHYARD: BLOCKED need the API key`\n")).toEqual({
+    expect(parseMarker("all good\nPIFI: DONE")).toEqual({ kind: "done" });
+    expect(parseMarker("x\n`PIFI: BLOCKED need the API key`\n")).toEqual({
       kind: "blocked",
       reason: "need the API key",
     });
-    expect(parseMarker("SWITCHYARD: NO_CHANGE")).toEqual({ kind: "no_change" });
-    expect(parseMarker("SWITCHYARD: DONE\nmore work then\nSWITCHYARD: BLOCKED oops")).toMatchObject(
+    expect(parseMarker("PIFI: NO_CHANGE")).toEqual({ kind: "no_change" });
+    expect(parseMarker("PIFI: DONE\nmore work then\nPIFI: BLOCKED oops")).toMatchObject(
       { kind: "blocked" },
     );
     expect(parseMarker("still working")).toBeNull();
@@ -196,9 +196,9 @@ describe("helpers", () => {
     expect(p).toContain("## Acceptance criteria\n- Login works");
     expect(p).toContain("## Review feedback (attempt 2)");
     expect(p).toContain("- Add a test");
-    expect(p).toContain("`SWITCHYARD: DONE`");
-    expect(p).toContain("`SWITCHYARD: BLOCKED <reason>`");
-    expect(p).toContain("`SWITCHYARD: NO_CHANGE`");
+    expect(p).toContain("`PIFI: DONE`");
+    expect(p).toContain("`PIFI: BLOCKED <reason>`");
+    expect(p).toContain("`PIFI: NO_CHANGE`");
     expect(buildRunPrompt(mkTask(), 1, ["ignored"])).not.toContain("Review feedback");
   });
 

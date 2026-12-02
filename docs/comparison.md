@@ -1,8 +1,8 @@
-# How Switchyard compares
+# How PiFi compares
 
-There are many ways to reach a coding agent from your phone now. Switchyard exists for one combination none of them offer: **a control plane you run yourself, on a server you own, driving Pi on your own always-on machines**, with a model of the work that does not end when a chat does.
+There are many ways to reach a coding agent from your phone now. PiFi exists for one combination none of them offer: **a control plane you run yourself, on a server you own, driving Pi on your own always-on machines**, with a model of the work that does not end when a chat does.
 
-This page compares it with the tools people usually weigh it against, from each product's own documentation as of December 2026. Products move fast; if something here is out of date, [open an issue](https://github.com/justmytwospence/switchyard/issues).
+This page compares it with the tools people usually weigh it against, from each product's own documentation as of December 2026. Products move fast; if something here is out of date, [open an issue](https://github.com/justmytwospence/pifi/issues).
 
 ## Why it exists
 
@@ -12,7 +12,7 @@ The tools fall into three groups, and each leaves the same gap:
 - **Vendor remote control** (Claude Code Remote Control, Codex on a connected computer) keeps the agent on your computer but puts the vendor's service in the middle: your account, their relay, their app, their agent only.
 - **Open-source meta-harnesses** (Orca, t3code, Paseo, Omnigent, Happy, and herdr with Ovis or Collie on the phone) keep the agent on your computer and drive many agents through one interface. Most are a desktop app or a daemon per machine; the ones with a central server treat every agent alike, so none can go deeper than what all of them share.
 
-Switchyard keeps the agent on your machines *and* the control plane on your server, goes all the way into one agent instead of skimming many, and adds the parts that make a fleet of sessions manageable.
+PiFi keeps the agent on your machines *and* the control plane on your server, goes all the way into one agent instead of skimming many, and adds the parts that make a fleet of sessions manageable.
 
 ## What it does differently
 
@@ -22,15 +22,15 @@ The coordinator is a headless service you run with Docker Compose on a machine y
 
 ### Built for Pi, all the way down
 
-Switchyard supports one agent, on purpose. Because it knows Pi, it can go deeper than a tool that wraps every CLI at the lowest common denominator:
+PiFi supports one agent, on purpose. Because it knows Pi, it can go deeper than a tool that wraps every CLI at the lowest common denominator:
 
 - Every Pi extension's `ctx.ui` dialogs (questions, confirmations, forms) become cards on your phone and in the browser, answered once anywhere, and the terminal dialog closes by itself ([terminal-sessions.md](terminal-sessions.md)).
 - An **adapter**, owned by the Pi plugin it serves, turns that plugin's dialogs and state into tool cards, forms, panels and attention items, with an optional web renderer ([adapters.md](adapters.md)). Install a plugin and its adapter, and the web app and phone grow its UI. That is how the interface becomes yours.
-- Sessions run Pi's own TUI, so `switchyard tui` and a herdr or tmux tab show the real Pi, not an imitation.
+- Sessions run Pi's own TUI, so `pifi tui` and a herdr or tmux tab show the real Pi, not an imitation.
 
 ### A model that keeps work, place and view apart
 
-Most tools have one noun: the chat (or task). Switchyard answers three questions separately ([the model](model.md)):
+Most tools have one noun: the chat (or task). PiFi answers three questions separately ([the model](model.md)):
 
 - **What work is it?** A branch: a project on a branch, with its worktree, its issue and its pull request. A **scope** is a named part of that work (some projects, or the GitHub issues assigned to you).
 - **Where does it run?** A **host**, in a workspace.
@@ -44,12 +44,12 @@ The same live session is in Pi's TUI on your desk, in the browser and on your ph
 
 ## Side by side
 
-From each project's own README or documentation, December 2026; stars are GitHub's. *Partly* and *Not documented* are explained in the cell. Open-source tools change weekly: [tell us](https://github.com/justmytwospence/switchyard/issues) when a cell is out of date.
+From each project's own README or documentation, December 2026; stars are GitHub's. *Partly* and *Not documented* are explained in the cell. Open-source tools change weekly: [tell us](https://github.com/justmytwospence/pifi/issues) when a cell is out of date.
 
 ### Against the vendors' agents
 
 <table class="cmp">
-<caption>Switchyard and the vendors&#x27; agents</caption>
+<caption>PiFi and the vendors&#x27; agents</caption>
 <thead><tr><th scope="col"></th>
 <th scope="col">Self-hosted server for all your machines</th>
 <th scope="col">Headless hosts</th>
@@ -60,7 +60,7 @@ From each project's own README or documentation, December 2026; stars are GitHub
 <th scope="col">No usage telemetry</th>
 
 </tr></thead><tbody>
-<tr class="us"><th scope="row">Switchyard<br><span class="sub">MIT</span><br><span class="sub agents">Pi, any model</span></th><td class="y"><span class="mark">Yes</span><br><span class="note">Docker Compose</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">service or container</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">installable web app</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi&#x27;s own TUI</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">board, worktree, PR</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi ctx.ui, adapters</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">none</span></td></tr>
+<tr class="us"><th scope="row">PiFi<br><span class="sub">MIT</span><br><span class="sub agents">Pi, any model</span></th><td class="y"><span class="mark">Yes</span><br><span class="note">Docker Compose</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">service or container</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">installable web app</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi&#x27;s own TUI</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">board, worktree, PR</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi ctx.ui, adapters</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">none</span></td></tr>
 <tr><th scope="row">Claude Code<br><span class="sub">Anthropic</span><br><span class="sub agents">Claude Code</span></th><td class="n"><span class="mark">No</span><br><span class="note">Anthropic relays Remote Control</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">a running claude per machine</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Claude app</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Remote Control</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">cloud task from an issue</span></td><td class="u"><span class="mark">Not documented</span></td><td class="u"><span class="mark">Not documented</span></td></tr>
 <tr><th scope="row">OpenAI Codex<br><span class="sub">OpenAI</span><br><span class="sub agents">Codex</span></th><td class="n"><span class="mark">No</span><br><span class="note">ChatGPT account</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">desktop app, kept awake</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">ChatGPT app</span></td><td class="u"><span class="mark">Not documented</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">cloud task from Linear or GitHub</span></td><td class="u"><span class="mark">Not documented</span></td><td class="u"><span class="mark">Not documented</span></td></tr>
 <tr><th scope="row">Cursor<br><span class="sub">Anysphere</span><br><span class="sub agents">Cursor&#x27;s</span></th><td class="n"><span class="mark">No</span><br><span class="note">Cursor runs the agent loop</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">workers and pools; tools only</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">iOS app</span></td><td class="n"><span class="mark">No</span><br><span class="note">cloud</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">cloud agent from Linear</span></td><td class="u"><span class="mark">Not documented</span></td><td class="u"><span class="mark">Not documented</span></td></tr>
@@ -70,7 +70,7 @@ From each project's own README or documentation, December 2026; stars are GitHub
 ### Against open-source meta-harnesses
 
 <table class="cmp">
-<caption>Switchyard and open-source meta-harnesses</caption>
+<caption>PiFi and open-source meta-harnesses</caption>
 <thead><tr><th scope="col"></th>
 <th scope="col">Self-hosted server for all your machines</th>
 <th scope="col">Headless hosts</th>
@@ -81,7 +81,7 @@ From each project's own README or documentation, December 2026; stars are GitHub
 <th scope="col">No usage telemetry</th>
 
 </tr></thead><tbody>
-<tr class="us"><th scope="row">Switchyard<br><span class="sub">MIT</span><br><span class="sub agents">Pi, any model</span></th><td class="y"><span class="mark">Yes</span><br><span class="note">Docker Compose</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">service or container</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">installable web app</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi&#x27;s own TUI</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">board, worktree, PR</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi ctx.ui, adapters</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">none</span></td></tr>
+<tr class="us"><th scope="row">PiFi<br><span class="sub">MIT</span><br><span class="sub agents">Pi, any model</span></th><td class="y"><span class="mark">Yes</span><br><span class="note">Docker Compose</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">service or container</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">installable web app</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi&#x27;s own TUI</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">board, worktree, PR</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">Pi ctx.ui, adapters</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">none</span></td></tr>
 <tr><th scope="row">Omnigent<br><span class="sub">Apache-2.0 · 12k stars</span><br><span class="sub agents">15+ harnesses, incl. Pi</span></th><td class="y"><span class="mark">Yes</span><br><span class="note">Docker Compose</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">host daemon, cloud sandboxes</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">mobile web; push not documented</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">tmux attach</span></td><td class="n"><span class="mark">No</span><br><span class="note">automations, no board</span></td><td class="u"><span class="mark">Not documented</span></td><td class="n"><span class="mark">No</span><br><span class="note">on by default, opt-out</span></td></tr>
 <tr><th scope="row">Paseo<br><span class="sub">Apache-2.0 · 27k stars</span><br><span class="sub agents">Claude Code, Codex, Copilot, OpenCode, Pi</span></th><td class="p"><span class="mark">Partly</span><br><span class="note">a daemon per machine; optional relay</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">daemon, Docker image</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">native apps</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">CLI attach streams output</span></td><td class="n"><span class="mark">No</span><br><span class="note">worktree per agent</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">Paseo plugins add UI</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">none</span></td></tr>
 <tr><th scope="row">Orca<br><span class="sub">MIT · 149k stars</span><br><span class="sub agents">40+ CLI agents</span></th><td class="p"><span class="mark">Partly</span><br><span class="note">desktop app; optional remote server</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">remote server, SSH hosts</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">native apps</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">raw CLI in the app</span></td><td class="y"><span class="mark">Yes</span><br><span class="note">GitHub and Linear tasks</span></td><td class="p"><span class="mark">Partly</span><br><span class="note">app plugins add panels</span></td><td class="u"><span class="mark">Not documented</span></td></tr>
@@ -94,18 +94,18 @@ From each project's own README or documentation, December 2026; stars are GitHub
 
 ### The closest neighbors
 
-- **Omnigent** also runs a self-hosted server with Docker Compose that your machines register with, and is the nearest in shape. It drives fifteen harnesses through one layer, adds policies and sandboxes, and ships telemetry on by default. Switchyard drives one agent, deeply: Pi's own dialogs, plugins and TUI, a board where issues wait before sessions, and scopes and clients as first-class ideas.
-- **Paseo** has a daemon you can run in Docker on a server and plugins that add UI in every client. Its plugins are Paseo's; in Switchyard, the agent's own extensions become the UI, so a Pi plugin you already use shows up on your phone as it is.
-- **Orca** lists GitHub and Linear tasks and starts a workspace for each, in a desktop app with a remote server option. Switchyard keeps that on a server you host, with the branch following its pull request to Merged and its worktree cleaned up, shared by every client.
-- **herdr with Ovis or Collie** is the terminal-first route: herdr keeps agents running, and Ovis or Collie put them on your phone. Switchyard works with herdr rather than against it: a herdr session can be a Switchyard client that mirrors one scope ([herdr](../modules/herdr/README.md)).
+- **Omnigent** also runs a self-hosted server with Docker Compose that your machines register with, and is the nearest in shape. It drives fifteen harnesses through one layer, adds policies and sandboxes, and ships telemetry on by default. PiFi drives one agent, deeply: Pi's own dialogs, plugins and TUI, a board where issues wait before sessions, and scopes and clients as first-class ideas.
+- **Paseo** has a daemon you can run in Docker on a server and plugins that add UI in every client. Its plugins are Paseo's; in PiFi, the agent's own extensions become the UI, so a Pi plugin you already use shows up on your phone as it is.
+- **Orca** lists GitHub and Linear tasks and starts a workspace for each, in a desktop app with a remote server option. PiFi keeps that on a server you host, with the branch following its pull request to Merged and its worktree cleaned up, shared by every client.
+- **herdr with Ovis or Collie** is the terminal-first route: herdr keeps agents running, and Ovis or Collie put them on your phone. PiFi works with herdr rather than against it: a herdr session can be a PiFi client that mirrors one scope ([herdr](../modules/herdr/README.md)).
 
 ## When to choose something else
 
 - **You have no machine to run agents on**, or want throwaway cloud environments per task: a cloud agent (Codex, Cursor, Copilot, Claude Code on the web) is simpler.
-- **You want Claude Code or Codex specifically:** Switchyard runs Pi only. Claude Code Remote Control, the ChatGPT app or Happy fit better.
+- **You want Claude Code or Codex specifically:** PiFi runs Pi only. Claude Code Remote Control, the ChatGPT app or Happy fit better.
 - **One laptop and a native phone app is all you need:** Happy, Ovis or Collie are lighter than a coordinator.
 - **You switch between many agents** (Claude Code today, Codex tomorrow): Orca, Paseo, t3code or Omnigent support them all.
-- **You need an enterprise service** with an SLA, SSO administration and support: the vendors offer that; Switchyard is self-hosted software.
+- **You need an enterprise service** with an SLA, SSO administration and support: the vendors offer that; PiFi is self-hosted software.
 
 ## Sources
 

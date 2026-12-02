@@ -1,5 +1,5 @@
-import type { Eligibility, Task } from "@switchyard/protocol";
-import { PRIORITY_LABELS } from "@switchyard/protocol";
+import type { Eligibility, Task } from "@pifi/protocol";
+import { PRIORITY_LABELS } from "@pifi/protocol";
 import {
   CalendarClock,
   CircleCheck,

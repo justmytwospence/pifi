@@ -1,4 +1,4 @@
-import type { NotificationSettings } from "@switchyard/protocol";
+import type { NotificationSettings } from "@pifi/protocol";
 import {
   Bell,
   BellOff,
@@ -45,7 +45,7 @@ const PERMISSION: Record<
     icon: BellRing,
     label: "Allowed",
     tone: "success",
-    guidance: "This device can show Switchyard notifications.",
+    guidance: "This device can show PiFi notifications.",
   },
   denied: {
     icon: BellOff,
@@ -72,7 +72,7 @@ const PERMISSION: Record<
     label: "Not supported",
     tone: "warning",
     guidance:
-      "This browser cannot receive web push here. On iPhone and iPad, add Switchyard to the Home Screen first.",
+      "This browser cannot receive web push here. On iPhone and iPad, add PiFi to the Home Screen first.",
   },
 };
 
@@ -185,7 +185,7 @@ export function NotificationsSection() {
               <ol className="list-decimal space-y-1 pl-5">
                 <li>Tap Share</li>
                 <li>Add to Home Screen</li>
-                <li>Open Switchyard from the Home Screen</li>
+                <li>Open PiFi from the Home Screen</li>
                 <li>Enable notifications here</li>
               </ol>
             </div>
@@ -245,7 +245,7 @@ export function NotificationsSection() {
             question, a failure, a review, a finished turn) and clears once nothing is waiting.
           </p>
           <p className="text-sm text-muted">
-            While you are using a computer (this app on a desktop, or any Mac running a Switchyard
+            While you are using a computer (this app on a desktop, or any Mac running a PiFi
             host), only computers are notified. Phones and tablets get the notification once no
             computer has been used for the time set above.
           </p>
@@ -329,7 +329,7 @@ function AwayForm({
       <Field
         id={`${id}-away`}
         label="Notify phones and tablets after"
-        hint="Minutes without activity on any computer (this app on a desktop, or a Mac running a Switchyard host)."
+        hint="Minutes without activity on any computer (this app on a desktop, or a Mac running a PiFi host)."
       >
         <Select
           id={`${id}-away`}

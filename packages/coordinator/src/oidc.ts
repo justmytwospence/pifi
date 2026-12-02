@@ -1,5 +1,5 @@
-import type { AuthMethods, Device, OidcBeginResponse } from "@switchyard/protocol";
-import { SwitchyardError } from "@switchyard/protocol";
+import type { AuthMethods, Device, OidcBeginResponse } from "@pifi/protocol";
+import { PiFiError } from "@pifi/protocol";
 import * as client from "openid-client";
 import { type Auth, newToken, safeEqualHex, sha256 } from "./auth.js";
 import type { CoordinatorConfig, OidcConfig } from "./context.js";
@@ -90,7 +90,7 @@ export class Oidc {
 
   private get oidc(): OidcConfig {
     if (!this.config.oidc) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Single sign-on is not configured on this server",
       );
@@ -107,7 +107,7 @@ export class Oidc {
     const o = this.oidc;
     const now = Date.now();
     if (this.failure && now - this.failure.at < DISCOVERY_FAILURE_TTL_MS) {
-      throw new SwitchyardError("host_unreachable", this.failure.message);
+      throw new PiFiError("host_unreachable", this.failure.message);
     }
     if (!this.discovered) {
       const issuer = new URL(o.issuer);
@@ -128,7 +128,7 @@ export class Oidc {
             const message = `Single sign-on provider ${o.issuer} is unavailable: ${(err as Error).message}`;
             this.failure = { message, at: Date.now() };
             this.discovered = null;
-            throw new SwitchyardError("host_unreachable", message);
+            throw new PiFiError("host_unreachable", message);
           },
         );
     }
@@ -185,7 +185,7 @@ export class Oidc {
     const state = currentUrl.searchParams.get("state");
     const flow = state ? this.flows.get<OidcFlow>("oidc", state) : null;
     if (!state || !flow || flow.result) {
-      throw new SwitchyardError("invalid_request", "This sign-in expired or was already used");
+      throw new PiFiError("invalid_request", "This sign-in expired or was already used");
     }
     // Single use: a replayed callback finds no flow (handoff flows stay for the claim).
     if (!flow.handoff) this.flows.delete(state);
@@ -214,7 +214,7 @@ export class Oidc {
           (o.owner.group && !Array.isArray(idClaims.groups));
         if (needs) {
           if (flow.handoff) this.flows.delete(state);
-          throw new SwitchyardError(
+          throw new PiFiError(
             "forbidden",
             `Could not read your profile from the provider: ${(err as Error).message}`,
           );
@@ -224,7 +224,7 @@ export class Oidc {
     if (!ownerMatches(o.owner, claims)) {
       if (flow.handoff) this.flows.delete(state);
       const who = String(claims.preferred_username ?? claims.email ?? claims.sub ?? "unknown");
-      throw new SwitchyardError(
+      throw new PiFiError(
         "forbidden",
         `Signed in as ${who} (subject ${String(claims.sub)}), which is not this server's owner.`,
       );
@@ -252,7 +252,7 @@ export class Oidc {
       !flow.pollTokenHash ||
       !safeEqualHex(sha256(pollToken), flow.pollTokenHash)
     ) {
-      throw new SwitchyardError("unauthorized", "Unknown or expired sign-in");
+      throw new PiFiError("unauthorized", "Unknown or expired sign-in");
     }
     if (!flow.result) return { status: "pending" };
     this.flows.delete(flowId);

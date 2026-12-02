@@ -1,5 +1,5 @@
 import { startAuthentication } from "@simplewebauthn/browser";
-import type { OidcBeginResponse, OidcClaimResponse, SetupState } from "@switchyard/protocol";
+import type { OidcBeginResponse, OidcClaimResponse, SetupState } from "@pifi/protocol";
 import { KeyRound, LogIn, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -94,7 +94,7 @@ export default function EnrollView() {
         <div className="mb-4 flex items-center gap-3">
           <img src="/icon.svg" alt="" className="size-10 rounded-lg" />
           <div>
-            <h1 className="text-lg font-semibold">Switchyard</h1>
+            <h1 className="text-lg font-semibold">PiFi</h1>
             <p className="text-sm text-muted">{token ? "Sign in this browser" : "Sign in"}</p>
           </div>
         </div>
@@ -280,7 +280,7 @@ function SignInPanel({ next }: { next: string | null }) {
   if (loadError) {
     return (
       <ErrorState
-        title="Cannot reach Switchyard"
+        title="Cannot reach PiFi"
         error={loadError}
         onRetry={() => setNonce((n) => n + 1)}
       />
@@ -303,7 +303,7 @@ function SignInPanel({ next }: { next: string | null }) {
   const passkeyReady = setup.passkey.registered && setup.passkey.available;
   return (
     <div className="flex flex-col gap-4 text-sm">
-      <p className="text-base font-medium">Sign in to Switchyard</p>
+      <p className="text-base font-medium">Sign in to PiFi</p>
       {notice && <AlertBox title="Sign-in failed">{notice.message}</AlertBox>}
       <div className="flex flex-col gap-2">
         {setup.oidc && (
@@ -345,12 +345,12 @@ function SignInPanel({ next }: { next: string | null }) {
       </div>
       {!setup.oidc && !passkeyReady ? (
         <p data-testid="signin-pair-hint" className="text-muted">
-          No sign-in method is set up. On the machine running Switchyard, run{" "}
-          <code>switchyard pair</code> for a single-use sign-in link.
+          No sign-in method is set up. On the machine running PiFi, run{" "}
+          <code>pifi pair</code> for a single-use sign-in link.
         </p>
       ) : (
         <p className="text-xs text-muted">
-          Locked out? Run <code>switchyard pair</code> on the server for a single-use sign-in link.
+          Locked out? Run <code>pifi pair</code> on the server for a single-use sign-in link.
         </p>
       )}
     </div>

@@ -1,5 +1,5 @@
 /**
- * A seeded demo of Switchyard for the site's product visuals: a real coordinator serving the
+ * A seeded demo of PiFi for the site's product visuals: a real coordinator serving the
  * built web app, two host agents running real Pi against a scripted mock model, three made-up
  * projects of a made-up `acme` organization (listed by a scripted Git provider catalog, which also
  * answers for issues and pull requests), a GitHub scope with its issues, and branches in every

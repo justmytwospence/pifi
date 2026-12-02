@@ -10,8 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SwitchyardError } from "@switchyard/protocol";
-import { makeRepo, type TempRepo } from "@switchyard/test-fixtures";
+import { PiFiError } from "@pifi/protocol";
+import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   assertLocalBranchAbsent,
@@ -39,16 +39,16 @@ function git(cwd: string, args: string[]): string {
   });
 }
 
-async function expectCode(p: Promise<unknown>, code: string): Promise<SwitchyardError> {
+async function expectCode(p: Promise<unknown>, code: string): Promise<PiFiError> {
   const err = await p.then(
     () => {
       throw new Error(`expected ${code}, but it succeeded`);
     },
     (e: unknown) => e,
   );
-  expect(err).toBeInstanceOf(SwitchyardError);
-  expect((err as SwitchyardError).code).toBe(code);
-  return err as SwitchyardError;
+  expect(err).toBeInstanceOf(PiFiError);
+  expect((err as PiFiError).code).toBe(code);
+  return err as PiFiError;
 }
 
 const cleanups: (() => void)[] = [];
@@ -63,7 +63,7 @@ function repo(opts: { remote?: string } = {}): TempRepo {
 }
 
 function tempDir(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "switchyard-git-test-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pifi-git-test-")));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -329,11 +329,11 @@ describe("worktrees", () => {
   });
 
   it("accepts a nested worktree folder", async () => {
-    const created = await createWorktree(r.path, "feat/x", "main", ".git/worktrees-switchyard");
-    expect(created.path).toBe(join(r.path, ".git", "worktrees-switchyard", "feat-x"));
+    const created = await createWorktree(r.path, "feat/x", "main", ".git/worktrees-pifi");
+    expect(created.path).toBe(join(r.path, ".git", "worktrees-pifi", "feat-x"));
     const found = await discoverWorktrees(r.path, {
       withStatus: false,
-      worktreeDir: ".git/worktrees-switchyard",
+      worktreeDir: ".git/worktrees-pifi",
     });
     expect(found.find((w) => w.path === created.path)?.provenance).toBe("managed");
   });
@@ -342,7 +342,7 @@ describe("worktrees", () => {
     for (const bad of ["../x", "/abs", "a/../../x", "", "wt\\x", "./wt", "wt/"]) {
       await expectCode(createWorktree(r.path, "feat/x", "main", bad), "invalid_request");
       await expectCode(discoverWorktrees(r.path, { worktreeDir: bad }), "invalid_request");
-      expect(() => managedWorktreePath(r.path, "feat/x", bad)).toThrow(SwitchyardError);
+      expect(() => managedWorktreePath(r.path, "feat/x", bad)).toThrow(PiFiError);
     }
     expect(existsSync(join(r.path, ".worktrees"))).toBe(false);
   });

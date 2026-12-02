@@ -1,14 +1,14 @@
 # Architecture
 
-Switchyard has three kinds of components. The [README](../README.md#how-it-fits-together) shows how they fit together in a deployment; this page shows what is inside them.
+PiFi has three kinds of components. The [README](../README.md#how-it-fits-together) shows how they fit together in a deployment; this page shows what is inside them.
 
 ```mermaid
 flowchart TB
-  accTitle: Inside Switchyard's components
+  accTitle: Inside PiFi's components
   accDescr: Clients (the web app, the Pi terminal and the CLI) call the coordinator's REST API. The coordinator holds the event log, tasks and dispatcher, scheduler, attention and push, and sign-in, and its host hub exchanges commands and events with each host agent's coordinator link. In the host agent, a command router drives the session supervisor, which runs one Pi process per live session over a bridge socket, alongside the adapter registry and git worktrees.
   subgraph clients["Clients"]
     web["Web app (React PWA)"]
-    tui["Pi terminal (switchyard tui, herdr)"]
+    tui["Pi terminal (pifi tui, herdr)"]
     cli["CLI"]
   end
 
@@ -67,11 +67,11 @@ For the core, module, plugin and adapter boundary and feature checklist, see [th
 
 The coordinator persists task hierarchy, agent inbox messages, policy rules and approvals. The host binds bridge requests to the actual session and forwards them over the authenticated host link; Pi does not receive a device token. Task and message creation use tool-call identity for deduplication, but a lost Pi enqueue receipt can leave delivery uncertain: execution is not exactly once. See [policies.md](policies.md).
 
-GitHub operations run in an isolated coordinator-side worker (`@switchyard/catalog-github`) using GitHub App or PAT credentials stored in the coordinator data directory; hosts need only `git` and Pi. See [github.md](github.md).
+GitHub operations run in an isolated coordinator-side worker (`@pifi/catalog-github`) using GitHub App or PAT credentials stored in the coordinator data directory; hosts need only `git` and Pi. See [github.md](github.md).
 
 ## Pi integration
 
-Each live session is one Pi process: by default interactive Pi in a terminal holder, controlled through an extension ([terminal-sessions.md](terminal-sessions.md)); as a fallback, `pi --mode rpc`, spoken to over JSON lines on stdin and stdout. Switchyard also loads a small bridge extension into every Pi it starts; it reports when an extension opens a dialog, including terminal-only dialogs that RPC mode cannot show, so Switchyard can say so instead of hiding it. Supported capabilities and known limits are listed in [compatibility.md](compatibility.md).
+Each live session is one Pi process: by default interactive Pi in a terminal holder, controlled through an extension ([terminal-sessions.md](terminal-sessions.md)); as a fallback, `pi --mode rpc`, spoken to over JSON lines on stdin and stdout. PiFi also loads a small bridge extension into every Pi it starts; it reports when an extension opens a dialog, including terminal-only dialogs that RPC mode cannot show, so PiFi can say so instead of hiding it. Supported capabilities and known limits are listed in [compatibility.md](compatibility.md).
 
 ## Packages
 
@@ -85,5 +85,5 @@ Each live session is one Pi process: by default interactive Pi in a terminal hol
 | `coordinator` | The coordinator: sign-in, tasks, scheduler, attention, push, operations |
 | `web` | The web app (desktop and mobile layouts) |
 | `terminal` | Coordinator client library: REST, live sync, the Pi terminal relay client |
-| `cli` | The `switchyard` command |
+| `cli` | The `pifi` command |
 | `test-fixtures` | Mock model and identity provider, isolated Pi environments for tests |

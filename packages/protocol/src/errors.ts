@@ -45,12 +45,12 @@ export const ApiError = z.object({ error: ErrorBody });
 export type ApiError = z.infer<typeof ApiError>;
 
 /** Error carrying a protocol error code, thrown across package boundaries. */
-export class SwitchyardError extends Error {
+export class PiFiError extends Error {
   readonly code: ErrorCode;
   readonly details?: unknown;
   constructor(code: ErrorCode, message: string, details?: unknown) {
     super(message);
-    this.name = "SwitchyardError";
+    this.name = "PiFiError";
     this.code = code;
     this.details = details;
   }

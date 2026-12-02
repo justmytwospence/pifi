@@ -1,5 +1,5 @@
 // @module-tag slow
-import { when } from "@switchyard/test-fixtures";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type PiHarness, record, setupPi, skipRealPi, waitFor } from "./helpers.js";
 

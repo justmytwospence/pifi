@@ -1,28 +1,28 @@
-id = "switchyard"
-name = "Switchyard"
+id = "pifi"
+name = "PiFi"
 version = "0.2.0"
 min_herdr_version = "0.9.5"
-description = "Pair a herdr session with a Switchyard coordinator: a space per workspace, a tab per session, Pi's own TUI in each."
+description = "Pair a herdr session with a PiFi coordinator: a space per workspace, a tab per session, Pi's own TUI in each."
 platforms = ["linux", "macos"]
 
 # Starts the mirror daemon in herdr sessions that are paired (have an env file); a no-op elsewhere.
 [[startup]]
-command = ["sh", "switchyard-herdr.sh", "daemon", "--ensure"]
+command = ["sh", "pifi-herdr.sh", "daemon", "--ensure"]
 
 [[actions]]
 id = "sync"
-title = "switchyard: sync now"
+title = "pifi: sync now"
 contexts = ["global"]
-command = ["sh", "switchyard-herdr.sh", "daemon", "--once"]
+command = ["sh", "pifi-herdr.sh", "daemon", "--once"]
 
 [[actions]]
 id = "new"
-title = "switchyard: new session"
+title = "pifi: new session"
 contexts = ["global"]
-command = ["sh", "switchyard-herdr.sh", "new-here"]
+command = ["sh", "pifi-herdr.sh", "new-here"]
 
 [[actions]]
 id = "status"
-title = "switchyard: session tabs"
+title = "pifi: session tabs"
 contexts = ["global"]
-command = ["sh", "switchyard-herdr.sh", "status"]
+command = ["sh", "pifi-herdr.sh", "status"]

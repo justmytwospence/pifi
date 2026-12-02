@@ -7,7 +7,7 @@ import {
   runHostAgent,
   silentLogger,
   waitForConfig,
-} from "@switchyard/host-agent";
+} from "@pifi/host-agent";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type Device, Integration, sleep, tempDir, waitFor } from "./harness.js";
 
@@ -173,8 +173,8 @@ describe("host self-enrollment and waiting", { timeout: 60_000 }, () => {
     const wrong = waitForConfig({
       configPath: wrongPath,
       env: {
-        SWITCHYARD_HOST_ENROLL_SECRET: "x".repeat(40),
-        SWITCHYARD_COORDINATOR_URL: env.url,
+        PIFI_HOST_ENROLL_SECRET: "x".repeat(40),
+        PIFI_COORDINATOR_URL: env.url,
       },
       log: {
         info: () => {},
@@ -194,9 +194,9 @@ describe("host self-enrollment and waiting", { timeout: 60_000 }, () => {
     // Right secret: the agent enrolls itself, writes host.json and connects.
     const configPath = join(dir(), "cfg", "host.json");
     const agent = await startAgent(configPath, {
-      SWITCHYARD_HOST_ENROLL_SECRET: SECRET,
-      SWITCHYARD_COORDINATOR_URL: env.url,
-      SWITCHYARD_HOST_NAME: "Self-enrolled",
+      PIFI_HOST_ENROLL_SECRET: SECRET,
+      PIFI_COORDINATOR_URL: env.url,
+      PIFI_HOST_NAME: "Self-enrolled",
     });
     expect(existsSync(configPath)).toBe(true);
     expect(agent.config).toMatchObject({ name: "Self-enrolled", coordinatorUrl: env.url });

@@ -6,7 +6,7 @@ import {
   type Session,
   type SessionLifecycleSettings,
   type UpdateSessionLifecycleSettings,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { AttentionService } from "./attention.js";
 import type { Store } from "./store.js";
 

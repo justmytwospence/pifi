@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { AgentMessage, DeliveryState, Session } from "@switchyard/protocol";
+import type { AgentMessage, DeliveryState, Session } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   INBOX_PAGE_BYTES,
@@ -138,7 +138,7 @@ describe("durable message capture", () => {
     expect(messageSenderTitle("a\n\t\u0000b\u2028c")).toBe("ab c");
     expect(Array.from(messageSenderTitle("😀".repeat(121)))).toHaveLength(120);
     expect(ordinaryMessageHeader("x", "safe")).toBe(
-      "[Switchyard message x from safe] Call switchyard_inbox to read it.",
+      "[PiFi message x from safe] Call pifi_inbox to read it.",
     );
   });
 

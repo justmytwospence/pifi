@@ -2,8 +2,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Session } from "@switchyard/protocol";
-import { ApiClient } from "@switchyard/terminal";
+import type { Session } from "@pifi/protocol";
+import { ApiClient } from "@pifi/terminal";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { daemonEnv } from "../src/commands/herdr.js";
 import { writeClientConfig } from "../src/config.js";
@@ -107,8 +107,8 @@ class FakeHerdr {
   openByHand(ws: string, sid: string): string {
     const { tab, pane } = this.addTab(ws, `Title ${sid}`);
     const p = this.panes.find((x) => x.pane_id === pane)!;
-    p.tokens = { switchyard_session: sid };
-    p.agent = "switchyard";
+    p.tokens = { pifi_session: sid };
+    p.agent = "pifi";
     this.busy.add(pane);
     return tab;
   }
@@ -119,9 +119,9 @@ class FakeHerdr {
       if (r.method !== "pane.send_text") continue;
       const m = /'pane' '([^']+)'/.exec(r.params.text);
       const p = this.panes.find((x) => x.pane_id === r.params.pane_id);
-      if (m && p && !p.tokens?.switchyard_session) {
-        p.tokens = { switchyard_session: m[1]! };
-        p.agent = "switchyard";
+      if (m && p && !p.tokens?.pifi_session) {
+        p.tokens = { pifi_session: m[1]! };
+        p.agent = "pifi";
         this.busy.add(p.pane_id);
       }
     }
@@ -158,7 +158,7 @@ function setup(sessions: Session[]) {
         updatedAt: "2026-11-02T00:00:00Z",
       },
     ],
-    projects: [{ id: "prj_sy", name: "switchyard" }] as any,
+    projects: [{ id: "prj_sy", name: "pifi" }] as any,
     hosts: [{ id: "hst_mac", name: "mac", capabilities: { terminal: true } }] as any,
     checkouts: [],
     scopes: [],
@@ -187,7 +187,7 @@ function setup(sessions: Session[]) {
     state: () => st,
     onStateChange: () => () => {},
     stateDir: dir,
-    launcherPath: "/state/switchyard-herdr",
+    launcherPath: "/state/pifi-herdr",
     log: (l) => logs.push(l),
     scope: () => bound.value,
     clientId: "herdr:default@mac",
@@ -212,11 +212,11 @@ describe("MirrorDaemon", () => {
     const { herdr, daemon } = setup([session("ses_1"), session("ses_2")]);
     await daemon.reconcile();
     expect(herdr.of("workspace.create")).toEqual([
-      { cwd: "/repo", label: "switchyard", focus: false },
+      { cwd: "/repo", label: "pifi", focus: false },
     ]);
     expect(herdr.of("tab.rename")[0]).toMatchObject({ label: "Title ses_1" });
     expect(herdr.of("pane.send_text").map((p) => p.text)).toEqual([
-      "sh '/state/switchyard-herdr' 'pane' 'ses_1'",
+      "sh '/state/pifi-herdr' 'pane' 'ses_1'",
     ]);
     // ses_2 is an extra on ses_1's branch: no tab until you open one; then it is kept.
     await daemon.reconcile();
@@ -227,8 +227,8 @@ describe("MirrorDaemon", () => {
     const reports = herdr.of("pane.report_agent");
     expect(reports.map((r) => [r.agent_session_id, r.state, r.resume_argv])).toEqual(
       expect.arrayContaining([
-        ["ses_1", "idle", ["sh", "/state/switchyard-herdr", "pane", "ses_1"]],
-        ["ses_2", "idle", ["sh", "/state/switchyard-herdr", "pane", "ses_2"]],
+        ["ses_1", "idle", ["sh", "/state/pifi-herdr", "pane", "ses_1"]],
+        ["ses_2", "idle", ["sh", "/state/pifi-herdr", "pane", "ses_2"]],
       ]),
     );
     // Nothing new to do: no duplicate tabs or reports.
@@ -248,7 +248,7 @@ describe("MirrorDaemon", () => {
     herdr.claimTyped();
     await daemon.reconcile();
     const tabOf = (sid: string) =>
-      herdr.panes.find((p) => p.tokens?.switchyard_session === sid)!.tab_id;
+      herdr.panes.find((p) => p.tokens?.pifi_session === sid)!.tab_id;
 
     responses.set("/api/sessions/ses_2/release", {
       status: 409,
@@ -351,7 +351,7 @@ describe("MirrorDaemon", () => {
     await daemon.reconcile();
     herdr.claimTyped();
     await daemon.reconcile();
-    const tab = herdr.panes.find((p) => p.tokens?.switchyard_session === "ses_1")!.tab_id;
+    const tab = herdr.panes.find((p) => p.tokens?.pifi_session === "ses_1")!.tab_id;
     responses.set("/api/sessions/ses_1/release", { status: 200, body: { archivedAt: null } });
     await herdr.call("tab.close", { tab_id: tab });
     herdr.onEvent!({ type: "tab_closed", tab_id: tab, workspace_id: "w1" });
@@ -395,7 +395,7 @@ describe("MirrorDaemon", () => {
     await daemon.reconcile();
     const offers = herdr.of("pane.send_text").filter((p) => p.text.includes("'new'"));
     expect(offers.map((o) => o.text)).toEqual([
-      "sh '/state/switchyard-herdr' 'new' '--workspace' 'wsp_main'",
+      "sh '/state/pifi-herdr' 'new' '--workspace' 'wsp_main'",
     ]);
   });
 });
@@ -406,9 +406,9 @@ describe("daemonEnv", () => {
     expect(daemonEnv(ctx, { coordinator: "https://sy", credential: "cred" }, "/s/l")).toMatchObject(
       {
         PATH: "/bin",
-        SWITCHYARD_URL: "https://sy",
-        SWITCHYARD_TOKEN: "cred",
-        SWITCHYARD_HERDR_LAUNCHER: "/s/l",
+        PIFI_URL: "https://sy",
+        PIFI_TOKEN: "cred",
+        PIFI_HERDR_LAUNCHER: "/s/l",
       },
     );
   });
@@ -420,7 +420,7 @@ describe("daemonEnv", () => {
       credential: "devcred",
     });
     const env = daemonEnv(ctx, {}, "/s/l");
-    expect(env).toMatchObject({ SWITCHYARD_URL: "https://c", SWITCHYARD_TOKEN: "devcred" });
+    expect(env).toMatchObject({ PIFI_URL: "https://c", PIFI_TOKEN: "devcred" });
     expect(env).not.toHaveProperty("HOME");
   });
 

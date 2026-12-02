@@ -1,4 +1,4 @@
-import type { WorkspaceGitHub } from "@switchyard/protocol";
+import type { WorkspaceGitHub } from "@pifi/protocol";
 import { check, logs, SHA, snapshot } from "../test/github-fixtures";
 import { expect, test, viewportOf } from "./support";
 

@@ -33,7 +33,7 @@ import {
   type RepoIssuesPageRequest,
   type RepoIssuesPageResult,
   type RepositoryProvider,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   GitHubApiClient,
   GitHubApiError,
@@ -54,7 +54,7 @@ import { failedPullRequestLogs, mergePullRequest, viewPullRequest } from "./gith
 export { RECONNECT_MESSAGE } from "./github-client.js";
 
 export const DEFAULT_GITHUB_APP_CLIENT_ID = "Iv23lim0IgWf12rjO2B2";
-export const DEFAULT_GITHUB_APP_SLUG = "switchyard-pi";
+export const DEFAULT_GITHUB_APP_SLUG = "pifi";
 export const PAT_MANAGE_URL = "https://github.com/settings/tokens";
 
 const MAX_AVAILABLE_REPOSITORIES = 10_000;
@@ -112,7 +112,7 @@ export class GitHubApp implements RepositoryProvider {
     const resolved = typeof opts === "function" ? { request: opts } : opts;
     this.authority = GitAuthority.parse(
       resolved.authority ??
-        process.env.SWITCHYARD_GITHUB_AUTHORITY?.trim() ??
+        process.env.PIFI_GITHUB_AUTHORITY?.trim() ??
         DEFAULT_GITHUB_AUTHORITY,
     );
     this.webOrigin = `https://${this.authority}`;
@@ -122,17 +122,17 @@ export class GitHubApp implements RepositoryProvider {
     this.patManageUrl = `${this.webOrigin}/settings/tokens`;
     this.clientId = (
       resolved.clientId ??
-      process.env.SWITCHYARD_GITHUB_APP_CLIENT_ID ??
+      process.env.PIFI_GITHUB_APP_CLIENT_ID ??
       DEFAULT_GITHUB_APP_CLIENT_ID
     ).trim();
     this.clientSecret = (
       resolved.clientSecret ??
-      process.env.SWITCHYARD_GITHUB_APP_CLIENT_SECRET ??
+      process.env.PIFI_GITHUB_APP_CLIENT_SECRET ??
       ""
     ).trim();
     this.appSlug = (
       resolved.appSlug ??
-      process.env.SWITCHYARD_GITHUB_APP_SLUG ??
+      process.env.PIFI_GITHUB_APP_SLUG ??
       DEFAULT_GITHUB_APP_SLUG
     ).trim();
     this.request = resolved.request ?? fetch;
@@ -145,7 +145,7 @@ export class GitHubApp implements RepositoryProvider {
   private requireClientId(): string {
     if (!this.clientId) {
       throw new Error(
-        "GitHub App Client ID is not configured (set SWITCHYARD_GITHUB_APP_CLIENT_ID)",
+        "GitHub App Client ID is not configured (set PIFI_GITHUB_APP_CLIENT_ID)",
       );
     }
     return this.clientId;

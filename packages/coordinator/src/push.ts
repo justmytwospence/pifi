@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Device, FormFactor, PushPayload } from "@switchyard/protocol";
+import type { Device, FormFactor, PushPayload } from "@pifi/protocol";
 import webpush from "web-push";
 import type { CoordinatorContext } from "./context.js";
 import type { PushSubscriptionRow } from "./store.js";
@@ -66,7 +66,7 @@ export class PushService {
 
   private subject(): string {
     const url = this.ctx.config.publicUrl;
-    return url.startsWith("https://") ? url : "mailto:switchyard@localhost";
+    return url.startsWith("https://") ? url : "mailto:pifi@localhost";
   }
 
   subscriptions(deviceId: string): PushSubscriptionRow[] {

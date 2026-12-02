@@ -1,4 +1,4 @@
-import { isListedProject, type Project, SwitchyardError } from "@switchyard/protocol";
+import { isListedProject, type Project, PiFiError } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { requireListedRepository } from "./project-catalog.js";
 
@@ -21,7 +21,7 @@ export function canWorkOnProject(ctx: CoordinatorContext, id: string): boolean {
     requireWorkProject(ctx, id);
     return true;
   } catch (err) {
-    if (err instanceof SwitchyardError && (err.code === "conflict" || err.code === "not_found")) {
+    if (err instanceof PiFiError && (err.code === "conflict" || err.code === "not_found")) {
       return false;
     }
     throw err;

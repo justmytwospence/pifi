@@ -1,4 +1,4 @@
-import type { CatalogConnectionStatus, Host } from "@switchyard/protocol";
+import type { CatalogConnectionStatus, Host } from "@pifi/protocol";
 import { useEffect, useId } from "react";
 import { Field } from "../../components/ui/Field";
 import { Select } from "../../components/ui/Select";
@@ -221,8 +221,8 @@ export function GitHubSourceFields({
               label="Move cards on GitHub"
               description={
                 draft.follow === "board"
-                  ? "Cards assigned to you or to nobody, only the status field, and only from the column Switchyard last saw."
-                  : "Only cards assigned to you, only the status field, and only from the column Switchyard last saw."
+                  ? "Cards assigned to you or to nobody, only the status field, and only from the column PiFi last saw."
+                  : "Only cards assigned to you, only the status field, and only from the column PiFi last saw."
               }
               checked={draft.writeBack}
               onChange={(v) => set("writeBack", v)}
@@ -239,7 +239,7 @@ export function GitHubSourceFields({
       </fieldset>
       <SwitchRow
         label="Make worktrees for issue branches"
-        description="Off: Switchyard only links the worktrees you make and never creates one."
+        description="Off: PiFi only links the worktrees you make and never creates one."
         checked={draft.worktrees}
         onChange={(v) => set("worktrees", v)}
       />

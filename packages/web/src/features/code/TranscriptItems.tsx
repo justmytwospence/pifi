@@ -1,4 +1,4 @@
-import type { Interaction, ToolItemData, TranscriptItem } from "@switchyard/protocol";
+import type { Interaction, ToolItemData, TranscriptItem } from "@pifi/protocol";
 import {
   ChevronRight,
   CircleAlert,

@@ -1,4 +1,4 @@
-import type { SessionAdaptersResult } from "@switchyard/protocol";
+import type { SessionAdaptersResult } from "@pifi/protocol";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../components/ui/Button";

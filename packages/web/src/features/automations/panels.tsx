@@ -4,7 +4,7 @@ import {
   type AutomationPreview,
   type Occurrence,
   WebhookTokenResponse,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   CircleCheck,
   CircleDashed,

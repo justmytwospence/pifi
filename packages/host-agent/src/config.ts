@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { HostEnrollResponse, SwitchyardError } from "@switchyard/protocol";
+import { HostEnrollResponse, PiFiError } from "@pifi/protocol";
 import { z } from "zod";
 
 export const HostConfigSchema = z.object({
@@ -16,15 +16,15 @@ export type HostConfig = z.infer<typeof HostConfigSchema>;
 
 type Env = Record<string, string | undefined>;
 
-/** `SWITCHYARD_HOST_CONFIG` or `~/.config/switchyard/host.json`. */
+/** `PIFI_HOST_CONFIG` or `~/.config/pifi/host.json`. */
 export function defaultConfigPath(env: Env = process.env, home = homedir()): string {
-  const fromEnv = env.SWITCHYARD_HOST_CONFIG?.trim();
+  const fromEnv = env.PIFI_HOST_CONFIG?.trim();
   if (fromEnv) return fromEnv;
   const xdg = env.XDG_CONFIG_HOME?.trim();
-  return join(xdg || join(home, ".config"), "switchyard", "host.json");
+  return join(xdg || join(home, ".config"), "pifi", "host.json");
 }
 
-export { defaultStateDir } from "@switchyard/pi-runtime";
+export { defaultStateDir } from "@pifi/pi-runtime";
 
 export interface StatePaths {
   root: string;
@@ -48,20 +48,20 @@ export function statePaths(stateDir: string): StatePaths {
 
 export function loadConfig(path: string): HostConfig {
   if (!existsSync(path)) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "not_found",
-      `Host config ${path} not found; enroll this host first (switchyard host enroll)`,
+      `Host config ${path} not found; enroll this host first (pifi host enroll)`,
     );
   }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch (err) {
-    throw new SwitchyardError("invalid_request", `Cannot read ${path}: ${(err as Error).message}`);
+    throw new PiFiError("invalid_request", `Cannot read ${path}: ${(err as Error).message}`);
   }
   const parsed = HostConfigSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new SwitchyardError("invalid_request", `Invalid host config ${path}`, {
+    throw new PiFiError("invalid_request", `Invalid host config ${path}`, {
       issues: parsed.error.issues,
     });
   }
@@ -104,7 +104,7 @@ export async function enroll(opts: EnrollOptions): Promise<HostConfig & { config
   const hasToken = typeof opts.token === "string" && opts.token !== "";
   const hasSecret = typeof opts.secret === "string" && opts.secret !== "";
   if (hasToken === hasSecret) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       "Enroll with exactly one of a host token or the shared enrollment secret",
     );
@@ -123,7 +123,7 @@ export async function enroll(opts: EnrollOptions): Promise<HostConfig & { config
       body: JSON.stringify(body),
     });
   } catch (err) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "host_unreachable",
       `Cannot reach coordinator ${base}: ${(err as Error).message}`,
     );
@@ -137,8 +137,8 @@ export async function enroll(opts: EnrollOptions): Promise<HostConfig & { config
   }
   if (!res.ok) {
     const err = (parsed as { error?: { code?: string; message?: string } } | null)?.error;
-    const code = (err?.code ?? "internal") as ConstructorParameters<typeof SwitchyardError>[0];
-    throw new SwitchyardError(code, err?.message ?? `Enrollment failed (HTTP ${res.status})`);
+    const code = (err?.code ?? "internal") as ConstructorParameters<typeof PiFiError>[0];
+    throw new PiFiError(code, err?.message ?? `Enrollment failed (HTTP ${res.status})`);
   }
   const { hostId, credential } = HostEnrollResponse.parse(parsed);
   const config: HostConfig = { coordinatorUrl: base, hostId, credential, name: opts.name };
@@ -203,7 +203,7 @@ function abortError(signal: AbortSignal): Error {
 
 /**
  * Resolve the host config without ever giving up: load host.json when it exists; otherwise
- * self-enroll with `SWITCHYARD_HOST_ENROLL_SECRET` and `SWITCHYARD_COORDINATOR_URL` (retrying
+ * self-enroll with `PIFI_HOST_ENROLL_SECRET` and `PIFI_COORDINATOR_URL` (retrying
  * until it works); otherwise log the enroll command and wait for host.json to appear.
  * Rejects only when `signal` aborts.
  */
@@ -212,10 +212,10 @@ export async function waitForConfig(opts: WaitForConfigOptions): Promise<HostCon
   const t = { ...DEFAULT_TIMING, ...opts.timing };
   if (existsSync(configPath)) return loadConfig(configPath);
 
-  const secret = env.SWITCHYARD_HOST_ENROLL_SECRET?.trim();
-  const coordinatorUrl = env.SWITCHYARD_COORDINATOR_URL?.trim();
+  const secret = env.PIFI_HOST_ENROLL_SECRET?.trim();
+  const coordinatorUrl = env.PIFI_COORDINATOR_URL?.trim();
   if (secret && coordinatorUrl) {
-    const name = env.SWITCHYARD_HOST_NAME?.trim() || hostname();
+    const name = env.PIFI_HOST_NAME?.trim() || hostname();
     for (;;) {
       if (signal?.aborted) throw abortError(signal);
       // Someone may have enrolled this host by hand meanwhile.
@@ -231,7 +231,7 @@ export async function waitForConfig(opts: WaitForConfigOptions): Promise<HostCon
         log.info({ hostId: enrolled.hostId, configPath }, "host enrolled with the shared secret");
         return loadConfig(configPath);
       } catch (err) {
-        if (err instanceof SwitchyardError && err.code === "host_unreachable") {
+        if (err instanceof PiFiError && err.code === "host_unreachable") {
           log.info({ coordinatorUrl }, "Coordinator not reachable yet; retrying");
           await sleep(t.unreachableRetryMs, signal);
         } else {
@@ -248,7 +248,7 @@ export async function waitForConfig(opts: WaitForConfigOptions): Promise<HostCon
   const url = coordinatorUrl || "<url>";
   const hint =
     "This host is not enrolled. Create a host token in Settings › Hosts › Add host, then run: " +
-    `switchyard host enroll --coordinator ${url} --token <token>`;
+    `pifi host enroll --coordinator ${url} --token <token>`;
   let lastReminder = Number.NEGATIVE_INFINITY;
   let lastError: string | null = null;
   for (;;) {

@@ -80,7 +80,7 @@ function fixture(required = true) {
         features,
         coordinatorConnected: true,
         policyRequired,
-        sessionUrl: "https://switchyard.test/code/session",
+        sessionUrl: "https://pifi.test/code/session",
       },
       bindingId,
     );
@@ -123,7 +123,7 @@ const ask = {
   verdict: "ASK",
   decisionId: "decision",
   interactionId: "interaction",
-  interactionUrl: "https://switchyard.test/code/session",
+  interactionUrl: "https://pifi.test/code/session",
 };
 async function beginAsk(f: ReturnType<typeof fixture>) {
   f.configure();
@@ -255,7 +255,7 @@ describe("Pi policy hook", () => {
       await flush();
     }
     expect(f.ctx.ui.notify).toHaveBeenCalledExactlyOnceWith(
-      "Approval required in Switchyard: https://switchyard.test/code/session",
+      "Approval required in PiFi: https://pifi.test/code/session",
       "warning",
     );
     f.reply(f.requests("policy.status").at(-1), { state: "allowed" });
@@ -489,7 +489,7 @@ describe("Pi policy hook", () => {
     await flush();
     f.reply(f.requests("policy.evaluate").at(-1), {
       ...ask,
-      interactionUrl: "https://secret:token@switchyard.test/code/session",
+      interactionUrl: "https://secret:token@pifi.test/code/session",
     });
     await expect(other).resolves.toMatchObject({
       block: true,

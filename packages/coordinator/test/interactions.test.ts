@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { HostCommand, Interaction } from "@switchyard/protocol";
+import type { HostCommand, Interaction } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   enrollDevice,

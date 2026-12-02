@@ -24,7 +24,7 @@ function claim(s: { userCode: string; pollToken: string }, pollToken = s.pollTok
 
 async function browser() {
   const { cookie } = await enrollDevice(t, "browser");
-  const headers = { origin: t.c.config.publicUrl, "x-switchyard-request": "1" };
+  const headers = { origin: t.c.config.publicUrl, "x-pifi-request": "1" };
   return { cookie: cookie!, headers };
 }
 

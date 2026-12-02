@@ -15,7 +15,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import type { Task, TaskState } from "@switchyard/protocol";
+import type { Task, TaskState } from "@pifi/protocol";
 import { ArrowRightLeft, Plus, SquareKanban } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";

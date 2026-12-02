@@ -1,6 +1,6 @@
 // @module-tag slow
 import { join } from "node:path";
-import { SwitchyardError } from "@switchyard/protocol";
+import { PiFiError } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   Dispatcher,
@@ -93,9 +93,9 @@ describe("dispatch recovery after a host-agent restart", () => {
         controlMode: "automation",
       })
       .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(SwitchyardError);
-    expect((err as SwitchyardError).message).toBe(RESTARTED_DURING_LAUNCH);
-    expect((err as SwitchyardError).details).toMatchObject({ started: "unknown", reused: true });
+    expect(err).toBeInstanceOf(PiFiError);
+    expect((err as PiFiError).message).toBe(RESTARTED_DURING_LAUNCH);
+    expect((err as PiFiError).details).toMatchObject({ started: "unknown", reused: true });
     db.close();
   });
 });

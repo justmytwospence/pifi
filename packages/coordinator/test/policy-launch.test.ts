@@ -5,7 +5,7 @@ import {
   type ContinuationPolicy,
   canonicalPolicyJson,
   type PolicyRule,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCoordinator, createLogger } from "../src/index.js";
 import { builtinPolicyRules } from "../src/policies/builtins.js";
@@ -504,7 +504,7 @@ describe("policy launch rollout and integration gates", () => {
     h = await setupHarness();
     await disableRules();
     const { task, run } = await startRun(h);
-    await settle(h, run.sessionId!, "SWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "PIFI: DONE");
     await until(() => h!.t.c.store.tasks.require(task.id).state === "review");
     let release!: () => void;
     h.override = (cmd) =>

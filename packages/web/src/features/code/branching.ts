@@ -1,4 +1,4 @@
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { useNavigate } from "react-router";
 import { loadDraft, setDraftNow } from "../../drafts";
 import { useSyncStore } from "../../sync/store";

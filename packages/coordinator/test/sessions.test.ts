@@ -1,6 +1,6 @@
 // @module-tag slow
-import type { HostCommand, HostCommandOf } from "@switchyard/protocol";
-import { FakeRepositoryProvider, fixtureRepository } from "@switchyard/test-fixtures";
+import type { HostCommand, HostCommandOf } from "@pifi/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   attachFixtureCheckout,
@@ -913,7 +913,7 @@ describe("session controls", () => {
     await controlSetup(false);
     const r = await t!.admin("GET", "/api/sessions/ses_c/commands");
     expect(r.status).toBe(400);
-    expect(r.body.error.message).toContain("Update Switchyard");
+    expect(r.body.error.message).toContain("Update PiFi");
   });
 
   it("projects live model fields from the host", async () => {

@@ -6,7 +6,7 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
-import { type Device, type Passkey, SwitchyardError } from "@switchyard/protocol";
+import { type Device, type Passkey, PiFiError } from "@pifi/protocol";
 import type { Auth } from "./auth.js";
 import type { CoordinatorConfig } from "./context.js";
 import { matchesTrustedOrigin } from "./origins.js";
@@ -67,7 +67,7 @@ export class Passkeys {
     if (typeof origin === "string" && matchesTrustedOrigin(this.config.trustedOrigins, origin)) {
       return origin;
     }
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       `Passkey origin ${typeof origin === "string" ? origin : "(none)"} is not trusted`,
     );
@@ -76,7 +76,7 @@ export class Passkeys {
   private requireAvailable(): string {
     const a = this.owner.passkeyAvailability();
     if (!a.available) {
-      throw new SwitchyardError("unsupported_capability", a.reason ?? "Passkeys are unavailable");
+      throw new PiFiError("unsupported_capability", a.reason ?? "Passkeys are unavailable");
     }
     return this.owner.rpId();
   }
@@ -103,16 +103,16 @@ export class Passkeys {
 
   remove(id: string): void {
     const n = this.store.st.get("DELETE FROM passkeys WHERE id = ?").run(id).changes;
-    if (Number(n) === 0) throw new SwitchyardError("not_found", `Passkey ${id} not found`);
+    if (Number(n) === 0) throw new PiFiError("not_found", `Passkey ${id} not found`);
   }
 
   async registerOptions(): Promise<{ challengeId: string; options: unknown }> {
     const rpID = this.requireAvailable();
     const options = await generateRegistrationOptions({
-      rpName: "Switchyard",
+      rpName: "PiFi",
       rpID,
       userName: "owner",
-      userDisplayName: "Switchyard owner",
+      userDisplayName: "PiFi owner",
       userID: this.owner.webauthnUserId() as Uint8Array<ArrayBuffer>,
       attestationType: "none",
       excludeCredentials: this.rows().map((r) => ({
@@ -134,7 +134,7 @@ export class Passkeys {
   async registerVerify(challengeId: string, name: string, response: unknown): Promise<Passkey> {
     const rpID = this.requireAvailable();
     const flow = this.flows.take<ChallengeFlow>("passkey_register", challengeId);
-    if (!flow) throw new SwitchyardError("invalid_request", EXPIRED);
+    if (!flow) throw new PiFiError("invalid_request", EXPIRED);
     let verified: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
     try {
       verified = await verifyRegistrationResponse({
@@ -145,19 +145,19 @@ export class Passkeys {
         requireUserVerification: false,
       });
     } catch (err) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         `Passkey registration failed: ${(err as Error).message}`,
       );
     }
     if (!verified.verified) {
-      throw new SwitchyardError("invalid_request", "Passkey registration could not be verified");
+      throw new PiFiError("invalid_request", "Passkey registration could not be verified");
     }
     const cred = verified.registrationInfo.credential;
     const transports =
       (response as RegistrationResponseJSON).response?.transports ?? cred.transports ?? [];
     if (this.row(cred.id)) {
-      throw new SwitchyardError("conflict", "This passkey is already registered");
+      throw new PiFiError("conflict", "This passkey is already registered");
     }
     const row: PasskeyRow = {
       id: cred.id,
@@ -186,7 +186,7 @@ export class Passkeys {
 
   async signInOptions(): Promise<{ challengeId: string; options: unknown }> {
     if (this.count() === 0) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "No passkey is registered on this server yet",
       );
@@ -211,10 +211,10 @@ export class Passkeys {
   ): Promise<{ device: Device; credential: string }> {
     const rpID = this.requireAvailable();
     const flow = this.flows.take<ChallengeFlow>("passkey_auth", challengeId);
-    if (!flow) throw new SwitchyardError("invalid_request", EXPIRED);
+    if (!flow) throw new PiFiError("invalid_request", EXPIRED);
     const res = response as AuthenticationResponseJSON;
     const row = typeof res?.id === "string" ? this.row(res.id) : undefined;
-    if (!row) throw new SwitchyardError("unauthorized", "This passkey is not registered here");
+    if (!row) throw new PiFiError("unauthorized", "This passkey is not registered here");
     let verified: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
     try {
       verified = await verifyAuthenticationResponse({
@@ -231,13 +231,13 @@ export class Passkeys {
         requireUserVerification: false,
       });
     } catch (err) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unauthorized",
         `Passkey sign-in failed: ${(err as Error).message}`,
       );
     }
     if (!verified.verified) {
-      throw new SwitchyardError("unauthorized", "Passkey sign-in could not be verified");
+      throw new PiFiError("unauthorized", "Passkey sign-in could not be verified");
     }
     return this.store.tx(() => {
       this.store.st

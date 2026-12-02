@@ -5,9 +5,9 @@ import {
   CreateProjectRequest,
   isListedProject,
   type Project,
-  SwitchyardError,
+  PiFiError,
   UpdateProjectRequest,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
@@ -107,7 +107,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: CoordinatorCont
         await refreshCheckoutWorkspaces(ctx, c);
       } catch (err) {
         const e =
-          err instanceof SwitchyardError ? err : new SwitchyardError("internal", String(err));
+          err instanceof PiFiError ? err : new PiFiError("internal", String(err));
         errors.push({ checkoutId: c.id, code: e.code, message: e.message });
       }
     }

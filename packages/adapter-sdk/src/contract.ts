@@ -1,7 +1,7 @@
 /**
- * The Switchyard adapter contract (version 2) as plain types, with no imports.
+ * The PiFi adapter contract (version 2) as plain types, with no imports.
  *
- * An adapter that ships inside a Pi package cannot import `@switchyard/*` at run time. Copy this
+ * An adapter that ships inside a Pi package cannot import `@pifi/*` at run time. Copy this
  * file next to the adapter and use it with `import type`: Node strips it on load. It is checked
  * against the SDK's own types (`test/contract.test.ts`), so a copy taken from a release matches
  * that release.
@@ -186,7 +186,7 @@ export interface TrackerSummary {
   status?: "idle" | "running" | "ok" | "error" | "attention";
   /** The step in progress. At most 160 characters. */
   step?: string;
-  /** `composer.footer.v1`: placement tier coordinated by Switchyard (default "activity"). */
+  /** `composer.footer.v1`: placement tier coordinated by PiFi (default "activity"). */
   role?: TrackerRole;
   /** `composer.footer.v1`: optional 1-tap inline action button beside the item. */
   quickAction?: TrackerQuickAction;

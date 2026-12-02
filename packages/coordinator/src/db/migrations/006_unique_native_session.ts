@@ -1,5 +1,5 @@
 /**
- * 006_unique_native_session: one Switchyard session per native Pi session file per host. Existing
+ * 006_unique_native_session: one PiFi session per native Pi session file per host. Existing
  * duplicates keep one row (unarchived first, then a live runtime, then the oldest); the others
  * are archived and lose their native handle (their cached transcript stays readable).
  */

@@ -6,8 +6,8 @@ import {
   ScopeInput,
   ScopePatch,
   Scope as ScopeSchema,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
@@ -26,7 +26,7 @@ export function pinSession(ctx: CoordinatorContext, scopeId: string, sessionId: 
     const session = store.sessions.require(sessionId);
     if (v.sessionIds.includes(sessionId)) return v;
     if (session.archivedAt)
-      throw new SwitchyardError("conflict", "Unarchive this session before pinning it");
+      throw new PiFiError("conflict", "Unarchive this session before pinning it");
     return store.putScope({
       ...v,
       sessionIds: [...v.sessionIds, sessionId],
@@ -62,16 +62,16 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
     const taken = store.scopes
       .list()
       .some((v) => v.id !== exceptId && v.name.toLowerCase() === name.toLowerCase());
-    if (taken) throw new SwitchyardError("conflict", `A scope named ${name} exists`);
+    if (taken) throw new PiFiError("conflict", `A scope named ${name} exists`);
   };
   const checkSource = (source: GitHubSource) => {
     if (source.connectionId) {
       requireService(ctx, "catalog").resolveConnection(source.connectionId);
     } else if (source.enabled) {
-      throw new SwitchyardError("invalid_request", LEGACY_SOURCE_ERROR);
+      throw new PiFiError("invalid_request", LEGACY_SOURCE_ERROR);
     }
     if (source.follow === "board" && !source.board)
-      throw new SwitchyardError("invalid_request", "Following a board needs a board number");
+      throw new PiFiError("invalid_request", "Following a board needs a board number");
   };
   const syncSoon = (scopeId: string) => {
     void service()
@@ -80,7 +80,7 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
   };
   const idOf = (req: { params: unknown }) => (req.params as { id: string }).id;
   const keptByGitHub = () =>
-    new SwitchyardError("conflict", "This scope's projects are kept by GitHub");
+    new PiFiError("conflict", "This scope's projects are kept by GitHub");
 
   app.get("/api/scopes", async () => store.scopes.list(undefined, [], "created_at, rowid"));
 
@@ -133,7 +133,7 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
         } else {
           const input = GitHubSourceInput.safeParse(body.source);
           if (!input.success)
-            throw new SwitchyardError(
+            throw new PiFiError(
               "invalid_request",
               "A GitHub source needs a GitHub connection and an owner",
             );

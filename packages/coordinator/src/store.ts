@@ -24,13 +24,13 @@ import {
   type Run,
   type Scope,
   type Session,
-  SwitchyardError,
+  PiFiError,
   type SyncState,
   type Task,
   type TrackedIssue,
   type TranscriptItem,
   type Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { captureFinalRunFailure, captureTaskCompletion } from "./agents/notifications.js";
 import type { Db, SqlValue } from "./db/index.js";
 import type { EventHub } from "./event-hub.js";
@@ -114,7 +114,7 @@ export class JsonRepo<T extends { id: string }> {
   /** Like `get` but throws `not_found`. */
   require(id: string): T {
     const e = this.get(id);
-    if (!e) throw new SwitchyardError("not_found", `${this.label} ${id} not found`);
+    if (!e) throw new PiFiError("not_found", `${this.label} ${id} not found`);
     return e;
   }
 

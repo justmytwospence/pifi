@@ -1,4 +1,4 @@
-import type { CatalogConnectionStatus, Workspace, WorkspaceGitHub } from "@switchyard/protocol";
+import type { CatalogConnectionStatus, Workspace, WorkspaceGitHub } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

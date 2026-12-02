@@ -6,7 +6,7 @@ import {
   type PolicyRule,
   type Profile,
   RuntimeCapabilities,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";
@@ -80,7 +80,7 @@ const results = (rules: PolicyRule[], verdict: "ASK" | "ALLOW" = "ASK"): Evaluat
 async function startService() {
   service = new PolicyService({
     store,
-    publicUrl: "https://switchyard.test",
+    publicUrl: "https://pifi.test",
     reconcileInputAttention: attention,
     hostPolicyConnection: () => ({
       connected: true,

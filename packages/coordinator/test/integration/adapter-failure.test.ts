@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Diagnostic, TranscriptItem } from "@switchyard/protocol";
+import type { Diagnostic, TranscriptItem } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { git, Integration, steps, uiResponses, waitFor } from "./harness.js";
 
@@ -24,10 +24,10 @@ export default {
  * adapter on the host, so a failure leaves only the generic renderer.
  */
 function addProjectAdapter(repo: string): void {
-  const dir = join(repo, ".switchyard", "adapters", "gatekeeper");
+  const dir = join(repo, ".pifi", "adapters", "gatekeeper");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    join(dir, "switchyard-adapter.json"),
+    join(dir, "pifi-adapter.json"),
     `${JSON.stringify(
       {
         id: "tool-gate",
@@ -43,7 +43,7 @@ function addProjectAdapter(repo: string): void {
     )}\n`,
   );
   writeFileSync(join(dir, "server.js"), ADAPTER_SERVER);
-  git(repo, ["add", ".switchyard"]);
+  git(repo, ["add", ".pifi"]);
   git(repo, ["commit", "-q", "-m", "test: add gatekeeper adapter"]);
 }
 

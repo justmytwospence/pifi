@@ -1,8 +1,8 @@
 // @module-tag slow
 import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
-import type { TranscriptItem } from "@switchyard/protocol";
-import { when } from "@switchyard/test-fixtures";
+import type { TranscriptItem } from "@pifi/protocol";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PiUiRequest } from "../src/index.js";
 import { PiTerminalProcess, terminalSupport } from "../src/terminal-process.js";

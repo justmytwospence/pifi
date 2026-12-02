@@ -1,18 +1,18 @@
 # Core, module, plugin and adapter ownership
 
-Switchyard should follow an evolving Pi setup without duplicating its workflows or promising to convert every custom terminal UI.
+PiFi should follow an evolving Pi setup without duplicating its workflows or promising to convert every custom terminal UI.
 
 | Concern | Authority and placement |
 |---|---|
-| Hosts, sessions, workspaces, board tasks, dispatch, synchronization, review and notification delivery | Switchyard core |
-| Authorization, takeover, policy and their enforcement | Switchyard core, never solely an optional plugin or module |
+| Hosts, sessions, workspaces, board tasks, dispatch, synchronization, review and notification delivery | PiFi core |
+| Authorization, takeover, policy and their enforcement | PiFi core, never solely an optional plugin or module |
 | Kinds of host, client, scope and trigger | A [module](modules.md) behind a core contract; core works with the module absent |
 | Replaceable workflows within a Pi session | Pi and its plugins |
 | Portable presentation of plugin semantics | Optional, plugin-owned adapters alongside the plugin |
 
 ## Examples
 
-- Planning and Pi todo items belong to their plugins; a Switchyard board task is a separate core lifecycle object, not a mirror of every todo.
+- Planning and Pi todo items belong to their plugins; a PiFi board task is a separate core lifecycle object, not a mirror of every todo.
 - Pi background subprocess jobs and subagent workflows belong to their plugins; host-service and session lifecycle remain core. Existing core agent and task orchestration primitives remain core.
 - Plugin approval interfaces can present a workflow, but core authorization, takeover and policy enforcement cannot depend on their presence.
 - Repository membership and durable Project identity belong to core; a separate provider worker supplies catalog data and clone grants, while hosts own checkout paths and Git state. Without a provider, retain the last complete catalog and history; do not scan hosts to invent projects. Without host provisioning capability, existing verified checkouts remain usable.

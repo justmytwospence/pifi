@@ -6,14 +6,14 @@ function repoRoot(): string {
   let dir = process.cwd();
   while (!existsSync(join(dir, "scripts", "build-npm.mjs"))) {
     const up = dirname(dir);
-    if (up === dir) throw new Error("Run the site build from inside the Switchyard repository");
+    if (up === dir) throw new Error("Run the site build from inside the PiFi repository");
     dir = up;
   }
   return dir;
 }
 
 export const REPO_ROOT = repoRoot();
-export const GITHUB = "https://github.com/justmytwospence/switchyard";
+export const GITHUB = "https://github.com/justmytwospence/pifi";
 
 export interface DocSource {
   /** Repository-relative Markdown file. */
@@ -42,7 +42,7 @@ const doc = (name: string, title?: string): DocSource => ({
 export const SIDEBAR: Group[] = [
   { label: "Start here", items: [doc("getting-started"), doc("model"), doc("comparison")] },
   {
-    label: "Using Switchyard",
+    label: "Using PiFi",
     items: [
       doc("scopes"),
       doc("clients"),

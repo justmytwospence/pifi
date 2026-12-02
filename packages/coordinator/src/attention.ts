@@ -3,8 +3,8 @@ import {
   type AttentionReason,
   INPUT_ATTENTION_REASONS,
   newId,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { EventHub } from "./event-hub.js";
 import type { Store } from "./store.js";
 
@@ -89,7 +89,7 @@ export class AttentionService {
         : input.taskId
           ? { taskId: input.taskId }
           : null;
-      if (!scope) throw new SwitchyardError("internal", "Attention needs a session or task");
+      if (!scope) throw new PiFiError("internal", "Attention needs a session or task");
       const existing = this.open({ ...scope, reason: input.reason })[0];
       const base = {
         sessionId: input.sessionId ?? null,

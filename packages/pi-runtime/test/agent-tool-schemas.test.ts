@@ -26,9 +26,9 @@ function registeredTools(mode: "rpc" | "terminal") {
   const tools: any[] = [];
   registerAgentTools({ registerTool: (tool: any) => tools.push(tool) }, channel);
   expect(tools.map((tool) => tool.name)).toEqual([
-    "switchyard_create_task",
-    "switchyard_send",
-    "switchyard_inbox",
+    "pifi_create_task",
+    "pifi_send",
+    "pifi_inbox",
   ]);
   for (const tool of tools) {
     expect(tool.execute).toHaveLength(5);
@@ -42,7 +42,7 @@ const boundedId = { type: "string", minLength: 1, maxLength: 200 };
 describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas (%s)", (mode) => {
   it("requires only the objective and preserves all create bounds/defaults and nullable parent", () => {
     const schemas = registeredTools(mode);
-    expect(schemas.switchyard_create_task).toEqual({
+    expect(schemas.pifi_create_task).toEqual({
       type: "object",
       properties: {
         objective: { type: "string", minLength: 1, maxLength: 16000 },
@@ -65,7 +65,7 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
 
   it("requires recipient, body and mode, bounds reply identity, and exposes only steer/queue", () => {
     const schemas = registeredTools(mode);
-    expect(schemas.switchyard_send).toEqual({
+    expect(schemas.pifi_send).toEqual({
       type: "object",
       properties: {
         sessionId: boundedId,
@@ -80,7 +80,7 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
 
   it("keeps inbox pagination optional with integer lower/upper bounds and defaults", () => {
     const schemas = registeredTools(mode);
-    expect(schemas.switchyard_inbox).toEqual({
+    expect(schemas.pifi_inbox).toEqual({
       type: "object",
       properties: {
         after: { type: "integer", minimum: 0, default: 0 },

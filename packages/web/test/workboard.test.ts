@@ -7,7 +7,7 @@ import type {
   Session,
   TrackedIssue,
   Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   type BoardInput,

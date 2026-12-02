@@ -4,7 +4,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import switchyardTerminal, { sessionTotals } from "../src/bridge/switchyard-terminal.js";
+import pifiTerminal, { sessionTotals } from "../src/bridge/pifi-terminal.js";
 
 interface Holder {
   server: Server;
@@ -138,7 +138,7 @@ function fakeUi() {
 
 async function load(ui: any, ctxOverrides: Record<string, unknown> = {}) {
   const pi = fakePi();
-  switchyardTerminal(pi);
+  pifiTerminal(pi);
   await until(() => holder.lines.some((l) => l.role === "extension"));
   const ctx = fakeCtx(ui, ctxOverrides);
   pi.emit("session_start", { reason: "startup" }, ctx);
@@ -149,17 +149,17 @@ async function load(ui: any, ctxOverrides: Record<string, unknown> = {}) {
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "sy-ext-"));
   holder = await startHolder();
-  process.env.SWITCHYARD_CONTROL_SOCKET = holder.path;
+  process.env.PIFI_CONTROL_SOCKET = holder.path;
 });
 
 afterEach(() => {
-  delete process.env.SWITCHYARD_CONTROL_SOCKET;
+  delete process.env.PIFI_CONTROL_SOCKET;
   holder.socket()?.destroy();
   holder.server.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("switchyard terminal extension", () => {
+describe("pifi terminal extension", () => {
   it("exposes live read-only resources even without editor guard or delivery negotiation", async () => {
     const { ui } = fakeUi();
     const { pi, ctx } = await load(ui, { isProjectTrusted: () => false });
@@ -242,7 +242,7 @@ describe("switchyard terminal extension", () => {
     const command = pi.sendUserMessage.mock.calls[0]![0] as string;
     const reload = vi.fn();
     await pi.registered
-      .get("switchyard-internal")
+      .get("pifi-internal")
       .handler(command.split(" ")[1], { ...ctx, reload });
     await until(() => holder.lines.some((l) => l.id === "guarded"));
     expect(holder.lines.find((l) => l.id === "guarded")).toMatchObject({
@@ -254,9 +254,9 @@ describe("switchyard terminal extension", () => {
   });
 
   it("does nothing without a control socket", () => {
-    delete process.env.SWITCHYARD_CONTROL_SOCKET;
+    delete process.env.PIFI_CONTROL_SOCKET;
     const pi = fakePi();
-    switchyardTerminal(pi);
+    pifiTerminal(pi);
     expect(pi.handlers.size).toBe(0);
   });
 
@@ -279,7 +279,7 @@ describe("switchyard terminal extension", () => {
     expect(pi.registerTool).toHaveBeenCalledTimes(3);
     pi.emit("input", { source: "interactive", text: "hello" }, ctx);
     expect(pi.appendEntry).toHaveBeenCalledWith(
-      "switchyard-human-input",
+      "pifi-human-input",
       expect.objectContaining({ version: 1, humanInputId: expect.any(String) }),
     );
     const count = holder.lines.filter((l) => l.type === "agent.hello").length;
@@ -332,9 +332,9 @@ describe("switchyard terminal extension", () => {
 
   it("retries its connect and announces itself once the holder listens", async () => {
     const late = join(dir, "late.sock");
-    process.env.SWITCHYARD_CONTROL_SOCKET = late;
+    process.env.PIFI_CONTROL_SOCKET = late;
     const pi = fakePi();
-    switchyardTerminal(pi);
+    pifiTerminal(pi);
     pi.emit("session_start", { reason: "startup" }, fakeCtx(fakeUi().ui));
     await new Promise((r) => setTimeout(r, 300));
     const lateHolder = await startHolder(late);
@@ -367,7 +367,7 @@ describe("switchyard terminal extension", () => {
   });
 
   it("control_attached before session_start sends no hello", async () => {
-    switchyardTerminal(fakePi());
+    pifiTerminal(fakePi());
     await until(() => holder.lines.some((l) => l.role === "extension"));
     holder.send({ type: "control_attached" });
     await new Promise((r) => setTimeout(r, 50));
@@ -399,7 +399,7 @@ describe("switchyard terminal extension", () => {
     pi.commands = [
       { name: "tasks", source: "extension" },
       { name: "plain", source: "extension" },
-      { name: "switchyard-internal", source: "extension" },
+      { name: "pifi-internal", source: "extension" },
     ];
     const reply = async (cmd: object & { id: string }) => {
       holder.send(cmd);
@@ -410,7 +410,7 @@ describe("switchyard terminal extension", () => {
       (await reply({ type: "get_commands", id: "g1" })).data.commands.map((c: any) => c.name),
     ).toEqual(["tasks", "plain"]);
     const view = { title: "T", body: { t: "text", text: "x" } };
-    pi.events.on("switchyard.web-command.v1", (req: any) => {
+    pi.events.on("pifi.web-command.v1", (req: any) => {
       if (req.name !== "tasks") return;
       if (req.probe) req.accept = true;
       else req.view = Promise.resolve(view);
@@ -418,9 +418,9 @@ describe("switchyard terminal extension", () => {
     holder.send({ type: "prompt", id: "p1", message: "/tasks" });
     await until(() => pi.sendUserMessage.mock.calls.length === 1);
     const text = pi.sendUserMessage.mock.calls[0]![0] as string;
-    expect(text).toMatch(/^\/switchyard-internal /);
+    expect(text).toMatch(/^\/pifi-internal /);
     expect(pi.sendUserMessage.mock.calls[0]![1]).toEqual({ expandPromptTemplates: true });
-    await pi.registered.get("switchyard-internal").handler(text.split(" ")[1], {});
+    await pi.registered.get("pifi-internal").handler(text.split(" ")[1], {});
     await until(() => holder.lines.some((l) => l.type === "response" && l.id === "p1"));
     expect(holder.lines.find((l) => l.id === "p1").data).toEqual({ disposition: "view", view });
 
@@ -437,7 +437,7 @@ describe("switchyard terminal extension", () => {
     await until(() => pi.sendUserMessage.mock.calls.length === 1);
     expect(holder.lines.some((l) => l.id === "r1")).toBe(false);
     const t2 = pi.sendUserMessage.mock.calls[0]![0] as string;
-    await pi.registered.get("switchyard-internal").handler(t2.split(" ")[1], { ...ctx, reload });
+    await pi.registered.get("pifi-internal").handler(t2.split(" ")[1], { ...ctx, reload });
     await until(() => holder.lines.some((l) => l.id === "r1"));
     expect(holder.lines.find((l) => l.id === "r1").success).toBe(true);
     expect(reload).toHaveBeenCalled();
@@ -495,7 +495,7 @@ describe("switchyard terminal extension", () => {
       await until(() => pi.sendUserMessage.mock.calls.length === 1);
       const token = (pi.sendUserMessage.mock.calls[0]![0] as string).split(" ")[1];
       const navigateTree = vi.fn(async () => ({ cancelled: false }));
-      await pi.registered.get("switchyard-internal").handler(token, { navigateTree });
+      await pi.registered.get("pifi-internal").handler(token, { navigateTree });
       await until(() => holder.lines.some((l) => l.type === "response" && l.id === "n5"));
       expect(navigateTree).toHaveBeenCalledWith("e1", {
         summarize: true,
@@ -512,7 +512,7 @@ describe("switchyard terminal extension", () => {
       await until(() => pi.sendUserMessage.mock.calls.length === 1);
       const token = (pi.sendUserMessage.mock.calls[0]![0] as string).split(" ")[1];
       await pi.registered
-        .get("switchyard-internal")
+        .get("pifi-internal")
         .handler(token, { navigateTree: async () => ({ cancelled: true }) });
       await until(() => holder.lines.some((l) => l.type === "response" && l.id === "n6"));
       expect(holder.lines.find((l) => l.type === "response" && l.id === "n6").error).toBe(
@@ -552,7 +552,7 @@ describe("switchyard terminal extension", () => {
     const { pi } = await load(ui, { sessionManager });
     entries.push({ type: "custom", id: "approval-marker", customType: "test:approval" });
     const req: any = { version: 1 };
-    pi.events.emit("switchyard.remote-ui.v1", req);
+    pi.events.emit("pifi.remote-ui.v1", req);
     expect(req.ui).toBeTruthy();
     const result = req.ui.select("Q", ["A", "B"], {});
     await until(() => holder.lines.some((l) => l.type === "extension_ui_request"));

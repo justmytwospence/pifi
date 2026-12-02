@@ -27,7 +27,7 @@ describe("clientId", () => {
     expect(clientId({}, "mac", () => null)).toBeNull();
   });
 
-  it("prefers generic SWITCHYARD_CLIENT_ID and SWITCHYARD_PANE_ID without probing tmux or herdr", () => {
+  it("prefers generic PIFI_CLIENT_ID and PIFI_PANE_ID without probing tmux or herdr", () => {
     let probed = false;
     const tmuxProbe = () => {
       probed = true;
@@ -36,7 +36,7 @@ describe("clientId", () => {
     expect(
       clientId(
         {
-          SWITCHYARD_CLIENT_ID: "zellij:main@box",
+          PIFI_CLIENT_ID: "zellij:main@box",
           HERDR_ENV: "1",
           TMUX: "/tmp/tmux",
         },
@@ -44,15 +44,15 @@ describe("clientId", () => {
         tmuxProbe,
       ),
     ).toBe("zellij:main@box");
-    expect(clientId({ SWITCHYARD_CLIENT_ID: "zellij:main" }, "mac", tmuxProbe)).toBe(
+    expect(clientId({ PIFI_CLIENT_ID: "zellij:main" }, "mac", tmuxProbe)).toBe(
       "zellij:main@mac",
     );
     expect(probed).toBe(false);
     // Invalid explicit ID falls back cleanly.
     expect(
-      clientId({ SWITCHYARD_CLIENT_ID: "BAD ID", HERDR_ENV: "1", HERDR_SESSION: "vo" }, "mac"),
+      clientId({ PIFI_CLIENT_ID: "BAD ID", HERDR_ENV: "1", HERDR_SESSION: "vo" }, "mac"),
     ).toBe("herdr:vo@mac");
-    expect(paneId({ SWITCHYARD_PANE_ID: "pane-7", HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2" })).toBe(
+    expect(paneId({ PIFI_PANE_ID: "pane-7", HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2" })).toBe(
       "pane-7",
     );
   });
@@ -79,21 +79,21 @@ describe("tmux", () => {
 describe("enrollRuntimeDir", () => {
   it("uses the host agent's runtime directory when it exists", () => {
     const d = stateDir();
-    expect(enrollRuntimeDir({ SWITCHYARD_STATE_DIR: d }, true)).toBe(join(d, "runtime"));
+    expect(enrollRuntimeDir({ PIFI_STATE_DIR: d }, true)).toBe(join(d, "runtime"));
     const other = stateDir();
     expect(
-      enrollRuntimeDir({ SWITCHYARD_STATE_DIR: d, SWITCHYARD_ENROLL_STATE_DIR: other }, true),
+      enrollRuntimeDir({ PIFI_STATE_DIR: d, PIFI_ENROLL_STATE_DIR: other }, true),
     ).toBe(join(other, "runtime"));
   });
 
-  it("does not enrol Pi that Switchyard started, opted out, without a terminal or agent", () => {
+  it("does not enrol Pi that PiFi started, opted out, without a terminal or agent", () => {
     const d = stateDir();
-    const env = { SWITCHYARD_STATE_DIR: d };
-    expect(enrollRuntimeDir({ ...env, SWITCHYARD_CONTROL_SOCKET: "/x" }, true)).toBeNull();
-    expect(enrollRuntimeDir({ ...env, SWITCHYARD_BRIDGE_SOCKET: "/x" }, true)).toBeNull();
-    expect(enrollRuntimeDir({ ...env, SWITCHYARD_ENROLL: "0" }, true)).toBeNull();
+    const env = { PIFI_STATE_DIR: d };
+    expect(enrollRuntimeDir({ ...env, PIFI_CONTROL_SOCKET: "/x" }, true)).toBeNull();
+    expect(enrollRuntimeDir({ ...env, PIFI_BRIDGE_SOCKET: "/x" }, true)).toBeNull();
+    expect(enrollRuntimeDir({ ...env, PIFI_ENROLL: "0" }, true)).toBeNull();
     expect(enrollRuntimeDir(env, false)).toBeNull();
-    expect(enrollRuntimeDir({ SWITCHYARD_STATE_DIR: stateDir(false) }, true)).toBeNull();
+    expect(enrollRuntimeDir({ PIFI_STATE_DIR: stateDir(false) }, true)).toBeNull();
   });
 });
 

@@ -1,13 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LoadedAdapter } from "@switchyard/adapter-sdk";
+import type { LoadedAdapter } from "@pifi/adapter-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { AdapterCatalog } from "../src/adapters.js";
 
 const dirs: string[] = [];
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "switchyard-renderer-"));
+  const dir = mkdtempSync(join(tmpdir(), "pifi-renderer-"));
   dirs.push(dir);
   return dir;
 };
@@ -32,9 +32,9 @@ const session = (sessionId: string, cwd: string) => ({
   extensionsDisabled: false,
 });
 const projectAdapter = (root: string, id: string, html: string) => {
-  const dir = join(root, ".switchyard", "adapters", id);
+  const dir = join(root, ".pifi", "adapters", id);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "switchyard-adapter.json"), JSON.stringify(manifest(id)));
+  writeFileSync(join(dir, "pifi-adapter.json"), JSON.stringify(manifest(id)));
   writeFileSync(join(dir, "server.mjs"), "export default {};\n");
   writeFileSync(join(dir, "renderer.html"), html);
   return dir;

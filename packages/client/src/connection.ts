@@ -5,7 +5,7 @@ import {
   reconnectDelay,
   type ServerToClient,
   type SyncState,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import WebSocket from "ws";
 import { ApiClient, type ApiClientOptions } from "./api.js";
 import { applyEvent, applyReplay, applySnapshot, Store, setConnection } from "./store.js";

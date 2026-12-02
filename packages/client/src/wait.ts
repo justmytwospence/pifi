@@ -1,4 +1,4 @@
-import type { Session, Task } from "@switchyard/protocol";
+import type { Session, Task } from "@pifi/protocol";
 import { ApiRequestError } from "./api.js";
 import type { ClientConnection } from "./connection.js";
 

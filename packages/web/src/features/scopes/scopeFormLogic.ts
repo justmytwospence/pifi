@@ -1,4 +1,4 @@
-import type { Scope, ScopeInput, ScopePatch } from "@switchyard/protocol";
+import type { Scope, ScopeInput, ScopePatch } from "@pifi/protocol";
 import {
   bodyOf,
   draftOf,

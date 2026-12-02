@@ -39,7 +39,7 @@ describe.skipIf(skip !== null)(`status-footer compat${skip ? ` (${skip})` : ""}`
 
     // Exercise the loaded plugin adapter directly via its exported hooks on v2 and pre-v2 contexts.
     const adapterUrl = pathToFileURL(
-      join(pluginDir("pi-status-footer"), "src/switchyard/adapter.ts"),
+      join(pluginDir("pi-status-footer"), "src/pifi/adapter.ts"),
     ).href;
     const { default: loaded } = await import(adapterUrl);
     const state = new Map<string, unknown>();

@@ -8,7 +8,7 @@ import {
   RuntimeCapabilities,
   type Session,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";
@@ -109,7 +109,7 @@ function startService(
 ) {
   service = new PolicyService({
     store,
-    publicUrl: "https://switchyard.test",
+    publicUrl: "https://pifi.test",
     reconcileInputAttention: vi.fn(),
     evaluator,
     hostPolicyConnection: callback,
@@ -450,7 +450,7 @@ describe("D.7 durable authority and transient readiness", () => {
     if (mode === "missing") {
       service = new PolicyService({
         store,
-        publicUrl: "https://switchyard.test",
+        publicUrl: "https://pifi.test",
         reconcileInputAttention: vi.fn(),
         evaluator,
       });
@@ -609,7 +609,7 @@ describe("D.7 durable authority and transient readiness", () => {
     await service.stop();
     service = new PolicyService({
       store,
-      publicUrl: "https://switchyard.test",
+      publicUrl: "https://pifi.test",
       reconcileInputAttention: vi.fn(),
     });
     await expect(service.initialize()).rejects.toMatchObject({

@@ -107,14 +107,14 @@ describe("waitForConfig", () => {
     const rec = recorder();
     const waiting = waitForConfig({
       configPath,
-      env: { SWITCHYARD_COORDINATOR_URL: "https://sy.example.com" },
+      env: { PIFI_COORDINATOR_URL: "https://sy.example.com" },
       log: rec.log,
       timing: FAST,
     });
     await until(() => rec.lines.length > 0);
     expect(rec.messages()[0]).toBe(
       "This host is not enrolled. Create a host token in Settings › Hosts › Add host, then run: " +
-        "switchyard host enroll --coordinator https://sy.example.com --token <token>",
+        "pifi host enroll --coordinator https://sy.example.com --token <token>",
     );
     // A half-written file is retried, not fatal.
     mkdirSync(join(configPath, ".."), { recursive: true });
@@ -133,9 +133,9 @@ describe("waitForConfig", () => {
     const config = await waitForConfig({
       configPath,
       env: {
-        SWITCHYARD_HOST_ENROLL_SECRET: SECRET,
-        SWITCHYARD_COORDINATOR_URL: stub.url,
-        SWITCHYARD_HOST_NAME: "NUC",
+        PIFI_HOST_ENROLL_SECRET: SECRET,
+        PIFI_COORDINATOR_URL: stub.url,
+        PIFI_HOST_NAME: "NUC",
       },
       log: rec.log,
       timing: FAST,
@@ -157,8 +157,8 @@ describe("waitForConfig", () => {
     const waiting = waitForConfig({
       configPath,
       env: {
-        SWITCHYARD_HOST_ENROLL_SECRET: SECRET,
-        SWITCHYARD_COORDINATOR_URL: `http://127.0.0.1:${port}`,
+        PIFI_HOST_ENROLL_SECRET: SECRET,
+        PIFI_COORDINATOR_URL: `http://127.0.0.1:${port}`,
       },
       log: rec.log,
       timing: FAST,
@@ -182,7 +182,7 @@ describe("waitForConfig", () => {
     const rec = recorder();
     const config = await waitForConfig({
       configPath,
-      env: { SWITCHYARD_HOST_ENROLL_SECRET: SECRET, SWITCHYARD_COORDINATOR_URL: stub.url },
+      env: { PIFI_HOST_ENROLL_SECRET: SECRET, PIFI_COORDINATOR_URL: stub.url },
       log: rec.log,
       timing: FAST,
     });

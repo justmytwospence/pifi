@@ -1,4 +1,4 @@
-import { DEFAULT_WORKTREE_DIR, type Host, type Profile, type Project } from "@switchyard/protocol";
+import { DEFAULT_WORKTREE_DIR, type Host, type Profile, type Project } from "@pifi/protocol";
 import { FolderGit2, Plus, RefreshCw, Save } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { useParams } from "react-router";

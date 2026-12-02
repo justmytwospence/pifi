@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { AgentRequestFrame } from "@switchyard/protocol";
+import type { AgentRequestFrame } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AgentBroker,
@@ -38,7 +38,7 @@ function fixture() {
         features,
         policyRequired: false,
         sessionUrl: features.includes("policies.v1")
-          ? "https://switchyard.test/code/session"
+          ? "https://pifi.test/code/session"
           : null,
       };
     },

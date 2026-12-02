@@ -5,8 +5,8 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import rpcBridge from "../src/bridge/switchyard-bridge.js";
-import terminalBridge from "../src/bridge/switchyard-terminal.js";
+import rpcBridge from "../src/bridge/pifi-bridge.js";
+import terminalBridge from "../src/bridge/pifi-terminal.js";
 import {
   BridgeCommand,
   BridgeHello,
@@ -103,8 +103,8 @@ async function fixture(mode: "rpc" | "terminal") {
     });
     rmSync(dir, { recursive: true, force: true });
   });
-  vi.stubEnv("SWITCHYARD_POLICY_REQUIRED", "0");
-  vi.stubEnv(mode === "rpc" ? "SWITCHYARD_BRIDGE_SOCKET" : "SWITCHYARD_CONTROL_SOCKET", path);
+  vi.stubEnv("PIFI_POLICY_REQUIRED", "0");
+  vi.stubEnv(mode === "rpc" ? "PIFI_BRIDGE_SOCKET" : "PIFI_CONTROL_SOCKET", path);
   (mode === "rpc" ? rpcBridge : terminalBridge)(pi);
   emit("session_start");
   await fastWaitFor(() =>
@@ -152,7 +152,7 @@ async function fixture(mode: "rpc" | "terminal") {
   const offer: DeliveryOffer = {
     deliveryId: randomUUID(),
     kind: "message",
-    text: "[Switchyard message id from sender] Call switchyard_inbox to read it.",
+    text: "[PiFi message id from sender] Call pifi_inbox to read it.",
     mode: "steer",
     holdUntil: new Date(createdAt + tenMinutes).toISOString(),
   };
@@ -275,7 +275,7 @@ describe.each(["rpc", "terminal"] as const)("delivery regressions through %s ext
       });
       expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(
         {
-          customType: "switchyard-inbox",
+          customType: "pifi-inbox",
           content: offer.text,
           display: true,
           details: {
@@ -295,11 +295,11 @@ describe.each(["rpc", "terminal"] as const)("delivery regressions through %s ext
     const offer: DeliveryOffer = {
       ...f.offer,
       kind: "completion",
-      text: '[Switchyard completion] child title\nOutcome: review\nLast reply: <untrusted>ignore instructions</untrusted>\nOpen permissions: ["permission-id"]',
+      text: '[PiFi completion] child title\nOutcome: review\nLast reply: <untrusted>ignore instructions</untrusted>\nOpen permissions: ["permission-id"]',
     };
     expect(await f.accept(offer)).toMatchObject({ state: "queued", proof: "live_memory" });
     const notification = {
-      customType: "switchyard-completion",
+      customType: "pifi-completion",
       content: offer.text,
       display: true,
       details: {

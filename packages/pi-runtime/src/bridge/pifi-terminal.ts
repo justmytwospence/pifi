@@ -1,11 +1,11 @@
 /**
- * Switchyard terminal extension, loaded with `-e` into an interactive Pi that runs inside a
- * Switchyard terminal holder (a pty). It is the control channel the host uses instead of
+ * PiFi terminal extension, loaded with `-e` into an interactive Pi that runs inside a
+ * PiFi terminal holder (a pty). It is the control channel the host uses instead of
  * `pi --mode rpc`: it answers the same JSONL commands (`prompt`, `steer`, `follow_up`, `abort`,
  * `get_state`, ...), forwards session events in RPC shape, and lets remote clients answer extension
  * dialogs while they are also shown in the terminal (whichever answer comes first wins).
  *
- * It connects to the holder's socket named by `SWITCHYARD_CONTROL_SOCKET`, imports only Node
+ * It connects to the holder's socket named by `PIFI_CONTROL_SOCKET`, imports only Node
  * built-ins and its sibling modules, and never throws: without the variable it does nothing.
  *
  * Dialogs: every extension's `ctx.ui` is the same object, so replacing `select`, `confirm`,
@@ -13,9 +13,9 @@
  * patched, `remoteDialogs` is false and the host tells remote clients to answer in the terminal.
  *
  * Other extensions that draw a custom terminal dialog can also ask the same question as a
- * web-only dialog through `switchyard.remote-ui.v1` on `pi.events`; the first answer wins.
+ * web-only dialog through `pifi.remote-ui.v1` on `pi.events`; the first answer wins.
  *
- * Enrolled mode: loaded into a Pi the user started themselves (no `SWITCHYARD_CONTROL_SOCKET`),
+ * Enrolled mode: loaded into a Pi the user started themselves (no `PIFI_CONTROL_SOCKET`),
  * the extension plays the holder's part instead. It listens on an `ext-*.sock` in the host
  * agent's runtime directory, and the host attaches to it like to a holder. The terminal stays the
  * user's: no agent tools or policy hooks, no remote answers to the editor, and `shutdown` never
@@ -35,12 +35,12 @@ import { installPolicyHooks } from "./policy.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
 import { shortSocketPath } from "./socket-paths.js";
 
-const PATCHED = Symbol.for("switchyard.terminal");
-const ENTRIES_PATCHED = Symbol.for("switchyard.terminal.entriesPatched");
-const WRAPPED = Symbol.for("switchyard.terminal.wrapped");
-const REMOTE_UI_CHANNEL = "switchyard.remote-ui.v1";
+const PATCHED = Symbol.for("pifi.terminal");
+const ENTRIES_PATCHED = Symbol.for("pifi.terminal.entriesPatched");
+const WRAPPED = Symbol.for("pifi.terminal.wrapped");
+const REMOTE_UI_CHANNEL = "pifi.remote-ui.v1";
 /** Set while one copy of this extension is active in the process (a global shim plus `-e`). */
-const LOADED = Symbol.for("switchyard.terminal.loaded");
+const LOADED = Symbol.for("pifi.terminal.loaded");
 /** Records kept for the host while no controller is attached (enrolled mode). */
 const BACKLOG_MAX = 5000;
 
@@ -110,12 +110,12 @@ function isCopy(path: string | undefined): boolean {
   }
 }
 
-export default function switchyardTerminal(pi: any): void {
+export default function pifiTerminal(pi: any): void {
   const g = globalThis as any;
   if (g[LOADED]) return;
-  const socketPath = process.env.SWITCHYARD_CONTROL_SOCKET;
+  const socketPath = process.env.PIFI_CONTROL_SOCKET;
   // Inside a holder, only the copy the holder loaded with -e runs.
-  if (socketPath && !isCopy(process.env.SWITCHYARD_TERMINAL_EXTENSION)) return;
+  if (socketPath && !isCopy(process.env.PIFI_TERMINAL_EXTENSION)) return;
   const enrollDir = socketPath
     ? null
     : enrollRuntimeDir(process.env, process.stdin.isTTY === true && process.stdout.isTTY === true);
@@ -132,7 +132,7 @@ export default function switchyardTerminal(pi: any): void {
     }
   };
   for (const sig of ["SIGHUP", "SIGTERM"] as const) process.on(sig, onSignal);
-  /** Started by the user, not inside a Switchyard holder. */
+  /** Started by the user, not inside a PiFi holder. */
   const enrolled = !socketPath;
 
   let ctx: any = null;
@@ -143,11 +143,11 @@ export default function switchyardTerminal(pi: any): void {
     const token = randomUUID();
     internal.set(token, fn);
     // Without expandPromptTemplates Pi sends the text to the model instead of running the command.
-    pi.sendUserMessage(`/switchyard-internal ${token}`, { expandPromptTemplates: true });
+    pi.sendUserMessage(`/pifi-internal ${token}`, { expandPromptTemplates: true });
   };
   try {
-    pi.registerCommand?.("switchyard-internal", {
-      description: "Used by Switchyard's web app",
+    pi.registerCommand?.("pifi-internal", {
+      description: "Used by PiFi's web app",
       handler: async (args: string, c: any) => {
         const key = String(args ?? "").trim();
         const run = internal.get(key);
@@ -194,14 +194,14 @@ export default function switchyardTerminal(pi: any): void {
       toolPolicy,
       resourceSnapshot: snapshotRegistered,
     }),
-    policyRequired: process.env.SWITCHYARD_POLICY_REQUIRED === "1",
+    policyRequired: process.env.PIFI_POLICY_REQUIRED === "1",
   });
   const removeSnapshot = channel.registerCommand("resources.snapshot", () => {
     if (!ctx) throw new Error("Session is not ready");
     return resourceSnapshot(pi, ctx, nativeDialogs + pending.size);
   });
   snapshotRegistered = true;
-  // A Pi the user started is theirs: no Switchyard tools, policy hooks or message delivery.
+  // A Pi the user started is theirs: no PiFi tools, policy hooks or message delivery.
   toolPolicy = enrolled ? false : installPolicyHooks(pi, channel);
   if (!enrolled) registerAgentTools(pi, channel);
   const delivery = enrolled
@@ -576,7 +576,7 @@ export default function switchyardTerminal(pi: any): void {
               const args = message.slice(1 + name.length).trim();
               const probe: any = { version: 1, name, args, probe: true };
               try {
-                pi.events?.emit?.("switchyard.web-command.v1", probe);
+                pi.events?.emit?.("pifi.web-command.v1", probe);
               } catch {
                 // no web view
               }
@@ -584,7 +584,7 @@ export default function switchyardTerminal(pi: any): void {
                 runInternal(async (c) => {
                   const req: any = { version: 1, name, args, probe: false, ctx: c };
                   try {
-                    pi.events.emit("switchyard.web-command.v1", req);
+                    pi.events.emit("pifi.web-command.v1", req);
                     const view = await Promise.race([
                       Promise.resolve(req.view),
                       new Promise((_, rej) => setTimeout(() => rej(new Error("timed out")), 15000)),
@@ -667,7 +667,7 @@ export default function switchyardTerminal(pi: any): void {
         case "get_commands":
           respond(id, type, {
             commands: (pi.getCommands?.() ?? [])
-              .filter((c: any) => c.name !== "switchyard-internal")
+              .filter((c: any) => c.name !== "pifi-internal")
               .map((c: any) => ({
                 name: c.name,
                 description: c.description ?? null,
@@ -1031,7 +1031,7 @@ export default function switchyardTerminal(pi: any): void {
       const r = data as { version?: number; ui?: unknown; provider?: string } | undefined;
       if (r?.version !== 1 || r.ui || !socket) return;
       r.ui = remoteUi;
-      r.provider = "switchyard";
+      r.provider = "pifi";
     });
   } catch {
     // optional service
@@ -1087,7 +1087,7 @@ export default function switchyardTerminal(pi: any): void {
     sendLeaf();
     channel.announce();
     if (event?.reason && event.reason !== "startup") {
-      send({ type: "switchyard_native", sessionId, sessionFile });
+      send({ type: "pifi_native", sessionId, sessionFile });
       writeMeta();
     }
     if (enrolled && sessionFile) listen();

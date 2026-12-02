@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { AttentionItem, Interaction, Session, Task } from "@switchyard/protocol";
+import type { AttentionItem, Interaction, Session, Task } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Integration, steps, uiResponses, WsClient, waitFor } from "./harness.js";
 

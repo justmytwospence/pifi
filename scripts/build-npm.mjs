@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Builds the published npm package @spencerboucher/switchyard into dist-npm/:
-// the CLI with the @switchyard/* workspace code inlined (esbuild), third-party dependencies left
+// Builds the published npm package @spencerboucher/pifi into dist-npm/:
+// the CLI with the @pifi/* workspace code inlined (esbuild), third-party dependencies left
 // as ordinary npm dependencies, the Pi bridge extension next to the bundle, and the web app.
 // Run after `pnpm build`.
 import {
@@ -19,7 +19,7 @@ import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "dist-npm");
-const NAME = "@spencerboucher/switchyard";
+const NAME = "@spencerboucher/pifi";
 const PACKAGES = [
   "cli",
   "catalog-github",
@@ -45,7 +45,7 @@ for (const name of PACKAGES) {
     ["optionalDependencies", optionalDeps],
   ]) {
     for (const [dep, range] of Object.entries(pkg[field] ?? {})) {
-      if (dep.startsWith("@switchyard/")) continue;
+      if (dep.startsWith("@pifi/")) continue;
       if (target[dep] && target[dep] !== range) {
         throw new Error(
           `Conflicting ranges for ${dep}: ${target[dep]} vs ${range} (packages/${name})`,
@@ -73,13 +73,13 @@ await build({
   platform: "node",
   format: "esm",
   target: "node24",
-  outfile: join(out, "dist", "switchyard.mjs"),
+  outfile: join(out, "dist", "pifi.mjs"),
   external: [...externals, ...externals.map((d) => `${d}/*`)],
   banner: { js: "#!/usr/bin/env node" },
   // The entry's own shebang would end up after the banner; esbuild keeps only a leading one.
   logLevel: "warning",
 });
-const bundle = join(out, "dist", "switchyard.mjs");
+const bundle = join(out, "dist", "pifi.mjs");
 const text = readFileSync(bundle, "utf8");
 const lines = text.split("\n");
 const cleaned = [lines[0], ...lines.slice(1).filter((l) => !l.startsWith("#!"))].join("\n");
@@ -138,11 +138,11 @@ const pkg = {
     "Self-hosted hub for Pi coding agents: run them on your machines, drive them from your phone, browser or terminal",
   license: "MIT",
   type: "module",
-  repository: { type: "git", url: "git+https://github.com/justmytwospence/switchyard.git" },
-  homepage: "https://github.com/justmytwospence/switchyard#readme",
-  bugs: "https://github.com/justmytwospence/switchyard/issues",
+  repository: { type: "git", url: "git+https://github.com/justmytwospence/pifi.git" },
+  homepage: "https://github.com/justmytwospence/pifi#readme",
+  bugs: "https://github.com/justmytwospence/pifi/issues",
   keywords: ["pi", "coding-agent", "agents", "self-hosted", "pwa"],
-  bin: { switchyard: "dist/switchyard.mjs" },
+  bin: { pifi: "dist/pifi.mjs" },
   engines: { node: ">=24" },
   files: ["dist", "web-dist", "README.md", "LICENSE"],
   dependencies: Object.fromEntries(Object.entries(deps).sort(([a], [b]) => a.localeCompare(b))),

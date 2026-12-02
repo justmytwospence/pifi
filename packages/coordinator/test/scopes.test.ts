@@ -3,7 +3,7 @@ import {
   connectFixtureCatalog,
   FakeRepositoryProvider,
   fixtureRepository,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/services.js";
 import {

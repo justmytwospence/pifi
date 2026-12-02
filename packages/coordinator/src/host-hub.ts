@@ -30,7 +30,7 @@ import {
   type Receipt,
   Session,
   StreamDelta,
-  SwitchyardError,
+  PiFiError,
   type TermCoordinatorMsg,
   type TermServerToViewer,
   TranscriptItem,
@@ -38,7 +38,7 @@ import {
   validateContribution,
   validateContributionCard,
   Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
 import { z } from "zod";
@@ -137,7 +137,7 @@ const FALLBACK_PROFILE: Profile = {
 const WsOpen = 1;
 
 function uncertainCheckout(code: "host_unreachable" | "timeout") {
-  return new SwitchyardError(
+  return new PiFiError(
     code,
     "Clone outcome is unknown. Check checkout status before retrying.",
     {
@@ -192,7 +192,7 @@ export class HostHub {
       p.reject(
         p.command.type === "checkout.provision" && p.sent
           ? uncertainCheckout("host_unreachable")
-          : new SwitchyardError("host_unreachable", "Coordinator shutting down"),
+          : new PiFiError("host_unreachable", "Coordinator shutting down"),
       );
     }
     this.pending.clear();
@@ -279,7 +279,7 @@ export class HostHub {
     if (!validated.success) {
       return Promise.reject(
         provision
-          ? new SwitchyardError("invalid_request", "Invalid checkout provision command")
+          ? new PiFiError("invalid_request", "Invalid checkout provision command")
           : validated.error,
       );
     }
@@ -288,7 +288,7 @@ export class HostHub {
     if (!conn || !this.isCurrentSocket(hostId, conn.socket)) {
       const name = this.store.hosts.get(hostId)?.name ?? hostId;
       return Promise.reject(
-        new SwitchyardError("host_unreachable", `Host ${name} is not connected`, { hostId }),
+        new PiFiError("host_unreachable", `Host ${name} is not connected`, { hostId }),
       );
     }
     if (
@@ -304,18 +304,18 @@ export class HostHub {
     }
     if (!this.supportsCommand(conn, parsed)) {
       return Promise.reject(
-        new SwitchyardError("unsupported_capability", `Host does not support ${parsed.type}`),
+        new PiFiError("unsupported_capability", `Host does not support ${parsed.type}`),
       );
     }
     if (provision && opts.commandId !== undefined) {
       return Promise.reject(
-        new SwitchyardError("invalid_request", "Checkout provision requires a fresh command ID"),
+        new PiFiError("invalid_request", "Checkout provision requires a fresh command ID"),
       );
     }
     const commandId = opts.commandId ?? newId("cmd");
     if (parsed.type === "session.prompt" && /^cont_.+_\d+$/.test(commandId) && !opts.beforeSend) {
       return Promise.reject(
-        new SwitchyardError("stale_control", "Continuation requires a send guard"),
+        new PiFiError("stale_control", "Continuation requires a send guard"),
       );
     }
     const existing = this.pending.get(commandId);
@@ -345,7 +345,7 @@ export class HostHub {
         reject(
           provision && pending.sent
             ? uncertainCheckout("timeout")
-            : new SwitchyardError("timeout", `Host did not answer ${parsed.type} in time`, {
+            : new PiFiError("timeout", `Host did not answer ${parsed.type} in time`, {
                 hostId,
                 commandId,
               }),
@@ -395,7 +395,7 @@ export class HostHub {
         (pending.command.type === "session.reload" ||
           pending.command.type === "session.reloadAdapters")
       ) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "conflict",
           "Reload may have started; check the session before retrying",
         );
@@ -467,7 +467,7 @@ export class HostHub {
     if (!p || this.isConnected(p.hostId)) return false;
     clearTimeout(p.timer);
     this.pending.delete(commandId);
-    p.reject(new SwitchyardError("host_unreachable", reason, { commandId, withdrawn: true }));
+    p.reject(new PiFiError("host_unreachable", reason, { commandId, withdrawn: true }));
     return true;
   }
 
@@ -479,13 +479,13 @@ export class HostHub {
       if (p.hostId !== hostId || !match(id)) continue;
       clearTimeout(p.timer);
       this.pending.delete(id);
-      p.reject(new SwitchyardError("host_unreachable", reason, { commandId: id, withdrawn: true }));
+      p.reject(new PiFiError("host_unreachable", reason, { commandId: id, withdrawn: true }));
       n++;
     }
     return n;
   }
 
-  /** `send` and unwrap: returns `result` or throws a SwitchyardError with the host's code. */
+  /** `send` and unwrap: returns `result` or throws a PiFiError with the host's code. */
   async request<T = unknown>(
     hostId: string,
     command: HostCommand,
@@ -493,7 +493,7 @@ export class HostHub {
   ): Promise<T> {
     const r = await this.send(hostId, command, opts);
     if (r.ok) return r.result as T;
-    throw new SwitchyardError(r.error.code, r.error.message, r.error.details);
+    throw new PiFiError(r.error.code, r.error.message, r.error.details);
   }
 
   // ---- socket handling -------------------------------------------------------------------
@@ -656,7 +656,7 @@ export class HostHub {
       clearTimeout(p.timer);
       this.pending.delete(id);
       p.reject(
-        new SwitchyardError("unsupported_capability", "Replacement host lacks command support"),
+        new PiFiError("unsupported_capability", "Replacement host lacks command support"),
       );
       return false;
     });
@@ -790,31 +790,31 @@ export class HostHub {
         !features.has("agentRequests.v1") ||
         (frame.method.startsWith("policy.") && !features.has("policies.v1"))
       ) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "unsupported_capability",
           "Agent request feature was not negotiated",
         );
       }
       const session = this.ownedSession(hostId, frame.sessionId);
-      if (!session) throw new SwitchyardError("not_found", `Session ${frame.sessionId} not found`);
+      if (!session) throw new PiFiError("not_found", `Session ${frame.sessionId} not found`);
       if (
         (frame.method === "task.create" || frame.method === "message.send") &&
         !frame.toolCallId
       ) {
-        throw new SwitchyardError("invalid_request", "Mutating agent tools require toolCallId");
+        throw new PiFiError("invalid_request", "Mutating agent tools require toolCallId");
       }
       if (!this.agentHandler)
-        throw new SwitchyardError("unsupported_capability", "Agent requests are unavailable");
+        throw new PiFiError("unsupported_capability", "Agent requests are unavailable");
       response = AgentResultFrame.parse(await this.agentHandler(hostId, frame, policyContext));
       if (response.requestId !== frame.requestId || response.runtimeId !== frame.runtimeId) {
-        throw new SwitchyardError("internal", "Agent handler returned mismatched correlation ids");
+        throw new PiFiError("internal", "Agent handler returned mismatched correlation ids");
       }
       if (Buffer.byteLength(JSON.stringify(response)) > AGENT_FRAME_MAX_BYTES) {
-        throw new SwitchyardError("invalid_request", "Agent result exceeds 128 KiB");
+        throw new PiFiError("invalid_request", "Agent result exceeds 128 KiB");
       }
     } catch (err) {
       const error =
-        err instanceof SwitchyardError
+        err instanceof PiFiError
           ? err.toBody()
           : { code: "internal" as const, message: "Agent request failed" };
       response = {
@@ -869,7 +869,7 @@ export class HostHub {
       pending.reject(
         pending.sent
           ? uncertainCheckout("host_unreachable")
-          : new SwitchyardError(
+          : new PiFiError(
               "host_unreachable",
               "Checkout connection lost before sending the clone request",
             ),
@@ -1102,7 +1102,7 @@ export class HostHub {
           this.store.workspaces.get(key);
         if (!ws) return;
         if (ws.hostId !== hostId)
-          throw new SwitchyardError("forbidden", "Workspace of another host");
+          throw new PiFiError("forbidden", "Workspace of another host");
         this.store.archiveWorkspace(ws);
         return;
       }
@@ -1112,7 +1112,7 @@ export class HostHub {
   private ownedSession(hostId: string, sessionId: string) {
     const s = this.store.sessions.get(sessionId);
     if (s && s.hostId !== hostId) {
-      throw new SwitchyardError("forbidden", `Session ${sessionId} belongs to another host`);
+      throw new PiFiError("forbidden", `Session ${sessionId} belongs to another host`);
     }
     return s;
   }
@@ -1120,7 +1120,7 @@ export class HostHub {
   private projectSession(hostId: string, ev: HostEvent, raw: Record<string, unknown>): void {
     const partial = Session.partial().parse(raw);
     const id = partial.id ?? ev.sessionId;
-    if (!id) throw new SwitchyardError("invalid_request", "session.updated without id");
+    if (!id) throw new PiFiError("invalid_request", "session.updated without id");
     const existing = this.ownedSession(hostId, id);
     const host = this.store.hosts.get(hostId);
     const connectivity = host?.connectivity ?? "connected";
@@ -1293,7 +1293,7 @@ export class HostHub {
     const session = this.ownedSession(hostId, i.sessionId);
     const existing = this.store.interactions.get(i.id);
     if (i.permission?.kind === "policy" || existing?.permission?.kind === "policy") {
-      throw new SwitchyardError("forbidden", "Policy interactions are coordinator-owned");
+      throw new PiFiError("forbidden", "Policy interactions are coordinator-owned");
     }
     if (existing && JSON.stringify(existing) === JSON.stringify(i)) return;
     this.store.putInteraction(i, { hostId, projectId: session?.projectId ?? undefined });
@@ -1389,7 +1389,7 @@ export class HostHub {
       return;
     }
     if (existing.hostId !== hostId)
-      throw new SwitchyardError("forbidden", "Workspace of another host");
+      throw new PiFiError("forbidden", "Workspace of another host");
     const next: Workspace = {
       ...existing,
       branch: partial.branch !== undefined ? partial.branch : existing.branch,

@@ -1,5 +1,5 @@
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
-import type { AuthMethods, Passkey } from "@switchyard/protocol";
+import type { AuthMethods, Passkey } from "@pifi/protocol";
 import { CircleCheck, KeyRound, LogOut, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { signOut } from "../../app/auth";
@@ -75,7 +75,7 @@ export function SignInSection() {
     <SectionPage
       testId="settings-signin"
       title="Sign-in"
-      description="How you sign in to Switchyard on new devices. Each signed-in device keeps its own revocable credential."
+      description="How you sign in to PiFi on new devices. Each signed-in device keeps its own revocable credential."
     >
       <LastKnownNote />
       {methods.loading && !data ? (
@@ -184,7 +184,7 @@ export function SignInSection() {
               </div>
             ) : (
               <p data-testid="signin-oidc-status" className="text-sm text-muted">
-                Not configured. Set the <code>SWITCHYARD_OIDC_*</code> variables on the server to
+                Not configured. Set the <code>PIFI_OIDC_*</code> variables on the server to
                 sign in with an identity provider.
               </p>
             )}
@@ -227,7 +227,7 @@ export function SignInSection() {
         <p className="text-sm">
           Devices already signed in stay signed in. This passkey can no longer sign in new devices.
           {data && data.passkeys.length === 1 && !data.oidc
-            ? " It is your only passkey and no single sign-on is set up: afterwards new browsers need switchyard pair run on the server."
+            ? " It is your only passkey and no single sign-on is set up: afterwards new browsers need pifi pair run on the server."
             : ""}
         </p>
       </ConfirmDialog>
@@ -241,7 +241,7 @@ export function SignInSection() {
         onConfirm={doSignOut}
       >
         <p className="text-sm">
-          You will need single sign-on, a passkey or <code>switchyard pair</code> on the server to
+          You will need single sign-on, a passkey or <code>pifi pair</code> on the server to
           sign in here again.
         </p>
       </ConfirmDialog>

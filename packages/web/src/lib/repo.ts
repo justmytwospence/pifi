@@ -1,4 +1,4 @@
-import type { Project } from "@switchyard/protocol";
+import type { Project } from "@pifi/protocol";
 
 /** "Local only" for repositories without a remote (`local:<sha|path>`), else the remote without its scheme. */
 export function repoLabel(identity: string): string {

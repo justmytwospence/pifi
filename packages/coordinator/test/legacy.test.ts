@@ -1,5 +1,5 @@
 // @module-tag slow
-import { connectFixtureCatalog, FakeRepositoryProvider } from "@switchyard/test-fixtures";
+import { connectFixtureCatalog, FakeRepositoryProvider } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { getService } from "../src/services.js";
 import {
@@ -61,7 +61,7 @@ describe("0.20 clients", () => {
       provider: "github",
       owner: "acme",
       enabled: false,
-      login: "switchyard-fixture",
+      login: "pifi-fixture",
     });
     expect("kind" in trackers[0]).toBe(false);
 

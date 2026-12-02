@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const LAUNCHER = fileURLToPath(
-  new URL("../../../modules/herdr/switchyard-herdr.sh", import.meta.url),
+  new URL("../../../modules/herdr/pifi-herdr.sh", import.meta.url),
 );
 
 let home: string;
@@ -24,40 +24,40 @@ function run(args: string[], env: Record<string, string> = {}) {
 }
 
 function pair(name: string) {
-  const dir = join(home, ".config", "switchyard-herdr");
+  const dir = join(home, ".config", "pifi-herdr");
   mkdirSync(dir, { recursive: true });
-  // A fake switchyard that prints the client config, the herdr session and its arguments.
-  const fake = join(home, "fake-switchyard");
+  // A fake pifi that prints the client config, the herdr session and its arguments.
+  const fake = join(home, "fake-pifi");
   writeFileSync(
     fake,
-    '#!/bin/sh\nprintf "%s|" "$SWITCHYARD_CLIENT_CONFIG" "$SWITCHYARD_VIEW" "$SWITCHYARD_HERDR_SESSION" "$@"\n',
+    '#!/bin/sh\nprintf "%s|" "$PIFI_CLIENT_CONFIG" "$PIFI_VIEW" "$PIFI_HERDR_SESSION" "$@"\n',
     { mode: 0o755 },
   );
   writeFileSync(
     join(dir, `${name}.env`),
-    `SWITCHYARD_CLI="sh ${fake}"\nSWITCHYARD_CLIENT_CONFIG="/cfg/dev.json"\nSWITCHYARD_VIEW="work"\n`,
+    `PIFI_CLI="sh ${fake}"\nPIFI_CLIENT_CONFIG="/cfg/dev.json"\nPIFI_VIEW="work"\n`,
   );
 }
 
-describe("switchyard-herdr.sh", () => {
-  it("runs switchyard herdr with the paired session's settings", () => {
-    pair("switchyard-dev");
+describe("pifi-herdr.sh", () => {
+  it("runs pifi herdr with the paired session's settings", () => {
+    pair("pifi-dev");
     const r = run(["status"], {
-      HERDR_SOCKET_PATH: join(home, ".config/herdr/sessions/switchyard-dev/herdr.sock"),
+      HERDR_SOCKET_PATH: join(home, ".config/herdr/sessions/pifi-dev/herdr.sock"),
     });
     expect(r.stderr).toBe("");
-    expect(r.stdout).toBe("/cfg/dev.json|work|switchyard-dev|herdr|status|");
+    expect(r.stdout).toBe("/cfg/dev.json|work|pifi-dev|herdr|status|");
   });
 
   it("maps new-here to new --here", () => {
-    pair("switchyard-dev");
-    const r = run(["new-here"], { HERDR_SESSION: "switchyard-dev" });
-    expect(r.stdout).toBe("/cfg/dev.json|work|switchyard-dev|herdr|new|--here|");
+    pair("pifi-dev");
+    const r = run(["new-here"], { HERDR_SESSION: "pifi-dev" });
+    expect(r.stdout).toBe("/cfg/dev.json|work|pifi-dev|herdr|new|--here|");
   });
 
   it("runs with defaults in sessions without an env file", () => {
-    const fake = join(home, "switchyard");
-    writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$SWITCHYARD_HERDR_SESSION" "$@"\n', {
+    const fake = join(home, "pifi");
+    writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$PIFI_HERDR_SESSION" "$@"\n', {
       mode: 0o755,
     });
     const r = run(["daemon", "--ensure"], {

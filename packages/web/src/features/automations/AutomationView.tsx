@@ -1,4 +1,4 @@
-import { Automation } from "@switchyard/protocol";
+import { Automation } from "@pifi/protocol";
 import {
   ArrowLeft,
   CalendarClock,

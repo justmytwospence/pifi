@@ -1,5 +1,5 @@
-import type { Priority } from "@switchyard/protocol";
-import { PRIORITY_LABELS } from "@switchyard/protocol";
+import type { Priority } from "@pifi/protocol";
+import { PRIORITY_LABELS } from "@pifi/protocol";
 import { ArrowDown, ArrowUp, ChevronsUp, Minus } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { TONE_TEXT } from "./Badge";

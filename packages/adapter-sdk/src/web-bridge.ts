@@ -8,4 +8,4 @@ export {
   parseFrameMessage,
   type RenderMessage,
   renderMessage,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";

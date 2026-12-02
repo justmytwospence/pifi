@@ -1,6 +1,6 @@
 // @module-tag slow
-import type { CommandLogEntry } from "@switchyard/host-agent";
-import type { Run } from "@switchyard/protocol";
+import type { CommandLogEntry } from "@pifi/host-agent";
+import type { Run } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getService, takeover } from "../../src/index.js";
 import { Integration, NO_MARKER_TEXT, waitFor } from "./harness.js";

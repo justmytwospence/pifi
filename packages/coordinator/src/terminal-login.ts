@@ -1,10 +1,10 @@
 import { randomInt } from "node:crypto";
 import {
-  SwitchyardError,
+  PiFiError,
   type TerminalLoginClaimResponse,
   type TerminalLoginRequest,
   type TerminalLoginStartResponse,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { type Auth, newToken, safeEqualHex, sha256 } from "./auth.js";
 import type { CoordinatorConfig } from "./context.js";
 import { AuthFlows } from "./owner.js";
@@ -48,9 +48,9 @@ export class TerminalLogins {
     const id = normalizeUserCode(code);
     const flow = this.flows.get<TerminalFlow>("terminal_login", id);
     if (!flow) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "not_found",
-        "This sign-in request expired or does not exist. Run `switchyard login` again.",
+        "This sign-in request expired or does not exist. Run `pifi login` again.",
       );
     }
     return { id, flow };
@@ -74,7 +74,7 @@ export class TerminalLogins {
       for (let i = 0; i < 8; i++) candidate += CODE_ALPHABET[randomInt(0, CODE_ALPHABET.length)];
       if (!this.flows.get("terminal_login", candidate)) id = candidate;
     }
-    if (!id) throw new SwitchyardError("internal", "Could not allocate a sign-in code");
+    if (!id) throw new PiFiError("internal", "Could not allocate a sign-in code");
     const pollToken = newToken();
     const now = this.store.now();
     const createdAt = now.toISOString();
@@ -107,7 +107,7 @@ export class TerminalLogins {
     return this.store.tx(() => {
       const { id, flow } = this.load(code);
       if (flow.status !== "pending") {
-        throw new SwitchyardError("invalid_request", "This sign-in was already approved or denied");
+        throw new PiFiError("invalid_request", "This sign-in was already approved or denied");
       }
       const next: TerminalFlow = { ...flow, status: "approved" };
       this.flows.update(id, next);
@@ -119,7 +119,7 @@ export class TerminalLogins {
     return this.store.tx(() => {
       const { id, flow } = this.load(code);
       if (flow.status !== "pending") {
-        throw new SwitchyardError("invalid_request", "This sign-in was already approved or denied");
+        throw new PiFiError("invalid_request", "This sign-in was already approved or denied");
       }
       const next: TerminalFlow = { ...flow, status: "denied" };
       this.flows.update(id, next);
@@ -132,7 +132,7 @@ export class TerminalLogins {
       const id = normalizeUserCode(code);
       const flow = this.flows.get<TerminalFlow>("terminal_login", id);
       if (!flow || !safeEqualHex(sha256(pollToken), flow.pollTokenHash)) {
-        throw new SwitchyardError("unauthorized", "Unknown or expired sign-in");
+        throw new PiFiError("unauthorized", "Unknown or expired sign-in");
       }
       if (flow.status === "pending") return { status: "pending" };
       this.flows.delete(id);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Run, Task } from "@switchyard/protocol";
+import type { Run, Task } from "@pifi/protocol";
 import type { Store } from "../store.js";
 import { captureCompletionMessage, messageSenderTitle } from "./messages.js";
 
@@ -33,7 +33,7 @@ function fenceReply(reply: string): string {
 export function formatTaskCompletion(snapshot: TaskCompletionSnapshot): string {
   const outcome = { review: "Review", done: "Done", failed: "Failed" }[snapshot.outcome];
   return [
-    `[Switchyard task completion ${snapshot.completionId}]`,
+    `[PiFi task completion ${snapshot.completionId}]`,
     `Task: ${messageSenderTitle(snapshot.title)} (${snapshot.childTaskId})`,
     `Outcome: ${outcome}`,
     snapshot.childSessionId

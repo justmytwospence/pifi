@@ -83,7 +83,7 @@ describe("clients bind and list", () => {
     const code = await main(
       [
         "node",
-        "switchyard",
+        "pifi",
         "terminals",
         "bind",
         "herdr:default@mac",
@@ -102,7 +102,7 @@ describe("clients bind and list", () => {
       scopeId: "viw_1",
     });
     expect(ctx.errors).toEqual([
-      '"switchyard terminals" is now "switchyard clients"; the old name will be removed',
+      '"pifi terminals" is now "pifi clients"; the old name will be removed',
     ]);
     expect(ctx.lines).toEqual(["herdr:default@mac mirrors scope work"]);
   });
@@ -133,7 +133,7 @@ describe("clients bind and list", () => {
 });
 
 describe("pair", () => {
-  it("writes how to run switchyard, and records the scope with the coordinator", async () => {
+  it("writes how to run pifi, and records the scope with the coordinator", async () => {
     const id = `herdr:vo@${hostname()}`;
     const { fetch, calls } = stubFetch({
       "GET /api/scopes": () => [SCOPE],
@@ -142,8 +142,8 @@ describe("pair", () => {
     const ctx = testCtx(fetch, { XDG_CONFIG_HOME: "" });
     ctx.env.XDG_CONFIG_HOME = join(ctx.dir, "config");
     await herdrPair(ctx, { ...conn, session: "vo", scope: "work", cli: "node x.js" });
-    const file = readFileSync(join(ctx.dir, "config", "switchyard-herdr", "vo.env"), "utf8");
-    expect(file).toBe('SWITCHYARD_CLI="node x.js"\n');
+    const file = readFileSync(join(ctx.dir, "config", "pifi-herdr", "vo.env"), "utf8");
+    expect(file).toBe('PIFI_CLI="node x.js"\n');
     expect(calls.at(-2)!.body).toEqual({ mirror: "scope", scopeId: "viw_1" });
     expect(ctx.lines).toContain(`${id} mirrors scope work`);
   });

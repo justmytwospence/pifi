@@ -1,4 +1,4 @@
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";

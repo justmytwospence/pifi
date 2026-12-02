@@ -5,8 +5,8 @@ import type {
   RunState,
   RuntimeState,
   TaskState,
-} from "@switchyard/protocol";
-import { InteractionState } from "@switchyard/protocol";
+} from "@pifi/protocol";
+import { InteractionState } from "@pifi/protocol";
 import {
   Activity,
   Ban,

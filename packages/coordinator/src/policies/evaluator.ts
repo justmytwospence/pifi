@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { Worker } from "node:worker_threads";
-import type { PolicyContext, PolicyCounterMap, PolicyRule } from "@switchyard/protocol";
+import type { PolicyContext, PolicyCounterMap, PolicyRule } from "@pifi/protocol";
 
 import type { EvaluatedRule, PolicyEngineError, Validation } from "./contracts.js";
 

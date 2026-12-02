@@ -1,8 +1,8 @@
 // @module-tag slow
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ManagedSession } from "@switchyard/pi-runtime";
-import type { Panel } from "@switchyard/protocol";
+import { ManagedSession } from "@pifi/pi-runtime";
+import type { Panel } from "@pifi/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type HostHarness, mockProfile, seedSession, startHarness, tempDir } from "./helpers.js";
 
@@ -63,10 +63,10 @@ describe("host adapter contributions", () => {
   };
 
   it("round-trips metadata/state and tombstones only missing adapters on opening", async () => {
-    const dir = join(workspace.path, ".switchyard", "adapters", "present");
+    const dir = join(workspace.path, ".pifi", "adapters", "present");
     mkdirSync(dir, { recursive: true });
     writeFileSync(
-      join(dir, "switchyard-adapter.json"),
+      join(dir, "pifi-adapter.json"),
       JSON.stringify({
         id: "present",
         version: "1.0.0",
@@ -137,10 +137,10 @@ describe("host adapter contributions", () => {
   it("emits authoritative renderer content changes and removals without metadata changes", async () => {
     const root = tempDir();
     try {
-      const dir = join(root.path, ".switchyard", "adapters", "renderer");
+      const dir = join(root.path, ".pifi", "adapters", "renderer");
       mkdirSync(dir, { recursive: true });
       writeFileSync(
-        join(dir, "switchyard-adapter.json"),
+        join(dir, "pifi-adapter.json"),
         JSON.stringify({
           id: "renderer",
           version: "1.0.0",

@@ -1,4 +1,4 @@
-import type { Client } from "@switchyard/protocol";
+import type { Client } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   bindingFromValue,

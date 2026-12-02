@@ -4,19 +4,19 @@ import { createRequire } from "node:module";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Session, sessionInScope } from "@switchyard/protocol";
+import { type Session, sessionInScope } from "@pifi/protocol";
 import {
   fixtureExtensionPath,
   makePiEnv,
   type PiEnv,
   piBin,
   skipRealPi,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { Integration, steps, waitFor } from "./harness.js";
 
 const runtimeRoot = new URL("../../../pi-runtime/", import.meta.url);
-const extension = fileURLToPath(new URL("dist/bridge/switchyard-terminal.js", runtimeRoot));
+const extension = fileURLToPath(new URL("dist/bridge/pifi-terminal.js", runtimeRoot));
 let pty: typeof import("node-pty") | null = null;
 try {
   pty = createRequire(fileURLToPath(new URL("package.json", runtimeRoot)))("node-pty");
@@ -86,7 +86,7 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
     if (!pty) throw new Error("node-pty is required for the external-session regression");
     env = await Integration.create({ terminalSessions: true });
     externalPi = makePiEnv({ mockUrl: env.mock!.url, extensions: [fixtureExtensionPath()] });
-    const { SWITCHYARD_CONTROL_SOCKET: _c, SWITCHYARD_BRIDGE_SOCKET: _b, ...base } = process.env;
+    const { PIFI_CONTROL_SOCKET: _c, PIFI_BRIDGE_SOCKET: _b, ...base } = process.env;
     proc = pty.spawn(piBin(), [...externalPi.args, "-e", extension], {
       cols: 100,
       rows: 30,
@@ -94,7 +94,7 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
       env: {
         ...base,
         ...externalPi.env,
-        SWITCHYARD_ENROLL_STATE_DIR: env.stateDir,
+        PIFI_ENROLL_STATE_DIR: env.stateDir,
       } as Record<string, string>,
     });
     trackExit(proc);
@@ -131,7 +131,7 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
 
     const cwd = join(env.repo!.path, "src");
     mkdirSync(cwd, { recursive: true });
-    const { SWITCHYARD_CONTROL_SOCKET: _c, SWITCHYARD_BRIDGE_SOCKET: _b, ...base } = process.env;
+    const { PIFI_CONTROL_SOCKET: _c, PIFI_BRIDGE_SOCKET: _b, ...base } = process.env;
     proc = pty!.spawn(piBin(), [...env.pi!.args, "-e", extension], {
       cols: 100,
       rows: 30,
@@ -139,7 +139,7 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
       env: {
         ...base,
         ...env.pi!.env,
-        SWITCHYARD_ENROLL_STATE_DIR: env.stateDir,
+        PIFI_ENROLL_STATE_DIR: env.stateDir,
         HERDR_ENV: "1",
         HERDR_SOCKET_PATH: "/h/sessions/daily/herdr.sock",
         HERDR_PANE_ID: "w1:p2",
@@ -168,7 +168,7 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
     });
     await env.waitSession(
       s.id,
-      (x) => x.runtime === "idle" && /SWITCHYARD: DONE/.test(x.lastAssistantText ?? ""),
+      (x) => x.runtime === "idle" && /PIFI: DONE/.test(x.lastAssistantText ?? ""),
       "reply",
     );
 

@@ -63,7 +63,7 @@ export function herdrCall(
     s.setEncoding("utf8");
     s.on("connect", () => {
       s.write(
-        `${JSON.stringify({ id: `switchyard:${method}:${process.hrtime.bigint()}`, method, params })}\n`,
+        `${JSON.stringify({ id: `pifi:${method}:${process.hrtime.bigint()}`, method, params })}\n`,
       );
     });
     s.on("data", (chunk: string) => {
@@ -96,7 +96,7 @@ export function herdrCall(
 
 /** The herdr session a process belongs to, from the launcher, the socket path or HERDR_SESSION. */
 export function herdrSessionName(env: Env = process.env): string {
-  if (env.SWITCHYARD_HERDR_SESSION) return env.SWITCHYARD_HERDR_SESSION;
+  if (env.PIFI_HERDR_SESSION) return env.PIFI_HERDR_SESSION;
   const m = env.HERDR_SOCKET_PATH?.match(/\/sessions\/([^/]+)\/herdr\.sock$/);
   if (m) return m[1]!;
   if (env.HERDR_SESSION) return env.HERDR_SESSION;
@@ -130,7 +130,7 @@ export function herdrSubscribe(
   s.on("connect", () => {
     s.write(
       `${JSON.stringify({
-        id: `switchyard:subscribe:${process.hrtime.bigint()}`,
+        id: `pifi:subscribe:${process.hrtime.bigint()}`,
         method: "events.subscribe",
         params: { subscriptions: types.map((type) => ({ type })) },
       })}\n`,

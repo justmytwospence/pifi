@@ -31,11 +31,11 @@ import {
   type Run,
   SendAgentMessage,
   type Session,
-  SwitchyardError,
+  PiFiError,
   type Task,
   UpdatePolicyRuleRequest,
   UpdatePolicySettingsRequest,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
 import type { Store } from "../store.js";
@@ -211,19 +211,19 @@ export class PolicyService {
     if (this.initialization) return this.initialization;
     this.initialization = (async () => {
       if (!this.options.evaluator && !this.options.hostPolicyConnection)
-        throw new SwitchyardError("internal", "Policy host connection callback is required.");
+        throw new PiFiError("internal", "Policy host connection callback is required.");
       this.start();
       const factory = builtinPolicyRules(this.store.nowIso()).find(
         (r) => r.id === "destructive-shell",
       )!;
       const result = await this.evaluator.validateRule(factory);
       if (!result.valid)
-        throw new SwitchyardError(
+        throw new PiFiError(
           "internal",
           `Policy evaluator initialization failed: ${result.error.message}`,
         );
       if (!this.started)
-        throw new SwitchyardError(
+        throw new PiFiError(
           "host_unreachable",
           "Policy service stopped during initialization.",
         );
@@ -234,7 +234,7 @@ export class PolicyService {
 
   launchRequirement(input: PolicyLaunchInput): PolicyLaunchRequirement {
     if (!this.ready)
-      throw new SwitchyardError("unsupported_capability", "Policy service is not initialized.");
+      throw new PiFiError("unsupported_capability", "Policy service is not initialized.");
     return policyLaunchRequirement(input, this.listRules(), this.settings().revision);
   }
   private readonly taskParents = new Map<string, string | null>();
@@ -365,7 +365,7 @@ export class PolicyService {
     const boundary = parse(HostPolicyBoundary, raw);
     const session = this.store.sessions.require(owner.sessionId);
     if (session.hostId !== owner.authenticatedHostId)
-      throw new SwitchyardError("forbidden", "The policy boundary belongs to another host.");
+      throw new PiFiError("forbidden", "The policy boundary belongs to another host.");
     const workspace = session.workspaceId
       ? this.store.workspaces.require(session.workspaceId)
       : null;
@@ -373,7 +373,7 @@ export class PolicyService {
       workspace &&
       (workspace.hostId !== session.hostId || workspace.projectId !== session.projectId)
     )
-      throw new SwitchyardError(
+      throw new PiFiError(
         "forbidden",
         "Cannot verify workspace boundary for policy enforcement.",
       );
@@ -382,7 +382,7 @@ export class PolicyService {
       session.cwd.includes("\0") ||
       (workspace && (!workspace.path.startsWith("/") || workspace.path.includes("\0")))
     )
-      throw new SwitchyardError(
+      throw new PiFiError(
         "forbidden",
         "Cannot verify workspace boundary for policy enforcement.",
       );
@@ -390,13 +390,13 @@ export class PolicyService {
       boundary.cwd !== posix.resolve(session.cwd) ||
       boundary.workspaceRoot !== posix.resolve(workspace?.path ?? session.cwd)
     )
-      throw new SwitchyardError(
+      throw new PiFiError(
         "forbidden",
         "Cannot verify workspace boundary for policy enforcement.",
       );
     const existing = this.boundary(owner);
     if (existing && !equal(existing, boundary))
-      throw new SwitchyardError("conflict", "A policy runtime boundary cannot be repinned.");
+      throw new PiFiError("conflict", "A policy runtime boundary cannot be repinned.");
     this.store.db
       .prepare(`INSERT OR IGNORE INTO policy_runtime_boundaries
       (session_id,native_session_id,runtime_id,host_id,boundary_json,created_at) VALUES (?,?,?,?,?,?)`)
@@ -419,7 +419,7 @@ export class PolicyService {
       | undefined;
     if (!row) return null;
     if (row.host_id !== owner.authenticatedHostId)
-      throw new SwitchyardError("forbidden", "Policy boundary host mismatch.");
+      throw new PiFiError("forbidden", "Policy boundary host mismatch.");
     return parse(HostPolicyBoundary, JSON.parse(row.boundary_json));
   }
 
@@ -427,19 +427,19 @@ export class PolicyService {
     const session = this.store.sessions.require(owner.sessionId);
     const host = this.store.hosts.require(owner.authenticatedHostId);
     if (session.hostId !== host.id || host.revokedAt)
-      throw new SwitchyardError("forbidden", "Policy caller is not owned by this host.");
+      throw new PiFiError("forbidden", "Policy caller is not owned by this host.");
     if (
       session.bridge?.nativeSessionId !== owner.nativeSessionId ||
       session.bridge.runtimeId !== owner.runtimeId ||
       (session.nativeHandle !== null && session.nativeHandle.sessionId !== owner.nativeSessionId)
     )
-      throw new SwitchyardError("stale_control", "The policy runtime binding changed.");
+      throw new PiFiError("stale_control", "The policy runtime binding changed.");
     if (
       session.readOnly ||
       session.archivedAt ||
       ["stopped", "failed", "interrupted"].includes(session.runtime)
     )
-      throw new SwitchyardError(
+      throw new PiFiError(
         "forbidden",
         "This session cannot execute policy-protected actions.",
       );
@@ -451,12 +451,12 @@ export class PolicyService {
     const seen = new Set<string>();
     while (current.parentTaskId) {
       if (seen.has(current.id) || seen.size >= 16)
-        throw new SwitchyardError("conflict", "Invalid task hierarchy.");
+        throw new PiFiError("conflict", "Invalid task hierarchy.");
       seen.add(current.id);
       const parent = this.store.tasks.get(current.parentTaskId);
-      if (!parent) throw new SwitchyardError("stale_control", stale);
+      if (!parent) throw new PiFiError("stale_control", stale);
       if (parent.projectId !== task.projectId)
-        throw new SwitchyardError("conflict", "Invalid task hierarchy.");
+        throw new PiFiError("conflict", "Invalid task hierarchy.");
       current = parent;
     }
     return current;
@@ -466,7 +466,7 @@ export class PolicyService {
   rootFence(taskId: string | null): PolicyRootStamp | null {
     if (taskId === null) return null;
     const task = this.store.tasks.get(taskId);
-    if (!task) throw new SwitchyardError("stale_control", stale);
+    if (!task) throw new PiFiError("stale_control", stale);
     return this.rootStamp(this.root(task));
   }
 
@@ -477,7 +477,7 @@ export class PolicyService {
   private rootStamp(root: Task): PolicyRootStamp {
     const epoch = this.store.getSetting<number>(`policyRootEpoch:${root.id}`, 0);
     if (!Number.isSafeInteger(epoch) || epoch < 0)
-      throw new SwitchyardError("stale_control", "Invalid policy root epoch.");
+      throw new PiFiError("stale_control", "Invalid policy root epoch.");
     return { id: root.id, state: root.state, updatedAt: root.updatedAt, epoch };
   }
 
@@ -523,7 +523,7 @@ export class PolicyService {
         session.archivedAt ||
         ["stopped", "failed", "interrupted"].includes(session.runtime)
       )
-        throw new SwitchyardError("unsupported_capability", testUnsupported);
+        throw new PiFiError("unsupported_capability", testUnsupported);
       owner = {
         authenticatedHostId: session.hostId,
         sessionId: session.id,
@@ -534,7 +534,7 @@ export class PolicyService {
         input.request.phase === "tool_call" &&
         (host.connectivity !== "connected" || session.connectivity !== "connected")
       )
-        throw new SwitchyardError("host_unreachable", "The policy test host is not connected.");
+        throw new PiFiError("host_unreachable", "The policy test host is not connected.");
       run = session.runId ? this.store.runs.require(session.runId) : null;
       args = input.request.request;
       defaultBranch = input.sample?.defaultBranch ?? null;
@@ -552,7 +552,7 @@ export class PolicyService {
           input.expectedSettleCount,
         ].every(positive)
       )
-        throw new SwitchyardError(
+        throw new PiFiError(
           "invalid_request",
           "Invalid continuation authorization identity.",
         );
@@ -563,7 +563,7 @@ export class PolicyService {
       // write that normalized copy back to Store or expose it to ordinary authorization.
       if (reservedContinuation) {
         if (run.continuationsUsed !== input.nextContinuationNumber)
-          throw new SwitchyardError("stale_control", stale);
+          throw new PiFiError("stale_control", stale);
         run = { ...run, continuationsUsed: run.continuationsUsed - 1 };
       }
       session = this.store.sessions.require(run.sessionId ?? "");
@@ -585,7 +585,7 @@ export class PolicyService {
           session.stats?.watermark &&
           !equal(input.expectedWatermark, session.stats.watermark))
       )
-        throw new SwitchyardError("stale_control", stale);
+        throw new PiFiError("stale_control", stale);
       owner = session.bridge
         ? {
             authenticatedHostId: session.hostId,
@@ -622,10 +622,10 @@ export class PolicyService {
         frame.runtimeId !== owner.runtimeId ||
         !frame.toolCallId
       )
-        throw new SwitchyardError("forbidden", "Policy request identity mismatch.");
+        throw new PiFiError("forbidden", "Policy request identity mismatch.");
       if (input.kind === "tool") {
         if (frame.method !== "policy.evaluate")
-          throw new SwitchyardError("invalid_request", "Expected policy.evaluate.");
+          throw new PiFiError("invalid_request", "Expected policy.evaluate.");
         const request = parse(PolicyEvaluateRequest, frame.args);
         const proof = parse(HostToolPolicyContext, input.hostContext);
         key = `pol_${createHash("sha256")
@@ -639,9 +639,9 @@ export class PolicyService {
           proof.toolCallId !== frame.toolCallId ||
           proof.toolHash !== hash(request.tool)
         )
-          throw new SwitchyardError("forbidden", "Policy tool identity or hash mismatch.");
+          throw new PiFiError("forbidden", "Policy tool identity or hash mismatch.");
         if (!equal(proof.boundary, this.boundary(owner)))
-          throw new SwitchyardError(
+          throw new PiFiError(
             "stale_control",
             "The verified policy workspace boundary changed.",
           );
@@ -661,7 +661,7 @@ export class PolicyService {
             normalized = parse(ReadAgentInbox, frame.args);
             break;
           default:
-            throw new SwitchyardError("invalid_request", "Invalid request policy action.");
+            throw new PiFiError("invalid_request", "Invalid request policy action.");
         }
         args = {
           method: frame.method,
@@ -675,26 +675,26 @@ export class PolicyService {
     const rootStamp = this.rootFence(session.taskId);
     const task = session.taskId ? this.store.tasks.require(session.taskId) : null;
     if (run && (run.sessionId !== session.id || (task && task.currentRunId !== run.id)))
-      throw new SwitchyardError("stale_control", stale);
+      throw new PiFiError("stale_control", stale);
     if (
       input.kind !== "test" &&
       rootStamp &&
       (rootStamp.state === "done" || rootStamp.state === "canceled")
     )
-      throw new SwitchyardError("forbidden", rootEnded);
+      throw new PiFiError("forbidden", rootEnded);
     const scope: Scope = rootStamp
       ? { kind: "task", id: rootStamp.id }
       : { kind: "session", id: session.id };
     const pinned = owner ? this.boundary(owner) : null;
     if (!pinned)
-      throw new SwitchyardError(
+      throw new PiFiError(
         input.kind === "test" ? "unsupported_capability" : "forbidden",
         input.kind === "test"
           ? testUnsupported
           : "Cannot verify workspace boundary for policy enforcement.",
       );
     if (input.kind === "test" && input.sample && !equal(input.sample.boundary, pinned))
-      throw new SwitchyardError("stale_control", "The verified policy workspace boundary changed.");
+      throw new PiFiError("stale_control", "The verified policy workspace boundary changed.");
     const currentWorkspace = session.workspaceId
       ? this.store.workspaces.require(session.workspaceId)
       : null;
@@ -706,7 +706,7 @@ export class PolicyService {
         (currentWorkspace.hostId !== session.hostId ||
           currentWorkspace.projectId !== session.projectId))
     )
-      throw new SwitchyardError("stale_control", "The stored policy workspace boundary changed.");
+      throw new PiFiError("stale_control", "The stored policy workspace boundary changed.");
     // Snapshot construction is read-only, including the final transaction assertion.
     const settings = PolicySettings.parse(
       this.store.getSetting("policySettings", {
@@ -797,7 +797,7 @@ export class PolicyService {
       cost,
     };
     if (Buffer.byteLength(json({ ...context, counters: {} })) > 65536)
-      throw new SwitchyardError("invalid_request", "Policy input is too large to evaluate.");
+      throw new PiFiError("invalid_request", "Policy input is too large to evaluate.");
     parse(PolicyContext, { ...context, counters: {} });
     const rules = this.listRules().filter(
       (r) =>
@@ -808,7 +808,7 @@ export class PolicyService {
           (r.scope === "profile" && r.scopeId === session.profileSnapshot.id)),
     );
     if (rules.length > 128)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "At most 128 enabled policy rules may be evaluated.",
       );
@@ -911,7 +911,7 @@ export class PolicyService {
         this.authorizeLocked(input, false, initial.scope),
       );
     } catch (error) {
-      if (error instanceof SwitchyardError && error.message === rootEnded)
+      if (error instanceof PiFiError && error.message === rootEnded)
         return { verdict: "DENY", reason: rootEnded };
       throw error;
     }
@@ -937,7 +937,7 @@ export class PolicyService {
       row.session_id !== snapshot.context.session.id ||
       (JSON.parse(row.result_json) as PolicyEvaluation).verdict !== "ALLOW"
     )
-      throw new SwitchyardError("stale_control", stale);
+      throw new PiFiError("stale_control", stale);
     return row;
   }
 
@@ -951,8 +951,8 @@ export class PolicyService {
       this.reservedContinuationSnapshot(input, expectedContext);
     } catch (error) {
       input.signal?.throwIfAborted();
-      if (error instanceof SwitchyardError && error.code === "stale_control") throw error;
-      throw new SwitchyardError("stale_control", stale);
+      if (error instanceof PiFiError && error.code === "stale_control") throw error;
+      throw new PiFiError("stale_control", stale);
     }
     const pending = this.store.getSetting<PendingContinuation | null>(
       CONTINUATION_PREFIX + input.runId,
@@ -979,7 +979,7 @@ export class PolicyService {
       (session.nativeHandle !== null &&
         session.nativeHandle.sessionId !== expectedSource.nativeSessionId)
     )
-      throw new SwitchyardError("stale_control", stale);
+      throw new PiFiError("stale_control", stale);
     let connection:
       | ReturnType<NonNullable<PolicyServiceOptions["hostPolicyConnection"]>>
       | undefined;
@@ -997,10 +997,10 @@ export class PolicyService {
       host.capabilities?.agentRequests !== true ||
       host.capabilities.policies !== true
     )
-      throw new SwitchyardError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
+      throw new PiFiError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
     const bridge = session.bridge!; // Captured source was checked before availability.
     if (bridge.policyState === "unsupported")
-      throw new SwitchyardError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
+      throw new PiFiError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
     if (bridge.policyState !== "active")
       return { state: "defer", reason: "Waiting for policy enforcement to reconnect." };
     const requirement = policyLaunchRequirement(
@@ -1012,7 +1012,7 @@ export class PolicyService {
       !bridge.policyPhases.includes("request") ||
       (requirement.required && !bridge.policyPhases.includes("tool_call"))
     )
-      throw new SwitchyardError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
+      throw new PiFiError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
     return { state: "ready" };
   }
 
@@ -1020,7 +1020,7 @@ export class PolicyService {
   assertReservedContinuation(input: ContinuationAuthorization, expectedContext: string): void {
     const readiness = this.checkReservedContinuation(input, expectedContext);
     if (readiness.state === "defer")
-      throw new SwitchyardError("host_unreachable", readiness.reason, { deferred: true });
+      throw new PiFiError("host_unreachable", readiness.reason, { deferred: true });
   }
 
   private reservedContinuationSnapshot(
@@ -1041,7 +1041,7 @@ export class PolicyService {
       pending.n !== input.nextContinuationNumber ||
       !equal(pending.input, persistedInput)
     )
-      throw new SwitchyardError("stale_control", stale);
+      throw new PiFiError("stale_control", stale);
     const run = this.store.runs.require(input.runId);
     const session = this.store.sessions.require(run.sessionId ?? "");
     const task = this.store.tasks.require(run.taskId);
@@ -1058,14 +1058,14 @@ export class PolicyService {
       !this.store.getSetting("policySettings", null) ||
       continuationContext(this.store, this, run) !== expectedContext
     )
-      throw new SwitchyardError("stale_control", stale);
+      throw new PiFiError("stale_control", stale);
     const snapshot = this.build(input, true);
     const row = this.assertAllowedSnapshot(snapshot);
     if (
       !equal(JSON.parse(row.input_json), persistedInput) ||
       (pending.decisionId !== null && pending.decisionId !== row.decision_id)
     )
-      throw new SwitchyardError("stale_control", stale);
+      throw new PiFiError("stale_control", stale);
     return snapshot;
   }
 
@@ -1078,20 +1078,20 @@ export class PolicyService {
       input.signal?.throwIfAborted();
       const snapshot = this.build(input);
       if (heldScope && !equal(heldScope, snapshot.scope))
-        throw new SwitchyardError("stale_control", stale);
+        throw new PiFiError("stale_control", stale);
       const prior = this.rowByKey(snapshot.key);
       if (prior) {
         this.refreshPending(prior);
         if (prior.request_hash !== snapshot.hash)
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "Policy evaluation identity was reused with different arguments.",
           );
         if (this.decision(prior.decision_id).canceled)
-          throw new SwitchyardError("stale_control", stale);
+          throw new PiFiError("stale_control", stale);
         if (prior.revisions_json !== snapshot.revisions) {
           this.cancelRow(prior, stale);
-          throw new SwitchyardError("stale_control", stale);
+          throw new PiFiError("stale_control", stale);
         }
         if ((!resume && !this.needsResume(prior)) || prior.verdict !== "ASK")
           return JSON.parse(prior.result_json) as PolicyEvaluation;
@@ -1112,7 +1112,7 @@ export class PolicyService {
       }
       // A worker await may outlive an interactive wait even without a sweeper tick.
       if (prior) this.refreshPending(this.decision(prior.decision_id));
-      if (this.rowByKey(snapshot.key)?.canceled) throw new SwitchyardError("stale_control", stale);
+      if (this.rowByKey(snapshot.key)?.canceled) throw new PiFiError("stale_control", stale);
       if (snapshot.revisions !== latest.revisions) continue;
       const result = evaluated ?? {
         verdict: "DENY" as const,
@@ -1441,7 +1441,7 @@ export class PolicyService {
     const row = this.store.db
       .prepare("SELECT * FROM policy_evaluations WHERE decision_id=?")
       .get(id) as EvaluationRow | undefined;
-    if (!row) throw new SwitchyardError("not_found", "Policy decision not found.");
+    if (!row) throw new PiFiError("not_found", "Policy decision not found.");
     return row;
   }
   private ownedDecision(owner: PolicyOwner, id: string): EvaluationRow {
@@ -1460,10 +1460,10 @@ export class PolicyService {
           }
         : input.owner;
     if (!equal(owner, persistedOwner))
-      throw new SwitchyardError("forbidden", "This policy decision belongs to another caller.");
+      throw new PiFiError("forbidden", "This policy decision belongs to another caller.");
     this.ownedSession(owner);
     if (!this.boundary(owner))
-      throw new SwitchyardError("stale_control", "The policy runtime boundary is missing.");
+      throw new PiFiError("stale_control", "The policy runtime boundary is missing.");
     return row;
   }
 
@@ -1564,7 +1564,7 @@ export class PolicyService {
       `runContinuationAuthorizationCanceled:${input.runId}:${input.nextContinuationNumber}:${input.expectedControlRevision}:${input.expectedSettleCount}`,
       null,
     );
-    if (canceled) throw new SwitchyardError("stale_control", canceled.reason || stale);
+    if (canceled) throw new PiFiError("stale_control", canceled.reason || stale);
   }
 
   cancelForSession(sessionId: string, runtimeId?: string): void {
@@ -1687,9 +1687,9 @@ export class PolicyService {
     return this.lock({ kind: initial.scope_kind, id: initial.scope_id }, async () => {
       this.refreshPending(this.decision(decisionId));
       const row = this.decision(decisionId);
-      if (row.canceled) throw new SwitchyardError("conflict", stale);
+      if (row.canceled) throw new PiFiError("conflict", stale);
       if (!row.interaction_id)
-        throw new SwitchyardError("conflict", "This decision has no pending question.");
+        throw new PiFiError("conflict", "This decision has no pending question.");
       const interaction = this.store.interactions.require(row.interaction_id);
       if (interaction.revision !== expectedInteractionRevision) {
         const previous = this.store.interactions
@@ -1701,7 +1701,7 @@ export class PolicyService {
               i.revision === expectedInteractionRevision + 1,
           );
         if (previous) return { status: "already_answered", interaction: previous };
-        throw new SwitchyardError("conflict", stale);
+        throw new PiFiError("conflict", stale);
       }
       if (interaction.state !== "pending" || row.verdict !== "ASK")
         return { status: "already_answered", interaction };
@@ -1711,11 +1711,11 @@ export class PolicyService {
         snapshot = this.build(input);
       } catch {
         this.cancelRow(row, stale);
-        throw new SwitchyardError("conflict", stale);
+        throw new PiFiError("conflict", stale);
       }
       if (snapshot.revisions !== row.revisions_json) {
         this.cancelRow(row, stale);
-        throw new SwitchyardError("conflict", stale);
+        throw new PiFiError("conflict", stale);
       }
       const answered = this.store.tx(() => {
         const next: Interaction = {
@@ -1793,7 +1793,7 @@ export class PolicyService {
   }
   private requireRule(id: string): PolicyRule {
     const rule = this.getRule(id);
-    if (!rule) throw new SwitchyardError("not_found", "Policy rule not found.");
+    if (!rule) throw new PiFiError("not_found", "Policy rule not found.");
     return rule;
   }
   private writeRule(rule: PolicyRule): void {
@@ -1825,12 +1825,12 @@ export class PolicyService {
       Array.isArray(raw.phases) &&
       raw.phases.includes("model_request")
     )
-      throw new SwitchyardError("invalid_request", POLICY_CAPABILITY_EXPLANATION);
+      throw new PiFiError("invalid_request", POLICY_CAPABILITY_EXPLANATION);
   }
   private async validate(rule: PolicyRule): Promise<void> {
     const validation = await this.evaluator.validateRule(rule);
     if (!validation.valid)
-      throw new SwitchyardError("invalid_request", validation.error.message, validation.error);
+      throw new PiFiError("invalid_request", validation.error.message, validation.error);
   }
   async createRule(raw: unknown): Promise<PolicyRule> {
     this.rejectUnavailablePhase(raw);
@@ -1860,7 +1860,7 @@ export class PolicyService {
     const { expectedRevision, ...patch } = parse(UpdatePolicyRuleRequest, raw);
     const previous = this.requireRule(id);
     if (previous.revision !== expectedRevision)
-      throw new SwitchyardError("conflict", "Policy rule revision changed.");
+      throw new PiFiError("conflict", "Policy rule revision changed.");
     const next = PolicyRule.parse({
       ...previous,
       ...patch,
@@ -1870,7 +1870,7 @@ export class PolicyService {
     await this.validate(next);
     return this.store.tx(() => {
       if (this.requireRule(id).revision !== expectedRevision)
-        throw new SwitchyardError("conflict", "Policy rule revision changed.");
+        throw new PiFiError("conflict", "Policy rule revision changed.");
       this.writeRule(next);
       this.store.db.prepare("DELETE FROM policy_grants WHERE rule_id=?").run(id);
       this.invalidatePending();
@@ -1880,7 +1880,7 @@ export class PolicyService {
   deleteRule(id: string, expectedRevision: number): void {
     this.store.tx(() => {
       if (this.requireRule(id).revision !== expectedRevision)
-        throw new SwitchyardError("conflict", "Policy rule revision changed.");
+        throw new PiFiError("conflict", "Policy rule revision changed.");
       this.store.db.prepare("DELETE FROM policy_rules WHERE id=?").run(id);
       this.invalidatePending();
     });
@@ -1901,7 +1901,7 @@ export class PolicyService {
     return this.store.tx(() => {
       const previous = this.settings();
       if (previous.revision !== input.expectedRevision)
-        throw new SwitchyardError("conflict", "Policy settings revision changed.");
+        throw new PiFiError("conflict", "Policy settings revision changed.");
       const next = PolicySettings.parse({
         revision: previous.revision + 1,
         modelClassifications: input.modelClassifications,
@@ -1931,12 +1931,12 @@ export class PolicyService {
       try {
         return this.build(input);
       } catch {
-        throw new SwitchyardError("stale_control", stale);
+        throw new PiFiError("stale_control", stale);
       }
     };
     if (request.phase === "tool_call") {
       if (!this.options.classifySample)
-        throw new SwitchyardError("unsupported_capability", testUnsupported);
+        throw new PiFiError("unsupported_capability", testUnsupported);
       const owner = before.owner!;
       const sampleRequest: HostPolicySampleRequest = {
         sessionId: owner.sessionId,
@@ -1957,10 +1957,10 @@ export class PolicyService {
         sample.sampleId !== sampleRequest.sampleId ||
         sample.toolHash !== hash(sampleRequest.tool)
       )
-        throw new SwitchyardError("forbidden", "Policy sample identity or hash mismatch.");
+        throw new PiFiError("forbidden", "Policy sample identity or hash mismatch.");
       // Re-read the original context, including ownership, before trusting the host's proof.
       if (reread().revisions !== before.revisions)
-        throw new SwitchyardError("stale_control", stale);
+        throw new PiFiError("stale_control", stale);
       input.sample = sample;
     }
     const snapshot = this.build(input);
@@ -1975,7 +1975,7 @@ export class PolicyService {
     const result = await abortable(this.evaluate(snapshot, true, signal), signal);
     signal?.throwIfAborted();
     if (reread().revisions !== snapshot.revisions)
-      throw new SwitchyardError("stale_control", stale);
+      throw new PiFiError("stale_control", stale);
     return result;
   }
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Branch previews, in one of two forms:
-#   frontend  the branch's web app (ghcr.io/justmytwospence/switchyard:web-br-<slug>) at
-#             https://<slug>.switchyard.spencerboucher.com, against the one real backend and signed
-#             in like switchyard.spencerboucher.com. It acts on real data. The default when the
+#   frontend  the branch's web app (ghcr.io/justmytwospence/pifi:web-br-<slug>) at
+#             https://<slug>.pifi.spencerboucher.com, against the one real backend and signed
+#             in like pifi.spencerboucher.com. It acts on real data. The default when the
 #             branch changes only packages/web/, docs/, site/ or top-level *.md.
 #   backend   a throwaway coordinator per branch on the NUC, from the branch's CI image
-#             (:br-<slug>), at https://<slug>.switchyard-dev.spencerboucher.com, with pairing-only
+#             (:br-<slug>), at https://<slug>.pifi-dev.spencerboucher.com, with pairing-only
 #             sign-in and its own data, plus a host agent on this Mac running this checkout's
-#             build (launchd com.switchyard.host.pv-<slug>).
+#             build (launchd com.pifi.host.pv-<slug>).
 #
 #   scripts/preview.sh up [--frontend|--backend] [branch]   deploy the pushed branch (default: the current one)
 #   scripts/preview.sh pair [branch]   print a fresh single-use sign-in link (backend previews)
@@ -24,17 +24,17 @@ usage() { sed -n '12,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 setup() {
   BRANCH=${1:-$(git rev-parse --abbrev-ref HEAD)}
   SLUG=$(scripts/preview-slug.sh "$BRANCH")
-  NAME=switchyard-preview-$SLUG
-  HOST=$SLUG.switchyard-dev.$DOMAIN
+  NAME=pifi-preview-$SLUG
+  HOST=$SLUG.pifi-dev.$DOMAIN
   URL=https://$HOST
-  IMAGE=ghcr.io/justmytwospence/switchyard:br-$SLUG
-  WEB_NAME=switchyard-web-pv-$SLUG
-  WEB_HOST=$SLUG.switchyard.$DOMAIN
-  WEB_IMAGE=ghcr.io/justmytwospence/switchyard:web-br-$SLUG
-  DIR="\$HOME/.local/share/switchyard-previews/$SLUG" # expanded on the NUC
-  CFG=$HOME/.config/switchyard-preview/$SLUG
-  STATE="$HOME/Library/Application Support/switchyard-preview/$SLUG"
-  LABEL=com.switchyard.host.pv-$SLUG
+  IMAGE=ghcr.io/justmytwospence/pifi:br-$SLUG
+  WEB_NAME=pifi-web-pv-$SLUG
+  WEB_HOST=$SLUG.pifi.$DOMAIN
+  WEB_IMAGE=ghcr.io/justmytwospence/pifi:web-br-$SLUG
+  DIR="\$HOME/.local/share/pifi-previews/$SLUG" # expanded on the NUC
+  CFG=$HOME/.config/pifi-preview/$SLUG
+  STATE="$HOME/Library/Application Support/pifi-preview/$SLUG"
+  LABEL=com.pifi.host.pv-$SLUG
   PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
 }
 
@@ -63,7 +63,7 @@ backend_exists() { ssh "$NUC" "docker ps -a --format '{{.Names}}'" | grep -qx "$
 
 pair_link() {
   backend_exists || { echo "$SLUG has no backend preview" >&2; exit 1; }
-  ssh -t "$NUC" "docker exec $NAME switchyard pair"
+  ssh -t "$NUC" "docker exec $NAME pifi pair"
 }
 
 up_frontend() {
@@ -108,7 +108,7 @@ up() {
   wait "$build_pid" || { echo "pnpm build failed:" >&2; cat "$build_log" >&2; exit 1; }
   if [ ! -f "$CFG/host.json" ]; then
     local token
-    token=$(ssh "$NUC" "docker exec $NAME switchyard pair host --json" | jq -r .token)
+    token=$(ssh "$NUC" "docker exec $NAME pifi pair host --json" | jq -r .token)
     node packages/cli/dist/main.js host enroll --coordinator "$URL" --token "$token" \
       --name "$(scutil --get LocalHostName)-$SLUG" --config "$CFG/host.json"
   fi
@@ -136,15 +136,15 @@ down() {
 
 slugs() {
   ssh "$NUC" "docker ps -a --format '{{.Names}}'" |
-    sed -n -e 's/^switchyard-preview-//p' -e 's/^switchyard-web-pv-//p' | sort -u
+    sed -n -e 's/^pifi-preview-//p' -e 's/^pifi-web-pv-//p' | sort -u
 }
 
 ls_previews() {
   local names s
   names=$(ssh "$NUC" "docker ps -a --format '{{.Names}}'")
   for s in $(slugs); do
-    grep -qx "switchyard-web-pv-$s" <<<"$names" && echo "$s  frontend https://$s.switchyard.$DOMAIN"
-    grep -qx "switchyard-preview-$s" <<<"$names" && echo "$s  backend https://$s.switchyard-dev.$DOMAIN"
+    grep -qx "pifi-web-pv-$s" <<<"$names" && echo "$s  frontend https://$s.pifi.$DOMAIN"
+    grep -qx "pifi-preview-$s" <<<"$names" && echo "$s  backend https://$s.pifi-dev.$DOMAIN"
   done
   return 0
 }

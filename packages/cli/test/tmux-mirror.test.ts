@@ -1,4 +1,4 @@
-import type { Scope } from "@switchyard/protocol";
+import type { Scope } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import type { MirrorState } from "../src/mirror/state.js";
 import {
@@ -16,7 +16,7 @@ function state(over: Partial<MirrorState> = {}): MirrorState {
   return {
     sessions: [],
     workspaces: [],
-    projects: [{ id: "prj_sy", name: "switchyard" }] as MirrorState["projects"],
+    projects: [{ id: "prj_sy", name: "pifi" }] as MirrorState["projects"],
     hosts: [
       { id: "hst_mac", name: "mac", capabilities: { terminal: true } },
     ] as MirrorState["hosts"],
@@ -104,7 +104,7 @@ describe("planTmux", () => {
     const w = win("@1", { sessionId: "ses_1", paneDead: true, name: "old" });
     const plan = planTmux(st, null, [w], emptyTmuxMemory(), NOW);
     expect(plan.respawns).toEqual([{ paneId: "%1", sessionId: "ses_1" }]);
-    expect(plan.renames).toEqual([{ windowId: "@1", name: "switchyard · Title ses_1" }]);
+    expect(plan.renames).toEqual([{ windowId: "@1", name: "pifi · Title ses_1" }]);
   });
 
   it("offers only to added, unoffered shell windows", () => {
@@ -122,7 +122,7 @@ describe("planTmux", () => {
   it("strips the project prefix from a window name", () => {
     const st = state({ sessions: [session("ses_1")] });
     const s = st.sessions[0]!;
-    expect(titleFromWindowName("switchyard · Fix it", s, st)).toBe("Fix it");
+    expect(titleFromWindowName("pifi · Fix it", s, st)).toBe("Fix it");
     expect(titleFromWindowName("Fix it", s, st)).toBe("Fix it");
   });
 });

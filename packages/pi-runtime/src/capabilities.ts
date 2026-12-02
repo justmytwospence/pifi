@@ -2,11 +2,11 @@ import { execFile } from "node:child_process";
 import {
   PI_SUPPORTED_RANGE,
   type RuntimeCapabilities,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import semver from "semver";
 
-/** Pi versions Switchyard is tested against. */
+/** Pi versions PiFi is tested against. */
 export const SUPPORTED_RANGE: string = PI_SUPPORTED_RANGE;
 
 /** Capabilities of Pi's RPC mode within the supported range (verified by the gate tests). */
@@ -123,7 +123,7 @@ export async function detectPi(
 /** Throw `pi_incompatible` unless the detected Pi is usable. */
 export function assertCompatible(detection: PiDetection): void {
   if (!detection.compatible) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "pi_incompatible",
       detection.reason ?? "Pi is not compatible",
       detection.version ? { version: detection.version, range: SUPPORTED_RANGE } : undefined,

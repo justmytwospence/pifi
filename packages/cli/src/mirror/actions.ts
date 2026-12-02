@@ -1,4 +1,4 @@
-import { type ApiClient, ApiRequestError } from "@switchyard/terminal";
+import { type ApiClient, ApiRequestError } from "@pifi/terminal";
 
 export type ReleaseResult = { ok: true; archived: boolean } | { ok: false; notice: string | null };
 

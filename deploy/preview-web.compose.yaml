@@ -1,7 +1,7 @@
 # A frontend branch preview (scripts/preview.sh): the branch's web app (:web-br-<slug>) at
-# https://<slug>.switchyard.<domain> (WireGuard/LAN only), against the one coordinator, whose
-# Traefik router serves every *.switchyard host's /api/, /ws/, /adapter-frames/ (homelab
-# switchyard/). Piped to `docker compose -p switchyard-web-pv-<slug> -f -` with NAME, IMAGE, HOST.
+# https://<slug>.pifi.<domain> (WireGuard/LAN only), against the one coordinator, whose
+# Traefik router serves every *.pifi host's /api/, /ws/, /adapter-frames/ (homelab
+# pifi/). Piped to `docker compose -p pifi-web-pv-<slug> -f -` with NAME, IMAGE, HOST.
 services:
   web:
     container_name: ${NAME}

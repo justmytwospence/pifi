@@ -11,8 +11,8 @@ import {
   type PolicyTestRequest,
   type Profile,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";
@@ -345,7 +345,7 @@ describe("read-only host-classified policy samples", () => {
   it.each(["host_unreachable", "timeout", "unsupported_capability"] as const)(
     "preserves host availability error %s",
     async (code) => {
-      const error = new SwitchyardError(code, "unavailable");
+      const error = new PiFiError(code, "unavailable");
       classify.mockRejectedValue(error);
       await expect(service.test(toolRequest())).rejects.toBe(error);
     },

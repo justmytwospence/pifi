@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { when } from "@switchyard/test-fixtures";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BridgeAgentRequest, BridgeFeatures } from "../src/bridge-wire.js";
 import type { ManagedSession } from "../src/session-runtime.js";
@@ -53,7 +53,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
         when: when.userSays("receipt work"),
         reply: {
           toolCalls: [
-            { name: "switchyard_create_task", id, arguments: { objective: "original task" } },
+            { name: "pifi_create_task", id, arguments: { objective: "original task" } },
           ],
         },
       },
@@ -64,7 +64,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
     script("stable_receipt_call");
     const first = h.newSession({
       transport: "rpc",
-      env: { ...h.env.env, SWITCHYARD_POLICY_REQUIRED: "1" },
+      env: { ...h.env.env, PIFI_POLICY_REQUIRED: "1" },
     });
     const initialFeatures = await configure(first, "first-controller");
     const peeking = waitFor<BridgeAgentRequest>(first, "agent_request");
@@ -91,7 +91,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
       sessionId: first.sessionId,
       nativeHandle: handle,
       transport: "rpc",
-      env: { ...h.env.env, SWITCHYARD_POLICY_REQUIRED: "1" },
+      env: { ...h.env.env, PIFI_POLICY_REQUIRED: "1" },
     });
     const requests = record(resumed, ["agent_request"]);
     try {
@@ -118,7 +118,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
         "task.create",
       ]);
       const modelResult = h.mock.requests.findLast(
-        (r) => r.lastToolName === "switchyard_create_task",
+        (r) => r.lastToolName === "pifi_create_task",
       );
       expect(modelResult?.lastText).toBe(JSON.stringify(stored));
     } finally {
@@ -132,7 +132,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
         when: when.userSays("duplicate receipt"),
         reply: {
           toolCalls: ["duplicate_receipt_call", "duplicate_receipt_second"].map((id) => ({
-            name: "switchyard_create_task",
+            name: "pifi_create_task",
             id,
             arguments: { objective: "original task" },
           })),
@@ -158,7 +158,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
     const session = h.newSession({
       transport: "rpc",
       extensions: [extension],
-      env: { ...h.env.env, SWITCHYARD_POLICY_REQUIRED: "1" },
+      env: { ...h.env.env, PIFI_POLICY_REQUIRED: "1" },
     });
     const events = record(session, ["agent_request", "pi_event"]);
     try {
@@ -215,7 +215,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
     script("deleted_receipt_call");
     const session = h.newSession({
       transport: "rpc",
-      env: { ...h.env.env, SWITCHYARD_POLICY_REQUIRED: "1" },
+      env: { ...h.env.env, PIFI_POLICY_REQUIRED: "1" },
     });
     const requests = record(session, ["agent_request"]);
     try {

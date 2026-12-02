@@ -1,10 +1,10 @@
 import {
   type Run,
   type RunState,
-  SwitchyardError,
+  PiFiError,
   type Task,
   type TaskState,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 /** Allowed manual task transitions (spec section 9 / plan). */
 export const TRANSITIONS: Readonly<Record<TaskState, readonly TaskState[]>> = {
@@ -73,7 +73,7 @@ export interface MovePlan {
 }
 
 function invalid(message: string, details?: Record<string, unknown>): never {
-  throw new SwitchyardError("invalid_transition", message, details);
+  throw new PiFiError("invalid_transition", message, details);
 }
 
 /**
@@ -208,7 +208,7 @@ export function detectCycle(
   const cycle = visit(taskId);
   if (cycle) {
     const names = cycle.map(titleOf);
-    throw new SwitchyardError("dependency_cycle", `Dependency cycle: ${names.join(" → ")}`, {
+    throw new PiFiError("dependency_cycle", `Dependency cycle: ${names.join(" → ")}`, {
       cycle,
     });
   }

@@ -1,6 +1,6 @@
 # Operations
 
-Commands below assume the `switchyard` CLI. In the Docker image `switchyard` is on `PATH` and `SWITCHYARD_DATA_DIR=/data` is set, so `docker compose exec switchyard switchyard <args>` (or `docker exec <container> switchyard <args>`) works without flags; the image entrypoint is the CLI, so `docker compose run --rm switchyard <args>` runs a one-off command. Elsewhere, install it with `npm install -g @spencerboucher/switchyard`; from a source checkout use `node packages/cli/dist/main.js <args>`.
+Commands below assume the `pifi` CLI. In the Docker image `pifi` is on `PATH` and `PIFI_DATA_DIR=/data` is set, so `docker compose exec pifi pifi <args>` (or `docker exec <container> pifi <args>`) works without flags; the image entrypoint is the CLI, so `docker compose run --rm pifi <args>` runs a one-off command. Elsewhere, install it with `npm install -g @spencerboucher/pifi`; from a source checkout use `node packages/cli/dist/main.js <args>`.
 
 ## Data directory
 
@@ -11,27 +11,27 @@ Commands below assume the `switchyard` CLI. In the Docker image `switchyard` is 
 | `catalog-secrets/` | GitHub Device Flow tokens. Protect and back up separately; SQLite backups do not include them. |
 | `coordinator.lock` | Pid file written while a coordinator runs; a second coordinator on the same directory is refused, and `restore` checks it. |
 | `cli-endpoint.json` | The local URL of the running coordinator, written by `up` and `coordinator start` for `pair` and local admin-token commands. |
-| `host/` | Local host agent config (`host.json`) and state in standalone mode (`switchyard up`). |
+| `host/` | Local host agent config (`host.json`) and state in standalone mode (`pifi up`). |
 
-Default locations are in [deployment.md](deployment.md). In the Docker deployment this is the `./data` bind mount at `/data` (the image sets `SWITCHYARD_DATA_DIR=/data`).
+Default locations are in [deployment.md](deployment.md). In the Docker deployment this is the `./data` bind mount at `/data` (the image sets `PIFI_DATA_DIR=/data`).
 
 ## Backup
 
 ```
-switchyard coordinator backup <out> [--data-dir <dir>]
-docker compose exec switchyard switchyard coordinator backup /data/backups/coordinator-$(date +%F).db
+pifi coordinator backup <out> [--data-dir <dir>]
+docker compose exec pifi pifi coordinator backup /data/backups/coordinator-$(date +%F).db
 ```
 
 The backup uses SQLite `VACUUM INTO`, which produces a consistent, compacted copy and is safe while the coordinator is running. It refuses to overwrite an existing file. The backup includes who the owner is (the set-up marker and passkeys) and every device and host credential hash, so protect it like the data dir. Copying `coordinator.db` by hand while the coordinator runs is not safe because of the WAL; use the command.
 
 A catalog backup without its matching `catalog-secrets/` still restores project IDs and last-known membership, but the connection needs to be re-established to refresh or clone. Protect a copy of the keys separately and preserve the directory/file permissions. To retire an app credential, revoke it on GitHub.
 
-Host state is separate. `switchyard host backup <out>` copies `host.db` the same way (outbox, receipts, dispatches, interactions). Pi's own session files and your repositories are not part of either backup. `host.json` and `client.json` (credentials) are not included; re-enroll if you lose them.
+Host state is separate. `pifi host backup <out>` copies `host.db` the same way (outbox, receipts, dispatches, interactions). Pi's own session files and your repositories are not part of either backup. `host.json` and `client.json` (credentials) are not included; re-enroll if you lose them.
 
 ## Restore
 
 ```
-switchyard coordinator restore <file> [--data-dir <dir>]
+pifi coordinator restore <file> [--data-dir <dir>]
 ```
 
 Restore refuses to run while a live coordinator holds `coordinator.lock`, checks the backup's integrity and schema level, and refuses a backup whose schema is newer than the running build (upgrade first). The previous database is kept as `coordinator.db.bak-<timestamp>` in the data dir.
@@ -39,9 +39,9 @@ Restore refuses to run while a live coordinator holds `coordinator.lock`, checks
 In Docker, stop the service first, then restore from a file inside the data mount:
 
 ```
-docker compose stop switchyard
+docker compose stop pifi
 cp coordinator-2026-11-02.db data/
-docker compose run --rm switchyard coordinator restore /data/coordinator-2026-11-02.db
+docker compose run --rm pifi coordinator restore /data/coordinator-2026-11-02.db
 docker compose up -d
 ```
 
@@ -49,7 +49,7 @@ Migrations run at the next start if the backup is from an older schema. Hosts re
 
 ## Migrations
 
-Schema changes are explicit numbered migrations applied automatically at coordinator start and recorded in `schema_migrations`. `switchyard coordinator migrate [--data-dir]` applies them without starting the server. The current level and the latest known level are shown in diagnostics.
+Schema changes are explicit numbered migrations applied automatically at coordinator start and recorded in `schema_migrations`. `pifi coordinator migrate [--data-dir]` applies them without starting the server. The current level and the latest known level are shown in diagnostics.
 
 ## Retention
 
@@ -69,7 +69,7 @@ A session is **Current** until it is archived. It is archived in three ways:
 
 The primary session of a worktree branch that has not landed is never archived by letting it go or by time: the branch keeps it until it lands or its worktree is removed. A main checkout has no such protection, because each session there is its own task. Live sessions, task sessions and sessions with an open question are never archived this way. A pin does not keep a session: archiving removes it from every scope it was pinned to. An archived session is hidden, not deleted: it is under Archived in the Sessions list, and unarchived when its Pi comes back (resumed in a terminal) or from the session menu.
 
-The host reports how each Pi ended as `endedBy` on the session: `quit`, `replaced`, `reload`, `signal`, `stopped` (Switchyard stopped it), `crashed` or `lost` (the host agent restarted). A client that closes the place showing a session calls `POST /api/sessions/:id/release`, recorded as `releasedAt`. Older hosts report no `endedBy`; then only release, branch facts and time apply.
+The host reports how each Pi ended as `endedBy` on the session: `quit`, `replaced`, `reload`, `signal`, `stopped` (PiFi stopped it), `crashed` or `lost` (the host agent restarted). A client that closes the place showing a session calls `POST /api/sessions/:id/release`, recorded as `releasedAt`. Older hosts report no `endedBy`; then only release, branch facts and time apply.
 
 The thresholds are in Settings > Sessions (`GET`/`PUT /api/settings/sessions`): `archiveEndedAfterDays` (setting row `sessionArchiveDays`, default 3, `0` turns the time rule off), `keepUnreadDays` (`sessionArchiveUnreadDays`, default 7) and `archiveWhenClosed` (`sessionArchiveOnLetGo`, default on). `GET /api/diagnostics` reports them under `sessions`.
 
@@ -77,13 +77,13 @@ Before archiving, the sweep (and every coordinator start) clears what older rele
 
 ## Logs
 
-The coordinator writes structured JSON (pino) to stdout. Set the level with `SWITCHYARD_LOG_LEVEL` (default `info`).
+The coordinator writes structured JSON (pino) to stdout. Set the level with `PIFI_LOG_LEVEL` (default `info`).
 
 ```
-docker compose logs -f switchyard
+docker compose logs -f pifi
 ```
 
-These fields are redacted and appear as `[redacted]`: `req.headers.authorization`, `req.headers.cookie`, and any nested `credential`, `token`, `keys`, `p256dh` or `auth` field. Sign-in and enrollment links contain a single-use token and are never written to the log: `pair` and `up` print them to your terminal only. Device links expire after 10 minutes, host enrollments after 30. A server without single sign-on and with no device or passkey logs and prints only the hint to run `switchyard pair`.
+These fields are redacted and appear as `[redacted]`: `req.headers.authorization`, `req.headers.cookie`, and any nested `credential`, `token`, `keys`, `p256dh` or `auth` field. Sign-in and enrollment links contain a single-use token and are never written to the log: `pair` and `up` print them to your terminal only. Device links expire after 10 minutes, host enrollments after 30. A server without single sign-on and with no device or passkey logs and prints only the hint to run `pifi pair`.
 
 ## Webhooks
 
@@ -114,7 +114,7 @@ Both are unauthenticated.
 
 The web app shows this under Settings > Diagnostics.
 
-`switchyard doctor` runs local checks and prints PASS, WARN or FAIL per line; it exits non-zero when any check fails:
+`pifi doctor` runs local checks and prints PASS, WARN or FAIL per line; it exits non-zero when any check fails:
 
 - Node >=24;
 - Pi installed and in the supported range (>=1.4.0 <1.8.0);
@@ -127,19 +127,19 @@ The web app shows this under Settings > Diagnostics.
 
 A missing Pi or git is a FAIL only on a machine with a host config; elsewhere (a pure client) it is a WARN. Not being signed in, an offline host and no push subscriptions are WARNs.
 
-`switchyard host status` reports this machine's host link (`--instance <name>` with `--config` and `--state-dir` for a second agent). It asks the coordinator about the link only with a client credential for that coordinator.
+`pifi host status` reports this machine's host link (`--instance <name>` with `--config` and `--state-dir` for a second agent). It asks the coordinator about the link only with a client credential for that coordinator.
 
 ## Upgrading
 
 1. Back up (`coordinator backup`).
-2. Change the image tag in `deploy/compose.yaml` (for example `ghcr.io/justmytwospence/switchyard:0.11.0` to the new release), then `docker compose pull && docker compose up -d` (from `deploy/`). From source, pull, rebuild and restart.
+2. Change the image tag in `deploy/compose.yaml` (for example `ghcr.io/justmytwospence/pifi:0.11.0` to the new release), then `docker compose pull && docker compose up -d` (from `deploy/`). From source, pull, rebuild and restart.
 3. Migrations apply automatically at start. If something goes wrong, stop the service and restore the backup with the previous image.
 
 **Repository catalog (schema 25).** Before deploying this migration, take a coordinator backup. Existing project IDs, checkouts, worktrees and sessions are preserved. Connect the GitHub App and grant it repositories to put matching Projects back in the active list. A host's one previous project folder becomes its checkout location; hosts with several previous folders need a location chosen in Settings. An old binary needs the pre-upgrade database to roll back. Restoring the database does not remove clones or undo changes made to a GitHub App installation.
 
 **To 0.21.** Migration 23 merges views and trackers into scopes and renames terminals to clients ([scopes.md](scopes.md#from-020), [clients.md](clients.md#from-020)). It is one-way: an older coordinator cannot open the database afterwards, so back up first, and restore that backup to go back. Daemons and browser tabs from 0.20 keep working until you upgrade them ([compatibility.md](compatibility.md#scopes-and-clients-021)); every client takes one fresh snapshot after the upgrade. The herdr and tmux plugins moved from `integrations/` to `modules/`: link or load them from the new path.
 
-Upgrade the coordinator before its hosts and CLIs: a coordinator works with hosts and clients one release older, not newer. Hosts are upgraded separately: `npm update -g @spencerboucher/switchyard`, then restart the installed service (`launchctl kickstart -k gui/$(id -u)/com.switchyard.host` on macOS, `systemctl --user restart switchyard-host` on Linux). Hosts and the coordinator reconnect on their own; running Pi sessions on a host stop when its agent restarts: sessions that were working show as interrupted until resumed; idle ones show as stopped and resume when you send to them.
+Upgrade the coordinator before its hosts and CLIs: a coordinator works with hosts and clients one release older, not newer. Hosts are upgraded separately: `npm update -g @spencerboucher/pifi`, then restart the installed service (`launchctl kickstart -k gui/$(id -u)/com.pifi.host` on macOS, `systemctl --user restart pifi-host` on Linux). Hosts and the coordinator reconnect on their own; running Pi sessions on a host stop when its agent restarts: sessions that were working show as interrupted until resumed; idle ones show as stopped and resume when you send to them.
 
 For policy-protected launches, upgrade hosts and Pi to the supported policy-capable range (`>=1.5.0 <1.8.0`) and verify the session's actual bridge protection state. Optional negotiation keeps older hosts browsable but does not protect their live Pi processes. Explicitly reload or restart old live sessions when appropriate; they are not silently replaced. Protected launches refuse unsupported hosts, and coordinator communication or policy evaluation failures block protected actions rather than allowing them. See [policies.md](policies.md).
 

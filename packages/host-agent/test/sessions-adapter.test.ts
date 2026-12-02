@@ -16,7 +16,7 @@ describe("adapter integration", () => {
   let work: { path: string; cleanup(): void };
   beforeAll(async () => {
     h = await startHarness({ script });
-    work = tempDir("switchyard-adapter-ws-");
+    work = tempDir("pifi-adapter-ws-");
     writeProjectAdapter(work.path);
   });
   afterAll(async () => {

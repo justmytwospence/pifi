@@ -1,10 +1,10 @@
-# Caddy obtains and renews the certificate for SWITCHYARD_DOMAIN by itself and forwards
+# Caddy obtains and renews the certificate for PIFI_DOMAIN by itself and forwards
 # WebSocket upgrades (/ws/client, /ws/host) without configuration.
 #
 # Do not add basic auth or forward auth here: host agents and installed apps cannot pass it,
-# and Switchyard has its own sign-in.
-{$SWITCHYARD_DOMAIN} {
-	reverse_proxy switchyard:7400 {
+# and PiFi has its own sign-in.
+{$PIFI_DOMAIN} {
+	reverse_proxy pifi:7400 {
 		# Stream transcript output as it arrives.
 		flush_interval -1
 	}

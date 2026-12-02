@@ -1,6 +1,6 @@
-# Switchyard host agent (systemd user unit). Written by `switchyard host install-service`.
+# PiFi host agent (systemd user unit). Written by `pifi host install-service`.
 [Unit]
-Description=Switchyard host agent
+Description=PiFi host agent
 After=network-online.target
 Wants=network-online.target
 

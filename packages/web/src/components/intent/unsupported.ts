@@ -1,9 +1,9 @@
-import type { Interaction, UINode } from "@switchyard/protocol";
+import type { Interaction, UINode } from "@pifi/protocol";
 
-export const UNSUPPORTED_FALLBACK_COPY = "This dialog can't be answered from Switchyard.";
+export const UNSUPPORTED_FALLBACK_COPY = "This dialog can't be answered from PiFi.";
 
 const LEGACY_TERMINAL_COPY =
-  "An extension is showing its own interface in this session's terminal. Open the terminal (switchyard tui) to answer it.";
+  "An extension is showing its own interface in this session's terminal. Open the terminal (pifi tui) to answer it.";
 const TERMINAL_COPY = "This dialog can only be answered in the terminal where Pi is running.";
 
 export interface UnsupportedAction {

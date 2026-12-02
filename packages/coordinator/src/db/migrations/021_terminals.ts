@@ -1,5 +1,5 @@
 /**
- * 021_terminals: surfaces become terminals, every herdr or tmux session Switchyard knows about,
+ * 021_terminals: surfaces become terminals, every herdr or tmux session PiFi knows about,
  * with a recorded binding (`mirror`: none, all or view). A surface that showed a view keeps it as
  * its recorded binding; one without a view records nothing, so its daemon may seed one once. The
  * durable `surface.*` events are renamed to `terminal.*`.

@@ -1,9 +1,9 @@
-import { SwitchyardError } from "@switchyard/protocol";
+import { PiFiError } from "@pifi/protocol";
 import type { FastifyRequest } from "fastify";
 
 /**
  * Fixed-window in-process limiter for public auth endpoints, keyed by client IP. `req.ip` honours
- * `X-Forwarded-For` only from `SWITCHYARD_TRUSTED_PROXIES`.
+ * `X-Forwarded-For` only from `PIFI_TRUSTED_PROXIES`.
  */
 export class RateLimiter {
   private readonly windows = new Map<string, { start: number; count: number }>();
@@ -31,7 +31,7 @@ export class RateLimiter {
   /** Throw `rate_limited` when the request's IP is over the limit. */
   check(req: FastifyRequest): void {
     if (!this.hit(req.ip)) {
-      throw new SwitchyardError("rate_limited", "Too many attempts; wait a minute and try again");
+      throw new PiFiError("rate_limited", "Too many attempts; wait a minute and try again");
     }
   }
 

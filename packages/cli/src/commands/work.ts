@@ -7,9 +7,9 @@ import type {
   Session,
   Task,
   TaskState,
-} from "@switchyard/protocol";
-import { PRIORITY_LABELS, TaskState as TaskStateSchema } from "@switchyard/protocol";
-import type { ApiClient } from "@switchyard/terminal";
+} from "@pifi/protocol";
+import { PRIORITY_LABELS, TaskState as TaskStateSchema } from "@pifi/protocol";
+import type { ApiClient } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { ago, type Ctx, connect, printList } from "../context.js";
 import { resolveHost } from "./hosts.js";

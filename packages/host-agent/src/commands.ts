@@ -3,8 +3,8 @@ import {
   HostCommand,
   type HostCommandType,
   type Receipt,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import {
   checkoutCommandError,
   checkoutCommandType,
@@ -120,7 +120,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
 
 /** Map any thrown value to a protocol error body. */
 export function toErrorBody(err: unknown): ErrorBody {
-  if (err instanceof SwitchyardError) return err.toBody();
+  if (err instanceof PiFiError) return err.toBody();
   if (err instanceof Error && err.name === "InteractionResponseError") {
     return { code: "invalid_request", message: err.message };
   }
@@ -409,7 +409,7 @@ export class CommandRouter {
             (c.controlRevision < control.controlRevision ||
               (control.controlMode === "human" && c.controlRevision <= control.controlRevision))
           ) {
-            throw new SwitchyardError(
+            throw new PiFiError(
               "stale_control",
               `Automation lost control of this session (revision ${c.controlRevision} < ${control.controlRevision}${control.controlMode === "human" ? ", human control" : ""})`,
               { controlRevision: control.controlRevision, controlMode: control.controlMode },
@@ -422,18 +422,18 @@ export class CommandRouter {
       case "session.deliverMessage": {
         const worker = this.opts.delivery;
         if (!worker)
-          throw new SwitchyardError(
+          throw new PiFiError(
             "unsupported_capability",
             "Message delivery worker is unavailable",
           );
         if (!sup.record(c.sessionId))
-          throw new SwitchyardError("not_found", `Session ${c.sessionId} not found`);
+          throw new PiFiError("not_found", `Session ${c.sessionId} not found`);
         // Acceptance only persists/reuses the job. The independent worker owns all Pi effects.
         return worker.accept(c);
       }
       case "session.messageStatus": {
         if (!this.opts.delivery)
-          throw new SwitchyardError(
+          throw new PiFiError(
             "unsupported_capability",
             "Message delivery worker is unavailable",
           );

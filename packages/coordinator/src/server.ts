@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import fastifyCookie from "@fastify/cookie";
 import fastifyWebsocket from "@fastify/websocket";
-import { DEFAULT_PORT, SwitchyardError } from "@switchyard/protocol";
+import { DEFAULT_PORT, PiFiError } from "@pifi/protocol";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { Logger } from "pino";
 import { AttentionService } from "./attention.js";
@@ -44,7 +44,7 @@ import { type Clock, Store } from "./store.js";
 import { TerminalHub } from "./terminal-hub.js";
 import { TerminalLogins } from "./terminal-login.js";
 
-/** Minimum length of `SWITCHYARD_HOST_ENROLL_SECRET`. */
+/** Minimum length of `PIFI_HOST_ENROLL_SECRET`. */
 export const MIN_HOST_ENROLL_SECRET_LENGTH = 32;
 
 export interface CreateCoordinatorOptions extends BuiltinOptions {
@@ -76,7 +76,7 @@ export interface CreateCoordinatorOptions extends BuiltinOptions {
   /** Owner sign-in through an OIDC provider. Needs at least one owner criterion. */
   oidc?: OidcConfig;
   /**
-   * No single sign-on at any public URL: browsers sign in only with `switchyard pair` links (and
+   * No single sign-on at any public URL: browsers sign in only with `pifi pair` links (and
    * passkeys added after one). For throwaway servers such as branch previews. Exclusive with `oidc`.
    */
   pairingOnly?: boolean;
@@ -86,8 +86,8 @@ export interface CreateCoordinatorOptions extends BuiltinOptions {
    */
   rateLimits?: false | { auth?: number; hosts?: number };
   /**
-   * Print "no device is signed in yet: run `switchyard pair`" to stderr when a server without
-   * single sign-on has no device or passkey (default true; `switchyard up` prints the link
+   * Print "no device is signed in yet: run `pifi pair`" to stderr when a server without
+   * single sign-on has no device or passkey (default true; `pifi up` prints the link
    * itself). It is always logged.
    */
   setupHint?: boolean;
@@ -173,37 +173,37 @@ function validateAuthOptions(opts: CreateCoordinatorOptions): void {
     opts.hostEnrollSecret !== undefined &&
     opts.hostEnrollSecret.length < MIN_HOST_ENROLL_SECRET_LENGTH
   ) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
-      `SWITCHYARD_HOST_ENROLL_SECRET must be at least ${MIN_HOST_ENROLL_SECRET_LENGTH} characters`,
+      `PIFI_HOST_ENROLL_SECRET must be at least ${MIN_HOST_ENROLL_SECRET_LENGTH} characters`,
     );
   }
   if (opts.sharedDomain && opts.publicUrl) {
     const host = new URL(opts.publicUrl).hostname;
     const d = opts.sharedDomain;
     if (host !== d && !host.endsWith(`.${d}`)) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
-        `SWITCHYARD_SHARED_DOMAIN (${d}) must be the public URL's host name or a parent domain of it`,
+        `PIFI_SHARED_DOMAIN (${d}) must be the public URL's host name or a parent domain of it`,
       );
     }
   }
   if (opts.pairingOnly && opts.oidc) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
-      "SWITCHYARD_PAIRING_ONLY and single sign-on (SWITCHYARD_OIDC_*) cannot both be set",
+      "PIFI_PAIRING_ONLY and single sign-on (PIFI_OIDC_*) cannot both be set",
     );
   }
   if (!opts.oidc && !opts.pairingOnly && opts.publicUrl && !isLoopbackUrl(opts.publicUrl)) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
-      `Single sign-on is required for ${opts.publicUrl}: set SWITCHYARD_OIDC_ISSUER, SWITCHYARD_OIDC_CLIENT_ID and an owner (SWITCHYARD_OIDC_OWNER_*), see docs/auth.md. Without single sign-on, Switchyard runs only at a localhost public URL. For a throwaway server signed into only with \`switchyard pair\` links, set SWITCHYARD_PAIRING_ONLY=true.`,
+      `Single sign-on is required for ${opts.publicUrl}: set PIFI_OIDC_ISSUER, PIFI_OIDC_CLIENT_ID and an owner (PIFI_OIDC_OWNER_*), see docs/auth.md. Without single sign-on, PiFi runs only at a localhost public URL. For a throwaway server signed into only with \`pifi pair\` links, set PIFI_PAIRING_ONLY=true.`,
     );
   }
   if (opts.oidc && !hasOwnerMatch(opts.oidc.owner)) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
-      "OIDC needs an owner match: set SWITCHYARD_OIDC_OWNER_SUBJECT, SWITCHYARD_OIDC_OWNER_EMAIL or SWITCHYARD_OIDC_OWNER_GROUP",
+      "OIDC needs an owner match: set PIFI_OIDC_OWNER_SUBJECT, PIFI_OIDC_OWNER_EMAIL or PIFI_OIDC_OWNER_GROUP",
     );
   }
 }
@@ -424,10 +424,10 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
       retentionTimer = setInterval(sweep, opts.retentionIntervalMs ?? 3_600_000);
       retentionTimer.unref();
       if (!config.oidc && auth.activeDeviceCount() === 0 && passkeys.count() === 0) {
-        log.info("no device signed in yet: run `switchyard pair` on this machine");
+        log.info("no device signed in yet: run `pifi pair` on this machine");
         if (opts.setupHint !== false) {
           process.stderr.write(
-            "No device is signed in yet. Run `switchyard pair` on this machine for a single-use sign-in link.\n",
+            "No device is signed in yet. Run `pifi pair` on this machine for a single-use sign-in link.\n",
           );
         }
       }

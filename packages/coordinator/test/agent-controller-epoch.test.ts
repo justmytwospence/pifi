@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type AgentRequestFrame, type Profile, Session } from "@switchyard/protocol";
+import { type AgentRequestFrame, type Profile, Session } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentService, type AgentServiceOptions } from "../src/agents/service.js";
 import { migrate, openDb } from "../src/db/index.js";
@@ -125,7 +125,7 @@ beforeEach(() => {
   );
   policies = new PolicyService({
     store,
-    publicUrl: "https://switchyard.test",
+    publicUrl: "https://pifi.test",
     evaluator: {
       validateRule: async () => ({ valid: true, returnType: "dyn" }),
       evaluateRules: async (rules) =>

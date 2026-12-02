@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enroll, type HostAgentHandle, runHostAgent, silentLogger } from "@switchyard/host-agent";
+import { enroll, type HostAgentHandle, runHostAgent, silentLogger } from "@pifi/host-agent";
 import type {
   CatalogRepository,
   EventEnvelope,
@@ -27,7 +27,7 @@ import type {
   ServerToClient,
   Session,
   Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   FakeRepositoryProvider,
   fixtureExtensionPath,
@@ -43,7 +43,7 @@ import {
   requirePi,
   startMockModel,
   type TempRepo,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 import { WebSocket } from "ws";
 import { PiTerminalProcess } from "../../../pi-runtime/dist/index.js";
 import { makeRuntimeTerminalScope } from "../../../pi-runtime/test/terminal-scope.js";
@@ -56,7 +56,7 @@ import {
 } from "../../src/index.js";
 import { attachFixtureCheckout, sharedPolicyEvaluator, syncFixtureProject } from "../helpers.js";
 
-const TEST_REPO = fixtureRepository("switchyard-fixture", "repo");
+const TEST_REPO = fixtureRepository("pifi-fixture", "repo");
 
 // ---- small utilities --------------------------------------------------------------------------
 
@@ -104,10 +104,10 @@ export function git(cwd: string, args: string[]): string {
     encoding: "utf8",
     env: {
       ...process.env,
-      GIT_AUTHOR_NAME: "Switchyard Test",
-      GIT_AUTHOR_EMAIL: "test@switchyard.invalid",
-      GIT_COMMITTER_NAME: "Switchyard Test",
-      GIT_COMMITTER_EMAIL: "test@switchyard.invalid",
+      GIT_AUTHOR_NAME: "PiFi Test",
+      GIT_AUTHOR_EMAIL: "test@pifi.invalid",
+      GIT_COMMITTER_NAME: "PiFi Test",
+      GIT_COMMITTER_EMAIL: "test@pifi.invalid",
       GIT_CONFIG_NOSYSTEM: "1",
     },
   });
@@ -138,7 +138,7 @@ export function sessionFiles(dir: string): string[] {
 
 // ---- mock model -------------------------------------------------------------------------------
 
-export const DONE_TEXT = "Finished the work.\nSWITCHYARD: DONE";
+export const DONE_TEXT = "Finished the work.\nPIFI: DONE";
 export const NO_MARKER_TEXT = "Still working on it.";
 
 function messageText(message: any): string {
@@ -155,7 +155,7 @@ function messageText(message: any): string {
  * after it (counted by tool results) performs step n:
  * - `select` / `confirm` / `gate`: call `fixture_select` / `fixture_confirm` / `fixture_gate`
  * - `slow:<ms>`: call `fixture_slow {ms}`
- * - `done`: answer with text ending in `SWITCHYARD: DONE`
+ * - `done`: answer with text ending in `PIFI: DONE`
  * - `talk`: answer with text without a marker
  * Without `STEPS:` the model answers without a marker.
  */
@@ -582,7 +582,7 @@ export class Integration {
     if (as.cookie) {
       const h: Record<string, string> = { cookie: as.cookie };
       if (method !== "GET" && method !== "HEAD") {
-        h["x-switchyard-request"] = "1";
+        h["x-pifi-request"] = "1";
         h.origin = this.url;
       }
       return h;

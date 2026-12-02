@@ -133,7 +133,7 @@ const ask = {
   verdict: "ASK",
   decisionId: "decision",
   interactionId: "interaction",
-  interactionUrl: "https://switchyard.test/approval/decision",
+  interactionUrl: "https://pifi.test/approval/decision",
 };
 const toolAsk = {
   type: "policy.required",

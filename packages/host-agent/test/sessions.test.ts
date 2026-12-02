@@ -1,6 +1,6 @@
 // @module-tag slow
-import type { HostCommand } from "@switchyard/protocol";
-import { makeRepo, type TempRepo } from "@switchyard/test-fixtures";
+import type { HostCommand } from "@pifi/protocol";
+import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROMPT_NOT_SENT, SESSION_LIVE_CONFLICT } from "../src/index.js";
 import { type HostHarness, mockProfile, startCommand, startHarness, waitFor } from "./helpers.js";

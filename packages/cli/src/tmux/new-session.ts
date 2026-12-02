@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { hostname } from "node:os";
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import type { ConnectionFlags } from "../config.js";
 import type { Ctx } from "../context.js";
 import { clientId, offMessage, pickerBinding, pinNote } from "../mirror/binding.js";
@@ -23,7 +23,7 @@ async function lastWindowWorkspace(st: MirrorState): Promise<string | undefined>
 }
 
 /**
- * `switchyard tmux new`: start a session from a tmux window. The window then becomes the
+ * `pifi tmux new`: start a session from a tmux window. The window then becomes the
  * session's window. Leaving the picker keeps a plain shell.
  */
 export async function tmuxNew(
@@ -31,7 +31,7 @@ export async function tmuxNew(
   flags: ConnectionFlags & { workspace?: string },
   io?: TerminalIO,
 ): Promise<void> {
-  ctx.err("Connecting to Switchyard…");
+  ctx.err("Connecting to PiFi…");
   const { client, state } = await loadMirrorState(ctx, flags);
   const name = await tmuxSessionName(ctx.env);
   const id = clientId("tmux", name, hostname());

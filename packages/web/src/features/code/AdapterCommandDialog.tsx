@@ -1,4 +1,4 @@
-import type { Panel } from "@switchyard/protocol";
+import type { Panel } from "@pifi/protocol";
 import { useEffect, useRef, useState } from "react";
 import { UINodeRenderer } from "../../components/intent/UINodeRenderer";
 import { Button } from "../../components/ui/Button";

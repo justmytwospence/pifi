@@ -1,5 +1,5 @@
 // @module-tag slow
-import { type Session, SwitchyardError } from "@switchyard/protocol";
+import { type Session, PiFiError } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../src/services.js";
 import {
@@ -220,7 +220,7 @@ describe("HostHub deferred beforeSend over real host connections", () => {
         calls++;
         const current = hub.negotiatedFeatures(hostId);
         if (!features.every((feature) => current.has(feature)))
-          throw new SwitchyardError("unsupported_capability", "Replacement lacks policy support");
+          throw new PiFiError("unsupported_capability", "Replacement lacks policy support");
         return deferred();
       };
       const pending = hub.request(hostId, prompt, { commandId, beforeSend: guard });
@@ -241,7 +241,7 @@ describe("HostHub deferred beforeSend over real host connections", () => {
   it("removes permanent guard failures and rejects every joined waiter without later replay", async () => {
     const { host, connect, hub, hostId } = await setup();
     let stale = false;
-    const error = new SwitchyardError("stale_control", "Root changed while waiting");
+    const error = new PiFiError("stale_control", "Root changed while waiting");
     const guard = vi.fn(() => {
       if (stale) throw error;
       return deferred();

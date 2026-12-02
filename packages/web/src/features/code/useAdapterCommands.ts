@@ -1,4 +1,4 @@
-import type { Panel } from "@switchyard/protocol";
+import type { Panel } from "@pifi/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { useContributions, useSyncStore } from "../../sync/store";
 import { useContributePalette } from "../palette/registry";

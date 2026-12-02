@@ -12,7 +12,7 @@ import {
   parseRepoIdentity,
   repoIdentityUrl,
   type Scope,
-  SwitchyardError,
+  PiFiError,
   type SyncedIssue,
   sourceBacklog,
   sourceFollow,
@@ -20,7 +20,7 @@ import {
   type Task,
   type TrackedIssue,
   trackedIssueId,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import {
   issueWorkBranch,
@@ -121,7 +121,7 @@ export function mergeSyncResults(parts: IssueSyncResult[]): IssueSyncResult {
 /**
  * Syncs each GitHub scope's issues into tracked issues and worktrees for their branches, and
  * keeps the scope's projects in step with the repositories its source covers; optionally moves
- * board cards. GitHub stays authoritative for the issues; Switchyard keeps a snapshot of each
+ * board cards. GitHub stays authoritative for the issues; PiFi keeps a snapshot of each
  * (`TrackedIssue`).
  */
 export class ScopeSourceService {
@@ -206,7 +206,7 @@ export class ScopeSourceService {
       current.number !== issue.number ||
       currentSource?.connectionId !== source.connectionId
     ) {
-      throw new SwitchyardError("conflict", "Issue or source changed while reading description");
+      throw new PiFiError("conflict", "Issue or source changed while reading description");
     }
     return IssueDescriptionResult.parse(raw);
   }
@@ -214,7 +214,7 @@ export class ScopeSourceService {
   /** A scope with a source, else a conflict. */
   private sourced(scopeId: string): GitHubScope {
     const scope = this.ctx.store.scopes.require(scopeId);
-    if (!scope.source) throw new SwitchyardError("conflict", "This scope has no source to sync");
+    if (!scope.source) throw new PiFiError("conflict", "This scope has no source to sync");
     return scope as GitHubScope;
   }
 
@@ -248,13 +248,13 @@ export class ScopeSourceService {
     method: "syncIssues" | "describeIssue" | "setIssueStatus",
   ) {
     if (!source.connectionId) {
-      throw new SwitchyardError("conflict", LEGACY_SOURCE_ERROR);
+      throw new PiFiError("conflict", LEGACY_SOURCE_ERROR);
     }
     const catalog = requireService(this.ctx, "catalog");
     catalog.resolveConnection(source.connectionId);
     const provider = catalog.provider;
     if (!provider?.[method]) {
-      throw new SwitchyardError("unsupported_capability", "GitHub provider is unavailable");
+      throw new PiFiError("unsupported_capability", "GitHub provider is unavailable");
     }
     return { connectionId: source.connectionId, provider };
   }
@@ -515,7 +515,7 @@ export class ScopeSourceService {
             beforeSend: () => {
               requireWorkProject(this.ctx, project.id);
               if (!projectMatchesIssue(store, issue)) {
-                throw new SwitchyardError(
+                throw new PiFiError(
                   "conflict",
                   "The issue repository changed; refresh the source",
                 );
@@ -524,7 +524,7 @@ export class ScopeSourceService {
           },
         );
         if (preparation?.ok !== true) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "The host did not confirm preparation of the linked remote branch",
           );
@@ -575,7 +575,7 @@ export class ScopeSourceService {
     const checkProject = () => {
       requireWorkProject(this.ctx, issue.projectId);
       if (!projectMatchesIssue(this.ctx.store, issue)) {
-        throw new SwitchyardError("conflict", "The issue repository changed; refresh the source");
+        throw new PiFiError("conflict", "The issue repository changed; refresh the source");
       }
     };
     checkProject();
@@ -622,7 +622,7 @@ export class ScopeSourceService {
       () => {
         const issue = store.issues.require(issueId);
         const source = this.sourced(issue.scopeId).source;
-        const refresh = () => new SwitchyardError("conflict", "Refresh the source before starting");
+        const refresh = () => new PiFiError("conflict", "Refresh the source before starting");
         const assertCurrent = () => {
           const current = store.issues.require(issueId);
           const live = this.sourced(current.scopeId).source;
@@ -640,10 +640,10 @@ export class ScopeSourceService {
         };
         const assertCanStart = () => {
           const live = this.sourced(issue.scopeId).source;
-          if (!live.connectionId) throw new SwitchyardError("conflict", LEGACY_SOURCE_ERROR);
+          if (!live.connectionId) throw new PiFiError("conflict", LEGACY_SOURCE_ERROR);
           if (!live.enabled || live.lastError !== null || !live.lastSyncedAt) throw refresh();
           if (store.issues.require(issueId).pullRequest?.state === "MERGED") {
-            throw new SwitchyardError("conflict", "This issue is merged");
+            throw new PiFiError("conflict", "This issue is merged");
           }
         };
         return {
@@ -677,7 +677,7 @@ export class ScopeSourceService {
               assertCanStart: () => {
                 assertCanStart();
                 if (fresh.pullRequest?.state === "MERGED") {
-                  throw new SwitchyardError("conflict", "This issue is merged");
+                  throw new PiFiError("conflict", "This issue is merged");
                 }
               },
             };
@@ -700,12 +700,12 @@ export class ScopeSourceService {
           issue.itemId !== initial.itemId ||
           !projectMatchesIssue(store, issue)
         ) {
-          throw new SwitchyardError("conflict", "The issue changed; refresh and try again");
+          throw new PiFiError("conflict", "The issue changed; refresh and try again");
         }
         requireWorkProject(this.ctx, issue.projectId);
         const ws = store.workspaces.require(workspaceId);
         const problem = issueLinkProblem(issue, ws, store.issues.list());
-        if (problem) throw new SwitchyardError("conflict", problem);
+        if (problem) throw new PiFiError("conflict", problem);
         const { branch, ambiguous } = issueWorkBranch(store, issue.projectId, issue);
         const siblings = trackedIssueLinks(store, issue.projectId, issue.itemId);
         if (
@@ -713,11 +713,11 @@ export class ScopeSourceService {
           ambiguous ||
           siblings.some((i) => remoteIssueBranches(i).length || i.pullRequest?.state === "MERGED")
         ) {
-          throw new SwitchyardError("conflict", "This issue already has a branch or pull request");
+          throw new PiFiError("conflict", "This issue already has a branch or pull request");
         }
         const other = store.listIssueWork(issue.projectId).find((w) => w.branch === ws.branch);
         if (other)
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             `This branch is already linked to #${other.number}`,
           );
@@ -753,11 +753,11 @@ export class ScopeSourceService {
           issue.itemId !== initial.itemId ||
           !projectMatchesIssue(store, issue)
         ) {
-          throw new SwitchyardError("conflict", "The issue changed; refresh and try again");
+          throw new PiFiError("conflict", "The issue changed; refresh and try again");
         }
         const link = issueWorkBranch(store, issue.projectId, issue);
         const problem = issueUnlinkProblem({ ...issue, branch: link.branch });
-        if (problem) throw new SwitchyardError("conflict", problem);
+        if (problem) throw new PiFiError("conflict", problem);
         if (
           link.ambiguous ||
           link.remote ||
@@ -765,13 +765,13 @@ export class ScopeSourceService {
             (i) => i.branches.length || i.pullRequest,
           )
         ) {
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "Resolve the GitHub or conflicting branch links before unlinking",
           );
         }
         if (pendingIssueSession(store, link.work, link.branch)) {
-          throw new SwitchyardError("conflict", "This worktree is still being created");
+          throw new PiFiError("conflict", "This worktree is still being created");
         }
         store.deleteIssueWork(issue.projectId, issue.itemId);
         work.projectLink(issue.projectId, issue.itemId, null, null);
@@ -785,12 +785,12 @@ export class ScopeSourceService {
     const { store } = this.ctx;
     const issue = store.issues.require(issueId);
     const board = issue.board;
-    if (!board) throw new SwitchyardError("invalid_request", "This issue has no board column");
+    if (!board) throw new PiFiError("invalid_request", "This issue has no board column");
     const source = this.sourced(issue.scopeId).source;
     if (!source.writeBack || !source.board)
-      throw new SwitchyardError("forbidden", "Write-back is off for this scope");
+      throw new PiFiError("forbidden", "Write-back is off for this scope");
     const option = board.options.find((o) => o.name.toLowerCase() === status.toLowerCase());
-    if (!option) throw new SwitchyardError("invalid_request", "Unknown column");
+    if (!option) throw new PiFiError("invalid_request", "Unknown column");
     const result = await this.requestMove(source, issue, option.id);
     if (result.status === "skipped") {
       const message =
@@ -801,7 +801,7 @@ export class ScopeSourceService {
             : sourceFollow(source) === "board"
               ? "This card is assigned to someone else"
               : `This card is no longer assigned to ${source.login ?? "the scope's GitHub user"}`;
-      throw new SwitchyardError("conflict", message);
+      throw new PiFiError("conflict", message);
     }
     return this.applyMove(issueId, option) ?? store.issues.require(issueId);
   }

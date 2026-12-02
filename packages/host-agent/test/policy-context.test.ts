@@ -25,7 +25,7 @@ describe("tool safety classification", () => {
   const classify = (command: string, branch: string | null = "main") =>
     classifyToolSafety("bash", { command }, root, root, branch);
   beforeEach(() => {
-    base = mkdtempSync(path.join(tmpdir(), "switchyard-policy-"));
+    base = mkdtempSync(path.join(tmpdir(), "pifi-policy-"));
     root = path.join(base, "workspace");
     mkdirSync(root);
     mkdirSync(path.join(root, "child"));

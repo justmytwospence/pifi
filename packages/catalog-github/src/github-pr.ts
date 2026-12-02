@@ -13,9 +13,9 @@ import {
   type GitHubThread,
   GitHubViewResult,
   type HostGitHub,
-  SwitchyardError,
+  PiFiError,
   type WorkspaceGitHub,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   type GitHubApiClient,
   GitHubApiError,
@@ -246,7 +246,7 @@ function prIdentity(
 }
 
 function fail(message: string): never {
-  throw new SwitchyardError("conflict", message);
+  throw new PiFiError("conflict", message);
 }
 
 function emptySnapshot(
@@ -279,7 +279,7 @@ function fitSnapshot(snapshot: WorkspaceGitHub): void {
   snapshot.checks = [];
   snapshot.threads = [];
   const fits = () => Buffer.byteLength(JSON.stringify(snapshot)) <= SNAPSHOT_BYTES - 64;
-  if (!fits()) throw new SwitchyardError("too_large", "GitHub snapshot metadata exceeds 512 KiB");
+  if (!fits()) throw new PiFiError("too_large", "GitHub snapshot metadata exceeds 512 KiB");
   for (const [items, target, flag] of [
     [checks, snapshot.checks, "checksComplete"],
     [threads, snapshot.threads, "threadsComplete"],
@@ -689,7 +689,7 @@ export async function viewPullRequest(
   const repository = GitHubRepository.parse(input.repository);
   const branch = input.branch;
   if (typeof branch !== "string" || !branch || branch.length > 255) {
-    throw new SwitchyardError("invalid_request", "Invalid branch name");
+    throw new PiFiError("invalid_request", "Invalid branch name");
   }
   const requestedHeadRepository = input.headRepository
     ? GitHubRepository.parse(input.headRepository)

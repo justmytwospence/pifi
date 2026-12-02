@@ -19,7 +19,7 @@ import type {
   Task,
   ThinkingLevel,
   TreeRow,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { apiGet, apiPost } from "../../sync/api";
 
 /** REST calls used by the Code feature (paths match packages/coordinator/src/routes). */

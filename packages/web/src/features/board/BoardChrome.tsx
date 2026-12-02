@@ -1,5 +1,5 @@
-import type { Priority } from "@switchyard/protocol";
-import { PRIORITY_LABELS } from "@switchyard/protocol";
+import type { Priority } from "@pifi/protocol";
+import { PRIORITY_LABELS } from "@pifi/protocol";
 import { CirclePause, CirclePlay, Filter, Search, X } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { ROUTES } from "../../app/routes";

@@ -5,8 +5,8 @@ import {
   AgentResultFrame,
   ErrorBody,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { z } from "zod";
 
 const Id = z.string().min(1).max(200);
@@ -182,7 +182,7 @@ export interface BridgeRequestOptions {
 
 function checkSize(record: unknown): void {
   if (Buffer.byteLength(JSON.stringify(record), "utf8") > AGENT_FRAME_MAX_BYTES)
-    throw new SwitchyardError("invalid_request", "Bridge frame exceeds 128 KiB");
+    throw new PiFiError("invalid_request", "Bridge frame exceeds 128 KiB");
 }
 
 /** Scripts mirror these records without importing workspace packages. Unknown records stay native. */
@@ -241,15 +241,15 @@ export class BridgeRequests {
     options: BridgeRequestOptions = {},
   ): Promise<T> {
     if (options.signal?.aborted)
-      return Promise.reject(new SwitchyardError("conflict", "Bridge request canceled"));
+      return Promise.reject(new PiFiError("conflict", "Bridge request canceled"));
     if (this.pending.size >= 256)
       return Promise.reject(
-        new SwitchyardError("rate_limited", "Too many pending bridge requests"),
+        new PiFiError("rate_limited", "Too many pending bridge requests"),
       );
     const timeoutMs = options.timeoutMs ?? 5000;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30000)
       return Promise.reject(
-        new SwitchyardError(
+        new PiFiError(
           "invalid_request",
           "Bridge timeout must be positive and at most 30 seconds",
         ),
@@ -258,17 +258,17 @@ export class BridgeRequests {
     let configuration: BridgeConfiguration | null = null;
     try {
       if (!this.hello)
-        throw new SwitchyardError("host_unreachable", "Bridge has not announced its identity");
+        throw new PiFiError("host_unreachable", "Bridge has not announced its identity");
       if (method === "configure") {
         configuration = BridgeConfiguration.parse(args);
         if (
           configuration.runtimeId !== this.hello.runtimeId ||
           configuration.nativeSessionId !== this.hello.nativeSessionId
         )
-          throw new SwitchyardError("conflict", "Configure does not match the latest bridge hello");
+          throw new PiFiError("conflict", "Configure does not match the latest bridge hello");
       }
       const identity = configuration ?? this.configuration;
-      if (!identity) throw new SwitchyardError("conflict", "Bridge is not configured");
+      if (!identity) throw new PiFiError("conflict", "Bridge is not configured");
       frame = BridgeCommand.parse({
         type: "bridge.command",
         requestId: `bridge-${randomUUID()}`,
@@ -282,7 +282,7 @@ export class BridgeRequests {
     } catch (error) {
       return Promise.reject(
         error instanceof z.ZodError
-          ? new SwitchyardError("invalid_request", "Invalid bridge command", error.issues)
+          ? new PiFiError("invalid_request", "Invalid bridge command", error.issues)
           : error,
       );
     }
@@ -300,11 +300,11 @@ export class BridgeRequests {
         p.cleanup();
         reject(error);
       };
-      const abort = () => fail(new SwitchyardError("conflict", "Bridge request canceled"));
+      const abort = () => fail(new PiFiError("conflict", "Bridge request canceled"));
       const timer = setTimeout(
         () =>
           fail(
-            new SwitchyardError(
+            new PiFiError(
               "timeout",
               `Bridge did not answer ${method} within ${timeoutMs} ms`,
             ),
@@ -347,14 +347,14 @@ export class BridgeRequests {
       if (p.method === "resources.snapshot") {
         const parsed = ResourceSnapshotData.safeParse(receipt.result);
         if (!parsed.success) {
-          p.reject(new SwitchyardError("invalid_request", "Invalid resource snapshot response"));
+          p.reject(new PiFiError("invalid_request", "Invalid resource snapshot response"));
           return;
         }
         p.resolve(parsed.data);
       } else p.resolve(receipt.result);
     } else
       p.reject(
-        new SwitchyardError(receipt.error.code, receipt.error.message, receipt.error.details),
+        new PiFiError(receipt.error.code, receipt.error.message, receipt.error.details),
       );
   }
 
@@ -363,7 +363,7 @@ export class BridgeRequests {
     this.hello = null;
     for (const p of this.pending.values()) {
       p.cleanup();
-      p.reject(new SwitchyardError("host_unreachable", reason));
+      p.reject(new PiFiError("host_unreachable", reason));
     }
     this.pending.clear();
   }

@@ -1,4 +1,4 @@
-import type { Interaction, InteractionResponse, UINode } from "@switchyard/protocol";
+import type { Interaction, InteractionResponse, UINode } from "@pifi/protocol";
 import { ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useBreakpoint } from "../../app/useBreakpoint";

@@ -1,7 +1,7 @@
-import { WorktreeDir } from "@switchyard/protocol";
+import { WorktreeDir } from "@pifi/protocol";
 
 export const WORKTREE_DIR_HINT =
-  "Inside the repository, for example .worktrees or .git/worktrees-switchyard";
+  "Inside the repository, for example .worktrees or .git/worktrees-pifi";
 
 /** Client-side check of a worktree folder (the coordinator and host validate again). */
 export function worktreeDirProblem(value: string): string | null {

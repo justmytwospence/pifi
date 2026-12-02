@@ -1,4 +1,4 @@
-import type { Occurrence } from "@switchyard/protocol";
+import type { Occurrence } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   curlExample,

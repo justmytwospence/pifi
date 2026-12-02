@@ -8,9 +8,9 @@ import {
   newId,
   type Project,
   type Session,
-  SwitchyardError,
+  PiFiError,
   type Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { z } from "zod";
 import type { CoordinatorContext } from "./context.js";
 import { githubForBranch } from "./github.js";
@@ -61,7 +61,7 @@ export function recordInspectedCheckout(
   return ctx.store.tx(() => {
     const existing = ctx.store.checkouts.list("host_id = ? AND path = ?", [hostId, info.root])[0];
     if (existing && existing.projectId !== projectId) {
-      throw new SwitchyardError("conflict", "This checkout belongs to another project");
+      throw new PiFiError("conflict", "This checkout belongs to another project");
     }
     if (existing?.commonDir === info.commonDir && existing.defaultBranch === info.defaultBranch)
       return existing;
@@ -157,14 +157,14 @@ export async function refreshCheckoutWorkspaces(
     opts.requiredWorktreePath !== undefined &&
     !list.some((wt) => wt.path === opts.requiredWorktreePath && !wt.bare && !wt.prunable)
   ) {
-    throw new SwitchyardError("conflict", "The worktree changed before discovery completed");
+    throw new PiFiError("conflict", "The worktree changed before discovery completed");
   }
   return ctx.store.tx(() => {
     opts.beforeRecord?.();
     if (opts.requiredWorktreePath !== undefined) {
       const existing = ctx.store.workspaceByPath(checkout.hostId, opts.requiredWorktreePath);
       if (existing && existing.checkoutId !== checkout.id) {
-        throw new SwitchyardError("conflict", "This workspace belongs to another checkout");
+        throw new PiFiError("conflict", "This workspace belongs to another checkout");
       }
     }
     const now = ctx.store.nowIso();
@@ -245,13 +245,13 @@ export async function removeWorkspace(
 ): Promise<void> {
   const ws = ctx.store.workspaces.require(id);
   if (ws.provenance === "main") {
-    throw new SwitchyardError("forbidden", "The main checkout cannot be removed");
+    throw new PiFiError("forbidden", "The main checkout cannot be removed");
   }
   const live = ctx.store.sessions
     .list("workspace_id = ? AND archived_at IS NULL", [id])
     .filter((s) => LIVE_RUNTIMES.includes(s.runtime));
   if (live.length > 0) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "workspace_active_sessions",
       "Stop the sessions in this workspace before removing it",
       { sessionIds: live.map((s) => s.id) },

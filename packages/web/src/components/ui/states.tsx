@@ -534,7 +534,7 @@ export function ErrorState({
 
 /** 8. Irrecoverable error with a diagnostics link. */
 export function FatalError({
-  title = "Switchyard cannot show this view",
+  title = "PiFi cannot show this view",
   error,
   diagnosticsHref = "/settings/diagnostics",
   className,

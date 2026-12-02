@@ -1,4 +1,4 @@
-import { GitHubLogsRequest, GitHubMergeRequest } from "@switchyard/protocol";
+import { GitHubLogsRequest, GitHubMergeRequest } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";

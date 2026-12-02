@@ -8,8 +8,8 @@ import {
   type AgentRequestFrame,
   type Profile,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageService } from "../src/agents/messages.js";
 import { AgentService, type AgentServiceOptions } from "../src/agents/service.js";
@@ -275,7 +275,7 @@ describe("D.9 restricted receipt lookup and replay", () => {
       vi.clearAllMocks();
       options.authorize = vi.fn(async () => ({ verdict: "DENY", reason: "New work denied" }));
       options.assertAuthorization = vi.fn(() => {
-        throw new SwitchyardError("stale_control", "Old authorization cannot be reused");
+        throw new PiFiError("stale_control", "Old authorization cannot be reused");
       });
       // Trusted context must not be recorded by either read-only path.
       const normalizedRequest = {
@@ -368,12 +368,12 @@ describe("D.9 restricted receipt lookup and replay", () => {
     "does not mistake %s/pending state for a final receipt",
     async (kind) => {
       options.authorize = vi.fn(async () => {
-        if (kind === "timeout") throw new SwitchyardError("timeout", "Coordinator unavailable");
+        if (kind === "timeout") throw new PiFiError("timeout", "Coordinator unavailable");
         return {
           verdict: "ASK",
           decisionId: "decision",
           interactionId: "interaction",
-          interactionUrl: "https://switchyard.test/code/caller",
+          interactionUrl: "https://pifi.test/code/caller",
         };
       });
       await service.handle("host", frame());
@@ -576,7 +576,7 @@ it("lost acknowledgement: a new coordinator/controller/runtime retrieves the sam
   function installPolicies() {
     policies = new PolicyService({
       store,
-      publicUrl: "https://switchyard.test",
+      publicUrl: "https://pifi.test",
       reconcileInputAttention: vi.fn(),
       hostPolicyConnection: () => ({
         connected: true,

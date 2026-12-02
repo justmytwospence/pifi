@@ -1,4 +1,4 @@
-import type { Project, Workspace } from "@switchyard/protocol";
+import type { Project, Workspace } from "@pifi/protocol";
 import {
   CircleCheck,
   CircleDashed,
@@ -20,7 +20,7 @@ import { apiPost, errorMessage, isApiError } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 
 const PROVENANCE_LABEL: Record<Workspace["provenance"], string> = {
-  managed: "Managed by Switchyard",
+  managed: "Managed by PiFi",
   discovered: "Discovered worktree",
   main: "Main checkout",
 };

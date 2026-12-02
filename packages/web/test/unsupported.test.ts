@@ -10,7 +10,7 @@ import { interaction } from "./fixtures";
 const RPC_COPY =
   "An extension opened a terminal-only dialog. In RPC mode Pi gave it no answer, so the extension continued without one.";
 const LEGACY_TERMINAL_COPY =
-  "An extension is showing its own interface in this session's terminal. Open the terminal (switchyard tui) to answer it.";
+  "An extension is showing its own interface in this session's terminal. Open the terminal (pifi tui) to answer it.";
 const TERMINAL_COPY = "This dialog can only be answered in the terminal where Pi is running.";
 
 const hostPresentation = {

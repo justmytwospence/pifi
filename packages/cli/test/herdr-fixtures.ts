@@ -1,4 +1,4 @@
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 
 export function session(id: string, over: Partial<Session> = {}): Session {
   return {

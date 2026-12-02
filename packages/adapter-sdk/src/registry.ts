@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AdapterInfo } from "@switchyard/protocol";
+import type { AdapterInfo } from "@pifi/protocol";
 import { satisfies } from "semver";
 import {
   adapterEntries,
@@ -24,16 +24,16 @@ import {
   TIER_ORDER,
 } from "./types.js";
 
-/** Project-tier adapters live in `<projectRoot>/.switchyard/adapters/<name>/`. */
-export const PROJECT_ADAPTER_DIR = join(".switchyard", "adapters");
+/** Project-tier adapters live in `<projectRoot>/.pifi/adapters/<name>/`. */
+export const PROJECT_ADAPTER_DIR = join(".pifi", "adapters");
 
 const FACTORY_TIMEOUT_MS = 10_000;
 
 export interface RegistryLoadOptions {
   projectRoot: string | null;
-  /** Default `~/.config/switchyard/adapters`. */
+  /** Default `~/.config/pifi/adapters`. */
   ownerDir?: string;
-  /** Pi package dirs whose package.json declares `switchyard.adapter` (see discoverPiPackages). */
+  /** Pi package dirs whose package.json declares `pifi.adapter` (see discoverPiPackages). */
   pluginPackageDirs?: string[];
   /** Effective inventory candidates, including records that must not be imported. Preferred. */
   pluginCandidates?: DiscoveredAdapterCandidate[];

@@ -2,8 +2,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Session } from "@switchyard/protocol";
-import { ApiClient } from "@switchyard/terminal";
+import type { Session } from "@pifi/protocol";
+import { ApiClient } from "@pifi/terminal";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MirrorState } from "../src/mirror/state.js";
 import type { TmuxEvent } from "../src/tmux/client.js";
@@ -24,7 +24,7 @@ function setup(sessions: Session[], windows: string[]) {
   const st: MirrorState = {
     sessions,
     workspaces: [],
-    projects: [{ id: "prj_sy", name: "switchyard" }] as any,
+    projects: [{ id: "prj_sy", name: "pifi" }] as any,
     hosts: [{ id: "hst_mac", name: "mac", capabilities: { terminal: true } }] as any,
     checkouts: [],
     scopes: [],
@@ -55,7 +55,7 @@ function setup(sessions: Session[], windows: string[]) {
     state: () => st,
     onStateChange: () => () => {},
     stateDir: dir,
-    launcherPath: "/state/switchyard-tmux",
+    launcherPath: "/state/pifi-tmux",
     log: () => {},
     exists: () => true,
     debounceMs: 0,
@@ -72,13 +72,13 @@ describe("TmuxDaemon", () => {
     const { daemon, runs } = setup([session("ses_1")], []);
     await daemon.reconcile();
     const nw = runs.find((r) => r[0] === "new-window")!;
-    expect(nw).toContain("switchyard · Title ses_1");
-    expect(nw.at(-1)).toBe("sh '/state/switchyard-tmux' 'pane' 'ses_1'");
-    expect(runs).toContainEqual(["set-option", "-w", "-t", "@9", "@switchyard_session", "ses_1"]);
+    expect(nw).toContain("pifi · Title ses_1");
+    expect(nw.at(-1)).toBe("sh '/state/pifi-tmux' 'pane' 'ses_1'");
+    expect(runs).toContainEqual(["set-option", "-w", "-t", "@9", "@pifi_session", "ses_1"]);
   });
 
   it("releases on a close it did not cause, but not one it did", async () => {
-    const name = "switchyard · Title ses_1";
+    const name = "pifi · Title ses_1";
     const { daemon, runs, api, emit } = setup([session("ses_1")], [line("@1", name, "ses_1")]);
     await daemon.start();
     await daemon.idle();
@@ -96,7 +96,7 @@ describe("TmuxDaemon", () => {
   });
 
   it("respawns a dead pane instead of archiving", async () => {
-    const name = "switchyard · Title ses_1";
+    const name = "pifi · Title ses_1";
     const { daemon, runs, api } = setup([session("ses_1")], [line("@1", name, "ses_1", "1")]);
     await daemon.reconcile();
     expect(runs.some((r) => r[0] === "respawn-pane" && r.includes("%1"))).toBe(true);
@@ -104,17 +104,17 @@ describe("TmuxDaemon", () => {
   });
 
   it("renames the session when the window is renamed, stripping the prefix", async () => {
-    const name = "switchyard · Title ses_1";
+    const name = "pifi · Title ses_1";
     const { daemon, api, emit } = setup([session("ses_1")], [line("@1", name, "ses_1")]);
     await daemon.start();
     await daemon.idle();
-    emit({ type: "window-renamed", windowId: "@1", name: "switchyard · New name" });
+    emit({ type: "window-renamed", windowId: "@1", name: "pifi · New name" });
     await new Promise((r) => setTimeout(r, 20));
     expect(api).toContainEqual({ path: "/api/sessions/ses_1/rename", body: { title: "New name" } });
   });
 
   it("shows a message when archiving conflicts", async () => {
-    const name = "switchyard · Title ses_1";
+    const name = "pifi · Title ses_1";
     const { daemon, runs, responses, emit } = setup(
       [session("ses_1")],
       [line("@1", name, "ses_1")],

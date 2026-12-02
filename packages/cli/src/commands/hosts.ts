@@ -1,12 +1,12 @@
-import type { Host } from "@switchyard/protocol";
-import type { ApiClient } from "@switchyard/terminal";
+import type { Host } from "@pifi/protocol";
+import type { ApiClient } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { type Ctx, connect, printList } from "../context.js";
 import type { ListFlags } from "./work.js";
 
 type LocationHost = Host & { checkoutRoot?: string | null };
 const guidance =
-  "Project folders and scanning have been retired. Projects come from your Git provider; use `switchyard hosts location <host>` to manage the checkout location.";
+  "Project folders and scanning have been retired. Projects come from your Git provider; use `pifi hosts location <host>` to manage the checkout location.";
 
 /** Accept a host id or a (case-insensitive) unique host name; revoked hosts are ignored. */
 export async function resolveHost(api: ApiClient, ref: string): Promise<LocationHost> {

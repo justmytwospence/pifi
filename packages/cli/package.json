@@ -1,5 +1,5 @@
 {
-  "name": "@switchyard/cli",
+  "name": "@pifi/cli",
   "version": "0.31.1",
   "license": "MIT",
   "private": true,
@@ -7,7 +7,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "switchyard": "./dist/main.js"
+    "pifi": "./dist/main.js"
   },
   "exports": {
     ".": {
@@ -19,12 +19,12 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@switchyard/catalog-github": "workspace:*",
-    "@switchyard/coordinator": "workspace:*",
-    "@switchyard/host-agent": "workspace:*",
-    "@switchyard/pi-runtime": "workspace:*",
-    "@switchyard/protocol": "workspace:*",
-    "@switchyard/terminal": "workspace:*",
+    "@pifi/catalog-github": "workspace:*",
+    "@pifi/coordinator": "workspace:*",
+    "@pifi/host-agent": "workspace:*",
+    "@pifi/pi-runtime": "workspace:*",
+    "@pifi/protocol": "workspace:*",
+    "@pifi/terminal": "workspace:*",
     "commander": "^15.0.0",
     "qrcode": "^1.5.4"
   },

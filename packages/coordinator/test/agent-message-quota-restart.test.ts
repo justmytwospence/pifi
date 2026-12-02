@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessageService } from "../src/agents/messages.js";
 import { migrate, openDb } from "../src/db/index.js";

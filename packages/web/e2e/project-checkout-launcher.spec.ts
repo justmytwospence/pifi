@@ -1,4 +1,4 @@
-import type { Checkout, Host, Workspace } from "@switchyard/protocol";
+import type { Checkout, Host, Workspace } from "@pifi/protocol";
 import { expect, test } from "./support";
 
 for (const phone of [false, true]) {
@@ -171,10 +171,10 @@ test("the Board routes an unplaced issue into preparation without starting work"
     itemId: "fixture-item",
     scopeId: "fixture-scope",
     projectId,
-    repository: "switchyard-e2e/demo",
+    repository: "pifi-e2e/demo",
     number: 27,
     title: "Prepare the issue checkout",
-    url: "https://github.com/switchyard-e2e/demo/issues/27",
+    url: "https://github.com/pifi-e2e/demo/issues/27",
     assignees: [],
     branches: [],
     branch: null,
@@ -195,7 +195,7 @@ test("the Board routes an unplaced issue into preparation without starting work"
     source: {
       kind: "github",
       hostId,
-      owner: "switchyard-e2e",
+      owner: "pifi-e2e",
       repositories: [issue.repository],
       login: "fixture",
       enabled: true,

@@ -1,8 +1,8 @@
 // @module-tag slow
 // @module-tag compat
 import { existsSync } from "node:fs";
-import type { TranscriptItem } from "@switchyard/protocol";
-import { type MockScript, when } from "@switchyard/test-fixtures";
+import type { TranscriptItem } from "@pifi/protocol";
+import { type MockScript, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,

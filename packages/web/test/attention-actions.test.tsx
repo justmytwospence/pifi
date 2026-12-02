@@ -78,7 +78,7 @@ describe("attention action help", () => {
         children: [
           {
             t: "text",
-            text: "An extension is showing its own interface in this session's terminal. Open the terminal (switchyard tui) to answer it.",
+            text: "An extension is showing its own interface in this session's terminal. Open the terminal (pifi tui) to answer it.",
           },
         ],
       },
@@ -113,7 +113,7 @@ describe("attention action help", () => {
       </MemoryRouter>,
     );
     const text = new DOMParser().parseFromString(html, "text/html").body.textContent;
-    expect(text).toContain("This dialog can't be answered from Switchyard.");
+    expect(text).toContain("This dialog can't be answered from PiFi.");
     expect(text).not.toContain("In RPC mode");
   });
 

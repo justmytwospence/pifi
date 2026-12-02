@@ -1,11 +1,11 @@
-# Switchyard coordinator image (hub mode). Build from the repo root:
-#   docker build -t switchyard:latest .
+# PiFi coordinator image (hub mode). Build from the repo root:
+#   docker build -t pifi:latest .
 # `--target web` builds the web app alone (Caddy on :8080).
 #
 # By default the image runs only the coordinator. Pi never runs in the coordinator: host agents
 # run it on the machines that own the repositories and credentials, and connect outbound. The
 # coordinator needs no Docker socket, no home directory mount and no Pi. The same image can also
-# run a host agent (`switchyard host run`) as a host container whose home is the machine's own.
+# run a host agent (`pifi host run`) as a host container whose home is the machine's own.
 
 # ---- build: install everything, compile every package and the web bundle ----------------------
 FROM node:26-bookworm-slim@sha256:bc0a2afd3b74ce12222fc8bab99271e66257f021078f5f4a5d687a77d280c1d9 AS build
@@ -37,7 +37,7 @@ RUN pnpm build
 # relative, so the tree can be copied as is.
 RUN rm -rf node_modules packages/*/node_modules
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    CI=true pnpm install --frozen-lockfile --prod --filter "@switchyard/cli..."
+    CI=true pnpm install --frozen-lockfile --prod --filter "@pifi/cli..."
 
 # ---- web: the web app alone behind Caddy, for deployments that serve it apart from the
 # coordinator and route /api, /ws and /adapter-frames to it (homelab's web-main and web-dev).
@@ -57,11 +57,11 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates openssh-client \
  && rm -rf /var/lib/apt/lists/*
 
-LABEL org.opencontainers.image.source="https://github.com/justmytwospence/switchyard"
+LABEL org.opencontainers.image.source="https://github.com/justmytwospence/pifi"
 
 ENV NODE_ENV=production \
-    SWITCHYARD_WEB_DIST=/app/packages/web/dist \
-    SWITCHYARD_DATA_DIR=/data
+    PIFI_WEB_DIST=/app/packages/web/dist \
+    PIFI_DATA_DIR=/data
 WORKDIR /app
 
 COPY --from=build --chown=node:node /app/package.json /app/pnpm-workspace.yaml ./
@@ -105,11 +105,11 @@ COPY --from=build --chown=node:node /app/packages/cli/package.json /app/packages
 COPY --from=build --chown=node:node /app/packages/cli/dist /app/packages/cli/dist
 COPY --from=build --chown=node:node /app/packages/cli/node_modules /app/packages/cli/node_modules
 
-# The web bundle served by the coordinator (SWITCHYARD_WEB_DIST).
+# The web bundle served by the coordinator (PIFI_WEB_DIST).
 COPY --from=build --chown=node:node /app/packages/web/dist /app/packages/web/dist
 
-# `switchyard` on PATH, for `docker exec` (pair, backup) and the host role.
-RUN ln -s /app/packages/cli/dist/main.js /usr/local/bin/switchyard \
+# `pifi` on PATH, for `docker exec` (pair, backup) and the host role.
+RUN ln -s /app/packages/cli/dist/main.js /usr/local/bin/pifi \
  && chmod +x /app/packages/cli/dist/main.js
 
 # Persistent state: coordinator.db, admin.token and coordinator.lock live here.

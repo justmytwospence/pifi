@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const name = "switchyard-plugin-development";
+const name = "pifi-plugin-development";
 const required = [
   "SKILL.md",
   "references/authoring.md",
@@ -91,7 +91,7 @@ export function validateSkill(skillDir, { lockFile, mirrorDir } = {}) {
     const entry = lock.skills?.[name];
     if (!entry) throw new Error(`${lockFile}: missing skill entry ${name}`);
     for (const [key, value] of Object.entries({
-      source: "justmytwospence/switchyard",
+      source: "justmytwospence/pifi",
       sourceType: "github",
       skillPath: `skills/${name}/SKILL.md`,
       computedHash: hash,

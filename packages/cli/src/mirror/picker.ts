@@ -281,7 +281,7 @@ export interface Frame {
 }
 
 function header(s: Style, frame: Frame): string[] {
-  const crumbs = ["Switchyard", ...frame.crumbs]
+  const crumbs = ["PiFi", ...frame.crumbs]
     .map((c, i) => (i === 0 ? paint(s, A.accent + A.bold, c) : paint(s, A.bold, c)))
     .join(paint(s, A.dim, " › "));
   return ["", ` ${crumbs}`, ""];

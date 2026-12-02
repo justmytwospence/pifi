@@ -18,10 +18,10 @@ export function options(args, env = process.env) {
   const currentSuite = flags.includes("--current-suite");
   if (env.CI && env.CI !== "false" && allowDirty)
     throw new Error("--allow-dirty is local-only; CI refuses it");
-  if ((allowDirty || currentSuite) && !env.SWITCHYARD_PI_PLUGINS_DIR) {
-    throw new Error("Development flags require explicit SWITCHYARD_PI_PLUGINS_DIR");
+  if ((allowDirty || currentSuite) && !env.PIFI_PI_PLUGINS_DIR) {
+    throw new Error("Development flags require explicit PIFI_PI_PLUGINS_DIR");
   }
-  if (env.SWITCHYARD_SKIP_REAL_PI === "1")
+  if (env.PIFI_SKIP_REAL_PI === "1")
     throw new Error("Required plugin compatibility cannot skip real Pi");
   return { allowDirty, currentSuite };
 }
@@ -45,7 +45,7 @@ export function validatePair(core, suite, pin, opts) {
   }
   if (!opts.allowDirty && (core.dirty || suite.dirty)) {
     throw new Error(
-      "Compatibility requires clean Switchyard and suite checkouts (local development: --allow-dirty)",
+      "Compatibility requires clean PiFi and suite checkouts (local development: --allow-dirty)",
     );
   }
   if (
@@ -64,20 +64,20 @@ export function main(args = process.argv.slice(2), env = process.env) {
   const pin = json(resolve(root, ".github/compat-pi-plugins.json"));
   // No moving refs or implicit installs: the default sibling must be at the recorded pin.
   // CI checks that commit out in RUNNER_TEMP and supplies its absolute directory.
-  const suite = checkout(env.SWITCHYARD_PI_PLUGINS_DIR || resolve(root, "../pi-plugins"));
+  const suite = checkout(env.PIFI_PI_PLUGINS_DIR || resolve(root, "../pi-plugins"));
   const core = checkout(root);
   validatePair(core, suite, pin, opts);
   realpathSync(resolve(root, "packages/adapter-sdk/dist/index.js"));
   realpathSync(resolve(root, "packages/host-agent/dist/index.js"));
-  const piBin = env.SWITCHYARD_PI_BIN || "pi";
+  const piBin = env.PIFI_PI_BIN || "pi";
   const childEnv = {
     ...env,
     PI_OFFLINE: "1",
     PI_SKIP_VERSION_CHECK: "1",
     PI_TELEMETRY: "0",
-    SWITCHYARD_REQUIRE_PI_PLUGINS: "1",
-    SWITCHYARD_PI_PLUGINS_DIR: suite.dir,
-    SWITCHYARD_SKIP_REAL_PI: "0",
+    PIFI_REQUIRE_PI_PLUGINS: "1",
+    PIFI_PI_PLUGINS_DIR: suite.dir,
+    PIFI_SKIP_REAL_PI: "0",
   };
   for (const key of [
     "TYPESAFE_API_KEY",
@@ -95,7 +95,7 @@ export function main(args = process.argv.slice(2), env = process.env) {
   console.log(
     JSON.stringify(
       {
-        switchyard: core,
+        pifi: core,
         suite,
         piBin,
         piVersion,

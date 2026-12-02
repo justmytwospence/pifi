@@ -1,4 +1,4 @@
-import type { CompletionItem } from "@switchyard/protocol";
+import type { CompletionItem } from "@pifi/protocol";
 import { useEffect, useState } from "react";
 import { codeApi } from "./api";
 import { completionEligible } from "./model";

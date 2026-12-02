@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ApiClient } from "@switchyard/terminal";
+import type { ApiClient } from "@pifi/terminal";
 import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
 import { closedPaneSession, LIVE_RUNTIMES, primaryIds, scopedSessions } from "../mirror/state.js";
@@ -31,7 +31,7 @@ export interface DaemonDeps {
   call: HerdrCall;
   subscribe: typeof herdrSubscribe;
   api: ApiClient;
-  /** Switchyard's state, null until the first sync. */
+  /** PiFi's state, null until the first sync. */
   state: () => MirrorState | null;
   onStateChange: (fn: () => void) => () => void;
   /** What it mirrors: a scope, null for everything, "off" for nothing (idle). */
@@ -56,8 +56,8 @@ export interface DaemonDeps {
 const TRANSIENT_MS = 10_000;
 
 /**
- * Keeps a paired herdr session a mirror of Switchyard: a space per workspace, a tab per session.
- * Reconciles on Switchyard changes, herdr events and a timer, one at a time.
+ * Keeps a paired herdr session a mirror of PiFi: a space per workspace, a tab per session.
+ * Reconciles on PiFi changes, herdr events and a timer, one at a time.
  */
 export class MirrorDaemon {
   private readonly mem: MirrorMemory = emptyMemory();
@@ -531,7 +531,7 @@ export class MirrorDaemon {
       }
       if (r.notice) {
         await this.deps
-          .call("notification.show", { title: "Switchyard", body: r.notice, sound: "none" })
+          .call("notification.show", { title: "PiFi", body: r.notice, sound: "none" })
           .catch(() => {});
         this.deps.log(`kept ${sessionId}: ${r.notice}`);
       }

@@ -2,7 +2,7 @@
 
 These examples are for adapter authors, not production integrations. `hello` targets a fictional `pi-hello` extension; its target entrypoint metadata is illustrative. Nothing loads it automatically.
 
-From the Switchyard repository root:
+From the PiFi repository root:
 
 ```sh
 pnpm build

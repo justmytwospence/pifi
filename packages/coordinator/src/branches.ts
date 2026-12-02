@@ -3,8 +3,8 @@ import {
   type OpenBranchRequest,
   primarySession,
   type Session,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { createSession, pinIfOutsideScope } from "./sessions/service.js";
 import { requireWorkProject } from "./work-projects.js";
@@ -62,13 +62,13 @@ export function branchPlacement(
       : undefined;
   const hostId =
     input.hostId ?? busiest?.hostId ?? matches[0]?.hostId ?? defaultHost ?? checkouts[0]?.hostId;
-  if (!hostId) throw new SwitchyardError("conflict", "Prepare a checkout before opening a branch");
+  if (!hostId) throw new PiFiError("conflict", "Prepare a checkout before opening a branch");
   const workspace = matches.find((w) => w.hostId === hostId);
   const checkout =
     checkouts.find((c) => c.hostId === hostId && c.id === workspace?.checkoutId) ??
     checkouts.find((c) => c.hostId === hostId);
   if (!checkout) {
-    throw new SwitchyardError("conflict", "Prepare a checkout on this host", { hostId });
+    throw new PiFiError("conflict", "Prepare a checkout on this host", { hostId });
   }
   return { project, checkout, workspace };
 }
@@ -99,7 +99,7 @@ export async function openBranch(
       .find((w) => w.branch === input.branch);
   }
   if (ws && issue?.freshAllocation) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       "A worktree appeared on the proposed issue branch; refresh before opening it",
     );
@@ -132,7 +132,7 @@ export async function openBranch(
         { timeoutMs: 60_000, beforeSend: beforeProvision },
       );
       if ("requireRemoteBranch" in input && input.requireRemoteBranch && preparation?.ok !== true) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "conflict",
           "The host did not confirm preparation of the linked remote branch",
         );

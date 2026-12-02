@@ -28,9 +28,9 @@ export const tmuxRun: TmuxRun = (args) =>
     });
   });
 
-/** The tmux session this process belongs to: the launcher's, else the current one, else "switchyard". */
+/** The tmux session this process belongs to: the launcher's, else the current one, else "pifi". */
 export async function tmuxSessionName(env: Env = process.env, run: TmuxRun = tmuxRun) {
-  if (env.SWITCHYARD_TMUX_SESSION) return env.SWITCHYARD_TMUX_SESSION;
+  if (env.PIFI_TMUX_SESSION) return env.PIFI_TMUX_SESSION;
   if (env.TMUX) {
     try {
       const name = (await run(["display-message", "-p", "#S"])).trim();
@@ -39,7 +39,7 @@ export async function tmuxSessionName(env: Env = process.env, run: TmuxRun = tmu
       // fall through
     }
   }
-  return "switchyard";
+  return "pifi";
 }
 
 /** A session id (`$3`) targets as is; a name needs the exact-match `=` prefix. */

@@ -1,4 +1,4 @@
-import { type CommandView, isLiveRuntime, type Session } from "@switchyard/protocol";
+import { type CommandView, isLiveRuntime, type Session } from "@pifi/protocol";
 import {
   ArrowUp,
   Camera,
@@ -757,7 +757,7 @@ export function Composer({
         )}
 
         <div className={compact ? "hidden" : "contents"}>
-          {/* Everything plugins report sits here, above the box; the line under it is Switchyard's own. */}
+          {/* Everything plugins report sits here, above the box; the line under it is PiFi's own. */}
           {activityTrackers.length +
             controlTrackers.length +
             metricTrackers.length +
@@ -1450,7 +1450,7 @@ function SlashHint({ onClose, className }: { onClose?: () => void; className?: s
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 text-sm">
           Text starting with <code className="font-mono">/</code> is sent to Pi as a command
-          (extension commands and prompt templates). Switchyard does not list Pi&apos;s commands;
+          (extension commands and prompt templates). PiFi does not list Pi&apos;s commands;
           type the command name.
         </p>
         {onClose && (

@@ -1,5 +1,5 @@
 // @module-tag slow
-import { SwitchyardError } from "@switchyard/protocol";
+import { PiFiError } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../src/services.js";
 import { pauseRunForPolicy, returnToAutomation, takeover } from "../src/sessions/control.js";
@@ -204,7 +204,7 @@ describe("D.6 durable continuation send authority", () => {
   it("turns even a forbidden proof failure into a safe pause, not final run failure", async () => {
     const { store, run, sessionId } = await setup();
     vi.spyOn(policies(), "checkReservedContinuation").mockImplementationOnce(() => {
-      throw new SwitchyardError("forbidden", "Root task ended");
+      throw new PiFiError("forbidden", "Root task ended");
     });
     await settle(sessionId);
     expect(prompts()).toHaveLength(0);
@@ -465,7 +465,7 @@ describe("D.6 durable continuation send authority", () => {
   it("never retries or refunds when the final proof rejects at the first send", async () => {
     const { store, run, sessionId } = await setup();
     vi.spyOn(policies(), "checkReservedContinuation").mockImplementationOnce(() => {
-      throw new SwitchyardError("stale_control", "Proof revoked");
+      throw new PiFiError("stale_control", "Proof revoked");
     });
     await settle(sessionId);
     await expectPaused(run.id, false);

@@ -9,8 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TranscriptItem } from "@switchyard/protocol";
-import { piBin, when } from "@switchyard/test-fixtures";
+import { TranscriptItem } from "@pifi/protocol";
+import { piBin, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   entriesToMessages,
@@ -122,7 +122,7 @@ describe("session names", () => {
   };
 
   it("reads the latest name from the tail, falls back to the whole file, and caches", async () => {
-    const root = mkdtempSync(join(tmpdir(), "switchyard-names-"));
+    const root = mkdtempSync(join(tmpdir(), "pifi-names-"));
     try {
       const file = join(root, "n1.jsonl");
       writeFileSync(file, header("n1") + info("A") + filler());

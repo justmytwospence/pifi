@@ -1,4 +1,4 @@
-import { looksLikeToolPayload } from "@switchyard/protocol";
+import { looksLikeToolPayload } from "@pifi/protocol";
 
 export type ToolPayloadPart =
   | { kind: "data"; value: unknown }

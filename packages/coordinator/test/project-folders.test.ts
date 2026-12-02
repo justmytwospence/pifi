@@ -1,5 +1,5 @@
 // @module-tag slow
-import { FakeRepositoryProvider, fixtureRepository } from "@switchyard/test-fixtures";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   enrollHost,

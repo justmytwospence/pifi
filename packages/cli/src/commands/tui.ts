@@ -1,5 +1,5 @@
-import type { Session } from "@switchyard/protocol";
-import { runRawTerminal } from "@switchyard/terminal";
+import type { Session } from "@pifi/protocol";
+import { runRawTerminal } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { type Ctx, connect } from "../context.js";
 
@@ -8,7 +8,7 @@ const LIVE = new Set(["starting", "idle", "running", "waiting_input"]);
 export const DETACHED_MESSAGE = "Detached; the session keeps running.";
 
 /**
- * `switchyard tui <sessionId>`: open the session's Pi terminal (terminal sessions only), resuming
+ * `pifi tui <sessionId>`: open the session's Pi terminal (terminal sessions only), resuming
  * a stopped session first. Ctrl+] detaches.
  */
 export async function tuiCommand(

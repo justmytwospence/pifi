@@ -1,12 +1,12 @@
-import type { Task } from "@switchyard/protocol";
+import type { Task } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { session } from "../../terminal/test/fixtures.js";
-import { ApiRequestError, SwitchyardClient, WaitError } from "../src/index.js";
+import { ApiRequestError, PiFiClient, WaitError } from "../src/index.js";
 
 const task = (over: Partial<Task> = {}) => ({ id: "task", state: "backlog", ...over }) as Task;
 const url = "http://fixture";
 function fixture(fetch: (input: string, init?: RequestInit) => Promise<Response>) {
-  return new SwitchyardClient({ coordinatorUrl: url, credential: "secret", fetch });
+  return new PiFiClient({ coordinatorUrl: url, credential: "secret", fetch });
 }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 

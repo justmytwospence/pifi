@@ -1,4 +1,4 @@
-import { CLIENT_CAPABILITIES } from "@switchyard/protocol";
+import { CLIENT_CAPABILITIES } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECT_TIMEOUT_MS, RESUME_PONG_TIMEOUT_MS, SyncClient } from "../src/sync/client";
 import { useSyncStore } from "../src/sync/store";

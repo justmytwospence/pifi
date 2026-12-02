@@ -17,20 +17,20 @@ import { clientConfigPath, defaultDataDir } from "../src/paths.js";
 import { stubFetch, testCtx } from "./helpers.js";
 
 describe("paths and options", () => {
-  it("lets SWITCHYARD_CLIENT_CONFIG choose the client config", () => {
-    expect(clientConfigPath({}, "/home/me")).toBe("/home/me/.config/switchyard/client.json");
-    expect(clientConfigPath({ SWITCHYARD_CLIENT_CONFIG: "/x/dev.json" }, "/home/me")).toBe(
+  it("lets PIFI_CLIENT_CONFIG choose the client config", () => {
+    expect(clientConfigPath({}, "/home/me")).toBe("/home/me/.config/pifi/client.json");
+    expect(clientConfigPath({ PIFI_CLIENT_CONFIG: "/x/dev.json" }, "/home/me")).toBe(
       "/x/dev.json",
     );
   });
 
   it("defaults the data dir per platform", () => {
     expect(defaultDataDir({}, "darwin", "/Users/me")).toBe(
-      "/Users/me/Library/Application Support/switchyard/coordinator",
+      "/Users/me/Library/Application Support/pifi/coordinator",
     );
-    expect(defaultDataDir({}, "linux", "/home/me")).toBe("/home/me/.local/share/switchyard");
-    expect(defaultDataDir({ XDG_DATA_HOME: "/xdg" }, "linux", "/home/me")).toBe("/xdg/switchyard");
-    expect(defaultDataDir({ SWITCHYARD_DATA_DIR: "/data" }, "linux", "/home/me")).toBe("/data");
+    expect(defaultDataDir({}, "linux", "/home/me")).toBe("/home/me/.local/share/pifi");
+    expect(defaultDataDir({ XDG_DATA_HOME: "/xdg" }, "linux", "/home/me")).toBe("/xdg/pifi");
+    expect(defaultDataDir({ PIFI_DATA_DIR: "/data" }, "linux", "/home/me")).toBe("/data");
   });
 
   it("accepts single-label wildcard trusted origins and rejects other patterns", () => {
@@ -43,12 +43,12 @@ describe("paths and options", () => {
     }
   });
 
-  it("reads SWITCHYARD_SHARED_DOMAIN lowercased and rejects a malformed one", () => {
-    expect(authOptionsFromEnv({ SWITCHYARD_SHARED_DOMAIN: "Switchyard.Example.com" })).toEqual({
-      sharedDomain: "switchyard.example.com",
+  it("reads PIFI_SHARED_DOMAIN lowercased and rejects a malformed one", () => {
+    expect(authOptionsFromEnv({ PIFI_SHARED_DOMAIN: "PiFi.Example.com" })).toEqual({
+      sharedDomain: "pifi.example.com",
     });
-    expect(() => authOptionsFromEnv({ SWITCHYARD_SHARED_DOMAIN: "localhost" })).toThrow(
-      /SWITCHYARD_SHARED_DOMAIN must be a domain name/,
+    expect(() => authOptionsFromEnv({ PIFI_SHARED_DOMAIN: "localhost" })).toThrow(
+      /PIFI_SHARED_DOMAIN must be a domain name/,
     );
   });
 
@@ -62,13 +62,13 @@ describe("paths and options", () => {
     expect(localUrlFor({ host: "::1" }, 7400)).toBe("http://[::1]:7400");
   });
 
-  it("reads coordinator settings from flags, then SWITCHYARD_* env", () => {
+  it("reads coordinator settings from flags, then PIFI_* env", () => {
     const env = {
-      SWITCHYARD_DATA_DIR: "/data",
-      SWITCHYARD_LISTEN: "127.0.0.1:9000",
-      SWITCHYARD_PUBLIC_URL: "https://sy.example.com",
-      SWITCHYARD_TRUSTED_ORIGINS: "https://sy.example.com, https://alt.example.com/",
-      SWITCHYARD_WEB_DIST: "/web",
+      PIFI_DATA_DIR: "/data",
+      PIFI_LISTEN: "127.0.0.1:9000",
+      PIFI_PUBLIC_URL: "https://sy.example.com",
+      PIFI_TRUSTED_ORIGINS: "https://sy.example.com, https://alt.example.com/",
+      PIFI_WEB_DIST: "/web",
     };
     expect(coordinatorOptions({}, env)).toEqual({
       dataDir: "/data",
@@ -84,12 +84,12 @@ describe("paths and options", () => {
     expect(() => coordinatorOptions({ publicUrl: "sy.example.com" }, {})).toThrow(/http/);
   });
 
-  it("reads SWITCHYARD_PAIRING_ONLY as a boolean", () => {
-    expect(authOptionsFromEnv({ SWITCHYARD_PAIRING_ONLY: "true" })).toEqual({ pairingOnly: true });
-    expect(authOptionsFromEnv({ SWITCHYARD_PAIRING_ONLY: "1" })).toEqual({ pairingOnly: true });
-    expect(authOptionsFromEnv({ SWITCHYARD_PAIRING_ONLY: "0" })).toEqual({});
-    expect(authOptionsFromEnv({ SWITCHYARD_PAIRING_ONLY: "false" })).toEqual({});
-    expect(() => authOptionsFromEnv({ SWITCHYARD_PAIRING_ONLY: "maybe" })).toThrow(
+  it("reads PIFI_PAIRING_ONLY as a boolean", () => {
+    expect(authOptionsFromEnv({ PIFI_PAIRING_ONLY: "true" })).toEqual({ pairingOnly: true });
+    expect(authOptionsFromEnv({ PIFI_PAIRING_ONLY: "1" })).toEqual({ pairingOnly: true });
+    expect(authOptionsFromEnv({ PIFI_PAIRING_ONLY: "0" })).toEqual({});
+    expect(authOptionsFromEnv({ PIFI_PAIRING_ONLY: "false" })).toEqual({});
+    expect(() => authOptionsFromEnv({ PIFI_PAIRING_ONLY: "maybe" })).toThrow(
       /must be true or false/,
     );
   });
@@ -97,19 +97,19 @@ describe("paths and options", () => {
   it("reads the host secret, trusted proxies and OIDC from env", () => {
     expect(authOptionsFromEnv({})).toEqual({});
     const env = {
-      SWITCHYARD_HOST_ENROLL_SECRET: "s".repeat(40),
-      SWITCHYARD_TRUSTED_PROXIES: "172.18.0.0/16, 10.0.0.2",
-      SWITCHYARD_OIDC_ISSUER: "https://auth.example.com",
-      SWITCHYARD_OIDC_CLIENT_ID: "switchyard",
-      SWITCHYARD_OIDC_CLIENT_SECRET: "cs",
-      SWITCHYARD_OIDC_OWNER_EMAIL: "me@example.com",
+      PIFI_HOST_ENROLL_SECRET: "s".repeat(40),
+      PIFI_TRUSTED_PROXIES: "172.18.0.0/16, 10.0.0.2",
+      PIFI_OIDC_ISSUER: "https://auth.example.com",
+      PIFI_OIDC_CLIENT_ID: "pifi",
+      PIFI_OIDC_CLIENT_SECRET: "cs",
+      PIFI_OIDC_OWNER_EMAIL: "me@example.com",
     };
-    expect(coordinatorOptions({}, { ...env, SWITCHYARD_DATA_DIR: "/data" })).toMatchObject({
+    expect(coordinatorOptions({}, { ...env, PIFI_DATA_DIR: "/data" })).toMatchObject({
       hostEnrollSecret: "s".repeat(40),
       trustedProxies: ["172.18.0.0/16", "10.0.0.2"],
       oidc: {
         issuer: "https://auth.example.com",
-        clientId: "switchyard",
+        clientId: "pifi",
         clientSecret: "cs",
         label: "Sign in with single sign-on",
         scopes: "openid profile email groups",
@@ -117,23 +117,23 @@ describe("paths and options", () => {
       },
     });
     const custom = authOptionsFromEnv({
-      SWITCHYARD_OIDC_ISSUER: "https://auth.example.com",
-      SWITCHYARD_OIDC_CLIENT_ID: "switchyard",
-      SWITCHYARD_OIDC_LABEL: "Sign in with Authelia",
-      SWITCHYARD_OIDC_SCOPES: "openid email",
-      SWITCHYARD_OIDC_OWNER_SUBJECT: "abc",
-      SWITCHYARD_OIDC_OWNER_GROUP: "admins",
+      PIFI_OIDC_ISSUER: "https://auth.example.com",
+      PIFI_OIDC_CLIENT_ID: "pifi",
+      PIFI_OIDC_LABEL: "Sign in with Authelia",
+      PIFI_OIDC_SCOPES: "openid email",
+      PIFI_OIDC_OWNER_SUBJECT: "abc",
+      PIFI_OIDC_OWNER_GROUP: "admins",
     });
     expect(custom.oidc).toEqual({
       issuer: "https://auth.example.com",
-      clientId: "switchyard",
+      clientId: "pifi",
       clientSecret: null,
       label: "Sign in with Authelia",
       scopes: "openid email",
       owner: { subject: "abc", email: null, group: "admins" },
     });
-    expect(() => authOptionsFromEnv({ SWITCHYARD_OIDC_ISSUER: "https://a" })).toThrow(
-      /SWITCHYARD_OIDC_CLIENT_ID/,
+    expect(() => authOptionsFromEnv({ PIFI_OIDC_ISSUER: "https://a" })).toThrow(
+      /PIFI_OIDC_CLIENT_ID/,
     );
   });
 
@@ -158,7 +158,7 @@ describe("credentials", () => {
     const ctx = testCtx(fetch);
     const paths = ctx.paths!;
     expect(() => resolveConnection({}, {}, paths)).toThrow(
-      "Not signed in. Run `switchyard login --coordinator <url>`, or set SWITCHYARD_URL and SWITCHYARD_TOKEN.",
+      "Not signed in. Run `pifi login --coordinator <url>`, or set PIFI_URL and PIFI_TOKEN.",
     );
     mkdirSync(paths.dataDir!, { recursive: true });
     writeFileSync(join(paths.dataDir!, "admin.token"), "admintok\n");
@@ -178,7 +178,7 @@ describe("credentials", () => {
       source: "client.json",
     });
     expect(
-      resolveConnection({}, { SWITCHYARD_URL: "https://env", SWITCHYARD_TOKEN: "envtok" }, paths),
+      resolveConnection({}, { PIFI_URL: "https://env", PIFI_TOKEN: "envtok" }, paths),
     ).toMatchObject({ url: "https://env", credential: "envtok", source: "env" });
     expect(
       resolveConnection({ coordinator: "https://f", credential: "ftok" }, {}, paths),
@@ -195,12 +195,12 @@ describe("credentials", () => {
     writeFileSync(join(paths.dataDir!, "admin.token"), "admintok\n");
     writeEndpoint(paths.dataDir!, { localUrl: "http://127.0.0.1:7499", publicUrl: "x" });
     const refused =
-      "Not signed in to https://remote.example; run `switchyard login --coordinator https://remote.example`";
+      "Not signed in to https://remote.example; run `pifi login --coordinator https://remote.example`";
     expect(() => resolveConnection({ coordinator: "https://remote.example" }, {}, paths)).toThrow(
       refused,
     );
     expect(() =>
-      resolveConnection({}, { SWITCHYARD_URL: "https://remote.example" }, paths),
+      resolveConnection({}, { PIFI_URL: "https://remote.example" }, paths),
     ).toThrow(refused);
     expect(resolveConnection({ coordinator: "http://localhost:9999" }, {}, paths)).toEqual({
       url: "http://localhost:9999",
@@ -220,14 +220,14 @@ describe("credentials", () => {
     });
   });
 
-  it("SWITCHYARD_URL selects the coordinator for client.json", () => {
+  it("PIFI_URL selects the coordinator for client.json", () => {
     const paths = testCtx(fetch).paths!;
     writeClientConfig(paths.clientConfig!, { coordinatorUrl: "https://sy", credential: "devcred" });
-    expect(resolveConnection({}, { SWITCHYARD_URL: "https://sy" }, paths)).toMatchObject({
+    expect(resolveConnection({}, { PIFI_URL: "https://sy" }, paths)).toMatchObject({
       url: "https://sy",
       source: "client.json",
     });
-    expect(() => resolveConnection({}, { SWITCHYARD_URL: "https://other" }, paths)).toThrow(
+    expect(() => resolveConnection({}, { PIFI_URL: "https://other" }, paths)).toThrow(
       "Not signed in to https://other",
     );
   });
@@ -351,11 +351,11 @@ describe("credentials", () => {
           expiresAt: "2026-11-02T10:10:00.000Z",
           qrSvg: "<svg/>",
           command:
-            (c.body as { kind: string }).kind === "host" ? "switchyard host enroll ..." : null,
+            (c.body as { kind: string }).kind === "host" ? "pifi host enroll ..." : null,
         },
       }),
     });
-    const ctx = testCtx(fetch, { SWITCHYARD_ADMIN_TOKEN: "admintok" });
+    const ctx = testCtx(fetch, { PIFI_ADMIN_TOKEN: "admintok" });
     await pair(ctx, {});
     expect(calls[0]).toMatchObject({
       path: "/api/enrollments",
@@ -367,13 +367,13 @@ describe("credentials", () => {
     );
     expect(ctx.lines).toContain("  http://127.0.0.1:7400/sign-in#token=t1");
     expect(ctx.lines.some((l) => l.includes("▄") || l.includes("█"))).toBe(true);
-    const host = testCtx(fetch, { SWITCHYARD_ADMIN_TOKEN: "admintok" });
+    const host = testCtx(fetch, { PIFI_ADMIN_TOKEN: "admintok" });
     await pair(host, { host: true });
     expect(calls[1]?.body).toEqual({ kind: "host" });
     expect(host.lines[0]).toMatch(
       /^Host enrollment \(single use, expires \d\d:\d\d\)\. On the host, run:$/,
     );
-    expect(host.lines).toContain("  switchyard host enroll ...");
+    expect(host.lines).toContain("  pifi host enroll ...");
     expect(clockTime("2026-11-02T10:10:00.000Z")).toMatch(/^\d\d:\d\d$/);
   });
 
@@ -387,11 +387,11 @@ describe("credentials", () => {
           expiresAt: "2026-11-02T10:10:00.000Z",
           qrSvg: "<svg/>",
           command:
-            (c.body as { kind: string }).kind === "host" ? "switchyard host enroll ..." : null,
+            (c.body as { kind: string }).kind === "host" ? "pifi host enroll ..." : null,
         },
       }),
     });
-    const env = { SWITCHYARD_ADMIN_TOKEN: "admintok" };
+    const env = { PIFI_ADMIN_TOKEN: "admintok" };
     const bare = testCtx(fetch, env);
     await buildProgram(bare).parseAsync(["pair"], { from: "user" });
     expect(calls[0]?.body).toEqual({ kind: "device" });

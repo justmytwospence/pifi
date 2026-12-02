@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { EventEnvelope, Project, Session, Workspace } from "@switchyard/protocol";
+import type { EventEnvelope, Project, Session, Workspace } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { requireService } from "./services.js";
 import { archiveSession } from "./sessions/control.js";

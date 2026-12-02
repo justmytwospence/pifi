@@ -6,7 +6,7 @@ import {
   type AgentMethod,
   type AgentRequestFrame,
   type HostAgentRequestFrame,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import {
@@ -62,7 +62,7 @@ async function fixture() {
                 runtimeId: frame.runtimeId,
                 features: FEATURES,
                 policyRequired: true,
-                sessionUrl: "https://switchyard.example/code/session-current",
+                sessionUrl: "https://pifi.example/code/session-current",
               }
             : response;
         ws.send(

@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { defaultConfigPath } from "@switchyard/host-agent";
-import { detectPi, type PiDetection, SUPPORTED_RANGE } from "@switchyard/pi-runtime";
-import type { SetupState } from "@switchyard/protocol";
-import { ApiClient, ApiRequestError } from "@switchyard/terminal";
+import { defaultConfigPath } from "@pifi/host-agent";
+import { detectPi, type PiDetection, SUPPORTED_RANGE } from "@pifi/pi-runtime";
+import type { SetupState } from "@pifi/protocol";
+import { ApiClient, ApiRequestError } from "@pifi/terminal";
 import {
   type ConnectionFlags,
   DEFAULT_LOCAL_URL,
@@ -36,7 +36,7 @@ export function defaultDoctorDeps(ctx: Ctx): DoctorDeps {
   const dataDir = ctx.paths?.dataDir ?? defaultDataDir(ctx.env);
   return {
     nodeVersion: process.versions.node,
-    detectPi: () => detectPi(ctx.env.SWITCHYARD_PI_BIN ?? "pi"),
+    detectPi: () => detectPi(ctx.env.PIFI_PI_BIN ?? "pi"),
     gitVersion: () =>
       new Promise((resolve) =>
         execFile("git", ["--version"], (err, stdout) => resolve(err ? null : stdout.trim())),
@@ -84,7 +84,7 @@ export async function runDoctor(
 
   const major = Number.parseInt(deps.nodeVersion.split(".")[0] ?? "0", 10);
   if (major >= 24) add("PASS", "Node.js", `v${deps.nodeVersion} (>=24)`);
-  else add("FAIL", "Node.js", `v${deps.nodeVersion}; Switchyard needs Node.js 24 or newer`);
+  else add("FAIL", "Node.js", `v${deps.nodeVersion}; PiFi needs Node.js 24 or newer`);
 
   const hostCfg = findHostConfig(deps);
   const missing: CheckStatus = hostCfg ? "FAIL" : "WARN";
@@ -153,7 +153,7 @@ export async function runDoctor(
     } catch (err) {
       const msg =
         err instanceof ApiRequestError && (err.status === 401 || err.code === "device_revoked")
-          ? `rejected (${err.code}); run \`switchyard login\` again`
+          ? `rejected (${err.code}); run \`pifi login\` again`
           : (err as Error).message;
       add("FAIL", "Client credential", `${conn.source}: ${msg}`);
     }
@@ -162,7 +162,7 @@ export async function runDoctor(
   }
 
   if (!hostCfg) {
-    add("WARN", "Host link", "no host enrolled on this machine (switchyard host enroll)");
+    add("WARN", "Host link", "no host enrolled on this machine (pifi host enroll)");
   } else {
     let detail = `${hostCfg.name || hostCfg.hostId} -> ${hostCfg.coordinatorUrl} (${hostCfg.path})`;
     let status: CheckStatus = "PASS";
@@ -178,7 +178,7 @@ export async function runDoctor(
           detail += "; this host was revoked";
         } else if (h.connectivity !== "connected") {
           status = "WARN";
-          detail += `; coordinator sees it as ${h.connectivity} (is \`switchyard host run\` or the service running?)`;
+          detail += `; coordinator sees it as ${h.connectivity} (is \`pifi host run\` or the service running?)`;
         } else detail += "; connected";
       } catch (err) {
         if (err instanceof ApiRequestError && err.status === 404) {
@@ -233,7 +233,7 @@ async function checkSignIn(
       add(
         "WARN",
         "Sign-in",
-        "no single sign-on and no passkey: sign in with a link from `switchyard pair` on the server",
+        "no single sign-on and no passkey: sign in with a link from `pifi pair` on the server",
       );
       return;
     }

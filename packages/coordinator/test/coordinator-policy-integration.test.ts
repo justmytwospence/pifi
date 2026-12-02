@@ -8,8 +8,8 @@ import {
   canonicalPolicyJson,
   type HostPolicyBoundary,
   type HostToolPolicyContext,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PolicyEvaluator } from "../src/policies/evaluator.js";
 import { requireService } from "../src/services.js";
@@ -308,7 +308,7 @@ describe("coordinator policy installation", () => {
       ok: false,
       error: { code: "stale_control" },
     });
-    authorize.mockRejectedValueOnce(new SwitchyardError("timeout", "unavailable"));
+    authorize.mockRejectedValueOnce(new PiFiError("timeout", "unavailable"));
     expect(await agents().handle(hostId, frame())).toMatchObject({
       ok: false,
       error: { code: "timeout" },

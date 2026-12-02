@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { CatalogRepository } from "@switchyard/protocol";
+import type { CatalogRepository } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RepositoryProvider } from "../src/index.js";
 import { getService } from "../src/services.js";

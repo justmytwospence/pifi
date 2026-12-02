@@ -1,5 +1,5 @@
-import type { Host } from "@switchyard/protocol";
-import { PI_SUPPORTED_RANGE } from "@switchyard/protocol";
+import type { Host } from "@pifi/protocol";
+import { PI_SUPPORTED_RANGE } from "@pifi/protocol";
 import {
   Archive,
   ArrowLeft,

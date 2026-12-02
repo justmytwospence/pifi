@@ -1,4 +1,4 @@
-import type { Checkout, Host, Project, Scope, Workspace } from "@switchyard/protocol";
+import type { Checkout, Host, Project, Scope, Workspace } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   agentState,
@@ -47,7 +47,7 @@ function state(over: Partial<MirrorState> = {}): MirrorState {
       workspace("wsp_other", { projectId: "prj_29", path: "/29ers", checkoutId: "chk_29" }),
     ],
     projects: [
-      { id: "prj_sy", name: "switchyard" },
+      { id: "prj_sy", name: "pifi" },
       { id: "prj_29", name: "29ers" },
     ] as Project[],
     hosts: [
@@ -80,8 +80,8 @@ describe("planMirror", () => {
     });
     const plan = planMirror(st, herdr(), emptyMemory(), NOW);
     expect(plan.createSpaces.map((c) => [c.key, c.firstSessionId, c.label])).toEqual([
-      ["wsp_main", "ses_1", "switchyard"],
-      ["wsp_feat", "ses_3", "switchyard · feat"],
+      ["wsp_main", "ses_1", "pifi"],
+      ["wsp_feat", "ses_3", "pifi · feat"],
     ]);
     expect(plan.createTabs).toEqual([]);
 
@@ -89,7 +89,7 @@ describe("planMirror", () => {
       st,
       herdr({
         workspaces: [
-          { workspace_id: "w1", label: "switchyard", number: 1 },
+          { workspace_id: "w1", label: "pifi", number: 1 },
           { workspace_id: "w2", label: "mine", number: 2 },
         ],
         tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "Title ses_1" }],
@@ -109,7 +109,7 @@ describe("planMirror", () => {
     // ses_1 is an extra opened by hand; its branch's primary ses_2 gets a tab next to it.
     const st = state({ sessions: [session("ses_1"), session("ses_2", { primary: true })] });
     const h = herdr({
-      workspaces: [{ workspace_id: "w1", label: "switchyard", number: 1 }],
+      workspaces: [{ workspace_id: "w1", label: "pifi", number: 1 }],
       tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "Title ses_1" }],
       panes: [
         { pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1", agent_session: claim("ses_1") },
@@ -126,9 +126,9 @@ describe("planMirror", () => {
   it("closes tabs of archived sessions and own spaces left empty", () => {
     const st = state({ sessions: [session("ses_1", { archivedAt: "2026-11-02T01:00:00Z" })] });
     const mem = emptyMemory();
-    mem.spaces.w1 = { key: "wsp_main", label: "switchyard" };
+    mem.spaces.w1 = { key: "wsp_main", label: "pifi" };
     const h = herdr({
-      workspaces: [{ workspace_id: "w1", label: "switchyard", number: 1 }],
+      workspaces: [{ workspace_id: "w1", label: "pifi", number: 1 }],
       tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "Title ses_1" }],
       panes: [
         { pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1", agent_session: claim("ses_1") },
@@ -158,8 +158,8 @@ describe("planMirror", () => {
     });
     const h = herdr({
       workspaces: [
-        { workspace_id: "w1", label: "switchyard", number: 1 },
-        { workspace_id: "w2", label: "switchyard · feat", number: 2 },
+        { workspace_id: "w1", label: "pifi", number: 1 },
+        { workspace_id: "w2", label: "pifi · feat", number: 2 },
       ],
       tabs: [
         { tab_id: "w1:t1", workspace_id: "w1", label: "Title ses_1" },
@@ -175,12 +175,12 @@ describe("planMirror", () => {
       ],
     });
     const mem = emptyMemory();
-    mem.spaces.w2 = { key: "wsp_feat", label: "switchyard · feat" };
+    mem.spaces.w2 = { key: "wsp_feat", label: "pifi · feat" };
     const plan = planMirror(st, h, mem, NOW);
     // w1 is wsp_main (two votes vs one each); w2 holds only ses_2, so it is wsp_main too.
     expect(plan.moves).toEqual(
       expect.arrayContaining([
-        { paneId: "w1:p2", sessionId: "ses_3", toWorkspaceId: null, label: "switchyard · feat" },
+        { paneId: "w1:p2", sessionId: "ses_3", toWorkspaceId: null, label: "pifi · feat" },
         { paneId: "w1:p3", sessionId: "ses_4", toWorkspaceId: null, label: "29ers" },
         { paneId: "w2:p1", sessionId: "ses_2", toWorkspaceId: "w1", label: "Title ses_2" },
       ]),
@@ -191,7 +191,7 @@ describe("planMirror", () => {
   it("renames tabs to titles, honouring pending title overrides", () => {
     const st = state({ sessions: [session("ses_1", { title: "New title" })] });
     const h = herdr({
-      workspaces: [{ workspace_id: "w1", label: "switchyard", number: 1 }],
+      workspaces: [{ workspace_id: "w1", label: "pifi", number: 1 }],
       tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "Old" }],
       panes: [
         { pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1", agent_session: claim("ses_1") },
@@ -205,7 +205,7 @@ describe("planMirror", () => {
     expect(planMirror(st, h, mem, NOW).renameTabs).toEqual([]);
   });
 
-  it("keeps a space label the user chose until Switchyard's label changes", () => {
+  it("keeps a space label the user chose until PiFi's label changes", () => {
     const st = state({ sessions: [session("ses_1")] });
     const h = herdr({
       workspaces: [{ workspace_id: "w1", label: "my name", number: 1 }],
@@ -215,11 +215,11 @@ describe("planMirror", () => {
       ],
     });
     const mem = emptyMemory();
-    mem.spaces.w1 = { key: "wsp_main", label: "switchyard" };
+    mem.spaces.w1 = { key: "wsp_main", label: "pifi" };
     expect(planMirror(st, h, mem, NOW).renameSpaces).toEqual([]);
     mem.spaces.w1 = { key: "wsp_main", label: "old project name" };
     expect(planMirror(st, h, mem, NOW).renameSpaces).toEqual([
-      { workspaceId: "w1", label: "switchyard" },
+      { workspaceId: "w1", label: "pifi" },
     ]);
   });
 
@@ -232,7 +232,7 @@ describe("planMirror", () => {
     mem.spaces.w2 = { key: "cwd:hst_mac:/x/y", label: "y · y" };
     const h = herdr({
       workspaces: [
-        { workspace_id: "w1", label: "switchyard", number: 1 },
+        { workspace_id: "w1", label: "pifi", number: 1 },
         { workspace_id: "w2", label: "y · y", number: 2 },
       ],
       tabs: [
@@ -247,7 +247,7 @@ describe("planMirror", () => {
       ],
     });
     // w1's key comes from nothing yet (no claims, no memory): give it one.
-    mem.spaces.w1 = { key: "wsp_main", label: "switchyard" };
+    mem.spaces.w1 = { key: "wsp_main", label: "pifi" };
     const plan = planMirror(st, h, mem, NOW);
     expect(plan.restarts).toEqual([{ paneId: "w1:p3", sessionId: "ses_1" }]);
     expect(plan.createTabs.map((t) => t.sessionId)).toEqual(["ses_9"]);
@@ -265,7 +265,7 @@ describe("planMirror", () => {
       ],
     });
     const h = herdr({
-      workspaces: [{ workspace_id: "w1", label: "switchyard", number: 1 }],
+      workspaces: [{ workspace_id: "w1", label: "pifi", number: 1 }],
       tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "Title ses_1" }],
       panes: [
         { pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1", agent_session: claim("ses_1") },
@@ -309,9 +309,9 @@ describe("scopes and ownership", () => {
       updatedAt: "",
     } as const;
     const mem = emptyMemory();
-    mem.spaces.w1 = { key: "wsp_main", label: "switchyard" };
+    mem.spaces.w1 = { key: "wsp_main", label: "pifi" };
     const h = herdr({
-      workspaces: [{ workspace_id: "w1", label: "switchyard", number: 1 }],
+      workspaces: [{ workspace_id: "w1", label: "pifi", number: 1 }],
       tabs: [
         { tab_id: "w1:t1", workspace_id: "w1", label: "a" },
         { tab_id: "w1:t2", workspace_id: "w1", label: "b" },
@@ -353,10 +353,10 @@ describe("scopes and ownership", () => {
           scopeId: "viw_t",
           itemId: "I_1",
           projectId: "prj_sy",
-          repository: "me/switchyard",
+          repository: "me/pifi",
           number: 1,
           title: "x",
-          url: "https://github.com/me/switchyard/issues/1",
+          url: "https://github.com/me/pifi/issues/1",
           assignees: [],
           branches: ["feat"],
           branch: null,
@@ -389,7 +389,7 @@ describe("GitHub scopes keep the focused tab", () => {
   } as const;
   const h = (focusedTabId: string) =>
     herdr({
-      workspaces: [{ workspace_id: "w1", label: "switchyard", number: 1 }],
+      workspaces: [{ workspace_id: "w1", label: "pifi", number: 1 }],
       tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "old" }],
       panes: [
         { pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1", agent_session: claim("ses_old") },
@@ -398,7 +398,7 @@ describe("GitHub scopes keep the focused tab", () => {
     });
   const mem = () => {
     const m = emptyMemory();
-    m.spaces.w1 = { key: "wsp_main", label: "switchyard" };
+    m.spaces.w1 = { key: "wsp_main", label: "pifi" };
     return m;
   };
 
@@ -427,14 +427,14 @@ describe("claims", () => {
       ],
     });
     const h = herdr({
-      workspaces: [{ workspace_id: "w1", label: "switchyard", number: 1 }],
+      workspaces: [{ workspace_id: "w1", label: "pifi", number: 1 }],
       tabs: [{ tab_id: "w1:t1", workspace_id: "w1", label: "Title ses_1" }],
       panes: [
         {
           pane_id: "w1:p1",
           tab_id: "w1:t1",
           workspace_id: "w1",
-          tokens: { switchyard_session: "ses_1" },
+          tokens: { pifi_session: "ses_1" },
         },
       ],
     });
@@ -443,7 +443,7 @@ describe("claims", () => {
     expect(plan.createTabs).toEqual([]);
     // No live pane process holds the token: run it again in that pane.
     expect(plan.restarts).toEqual([{ paneId: "w1:p1", sessionId: "ses_1" }]);
-    h.panes[0]!.agent = "switchyard";
+    h.panes[0]!.agent = "pifi";
     expect(planMirror(st, h, emptyMemory(), NOW).restarts).toEqual([]);
     expect(planMirror(st, h, emptyMemory(), NOW + 5000).createTabs.map((t) => t.sessionId)).toEqual(
       ["ses_2"],
@@ -475,14 +475,14 @@ describe("labels", () => {
   it("caps labels and adds the host only for projects on several hosts", () => {
     const st = state();
     expect(tabLabel(session("ses_1", { title: "a".repeat(60) }))).toHaveLength(40);
-    expect(spaceLabel("wsp_main", st)).toBe("switchyard");
+    expect(spaceLabel("wsp_main", st)).toBe("pifi");
     const two = state({
       checkouts: [
         { id: "chk_mac", projectId: "prj_sy", hostId: "hst_mac" },
         { id: "chk_nuc", projectId: "prj_sy", hostId: "hst_nuc" },
       ] as Checkout[],
     });
-    expect(spaceLabel("wsp_feat", two)).toBe("switchyard · feat · mac");
+    expect(spaceLabel("wsp_feat", two)).toBe("pifi · feat · mac");
     expect(agentState("starting")).toBe("working");
     expect(agentState("stopped")).toBe("idle");
   });
@@ -559,8 +559,8 @@ describe("one tab per active branch", () => {
     const st = state({ sessions: [session("ses_1", old), session("ses_3", { ...feat, ...old })] });
     const h = herdr({
       workspaces: [
-        { workspace_id: "w1", label: "switchyard", number: 1 },
-        { workspace_id: "w2", label: "switchyard · feat", number: 2 },
+        { workspace_id: "w1", label: "pifi", number: 1 },
+        { workspace_id: "w2", label: "pifi · feat", number: 2 },
       ],
       tabs: [
         { tab_id: "w1:t1", workspace_id: "w1", label: "Title ses_1" },

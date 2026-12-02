@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { CliError } from "../config.js";
 import type { Outcome, PickItem, Screen } from "./picker.js";
 import { type MirrorState, spaceLabel } from "./state.js";
@@ -180,7 +180,7 @@ export async function chooseSession(
     throw new CliError(`${spaceLabel(here.id, st)}'s host does not run terminal sessions`);
   }
   if (!here && projects.length === 0) {
-    throw new CliError("No Switchyard project has a host that runs terminal sessions");
+    throw new CliError("No PiFi project has a host that runs terminal sessions");
   }
   const steps: Step[] = [here ? "here" : "project"];
   let projectId = here?.projectId ?? "";
@@ -231,7 +231,7 @@ export async function chooseSession(
           projectId = "";
           workspace = null;
           if (projects.length === 0) {
-            throw new CliError("No Switchyard project has a host that runs terminal sessions");
+            throw new CliError("No PiFi project has a host that runs terminal sessions");
           }
           steps.push("project");
         }

@@ -3,7 +3,7 @@ import {
   type TermCoordinatorMsg,
   type TermServerToViewer,
   TermViewerToServer,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
 import type { HostHub } from "./host-hub.js";

@@ -1,4 +1,4 @@
-import type { Client, GitHubSource, Scope } from "@switchyard/protocol";
+import type { Client, GitHubSource, Scope } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   describeScope,

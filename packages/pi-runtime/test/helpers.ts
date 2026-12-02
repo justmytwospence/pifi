@@ -1,6 +1,6 @@
 import type { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import type { Profile } from "@switchyard/protocol";
+import type { Profile } from "@pifi/protocol";
 import {
   fixtureExtensionPath,
   type MockModelServer,
@@ -11,7 +11,7 @@ import {
   requirePi,
   skipRealPi,
   startMockModel,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 import { bridgeExtensionPath } from "../src/index.js";
 import { ManagedSession, type ManagedSessionOptions } from "../src/session-runtime.js";
 import { PiTerminalProcess } from "../src/terminal-process.js";

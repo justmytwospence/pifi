@@ -1,7 +1,7 @@
 // @module-tag slow
 // @module-tag compat
-import type { Interaction } from "@switchyard/protocol";
-import { type MockScript, when } from "@switchyard/test-fixtures";
+import type { Interaction } from "@pifi/protocol";
+import { type MockScript, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,

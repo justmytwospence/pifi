@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { CliError, type ConnectionFlags } from "../config.js";
 import type { Ctx } from "../context.js";
 import { clientId, offMessage, pickerBinding, pinNote } from "../mirror/binding.js";
@@ -18,13 +18,13 @@ export interface NewFlags extends ConnectionFlags {
 }
 
 /**
- * `switchyard herdr new`: start a Switchyard session from a herdr tab. With `--workspace`, offers
+ * `pifi herdr new`: start a PiFi session from a herdr tab. With `--workspace`, offers
  * that workspace first; otherwise picks a project and a workspace (or a new worktree). The tab
  * then becomes the session's tab. Leaving the picker keeps a plain shell.
  */
 export async function herdrNew(ctx: Ctx, flags: NewFlags, io?: TerminalIO): Promise<void> {
   if (flags.here) return newHere(ctx);
-  ctx.err("Connecting to Switchyard…");
+  ctx.err("Connecting to PiFi…");
   const { client, state } = await loadMirrorState(ctx, flags);
   const name = herdrSessionName(ctx.env);
   const id = clientId("herdr", name, hostname());

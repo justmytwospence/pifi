@@ -1,4 +1,4 @@
-import type { Checkout, Host, Project, Workspace } from "@switchyard/protocol";
+import type { Checkout, Host, Project, Workspace } from "@pifi/protocol";
 import { useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Field, fieldControlProps } from "../../components/ui/Field";

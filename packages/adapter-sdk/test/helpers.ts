@@ -38,7 +38,7 @@ export function tmp(prefix = "sy-adapter-"): string {
 /** Write an adapter dir with a manifest and an ESM server that claims selects titled `title`. */
 export function writeAdapterDir(dir: string, id: string, serverSource: string, extra = {}) {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "switchyard-adapter.json"), JSON.stringify(manifest(id, extra), null, 2));
+  writeFileSync(join(dir, "pifi-adapter.json"), JSON.stringify(manifest(id, extra), null, 2));
   writeFileSync(join(dir, "server.mjs"), serverSource);
 }
 

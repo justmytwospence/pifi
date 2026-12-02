@@ -206,7 +206,7 @@ export type Workspace = z.infer<typeof Workspace>;
 export const ThinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 export type ThinkingLevel = z.infer<typeof ThinkingLevel>;
 
-/** A Pi model as Switchyard shows it (Pi's Model trimmed to what clients need). */
+/** A Pi model as PiFi shows it (Pi's Model trimmed to what clients need). */
 export const SessionModel = z.object({
   provider: z.string(),
   id: z.string(),
@@ -247,7 +247,7 @@ export const ExtraArg = z
   .refine((a) => a.startsWith("--") || !a.startsWith("-"), "extra args must be long flags")
   .refine(
     (a) => !FORBIDDEN_EXTRA_ARGS.includes(a.split("=")[0]!) && !a.startsWith("--session"),
-    "this flag is managed by Switchyard",
+    "this flag is managed by PiFi",
   );
 
 export const Profile = z.object({
@@ -288,7 +288,7 @@ export const hasSource = (s: Scope): s is GitHubScope => s.source !== null;
 /** A client module's kind: "herdr", "tmux", or another module's own name. */
 export const ClientKind = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export type ClientKind = z.infer<typeof ClientKind>;
-/** The client kinds Switchyard ships a module for. */
+/** The client kinds PiFi ships a module for. */
 export const BUILTIN_CLIENT_KINDS = ["herdr", "tmux"] as const;
 
 /** What a client mirrors: nothing, every session, or one scope (`scopeId`). */
@@ -296,7 +296,7 @@ export const ClientMirror = z.enum(["none", "all", "scope"]);
 export type ClientMirror = z.infer<typeof ClientMirror>;
 
 /**
- * A client: a herdr or tmux session (or another client module's) Switchyard knows about,
+ * A client: a herdr or tmux session (or another client module's) PiFi knows about,
  * reported by the signed-in device whose daemon runs in it, optionally on a host. Which sessions
  * it mirrors (`mirror`, `scopeId`) is recorded by the coordinator from the CLI or the web app,
  * never inferred from names; `shows` and `lastSeenAt` are the daemon's report. See docs/clients.md.
@@ -408,11 +408,11 @@ export const Session = z.object({
   compacting: z.boolean().optional(),
   lastAssistantText: z.string().nullable(),
   createdAt: Iso,
-  /** A live terminal session: `switchyard tui` can attach to its Pi terminal. */
+  /** A live terminal session: `pifi tui` can attach to its Pi terminal. */
   terminal: z.boolean().optional(),
   /**
    * A Pi the user started in their own terminal and enrolled (`client`: the id of the herdr or
-   * tmux client it runs in, when known). Switchyard never shows or closes that terminal.
+   * tmux client it runs in, when known). PiFi never shows or closes that terminal.
    */
   external: z
     .object({ client: z.string().min(1).max(200).nullable() })
@@ -421,7 +421,7 @@ export const Session = z.object({
   /**
    * Where this Pi last ran by hand (host-owned): the client (`herdr:<s>@<m>`, `tmux:<s>@<m>`;
    * the wire field keeps the name `terminalId`) and pane. Kept after it stops; cleared once
-   * Switchyard starts it. Older hosts omit it.
+   * PiFi starts it. Older hosts omit it.
    */
   place: z
     .object({

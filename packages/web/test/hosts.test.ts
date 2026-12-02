@@ -6,11 +6,11 @@ import { disconnectedHostsTitle, hostSetupScript } from "../src/features/setting
 describe("hostSetupScript", () => {
   it("installs, enrolls, then installs the service", () => {
     expect(
-      hostSetupScript("switchyard host enroll --coordinator https://x --token t").split("\n"),
+      hostSetupScript("pifi host enroll --coordinator https://x --token t").split("\n"),
     ).toEqual([
-      "npm install -g @spencerboucher/switchyard",
-      "switchyard host enroll --coordinator https://x --token t",
-      "switchyard host install-service",
+      "npm install -g @spencerboucher/pifi",
+      "pifi host enroll --coordinator https://x --token t",
+      "pifi host install-service",
     ]);
   });
 });

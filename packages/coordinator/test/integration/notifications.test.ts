@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { PushPayload } from "@switchyard/protocol";
+import type { PushPayload } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getService } from "../../src/index.js";
 import { type Device, Integration, steps, type WsClient, waitFor } from "./harness.js";

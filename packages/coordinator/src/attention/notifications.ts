@@ -5,7 +5,7 @@ import {
   type Notice,
   type PushPayload,
   waitingNotices,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import type { PushService } from "../push.js";
 

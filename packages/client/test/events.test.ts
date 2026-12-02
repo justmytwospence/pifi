@@ -4,11 +4,11 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { event, session, syncState } from "../../terminal/test/fixtures.js";
-import { type EventNotice, SwitchyardClient } from "../src/index.js";
+import { type EventNotice, PiFiClient } from "../src/index.js";
 
 let server: ReturnType<typeof createServer> | undefined;
 let ws: WebSocketServer | undefined;
-let client: SwitchyardClient | undefined;
+let client: PiFiClient | undefined;
 afterEach(async () => {
   client?.close();
   if (ws) await new Promise<void>((done) => ws?.close(() => done()));
@@ -43,7 +43,7 @@ async function fixture(
     }),
   );
   await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
-  client = new SwitchyardClient({
+  client = new PiFiClient({
     coordinatorUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     credential: "test",
     random: () => 0,

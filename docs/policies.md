@@ -6,9 +6,9 @@ This describes the phase 3 implementation under development, not a reviewed or s
 
 The managed bridge registers these Pi tools:
 
-- `switchyard_create_task` creates a Ready task in the caller's project, with an objective, optional acceptance criteria and dependencies, parent, host/profile hints and finish notification. By default its parent is the calling session's task. Ready does not mean immediate execution: automation, dependencies, capacity and workspace gates still apply.
-- `switchyard_send` sends to a session in `steer` or `queue` mode. Use `replyTo` when replying to a message. Pairwise rate and causal-depth limits constrain loops.
-- `switchyard_inbox` reads the recipient's durable messages, with cursor pagination. Ordinary deliveries inject an identifying header, not the message body; read the inbox for the body.
+- `pifi_create_task` creates a Ready task in the caller's project, with an objective, optional acceptance criteria and dependencies, parent, host/profile hints and finish notification. By default its parent is the calling session's task. Ready does not mean immediate execution: automation, dependencies, capacity and workspace gates still apply.
+- `pifi_send` sends to a session in `steer` or `queue` mode. Use `replyTo` when replying to a message. Pairwise rate and causal-depth limits constrain loops.
+- `pifi_inbox` reads the recipient's durable messages, with cursor pagination. Ordinary deliveries inject an identifying header, not the message body; read the inbox for the body.
 
 The board nests subtasks, and parent cycles are rejected. Finish subscriptions survive restarts. A child reaching Review, Done or Failed generates a bounded notice with its title, outcome, last reply and open permission IDs; it is also in the inbox. Messages wait while the terminal has a draft or dialog; after ten minutes they are queued.
 
@@ -18,7 +18,7 @@ Tool-call identity deduplicates task and message creation, and completion notice
 
 Settings > Policies manages and tests CEL rules at session, profile and server scope. Rules can return ALLOW, ASK or DENY and maintain bounded counters. Session rules are considered before profile and server rules; a session ALLOW can override a profile ASK, not a DENY or server ASK. Evaluation errors fail closed. The enforced phases are `tool_call` before a Pi tool and `request` for agent actions. Built-in guardrails cover destructive shell actions and continuation budgets; shell classification is conservative, not a complete security boundary.
 
-ASK creates an interaction answered through the existing Switchyard interaction flow. Pi shows the approval URL and waits. A grant is scoped to the root task (or session without a task), rule revision and normalized action fingerprint: it may apply to the matching action in a child, but is not blanket permission. Changes to a rule or action do not inherit that grant.
+ASK creates an interaction answered through the existing PiFi interaction flow. Pi shows the approval URL and waits. A grant is scoped to the root task (or session without a task), rule revision and normalized action fingerprint: it may apply to the matching action in a child, but is not blanket permission. Changes to a rule or action do not inherit that grant.
 
 ## Budgets and rollout
 
@@ -28,4 +28,4 @@ Feature negotiation is optional for compatibility. Old hosts remain browsable, b
 
 ## Enrolled sessions
 
-A Pi the user started in their own terminal and [enrolled](terminal-sessions.md#sessions-you-start-yourself) runs without policy hooks or agent tools and shows as unprotected. Its host binds it locally, like a session on a coordinator without agent requests. Policies guard Switchyard-launched work; installing them in the user's own Pi would block its tools whenever the coordinator is unreachable. Remote prompts to such a session run its tools unguarded, as typing in its terminal does.
+A Pi the user started in their own terminal and [enrolled](terminal-sessions.md#sessions-you-start-yourself) runs without policy hooks or agent tools and shows as unprotected. Its host binds it locally, like a session on a coordinator without agent requests. Policies guard PiFi-launched work; installing them in the user's own Pi would block its tools whenever the coordinator is unreachable. Remote prompts to such a session run its tools unguarded, as typing in its terminal does.

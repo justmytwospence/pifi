@@ -1,4 +1,4 @@
-import type { Scope, Session } from "@switchyard/protocol";
+import type { Scope, Session } from "@pifi/protocol";
 import {
   Archive,
   BellOff,
@@ -377,7 +377,7 @@ export function Navigator({
       <EmptyState
         icon={<Server className="size-8" />}
         title="Connect a host"
-        description="Sessions run on a host: a computer with Pi and the Switchyard host agent."
+        description="Sessions run on a host: a computer with Pi and the PiFi host agent."
         action={{ label: "Connect a host", to: "/settings/hosts" }}
         secondaryAction={
           projectList.length === 0

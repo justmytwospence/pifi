@@ -1,5 +1,5 @@
 {
-  "name": "@switchyard/test-fixtures",
+  "name": "@pifi/test-fixtures",
   "version": "0.31.1",
   "license": "MIT",
   "private": true,
@@ -16,7 +16,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@switchyard/protocol": "workspace:*"
+    "@pifi/protocol": "workspace:*"
   },
   "devDependencies": {
     "jose": "^6.2.13"

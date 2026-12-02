@@ -12,9 +12,9 @@ export function piAgentDir(env: NodeJS.ProcessEnv = process.env, home = homedir(
   return join(home, ".pi", "agent");
 }
 
-/** The owner adapter directory, `~/.config/switchyard/adapters`. */
+/** The owner adapter directory, `~/.config/pifi/adapters`. */
 export function defaultOwnerAdapterDir(home = homedir()): string {
-  return join(home, ".config", "switchyard", "adapters");
+  return join(home, ".config", "pifi", "adapters");
 }
 
 function expandHome(p: string, home: string): string {
@@ -104,7 +104,7 @@ export interface PiPackageInfo {
   dir: string;
   name: string | null;
   version: string | null;
-  /** `package.json` `switchyard.adapter` entries (paths relative to `dir`), if any. */
+  /** `package.json` `pifi.adapter` entries (paths relative to `dir`), if any. */
   adapters: string[];
   scope: "user" | "project";
   /** Canonical provider root, which may differ from the target component root. */
@@ -164,9 +164,9 @@ async function readJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
-/** Read `switchyard.adapter` (a path or list of paths) from a package.json object. */
+/** Read `pifi.adapter` (a path or list of paths) from a package.json object. */
 export function adapterEntries(pkg: unknown): string[] {
-  const field = (pkg as { switchyard?: { adapter?: unknown } } | null)?.switchyard?.adapter;
+  const field = (pkg as { pifi?: { adapter?: unknown } } | null)?.pifi?.adapter;
   if (typeof field === "string") return [field];
   if (Array.isArray(field)) return field.filter((x): x is string => typeof x === "string");
   return [];

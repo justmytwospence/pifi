@@ -1,4 +1,4 @@
-import type { PolicyContext, PolicyRule } from "@switchyard/protocol";
+import type { PolicyContext, PolicyRule } from "@pifi/protocol";
 
 export function policyRule(
   expression = '{"verdict":"ALLOW","reason":""}',

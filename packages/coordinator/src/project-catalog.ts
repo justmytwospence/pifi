@@ -20,8 +20,8 @@ import {
   parseRepoIdentity,
   type RepositoryProvider,
   repoIdentityUrl,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import type { Store } from "./store.js";
 
@@ -50,7 +50,7 @@ const displayName = (r: CatalogRepository) => `${r.owner}/${r.name}`;
 /** Local membership gate shared by HTTP and agent-side task creation. No network access. */
 export function requireListedRepository(store: Store, project: Project): Project {
   if (!isListedProject(project)) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       "This repository is not in the connected Git provider catalog",
     );
@@ -62,7 +62,7 @@ export function requireListedRepository(store: Store, project: Project): Project
     WHERE m.authority=? AND m.external_id=?`)
     .all(authority ?? "", externalId ?? "");
   if (rows.length && rows.every((r) => r.state === "suspended")) {
-    throw new SwitchyardError("conflict", "The Git provider installation is suspended");
+    throw new PiFiError("conflict", "The Git provider installation is suspended");
   }
   return project;
 }
@@ -114,7 +114,7 @@ export class ProjectCatalog {
 
   private requireProvider() {
     if (!this.provider)
-      throw new SwitchyardError("unsupported_capability", "Repository provider is unavailable");
+      throw new PiFiError("unsupported_capability", "Repository provider is unavailable");
     return this.provider;
   }
 
@@ -128,7 +128,7 @@ export class ProjectCatalog {
 
   private connection(id: string): Connection {
     const row = this.db.prepare("SELECT json FROM catalog_connections WHERE id = ?").get(id);
-    if (!row) throw new SwitchyardError("not_found", "Provider connection not found");
+    if (!row) throw new PiFiError("not_found", "Provider connection not found");
     return this.normalizeConnection(json<Connection>(row as { json: unknown }));
   }
 
@@ -162,7 +162,7 @@ export class ProjectCatalog {
     const now = this.store.now().getTime();
     for (const [id, flow] of this.flows) if (flow.expires <= now) this.flows.delete(id);
     if (this.flows.size >= 64)
-      throw new SwitchyardError("rate_limited", "Too many pending Git provider connections");
+      throw new PiFiError("rate_limited", "Too many pending Git provider connections");
     const flowId = randomBytes(32).toString("base64url");
     const connectionId = `cat_${randomBytes(16).toString("hex")}`;
     const returnUrl = new URL("/settings/projects/connect/callback", this.ctx.config.publicUrl)
@@ -174,10 +174,10 @@ export class ProjectCatalog {
         : { mode: "device", ...(await provider.beginDeviceAuth(connectionId)) };
     } catch (err) {
       const msg =
-        err instanceof Error && err.message.includes("SWITCHYARD_GITHUB_APP_CLIENT_ID")
+        err instanceof Error && err.message.includes("PIFI_GITHUB_APP_CLIENT_ID")
           ? err.message
           : "Could not start GitHub sign-in";
-      throw new SwitchyardError("conflict", msg);
+      throw new PiFiError("conflict", msg);
     }
     if (started.mode === "oauth") {
       this.flows.set(flowId, {
@@ -229,12 +229,12 @@ export class ProjectCatalog {
       pending.expires <= this.store.now().getTime()
     ) {
       this.flows.delete(state);
-      throw new SwitchyardError("forbidden", "GitHub sign-in expired; start again");
+      throw new PiFiError("forbidden", "GitHub sign-in expired; start again");
     }
     this.flows.delete(state);
     const provider = this.requireProvider();
     if (!provider.completeWebAuth || !pending.returnUrl) {
-      throw new SwitchyardError("unsupported_capability", "Web OAuth is not configured");
+      throw new PiFiError("unsupported_capability", "Web OAuth is not configured");
     }
     let result: { account: string; installUrl: string };
     try {
@@ -244,9 +244,9 @@ export class ProjectCatalog {
         returnUrl: pending.returnUrl,
       });
     } catch {
-      throw new SwitchyardError("conflict", "Could not complete GitHub sign-in; start again");
+      throw new PiFiError("conflict", "Could not complete GitHub sign-in; start again");
     }
-    if (this.stopped) throw new SwitchyardError("conflict", "Coordinator is stopping");
+    if (this.stopped) throw new PiFiError("conflict", "Coordinator is stopping");
     return this.finishConnection(
       pending.connectionId,
       provider.authority,
@@ -269,7 +269,7 @@ export class ProjectCatalog {
       pending.expires <= this.store.now().getTime()
     ) {
       this.flows.delete(flowId);
-      throw new SwitchyardError("forbidden", "GitHub sign-in expired; start again");
+      throw new PiFiError("forbidden", "GitHub sign-in expired; start again");
     }
     const provider = this.requireProvider();
     let result: DeviceAuthPoll;
@@ -281,11 +281,11 @@ export class ProjectCatalog {
         err instanceof Error && err.message.includes("cancelled")
           ? "GitHub sign-in was cancelled"
           : "GitHub sign-in expired; start again";
-      throw new SwitchyardError("conflict", msg);
+      throw new PiFiError("conflict", msg);
     }
     if (result.status === "pending") return result;
     this.flows.delete(flowId);
-    if (this.stopped) throw new SwitchyardError("conflict", "Coordinator is stopping");
+    if (this.stopped) throw new PiFiError("conflict", "Coordinator is stopping");
     const connection = await this.finishConnection(
       pending.connectionId,
       provider.authority,
@@ -306,7 +306,7 @@ export class ProjectCatalog {
   private async doRefresh(id: string) {
     const c = this.connection(id);
     if (c.state === "disconnected")
-      throw new SwitchyardError("conflict", "Git provider is disconnected");
+      throw new PiFiError("conflict", "Git provider is disconnected");
     try {
       const provider = this.requireProvider();
       if (c.authority !== provider.authority) throw new Error("Provider unavailable");
@@ -419,7 +419,7 @@ export class ProjectCatalog {
       if (chosen) {
         project = candidates.find((p) => p.id === chosen);
         if (!project)
-          throw new SwitchyardError("conflict", "That Project does not match this repository");
+          throw new PiFiError("conflict", "That Project does not match this repository");
       } else if (candidates.length > 1) {
         const conflict = {
           connectionId,
@@ -502,7 +502,7 @@ export class ProjectCatalog {
         )
         .get(id, externalId);
       if (!conflict || !row)
-        throw new SwitchyardError("conflict", "Refresh before choosing existing history");
+        throw new PiFiError("conflict", "Refresh before choosing existing history");
       this.bind(id, json<CatalogRepository>(row as { json: unknown }), projectId);
     });
   }
@@ -510,7 +510,7 @@ export class ProjectCatalog {
   async connectPat(token: string, selection?: CatalogSelection): Promise<CatalogConnectionStatus> {
     const provider = this.requireProvider();
     if (!provider.connectPat) {
-      throw new SwitchyardError("unsupported_capability", "Personal access tokens are unavailable");
+      throw new PiFiError("unsupported_capability", "Personal access tokens are unavailable");
     }
     const connectionId = `cat_${randomBytes(16).toString("hex")}`;
     let account: string;
@@ -518,7 +518,7 @@ export class ProjectCatalog {
     try {
       ({ account, manageUrl } = await provider.connectPat(connectionId, token));
     } catch {
-      throw new SwitchyardError("conflict", "Could not verify the GitHub token");
+      throw new PiFiError("conflict", "Could not verify the GitHub token");
     }
     const cleanSelection: CatalogSelection = selection ?? { owners: [], repositories: [] };
     this.putConnection({
@@ -543,26 +543,26 @@ export class ProjectCatalog {
   async listAvailable(id: string): Promise<CatalogAvailableInventory> {
     const c = this.connection(id);
     if (c.state === "disconnected") {
-      throw new SwitchyardError("conflict", "Git provider is disconnected");
+      throw new PiFiError("conflict", "Git provider is disconnected");
     }
     const provider = this.requireProvider();
     if (!provider.listAvailable) {
-      throw new SwitchyardError("unsupported_capability", "Repository selection is unavailable");
+      throw new PiFiError("unsupported_capability", "Repository selection is unavailable");
     }
     try {
       return await provider.listAvailable(id);
     } catch {
-      throw new SwitchyardError("conflict", "Could not list accessible GitHub repositories");
+      throw new PiFiError("conflict", "Could not list accessible GitHub repositories");
     }
   }
 
   async updateSelection(id: string, selection: CatalogSelection) {
     const c = this.connection(id);
     if (c.state === "disconnected") {
-      throw new SwitchyardError("conflict", "Git provider is disconnected");
+      throw new PiFiError("conflict", "Git provider is disconnected");
     }
     if (c.kind !== "pat") {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "GitHub App repositories are selected on GitHub",
       );
@@ -582,10 +582,10 @@ export class ProjectCatalog {
   resolveConnection(id: string): CatalogConnectionStatus {
     const connection = this.connection(id);
     if (connection.state === "disconnected") {
-      throw new SwitchyardError("conflict", "GitHub connection is disconnected");
+      throw new PiFiError("conflict", "GitHub connection is disconnected");
     }
     if (connection.state === "suspended") {
-      throw new SwitchyardError("conflict", "GitHub connection is suspended");
+      throw new PiFiError("conflict", "GitHub connection is suspended");
     }
     return connection;
   }
@@ -696,7 +696,7 @@ export class ProjectCatalog {
       );
     });
     if (!row)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Repository access cannot be verified; refresh the Git provider",
       );
@@ -718,11 +718,11 @@ export class ProjectCatalog {
   async grant(project: Project) {
     const { connectionId, repo } = this.repository(project, true);
     if (!repo.defaultBranch)
-      throw new SwitchyardError("conflict", "No default branch to start work on");
+      throw new PiFiError("conflict", "No default branch to start work on");
     try {
       return await this.requireProvider().issueCloneGrant(connectionId, repo);
     } catch {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Could not authorize this checkout; refresh the Git provider",
       );

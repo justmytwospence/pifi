@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { HostCommand, HostPolicySampleRequest } from "@switchyard/protocol";
+import type { HostCommand, HostPolicySampleRequest } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CommandRouter,

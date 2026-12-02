@@ -86,7 +86,7 @@ export {
   type PartialBlock,
   type ProfileFlags,
   type PromptMode,
-  piErrorToSwitchyard,
+  piErrorToPiFi,
   QUIT_IN_TERMINAL,
   type QueueState,
   type RuntimeChange,

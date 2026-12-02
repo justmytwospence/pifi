@@ -4,15 +4,15 @@ import {
   type GitHubLogs,
   type GitHubMergeResult,
   type GitHubViewResult,
-  SwitchyardError,
+  PiFiError,
   type Workspace,
   type WorkspaceGitHub,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   connectFixtureCatalog,
   FakeRepositoryProvider,
   fixtureRepository,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Db, LATEST_MIGRATION, MIGRATIONS, migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";
@@ -436,7 +436,7 @@ describe("durable PR identity merge fences", () => {
     let atWrite: any[] = [];
     setMerge(() => {
       atWrite = fences();
-      throw new SwitchyardError("conflict", "No receipt is not proof of no write");
+      throw new PiFiError("conflict", "No receipt is not proof of no write");
     });
     expect((await service.merge("workspace", SHA)).status).toBe("outcome_unknown");
     expect(calls[0]).toMatchObject({
@@ -647,7 +647,7 @@ describe("durable PR identity merge fences", () => {
   it("failed transport or malformed explicit refresh cannot remove an existing fence", async () => {
     const { service, setView } = await makeUnknown();
     setView(() => {
-      throw new SwitchyardError("timeout", "Network failed");
+      throw new PiFiError("timeout", "Network failed");
     });
     await expect(service.refresh("workspace", true)).rejects.toBeDefined();
     expect(fences()).toHaveLength(1);
@@ -840,7 +840,7 @@ describe("durable PR identity merge fences", () => {
     const gate = deferred<GitHubMergeResult>();
     setMerge(() => gate.promise);
     setView(() => {
-      throw new SwitchyardError("timeout", "Refresh failed");
+      throw new PiFiError("timeout", "Refresh failed");
     });
     const merge = service.merge("workspace", SHA);
     await until(() => calls.length === 1);
@@ -1150,7 +1150,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
       setup: { state: "succeeded", log: "preserve me" },
     });
     const updates: Workspace[] = [];
-    const observe = (event: import("@switchyard/protocol").EventEnvelope) => {
+    const observe = (event: import("@pifi/protocol").EventEnvelope) => {
       if (event.type !== "workspace.updated") return;
       const value = event.data as Workspace;
       updates.push(value);
@@ -1296,7 +1296,7 @@ describe("one-time legacy import and stale overlay cleanup", () => {
     const b = cacheOtherWorkspace(ws);
     setMerge(() => mergedResult());
     setView(() => {
-      throw new SwitchyardError("timeout", "read failed");
+      throw new PiFiError("timeout", "read failed");
     });
     expect((await service.merge(ws.id, SHA)).status).toBe("merged");
     expect(fences()).toHaveLength(0);
@@ -1334,7 +1334,7 @@ describe("coordinator GitHub actions", () => {
     const previous = snapshot();
     putSnapshot(previous);
     setView(() => {
-      throw new SwitchyardError("timeout", "network unavailable");
+      throw new PiFiError("timeout", "network unavailable");
     });
     await expect(service.refresh("workspace", true)).rejects.toMatchObject({ code: "timeout" });
     const stale = t.c.store.workspaces.require("workspace").github!;
@@ -1373,7 +1373,7 @@ describe("coordinator GitHub actions", () => {
     await until(() => calls.length === 1);
     const dir = t.dir;
     await t.stop();
-    gate.reject(new SwitchyardError("timeout", "Coordinator stopped"));
+    gate.reject(new PiFiError("timeout", "Coordinator stopped"));
     expect((await pending).status).toBe("outcome_unknown");
     t = await startCoordinator({
       dir,
@@ -1487,7 +1487,7 @@ describe("coordinator GitHub actions", () => {
         }) satisfies GitHubMergeResult,
     );
     setView(() => {
-      throw new SwitchyardError("timeout", "refresh timed out");
+      throw new PiFiError("timeout", "refresh timed out");
     });
     expect((await service.merge("workspace", SHA)).status).toBe("merged");
     expect(calls.filter((c) => c.type === "prMerge")).toHaveLength(1);
@@ -1505,7 +1505,7 @@ describe("coordinator GitHub actions", () => {
     await until(() => calls.length === 1);
     expect(t.c.store.workspaces.require("workspace").github?.reason).toBe(UNKNOWN_MERGE_REASON);
     await expect(service.merge("workspace", SHA)).rejects.toMatchObject({ code: "conflict" });
-    gate.reject(new SwitchyardError("timeout", "API transport failed"));
+    gate.reject(new PiFiError("timeout", "API transport failed"));
     expect((await pending).status).toBe("outcome_unknown");
     setView(() => ({ github: AVAILABLE, snapshot: snapshot() }));
     await host.event("workspace.updated", { path: "/repo/topic", github: snapshot() });

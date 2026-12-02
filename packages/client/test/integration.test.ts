@@ -12,13 +12,13 @@ import {
   until,
 } from "../../coordinator/test/helpers.js";
 import { FakeRepositoryProvider, fixtureRepository } from "../../test-fixtures/src/catalog.js";
-import { type EventNotice, SwitchyardClient } from "../src/index.js";
+import { type EventNotice, PiFiClient } from "../src/index.js";
 
 const DEMO_REPO = fixtureRepository("example", "demo", "example.test");
 const demoProvider = () => new FakeRepositoryProvider(() => [DEMO_REPO], DEMO_REPO.authority);
 
 let coordinator: TestCoordinator | undefined;
-let client: SwitchyardClient | undefined;
+let client: PiFiClient | undefined;
 let host: FakeHost | undefined;
 afterEach(async () => {
   client?.close();
@@ -37,7 +37,7 @@ it("uses the real local coordinator for REST tasks and projected WebSocket event
   });
   const project = await syncFixtureProject(coordinator.c, DEMO_REPO);
   const device = await enrollDevice(coordinator);
-  client = new SwitchyardClient({
+  client = new PiFiClient({
     coordinatorUrl: coordinator.c.localUrl,
     credential: device.credential,
   });
@@ -96,7 +96,7 @@ it("uses actual session creation, prompts, transcript pages, deltas and epoch re
     path: "/repos/demo",
   });
   const device = await enrollDevice(coordinator);
-  client = new SwitchyardClient({
+  client = new PiFiClient({
     coordinatorUrl: coordinator.c.localUrl,
     credential: device.credential,
   });

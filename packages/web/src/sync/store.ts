@@ -14,7 +14,7 @@ import type {
   Tone,
   TranscriptItem,
   Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { apiGet, errorMessage } from "./api";

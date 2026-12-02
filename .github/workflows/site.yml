@@ -1,7 +1,7 @@
 name: site
 # The public site (site/): built and checked on every change to it or to the docs it renders,
 # deployed to Cloudflare Pages on push. main (what is released) is production; every other
-# branch, dev included, gets a preview at <branch>.switchyard-site.pages.dev. Separate from ci.yml,
+# branch, dev included, gets a preview at <branch>.pifi-site.pages.dev. Separate from ci.yml,
 # so the site never blocks the product.
 on:
   push:
@@ -72,4 +72,4 @@ jobs:
             echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set; not deploying."
             exit 0
           fi
-          npx --yes wrangler@4 pages deploy dist --project-name switchyard-site --branch "$BRANCH" --commit-hash "$GITHUB_SHA"
+          npx --yes wrangler@4 pages deploy dist --project-name pifi-site --branch "$BRANCH" --commit-hash "$GITHUB_SHA"

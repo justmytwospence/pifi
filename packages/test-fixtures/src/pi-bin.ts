@@ -1,17 +1,17 @@
 import { execFileSync } from "node:child_process";
 
-/** The Pi binary used by real-Pi tests (`SWITCHYARD_PI_BIN` overrides `pi`). */
+/** The Pi binary used by real-Pi tests (`PIFI_PI_BIN` overrides `pi`). */
 export function piBin(): string {
-  return process.env.SWITCHYARD_PI_BIN ?? "pi";
+  return process.env.PIFI_PI_BIN ?? "pi";
 }
 
 /**
  * Reason real-Pi tests are skipped, or null when they must run.
- * Only `SWITCHYARD_SKIP_REAL_PI=1` skips; a missing Pi is a failure, not a skip.
+ * Only `PIFI_SKIP_REAL_PI=1` skips; a missing Pi is a failure, not a skip.
  */
 export function realPiSkipReason(): string | null {
-  return process.env.SWITCHYARD_SKIP_REAL_PI === "1"
-    ? "SWITCHYARD_SKIP_REAL_PI=1: real-Pi tests skipped"
+  return process.env.PIFI_SKIP_REAL_PI === "1"
+    ? "PIFI_SKIP_REAL_PI=1: real-Pi tests skipped"
     : null;
 }
 
@@ -37,7 +37,7 @@ export function requirePi(): string {
   } catch (err) {
     throw new Error(
       `Real-Pi tests need a working Pi: \`${bin} --version\` failed (${(err as Error).message}). ` +
-        "Install Pi, set SWITCHYARD_PI_BIN, or set SWITCHYARD_SKIP_REAL_PI=1 to skip these tests.",
+        "Install Pi, set PIFI_PI_BIN, or set PIFI_SKIP_REAL_PI=1 to skip these tests.",
     );
   }
 }

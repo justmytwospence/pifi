@@ -27,7 +27,7 @@ export function AuthGate() {
     return (
       <div className="flex min-h-dvh items-center justify-center">
         <ErrorState
-          title="Cannot reach Switchyard"
+          title="Cannot reach PiFi"
           error={error}
           onRetry={() => void checkAuth()}
         />
@@ -37,7 +37,7 @@ export function AuthGate() {
   if (status === "checking" && !hydrated) {
     return (
       <div className="flex min-h-dvh items-center justify-center">
-        <PageLoading label="Connecting to Switchyard…" />
+        <PageLoading label="Connecting to PiFi…" />
       </div>
     );
   }

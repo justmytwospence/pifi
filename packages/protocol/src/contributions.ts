@@ -42,7 +42,7 @@ export const TrackerSummary = z
     status: z.enum(["idle", "running", "ok", "error", "attention"]).optional(),
     /** The step in progress, such as the current todo. */
     step: z.string().min(1).max(160).optional(),
-    /** `composer.footer.v1`: placement tier coordinated by Switchyard (default "activity"). */
+    /** `composer.footer.v1`: placement tier coordinated by PiFi (default "activity"). */
     role: TrackerRole.optional(),
     /** `composer.footer.v1`: optional 1-tap inline action button beside the item. */
     quickAction: TrackerQuickAction.optional(),

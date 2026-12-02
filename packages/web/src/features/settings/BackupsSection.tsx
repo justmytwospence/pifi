@@ -11,8 +11,8 @@ import {
 } from "./diagnosticsApi";
 import { KeyValues, SectionPage } from "./shared";
 
-const BACKUP = "switchyard coordinator backup <file>";
-const RESTORE = "switchyard coordinator restore <file>";
+const BACKUP = "pifi coordinator backup <file>";
+const RESTORE = "pifi coordinator restore <file>";
 
 function humanKey(k: string): string {
   const s = k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");

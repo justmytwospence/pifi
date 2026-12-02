@@ -1,4 +1,4 @@
-import type { AttentionItem, AttentionReason } from "@switchyard/protocol";
+import type { AttentionItem, AttentionReason } from "@pifi/protocol";
 import {
   Bell,
   BellOff,

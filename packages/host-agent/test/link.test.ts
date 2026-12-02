@@ -7,8 +7,8 @@ import {
   CHECKOUT_PROVISION_FEATURE,
   HOST_ACTIVITY_FEATURE,
   type HostToCoordinator,
-} from "@switchyard/protocol";
-import { makeRepo, type TempRepo } from "@switchyard/test-fixtures";
+} from "@pifi/protocol";
+import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import { HostDb } from "../src/db/index.js";

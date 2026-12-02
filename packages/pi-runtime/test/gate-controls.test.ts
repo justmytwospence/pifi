@@ -1,5 +1,5 @@
 // @module-tag slow
-import { when } from "@switchyard/test-fixtures";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { terminalSupport } from "../src/terminal-process.js";
 import { type PiHarness, record, setupPi, skipRealPi, waitFor } from "./helpers.js";
@@ -84,7 +84,7 @@ describe.skipIf(skipRealPi)("gate: session controls", () => {
     });
   }
 
-  it("vanilla keeps Switchyard's and explicit extensions (rpc)", async () => {
+  it("vanilla keeps PiFi's and explicit extensions (rpc)", async () => {
     const s = h.newSession({
       transport: "rpc",
       profile: {

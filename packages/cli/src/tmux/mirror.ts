@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { Scope, Session } from "@switchyard/protocol";
+import type { Scope, Session } from "@pifi/protocol";
 import {
   lingeringSessions,
   type MirrorState,
@@ -9,7 +9,7 @@ import {
   wantedSessions,
 } from "../mirror/state.js";
 
-export const WINDOW_OPTION = "@switchyard_session";
+export const WINDOW_OPTION = "@pifi_session";
 const LABEL_MAX = 40;
 const SHELLS = ["sh", "bash", "zsh", "fish", "dash"];
 
@@ -80,7 +80,7 @@ export function titleFromWindowName(name: string, s: Session, st: MirrorState): 
 }
 
 /**
- * Compare Switchyard with the paired tmux session and say what to change. Pure. Windows are
+ * Compare PiFi with the paired tmux session and say what to change. Pure. Windows are
  * opened for `wantedSessions` (active branches); a window showing any other session in the scope
  * stays while it exists, unless the mirror opened it and its branch is no longer active.
  */

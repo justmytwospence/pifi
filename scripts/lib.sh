@@ -1,7 +1,7 @@
 # Shared by scripts/deploy-dev.sh, scripts/promote.sh and scripts/preview.sh (sourced, not run).
-REPO=justmytwospence/switchyard
-NUC=${SWITCHYARD_DEV_NUC:-nuc}
-HOMELAB=${SWITCHYARD_DEV_HOMELAB:-'~/Projects/homelab'}
+REPO=justmytwospence/pifi
+NUC=${PIFI_DEV_NUC:-nuc}
+HOMELAB=${PIFI_DEV_HOMELAB:-'~/Projects/homelab'}
 DOMAIN=spencerboucher.com
 
 step() { printf '\n==> [%ss] %s\n' "$SECONDS" "$*"; }

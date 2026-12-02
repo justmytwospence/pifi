@@ -1,8 +1,8 @@
 // Shared by the sessions*.test.ts files.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HostEvent, Interaction, TranscriptItem } from "@switchyard/protocol";
-import { type MockScript, when } from "@switchyard/test-fixtures";
+import type { HostEvent, Interaction, TranscriptItem } from "@pifi/protocol";
+import { type MockScript, when } from "@pifi/test-fixtures";
 import { type HostHarness, startCommand } from "./helpers.js";
 
 export const ADAPTER_SERVER = `
@@ -27,10 +27,10 @@ export default {
 `;
 
 export function writeProjectAdapter(root: string): void {
-  const dir = join(root, ".switchyard", "adapters", "fruit");
+  const dir = join(root, ".pifi", "adapters", "fruit");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    join(dir, "switchyard-adapter.json"),
+    join(dir, "pifi-adapter.json"),
     JSON.stringify({
       id: "fruit",
       version: "1.0.0",

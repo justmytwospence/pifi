@@ -22,7 +22,7 @@ const wait = {
   type: "policy.required",
   decisionId: "decision",
   interactionId: "interaction",
-  interactionUrl: "https://switchyard.example/interactions/interaction",
+  interactionUrl: "https://pifi.example/interactions/interaction",
 } as const;
 
 describe("AgentToolPolicyWait", () => {
@@ -61,7 +61,7 @@ describe("AgentToolPolicyWait", () => {
     { interactionUrl: "" },
     { interactionUrl: "/interactions/interaction" },
     { interactionUrl: "javascript:alert(1)" },
-    { interactionUrl: "https://user:password@switchyard.example/interaction" },
+    { interactionUrl: "https://user:password@pifi.example/interaction" },
     { verdict: "ALLOW" },
     { taskId: "task" },
     { policyContext: { safety: { trusted: true } } },

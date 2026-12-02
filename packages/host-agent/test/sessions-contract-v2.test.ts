@@ -1,8 +1,8 @@
 // @module-tag slow
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ADAPTER_CONTRACT_FEATURE, type Interaction, type Panel } from "@switchyard/protocol";
-import { when } from "@switchyard/test-fixtures";
+import { ADAPTER_CONTRACT_FEATURE, type Interaction, type Panel } from "@pifi/protocol";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type HostHarness, startHarness, tempDir, waitFor } from "./helpers.js";
 import { callTool, interactions, isSettled, items, sid, startSession } from "./sessions-helpers.js";
@@ -38,10 +38,10 @@ export default {
 `;
 
 function writeAdapter(root: string): void {
-  const dir = join(root, ".switchyard", "adapters", "fruit2");
+  const dir = join(root, ".pifi", "adapters", "fruit2");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    join(dir, "switchyard-adapter.json"),
+    join(dir, "pifi-adapter.json"),
     JSON.stringify({
       id: "fruit2",
       version: "1.0.0",
@@ -86,7 +86,7 @@ describe("adapter contract v2 with a coordinator that negotiated it", () => {
   let work: { path: string; cleanup(): void };
   beforeAll(async () => {
     h = await startHarness({ script, welcomeFeatures: [ADAPTER_CONTRACT_FEATURE] });
-    work = tempDir("switchyard-v2-ws-");
+    work = tempDir("pifi-v2-ws-");
     writeAdapter(work.path);
   });
   afterAll(async () => {
@@ -198,7 +198,7 @@ describe("the same adapter with a coordinator from before contract v2", () => {
   let work: { path: string; cleanup(): void };
   beforeAll(async () => {
     h = await startHarness({ script });
-    work = tempDir("switchyard-v1-ws-");
+    work = tempDir("pifi-v1-ws-");
     writeAdapter(work.path);
   });
   afterAll(async () => {

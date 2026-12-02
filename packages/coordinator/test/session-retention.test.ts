@@ -1,6 +1,6 @@
 // @module-tag slow
 
-import type { Workspace } from "@switchyard/protocol";
+import type { Workspace } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   archiveEndedSessions,

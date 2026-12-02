@@ -8,7 +8,7 @@ import type {
   InteractionResponse,
   ToolViewData,
   UINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { AdapterManifest } from "./manifest.js";
 import type { PiUiMethod, PiUiRequest, PiUiResponse } from "./pi-ui.js";
 
@@ -321,7 +321,7 @@ export interface AdapterSessionHost {
   /** Previously persisted adapter state: adapterId -> key -> value. */
   initialState?: Record<string, Record<string, unknown>>;
   /** Restored panels seed legacy-slot ownership and contribution deletion/limits. */
-  initialPanels?: import("@switchyard/protocol").Panel[];
+  initialPanels?: import("@pifi/protocol").Panel[];
 }
 
 /** Client sent an answer the claim cannot map (e.g. unknown option). Keep the interaction. */

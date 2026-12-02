@@ -1,5 +1,5 @@
 // @module-tag slow
-import { type HostCommand, sessionInScope } from "@switchyard/protocol";
+import { type HostCommand, sessionInScope } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hostSession, until } from "./helpers.js";
 import { commandsOf, type Harness, ROOT, setupHarness } from "./task-helpers.js";
@@ -124,7 +124,7 @@ describe("sessions a host announces from your terminal", () => {
     expect(store().sessions.require("ses_sub").workspaceId).toBe(wsAt(ROOT).id);
   });
 
-  it("leave sessions Switchyard created where they are", async () => {
+  it("leave sessions PiFi created where they are", async () => {
     await announce("ses_a", { cwd: `${ROOT}/x` });
     await until(() => store().sessions.get("ses_a") !== undefined);
     await until(() => discovers() === 1);

@@ -8,7 +8,7 @@ import type {
   SyncState,
   TranscriptItem,
   UINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 const T = "2026-11-02T10:00:00.000Z";
 

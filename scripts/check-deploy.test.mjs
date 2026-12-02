@@ -26,13 +26,13 @@ test("deploy templates pin the current release", () => {
   const pins = [];
   for (const file of walk(deploy)) {
     for (const m of readFileSync(file, "utf8").matchAll(
-      /ghcr\.io\/justmytwospence\/switchyard:(\d+\.\d+\.\d+)\b/g,
+      /ghcr\.io\/justmytwospence\/pifi:(\d+\.\d+\.\d+)\b/g,
     ))
       pins.push(`${relative(root, file)}: ${m[1]}`);
   }
   assert.ok(pins.length > 0, "no pinned image found under deploy/");
   const stale = pins.filter((p) => !p.endsWith(`: ${version}`));
-  assert.deepEqual(stale, [], `pin ghcr.io/justmytwospence/switchyard:${version}`);
+  assert.deepEqual(stale, [], `pin ghcr.io/justmytwospence/pifi:${version}`);
 });
 
 test("every recipe has compose.yaml and an .env.example covering its required variables", () => {

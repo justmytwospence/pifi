@@ -1,4 +1,4 @@
-import type { Project, Scope } from "@switchyard/protocol";
+import type { Project, Scope } from "@pifi/protocol";
 import { useId } from "react";
 import { Select } from "../../components/ui/Select";
 import { cn } from "../../lib/cn";

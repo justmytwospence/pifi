@@ -3,8 +3,8 @@ import type {
   CreateEnrollmentResponse,
   TerminalLoginClaimResponse,
   TerminalLoginStartResponse,
-} from "@switchyard/protocol";
-import { ApiClient, ApiRequestError } from "@switchyard/terminal";
+} from "@pifi/protocol";
+import { ApiClient, ApiRequestError } from "@pifi/terminal";
 import QRCode from "qrcode";
 import {
   CliError,
@@ -32,7 +32,7 @@ function adminApi(ctx: Ctx, flags: { coordinator?: string; dataDir?: string }): 
   const token = readAdminToken(dataDir, ctx.env);
   if (!token) {
     throw new CliError(
-      `No admin token: run this on the coordinator machine (looked in ${dataDir}/admin.token) or set SWITCHYARD_ADMIN_TOKEN`,
+      `No admin token: run this on the coordinator machine (looked in ${dataDir}/admin.token) or set PIFI_ADMIN_TOKEN`,
     );
   }
   const url = trimUrl(flags.coordinator ?? readEndpoint(dataDir)?.localUrl ?? DEFAULT_LOCAL_URL);
@@ -60,7 +60,7 @@ export async function printSignInLink(ctx: Ctx, url: string, expiresAt: string):
   ctx.out(`Open this single-use sign-in link in your browser (expires ${clockTime(expiresAt)}):`);
   await printDeviceLink(ctx, url);
   ctx.out(
-    "Then add a passkey in Settings › Sign-in as a backup, or run `switchyard pair` for another browser.",
+    "Then add a passkey in Settings › Sign-in as a backup, or run `pifi pair` for another browser.",
   );
 }
 
@@ -81,12 +81,12 @@ export async function pair(ctx: Ctx, flags: PairFlags): Promise<CreateEnrollment
   if (kind === "host") {
     ctx.out(`Host enrollment (single use, expires ${clockTime(e.expiresAt)}). On the host, run:`);
     ctx.out("");
-    ctx.out(`  ${e.command ?? `switchyard host enroll --coordinator <url> --token ${e.token}`}`);
+    ctx.out(`  ${e.command ?? `pifi host enroll --coordinator <url> --token ${e.token}`}`);
     ctx.out("");
     ctx.out(`Token: ${e.token}`);
   } else {
     await printSignInLink(ctx, e.url, e.expiresAt);
-    ctx.out(`Terminal: switchyard login --coordinator ${originOf(e.url)} --token ${e.token}`);
+    ctx.out(`Terminal: pifi login --coordinator ${originOf(e.url)} --token ${e.token}`);
   }
   ctx.out("The link does not provide network access: the device must already reach this URL.");
   return e;
@@ -152,15 +152,15 @@ export async function loginWithToken(
   });
   ctx.out(`Enrolled "${name}" (${res.deviceId}) with ${url}.`);
   ctx.out(
-    `Credential saved to ${path} (mode 0600). Open a session's Pi terminal with \`switchyard tui <session>\`.`,
+    `Credential saved to ${path} (mode 0600). Open a session's Pi terminal with \`pifi tui <session>\`.`,
   );
   return { path, deviceId: res.deviceId };
 }
 
-const EXPIRED = "The sign-in expired before it was approved. Run `switchyard login` again.";
+const EXPIRED = "The sign-in expired before it was approved. Run `pifi login` again.";
 
 /**
- * Sign this terminal in: with `--token`, redeem a `switchyard pair` link; otherwise show a code
+ * Sign this terminal in: with `--token`, redeem a `pifi pair` link; otherwise show a code
  * and link to approve in a signed-in browser, and poll until it is approved.
  */
 export async function login(
@@ -170,13 +170,13 @@ export async function login(
 ): Promise<{ path: string; deviceId: string }> {
   if (flags.token) return loginWithToken(ctx, { ...flags, token: flags.token });
   const path = ctx.paths?.clientConfig ?? clientConfigPath(ctx.env);
-  const raw = flags.coordinator ?? ctx.env.SWITCHYARD_URL ?? readClientConfig(path)?.coordinatorUrl;
+  const raw = flags.coordinator ?? ctx.env.PIFI_URL ?? readClientConfig(path)?.coordinatorUrl;
   if (!raw) throw new CliError("--coordinator <url> is required");
   const url = trimUrl(raw);
   const api = new ApiClient({ coordinatorUrl: url, credential: null, fetch: ctx.fetch });
   const name = flags.name ?? `${hostname().replace(/\.local$/, "")} terminal`;
   const started = await api.post<TerminalLoginStartResponse>("/api/auth/terminal/start", { name });
-  ctx.out("To sign in this terminal, open this link in a browser where you use Switchyard:");
+  ctx.out("To sign in this terminal, open this link in a browser where you use PiFi:");
   ctx.out("");
   ctx.out(`  ${started.verifyUrl}`);
   ctx.out("");
@@ -212,7 +212,7 @@ export async function login(
       });
       ctx.out(`Signed in "${name}" (${r.deviceId}) to ${url}.`);
       ctx.out(
-        `Credential saved to ${path} (mode 0600). Open a session's Pi terminal with \`switchyard tui <session>\`.`,
+        `Credential saved to ${path} (mode 0600). Open a session's Pi terminal with \`pifi tui <session>\`.`,
       );
       return { path, deviceId: r.deviceId };
     }

@@ -1,5 +1,5 @@
-import type { Project, Scope, TrackedIssue } from "@switchyard/protocol";
-import { hasSource } from "@switchyard/protocol";
+import type { Project, Scope, TrackedIssue } from "@pifi/protocol";
+import { hasSource } from "@pifi/protocol";
 import { CircleDot, Pencil, Plus, RefreshCw, Trash } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";

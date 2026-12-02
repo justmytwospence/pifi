@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { defaultConfigPath } from "@switchyard/host-agent";
+import { defaultConfigPath } from "@pifi/host-agent";
 import { clientConfigPath, defaultDataDir, type Env } from "./paths.js";
 
 export interface ClientConfig {
@@ -60,9 +60,9 @@ export function adminTokenPath(dataDir: string): string {
   return join(dataDir, "admin.token");
 }
 
-/** `SWITCHYARD_ADMIN_TOKEN`, else `<dataDir>/admin.token`, else null. */
+/** `PIFI_ADMIN_TOKEN`, else `<dataDir>/admin.token`, else null. */
 export function readAdminToken(dataDir: string, env: Env = process.env): string | null {
-  const fromEnv = env.SWITCHYARD_ADMIN_TOKEN?.trim();
+  const fromEnv = env.PIFI_ADMIN_TOKEN?.trim();
   if (fromEnv) return fromEnv;
   const p = adminTokenPath(dataDir);
   if (!existsSync(p)) return null;
@@ -119,8 +119,8 @@ export function isLoopbackUrl(url: string): boolean {
 
 /**
  * Resolve where and as whom work commands talk to the coordinator. The coordinator is
- * `--coordinator`, else `SWITCHYARD_URL`. The credential is `--credential`, then
- * `SWITCHYARD_TOKEN`, then `~/.config/switchyard/client.json` (when it is for that coordinator),
+ * `--coordinator`, else `PIFI_URL`. The credential is `--credential`, then
+ * `PIFI_TOKEN`, then `~/.config/pifi/client.json` (when it is for that coordinator),
  * then the local `admin.token` in the data dir, but only against a loopback URL or the
  * `localUrl` in `cli-endpoint.json`: the admin token never goes to another coordinator.
  */
@@ -131,17 +131,17 @@ export function resolveConnection(
 ): Connection {
   const cfg = readClientConfig(paths.clientConfig ?? clientConfigPath(env));
   const dataDir = flags.dataDir ?? paths.dataDir ?? defaultDataDir(env);
-  const raw = flags.coordinator?.trim() || env.SWITCHYARD_URL?.trim() || undefined;
+  const raw = flags.coordinator?.trim() || env.PIFI_URL?.trim() || undefined;
   const target = raw ? trimUrl(raw) : undefined;
   if (flags.credential) {
     const url = target ?? cfg?.coordinatorUrl;
-    if (!url) throw new CliError("--credential needs --coordinator <url> (or SWITCHYARD_URL)");
+    if (!url) throw new CliError("--credential needs --coordinator <url> (or PIFI_URL)");
     return { url: trimUrl(url), credential: flags.credential, source: "flags" };
   }
-  if (env.SWITCHYARD_TOKEN?.trim()) {
+  if (env.PIFI_TOKEN?.trim()) {
     const url = target ?? cfg?.coordinatorUrl;
-    if (!url) throw new CliError("SWITCHYARD_TOKEN needs SWITCHYARD_URL or --coordinator");
-    return { url: trimUrl(url), credential: env.SWITCHYARD_TOKEN.trim(), source: "env" };
+    if (!url) throw new CliError("PIFI_TOKEN needs PIFI_URL or --coordinator");
+    return { url: trimUrl(url), credential: env.PIFI_TOKEN.trim(), source: "env" };
   }
   if (cfg && (!target || target === trimUrl(cfg.coordinatorUrl))) {
     return { url: trimUrl(cfg.coordinatorUrl), credential: cfg.credential, source: "client.json" };
@@ -157,11 +157,11 @@ export function resolveConnection(
   }
   if (target) {
     throw new CliError(
-      `Not signed in to ${target}; run \`switchyard login --coordinator ${target}\``,
+      `Not signed in to ${target}; run \`pifi login --coordinator ${target}\``,
     );
   }
   throw new CliError(
-    "Not signed in. Run `switchyard login --coordinator <url>`, or set SWITCHYARD_URL and SWITCHYARD_TOKEN.",
+    "Not signed in. Run `pifi login --coordinator <url>`, or set PIFI_URL and PIFI_TOKEN.",
   );
 }
 

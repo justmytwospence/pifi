@@ -1,4 +1,4 @@
-import type { JsonValue } from "@switchyard/protocol";
+import type { JsonValue } from "@pifi/protocol";
 
 export type SampleField = { id: number; key: string } & (
   | { kind: "text" | "number"; value: string }

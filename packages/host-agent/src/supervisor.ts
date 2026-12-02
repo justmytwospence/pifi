@@ -14,7 +14,7 @@ import {
   genericWidgetPanel,
   piAgentDir,
   type PiUiRequest as SdkUiRequest,
-} from "@switchyard/adapter-sdk";
+} from "@pifi/adapter-sdk";
 import {
   type BridgeEvent,
   branchSession,
@@ -36,7 +36,7 @@ import {
   sweepHolders,
   treeRows,
   type UiResolved,
-} from "@switchyard/pi-runtime";
+} from "@pifi/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
   type AnswerResult,
@@ -66,13 +66,13 @@ import {
   type SessionModel,
   type SessionStats,
   type SnapshotResult,
-  SwitchyardError,
+  PiFiError,
   type ThinkingLevel,
   type TranscriptItem,
   titleFrom,
   type UINode,
   ui,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { AdapterCatalog } from "./adapters.js";
 import type { AgentBroker, AgentBrokerHandle } from "./agent-broker.js";
 import type { HostDb } from "./db/index.js";
@@ -206,7 +206,7 @@ export interface HostSessionRecord {
   terminal?: { socketPath: string } | null;
   /** A Pi the user started and enrolled (its socket is the extension's, not a holder's). */
   external?: { client: string | null } | null;
-  /** Where this Pi last ran by hand: kept after it stops, cleared when Switchyard starts it. */
+  /** Where this Pi last ran by hand: kept after it stops, cleared when PiFi starts it. */
   place?: { terminalId: string; pane: string | null } | null;
   /** Dispatch whose launch prompt this session was sent; a retry dispatch with another key sends its own. */
   promptedDispatchKey?: string | null;
@@ -556,7 +556,7 @@ export class SessionSupervisor {
       if (!this.records.has(rec.id) && rec.terminal) keep.add(rec.terminal.socketPath);
     }
     return sweepHolders({
-      dirs: socketDirs(this.opts.runtimeDir ?? join(tmpdir(), "switchyard")),
+      dirs: socketDirs(this.opts.runtimeDir ?? join(tmpdir(), "pifi")),
       keep,
     });
   }
@@ -812,7 +812,7 @@ export class SessionSupervisor {
       discovery.resources.status === "unavailable" &&
       l.ms?.bridgeFeatures?.capabilities.resourceSnapshot
     ) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Could not refresh Pi resources; the current adapters are unchanged",
         discovery.resources.diagnostics,
@@ -840,20 +840,20 @@ export class SessionSupervisor {
       if (replacing && managed?.bridgeFeatures?.capabilities.resourceSnapshot) {
         const readiness = await managed.resources();
         if (readiness.pendingDialogs > 0)
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "Wait for Pi to finish and answer pending questions before reloading adapters.",
           );
       }
       if (l.ms !== managed || (managed?.bridgeFeatures?.runtimeId ?? null) !== resourceRuntime)
-        throw new SwitchyardError(
+        throw new PiFiError(
           "conflict",
           "Pi changed while loading adapters; its current views are unchanged.",
         );
       if (this.live.get(l.rec.id) !== l || (replacing && !l.ms?.isAlive))
-        throw new SwitchyardError("conflict", "Pi stopped while loading adapters");
+        throw new PiFiError("conflict", "Pi stopped while loading adapters");
       if (replacing && this.adapterReloadBlock(l, true))
-        throw new SwitchyardError(
+        throw new PiFiError(
           "conflict",
           "Wait for Pi to finish and answer pending questions before reloading adapters.",
         );
@@ -962,13 +962,13 @@ export class SessionSupervisor {
   async reloadAdapters(sessionId: string) {
     const l = this.live.get(sessionId);
     const blocked = this.adapterReloadBlock(l);
-    if (blocked || !l) throw new SwitchyardError("conflict", blocked ?? "Session is unavailable");
+    if (blocked || !l) throw new PiFiError("conflict", blocked ?? "Session is unavailable");
     l.adapterMaintenance = true;
     const nativeAtStart = l.ms?.bridgeFeatures?.runtimeId ?? null;
     try {
       const task = l.chain.then(async () => {
         if (this.adapterReloadBlock(l, true))
-          throw new SwitchyardError(
+          throw new PiFiError(
             "conflict",
             "Wait for Pi to finish and answer pending questions before reloading adapters.",
           );
@@ -1029,7 +1029,7 @@ export class SessionSupervisor {
     const request = HostPolicySampleRequest.parse(input);
     const l = this.live.get(request.sessionId);
     if (!l?.ms?.isAlive || !l.broker || !l.classifyPolicySample)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Select a session with policy support to test this rule.",
       );
@@ -1074,7 +1074,7 @@ export class SessionSupervisor {
         hello.nativeSessionId !== nativeSessionId ||
         (accept && (!this.link.connected || !c.coordinatorConnected))
       )
-        throw new SwitchyardError(
+        throw new PiFiError(
           "host_unreachable",
           "Message delivery binding is unavailable or obsolete",
         );
@@ -1105,7 +1105,7 @@ export class SessionSupervisor {
       !this.link.negotiatedFeatures.has("agentRequests.v1") ||
       !this.link.negotiatedFeatures.has("policies.v1")
     )
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "Required policies need Pi >=1.5.0 <1.8.0 and a negotiated policy broker",
       );
@@ -1115,7 +1115,7 @@ export class SessionSupervisor {
     // Legacy live holders/coordinators stay usable, but cannot claim agent causality/protection.
     if (!l.broker || !l.ms?.bridgeFeatures) {
       if (l.rec.policyRequired)
-        throw new SwitchyardError(
+        throw new PiFiError(
           "unsupported_capability",
           "Required human-input recording is unavailable",
         );
@@ -1295,10 +1295,10 @@ export class SessionSupervisor {
 
   /** Start or resume a session. Never starts a second process for a live session or file. */
   async start(p: StartParams): Promise<StartResult> {
-    if (this.closing) throw new SwitchyardError("host_unreachable", "Host agent is shutting down");
+    if (this.closing) throw new PiFiError("host_unreachable", "Host agent is shutting down");
     // A start for this session is already in flight: let it finish, then decide.
     await this.starts.get(p.sessionId)?.done.catch(() => {});
-    if (this.closing) throw new SwitchyardError("host_unreachable", "Host agent is shutting down");
+    if (this.closing) throw new PiFiError("host_unreachable", "Host agent is shutting down");
     const existing = this.live.get(p.sessionId);
     const policyRequired =
       p.policyRequired === true || this.getRecord(p.sessionId)?.policyRequired === true;
@@ -1306,14 +1306,14 @@ export class SessionSupervisor {
       this.assertPolicySupport();
       // An optional/legacy live process cannot acquire the required startup latch retroactively.
       if (existing && !existing.rec.policyRequired) {
-        throw new SwitchyardError(
+        throw new PiFiError(
           "unsupported_capability",
           "Live session was not launched with required protection; explicitly stop and resume it",
         );
       }
       if (existing?.ms?.isAlive) {
         if (!existing.broker)
-          throw new SwitchyardError("unsupported_capability", "Live session has no agent broker");
+          throw new PiFiError("unsupported_capability", "Live session has no agent broker");
         await existing.broker.ready({ require: "policies" });
       }
     }
@@ -1346,17 +1346,17 @@ export class SessionSupervisor {
 
   private async startNew(p: StartParams, signal: AbortSignal): Promise<StartResult> {
     if (p.readOnly) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "forbidden",
         "Read-only subagent view: live control is not supported",
       );
     }
     const pi = this.opts.pi();
     if (!pi.compatible) {
-      throw new SwitchyardError("pi_incompatible", pi.reason ?? "Pi is not available on this host");
+      throw new PiFiError("pi_incompatible", pi.reason ?? "Pi is not available on this host");
     }
     if (!existsSync(p.workspacePath) || !statSync(p.workspacePath).isDirectory()) {
-      throw new SwitchyardError("not_found", `Workspace ${p.workspacePath} does not exist`);
+      throw new PiFiError("not_found", `Workspace ${p.workspacePath} does not exist`);
     }
     const prev = this.getRecord(p.sessionId);
     const policyRequired = p.policyRequired === true || prev?.policyRequired === true;
@@ -1367,7 +1367,7 @@ export class SessionSupervisor {
       for (const l of this.live.values()) {
         const other = l.rec.nativeHandle?.sessionFile;
         if (other && realpathOr(other) === file) {
-          throw new SwitchyardError("conflict", SESSION_LIVE_CONFLICT, { sessionId: l.rec.id });
+          throw new PiFiError("conflict", SESSION_LIVE_CONFLICT, { sessionId: l.rec.id });
         }
       }
     }
@@ -1450,7 +1450,7 @@ export class SessionSupervisor {
       profile: p.profile,
       nativeHandle,
       piBin: this.opts.piBin,
-      env: { ...this.opts.env, SWITCHYARD_POLICY_REQUIRED: policyRequired ? "1" : "0" },
+      env: { ...this.opts.env, PIFI_POLICY_REQUIRED: policyRequired ? "1" : "0" },
       extensions: this.opts.extraExtensions,
       runtimeDir: this.opts.runtimeDir,
       nextOrder,
@@ -1465,7 +1465,7 @@ export class SessionSupervisor {
       await l.chain;
       if (policyRequired) {
         if (!l.broker)
-          throw new SwitchyardError("unsupported_capability", "Agent broker is unavailable");
+          throw new PiFiError("unsupported_capability", "Agent broker is unavailable");
         await l.broker.ready({ require: "policies", signal, timeoutMs: 30_000 });
       }
       if (signal.aborted || ms.runtime === "stopped") {
@@ -1494,9 +1494,9 @@ export class SessionSupervisor {
       if (signal.aborted) return this.canceledStart(l);
       if (this.closing && rec.terminal) {
         // Detached at shutdown while Pi was still starting: keep the record for the next agent.
-        throw err instanceof SwitchyardError
+        throw err instanceof PiFiError
           ? err
-          : new SwitchyardError("host_unreachable", "Host agent is shutting down");
+          : new PiFiError("host_unreachable", "Host agent is shutting down");
       }
       rec.terminal = null;
       rec.external = null;
@@ -1505,9 +1505,9 @@ export class SessionSupervisor {
         rec.runtimeDetail = errorMessage(err);
       }
       this.db.tx(() => this.saveAndEmit(rec));
-      throw err instanceof SwitchyardError
+      throw err instanceof PiFiError
         ? err
-        : new SwitchyardError("internal", `Pi failed to start: ${errorMessage(err)}`);
+        : new PiFiError("internal", `Pi failed to start: ${errorMessage(err)}`);
     }
     this.spawned++;
     let promptError: string | null;
@@ -1625,7 +1625,7 @@ export class SessionSupervisor {
     const ms = this.requireLive(sessionId, "prompt");
     const l = this.live.get(sessionId)!;
     if (l.adapterMaintenance)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Adapters are reloading; wait before sending a message.",
       );
@@ -1713,15 +1713,15 @@ export class SessionSupervisor {
     const ms = this.requireLive(sessionId, "reload");
     const l = this.live.get(sessionId)!;
     const blocked = this.adapterReloadBlock(l);
-    if (blocked) throw new SwitchyardError("conflict", blocked);
+    if (blocked) throw new PiFiError("conflict", blocked);
     const snapshot = await ms.resources();
     if (snapshot.hasEditorDraft || snapshot.pendingDialogs > 0)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Clear the terminal draft and answer pending questions before reloading Pi.",
       );
     const changed = this.adapterReloadBlock(l);
-    if (changed) throw new SwitchyardError("conflict", changed);
+    if (changed) throw new PiFiError("conflict", changed);
     l.adapterMaintenance = true;
     try {
       await ms.reload();
@@ -1731,7 +1731,7 @@ export class SessionSupervisor {
     try {
       await this.reloadAdapters(sessionId);
     } catch (err) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         `Pi reloaded, but its adapters could not refresh: ${errorMessage(err)}`,
       );
@@ -1741,7 +1741,7 @@ export class SessionSupervisor {
 
   private piFile(sessionId: string): string {
     const file = this.requireRecord(sessionId).nativeHandle?.sessionFile;
-    if (!file) throw new SwitchyardError("invalid_request", "This session has no Pi session file");
+    if (!file) throw new PiFiError("invalid_request", "This session has no Pi session file");
     return file;
   }
 
@@ -1749,7 +1749,7 @@ export class SessionSupervisor {
     const file = this.piFile(sessionId);
     const SM = await loadPiSessionManager(this.opts.piBin);
     if (!SM) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Pi's SessionManager could not be loaded on this host",
       );
@@ -1799,10 +1799,10 @@ export class SessionSupervisor {
     const file = this.piFile(sessionId);
     const info = await stat(file).catch(() => null);
     if (!info) {
-      throw new SwitchyardError("native_session_missing", `Native session file not found: ${file}`);
+      throw new PiFiError("native_session_missing", `Native session file not found: ${file}`);
     }
     if (info.size > 50 * 1024 * 1024) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Session file is too large to export (over 50 MB)",
       );
@@ -1820,9 +1820,9 @@ export class SessionSupervisor {
 
   async compact(sessionId: string, instructions: string | null) {
     const ms = this.requireLive(sessionId, "compact");
-    if (ms.compacting) throw new SwitchyardError("conflict", "Compaction is already running");
+    if (ms.compacting) throw new PiFiError("conflict", "Compaction is already running");
     if (ms.runtime !== "idle") {
-      throw new SwitchyardError("conflict", "Wait for the run to finish before compacting");
+      throw new PiFiError("conflict", "Wait for the run to finish before compacting");
     }
     await ms.compact(instructions);
     return { ok: true };
@@ -1837,26 +1837,26 @@ export class SessionSupervisor {
   ) {
     const rec = this.requireRecord(sessionId);
     const l = this.live.get(sessionId);
-    if (rec.readOnly) throw new SwitchyardError("forbidden", "This session is read-only.");
+    if (rec.readOnly) throw new PiFiError("forbidden", "This session is read-only.");
     if (l?.adapterRefreshPending)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Pi reloaded; refresh its extension views before using their actions.",
       );
     if (l?.adapterMaintenance)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "Adapters are reloading; reopen this view when they finish.",
       );
     if (generation !== undefined && generation !== rec.adapterGeneration)
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "This extension view changed. Reopen it before trying again.",
       );
     if (generation === undefined && rec.requiresAdapterGeneration)
-      throw new SwitchyardError("conflict", "Reload this client to use extension actions.");
+      throw new PiFiError("conflict", "Reload this client to use extension actions.");
     if (!l?.adapters) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Session is not running; adapter actions need a live session",
       );
@@ -1864,7 +1864,7 @@ export class SessionSupervisor {
     l.adapterActionCount++;
     try {
       const r = await l.adapters.onAction(adapterId, actionId, payload);
-      if (!r.ok) throw new SwitchyardError("invalid_request", r.reason);
+      if (!r.ok) throw new PiFiError("invalid_request", r.reason);
       return { ok: true };
     } finally {
       l.adapterActionCount--;
@@ -1936,7 +1936,7 @@ export class SessionSupervisor {
 
   async readNative(sessionFile: string) {
     if (!existsSync(sessionFile)) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "native_session_missing",
         `Native session file not found: ${sessionFile}`,
       );
@@ -2009,7 +2009,7 @@ export class SessionSupervisor {
   ): Promise<AnswerResult> {
     const current = this.interaction(interactionId);
     if (!current || current.sessionId !== sessionId) {
-      throw new SwitchyardError("not_found", `Interaction ${interactionId} not found`);
+      throw new PiFiError("not_found", `Interaction ${interactionId} not found`);
     }
     if (current.state === "unsupported") {
       return this.answerUnsupported(current, revision, response, deviceId);
@@ -2031,7 +2031,7 @@ export class SessionSupervisor {
 
     const out = await l.adapters.respond(claimed, response).catch((err: unknown) => {
       if (err instanceof Error && err.name === "InteractionResponseError") {
-        throw new SwitchyardError("invalid_request", err.message);
+        throw new PiFiError("invalid_request", err.message);
       }
       throw err;
     });
@@ -2052,7 +2052,7 @@ export class SessionSupervisor {
         title: out.claim.title,
         presentation: out.claim.presentation,
       });
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "The adapter for this question failed; it is shown again as a generic form",
         { interaction: reshown, reason: out.reason },
@@ -2069,7 +2069,7 @@ export class SessionSupervisor {
         },
       });
     } catch (err) {
-      if (err instanceof SwitchyardError && err.code === "already_answered") {
+      if (err instanceof PiFiError && err.code === "already_answered") {
         return {
           status: "already_answered",
           interaction: this.interaction(interactionId) ?? latest,
@@ -2093,7 +2093,7 @@ export class SessionSupervisor {
       return { status: "already_answered", interaction: current };
     }
     if (response.kind !== "action" || !["abort", "message"].includes(response.actionId)) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "This interaction only offers: Stop the run, Send a message to Pi",
       );
@@ -2149,7 +2149,7 @@ export class SessionSupervisor {
           rec.cwd !== cwd ||
           rec.workspaceRoot !== workspaceRoot
         )
-          throw new SwitchyardError(
+          throw new PiFiError(
             "stale_control",
             "Bridge identity or local binding is obsolete",
           );
@@ -2226,7 +2226,7 @@ export class SessionSupervisor {
         !configuration.features.includes("policies.v1") ||
         !configuration.coordinatorConnected
       )
-        throw new SwitchyardError(
+        throw new PiFiError(
           "unsupported_capability",
           "Select a session with policy support to test this rule.",
         );
@@ -2249,7 +2249,7 @@ export class SessionSupervisor {
           current?.bridge?.policyState !== "active" ||
           !current.bridge.policyPhases.includes("tool_call")
         )
-          throw new SwitchyardError(
+          throw new PiFiError(
             "stale_control",
             "Bridge identity or local binding is obsolete",
           );
@@ -3291,7 +3291,7 @@ export class SessionSupervisor {
         [next.revision, next.state, JSON.stringify(next), next.id, current.revision],
       );
       if (r.changes !== 1) {
-        throw new SwitchyardError("already_answered", "This question was already answered", {
+        throw new PiFiError("already_answered", "This question was already answered", {
           interaction: this.interaction(current.id),
         });
       }
@@ -3369,7 +3369,7 @@ export class SessionSupervisor {
   private requireRecord(sessionId: string): HostSessionRecord {
     const rec = this.getRecord(sessionId);
     if (!rec)
-      throw new SwitchyardError("not_found", `Session ${sessionId} is not known on this host`);
+      throw new PiFiError("not_found", `Session ${sessionId} is not known on this host`);
     return rec;
   }
 
@@ -3377,7 +3377,7 @@ export class SessionSupervisor {
     const ms = this.live.get(sessionId)?.ms;
     if (!ms?.isAlive) {
       const rec = this.getRecord(sessionId);
-      throw new SwitchyardError(
+      throw new PiFiError(
         rec ? "invalid_request" : "not_found",
         rec
           ? `Session stopped (${rec.runtime}): ${NOT_LIVE[action]}`

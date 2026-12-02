@@ -9,7 +9,7 @@ import {
   RuntimeCapabilities,
   type Session,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDb } from "../src/db/index.js";
 import { EventHub } from "../src/event-hub.js";
@@ -69,7 +69,7 @@ const input = (): ContinuationAuthorization => ({
 function startService() {
   service = new PolicyService({
     store,
-    publicUrl: "https://switchyard.test",
+    publicUrl: "https://pifi.test",
     reconcileInputAttention: vi.fn(),
     evaluator,
     hostPolicyConnection: () => ({

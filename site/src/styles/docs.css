@@ -54,7 +54,7 @@
   scroll-margin-top: calc(var(--sl-nav-height) + 1rem);
 }
 
-/* Comparison tables (docs/comparison.md): a highlighted Switchyard row and a pill per answer. */
+/* Comparison tables (docs/comparison.md): a highlighted PiFi row and a pill per answer. */
 .sl-markdown-content table.cmp {
   min-width: 920px;
   border-collapse: separate;

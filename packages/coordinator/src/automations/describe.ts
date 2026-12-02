@@ -1,5 +1,5 @@
-import type { Automation, Trigger } from "@switchyard/protocol";
-import { SwitchyardError } from "@switchyard/protocol";
+import type { Automation, Trigger } from "@pifi/protocol";
+import { PiFiError } from "@pifi/protocol";
 import { Cron } from "croner";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -23,7 +23,7 @@ export function cronFor(expr: string, timezone: string): Cron {
   try {
     return new Cron(expr, { timezone, paused: true, mode: "5-part" });
   } catch (err) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
       `Invalid cron expression "${expr}" or timezone "${timezone}": ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -36,17 +36,17 @@ export function validateTrigger(trigger: Trigger): void {
     try {
       new Intl.DateTimeFormat("en-US", { timeZone: trigger.timezone });
     } catch {
-      throw new SwitchyardError("invalid_request", `Unknown timezone "${trigger.timezone}"`);
+      throw new PiFiError("invalid_request", `Unknown timezone "${trigger.timezone}"`);
     }
     if (trigger.expr.trim().split(/\s+/).length !== 5) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Cron expressions need five fields: minute hour day-of-month month day-of-week",
       );
     }
     cronFor(trigger.expr, trigger.timezone);
   } else if (trigger.kind === "once" && Number.isNaN(Date.parse(trigger.at))) {
-    throw new SwitchyardError("invalid_request", `Invalid timestamp "${trigger.at}"`);
+    throw new PiFiError("invalid_request", `Invalid timestamp "${trigger.at}"`);
   }
 }
 

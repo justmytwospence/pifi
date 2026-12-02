@@ -1,4 +1,4 @@
-import type { Run, Task, TaskState } from "@switchyard/protocol";
+import type { Run, Task, TaskState } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 
 /** Acceptance checks for a task: its own, else the project's. */

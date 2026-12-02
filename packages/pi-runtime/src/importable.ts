@@ -13,7 +13,7 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { TranscriptItem } from "@switchyard/protocol";
+import type { TranscriptItem } from "@pifi/protocol";
 import { messagesToItems } from "./transcript.js";
 
 /** A session is importable when its file has not changed for this long. */
@@ -389,7 +389,7 @@ export function entriesToMessages(entries: any[]): any[] {
 }
 
 export interface ReadNativeOptions {
-  /** Switchyard session id for the produced items (default: the native session id). */
+  /** PiFi session id for the produced items (default: the native session id). */
   sessionId?: string;
   startOrder?: number;
   newItemId?: () => string;

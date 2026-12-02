@@ -14,7 +14,7 @@ import {
 import { session } from "./fixtures";
 
 describe("where", () => {
-  it("labels clients through the host's Switchyard name, and hosts", () => {
+  it("labels clients through the host's PiFi name, and hosts", () => {
     expect(clientName("herdr:default@mac-pro")).toBe("herdr default");
     expect(clientLabel("herdr:default@mac-pro")).toBe("herdr default on mac-pro");
     expect(clientLabel("herdr:default@mac-pro", "Mac")).toBe("herdr default on Mac");

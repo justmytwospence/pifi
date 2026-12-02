@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Project, type RepoIssueItem, type Scope } from "@switchyard/protocol";
+import { Project, type RepoIssueItem, type Scope } from "@pifi/protocol";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,7 +89,7 @@ function authenticate(id: string) {
     status: "authenticated",
     me: {
       admin: true,
-      publicUrl: "https://switchyard.example",
+      publicUrl: "https://pifi.example",
       device: {
         id,
         name: id,

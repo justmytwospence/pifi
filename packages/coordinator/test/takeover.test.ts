@@ -281,7 +281,7 @@ describe("takeover", () => {
     });
     expect(human.body.automationActive).toBe(false);
     await settle(h, run.sessionId!, "human turn, no marker");
-    await settle(h, run.sessionId!, "SWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "PIFI: DONE");
     await sleep(50);
     expect(automationPrompts(h)).toHaveLength(1);
     expect(commandsOf(h.host, "checks.run")).toHaveLength(0);
@@ -362,7 +362,7 @@ describe("takeover", () => {
     h = await setupHarness();
     const { task: tk, run } = await startRun(h);
     await h.t.admin("POST", `/api/sessions/${run.sessionId}/takeover`);
-    await settle(h, run.sessionId!, "All fixed.\nSWITCHYARD: DONE");
+    await settle(h, run.sessionId!, "All fixed.\nPIFI: DONE");
     await sleep(30);
     expect(task(h, tk.id).state).toBe("in_progress");
     const back = await h.t.admin("POST", `/api/sessions/${run.sessionId}/return-to-automation`);

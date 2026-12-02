@@ -4,7 +4,7 @@ import {
   type Task,
   type TaskState,
   taskInScope,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { useCallback, useMemo } from "react";
 import { usePrefs } from "../../prefs";
 import { useSyncStore } from "../../sync/store";

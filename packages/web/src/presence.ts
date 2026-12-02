@@ -1,4 +1,4 @@
-import type { Presence } from "@switchyard/protocol";
+import type { Presence } from "@pifi/protocol";
 import { useEffect } from "react";
 import { closeSessionNotifications, formFactor } from "./push";
 import type { SyncClient } from "./sync/client";

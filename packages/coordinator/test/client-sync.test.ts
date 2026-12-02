@@ -1,7 +1,7 @@
 // @module-tag slow
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MIN_WEB_API_LEVEL, WEB_API_LEVEL } from "@switchyard/protocol";
+import { MIN_WEB_API_LEVEL, WEB_API_LEVEL } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   enrollDevice,
@@ -315,14 +315,14 @@ describe("static web", () => {
   it("serves webDist with SPA fallback and JSON 404s for API paths", async () => {
     const web = tempDir("sy-web-");
     mkdirSync(join(web, "assets"));
-    writeFileSync(join(web, "index.html"), "<!doctype html><title>Switchyard</title>");
+    writeFileSync(join(web, "index.html"), "<!doctype html><title>PiFi</title>");
     writeFileSync(join(web, "assets", "app.js"), "console.log(1)");
     t = await startCoordinator({ webDist: web });
     const root = await t.api("GET", "/");
     expect(root.status).toBe(200);
-    expect(root.body).toContain("<title>Switchyard</title>");
+    expect(root.body).toContain("<title>PiFi</title>");
     const deep = await t.api("GET", "/code/ses_123?interaction=int_1");
-    expect(deep.body).toContain("<title>Switchyard</title>");
+    expect(deep.body).toContain("<title>PiFi</title>");
     const asset = await t.api("GET", "/assets/app.js");
     expect(asset.body).toBe("console.log(1)");
     const api = await t.admin("GET", "/api/nope");

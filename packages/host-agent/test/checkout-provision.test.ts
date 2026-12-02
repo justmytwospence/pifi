@@ -6,8 +6,8 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { type AddressInfo, connect, type Server, type Socket } from "node:net";
 import { basename, join } from "node:path";
-import { CHECKOUT_PROVISION_FEATURE, type HostCommandOf, type Receipt } from "@switchyard/protocol";
-import { makeRepo } from "@switchyard/test-fixtures";
+import { CHECKOUT_PROVISION_FEATURE, type HostCommandOf, type Receipt } from "@pifi/protocol";
+import { makeRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expandHome,
@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 function directory() {
-  const dir = tempDir("switchyard-checkout-");
+  const dir = tempDir("pifi-checkout-");
   cleanups.push(dir.cleanup);
   return dir.path;
 }
@@ -554,7 +554,7 @@ describe("confirmed checkout clone", () => {
     const checkout = repo();
     const folderName = basename(checkout);
     const root = join(checkout, "..");
-    git(checkout, ["config", "--local", "switchyard.provisioning", "true"]);
+    git(checkout, ["config", "--local", "pifi.provisioning", "true"]);
     const interrupted = "interrupted";
     db.run("INSERT INTO receipts (command_id, json, created_at) VALUES (?, ?, ?)", [
       interrupted,

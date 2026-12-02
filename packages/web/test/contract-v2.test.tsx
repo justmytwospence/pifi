@@ -4,7 +4,7 @@ import type {
   ToolItemData,
   TranscriptItem,
   UINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";

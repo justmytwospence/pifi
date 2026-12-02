@@ -30,7 +30,7 @@ describe("stable launchers", () => {
     const text = readFileSync(path, "utf8");
     expect(text).toContain(`PATH='${bin}':"$PATH"`);
     expect(text).not.toContain("Cellar");
-    expect(text).toContain("exec sh '/plugin/switchyard-herdr.sh'");
+    expect(text).toContain("exec sh '/plugin/pifi-herdr.sh'");
   });
 
   it("tmux: the same", () => {

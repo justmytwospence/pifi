@@ -1,4 +1,4 @@
-import type { Scope } from "@switchyard/protocol";
+import type { Scope } from "@pifi/protocol";
 import { useMemo, useState } from "react";
 import { ROUTES } from "../../app/routes";
 import { Button } from "../../components/ui/Button";
@@ -61,7 +61,7 @@ function ScopeAbout({
               , or run:
             </span>
             <code className="block break-all text-xs">
-              switchyard clients bind herdr:{session} --scope {scope.name}
+              pifi clients bind herdr:{session} --scope {scope.name}
             </code>
           </>
         )}

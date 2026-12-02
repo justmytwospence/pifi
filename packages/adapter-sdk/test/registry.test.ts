@@ -1,7 +1,7 @@
 // @module-tag slow
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Panel } from "@switchyard/protocol";
+import type { Panel } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   AdapterRegistry,
@@ -65,7 +65,7 @@ describe("precedence", () => {
     const root = tmp();
     const project = join(root, "repo");
     writeAdapterDir(
-      join(project, ".switchyard", "adapters", "p"),
+      join(project, ".pifi", "adapters", "p"),
       "proj",
       claimingServer("project"),
     );
@@ -75,7 +75,7 @@ describe("precedence", () => {
     writeAdapterDir(join(pkg, "adapter"), "plug", claimingServer("plugin"));
     writeFileSync(
       join(pkg, "package.json"),
-      JSON.stringify({ name: "@test/plug", version: "1.0.0", switchyard: { adapter: "adapter" } }),
+      JSON.stringify({ name: "@test/plug", version: "1.0.0", pifi: { adapter: "adapter" } }),
     );
     const bundled = inline("bund", { claimInteraction: (req) => textClaim("bundled", req) });
 
@@ -145,7 +145,7 @@ describe("precedence", () => {
     const owner = tmp();
     writeAdapterDir(join(owner, "broken"), "broken", "export default 42;\n");
     mkdirSync(join(owner, "bad-manifest"));
-    writeFileSync(join(owner, "bad-manifest", "switchyard-adapter.json"), '{"id": 1}');
+    writeFileSync(join(owner, "bad-manifest", "pifi-adapter.json"), '{"id": 1}');
     const registry = new AdapterRegistry();
     await registry.load({
       projectRoot: null,
@@ -644,13 +644,13 @@ describe("plugin discovery", () => {
     expect(piPackageDirCandidates("~/p", agent, { home: "/home/u" })).toEqual(["/home/u/p"]);
   });
 
-  it("finds packages with switchyard.adapter and reports unresolvable ones", async () => {
+  it("finds packages with pifi.adapter and reports unresolvable ones", async () => {
     const agent = tmp();
     const local = join(agent, "..", `${agent.split("/").pop()}-local`);
     mkdirSync(local, { recursive: true });
     writeFileSync(
       join(local, "package.json"),
-      JSON.stringify({ name: "pi-local", version: "0.1.0", switchyard: { adapter: "adapter" } }),
+      JSON.stringify({ name: "pi-local", version: "0.1.0", pifi: { adapter: "adapter" } }),
     );
     writeAdapterDir(join(local, "adapter"), "local", "export default {};\n");
     const git = join(agent, "git", "github.com", "acme", "pi-git");

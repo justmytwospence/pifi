@@ -1,15 +1,15 @@
 /**
- * Switchyard terminal holder: one detached process per terminal session. It owns the pty in which
+ * PiFi terminal holder: one detached process per terminal session. It owns the pty in which
  * interactive Pi runs and a Unix socket with three kinds of connections, each opened with a JSON
  * hello line:
  *
- * - `{"role":"extension"}`: the Switchyard extension inside Pi (the control channel's Pi side);
+ * - `{"role":"extension"}`: the PiFi extension inside Pi (the control channel's Pi side);
  * - `{"role":"control"}`: the host agent; records flow between it and the extension. While no
  *   host agent is attached, extension output is buffered, so a host-agent restart loses nothing;
  * - `{"role":"viewer","cols":C,"rows":R}`: a terminal client; `{t:"in"|"resize"}` in,
  *   `{t:"out"|"closed"}` out. A headless xterm keeps the screen to paint new viewers.
  *
- * Config comes from `SWITCHYARD_HOLDER_CONFIG` (JSON). Spawned detached by `PiTerminalProcess`,
+ * Config comes from `PIFI_HOLDER_CONFIG` (JSON). Spawned detached by `PiTerminalProcess`,
  * so it outlives the host agent.
  */
 import { chmodSync, existsSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -66,7 +66,7 @@ const MAX_TO_EXTENSION = 1000;
 const EXIT_WAIT_MS = 5 * 60_000;
 
 export const HOLDER_QUEUE_FULL =
-  "Pi's Switchyard extension is not connected and too many commands are waiting";
+  "Pi's PiFi extension is not connected and too many commands are waiting";
 
 function signalName(signal: number): string {
   for (const [name, n] of Object.entries(constants.signals)) if (n === signal) return name;
@@ -308,7 +308,7 @@ export function runHolder(cfg: HolderConfig): void {
       });
     } catch (err) {
       process.stderr.write(
-        `switchyard holder: could not start ${cfg.piBin}: ${(err as Error).message}\n`,
+        `pifi holder: could not start ${cfg.piBin}: ${(err as Error).message}\n`,
       );
       onPiExit({ exitCode: null }, [`Could not start ${cfg.piBin}: ${(err as Error).message}`]);
       return;
@@ -459,7 +459,7 @@ export function runHolder(cfg: HolderConfig): void {
   });
 
   server.on("error", (err) => {
-    process.stderr.write(`switchyard holder: cannot listen on ${cfg.socketPath}: ${err.message}\n`);
+    process.stderr.write(`pifi holder: cannot listen on ${cfg.socketPath}: ${err.message}\n`);
     process.exit(1);
   });
   // Listen with a restrictive umask, then spawn Pi with the original one.
@@ -475,7 +475,7 @@ export function runHolder(cfg: HolderConfig): void {
   });
 
   process.on("uncaughtException", (err) => {
-    process.stderr.write(`switchyard holder: ${err.stack ?? err.message}\n`);
+    process.stderr.write(`pifi holder: ${err.stack ?? err.message}\n`);
     try {
       proc?.kill();
     } catch {
@@ -501,7 +501,7 @@ export function runHolder(cfg: HolderConfig): void {
 }
 
 function isMain(): boolean {
-  if (process.env.SWITCHYARD_HOLDER_CONFIG === undefined || !process.argv[1]) return false;
+  if (process.env.PIFI_HOLDER_CONFIG === undefined || !process.argv[1]) return false;
   try {
     return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
   } catch {
@@ -510,7 +510,7 @@ function isMain(): boolean {
 }
 
 if (isMain()) {
-  const raw = process.env.SWITCHYARD_HOLDER_CONFIG ?? "";
-  delete process.env.SWITCHYARD_HOLDER_CONFIG;
+  const raw = process.env.PIFI_HOLDER_CONFIG ?? "";
+  delete process.env.PIFI_HOLDER_CONFIG;
   runHolder(JSON.parse(raw) as HolderConfig);
 }

@@ -84,7 +84,7 @@ function labelled(label: string, line: string | null): string {
 export function waitingNotices(src: NoticeSources): Notice[] {
   const out: Notice[] = [];
   const titleOf = (projectId: string | null, session?: Session, task?: Task): string => {
-    const name = session?.title || task?.title || "Switchyard";
+    const name = session?.title || task?.title || "PiFi";
     const project = projectId ? src.project(projectId) : undefined;
     return project ? `${project.name} · ${name}` : name;
   };

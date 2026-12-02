@@ -3,7 +3,7 @@ import {
   type FormFactor,
   NotificationSettings,
   type Presence,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { EventHub } from "./event-hub.js";
 import type { PresenceRow, Store } from "./store.js";
 

@@ -43,7 +43,7 @@ it("requires the existing device and CSRF boundary for catalog writes", async ()
   const begin = await t.api("POST", `${url}/begin`, {
     cookie,
     body: {},
-    headers: { Origin: t.c.config.publicUrl, "X-Switchyard-Request": "1" },
+    headers: { Origin: t.c.config.publicUrl, "X-PiFi-Request": "1" },
   });
   expect(begin.status).toBe(200);
   const rejected = await t.admin("POST", `${url}/poll`, { flowId: begin.body.flowId });

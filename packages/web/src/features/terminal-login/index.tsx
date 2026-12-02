@@ -1,4 +1,4 @@
-import type { TerminalLoginRequest } from "@switchyard/protocol";
+import type { TerminalLoginRequest } from "@pifi/protocol";
 import { Terminal, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -9,7 +9,7 @@ import { TextLink } from "../../components/ui/TextLink";
 import { formatRelative } from "../../lib/time";
 import { apiGet, apiPost, errorMessage, isApiError } from "../../sync/api";
 
-/** /terminal-login?code=XXXX-XXXX: approve or deny a terminal's `switchyard login`. */
+/** /terminal-login?code=XXXX-XXXX: approve or deny a terminal's `pifi login`. */
 export default function TerminalLoginView() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -104,7 +104,7 @@ export default function TerminalLoginView() {
         <p className="font-medium">
           Terminal signed in. You can close this tab and return to your terminal.
         </p>
-        <TextLink to="/">Back to Switchyard</TextLink>
+        <TextLink to="/">Back to PiFi</TextLink>
       </div>
     );
   } else if (request.status === "denied") {
@@ -130,7 +130,7 @@ export default function TerminalLoginView() {
           <dd>{formatRelative(request.createdAt)}</dd>
         </dl>
         <p className="text-muted">
-          Approve only if you just ran switchyard login and your terminal shows this code.
+          Approve only if you just ran pifi login and your terminal shows this code.
         </p>
         <InlineError error={actionError} />
         <div className="flex gap-2">
@@ -160,7 +160,7 @@ export default function TerminalLoginView() {
         <div className="mb-4 flex items-center gap-3">
           <img src="/icon.svg" alt="" className="size-10 rounded-lg" />
           <div>
-            <h1 className="text-lg font-semibold">Switchyard</h1>
+            <h1 className="text-lg font-semibold">PiFi</h1>
             <p className="flex items-center gap-1 text-sm text-muted">
               <Terminal aria-hidden className="size-3.5" /> Terminal sign-in
             </p>

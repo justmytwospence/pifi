@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { Run } from "@switchyard/protocol";
+import type { Run } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Integration, steps, waitFor, worktreePaths } from "./harness.js";
 

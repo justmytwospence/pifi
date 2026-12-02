@@ -1,4 +1,4 @@
-import type { PolicyRule } from "@switchyard/protocol";
+import type { PolicyRule } from "@pifi/protocol";
 
 export const BUDGET_ACCOUNTING_UNAVAILABLE =
   "Budget accounting is unavailable; resume manually or remove the limit.";

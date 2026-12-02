@@ -11,7 +11,7 @@ import {
 
 const TEST_OIDC = {
   issuer: "https://idp.example.com",
-  clientId: "switchyard",
+  clientId: "pifi",
   clientSecret: "s",
   label: "Sign in with Example",
   scopes: "openid profile email",
@@ -46,7 +46,7 @@ describe("enrollment", () => {
       n: number;
     };
     expect(enrollments.n).toBe(0);
-    expect(writes.join("")).toContain("Run `switchyard pair` on this machine");
+    expect(writes.join("")).toContain("Run `pifi pair` on this machine");
     expect(lines.join("")).toContain("no device signed in yet");
     expect(lines.join("")).not.toContain("/sign-in#token=");
   });
@@ -196,7 +196,7 @@ describe("enrollment", () => {
     t = await startCoordinator();
     const e = await t.admin("POST", "/api/hosts/enrollments");
     expect(e.body.command).toBe(
-      `switchyard host enroll --coordinator ${t.c.config.publicUrl} --token ${e.body.token}`,
+      `pifi host enroll --coordinator ${t.c.config.publicUrl} --token ${e.body.token}`,
     );
     t.clock.advance(20 * 60_000);
     const r = await t.api("POST", "/api/hosts/enroll", {
@@ -262,7 +262,7 @@ describe("enrollment", () => {
   });
 
   it("marks the cookie Secure when the public URL is https", async () => {
-    t = await startCoordinator({ publicUrl: "https://switchyard.example.com", oidc: TEST_OIDC });
+    t = await startCoordinator({ publicUrl: "https://pifi.example.com", oidc: TEST_OIDC });
     const e = await t.admin("POST", "/api/enrollments", { kind: "device" });
     const r = await t.api("POST", "/api/enroll", {
       body: { token: e.body.token, name: "phone", kind: "browser" },
@@ -273,9 +273,9 @@ describe("enrollment", () => {
 
 describe("shared domain", () => {
   const OPTS = {
-    publicUrl: "https://switchyard.example.com",
-    sharedDomain: "switchyard.example.com",
-    trustedOrigins: ["https://switchyard.example.com", "https://*.switchyard.example.com"],
+    publicUrl: "https://pifi.example.com",
+    sharedDomain: "pifi.example.com",
+    trustedOrigins: ["https://pifi.example.com", "https://*.pifi.example.com"],
     oidc: TEST_OIDC,
   };
 
@@ -287,7 +287,7 @@ describe("shared domain", () => {
     });
     expect(r.status).toBe(201);
     const cookies = r.headers.getSetCookie();
-    const shared = cookies.find((c) => /Domain=switchyard\.example\.com/i.test(c));
+    const shared = cookies.find((c) => /Domain=pifi\.example\.com/i.test(c));
     const hostOnly = cookies.find((c) => !/Domain=/i.test(c));
     expect(shared).toMatch(/^sy_device=[^;]+/);
     expect(shared).toMatch(/Secure/i);
@@ -313,7 +313,7 @@ describe("shared domain", () => {
 
   it("refuses a shared domain that is not the public URL's host or a parent", async () => {
     await expect(startCoordinator({ ...OPTS, sharedDomain: "other.example.com" })).rejects.toThrow(
-      /SWITCHYARD_SHARED_DOMAIN/,
+      /PIFI_SHARED_DOMAIN/,
     );
   });
 
@@ -330,11 +330,11 @@ describe("shared domain", () => {
     const post = (origin: string) =>
       t.api("POST", "/api/logout", {
         cookie,
-        headers: { origin, "x-switchyard-request": "1" },
+        headers: { origin, "x-pifi-request": "1" },
       });
-    expect((await post("https://preview-a.switchyard.example.com")).status).toBe(200);
-    expect((await post("https://switchyard.example.com")).status).toBe(200);
-    expect((await post("https://a.b.switchyard.example.com")).status).toBe(403);
+    expect((await post("https://preview-a.pifi.example.com")).status).toBe(200);
+    expect((await post("https://pifi.example.com")).status).toBe(200);
+    expect((await post("https://a.b.pifi.example.com")).status).toBe(403);
     expect((await post("https://evil.example.com")).status).toBe(403);
   });
 });
@@ -432,21 +432,21 @@ describe("request authentication", () => {
     const badOrigin = await t.api("POST", "/api/enrollments", {
       cookie: cookie!,
       body: { kind: "host" },
-      headers: { origin: "https://evil.example", "x-switchyard-request": "1" },
+      headers: { origin: "https://evil.example", "x-pifi-request": "1" },
     });
     expect(badOrigin.status).toBe(403);
     // Missing origin.
     const noOrigin = await t.api("POST", "/api/enrollments", {
       cookie: cookie!,
       body: { kind: "host" },
-      headers: { "x-switchyard-request": "1" },
+      headers: { "x-pifi-request": "1" },
     });
     expect(noOrigin.status).toBe(403);
     // Both present.
     const ok = await t.api("POST", "/api/enrollments", {
       cookie: cookie!,
       body: { kind: "host" },
-      headers: { origin, "x-switchyard-request": "1" },
+      headers: { origin, "x-pifi-request": "1" },
     });
     expect(ok.status).toBe(201);
   });

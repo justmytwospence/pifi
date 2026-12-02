@@ -1,4 +1,4 @@
-import type { GitHubLogs } from "@switchyard/protocol";
+import type { GitHubLogs } from "@pifi/protocol";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/intent/Markdown";
 import { Button } from "../../components/ui/Button";

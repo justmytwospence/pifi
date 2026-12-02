@@ -11,7 +11,7 @@ import {
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PiTerminalProcess, terminalExtensionPath, terminalSupport } from "@switchyard/pi-runtime";
+import { PiTerminalProcess, terminalExtensionPath, terminalSupport } from "@pifi/pi-runtime";
 import type {
   AdapterInfo,
   HostCommand,
@@ -21,8 +21,8 @@ import type {
   Profile,
   SessionAdaptersResult,
   TranscriptItem,
-} from "@switchyard/protocol";
-import { ADAPTER_CONTRACT_FEATURE } from "@switchyard/protocol";
+} from "@pifi/protocol";
+import { ADAPTER_CONTRACT_FEATURE } from "@pifi/protocol";
 import {
   type MockModelServer,
   type MockScript,
@@ -32,7 +32,7 @@ import {
   realPiSkipReason,
   requirePi,
   startMockModel,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 // The compatibility tests drive the real host agent (supervisor, adapter catalog, interactions)
 // through the same fake coordinator the other host-agent tests use.
 import { expect } from "vitest";
@@ -43,7 +43,7 @@ import { FakeCoordinator, mockProfile, startCommand, waitFor } from "../helpers.
 export { waitFor };
 
 /** Suite checkout. Required checks fail rather than skip when it is unavailable. */
-export const PLUGINS_DIR = process.env.SWITCHYARD_PI_PLUGINS_DIR ?? "";
+export const PLUGINS_DIR = process.env.PIFI_PI_PLUGINS_DIR ?? "";
 
 export type PluginName =
   | "pi-ask-user-question"
@@ -63,7 +63,7 @@ export const pluginExtension = (name: PluginName) =>
 /**
  * The `settings.json` `packages` entry that loads `plugins` from the pi-plugins checkout, the way
  * an installed suite is found in production: Pi loads only these extensions (no skills, prompts
- * or themes), and the host's plugin tier reads the adapters from the root `switchyard.adapter`.
+ * or themes), and the host's plugin tier reads the adapters from the root `pifi.adapter`.
  */
 export function pluginPackages(plugins: PluginName[], suiteDir = PLUGINS_DIR) {
   return [
@@ -79,11 +79,11 @@ export function pluginPackages(plugins: PluginName[], suiteDir = PLUGINS_DIR) {
 
 /** Why the compat tests skip, or null when they must run. */
 export function compatSkipReason(): string | null {
-  const required = process.env.SWITCHYARD_REQUIRE_PI_PLUGINS === "1";
+  const required = process.env.PIFI_REQUIRE_PI_PLUGINS === "1";
   const reason =
     realPiSkipReason() ??
     (!PLUGINS_DIR
-      ? "SWITCHYARD_PI_PLUGINS_DIR is not set"
+      ? "PIFI_PI_PLUGINS_DIR is not set"
       : !existsSync(join(PLUGINS_DIR, "package.json"))
         ? `pi-plugins not found at ${PLUGINS_DIR}`
         : null);
@@ -155,7 +155,7 @@ export async function legacyBoundAdapter(
 ): Promise<boolean> {
   if (await effectiveResourcesSupported(h, s)) return false;
   const manifest = JSON.parse(
-    readFileSync(join(pluginDir(plugin), "src/switchyard/switchyard-adapter.json"), "utf8"),
+    readFileSync(join(pluginDir(plugin), "src/pifi/pifi-adapter.json"), "utf8"),
   );
   if (!manifest.target?.entrypoints?.length) return false;
   const result = h.agent.supervisor.sessionAdapters(s.id);
@@ -564,18 +564,18 @@ export async function startCompatHarness(opts: {
         scope.launch(async () => {
           if (!opts.terminalSessions || !terminalSupport().ok)
             throw new Error("terminal support required");
-          const pty = createRequire(import.meta.resolve("@switchyard/pi-runtime"))(
+          const pty = createRequire(import.meta.resolve("@pifi/pi-runtime"))(
             "node-pty",
           ) as PtyModule;
           const env = {
             PATH: process.env.PATH ?? "",
             ...pi.env,
             TERM: "xterm-256color",
-            SWITCHYARD_ENROLL_STATE_DIR: scope.root,
-            SWITCHYARD_ENROLL: "1",
+            PIFI_ENROLL_STATE_DIR: scope.root,
+            PIFI_ENROLL: "1",
           };
-          delete env.SWITCHYARD_CONTROL_SOCKET;
-          delete env.SWITCHYARD_BRIDGE_SOCKET;
+          delete env.PIFI_CONTROL_SOCKET;
+          delete env.PIFI_BRIDGE_SOCKET;
           const existing = new Set(coord.eventsOf("session.updated").map((e) => e.sessionId));
           const proc = pty.spawn(
             piBin(),

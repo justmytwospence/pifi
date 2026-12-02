@@ -84,8 +84,8 @@ jobs:
       matrix:
         pi: ["1.4.0", "1.5.2", "1.6.0", "1.7.0"]
     env:
-      SWITCHYARD_REQUIRE_PI_PLUGINS: "1"
-      SWITCHYARD_PI_PLUGINS_DIR: ${{ github.workspace }}/../pi-plugins
+      PIFI_REQUIRE_PI_PLUGINS: "1"
+      PIFI_PI_PLUGINS_DIR: ${{ github.workspace }}/../pi-plugins
       TYPESAFE_API_KEY: ""
       OPENAI_API_KEY: ""
       ANTHROPIC_API_KEY: ""
@@ -99,11 +99,11 @@ jobs:
       - run: npm install -g @earendil-works/pi-coding-agent@${{ matrix.pi }}
       - run: |
           commit=$(node -p "require('./.github/compat-pi-plugins.json').commit")
-          git clone --no-checkout https://github.com/justmytwospence/pi-plugins.git "$SWITCHYARD_PI_PLUGINS_DIR"
-          git -C "$SWITCHYARD_PI_PLUGINS_DIR" checkout --detach "$commit"
-          npm ci --prefix "$SWITCHYARD_PI_PLUGINS_DIR"
+          git clone --no-checkout https://github.com/justmytwospence/pi-plugins.git "$PIFI_PI_PLUGINS_DIR"
+          git -C "$PIFI_PI_PLUGINS_DIR" checkout --detach "$commit"
+          npm ci --prefix "$PIFI_PI_PLUGINS_DIR"
           for component in pi-ask-user-question pi-tool-gate pi-plan-mode pi-subagents pi-todo pi-bg; do
-            npm ci --prefix "$SWITCHYARD_PI_PLUGINS_DIR/packages/$component"
+            npm ci --prefix "$PIFI_PI_PLUGINS_DIR/packages/$component"
           done
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -111,7 +111,7 @@ jobs:
       - run: pnpm test:plugins
 
   # Every push to a branch publishes the coordinator image as soon as it builds, in parallel with
-  # the tests: dev as :dev (dev.switchyard, scripts/deploy-dev.sh), any other branch as
+  # the tests: dev as :dev (dev.pifi, scripts/deploy-dev.sh), any other branch as
   # :br-<slug> (scripts/preview-slug.sh, for scripts/preview.sh), each also as :sha-<short>.
   # The coordinator image (:dev, :br-<slug>) and the web app image (:web-dev, :web-br-<slug>) are
   # built together. These are review deployments; production is gated on the whole run: main moves only by
@@ -139,7 +139,7 @@ jobs:
       - id: meta-web
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/justmytwospence/switchyard
+          images: ghcr.io/justmytwospence/pifi
           tags: |
             type=raw,value=web-dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=raw,value=web-br-${{ steps.slug.outputs.slug }},enable=${{ github.ref != 'refs/heads/dev' }}
@@ -157,13 +157,13 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/justmytwospence/switchyard
+          images: ghcr.io/justmytwospence/pifi
           tags: |
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=raw,value=br-${{ steps.slug.outputs.slug }},enable=${{ github.ref != 'refs/heads/dev' }}
             type=sha,prefix=sha-,format=short
           labels: |
-            switchyard.migration=${{ steps.migration.outputs.level }}
+            pifi.migration=${{ steps.migration.outputs.level }}
       - uses: docker/build-push-action@v6
         with:
           context: .

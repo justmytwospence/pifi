@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { detectPi, type PiDetection, terminalSupport } from "@switchyard/pi-runtime";
+import { detectPi, type PiDetection, terminalSupport } from "@pifi/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
@@ -8,7 +8,7 @@ import {
   PROTOCOL_VERSION,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { AdapterCatalog } from "./adapters.js";
 import { AgentBroker } from "./agent-broker.js";
 import { checkoutCommandType } from "./checkout-provision.js";
@@ -42,19 +42,19 @@ export const AGENT_VERSION: string = (
 ).version;
 
 export interface RunHostAgentOptions {
-  /** host.json path (default `SWITCHYARD_HOST_CONFIG` or `~/.config/switchyard/host.json`). */
+  /** host.json path (default `PIFI_HOST_CONFIG` or `~/.config/pifi/host.json`). */
   configPath?: string;
   /** Use this config instead of reading host.json. */
   config?: HostConfig;
-  /** State dir (default `SWITCHYARD_STATE_DIR` or the platform default). */
+  /** State dir (default `PIFI_STATE_DIR` or the platform default). */
   stateDir?: string;
-  /** Pi binary (default `SWITCHYARD_PI_BIN` or `pi`). */
+  /** Pi binary (default `PIFI_PI_BIN` or `pi`). */
   piBin?: string;
   /** Extra `-e` extensions for every Pi process (tests load the fixture extension). */
   extraExtensions?: string[];
   /** Extra environment for Pi, checks and setup (e.g. PI_CODING_AGENT_DIR). */
   env?: Record<string, string | undefined>;
-  /** Owner adapter dir (default `~/.config/switchyard/adapters`). */
+  /** Owner adapter dir (default `~/.config/pifi/adapters`). */
   ownerAdapterDir?: string;
   logger?: Logger;
   /** Install SIGTERM/SIGINT handlers that stop gracefully (default true). */
@@ -71,7 +71,7 @@ export interface RunHostAgentOptions {
   configWaitTiming?: Partial<WaitTiming>;
   /**
    * Run sessions as interactive Pi in terminal holders. Default on: host.json
-   * `terminalSessions`, then `SWITCHYARD_TERMINAL_SESSIONS` (`1`/`0`), then true.
+   * `terminalSessions`, then `PIFI_TERMINAL_SESSIONS` (`1`/`0`), then true.
    */
   terminalSessions?: boolean;
   /**
@@ -95,7 +95,7 @@ export function rejectionMessage(
     r.code === "forbidden"
       ? `This host was revoked on coordinator ${coordinatorUrl}`
       : `Coordinator ${coordinatorUrl} does not recognize this host's credential (${r.message})`;
-  return `${why}. The host agent stopped connecting. Create a host token in Settings › Hosts › Add host, then run: switchyard host enroll --coordinator ${coordinatorUrl} --token <token> --config ${configPath}`;
+  return `${why}. The host agent stopped connecting. Create a host token in Settings › Hosts › Add host, then run: pifi host enroll --coordinator ${coordinatorUrl} --token <token> --config ${configPath}`;
 }
 
 export interface HostAgentHandle {
@@ -129,14 +129,14 @@ export interface HostAgentHandle {
 
 /**
  * Whether sessions run in terminal holders: the option, then host.json, then
- * `SWITCHYARD_TERMINAL_SESSIONS` (`1` on, `0` off), else on.
+ * `PIFI_TERMINAL_SESSIONS` (`1` on, `0` off), else on.
  */
 export function terminalSessionsWanted(
   opt: boolean | undefined,
   config: Pick<HostConfig, "terminalSessions">,
   env: Record<string, string | undefined>,
 ): boolean {
-  const flag = env.SWITCHYARD_TERMINAL_SESSIONS;
+  const flag = env.PIFI_TERMINAL_SESSIONS;
   const fromEnv = flag === "1" ? true : flag === "0" ? false : undefined;
   return opt ?? config.terminalSessions ?? fromEnv ?? true;
 }
@@ -159,7 +159,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
       timing: opts.configWaitTiming,
     }));
   const paths = statePaths(opts.stateDir ?? defaultStateDir(mergedEnv));
-  const piBin = opts.piBin ?? mergedEnv.SWITCHYARD_PI_BIN ?? "pi";
+  const piBin = opts.piBin ?? mergedEnv.PIFI_PI_BIN ?? "pi";
 
   const db = openHostDb(paths.db);
   pruneHostDb(db);
@@ -306,7 +306,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     refusal = message;
     log.error(
       { code },
-      `The coordinator refused this host: ${message}. Upgrade Switchyard on this host or on the coordinator so both speak the same protocol.`,
+      `The coordinator refused this host: ${message}. Upgrade PiFi on this host or on the coordinator so both speak the same protocol.`,
     );
   });
   const workspaces = new WorkspaceService({

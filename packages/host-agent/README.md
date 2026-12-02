@@ -1,9 +1,9 @@
-# @switchyard/host-agent
+# @pifi/host-agent
 
 The native host agent. It runs as the owner's OS user, connects outbound to the coordinator (`<coordinatorUrl>/ws/host`), owns the `pi --mode rpc` processes of its sessions, and is the authority for processes, interactions, files and git on this machine.
 
 ```ts
-import { enroll, runHostAgent } from "@switchyard/host-agent";
+import { enroll, runHostAgent } from "@pifi/host-agent";
 
 await enroll({ coordinatorUrl: "https://sy.example.com", token, name: "laptop" }); // writes host.json
 const agent = await runHostAgent(); // reads host.json, opens host.db, connects
@@ -15,9 +15,9 @@ await agent.stop(); // every Pi stopped gracefully (runtime `stopped`), link and
 
 | Path | Default | Override |
 |---|---|---|
-| `host.json` (mode 0600): `{coordinatorUrl, hostId, credential, name}` | `~/.config/switchyard/host.json` | `configPath` option, `SWITCHYARD_HOST_CONFIG` |
-| State dir: `host.db`, `runtime/` (bridge sockets), `logs/` | `~/Library/Application Support/switchyard` (macOS), `~/.local/state/switchyard` (Linux) | `stateDir` option, `SWITCHYARD_STATE_DIR` |
-| Pi binary | `pi` | `piBin` option, `SWITCHYARD_PI_BIN` |
+| `host.json` (mode 0600): `{coordinatorUrl, hostId, credential, name}` | `~/.config/pifi/host.json` | `configPath` option, `PIFI_HOST_CONFIG` |
+| State dir: `host.db`, `runtime/` (bridge sockets), `logs/` | `~/Library/Application Support/pifi` (macOS), `~/.local/state/pifi` (Linux) | `stateDir` option, `PIFI_STATE_DIR` |
+| Pi binary | `pi` | `piBin` option, `PIFI_PI_BIN` |
 
 ## Modules
 
@@ -28,7 +28,7 @@ await agent.stop(); // every Pi stopped gracefully (runtime `stopped`), link and
 | `link.ts` | `CoordinatorLink`: hello, welcome, outbox replay, cumulative acks, reconnect backoff (1, 2, 5, 10, 20, 30 s, +-20% jitter), keepalive |
 | `commands.ts` | `CommandRouter`: receipt dedupe, per-session serial queues, `stale_control`, every `HostCommand` |
 | `supervisor.ts` | `SessionSupervisor`: one `ManagedSession` per session, adapters, interactions, panels, event mapping, restart recovery |
-| `adapters.ts` | `AdapterCatalog`: owner, plugin and bundled (none by default) tiers at startup, project tier (`<workspace>/.switchyard/adapters`) per session |
+| `adapters.ts` | `AdapterCatalog`: owner, plugin and bundled (none by default) tiers at startup, project tier (`<workspace>/.pifi/adapters`) per session |
 | `dispatch.ts` | `Dispatcher`: idempotent `dispatch.start` and `dispatch.reconcile` |
 | `workspaces.ts`, `git.ts` | worktrees (`<root>/.worktrees/<branch-slug>`), discovery, status, diff, removal, setup streaming; git only through `execFile` |
 | `files.ts` | `listDir` / `readWorkspaceFile`, confined to the workspace realpath, 1 MB cap (`too_large`) |
@@ -123,4 +123,4 @@ An RPC session's Pi is a child of the agent and dies with it (so does every Pi w
 
 ## Tests
 
-`pnpm exec vitest run --project host-agent`. The session tests use the real installed Pi with the scripted mock model from `@switchyard/test-fixtures` and a fake coordinator (a `ws` server speaking the host protocol).
+`pnpm exec vitest run --project host-agent`. The session tests use the real installed Pi with the scripted mock model from `@pifi/test-fixtures` and a fake coordinator (a `ws` server speaking the host protocol).

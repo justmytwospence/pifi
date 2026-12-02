@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseAdapterPreviewJson } from "@switchyard/protocol";
+import { parseAdapterPreviewJson } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -83,7 +83,7 @@ describe("preview CLI (built SDK)", () => {
     const dir = await mkdtemp(join(tmpdir(), "preview-cli-adapter-"));
     try {
       await writeFile(
-        join(dir, "switchyard-adapter.json"),
+        join(dir, "pifi-adapter.json"),
         JSON.stringify({
           id: "noisy",
           version: "1",

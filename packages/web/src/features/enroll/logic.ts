@@ -1,4 +1,4 @@
-import type { OidcClaimResponse } from "@switchyard/protocol";
+import type { OidcClaimResponse } from "@pifi/protocol";
 
 /** How often the PWA polls `POST /api/auth/oidc/claim` while the screen is visible. */
 export const HANDOFF_POLL_MS = 2000;
@@ -61,9 +61,9 @@ const GENERIC_FORBIDDEN = "This account is not allowed to sign in to this server
 /** Static texts for coordinator error codes shown on /sign-in. */
 export const ERROR_TEXT: Record<string, string> = {
   enrollment_expired:
-    "This sign-in link has expired. Links are valid for 10 minutes. Run `switchyard pair` on the server for a new one.",
+    "This sign-in link has expired. Links are valid for 10 minutes. Run `pifi pair` on the server for a new one.",
   enrollment_used:
-    "This sign-in link was already used. Each link signs in one browser. Run `switchyard pair` on the server for a new one.",
+    "This sign-in link was already used. Each link signs in one browser. Run `pifi pair` on the server for a new one.",
   invalid_request: "The sign-in request was rejected. Try again.",
   network: "Could not reach the coordinator. Check your connection and try again.",
   rate_limited: "Too many attempts. Wait a minute and try again.",

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PiTerminalProcess } from "@switchyard/pi-runtime";
+import { PiTerminalProcess } from "@pifi/pi-runtime";
 import {
   type CoordinatorToHost,
   type HostCommand,
@@ -14,7 +14,7 @@ import {
   type Receipt,
   type TermCoordinatorMsg,
   type TermServerToViewer,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   fixtureExtensionPath,
   type MockModelServer,
@@ -25,7 +25,7 @@ import {
   requirePi,
   startMockModel,
   type TerminalScope,
-} from "@switchyard/test-fixtures";
+} from "@pifi/test-fixtures";
 import { WebSocket, WebSocketServer } from "ws";
 import { makeRuntimeTerminalScope } from "../../pi-runtime/test/terminal-scope.js";
 import {
@@ -240,7 +240,7 @@ export class FakeCoordinator {
   }
 }
 
-export function tempDir(prefix = "switchyard-host-"): { path: string; cleanup(): void } {
+export function tempDir(prefix = "pifi-host-"): { path: string; cleanup(): void } {
   const path = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   return { path, cleanup: () => rmSync(path, { recursive: true, force: true }) };
 }

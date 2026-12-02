@@ -3,9 +3,9 @@ import Shot from "../components/Shot.astro";
 import { GITHUB, INSTALL, NODE, NPM_URL, VERSION } from "../release";
 import "../styles/landing.css";
 
-const title = "Switchyard: Pi coding agents on your machines, reachable from anywhere";
+const title = "PiFi: Pi coding agents on your machines, reachable from anywhere";
 const description =
-  "Switchyard runs Pi coding agents on your own machines and lets you follow every session from your phone, your browser or your terminal.";
+  "PiFi runs Pi coding agents on your own machines and lets you follow every session from your phone, your browser or your terminal.";
 const canonical = new URL("/", Astro.site);
 ---
 <!doctype html>
@@ -37,7 +37,7 @@ const canonical = new URL("/", Astro.site);
 
     <nav class="top" aria-label="Site">
       <div class="wrap row">
-        <a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26" />switchyard</a>
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26" />pifi</a>
         <a class="tag" href={`${GITHUB}/releases`}>v{VERSION}</a>
         <span class="sp"></span>
         <a class="hide-sm" href="#features">Features</a>
@@ -76,7 +76,7 @@ const canonical = new URL("/", Astro.site);
           </a>
           <h1>Agents where the code is.<br /> <em>You, anywhere.</em></h1>
           <p class="lede">
-            Switchyard runs <a href="https://github.com/earendil-works/pi">Pi</a> on your laptop, workstation
+            PiFi runs <a href="https://github.com/earendil-works/pi">Pi</a> on your laptop, workstation
             or home server and puts every session in your pocket. Answer its question from the train; take
             over in a terminal when you sit down. The work never stops because you walked away.
           </p>
@@ -95,7 +95,7 @@ const canonical = new URL("/", Astro.site);
             <div class="window">
               <div class="chrome" aria-hidden="true">
                 <span class="lights"><i></i><i></i><i></i></span>
-                <span class="url">switchyard.home/code</span>
+                <span class="url">pifi.home/code</span>
               </div>
               <Shot
                 name="sessions"
@@ -133,7 +133,7 @@ const canonical = new URL("/", Astro.site);
         </ul>
 
         <section class="day" aria-labelledby="day">
-          <p class="eyebrow">A day with Switchyard</p>
+          <p class="eyebrow">A day with PiFi</p>
           <h2 id="day">Start it at your desk. Steer it from anywhere.</h2>
           <ol class="timeline">
             <li>
@@ -152,7 +152,7 @@ const canonical = new URL("/", Astro.site);
               <time>14:05</time>
               <span class="chip green">terminal</span>
               <h3>Take over in the real TUI</h3>
-              <p><code>switchyard tui</code>, or the herdr tab it already opened, attaches to the same Pi. Nothing restarts, nothing is lost.</p>
+              <p><code>pifi tui</code>, or the herdr tab it already opened, attaches to the same Pi. Nothing restarts, nothing is lost.</p>
             </li>
             <li>
               <time>17:30</time>
@@ -232,8 +232,8 @@ const canonical = new URL("/", Astro.site);
               <div class="copy-block">
                 <h3>The terminal is first-class</h3>
                 <p>
-                  Sessions run Pi's own TUI: open one from any terminal with <code>switchyard tui</code>. In herdr or tmux,
-                  Pi you start shows up in Switchyard, and a bound session mirrors a tab per active branch.
+                  Sessions run Pi's own TUI: open one from any terminal with <code>pifi tui</code>. In herdr or tmux,
+                  Pi you start shows up in PiFi, and a bound session mirrors a tab per active branch.
                 </p>
               </div>
               <Shot class="framed crop" name="terminal" alt="Pi's own terminal interface for a session, asking the same question" sizes="(max-width: 820px) 100vw, 560px" />
@@ -285,7 +285,7 @@ const canonical = new URL("/", Astro.site);
           <h2 id="whyh">The one you run yourself</h2>
           <p class="sub">
             Every big name will now let you poke an agent from your phone, through their cloud, their account and
-            their agent. Switchyard is for when the agent, the control plane and the data should all be yours.
+            their agent. PiFi is for when the agent, the control plane and the data should all be yours.
           </p>
           <div class="pillars">
             <article>
@@ -315,11 +315,11 @@ const canonical = new URL("/", Astro.site);
           </div>
           <div class="compare" role="region" aria-label="Comparison by kind of tool" tabindex="0">
             <table>
-              <caption class="sr-only">How Switchyard compares with other kinds of agent tools</caption>
+              <caption class="sr-only">How PiFi compares with other kinds of agent tools</caption>
               <thead>
                 <tr>
                   <td></td>
-                  <th scope="col" class="us">Switchyard</th>
+                  <th scope="col" class="us">PiFi</th>
                   <th scope="col">Cloud agents<span>Codex, Cursor, Copilot, Claude on the web</span></th>
                   <th scope="col">Vendor remote control<span>Claude Remote Control, Codex on your computer</span></th>
                   <th scope="col">Open-source meta-harnesses<span>Orca, t3code, Paseo, Omnigent, Happy, herdr</span></th>
@@ -365,7 +365,7 @@ const canonical = new URL("/", Astro.site);
               <p class="k">Where it runs</p>
               <h3>Hosts</h3>
               <p>
-                A session runs on a host, in a worktree: as a terminal session Switchyard holds, or in a pane you
+                A session runs on a host, in a worktree: as a terminal session PiFi holds, or in a pane you
                 started it in. The coordinator never runs code.
               </p>
               <ul><li>your laptop, your server</li><li>a worktree per branch</li></ul>
@@ -403,7 +403,7 @@ const canonical = new URL("/", Astro.site);
               </a>
             ))}
           </div>
-          <pre class="term deploy-cmd" aria-label="Start the Tailscale recipe"><span class="p" aria-hidden="true">$ </span>git clone --depth 1 {GITHUB} && cd switchyard/deploy/compose/tailscale
+          <pre class="term deploy-cmd" aria-label="Start the Tailscale recipe"><span class="p" aria-hidden="true">$ </span>git clone --depth 1 {GITHUB} && cd pifi/deploy/compose/tailscale
 <span class="p" aria-hidden="true">$ </span>cp .env.example .env   <span class="c"># your tailnet and single sign-on</span>
 <span class="p" aria-hidden="true">$ </span>docker compose up -d</pre>
           <p class="more"><a href="/docs/docker-compose/">All the recipes <span aria-hidden="true">→</span></a></p>
@@ -445,7 +445,7 @@ const canonical = new URL("/", Astro.site);
           <details>
             <summary>Do I need a server?</summary>
             <p>
-              No. <code>switchyard up</code> runs the coordinator and a host in one process on one machine. Move the
+              No. <code>pifi up</code> runs the coordinator and a host in one process on one machine. Move the
               coordinator to a server, with one of the <a href="/docs/docker-compose/">Compose recipes</a>, when you
               want your phone to reach it from anywhere.
             </p>
@@ -457,8 +457,8 @@ const canonical = new URL("/", Astro.site);
           <details>
             <summary>Can I keep working in my own terminal?</summary>
             <p>
-              Yes. Pi you start yourself in herdr or tmux shows up in Switchyard, and a terminal session opens in Pi's own
-              TUI from any terminal. Pick whether Switchyard or your terminal tools own starting and cleaning up work.
+              Yes. Pi you start yourself in herdr or tmux shows up in PiFi, and a terminal session opens in Pi's own
+              TUI from any terminal. Pick whether PiFi or your terminal tools own starting and cleaning up work.
             </p>
           </details>
         </section>
@@ -471,7 +471,7 @@ const canonical = new URL("/", Astro.site);
             process and opens a sign-in link.
           </p>
           <pre class="term" aria-label="Install and start"><span class="p" aria-hidden="true">$ </span>{INSTALL}
-<span class="p" aria-hidden="true">$ </span>switchyard up   <span class="c"># http://localhost:7400</span></pre>
+<span class="p" aria-hidden="true">$ </span>pifi up   <span class="c"># http://localhost:7400</span></pre>
           <p class="cta center">
             <a class="btn pri" href="/docs/getting-started/">Getting started <span aria-hidden="true">→</span></a>
             <a class="btn" href={GITHUB}>Star on GitHub</a>
@@ -482,7 +482,7 @@ const canonical = new URL("/", Astro.site);
 
     <footer>
       <div class="wrap row">
-        <a class="brand" href="/"><img src="/icon.svg" alt="" width="20" height="20" />switchyard</a>
+        <a class="brand" href="/"><img src="/icon.svg" alt="" width="20" height="20" />pifi</a>
         <span>MIT licensed</span>
         <span class="sp"></span>
         <a href="/docs/getting-started/">Docs</a>

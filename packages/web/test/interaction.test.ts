@@ -1,4 +1,4 @@
-import type { UINode } from "@switchyard/protocol";
+import type { UINode } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   documentSections,

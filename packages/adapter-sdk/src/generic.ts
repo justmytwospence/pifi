@@ -1,5 +1,5 @@
-import type { FormValue, InteractionResponse, UINode } from "@switchyard/protocol";
-import { ui } from "@switchyard/protocol";
+import type { FormValue, InteractionResponse, UINode } from "@pifi/protocol";
+import { ui } from "@pifi/protocol";
 import type { PiUiRequest, PiUiResponse } from "./pi-ui.js";
 import { type Claim, InteractionResponseError } from "./types.js";
 

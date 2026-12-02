@@ -29,7 +29,7 @@ export interface PiEnv {
 
 /** Create an isolated Pi agent directory pointing provider `mock` at the mock model server. */
 export function makePiEnv(opts: PiEnvOptions): PiEnv {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "switchyard-pi-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pifi-")));
   const agentDir = join(root, "agent");
   const cwd = join(root, "work");
   mkdirSync(agentDir, { recursive: true });

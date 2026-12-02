@@ -1,4 +1,4 @@
-import type { Presence } from "@switchyard/protocol";
+import type { Presence } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { herdrClientAttached } from "../src/herdr/client.js";
 import { startFocusPresence } from "../src/mirror/focus.js";

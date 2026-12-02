@@ -238,7 +238,7 @@ test.describe("Sessions navigator header", () => {
       nav.getByTestId("session-group").getByRole("heading", { name: new RegExp(state.hostName) }),
     ).toBeVisible();
     await expect(
-      nav.getByTestId("session-group").getByRole("heading", { name: /Switchyard|Terminal/ }),
+      nav.getByTestId("session-group").getByRole("heading", { name: /PiFi|Terminal/ }),
     ).toHaveCount(0);
     await nav.getByRole("button", { name: `Only ${state.hostName}`, exact: true }).click();
     await expect(nav.getByTestId("where-chip")).toBeVisible();

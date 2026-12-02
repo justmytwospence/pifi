@@ -1,4 +1,4 @@
-import { AgentMethod, AgentRequestFrame, AgentToolPolicyWait } from "@switchyard/protocol";
+import { AgentMethod, AgentRequestFrame, AgentToolPolicyWait } from "@pifi/protocol";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   BridgeAgentRequest,
@@ -81,7 +81,7 @@ describe("bridge nonfinal tool-policy result", () => {
       type: "policy.required",
       decisionId: "decision",
       interactionId: "interaction",
-      interactionUrl: "https://switchyard.example/interactions/interaction",
+      interactionUrl: "https://pifi.example/interactions/interaction",
     });
     const frame = {
       type: "agent.result",

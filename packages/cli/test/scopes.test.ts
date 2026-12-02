@@ -303,7 +303,7 @@ describe("scopes list and sync", () => {
 
 describe("the old command names", () => {
   const run = (ctx: ReturnType<typeof testCtx>, ...args: string[]) =>
-    main(["node", "switchyard", ...args, "--coordinator", "http://c", "--credential", "t"], ctx);
+    main(["node", "pifi", ...args, "--coordinator", "http://c", "--credential", "t"], ctx);
 
   it("the trackers alias uses --github-connection and turns delete into removing the source", async () => {
     const { fetch, calls } = setup();
@@ -325,7 +325,7 @@ describe("the old command names", () => {
       source: { connectionId: "cat_1", owner: "VO-Health" },
     });
     expect(ctx.errors).toEqual([
-      '"switchyard trackers" is now "switchyard scopes"; the old name will be removed',
+      '"pifi trackers" is now "pifi scopes"; the old name will be removed',
     ]);
     expect(
       await run(ctx, "trackers", "edit", "vo", "--github-connection", "me", "--no-write-back"),
@@ -335,7 +335,7 @@ describe("the old command names", () => {
     expect(patched(calls)).toEqual({ source: null });
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     expect(ctx.lines.at(-1)).toBe(
-      'Removed the GitHub source of scope vo; "switchyard scopes delete" deletes the scope',
+      'Removed the GitHub source of scope vo; "pifi scopes delete" deletes the scope',
     );
     await run(ctx, "trackers", "list");
     expect(ctx.lines.filter((l) => /^(vo|daily)\s/.test(l))).toHaveLength(1);
@@ -347,7 +347,7 @@ describe("the old command names", () => {
     expect(await run(ctx, "views", "create", "work", "--host", "Mac")).toBe(0);
     expect(posted(calls)).toEqual({ name: "work", hostIds: ["hst_1"] });
     expect(ctx.errors).toEqual([
-      '"switchyard views" is now "switchyard scopes"; the old name will be removed',
+      '"pifi views" is now "pifi scopes"; the old name will be removed',
     ]);
     expect(await run(ctx, "views", "delete", "daily")).toBe(0);
     expect(calls.at(-1)).toMatchObject({ method: "DELETE", path: "/api/scopes/viw_1" });

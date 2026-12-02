@@ -1,4 +1,4 @@
-import { isInputAttentionReason, type Session } from "@switchyard/protocol";
+import { isInputAttentionReason, type Session } from "@pifi/protocol";
 import { toast, useToasts } from "../../components/ui/Toast";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";

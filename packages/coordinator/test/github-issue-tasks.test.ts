@@ -1,5 +1,5 @@
 // @module-tag slow
-import { DEFAULT_TASK_POLICY, githubIssueFromUrl, MARKERS, type Task } from "@switchyard/protocol";
+import { DEFAULT_TASK_POLICY, githubIssueFromUrl, MARKERS, type Task } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/index.js";
 import { buildRunPrompt } from "../src/tasks/dispatcher.js";
@@ -267,7 +267,7 @@ describe("issue logical launch", () => {
     h = await setupHarness();
     const tk = await importIssue({ state: "ready" });
     const run = await untilRun(h, tk.id, "running");
-    await settle(h, run.sessionId!, "SWITCHYARD: BLOCKED missing issue access");
+    await settle(h, run.sessionId!, "PIFI: BLOCKED missing issue access");
     await untilRun(h, tk.id, "failed");
     expect(task(h, tk.id)).toMatchObject({
       state: "in_progress",

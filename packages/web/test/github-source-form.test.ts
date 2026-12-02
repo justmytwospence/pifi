@@ -1,4 +1,4 @@
-import type { CatalogConnectionStatus, GitHubSource, Scope } from "@switchyard/protocol";
+import type { CatalogConnectionStatus, GitHubSource, Scope } from "@pifi/protocol";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";

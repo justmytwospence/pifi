@@ -1,4 +1,4 @@
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { useMemo } from "react";
 import { useSyncStore } from "../../sync/store";
 import { type SessionPlace, sessionPlace } from "./model";

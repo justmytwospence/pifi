@@ -1,4 +1,4 @@
-import type { TranscriptItem } from "@switchyard/protocol";
+import type { TranscriptItem } from "@pifi/protocol";
 import { Copy, MoreHorizontal } from "lucide-react";
 import { useId, useState } from "react";
 import { useBreakpoint } from "../../app/useBreakpoint";

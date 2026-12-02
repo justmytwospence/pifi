@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from "node:net";
-import { JsonlReader } from "@switchyard/pi-runtime";
-import { type TermCoordinatorMsg, TermServerToViewer } from "@switchyard/protocol";
+import { JsonlReader } from "@pifi/pi-runtime";
+import { type TermCoordinatorMsg, TermServerToViewer } from "@pifi/protocol";
 import type { Logger } from "./logger.js";
 import type { SessionSupervisor } from "./supervisor.js";
 

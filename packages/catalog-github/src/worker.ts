@@ -1,4 +1,4 @@
-import { SwitchyardError } from "@switchyard/protocol";
+import { PiFiError } from "@pifi/protocol";
 import { GitHubApp, RECONNECT_MESSAGE } from "./github-app.js";
 import { GitHubApiError } from "./github-client.js";
 
@@ -44,7 +44,7 @@ export async function runCatalogWorker(dataDir: string): Promise<void> {
       },
       (error: unknown) => {
         if (!process.connected) return;
-        if (error instanceof SwitchyardError) {
+        if (error instanceof PiFiError) {
           process.send?.({ id: message.id, error: error.message, code: error.code });
           return;
         }

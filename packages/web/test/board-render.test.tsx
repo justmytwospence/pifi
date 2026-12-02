@@ -1,4 +1,4 @@
-import type { Task } from "@switchyard/protocol";
+import type { Task } from "@pifi/protocol";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";

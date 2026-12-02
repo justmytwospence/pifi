@@ -26,9 +26,9 @@ import {
   SetModelRequest,
   SetPrimaryRequest,
   SetThinkingRequest,
-  SwitchyardError,
+  PiFiError,
   TranscriptItem,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
@@ -55,9 +55,9 @@ import { refreshSubagentTranscript, SUBAGENT_READ_ONLY } from "../sessions/subag
 import { requireWorkProject } from "../work-projects.js";
 
 function requireLiveSession(ctx: CoordinatorContext, s: Session): void {
-  if (s.readOnly) throw new SwitchyardError("forbidden", SUBAGENT_READ_ONLY);
+  if (s.readOnly) throw new PiFiError("forbidden", SUBAGENT_READ_ONLY);
   if (!LIVE_RUNTIMES.includes(s.runtime) || s.runtime === "starting") {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "conflict",
       s.runtime === "starting"
         ? "Session is still starting"
@@ -70,24 +70,24 @@ function requireLiveSession(ctx: CoordinatorContext, s: Session): void {
 function requireSessionControls(ctx: CoordinatorContext, s: Session): void {
   requireLiveSession(ctx, s);
   if (ctx.store.hosts.get(s.hostId)?.capabilities?.sessionControls !== true) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "invalid_request",
-      "Update Switchyard on this host to change the model, effort or commands from here",
+      "Update PiFi on this host to change the model, effort or commands from here",
     );
   }
 }
 
 function requireWritableSession(s: Session): void {
-  if (s.readOnly) throw new SwitchyardError("forbidden", SUBAGENT_READ_ONLY);
-  if (s.archivedAt) throw new SwitchyardError("conflict", "Session is archived");
+  if (s.readOnly) throw new PiFiError("forbidden", SUBAGENT_READ_ONLY);
+  if (s.archivedAt) throw new PiFiError("conflict", "Session is archived");
 }
 
 function requireAdapterDevelopment(ctx: CoordinatorContext, s: Session): void {
   requireConnected(ctx, s.hostId);
   if (ctx.store.hosts.get(s.hostId)?.capabilities?.adapterDevelopment !== true) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "unsupported_capability",
-      "Update Switchyard on this host to inspect or reload adapters",
+      "Update PiFi on this host to inspect or reload adapters",
     );
   }
 }
@@ -158,7 +158,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     );
   });
 
-  /** Store a native Pi session file as a stopped, imported Switchyard session. */
+  /** Store a native Pi session file as a stopped, imported PiFi session. */
   function importNative(
     native: {
       sessionId: string;
@@ -174,7 +174,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const ws = ctx.store.workspaceByPath(hostId, native.cwd);
     const projectId = projectIdIn ?? ws?.projectId ?? null;
     if (ws && projectId !== ws.projectId) {
-      throw new SwitchyardError("invalid_request", "The native session belongs to another project");
+      throw new PiFiError("invalid_request", "The native session belongs to another project");
     }
     const project = projectId ? ctx.store.projects.require(projectId) : null;
     const host = ctx.store.hosts.require(hostId);
@@ -207,7 +207,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     ctx.store.tx(() => {
       const dup = ctx.store.sessionByNativeFile(hostId, native.sessionFile);
       if (dup) {
-        throw new SwitchyardError("conflict", "This Pi session was already imported", {
+        throw new PiFiError("conflict", "This Pi session was already imported", {
           sessionId: dup.id,
         });
       }
@@ -245,7 +245,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     requireConnected(ctx, body.hostId);
     const already = ctx.store.sessionByNativeFile(body.hostId, body.sessionFile);
     if (already) {
-      throw new SwitchyardError("conflict", "This Pi session was already imported", {
+      throw new PiFiError("conflict", "This Pi session was already imported", {
         sessionId: already.id,
       });
     }
@@ -253,9 +253,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
       await ctx.hostHub.request(body.hostId, { type: "session.importable" }),
     );
     const native = list.find((s) => s.sessionFile === body.sessionFile);
-    if (!native) throw new SwitchyardError("not_found", "Pi session file not found on host");
+    if (!native) throw new PiFiError("not_found", "Pi session file not found on host");
     if (!native.inactive) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "conflict",
         "This Pi session is still active; close it in Pi before importing",
       );
@@ -435,15 +435,15 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
       s.terminal !== true ||
       ctx.store.hosts.get(s.hostId)?.capabilities?.treeNavigation !== true
     ) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "invalid_request",
         "Rewind needs a terminal session on an updated host",
       );
     }
     if (s.runtime !== "idle") {
-      throw new SwitchyardError("conflict", "Wait for the reply to finish before rewinding");
+      throw new PiFiError("conflict", "Wait for the reply to finish before rewinding");
     }
-    if (s.compacting) throw new SwitchyardError("conflict", "Wait for compaction to finish");
+    if (s.compacting) throw new PiFiError("conflict", "Wait for compaction to finish");
     const r = HostNavigateResult.parse(
       await ctx.hostHub.request(
         s.hostId,
@@ -532,9 +532,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const body = parse(CompactRequest, req.body ?? {});
     requireSessionControls(ctx, s);
     if (s.runtime !== "idle") {
-      throw new SwitchyardError("conflict", "Wait for the run to finish before compacting");
+      throw new PiFiError("conflict", "Wait for the run to finish before compacting");
     }
-    if (s.compacting) throw new SwitchyardError("conflict", "Compaction is already running");
+    if (s.compacting) throw new PiFiError("conflict", "Compaction is already running");
     await ctx.hostHub.request(s.hostId, {
       type: "session.compact",
       sessionId: s.id,
@@ -588,15 +588,15 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
   /** Resume with `--session <file>`; refuses without a native handle. */
   async function resumeSession(s: Session): Promise<void> {
     if (!s.nativeHandle) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "native_session_missing",
         "This session has no native Pi session to resume",
       );
     }
     if (LIVE_RUNTIMES.includes(s.runtime)) {
-      throw new SwitchyardError("conflict", `Session is already ${s.runtime}`);
+      throw new PiFiError("conflict", `Session is already ${s.runtime}`);
     }
-    if (s.readOnly) throw new SwitchyardError("forbidden", SUBAGENT_READ_ONLY);
+    if (s.readOnly) throw new PiFiError("forbidden", SUBAGENT_READ_ONLY);
     if (s.projectId) requireWorkProject(ctx, s.projectId);
     requireUsableHost(ctx, s.hostId);
     const prev = s.runtime;
@@ -610,7 +610,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
         controlMode: run?.controlMode ?? "human",
       });
     } catch (err) {
-      if (err instanceof SwitchyardError && err.code === "timeout") throw err;
+      if (err instanceof PiFiError && err.code === "timeout") throw err;
       ctx.store.tx(() => {
         const cur = ctx.store.sessions.require(s.id);
         if (cur.runtime === "starting") {
@@ -677,8 +677,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     return ctx.store.tx(() => {
       const cur = get(idOf(req));
       if (cur.provenance === "subagent")
-        throw new SwitchyardError("invalid_request", "Subagent sessions cannot be primary");
-      if (cur.archivedAt) throw new SwitchyardError("conflict", "Unarchive the session first");
+        throw new PiFiError("invalid_request", "Subagent sessions cannot be primary");
+      if (cur.archivedAt) throw new PiFiError("conflict", "Unarchive the session first");
       if (body.primary) {
         const peers = cur.workspaceId
           ? ctx.store.sessions.list("workspace_id = ? AND archived_at IS NULL", [cur.workspaceId])

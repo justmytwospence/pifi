@@ -1,9 +1,9 @@
 // @module-tag slow
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { PiTerminalProcess, terminalSupport } from "@switchyard/pi-runtime";
-import type { HostEvent } from "@switchyard/protocol";
-import { skipRealPi, when } from "@switchyard/test-fixtures";
+import { PiTerminalProcess, terminalSupport } from "@pifi/pi-runtime";
+import type { HostEvent } from "@pifi/protocol";
+import { skipRealPi, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { socketDirs } from "../../pi-runtime/src/bridge/socket-paths.js";
 import { NO_TERMINAL } from "../src/index.js";

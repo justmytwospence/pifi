@@ -1,4 +1,4 @@
-import type { Task, TaskState } from "@switchyard/protocol";
+import type { Task, TaskState } from "@pifi/protocol";
 import {
   ArrowLeft,
   ArrowRightLeft,

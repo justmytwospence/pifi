@@ -1,5 +1,5 @@
 {
-  "name": "@switchyard/catalog-github",
+  "name": "@pifi/catalog-github",
   "version": "0.31.1",
   "license": "MIT",
   "private": true,
@@ -19,6 +19,6 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@switchyard/protocol": "workspace:*"
+    "@pifi/protocol": "workspace:*"
   }
 }

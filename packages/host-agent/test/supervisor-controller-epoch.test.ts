@@ -1,7 +1,7 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: Exercise private supervisor wiring without starting Pi.
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { ManagedSession } from "@switchyard/pi-runtime";
+import type { ManagedSession } from "@pifi/pi-runtime";
 import { afterEach, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import type { AgentBroker, AgentBrokerSession, AgentBrokerState } from "../src/agent-broker.js";

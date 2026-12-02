@@ -60,7 +60,7 @@ function NotFound() {
   return (
     <EmptyState
       title="Page not found"
-      description="This link does not match any Switchyard view."
+      description="This link does not match any PiFi view."
       action={{ label: "Go to Sessions", to: ROUTES.code }}
     />
   );

@@ -35,7 +35,7 @@ export interface OidcConfig {
 
 export interface CoordinatorConfig {
   dataDir: string;
-  /** Public base URL without trailing slash, e.g. `https://switchyard.example.com`. */
+  /** Public base URL without trailing slash, e.g. `https://pifi.example.com`. */
   publicUrl: string;
   /** Origins accepted for cookie-authenticated mutations and browser WebSockets. */
   trustedOrigins: string[];

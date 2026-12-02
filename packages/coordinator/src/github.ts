@@ -8,10 +8,10 @@ import {
   GitHubViewResult,
   type HostGitHub,
   parseRepoIdentity,
-  SwitchyardError,
+  PiFiError,
   type Workspace,
   type WorkspaceGitHub,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import type { SessionSettled } from "./event-hub.js";
 import type { RepositoryProvider } from "./project-catalog.js";
@@ -109,7 +109,7 @@ function identity(ws: Workspace): string {
 }
 
 function conflict(reason: string): never {
-  throw new SwitchyardError("conflict", reason);
+  throw new PiFiError("conflict", reason);
 }
 
 /** Coordinator-owned discovery and device actions; never runs on the host event chain. */
@@ -122,7 +122,7 @@ export class GitHubService {
   private identities = new Map<string, string>();
   private versions = new Map<string, number>();
   private headRepositories = new Map<string, string>();
-  private onEvent = (event: import("@switchyard/protocol").EventEnvelope): void => {
+  private onEvent = (event: import("@pifi/protocol").EventEnvelope): void => {
     if (event.type !== "workspace.updated") return;
     const ws = event.data as Workspace;
     const key = identity(ws);
@@ -199,10 +199,10 @@ export class GitHubService {
 
   private workspace(id: string): Workspace {
     const ws = this.ctx.store.workspaces.require(id);
-    if (ws.archivedAt) throw new SwitchyardError("forbidden", "Workspace is archived");
+    if (ws.archivedAt) throw new PiFiError("forbidden", "Workspace is archived");
     const checkout = this.ctx.store.checkouts.require(ws.checkoutId);
     if (checkout.hostId !== ws.hostId || checkout.projectId !== ws.projectId) {
-      throw new SwitchyardError("forbidden", "Workspace checkout ownership changed");
+      throw new PiFiError("forbidden", "Workspace checkout ownership changed");
     }
     return ws;
   }
@@ -263,13 +263,13 @@ export class GitHubService {
   } {
     const { github, target } = this.resolveAvailability(ws);
     if (!target || !github.available) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         github.reason ?? "GitHub integration is unavailable",
       );
     }
     if (!target.provider[method]) {
-      throw new SwitchyardError(
+      throw new PiFiError(
         "unsupported_capability",
         "GitHub provider does not support this operation",
       );
@@ -363,7 +363,7 @@ export class GitHubService {
   }
 
   private current(ws: Workspace): Workspace {
-    if (this.stopped) throw new SwitchyardError("host_unreachable", "Coordinator is stopping");
+    if (this.stopped) throw new PiFiError("host_unreachable", "Coordinator is stopping");
     const current = this.workspace(ws.id);
     if (identity(current) !== identity(ws))
       conflict("Workspace identity changed. Refresh before retrying.");
@@ -408,7 +408,7 @@ export class GitHubService {
     });
     const parsed = GitHubViewResult.safeParse(raw);
     if (!parsed.success)
-      throw new SwitchyardError("internal", "Invalid GitHub snapshot from provider");
+      throw new PiFiError("internal", "Invalid GitHub snapshot from provider");
     const result = parsed.data;
     const current = this.current(ws);
     this.capable(current, "prView");
@@ -477,7 +477,7 @@ export class GitHubService {
       expectedHeadOid,
     });
     const parsed = GitHubLogs.safeParse(raw);
-    if (!parsed.success) throw new SwitchyardError("internal", "Invalid GitHub logs from provider");
+    if (!parsed.success) throw new PiFiError("internal", "Invalid GitHub logs from provider");
     const result = parsed.data;
     const current = this.current(ws);
     this.association(current, expectedHeadOid);
@@ -761,7 +761,7 @@ export class GitHubService {
         });
         const parsed = GitHubMergeResult.safeParse(raw);
         if (!parsed.success)
-          throw new SwitchyardError("internal", "Invalid merge response from provider");
+          throw new PiFiError("internal", "Invalid merge response from provider");
         result =
           parsed.data.status === "outcome_unknown"
             ? { ...parsed.data, reason: UNKNOWN_MERGE_REASON }
@@ -772,7 +772,7 @@ export class GitHubService {
           result.expectedHeadOid !== expectedHeadOid ||
           result.url.toLowerCase() !== pr.url.toLowerCase()
         )
-          throw new SwitchyardError("internal", "Invalid merge association from provider");
+          throw new PiFiError("internal", "Invalid merge association from provider");
       } catch (err) {
         // Only the committed write-ahead reservation establishes the attempt boundary.
         // A generic provider conflict cannot attest that no external mutation occurred.

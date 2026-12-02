@@ -1,4 +1,4 @@
-import { type Field, type FormValue, isFieldVisible } from "@switchyard/protocol";
+import { type Field, type FormValue, isFieldVisible } from "@pifi/protocol";
 
 /**
  * Pure form state logic for FormRenderer (tested without a DOM).

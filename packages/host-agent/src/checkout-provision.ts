@@ -9,8 +9,8 @@ import {
   type ErrorBody,
   type HostCommandOf,
   parseRepoIdentity,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { normalizeRemote, parseWorktreePorcelain, runCheckoutGit } from "./git.js";
 
 /** `~` and `~/rest` relative to `home`; anything else unchanged. */
@@ -22,7 +22,7 @@ export function expandHome(folder: string, home = homedir()): string {
 
 // Set by clone itself in the new repo, before checkout. A restart during clone must not
 // turn an incomplete checkout into a reuse candidate. No credentials go into this config.
-const PROVISIONING_KEY = "switchyard.provisioning";
+const PROVISIONING_KEY = "pifi.provisioning";
 const CLONE_TIMEOUT_MS = 120_000;
 const CONTROL = /\p{Cc}/u;
 const PARTIAL = { partialCheckout: true };
@@ -30,7 +30,7 @@ const CHECK_STATUS = "Check checkout status before trying again.";
 
 // Only these fixed messages/details may escape a checkout command. Never forward Node/Git
 // diagnostics (which can contain credentials or the full subprocess configuration).
-class CheckoutCommandError extends SwitchyardError {}
+class CheckoutCommandError extends PiFiError {}
 
 export function checkoutCommandError(err: unknown): ErrorBody {
   return err instanceof CheckoutCommandError

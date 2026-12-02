@@ -1,4 +1,4 @@
-import { newId, type ToolItemData, type TranscriptItem } from "@switchyard/protocol";
+import { newId, type ToolItemData, type TranscriptItem } from "@pifi/protocol";
 
 /** Maximum characters of tool output kept on a tool item. */
 export const TOOL_OUTPUT_LIMIT = 32 * 1024;

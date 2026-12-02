@@ -1,15 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
-import type { ManagedSession } from "@switchyard/pi-runtime";
+import type { ManagedSession } from "@pifi/pi-runtime";
 import {
   type AgentRequestFrame,
   canonicalPolicyJson,
   type HostPolicyBoundary,
   type HostToolPolicyContext,
   type PolicyEvaluateRequest,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import {
@@ -112,7 +112,7 @@ function bindResult(
     features: [...features],
     policyRequired,
     sessionUrl: features.includes("policies.v1")
-      ? `https://switchyard.example/code/${encodeURIComponent(sessionId)}`
+      ? `https://pifi.example/code/${encodeURIComponent(sessionId)}`
       : null,
   };
 }
@@ -331,10 +331,10 @@ describe("AgentBroker binding and configuration", () => {
   ])("rejects malformed/substituted session.bind results: %j", async (result) => {
     const f = fixture();
     f.link.requestAgent.mockResolvedValue(result);
-    await expect(f.announce()).rejects.toBeInstanceOf(SwitchyardError);
+    await expect(f.announce()).rejects.toBeInstanceOf(PiFiError);
     expect(f.session.configureAgent).not.toHaveBeenCalled();
     expect(f.handle.snapshot().bridge?.policyState).not.toBe("active");
-    await expect(f.handle.ready()).rejects.toBeInstanceOf(SwitchyardError);
+    await expect(f.handle.ready()).rejects.toBeInstanceOf(PiFiError);
   });
 
   it.each([
@@ -541,7 +541,7 @@ describe("AgentBroker direct request lane", () => {
     await f.handle.request(f.frame({ method: "inbox.read", toolCallId: undefined }));
     expect(f.session.replyAgent).toHaveBeenCalledOnce();
     expect(f.session.replyAgent.mock.calls[0][0].ok).toBe(true);
-    first.reject(new SwitchyardError("timeout", "Timed out"));
+    first.reject(new PiFiError("timeout", "Timed out"));
     await waiting;
     const retry = f.frame();
     await f.handle.request(retry);
@@ -559,7 +559,7 @@ describe("AgentBroker direct request lane", () => {
     const f = fixture();
     await f.announce();
     f.link.requestAgent.mockRejectedValueOnce(
-      new SwitchyardError("forbidden", "Denied", { rule: "r" }),
+      new PiFiError("forbidden", "Denied", { rule: "r" }),
     );
     await f.handle.request(f.frame());
     expect(f.session.replyAgent).toHaveBeenLastCalledWith(
@@ -586,7 +586,7 @@ describe("AgentBroker direct request lane", () => {
         verdict: "ASK",
         decisionId: "d1",
         interactionId: "i1",
-        interactionUrl: "https://switchyard.example/code/ses_one",
+        interactionUrl: "https://pifi.example/code/ses_one",
       });
       await f.handle.request(f.frame({ method: "policy.evaluate", args: evaluation() }));
     };
@@ -600,7 +600,7 @@ describe("AgentBroker direct request lane", () => {
     await f.handle.request(f.frame({ method: "policy.status", args }));
     expect(f.session.setPolicyWaiting).toHaveBeenLastCalledWith("d1", false);
     await ask();
-    f.link.requestAgent.mockRejectedValueOnce(new SwitchyardError("host_unreachable", "Gone"));
+    f.link.requestAgent.mockRejectedValueOnce(new PiFiError("host_unreachable", "Gone"));
     await f.handle.request(f.frame({ method: "policy.status", args }));
     expect(f.session.setPolicyWaiting).toHaveBeenLastCalledWith("d1", false);
     await ask();
@@ -617,7 +617,7 @@ describe("AgentBroker direct request lane", () => {
       verdict: "ASK",
       decisionId: "d1",
       interactionId: "i1",
-      interactionUrl: "https://switchyard.example/code/ses_one",
+      interactionUrl: "https://pifi.example/code/ses_one",
     });
     await f.handle.request(f.frame({ method: "policy.evaluate", args: evaluation() }));
     for (let i = 0; i < 3; i++) {
@@ -651,7 +651,7 @@ describe("AgentBroker direct request lane", () => {
           signals.push(options!.signal!);
           options!.signal!.addEventListener(
             "abort",
-            () => reject(new SwitchyardError("host_unreachable", "Stopped")),
+            () => reject(new PiFiError("host_unreachable", "Stopped")),
             { once: true },
           );
         }),
@@ -738,7 +738,7 @@ describe("AgentBroker reconnect, native switch and human input", () => {
     const announced = f.announce();
     await vi.advanceTimersByTimeAsync(10_000);
     f.disconnect();
-    first.reject(new SwitchyardError("host_unreachable", "Disconnected"));
+    first.reject(new PiFiError("host_unreachable", "Disconnected"));
     await flush();
     await vi.advanceTimersByTimeAsync(5_000);
     f.welcome();
@@ -819,7 +819,7 @@ describe("AgentBroker reconnect, native switch and human input", () => {
     expect(f.link.requestAgent).toHaveBeenCalledTimes(count); // requires fresh actual hello
   });
 
-  it("fences a replaced owning ManagedSession even if it has the same Switchyard sessionId", async () => {
+  it("fences a replaced owning ManagedSession even if it has the same PiFi sessionId", async () => {
     const f = fixture();
     await f.announce();
     const frame = f.frame();

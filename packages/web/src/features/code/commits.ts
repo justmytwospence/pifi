@@ -1,4 +1,4 @@
-import type { GitCommit, LogResult } from "@switchyard/protocol";
+import type { GitCommit, LogResult } from "@pifi/protocol";
 import { formatRelative } from "../../lib/time";
 
 /** What the Changes tab shows: everything against the base, only uncommitted work, or one commit (full SHA). */

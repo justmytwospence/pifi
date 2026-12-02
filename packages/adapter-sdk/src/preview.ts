@@ -7,7 +7,7 @@ import {
   type Diagnostic,
   type Panel,
   validateUINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { genericClaim } from "./generic.js";
 import { AdapterRegistry, loadAdapterFromDir } from "./registry.js";
 import type { ClaimedInteraction } from "./session.js";

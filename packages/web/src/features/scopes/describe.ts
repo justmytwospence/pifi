@@ -8,7 +8,7 @@ import {
   type SyncedIssue,
   sourceBacklog,
   sourceFollow,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { githubRepository, type InventoryIntent } from "../discovery/model";
 
 /** What decides a scope's members: a GitHub source, or the scope's own filters and pins. */

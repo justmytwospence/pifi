@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-const COORDINATOR = process.env.SWITCHYARD_DEV_COORDINATOR ?? "http://127.0.0.1:7400";
+const COORDINATOR = process.env.PIFI_DEV_COORDINATOR ?? "http://127.0.0.1:7400";
 
 export default defineConfig({
   plugins: [
@@ -21,8 +21,8 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
       },
       manifest: {
-        name: "Switchyard",
-        short_name: "Switchyard",
+        name: "PiFi",
+        short_name: "PiFi",
         description: "Pi coding sessions, tasks and automations across your hosts",
         display: "standalone",
         start_url: "/",

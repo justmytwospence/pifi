@@ -1,6 +1,6 @@
 // @module-tag slow
-import type { TranscriptItem } from "@switchyard/protocol";
-import { when } from "@switchyard/test-fixtures";
+import type { TranscriptItem } from "@pifi/protocol";
+import { when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PiUiRequest } from "../src/index.js";
 import { type PiHarness, record, setupPi, skipRealPi, waitFor } from "./helpers.js";

@@ -1,4 +1,4 @@
-import { ExtraArg, type Profile, ThinkingLevel } from "@switchyard/protocol";
+import { ExtraArg, type Profile, ThinkingLevel } from "@pifi/protocol";
 import { Pencil, Plus, SlidersHorizontal, Trash } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { Button } from "../../components/ui/Button";
@@ -29,7 +29,7 @@ const THINKING_LEVELS = ThinkingLevel.options;
 const RESOURCES_HELP: Record<NonNullable<Profile["resources"]>, string> = {
   all: "Loads your extensions, skills and prompt templates.",
   vanilla:
-    "Starts Pi with --no-extensions --no-skills --no-prompt-templates (also no built-in MCP). Your logins, default model and AGENTS.md still apply, and Switchyard's model, effort, context and command controls keep working.",
+    "Starts Pi with --no-extensions --no-skills --no-prompt-templates (also no built-in MCP). Your logins, default model and AGENTS.md still apply, and PiFi's model, effort, context and command controls keep working.",
 };
 
 /** Validate extra args one per line with the protocol schema; returns per-line errors. */
@@ -324,7 +324,7 @@ function ProfileDialog({ profile, onClose }: { profile: Profile | null; onClose:
         <Field
           id={`${ids}-extra`}
           label="Extra Pi arguments"
-          hint="One long flag per line, e.g. --max-turns=40. Session, mode and extension flags are managed by Switchyard."
+          hint="One long flag per line, e.g. --max-turns=40. Session, mode and extension flags are managed by PiFi."
           error={argsError}
         >
           <TextArea

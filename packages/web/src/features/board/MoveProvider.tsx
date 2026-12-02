@@ -1,4 +1,4 @@
-import type { Task, TaskState } from "@switchyard/protocol";
+import type { Task, TaskState } from "@pifi/protocol";
 import { CirclePause, Square } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { Button } from "../../components/ui/Button";

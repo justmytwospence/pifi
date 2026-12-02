@@ -1,13 +1,13 @@
-# Switchyard behind Traefik (Docker provider), with certificates from Let's Encrypt.
+# PiFi behind Traefik (Docker provider), with certificates from Let's Encrypt.
 #
-#   cp .env.example .env   # set SWITCHYARD_DOMAIN, ACME_EMAIL and single sign-on
+#   cp .env.example .env   # set PIFI_DOMAIN, ACME_EMAIL and single sign-on
 #   docker compose up -d
 #
 # Needs a public DNS name pointing at this machine and port 443 reachable for the TLS-ALPN
-# challenge. Already running Traefik? Drop the traefik service, put switchyard on Traefik's
+# challenge. Already running Traefik? Drop the traefik service, put pifi on Traefik's
 # network and keep its labels (or use ../../traefik.example.yaml with the file provider).
 # Guide: docs/docker-compose.md.
-name: switchyard
+name: pifi
 services:
   traefik:
     image: traefik:v3
@@ -28,37 +28,37 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      # Traefik reads container labels from the Docker socket. Switchyard itself never gets it.
+      # Traefik reads container labels from the Docker socket. PiFi itself never gets it.
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - letsencrypt:/letsencrypt
 
-  switchyard:
-    image: ghcr.io/justmytwospence/switchyard:0.31.1
+  pifi:
+    image: ghcr.io/justmytwospence/pifi:0.31.1
     restart: unless-stopped
     volumes:
       # coordinator.db, admin.token and catalog-secrets/. Back it up with
-      # `docker compose exec switchyard switchyard coordinator backup /data/backup.db`.
+      # `docker compose exec pifi pifi coordinator backup /data/backup.db`.
       - data:/data
     environment:
-      SWITCHYARD_PUBLIC_URL: https://${SWITCHYARD_DOMAIN:?set SWITCHYARD_DOMAIN in .env}
-      SWITCHYARD_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+      PIFI_PUBLIC_URL: https://${PIFI_DOMAIN:?set PIFI_DOMAIN in .env}
+      PIFI_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
       # Single sign-on: required whenever the public URL is not localhost (docs/auth.md).
-      SWITCHYARD_OIDC_ISSUER: ${SWITCHYARD_OIDC_ISSUER:-}
-      SWITCHYARD_OIDC_CLIENT_ID: ${SWITCHYARD_OIDC_CLIENT_ID:-}
-      SWITCHYARD_OIDC_CLIENT_SECRET: ${SWITCHYARD_OIDC_CLIENT_SECRET:-}
-      SWITCHYARD_OIDC_OWNER_EMAIL: ${SWITCHYARD_OIDC_OWNER_EMAIL:-}
-      SWITCHYARD_OIDC_OWNER_SUBJECT: ${SWITCHYARD_OIDC_OWNER_SUBJECT:-}
-      SWITCHYARD_OIDC_OWNER_GROUP: ${SWITCHYARD_OIDC_OWNER_GROUP:-}
+      PIFI_OIDC_ISSUER: ${PIFI_OIDC_ISSUER:-}
+      PIFI_OIDC_CLIENT_ID: ${PIFI_OIDC_CLIENT_ID:-}
+      PIFI_OIDC_CLIENT_SECRET: ${PIFI_OIDC_CLIENT_SECRET:-}
+      PIFI_OIDC_OWNER_EMAIL: ${PIFI_OIDC_OWNER_EMAIL:-}
+      PIFI_OIDC_OWNER_SUBJECT: ${PIFI_OIDC_OWNER_SUBJECT:-}
+      PIFI_OIDC_OWNER_GROUP: ${PIFI_OIDC_OWNER_GROUP:-}
       # Optional: lets hosts started with the same secret enroll themselves.
-      SWITCHYARD_HOST_ENROLL_SECRET: ${SWITCHYARD_HOST_ENROLL_SECRET:-}
+      PIFI_HOST_ENROLL_SECRET: ${PIFI_HOST_ENROLL_SECRET:-}
     labels:
       # WebSocket upgrades pass through on their own. Add no buffering, compression, retry or
       # login middleware: streamed output and host agents must pass unchanged.
       - traefik.enable=true
-      - traefik.http.routers.switchyard.rule=Host(`${SWITCHYARD_DOMAIN}`)
-      - traefik.http.routers.switchyard.entrypoints=websecure
-      - traefik.http.routers.switchyard.tls.certresolver=letsencrypt
-      - traefik.http.services.switchyard.loadbalancer.server.port=7400
+      - traefik.http.routers.pifi.rule=Host(`${PIFI_DOMAIN}`)
+      - traefik.http.routers.pifi.entrypoints=websecure
+      - traefik.http.routers.pifi.tls.certresolver=letsencrypt
+      - traefik.http.services.pifi.loadbalancer.server.port=7400
 
 volumes:
   data:

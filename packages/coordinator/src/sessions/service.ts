@@ -7,12 +7,12 @@ import {
   type Profile,
   type Project,
   type Session,
-  SwitchyardError,
+  PiFiError,
   sessionInScope,
   type TranscriptItem,
   titleFrom,
   type Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { assertPolicyLaunchHost, currentPolicyLaunchRequirement } from "../policies/launch.js";
 import { requireWorkProject } from "../work-projects.js";
@@ -23,12 +23,12 @@ export const LIVE_RUNTIMES: Session["runtime"][] = ["starting", "idle", "running
 /** Throws `host_unreachable` / `pi_incompatible` unless the host can start sessions. */
 export function requireUsableHost(ctx: CoordinatorContext, hostId: string): void {
   const host = ctx.store.hosts.require(hostId);
-  if (host.revokedAt) throw new SwitchyardError("forbidden", `Host ${host.name} was revoked`);
+  if (host.revokedAt) throw new PiFiError("forbidden", `Host ${host.name} was revoked`);
   if (!ctx.hostHub.isConnected(hostId)) {
-    throw new SwitchyardError("host_unreachable", `Host ${host.name} is offline`, { hostId });
+    throw new PiFiError("host_unreachable", `Host ${host.name} is offline`, { hostId });
   }
   if (!host.piCompatible) {
-    throw new SwitchyardError(
+    throw new PiFiError(
       "pi_incompatible",
       `Pi ${host.piVersion ?? "(not found)"} on ${host.name} is outside the tested range`,
       { hostId },
@@ -40,7 +40,7 @@ export function requireUsableHost(ctx: CoordinatorContext, hostId: string): void
 export function requireConnected(ctx: CoordinatorContext, hostId: string): void {
   const host = ctx.store.hosts.require(hostId);
   if (!ctx.hostHub.isConnected(hostId)) {
-    throw new SwitchyardError("host_unreachable", `Host ${host.name} is offline`, { hostId });
+    throw new PiFiError("host_unreachable", `Host ${host.name} is offline`, { hostId });
   }
 }
 
@@ -53,7 +53,7 @@ export function resolveProfile(
   const id = profileId ?? project?.defaultProfileId ?? null;
   if (id) return ctx.store.profiles.require(id);
   const first = ctx.store.profiles.list(undefined, [], "created_at, rowid")[0];
-  if (!first) throw new SwitchyardError("invalid_request", "No Pi profile configured");
+  if (!first) throw new PiFiError("invalid_request", "No Pi profile configured");
   return first;
 }
 
@@ -175,7 +175,7 @@ export async function startOnHost(
       { timeoutMs: ctx.config.sessionStartTimeoutMs, beforeSend: checkProject },
     );
   } catch (err) {
-    if (err instanceof SwitchyardError && err.code === "timeout") {
+    if (err instanceof PiFiError && err.code === "timeout") {
       ctx.store.tx(() => {
         const current = ctx.store.sessions.get(session.id);
         if (current?.runtime === "starting") {
@@ -285,14 +285,14 @@ export function createSession(
   if ("existingId" in input.workspace) {
     workspace = ctx.store.workspaces.require(input.workspace.existingId);
     if (workspace.projectId !== project.id) {
-      throw new SwitchyardError("invalid_request", "Workspace belongs to another project");
+      throw new PiFiError("invalid_request", "Workspace belongs to another project");
     }
-    if (workspace.archivedAt) throw new SwitchyardError("conflict", "Workspace is archived");
+    if (workspace.archivedAt) throw new PiFiError("conflict", "Workspace is archived");
     hostId = workspace.hostId;
   } else {
     checkout = ctx.store.checkouts.require(input.workspace.checkoutId);
     if (checkout.projectId !== project.id) {
-      throw new SwitchyardError("invalid_request", "Checkout belongs to another project");
+      throw new PiFiError("invalid_request", "Checkout belongs to another project");
     }
     hostId = checkout.hostId;
   }
@@ -371,7 +371,7 @@ export function createSession(
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (startAttempted && err instanceof SwitchyardError && err.code === "timeout") {
+      if (startAttempted && err instanceof PiFiError && err.code === "timeout") {
         ctx.log.warn({ err, sessionId: session.id }, "session start acknowledgement timed out");
         return;
       }

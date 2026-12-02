@@ -66,7 +66,7 @@ export const Markdown = memo(function Markdown({
   className?: string;
   /** Give each h2 an id (`headingSlug`) so an outline can link to it. */
   headingIds?: boolean;
-  /** Resolve links from an external document without navigating Switchyard. */
+  /** Resolve links from an external document without navigating PiFi. */
   externalBaseUrl?: string;
 }) {
   const render = headingIds ? componentsWithIds : components;

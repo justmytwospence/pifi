@@ -1,4 +1,4 @@
-import { PRIORITY_LABELS } from "@switchyard/protocol";
+import { PRIORITY_LABELS } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { PRIORITY_INFO } from "../src/components/ui/Priority";
 

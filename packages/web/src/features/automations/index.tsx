@@ -4,7 +4,7 @@ import {
   type Host,
   type Project,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import {
   CalendarClock,
   ChevronRight,

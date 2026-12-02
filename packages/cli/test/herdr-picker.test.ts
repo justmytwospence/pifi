@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { Checkout, Host, Project, Workspace } from "@switchyard/protocol";
+import type { Checkout, Host, Project, Workspace } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   branchSlug,
@@ -29,7 +29,7 @@ function workspace(id: string, over: Partial<Workspace> = {}): Workspace {
     checkoutId: "chk_sy",
     projectId: "prj_sy",
     hostId: "hst_mac",
-    path: "/Users/me/Projects/switchyard",
+    path: "/Users/me/Projects/pifi",
     branch: "main",
     baseBranch: null,
     provenance: "main",
@@ -47,14 +47,14 @@ function state(over: Partial<MirrorState> = {}): MirrorState {
     workspaces: [
       workspace("wsp_main"),
       workspace("wsp_feat", {
-        path: "/Users/me/Projects/switchyard/.worktrees/login-retry",
+        path: "/Users/me/Projects/pifi/.worktrees/login-retry",
         branch: "login-retry",
         provenance: "managed",
       }),
       workspace("wsp_old", { projectId: "prj_old", hostId: "hst_old", checkoutId: "chk_old" }),
     ],
     projects: [
-      { id: "prj_sy", name: "switchyard" },
+      { id: "prj_sy", name: "pifi" },
       { id: "prj_29", name: "29ers" },
       { id: "prj_old", name: "legacy" },
     ] as Project[],
@@ -68,7 +68,7 @@ function state(over: Partial<MirrorState> = {}): MirrorState {
         id: "chk_sy",
         projectId: "prj_sy",
         hostId: "hst_mac",
-        path: "/Users/me/Projects/switchyard",
+        path: "/Users/me/Projects/pifi",
         defaultBranch: "main",
       },
       {
@@ -125,8 +125,8 @@ const DOWN = "\x1b[B";
 
 describe("fuzzy matching", () => {
   it("matches subsequences, preferring word starts and runs", () => {
-    expect(fuzzyMatch("swy", "switchyard")?.positions).toEqual([0, 1, 6]);
-    expect(fuzzyMatch("xyz", "switchyard")).toBeNull();
+    expect(fuzzyMatch("swy", "pifi")?.positions).toEqual([0, 1, 6]);
+    expect(fuzzyMatch("xyz", "pifi")).toBeNull();
     expect(fuzzyMatch("mon pymc", "pymc-monitor")).not.toBeNull();
     const ranked = filterItems(
       [
@@ -195,7 +195,7 @@ describe("render", () => {
   it("shows the breadcrumb, the query, the count and the selection", () => {
     const ranked = filterItems(
       [
-        { label: "switchyard", detail: "mac", value: 1 },
+        { label: "pifi", detail: "mac", value: 1 },
         { label: "29ers", detail: "nuc", value: 2 },
       ],
       "",
@@ -212,7 +212,7 @@ describe("render", () => {
       12,
     );
     const text = lines.join("\n");
-    expect(text).toContain("Switchyard › New session");
+    expect(text).toContain("PiFi › New session");
     expect(lines[cursorRow]).toMatch(/^ ❯ sw +2\/2$/);
     expect(text).toMatch(/ ▌ 29ers +nuc/);
     expect(lines).toHaveLength(12);
@@ -230,11 +230,11 @@ describe("items", () => {
     });
     expect(projectItems(st).map((p) => [p.label, p.detail])).toEqual([
       ["29ers", "nuc · 1 session"],
-      ["switchyard", "mac · 1 session"],
+      ["pifi", "mac · 1 session"],
     ]);
     expect(workspaceItems(st, "prj_sy").map((w) => [w.label, w.detail])).toEqual([
-      ["login-retry", "mac · ~/Projects/switchyard/.worktrees/login-retry · 1 session"],
-      ["main (main checkout)", "mac · ~/Projects/switchyard"],
+      ["login-retry", "mac · ~/Projects/pifi/.worktrees/login-retry · 1 session"],
+      ["main (main checkout)", "mac · ~/Projects/pifi"],
     ]);
     expect(workspaceItems(st, "prj_29")).toEqual([]);
     expect(newWorktreeItems(st, "prj_29", "Fix login!")).toEqual([
@@ -285,7 +285,7 @@ describe("chooseSession", () => {
   });
 
   it("asks for a branch when the new-worktree entry is chosen without a query", async () => {
-    // switchyard: two workspaces, then the new-worktree entry.
+    // pifi: two workspaces, then the new-worktree entry.
     const io = fakeIO([..."swi", ENTER, DOWN, DOWN, ENTER, ENTER, ..."x y", ENTER, ENTER]);
     const screen = new Screen(io);
     const choice = await chooseSession(state(), screen);

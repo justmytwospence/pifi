@@ -98,7 +98,7 @@ function message(messageId = "m1", sessionId = "s1"): MessageDeliveryInput {
   return {
     sessionId,
     messageId,
-    payload: { deliveryId: messageId, kind: "message", text: `[Switchyard message ${messageId}]` },
+    payload: { deliveryId: messageId, kind: "message", text: `[PiFi message ${messageId}]` },
     mode: "steer",
     holdUntil: "2026-01-01T00:10:00.000Z",
   };
@@ -422,7 +422,7 @@ describe("MessageDeliveryWorker attempts and evidence", () => {
   it.each(["queued", "appended"] as const)(
     "recovers interrupted applying through %s evidence after reopening the database",
     async (state) => {
-      const dir = mkdtempSync(join(tmpdir(), "switchyard-messages-"));
+      const dir = mkdtempSync(join(tmpdir(), "pifi-messages-"));
       cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
       const path = join(dir, "host.db");
       const f = fixture(path);

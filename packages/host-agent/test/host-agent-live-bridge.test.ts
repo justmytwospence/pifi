@@ -1,7 +1,7 @@
 // @module-tag slow
 import { readFileSync } from "node:fs";
-import { type CoordinatorToHost, HostToCoordinator } from "@switchyard/protocol";
-import { skipRealPi, when } from "@switchyard/test-fixtures";
+import { type CoordinatorToHost, HostToCoordinator } from "@pifi/protocol";
+import { skipRealPi, when } from "@pifi/test-fixtures";
 import { describe, expect, it } from "vitest";
 import { startCommand, startHarness, waitFor } from "./helpers.js";
 
@@ -117,7 +117,7 @@ describe.skipIf(skipRealPi)("live host broker and delivery integration", () => {
           .split("\n")
           .map((line) => JSON.parse(line));
       expect(
-        entries().filter((e) => e.type === "custom" && e.customType === "switchyard-human-input"),
+        entries().filter((e) => e.type === "custom" && e.customType === "pifi-human-input"),
       ).toEqual([
         expect.objectContaining({
           data: { version: 1, humanInputId: expect.stringMatching(/^[a-f0-9-]{36}$/) },
@@ -143,7 +143,7 @@ describe.skipIf(skipRealPi)("live host broker and delivery integration", () => {
           entries().some(
             (e) =>
               e.type === "custom_message" &&
-              e.customType === "switchyard-inbox" &&
+              e.customType === "pifi-inbox" &&
               e.details?.deliveryId === messageId,
           ),
         10000,
@@ -161,7 +161,7 @@ describe.skipIf(skipRealPi)("live host broker and delivery integration", () => {
       expect(
         await h.coord.ok({ type: "session.messageStatus", sessionId: id, messageIds: [messageId] }),
       ).toMatchObject({ messages: [{ messageId, state: "appended" }] });
-      expect(entries().filter((e) => e.customType === "switchyard-human-input")).toHaveLength(1);
+      expect(entries().filter((e) => e.customType === "pifi-human-input")).toHaveLength(1);
     } finally {
       await h.dispose();
     }

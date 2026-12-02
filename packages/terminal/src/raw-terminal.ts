@@ -1,4 +1,4 @@
-import { TermServerToViewer } from "@switchyard/protocol";
+import { TermServerToViewer } from "@pifi/protocol";
 import WebSocket from "ws";
 
 /** Ctrl+]: leaves the terminal; the session keeps running. */
@@ -46,7 +46,7 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
   const stdin = opts.stdin ?? process.stdin;
   const stdout = opts.stdout ?? process.stdout;
   if (!stdin.isTTY) {
-    return Promise.reject(new Error("switchyard tui needs an interactive terminal"));
+    return Promise.reject(new Error("pifi tui needs an interactive terminal"));
   }
   const cols = Math.min(1000, Math.max(10, stdout.columns || 80));
   const rows = Math.min(500, Math.max(5, stdout.rows || 24));

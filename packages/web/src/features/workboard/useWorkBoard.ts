@@ -1,4 +1,4 @@
-import type { BoardStatusOption, GitHubScope, Scope } from "@switchyard/protocol";
+import type { BoardStatusOption, GitHubScope, Scope } from "@pifi/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";

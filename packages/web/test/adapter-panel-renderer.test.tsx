@@ -1,4 +1,4 @@
-import type { Panel } from "@switchyard/protocol";
+import type { Panel } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AdapterPanel } from "../src/features/code/AdapterPanel";

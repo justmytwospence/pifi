@@ -6,9 +6,9 @@ import {
   type PolicyEvaluation,
   type Run,
   type Session,
-  SwitchyardError,
+  PiFiError,
   type Task,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import type { SessionSettled } from "../event-hub.js";
 import { POLICY_LAUNCH_UNAVAILABLE } from "../policies/launch.js";
@@ -502,7 +502,7 @@ export class RunsService {
       pending?.source ?? continuationSource(this.ctx.store.sessions.get(run.sessionId));
     try {
       if (!source)
-        throw new SwitchyardError(
+        throw new PiFiError(
           pending ? "stale_control" : "unsupported_capability",
           POLICY_LAUNCH_UNAVAILABLE,
         );
@@ -723,12 +723,12 @@ export class RunsService {
             !policies ||
             !matchesContinuation(store, policies, current, durable)
           )
-            throw new SwitchyardError("stale_control", "Continuation reservation changed");
+            throw new PiFiError("stale_control", "Continuation reservation changed");
           const limit = exceededLimit(
             { ...current, continuationsUsed: durable.n - 1 },
             store.now(),
           );
-          if (limit) throw new SwitchyardError("stale_control", `Continuation limit: ${limit}`);
+          if (limit) throw new PiFiError("stale_control", `Continuation limit: ${limit}`);
           const readiness = policies.checkReservedContinuation(durable.input, durable.context);
           if (readiness.state === "defer") return { defer: true, reason: readiness.reason };
           if (markAttempt)
@@ -741,7 +741,7 @@ export class RunsService {
         // A known downgrade is permanent too, but retain its upgrade diagnostic. All
         // other proof failures must pause, never become an ordinary execution failure.
         const error = shortError(err);
-        throw new SwitchyardError(
+        throw new PiFiError(
           error.code === "unsupported_capability" ? error.code : "stale_control",
           error.message,
         );

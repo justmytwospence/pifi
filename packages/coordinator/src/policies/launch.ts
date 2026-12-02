@@ -3,8 +3,8 @@ import {
   type ContinuationPolicy,
   canonicalPolicyJson,
   type PolicyRule,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { getService } from "../services.js";
 import { requireUsableHost } from "../sessions/service.js";
@@ -97,7 +97,7 @@ export function currentPolicyLaunchRequirement(
 ): PolicyLaunchRequirement {
   const policies = getService(ctx, "policies");
   if (!policies)
-    throw new SwitchyardError("unsupported_capability", "Policy service is unavailable.");
+    throw new PiFiError("unsupported_capability", "Policy service is unavailable.");
   return policies.launchRequirement(input);
 }
 
@@ -112,7 +112,7 @@ export function assertPolicyLaunchHost(
   const host = ctx.store.hosts.require(hostId);
   const features = ctx.hostHub.negotiatedFeatures(hostId);
   const fail = () => {
-    throw new SwitchyardError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
+    throw new PiFiError("unsupported_capability", POLICY_LAUNCH_UNAVAILABLE);
   };
   if (
     host.capabilities?.agentRequests !== true ||

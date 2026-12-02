@@ -6,7 +6,7 @@ import type {
   TrackedIssue,
   TranscriptItem,
   Workspace,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { normalizeEntries, normalizeFile } from "../src/features/code/api";
 import { prefillDecision } from "../src/features/code/branching";
@@ -150,8 +150,8 @@ describe("worktree preview", () => {
 
   it("uses the project's worktree folder, defaulting to .worktrees", () => {
     expect(worktreePath("/r", "feat/x", "wt")).toBe("/r/wt/feat-x");
-    expect(worktreePath("/r/", "feat/x", ".git/worktrees-switchyard")).toBe(
-      "/r/.git/worktrees-switchyard/feat-x",
+    expect(worktreePath("/r/", "feat/x", ".git/worktrees-pifi")).toBe(
+      "/r/.git/worktrees-pifi/feat-x",
     );
     expect(worktreePath("/r", "feat/x", undefined)).toBe("/r/.worktrees/feat-x");
   });
@@ -598,7 +598,7 @@ const mockModel = (id: string, over = {}) => ({
 });
 
 describe("slash commands", () => {
-  it("parses Switchyard's commands", () => {
+  it("parses PiFi's commands", () => {
     expect(parseClientCommand("/model")).toEqual({ kind: "model-picker" });
     expect(parseClientCommand("/model openrouter/anthropic/claude")).toEqual({
       kind: "model",

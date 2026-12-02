@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { ClientKind, type Scope } from "@switchyard/protocol";
+import { ClientKind, type Scope } from "@pifi/protocol";
 import { bindingFromFlags, mirrorText, recordBinding } from "../commands/clients.js";
 import { CliError, type ConnectionFlags, resolveConnection } from "../config.js";
 import { type Ctx, connect } from "../context.js";
@@ -16,9 +16,9 @@ export function daemonEnv(ctx: Ctx, flags: ConnectionFlags, launcherPath: string
   const conn = resolveConnection(flags, ctx.env, ctx.paths);
   return {
     ...ctx.env,
-    SWITCHYARD_HERDR_LAUNCHER: launcherPath,
-    SWITCHYARD_URL: conn.url,
-    SWITCHYARD_TOKEN: conn.credential,
+    PIFI_HERDR_LAUNCHER: launcherPath,
+    PIFI_URL: conn.url,
+    PIFI_TOKEN: conn.credential,
   };
 }
 
@@ -33,20 +33,20 @@ export interface PairFlags extends ConnectionFlags {
 }
 
 /**
- * Write `<config>/switchyard-<kind>/<session>.env`: how this multiplexer session runs switchyard
+ * Write `<config>/pifi-<kind>/<session>.env`: how this multiplexer session runs pifi
  * and which client.json it signs in with. What it mirrors is recorded with the coordinator.
  */
 export function writePairFile(ctx: Ctx, kind: string, session: string, flags: PairFlags): string {
   const validKind = ClientKind.parse(kind);
   const base = ctx.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config");
-  const path = join(base, `switchyard-${validKind}`, `${session}.env`);
+  const path = join(base, `pifi-${validKind}`, `${session}.env`);
   if (existsSync(path) && !flags.force) {
     throw new CliError(`${path} exists; pass --force to replace it`);
   }
   const q = (v: string) => `"${v.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
   const lines = [
-    flags.cli ? `SWITCHYARD_CLI=${q(flags.cli)}` : null,
-    flags.clientConfig ? `SWITCHYARD_CLIENT_CONFIG=${q(flags.clientConfig)}` : null,
+    flags.cli ? `PIFI_CLI=${q(flags.cli)}` : null,
+    flags.clientConfig ? `PIFI_CLIENT_CONFIG=${q(flags.clientConfig)}` : null,
   ].filter(Boolean);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${lines.join("\n")}${lines.length ? "\n" : ""}`, { mode: 0o600 });
@@ -66,7 +66,7 @@ export async function pairBinding(
   const validKind = ClientKind.parse(kind);
   if (flags.scope === undefined && !flags.all && !flags.none) {
     ctx.out(
-      `It mirrors nothing until you choose: switchyard clients bind ${validKind}:${session} --all (or --scope <name>)`,
+      `It mirrors nothing until you choose: pifi clients bind ${validKind}:${session} --all (or --scope <name>)`,
     );
     return;
   }

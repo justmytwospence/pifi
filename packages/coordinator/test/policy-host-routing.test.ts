@@ -5,8 +5,8 @@ import {
   type AgentResultFrame,
   type HostPolicyBoundary,
   type HostToolPolicyContext,
-  SwitchyardError,
-} from "@switchyard/protocol";
+  PiFiError,
+} from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentService, type AgentServiceOptions } from "../src/agents/service.js";
 import {
@@ -248,7 +248,7 @@ describe("AgentService trusted policy boundary", () => {
     expect(await service.handle(hostId, binding())).toMatchObject({ ok: true });
     options.bindPolicyBoundary = () => {
       t.c.store.setSetting("boundary-rollback-test", true);
-      throw new SwitchyardError("conflict", "Cannot repin");
+      throw new PiFiError("conflict", "Cannot repin");
     };
     expect(await service.handle(hostId, { ...binding(), runtimeId: "next" })).toMatchObject({
       ok: false,

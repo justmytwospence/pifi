@@ -1,7 +1,7 @@
 import {
   parseFrameMessage as protocolParseFrameMessage,
   validateUINode,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   genericClaim,

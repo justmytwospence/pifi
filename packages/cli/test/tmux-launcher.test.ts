@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const LAUNCHER = fileURLToPath(
-  new URL("../../../modules/tmux/switchyard-tmux.sh", import.meta.url),
+  new URL("../../../modules/tmux/pifi-tmux.sh", import.meta.url),
 );
 
 let home: string;
@@ -23,32 +23,32 @@ function run(args: string[], env: Record<string, string> = {}) {
   });
 }
 
-describe("switchyard-tmux.sh", () => {
+describe("pifi-tmux.sh", () => {
   it("exports the paired session's settings, including the view", () => {
-    const dir = join(home, ".config", "switchyard-tmux");
+    const dir = join(home, ".config", "pifi-tmux");
     mkdirSync(dir, { recursive: true });
-    const fake = join(home, "fake-switchyard");
+    const fake = join(home, "fake-pifi");
     writeFileSync(
       fake,
-      '#!/bin/sh\nprintf "%s|" "$SWITCHYARD_CLIENT_CONFIG" "$SWITCHYARD_VIEW" "$SWITCHYARD_TMUX_SESSION" "$@"\n',
+      '#!/bin/sh\nprintf "%s|" "$PIFI_CLIENT_CONFIG" "$PIFI_VIEW" "$PIFI_TMUX_SESSION" "$@"\n',
       { mode: 0o755 },
     );
     writeFileSync(
       join(dir, "work.env"),
-      `SWITCHYARD_CLI="sh ${fake}"\nSWITCHYARD_CLIENT_CONFIG="/cfg/dev.json"\nSWITCHYARD_VIEW="work"\n`,
+      `PIFI_CLI="sh ${fake}"\nPIFI_CLIENT_CONFIG="/cfg/dev.json"\nPIFI_VIEW="work"\n`,
     );
-    const r = run(["status"], { SWITCHYARD_TMUX_SESSION: "work" });
+    const r = run(["status"], { PIFI_TMUX_SESSION: "work" });
     expect(r.stderr).toBe("");
     expect(r.stdout).toBe("/cfg/dev.json|work|work|tmux|status|");
   });
 
   it("runs with defaults in sessions without an env file", () => {
-    const fake = join(home, "switchyard");
-    writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$SWITCHYARD_TMUX_SESSION" "$@"\n', {
+    const fake = join(home, "pifi");
+    writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$PIFI_TMUX_SESSION" "$@"\n', {
       mode: 0o755,
     });
     const r = run(["daemon", "--ensure"], {
-      SWITCHYARD_TMUX_SESSION: "none",
+      PIFI_TMUX_SESSION: "none",
       PATH: `${home}:${process.env.PATH}`,
     });
     expect(r.status).toBe(0);

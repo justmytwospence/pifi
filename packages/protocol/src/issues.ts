@@ -240,7 +240,7 @@ export const TrackedIssue = z.object({
   assignees: z.array(z.string()).max(20),
   /** Branches GitHub links to the issue. */
   branches: z.array(z.string()).max(10),
-  /** The branch Switchyard works on. */
+  /** The branch PiFi works on. */
   branch: z.string().nullable(),
   workspaceId: Id.nullable(),
   pullRequest: IssuePullRequest.nullable(),

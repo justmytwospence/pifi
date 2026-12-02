@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { Interaction } from "@switchyard/protocol";
+import type { Interaction } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { hostSession } from "./helpers.js";
 import { cleanupHarness, type Harness, ROOT, setupHarness } from "./task-helpers.js";

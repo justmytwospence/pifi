@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Terminal relay frames. A viewer (`switchyard tui`, the herdr integration) talks to the
+ * Terminal relay frames. A viewer (`pifi tui`, the herdr integration) talks to the
  * coordinator on `/ws/terminal/:sessionId`; the coordinator wraps the same messages in `term`
  * frames with a stream id on the host link; the host pipes them to the session's terminal holder.
  * Bytes travel base64 encoded.

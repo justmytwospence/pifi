@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Switchyard's Vim-style shortcuts move focus through the app; they do **not** change how text fields edit text. Terminals own their keyboard input. Enter activates only the focused link or button—navigation never sends a message, approves a request, runs an automation, moves a task, or dismisses attention by itself.
+PiFi's Vim-style shortcuts move focus through the app; they do **not** change how text fields edit text. Terminals own their keyboard input. Enter activates only the focused link or button—navigation never sends a message, approves a request, runs an automation, moves a task, or dismisses attention by itself.
 
 Press **?** outside a text field or terminal to open the **Keyboard shortcuts** guide. The guide is also available from the command palette, the desktop rail and the mobile More screen. Turn **Vim-style navigation** off there to disable the plain-letter navigation keys while retaining standard modifiers, arrows, Tab and Escape.
 

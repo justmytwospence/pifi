@@ -15,7 +15,7 @@ async function until(fn: () => boolean | Promise<boolean>, ms = 10_000): Promise
   }
 }
 
-describe("switchyard up (standalone)", () => {
+describe("pifi up (standalone)", () => {
   it("starts the coordinator, auto-enrolls the local host once, and reuses it on restart", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "sy-up-"));
     const ctx = testCtx((i, init) => fetch(i, init));
@@ -104,19 +104,19 @@ describe("switchyard up (standalone)", () => {
   it("reads the same server env as coordinator start: OIDC, trusted proxies and the host secret", () => {
     const secret = "s".repeat(32);
     const env = {
-      SWITCHYARD_HOST_ENROLL_SECRET: secret,
-      SWITCHYARD_TRUSTED_PROXIES: "127.0.0.1, 172.18.0.0/16",
-      SWITCHYARD_OIDC_ISSUER: "https://auth.example.com",
-      SWITCHYARD_OIDC_CLIENT_ID: "switchyard",
-      SWITCHYARD_OIDC_CLIENT_SECRET: "cs",
-      SWITCHYARD_OIDC_OWNER_EMAIL: "me@example.com",
+      PIFI_HOST_ENROLL_SECRET: secret,
+      PIFI_TRUSTED_PROXIES: "127.0.0.1, 172.18.0.0/16",
+      PIFI_OIDC_ISSUER: "https://auth.example.com",
+      PIFI_OIDC_CLIENT_ID: "pifi",
+      PIFI_OIDC_CLIENT_SECRET: "cs",
+      PIFI_OIDC_OWNER_EMAIL: "me@example.com",
     };
     const opts = upOptions({ port: "7401", dataDir: "/tmp/sy" }, env);
     expect(opts.hostEnrollSecret).toBe(secret);
     expect(opts.trustedProxies).toEqual(["127.0.0.1", "172.18.0.0/16"]);
     expect(opts.oidc).toEqual({
       issuer: "https://auth.example.com",
-      clientId: "switchyard",
+      clientId: "pifi",
       clientSecret: "cs",
       label: "Sign in with single sign-on",
       scopes: "openid profile email groups",
@@ -124,18 +124,18 @@ describe("switchyard up (standalone)", () => {
     });
     expect(upOptions({ port: "7401", dataDir: "/tmp/sy" }, {})).not.toHaveProperty("oidc");
     expect(() =>
-      upOptions({ port: "7401" }, { SWITCHYARD_OIDC_ISSUER: "https://auth.example.com" }),
+      upOptions({ port: "7401" }, { PIFI_OIDC_ISSUER: "https://auth.example.com" }),
     ).toThrow(/needs both/);
   });
 
   it("with an OIDC owner in env, comes up owned: no link, single sign-on offered", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "sy-up-"));
     const ctx = testCtx((i, init) => fetch(i, init), {
-      SWITCHYARD_HOST_ENROLL_SECRET: "x".repeat(40),
-      SWITCHYARD_OIDC_ISSUER: "http://127.0.0.1:9/issuer",
-      SWITCHYARD_OIDC_CLIENT_ID: "switchyard",
-      SWITCHYARD_OIDC_LABEL: "Sign in with Mock",
-      SWITCHYARD_OIDC_OWNER_EMAIL: "me@example.com",
+      PIFI_HOST_ENROLL_SECRET: "x".repeat(40),
+      PIFI_OIDC_ISSUER: "http://127.0.0.1:9/issuer",
+      PIFI_OIDC_CLIENT_ID: "pifi",
+      PIFI_OIDC_LABEL: "Sign in with Mock",
+      PIFI_OIDC_OWNER_EMAIL: "me@example.com",
     });
     const opened: string[] = [];
     const s = await startStandalone(

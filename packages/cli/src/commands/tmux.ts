@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import type { Session } from "@switchyard/protocol";
+import type { Session } from "@pifi/protocol";
 import { CliError, type ConnectionFlags, localHostId } from "../config.js";
 import { type Ctx, connect, table } from "../context.js";
 import { clientId, pickerBinding, syncClient } from "../mirror/binding.js";
@@ -37,11 +37,11 @@ export interface TmuxDaemonFlags extends ConnectionFlags {
   once?: boolean;
 }
 
-/** `switchyard tmux daemon`: mirror Switchyard into this (paired) tmux session. */
+/** `pifi tmux daemon`: mirror PiFi into this (paired) tmux session. */
 export async function tmuxDaemon(ctx: Ctx, flags: TmuxDaemonFlags): Promise<void> {
   const env = ctx.env;
-  if (env.SWITCHYARD_TMUX_ROOT) {
-    writeStableTmuxLauncher(tmuxStateDir(env), env.SWITCHYARD_TMUX_ROOT);
+  if (env.PIFI_TMUX_ROOT) {
+    writeStableTmuxLauncher(tmuxStateDir(env), env.PIFI_TMUX_ROOT);
   } else if (!tmuxLauncherExists(env)) {
     throw new CliError("Run this through the tmux launcher once, so it can write its launcher");
   }
@@ -99,8 +99,8 @@ export async function tmuxDaemon(ctx: Ctx, flags: TmuxDaemonFlags): Promise<void
     try {
       environment = {
         ...daemonEnv(ctx, flags, launcherPath),
-        SWITCHYARD_TMUX_LAUNCHER: launcherPath,
-        SWITCHYARD_TMUX_SESSION: name0,
+        PIFI_TMUX_LAUNCHER: launcherPath,
+        PIFI_TMUX_SESSION: name0,
       };
     } catch {
       return; // not signed in: stay quiet in every tmux session
@@ -204,7 +204,7 @@ export function ownsWindows(dir: string): boolean {
   }
 }
 
-/** `switchyard tmux status`: which window shows which session. */
+/** `pifi tmux status`: which window shows which session. */
 export async function tmuxStatus(ctx: Ctx, flags: ConnectionFlags): Promise<void> {
   const { api } = connect(ctx, flags);
   const sessions = await api.get<Session[]>("/api/sessions");
@@ -234,12 +234,12 @@ export async function tmuxStatus(ctx: Ctx, flags: ConnectionFlags): Promise<void
   for (const l of table(["SESSION", "WINDOW", "NAME", "RUNTIME"], rows)) ctx.out(l);
 }
 
-/** `switchyard tmux pair`: pair a tmux session (default: switchyard) with Switchyard. */
+/** `pifi tmux pair`: pair a tmux session (default: pifi) with PiFi. */
 export async function tmuxPair(ctx: Ctx, flags: PairFlags): Promise<void> {
-  const session = flags.session ?? "switchyard";
+  const session = flags.session ?? "pifi";
   const path = writePairFile(ctx, "tmux", session, flags);
   ctx.out(`Wrote ${path}`);
   await pairBinding(ctx, "tmux", session, flags);
-  ctx.out("Load the plugin in .tmux.conf: run-shell <repo>/modules/tmux/switchyard.tmux");
+  ctx.out("Load the plugin in .tmux.conf: run-shell <repo>/modules/tmux/pifi.tmux");
   ctx.out(`Then start it with: tmux new-session -s ${session}`);
 }

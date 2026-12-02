@@ -1,4 +1,4 @@
-import type { Automation } from "@switchyard/protocol";
+import type { Automation } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { canWorkOnProject } from "../work-projects.js";
 import { cronFor, nextOccurrences } from "./describe.js";

@@ -1,5 +1,5 @@
-import type { AdapterContext, ServerAdapter, ToolInfo } from "@switchyard/adapter-sdk";
-import type { UINode } from "@switchyard/protocol";
+import type { AdapterContext, ServerAdapter, ToolInfo } from "@pifi/adapter-sdk";
+import type { UINode } from "@pifi/protocol";
 
 /**
  * Example adapter for a fictional Pi extension, `pi-hello`, that registers a `hello` tool and

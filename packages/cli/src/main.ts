@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { SwitchyardError } from "@switchyard/protocol";
-import { ApiRequestError } from "@switchyard/terminal";
+import { PiFiError } from "@pifi/protocol";
+import { ApiRequestError } from "@pifi/terminal";
 import { Command, Option } from "commander";
 import { login, pair } from "./commands/auth.js";
 import { clientsBind, clientsForget, clientsList } from "./commands/clients.js";
@@ -53,14 +53,14 @@ export function describeError(err: unknown): { message: string; code: number } {
   if (err instanceof ApiRequestError) {
     return { message: `${err.message}${err.code && err.status ? ` (${err.code})` : ""}`, code: 1 };
   }
-  if (err instanceof SwitchyardError) return { message: `${err.message} (${err.code})`, code: 1 };
+  if (err instanceof PiFiError) return { message: `${err.message} (${err.code})`, code: 1 };
   return { message: err instanceof Error ? err.message : String(err), code: 1 };
 }
 
 function connectionOptions(cmd: Command): Command {
   return cmd
-    .option("--coordinator <url>", "coordinator URL (default: from `switchyard login`)")
-    .option("--credential <credential>", "device credential (default: from `switchyard login`)")
+    .option("--coordinator <url>", "coordinator URL (default: from `pifi login`)")
+    .option("--credential <credential>", "device credential (default: from `pifi login`)")
     .option("--data-dir <dir>", "data dir holding admin.token, for local admin access");
 }
 
@@ -68,10 +68,10 @@ function connFlags(o: { coordinator?: string; credential?: string; dataDir?: str
   return { coordinator: o.coordinator, credential: o.credential, dataDir: o.dataDir };
 }
 
-/** Build the `switchyard` program. `ctx` is injectable for tests. */
+/** Build the `pifi` program. `ctx` is injectable for tests. */
 export function buildProgram(ctx: Ctx = defaultCtx()): Command {
-  const program = new Command("switchyard")
-    .description("Switchyard: self-hosted metaharness for Pi coding agents")
+  const program = new Command("pifi")
+    .description("PiFi: self-hosted metaharness for Pi coding agents")
     .version(CLI_VERSION)
     .showHelpAfterError()
     .configureOutput({
@@ -87,12 +87,12 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .option("--port <port>", "port", "7400")
     .option("--bind <addr>", "address to listen on (default 0.0.0.0)")
     .addOption(new Option("--host <addr>", "deprecated: use --bind").hideHelp())
-    .option("--data-dir <dir>", "data dir (default: SWITCHYARD_DATA_DIR or the platform default)")
+    .option("--data-dir <dir>", "data dir (default: PIFI_DATA_DIR or the platform default)")
     .option("--public-url <url>", "URL clients use (default: http://localhost:<port>)")
     .option("--trusted-origins <list>", "comma-separated browser origins to trust")
     .option(
       "--web-dist <dir>",
-      "web app bundle to serve (default: SWITCHYARD_WEB_DIST or packages/web/dist)",
+      "web app bundle to serve (default: PIFI_WEB_DIST or packages/web/dist)",
     )
     .option("--name <name>", "name of the local host (first start only)")
     .option("--dev", "development: trust the Vite dev server origins, debug logs")
@@ -104,43 +104,43 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   coordinator
     .command("start")
     .description("Run the coordinator (hub mode)")
-    .option("--data-dir <dir>", "data dir (env SWITCHYARD_DATA_DIR)")
-    .option("--listen <host:port>", "listen address (env SWITCHYARD_LISTEN, default 0.0.0.0:7400)")
-    .option("--public-url <url>", "public URL (env SWITCHYARD_PUBLIC_URL)")
-    .option("--trusted-origins <list>", "comma-separated origins (env SWITCHYARD_TRUSTED_ORIGINS)")
-    .option("--web-dist <dir>", "web app bundle (env SWITCHYARD_WEB_DIST)")
+    .option("--data-dir <dir>", "data dir (env PIFI_DATA_DIR)")
+    .option("--listen <host:port>", "listen address (env PIFI_LISTEN, default 0.0.0.0:7400)")
+    .option("--public-url <url>", "public URL (env PIFI_PUBLIC_URL)")
+    .option("--trusted-origins <list>", "comma-separated origins (env PIFI_TRUSTED_ORIGINS)")
+    .option("--web-dist <dir>", "web app bundle (env PIFI_WEB_DIST)")
     .action((o) => coordinatorStart(ctx, o));
   coordinator
     .command("backup <out>")
     .description("Consistent online backup of the coordinator database (VACUUM INTO)")
-    .option("--data-dir <dir>", "data dir (env SWITCHYARD_DATA_DIR)")
+    .option("--data-dir <dir>", "data dir (env PIFI_DATA_DIR)")
     .action((out, o) => coordinatorBackup(ctx, out, o));
   coordinator
     .command("restore <file>")
     .description("Restore a backup (the coordinator must be stopped)")
-    .option("--data-dir <dir>", "data dir (env SWITCHYARD_DATA_DIR)")
+    .option("--data-dir <dir>", "data dir (env PIFI_DATA_DIR)")
     .action((file, o) => coordinatorRestore(ctx, file, o));
   coordinator
     .command("migrate")
     .description("Apply pending database migrations without starting")
-    .option("--data-dir <dir>", "data dir (env SWITCHYARD_DATA_DIR)")
+    .option("--data-dir <dir>", "data dir (env PIFI_DATA_DIR)")
     .action((o) => coordinatorMigrate(ctx, o));
 
   const host = program.command("host").description("Host agent on this machine");
   host
     .command("enroll")
-    .description("Enroll this machine as a host (writes ~/.config/switchyard/host.json)")
+    .description("Enroll this machine as a host (writes ~/.config/pifi/host.json)")
     .requiredOption("--coordinator <url>", "coordinator URL")
-    .option("--token <token>", "host enrollment token (switchyard pair host)")
-    .option("--secret <secret>", "shared host enrollment secret (SWITCHYARD_HOST_ENROLL_SECRET)")
+    .option("--token <token>", "host enrollment token (pifi pair host)")
+    .option("--secret <secret>", "shared host enrollment secret (PIFI_HOST_ENROLL_SECRET)")
     .option("--name <name>", "host name (default: hostname)")
     .option("--config <path>", "host.json path")
     .action((o) => hostEnroll(ctx, o));
   host
     .command("run")
     .description("Run the host agent in the foreground (waits for host.json when not enrolled)")
-    .option("--config <path>", "host.json path (env SWITCHYARD_HOST_CONFIG)")
-    .option("--state-dir <dir>", "state dir (env SWITCHYARD_STATE_DIR)")
+    .option("--config <path>", "host.json path (env PIFI_HOST_CONFIG)")
+    .option("--state-dir <dir>", "state dir (env PIFI_STATE_DIR)")
     .action((o) => hostRun(ctx, o));
   host
     .command("install-service")
@@ -159,7 +159,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   host
     .command("backup <out>")
     .description("Consistent backup of the host database")
-    .option("--state-dir <dir>", "state dir (env SWITCHYARD_STATE_DIR)")
+    .option("--state-dir <dir>", "state dir (env PIFI_STATE_DIR)")
     .action((out, o) => hostBackup(ctx, out, o));
   host
     .command("status")
@@ -174,7 +174,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .action((o) => hostStatus(ctx, o));
   host
     .command("pi-extension")
-    .description("Print the Pi extension path that lets Pi you start yourself appear in Switchyard")
+    .description("Print the Pi extension path that lets Pi you start yourself appear in PiFi")
     .action(() => hostPiExtension(ctx));
 
   const pairCmd = program
@@ -187,7 +187,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .option("--data-dir <dir>", "data dir holding admin.token")
     .option("--json", "JSON output")
     .action(async (o) => {
-      if (o.host) ctx.err("switchyard: `pair --host` is deprecated; use `switchyard pair host`");
+      if (o.host) ctx.err("pifi: `pair --host` is deprecated; use `pifi pair host`");
       await pair(ctx, { ...o, host: o.host === true });
     });
   pairCmd
@@ -204,13 +204,13 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   program
     .command("login")
     .description(
-      "Sign this terminal in by approving it in a browser (writes ~/.config/switchyard/client.json)",
+      "Sign this terminal in by approving it in a browser (writes ~/.config/pifi/client.json)",
     )
-    .option("--coordinator <url>", "coordinator URL (default: SWITCHYARD_URL or client.json)")
+    .option("--coordinator <url>", "coordinator URL (default: PIFI_URL or client.json)")
     .option("--name <name>", "device name")
     .option(
       "--token <token>",
-      "single-use sign-in link or token from `switchyard pair`, instead of browser approval",
+      "single-use sign-in link or token from `pifi pair`, instead of browser approval",
     )
     .option(
       "--open",
@@ -306,9 +306,9 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
 
   const herdr = program
     .command("herdr")
-    .description("herdr client module: mirror Switchyard into a herdr session");
+    .description("herdr client module: mirror PiFi into a herdr session");
   connectionOptions(
-    herdr.command("daemon").description("Mirror Switchyard into this herdr session"),
+    herdr.command("daemon").description("Mirror PiFi into this herdr session"),
   )
     .option("--ensure", "start the daemon in the background unless it runs")
     .option("--once", "sync once and print what changed")
@@ -321,7 +321,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     await herdrPane(ctx, sessionId, connFlags(o));
   });
   connectionOptions(herdr.command("new").description("Start a session from this herdr tab"))
-    .option("--workspace <id>", "the Switchyard workspace of this tab's space")
+    .option("--workspace <id>", "the PiFi workspace of this tab's space")
     .option("--here", "open a new tab in the focused space and start there")
     .action(async (o) => {
       await herdrNew(ctx, { ...connFlags(o), workspace: o.workspace, here: o.here });
@@ -334,13 +334,13 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
 
   herdr
     .command("pair")
-    .description("Pair a herdr session (default: the unnamed one) with Switchyard")
+    .description("Pair a herdr session (default: the unnamed one) with PiFi")
     .option("--session <name>", "herdr session name (default: default)")
     .option("--scope <name>", "mirror this scope (recorded with the coordinator)")
     .addOption(new Option("--view <name>").hideHelp())
     .option("--all", "mirror every session")
     .option("--none", "mirror nothing")
-    .option("--cli <command>", "how to run switchyard")
+    .option("--cli <command>", "how to run pifi")
     .option("--client-config <path>", "client.json to use")
     .option("--force", "replace an existing pairing")
     .action(async (o) => {
@@ -357,8 +357,8 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
 
   const tmux = program
     .command("tmux")
-    .description("tmux client module: mirror Switchyard into a tmux session");
-  connectionOptions(tmux.command("daemon").description("Mirror Switchyard into this tmux session"))
+    .description("tmux client module: mirror PiFi into a tmux session");
+  connectionOptions(tmux.command("daemon").description("Mirror PiFi into this tmux session"))
     .option("--ensure", "start the daemon in the background unless it runs")
     .option("--once", "sync once and print what changed")
     .action(async (o) => {
@@ -370,7 +370,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     await tmuxPane(ctx, sessionId, connFlags(o));
   });
   connectionOptions(tmux.command("new").description("Start a session from this tmux window"))
-    .option("--workspace <id>", "the Switchyard workspace to offer first")
+    .option("--workspace <id>", "the PiFi workspace to offer first")
     .action(async (o) => {
       await tmuxNew(ctx, { ...connFlags(o), workspace: o.workspace });
     });
@@ -381,13 +381,13 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   });
   tmux
     .command("pair")
-    .description("Pair a tmux session (default: switchyard) with Switchyard")
-    .option("--session <name>", "tmux session name (default: switchyard)")
+    .description("Pair a tmux session (default: pifi) with PiFi")
+    .option("--session <name>", "tmux session name (default: pifi)")
     .option("--scope <name>", "mirror this scope (recorded with the coordinator)")
     .addOption(new Option("--view <name>").hideHelp())
     .option("--all", "mirror every session")
     .option("--none", "mirror nothing")
-    .option("--cli <command>", "how to run switchyard")
+    .option("--cli <command>", "how to run pifi")
     .option("--client-config <path>", "client.json to use")
     .option("--force", "replace an existing pairing")
     .action(async (o) => {
@@ -405,7 +405,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   const collect = (v: string, prev: string[] = []) => [...prev, v];
   /** The old name of a command group: say so on stderr, then run. */
   const renamed = (old: string, now: string) => () =>
-    ctx.err(`"switchyard ${old}" is now "switchyard ${now}"; the old name will be removed`);
+    ctx.err(`"pifi ${old}" is now "pifi ${now}"; the old name will be removed`);
   const viewOption = () => new Option("--view <name>").hideHelp();
 
   const clientCommands = (group: Command) => {
@@ -521,7 +521,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
         collect,
       )
       .option("--priority-field <name>", "single-select board field that ranks issues")
-      .option("--write-back", "let Switchyard move board cards")
+      .option("--write-back", "let PiFi move board cards")
       .option("--no-move-shared", "never move cards assigned to someone else too")
       .option(
         "--no-worktrees",
@@ -562,7 +562,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       .option("--no-backlog", "track every column")
       .option("--priority-field <name>", "single-select board field that ranks issues")
       .option("--no-priority-field", "stop reading a priority field")
-      .option("--write-back", "let Switchyard move board cards")
+      .option("--write-back", "let PiFi move board cards")
       .option("--no-write-back", "never move board cards")
       .option("--move-shared", "also move cards assigned to someone else too")
       .option("--no-move-shared", "never move cards assigned to someone else too")
@@ -723,7 +723,7 @@ export function reportError(ctx: Ctx, err: unknown): number {
     return e.exitCode ?? 1;
   }
   const { message, code } = describeError(err);
-  if (!(err instanceof CliError && err.silent)) ctx.err(`switchyard: ${message}`);
+  if (!(err instanceof CliError && err.silent)) ctx.err(`pifi: ${message}`);
   return code;
 }
 
@@ -753,7 +753,7 @@ if (isEntrypoint()) {
   main().then(
     (code) => process.exit(code),
     (err) => {
-      process.stderr.write(`switchyard: ${describeError(err).message}\n`);
+      process.stderr.write(`pifi: ${describeError(err).message}\n`);
       process.exit(1);
     },
   );

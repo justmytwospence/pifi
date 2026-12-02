@@ -7,7 +7,7 @@ import {
   sourceBacklog,
   sourceFollow,
   sourceMakesWorktrees,
-} from "@switchyard/protocol";
+} from "@pifi/protocol";
 
 /** The GitHub scope form's fields, as typed. */
 export interface GitHubSourceDraft {

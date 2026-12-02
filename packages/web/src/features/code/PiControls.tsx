@@ -1,4 +1,4 @@
-import type { Session, SessionModel, ThinkingLevel } from "@switchyard/protocol";
+import type { Session, SessionModel, ThinkingLevel } from "@pifi/protocol";
 import { Brain, Check, ChevronDown, Cpu, Shrink } from "lucide-react";
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";

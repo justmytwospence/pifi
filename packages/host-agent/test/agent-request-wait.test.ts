@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
-import type { AgentRequestFrame, HostPolicyBoundary } from "@switchyard/protocol";
+import type { AgentRequestFrame, HostPolicyBoundary } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import {
@@ -20,7 +20,7 @@ const WAIT = {
   type: "policy.required",
   decisionId: "decision1",
   interactionId: "interaction1",
-  interactionUrl: "https://switchyard.example/code/session1",
+  interactionUrl: "https://pifi.example/code/session1",
 };
 const BOUNDARY: HostPolicyBoundary = {
   cwd: "/workspace",
