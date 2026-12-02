@@ -334,6 +334,10 @@ export function createAgentChannel(options: {
       invalidate();
     },
     onControlAttached() {
+      if (closed) return;
+      // A controller attaching proves the transport is up: an enrolled Pi's host may have
+      // disconnected (restart, deploy) and attached again, and must get a fresh hello.
+      connected = true;
       retireBinding();
       invalidate();
       announce();

@@ -298,6 +298,8 @@ interface Live {
   adapterActionCount: number;
   adapterRefreshPending: string | null;
   adapterRefreshAttempted: string | null;
+  /** The adapters were opened without Pi's resource report; its late hello reopens them. */
+  adaptersWithoutResources: boolean;
   nativeDialogOpen: boolean;
   launchPromptPending: boolean;
   offeredStatusSlots: Set<string>;
@@ -701,6 +703,7 @@ export class SessionSupervisor {
       adapterActionCount: 0,
       adapterRefreshPending: null,
       adapterRefreshAttempted: null,
+      adaptersWithoutResources: false,
       nativeDialogOpen: false,
       launchPromptPending: false,
       offeredStatusSlots: new Set(),
@@ -882,8 +885,13 @@ export class SessionSupervisor {
         committed = true;
         for (const effect of effects) this.onAdapterEffect(l, effect);
       });
+      l.adaptersWithoutResources = discovery.resources.status === "unavailable";
       this.emitAdapters();
       await this.reconcileLegacyStatus(l);
+      // The bridge reported after the inspection deadline but before this commit.
+      const late = managed?.bridgeFeatures;
+      if (l.adaptersWithoutResources && late?.capabilities.resourceSnapshot && l.ms === managed)
+        this.refreshAdaptersFor(l, late.runtimeId);
       return resourceRuntime;
     } catch (err) {
       next.close();
@@ -977,6 +985,16 @@ export class SessionSupervisor {
       if (l.adapterRefreshPending && l.adapterRefreshPending !== nativeAtStart)
         this.scheduleAdapterRefresh(l);
     }
+  }
+
+  /** Reopen the adapters for this native runtime once Pi is idle and no question is open. */
+  private refreshAdaptersFor(l: Live, runtimeId: string): void {
+    l.adapterRefreshPending = runtimeId;
+    l.adapterRefreshAttempted = null;
+    void Promise.resolve(l.binding).then(
+      () => this.scheduleAdapterRefresh(l),
+      () => {},
+    );
   }
 
   private scheduleAdapterRefresh(l: Live): void {
@@ -2267,14 +2285,15 @@ export class SessionSupervisor {
         l.accountingNativeSessionId = hello.nativeSessionId;
       }
       l.binding = handle?.hello(hello) ?? null;
-      if (previousRuntime !== null && previousRuntime !== hello.runtimeId && l.adapters) {
-        l.adapterRefreshPending = hello.runtimeId;
-        l.adapterRefreshAttempted = null;
-        void Promise.resolve(l.binding).then(
-          () => this.scheduleAdapterRefresh(l),
-          () => {},
-        );
-      }
+      // A new native runtime (Pi reloaded), or the first report from a bridge that missed the
+      // inspection deadline (a slow start, or an enrolled Pi announcing late): the adapters
+      // opened without it would otherwise stay disabled for the life of this attachment.
+      if (
+        l.adapters &&
+        ((previousRuntime !== null && previousRuntime !== hello.runtimeId) ||
+          (l.adaptersWithoutResources && hello.capabilities.resourceSnapshot))
+      )
+        this.refreshAdaptersFor(l, hello.runtimeId);
       void l.binding?.catch((err: unknown) =>
         this.opts.log.warn(
           { sessionId: rec.id, err: errorMessage(err) },

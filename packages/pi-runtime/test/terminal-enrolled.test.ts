@@ -192,6 +192,30 @@ describe("enrolled terminal extension", () => {
     }
   });
 
+  it("announces the bridge again to a host that reattaches", async () => {
+    const pi = fakePi();
+    switchyardTerminal(pi);
+    const ctx = fakeCtx();
+    pi.emit("session_start", { reason: "startup" }, ctx);
+    await until(() => sockets().length === 1);
+    const path = join(runtime, sockets()[0]!);
+    const first = control(path);
+    await until(() => first.lines.some((l) => l.type === "agent.hello"));
+    const runtimeId = first.lines.find((l) => l.type === "agent.hello").runtimeId;
+    // A host agent restart (a deploy) drops the control socket, then attaches again.
+    first.s.destroy();
+    await new Promise((r) => setTimeout(r, 20));
+    const second = control(path);
+    await until(() => second.lines.some((l) => l.type === "agent.hello"));
+    expect(second.lines.find((l) => l.type === "agent.hello")).toMatchObject({
+      runtimeId,
+      nativeSessionId: "nat-1",
+      capabilities: { resourceSnapshot: true },
+    });
+    pi.emit("session_shutdown", {}, ctx);
+    second.s.destroy();
+  });
+
   it("replays what happened before the host attached", async () => {
     const pi = fakePi();
     switchyardTerminal(pi);

@@ -243,6 +243,24 @@ describe("session adapter reload races", () => {
     expect(f.live.rec.adapterGeneration).toBe(originalGeneration);
   });
 
+  it("reopens adapters opened without resources when the bridge reports late", async () => {
+    const f = await reloadRace();
+    f.gate.resolve();
+    // As after the inspection deadline passed with no hello (an enrolled Pi reattached).
+    f.live.adaptersWithoutResources = true;
+    f.ms.emit("bridge_features", {
+      ...f.ms.bridgeFeatures,
+      capabilities: { resourceSnapshot: false },
+    });
+    expect(f.live.adapterRefreshPending).toBeNull();
+    f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    expect(f.live.adapterRefreshPending).toBe("runtime-old");
+    await waitFor(() => f.catalog.prepareSession.mock.calls.length === 2, 5000, "refresh");
+    await waitFor(() => f.live.adapterRefreshPending === null, 5000, "refresh settles");
+    expect(f.live.adaptersWithoutResources).toBe(false);
+    expect(f.candidate.commit).toHaveBeenCalledOnce();
+  });
+
   it("rejects a runtime replacement during restore without consuming its newer refresh marker", async () => {
     const f = await reloadRace();
     f.live.adapterRefreshPending = "runtime-old";
