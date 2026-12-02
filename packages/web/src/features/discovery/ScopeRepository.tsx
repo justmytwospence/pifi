@@ -11,6 +11,8 @@ export interface ScopeRepositoryProps {
   onProjectChange: (projectId: string | null) => void;
   /** A scope control already names the scope (for example, in Board's header). */
   scopeLabelVisible?: boolean;
+  /** Render a bare select in this class with a screen-reader-only label (a chip row). */
+  selectClassName?: string;
   className?: string;
 }
 
@@ -21,6 +23,7 @@ export function ScopeRepository({
   projectId,
   onProjectChange,
   scopeLabelVisible = false,
+  selectClassName,
   className,
 }: ScopeRepositoryProps) {
   const id = useId();
@@ -33,6 +36,32 @@ export function ScopeRepository({
   }
   if (coverage === "pins" || covered.length === 0) return null;
   const selected = covered.some((p) => p.id === projectId) ? projectId : null;
+  const options = (
+    <>
+      <option value="">All repositories</option>
+      {covered.map((project) => (
+        <option key={project.id} value={project.id}>
+          {project.name}
+        </option>
+      ))}
+    </>
+  );
+  if (selectClassName)
+    return (
+      <>
+        <label htmlFor={id} className="sr-only">
+          Repository
+        </label>
+        <select
+          id={id}
+          className={cn(selectClassName, className)}
+          value={selected ?? ""}
+          onChange={(e) => onProjectChange(e.target.value || null)}
+        >
+          {options}
+        </select>
+      </>
+    );
   return (
     <div className={cn("flex min-w-0 items-center gap-2", className)}>
       <label htmlFor={id} className="text-sm font-medium">
@@ -43,12 +72,7 @@ export function ScopeRepository({
         value={selected ?? ""}
         onChange={(e) => onProjectChange(e.target.value || null)}
       >
-        <option value="">All repositories</option>
-        {covered.map((project) => (
-          <option key={project.id} value={project.id}>
-            {project.name}
-          </option>
-        ))}
+        {options}
       </Select>
     </div>
   );

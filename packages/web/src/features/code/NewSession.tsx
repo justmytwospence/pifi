@@ -951,18 +951,55 @@ export function NewSessionFlow({
                   {scope ? `Return to ${scope.name}` : "Choose another repository"}
                 </button>
               </div>
-            ) : (
-              <ScopeRepository
-                scope={scope}
-                projects={f.projects}
-                projectId={repositoryId}
-                onProjectChange={(value) => {
-                  setRepositoryId(value);
-                  setIssueId(null);
-                  setInstruction("");
-                }}
-              />
-            )}
+            ) : null}
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would restyle the chip row */}
+            <div
+              role="group"
+              aria-label="Issue filters"
+              className="flex min-w-0 flex-wrap items-center gap-2"
+            >
+              {!explicitProjectId && (
+                <ScopeRepository
+                  scope={scope}
+                  projects={f.projects}
+                  projectId={repositoryId}
+                  selectClassName={CHIP_SELECT}
+                  onProjectChange={(value) => {
+                    setRepositoryId(value);
+                    setIssueId(null);
+                    setInstruction("");
+                  }}
+                />
+              )}
+              <label htmlFor={`${id}-subset`} className="sr-only">
+                Show
+              </label>
+              <select
+                id={`${id}-subset`}
+                className={CHIP_SELECT}
+                value={subset}
+                onChange={(e) => setSubset(e.target.value as "notStarted" | "all")}
+              >
+                <option value="notStarted">Not started</option>
+                <option value="all">{repoMode ? "All open issues" : "All tracked issues"}</option>
+              </select>
+              {!repoMode && (
+                <>
+                  <label htmlFor={`${id}-sort`} className="sr-only">
+                    Sort
+                  </label>
+                  <select
+                    id={`${id}-sort`}
+                    className={CHIP_SELECT}
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value as "number" | "priority")}
+                  >
+                    <option value="number">By repository and number</option>
+                    <option value="priority">By source priority</option>
+                  </select>
+                </>
+              )}
+            </div>
             {explicitBrowse && !explicitProjectId && !repoMode && (
               <button
                 type="button"
@@ -977,37 +1014,13 @@ export function NewSessionFlow({
                 Browse repository issues
               </button>
             )}
-            <InventoryStatus inventory={inventory} />
             <TextInput
               aria-label={searchLabel}
               placeholder={searchLabel}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <div className="flex gap-2">
-              <label className="text-sm" htmlFor={`${id}-subset`}>
-                Show{" "}
-                <Select
-                  id={`${id}-subset`}
-                  value={subset}
-                  onChange={(e) => setSubset(e.target.value as "notStarted" | "all")}
-                >
-                  <option value="notStarted">Not started</option>
-                  <option value="all">{repoMode ? "All open issues" : "All tracked issues"}</option>
-                </Select>
-              </label>
-              <label className="text-sm" htmlFor={`${id}-sort`}>
-                Sort{" "}
-                <Select
-                  id={`${id}-sort`}
-                  value={repoMode ? "number" : sort}
-                  onChange={(e) => setSort(e.target.value as "number" | "priority")}
-                >
-                  <option value="number">Repository and number</option>
-                  {!repoMode && <option value="priority">Source priority</option>}
-                </Select>
-              </label>
-            </div>
+            <InventoryStatus inventory={inventory} />
             {inventory.items.length ? (
               <IssueList
                 label={repoMode ? "Repository issues" : "Tracked issues"}
@@ -1198,7 +1211,7 @@ export function NewSessionFlow({
           />
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="mx-auto w-full max-w-[80ch] px-6 pt-[max(2rem,12vh)] pb-6">
+          <div className="mx-auto w-full max-w-[80ch] px-6 pt-6 pb-6">
             {body}
             {/* The actions end the form, where the eye already is, not the far edge of the pane. */}
             <div className="mt-5 flex flex-wrap items-center justify-end gap-2">{footer}</div>

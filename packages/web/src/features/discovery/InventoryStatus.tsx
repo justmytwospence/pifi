@@ -1,36 +1,93 @@
+import { useId, useState } from "react";
 import { Link } from "react-router";
 import { Button } from "../../components/ui/Button";
+import { formatRelative } from "../../lib/time";
 import { errorMessage, isApiError } from "../../sync/api";
 import type { IssueInventory } from "./useIssueInventory";
 
 export function InventoryStatus({ inventory }: { inventory: IssueInventory }) {
   const { description, kind, loading, partial, error, lastSuccess, readerFailed, refresh } =
     inventory;
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const { sources } = description;
+  // The oldest sync is the one that bounds how fresh the whole list is.
+  const synced = sources.length
+    ? sources.every((s) => s.lastSyncedAt)
+      ? sources.map((s) => s.lastSyncedAt as string).sort()[0]
+      : null
+    : undefined;
+  const action = "text-accent hover:underline disabled:opacity-55";
   return (
     <div className="space-y-1 text-xs text-muted">
-      <p>{description.summary}</p>
-      {description.sources.map((source) => (
-        <div key={source.id}>
-          <p>
-            {source.name}: {source.description}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0">
+          {description.summary}
+          {synced !== undefined && (
+            <span title={synced ?? undefined}>
+              {synced ? ` · synced ${formatRelative(synced)}` : " · not synced yet"}
+            </span>
+          )}
+          {kind === "repository" && lastSuccess && (
+            <span title={lastSuccess}> · read {formatRelative(lastSuccess)}</span>
+          )}
+        </span>
+        {sources.length > 0 && (
+          <button
+            type="button"
+            className={action}
+            aria-expanded={open}
+            aria-controls={detailsId}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? "Hide sources" : "Sources"}
+          </button>
+        )}
+        {refresh && (
+          <button type="button" className={action} disabled={loading} onClick={refresh}>
+            Refresh
+          </button>
+        )}
+        {description.openIssuesUrl && (
+          <a
+            className={action}
+            href={description.openIssuesUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open on GitHub
+          </a>
+        )}
+      </div>
+      {open && (
+        <ul id={detailsId} className="space-y-0.5 border-l border-border pl-2">
+          {sources.map((source) => (
+            <li key={source.id}>
+              {source.name}
+              {source.description ? `: ${source.description}` : ""}
+              <span title={source.lastSyncedAt ?? undefined}>
+                {source.lastSyncedAt
+                  ? ` · synced ${formatRelative(source.lastSyncedAt)}`
+                  : " · no successful sync yet"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sources.map((source) =>
+        source.lastError ? (
+          <p key={source.id} role="status" className="text-warning">
             {source.lastSyncedAt
-              ? ` · Last successful sync ${source.lastSyncedAt}`
-              : " · No successful sync yet"}
+              ? `Showing last-known issues from ${source.name} — sync failed`
+              : `${source.name} sync failed`}
+            : {source.lastError}
           </p>
-          {source.lastError ? (
-            <p role="status" className="text-warning">
-              {source.lastSyncedAt
-                ? "Showing last-known issues — source sync failed"
-                : "Source sync failed"}
-              : {source.lastError}
-            </p>
-          ) : source.paused ? (
-            <p role="status" className="text-warning">
-              Source sync paused. Issues are not being updated.
-            </p>
-          ) : null}
-        </div>
-      ))}
+        ) : source.paused ? (
+          <p key={source.id} role="status" className="text-warning">
+            {source.name} sync paused. Its issues are not being updated.
+          </p>
+        ) : null,
+      )}
       {kind === "repository" && (
         <>
           {partial && <p role="status">Searching loaded issues · More issues may be available.</p>}
@@ -46,26 +103,8 @@ export function InventoryStatus({ inventory }: { inventory: IssueInventory }) {
                 " Update a checkout’s host agent to browse repository issues here."}
             </p>
           )}
-          {lastSuccess && <p>Last successful read {lastSuccess}</p>}
         </>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        {refresh && (
-          <Button type="button" size="sm" disabled={loading} onClick={refresh}>
-            Refresh
-          </Button>
-        )}
-        {description.openIssuesUrl && (
-          <a
-            className="text-accent hover:underline"
-            href={description.openIssuesUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View all open issues on GitHub
-          </a>
-        )}
-      </div>
     </div>
   );
 }

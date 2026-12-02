@@ -338,9 +338,11 @@ describe("issue inventory reader", () => {
     view.rerender(controls());
     expect(result.current.lastSuccess).toBe(now);
     expect(
-      screen.getByText(/Showing last-known issues — source sync failed.*Upgrade its host agent/),
+      screen.getByText(
+        /Showing last-known issues from cached board — sync failed.*Upgrade its host agent/,
+      ),
     ).toBeTruthy();
-    expect(screen.getByText(/Source sync paused/)).toBeTruthy();
+    expect(screen.getByText(/unsynced board sync paused/)).toBeTruthy();
     expect(screen.getByText("No current issue results")).toBeTruthy();
     expect(screen.queryByText("No tracked issues here")).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(1);
