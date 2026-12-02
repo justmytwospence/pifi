@@ -295,6 +295,22 @@ describe("shared domain", () => {
     expect(hostOnly).toMatch(/Expires=Thu, 01 Jan 1970/i);
   });
 
+  it("uses the live device cookie when a stale host-only one is sent first", async () => {
+    t = await startCoordinator(OPTS);
+    const e = await t.admin("POST", "/api/enrollments", { kind: "device" });
+    const r = await t.api("POST", "/api/enroll", {
+      body: { token: e.body.token, name: "desktop", kind: "browser" },
+    });
+    const live = r.headers
+      .getSetCookie()
+      .map((c) => c.match(/^sy_device=([^;]+)/)?.[1])
+      .find(Boolean);
+    const me = await t.api("GET", "/api/me", { cookie: `sy_device=stale; sy_device=${live}` });
+    expect(me.status).toBe(200);
+    const bad = await t.api("GET", "/api/me", { cookie: "sy_device=stale; sy_device=old" });
+    expect(bad.status).toBe(401);
+  });
+
   it("refuses a shared domain that is not the public URL's host or a parent", async () => {
     await expect(startCoordinator({ ...OPTS, sharedDomain: "other.example.com" })).rejects.toThrow(
       /SWITCHYARD_SHARED_DOMAIN/,

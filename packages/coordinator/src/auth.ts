@@ -270,6 +270,17 @@ export class Auth {
   credentialOf(req: FastifyRequest): { credential: string; via: "bearer" | "cookie" } | null {
     const h = req.headers.authorization;
     if (h?.startsWith("Bearer ")) return { credential: h.slice(7).trim(), via: "bearer" };
+    // A stale host-only cookie (an older sign-in on this subdomain) is sent alongside the shared
+    // one and the parser keeps only the first, so a sign-in elsewhere could never take effect
+    // here. Prefer whichever copy names a live device.
+    const all = deviceCookies(req.headers.cookie);
+    if (all.length > 1) {
+      const live = all.find((value) => {
+        const device = this.store.deviceByCredentialHash(sha256(value));
+        return device && !device.revokedAt;
+      });
+      if (live) return { credential: live, via: "cookie" };
+    }
     const c = (req.cookies as Record<string, string | undefined> | undefined)?.[DEVICE_COOKIE];
     if (c) return { credential: c, via: "cookie" };
     return null;
@@ -357,4 +368,21 @@ export class Auth {
     this.hub.emit("device.revoked", { deviceId: id });
     return device;
   }
+}
+
+/** Every `sy_device` value in a Cookie header, in the order the browser sent them. */
+function deviceCookies(header: string | undefined): string[] {
+  if (!header) return [];
+  const out: string[] = [];
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0 || part.slice(0, eq).trim() !== DEVICE_COOKIE) continue;
+    const raw = part.slice(eq + 1).trim();
+    try {
+      out.push(decodeURIComponent(raw));
+    } catch {
+      out.push(raw);
+    }
+  }
+  return out;
 }
