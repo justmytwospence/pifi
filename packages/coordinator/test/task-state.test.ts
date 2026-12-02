@@ -173,7 +173,7 @@ describe("task state machine", () => {
 describe("helpers", () => {
   it("derives the default branch from title and short id", () => {
     expect(defaultBranch({ id: "tsk_01HXYZABCDEF", title: "Fix: the Login bug!" })).toBe(
-      "sy/fix-the-login-bug-abcdef",
+      "pifi/fix-the-login-bug-abcdef",
     );
   });
 

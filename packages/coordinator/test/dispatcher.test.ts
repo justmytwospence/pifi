@@ -58,7 +58,7 @@ describe("dispatcher", () => {
     expect(start!.workspace).toEqual({
       createFrom: {
         checkoutPath: ROOT,
-        branch: `sy/fix-the-login-bug-${short}`,
+        branch: `pifi/fix-the-login-bug-${short}`,
         base: "main",
         setupCommand: null,
         worktreeDir: ".worktrees",
@@ -77,7 +77,7 @@ describe("dispatcher", () => {
     const ws = h.t.c.store.workspaces.require(session.workspaceId!);
     expect(ws).toMatchObject({
       path: `${ROOT}/.worktrees/pifi-fix-the-login-bug-${short}`,
-      branch: `sy/fix-the-login-bug-${short}`,
+      branch: `pifi/fix-the-login-bug-${short}`,
       baseBranch: "main",
       provenance: "managed",
     });

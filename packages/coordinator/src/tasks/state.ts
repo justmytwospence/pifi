@@ -208,7 +208,7 @@ export function detectCycle(
   }
 }
 
-/** `sy/<slug>-<short id>` default branch for a task's worktree. */
+/** `pifi/<slug>-<short id>` default branch for a task's worktree. */
 export function defaultBranch(task: Pick<Task, "id" | "title">): string {
   const slug =
     task.title
@@ -219,5 +219,5 @@ export function defaultBranch(task: Pick<Task, "id" | "title">): string {
       .slice(0, 40)
       .replace(/-+$/g, "") || "task";
   const short = task.id.slice(-6).toLowerCase();
-  return `sy/${slug}-${short}`;
+  return `pifi/${slug}-${short}`;
 }
