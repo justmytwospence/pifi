@@ -1,8 +1,4 @@
-import {
-  NotificationSettings,
-  PushSubscriptionRequest,
-  PiFiError,
-} from "@pifi/protocol";
+import { NotificationSettings, PiFiError, PushSubscriptionRequest } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";

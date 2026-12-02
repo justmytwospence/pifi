@@ -173,7 +173,9 @@ test.describe("shared behavior", () => {
     const card = page.locator(`[id$="${interactionId}"]`).first();
     await expect(page.getByTestId("interaction-card").first()).toBeVisible();
     await expect(card).toBeVisible();
-    expect((await context.cookies()).some((c) => c.name === "pifi_device" && c.httpOnly)).toBe(true);
+    expect((await context.cookies()).some((c) => c.name === "pifi_device" && c.httpOnly)).toBe(
+      true,
+    );
 
     // Lose the connection: last known data stays, then live sync resumes on the same link.
     await context.setOffline(true);

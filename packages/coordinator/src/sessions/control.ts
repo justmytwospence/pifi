@@ -1,4 +1,4 @@
-import { isLiveRuntime, type Run, type Session, PiFiError } from "@pifi/protocol";
+import { isLiveRuntime, PiFiError, type Run, type Session } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { getService } from "../services.js";
 import { letGoArchives } from "../session-retention.js";
@@ -12,10 +12,7 @@ import { LIVE_RUNTIMES } from "./service.js";
 function requireRun(ctx: CoordinatorContext, session: Session): Run {
   const run = ctx.store.runForSession(session);
   if (!run) {
-    throw new PiFiError(
-      "invalid_request",
-      "This session is not controlled by an automation run",
-    );
+    throw new PiFiError("invalid_request", "This session is not controlled by an automation run");
   }
   return run;
 }

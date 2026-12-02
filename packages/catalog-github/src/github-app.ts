@@ -111,9 +111,7 @@ export class GitHubApp implements RepositoryProvider {
   ) {
     const resolved = typeof opts === "function" ? { request: opts } : opts;
     this.authority = GitAuthority.parse(
-      resolved.authority ??
-        process.env.PIFI_GITHUB_AUTHORITY?.trim() ??
-        DEFAULT_GITHUB_AUTHORITY,
+      resolved.authority ?? process.env.PIFI_GITHUB_AUTHORITY?.trim() ?? DEFAULT_GITHUB_AUTHORITY,
     );
     this.webOrigin = `https://${this.authority}`;
     this.apiOrigin =
@@ -144,9 +142,7 @@ export class GitHubApp implements RepositoryProvider {
 
   private requireClientId(): string {
     if (!this.clientId) {
-      throw new Error(
-        "GitHub App Client ID is not configured (set PIFI_GITHUB_APP_CLIENT_ID)",
-      );
+      throw new Error("GitHub App Client ID is not configured (set PIFI_GITHUB_APP_CLIENT_ID)");
     }
     return this.clientId;
   }

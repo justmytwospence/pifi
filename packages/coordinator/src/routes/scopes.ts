@@ -2,11 +2,11 @@ import {
   type GitHubSource,
   GitHubSourceInput,
   newId,
+  PiFiError,
   type Scope,
   ScopeInput,
   ScopePatch,
   Scope as ScopeSchema,
-  PiFiError,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
@@ -79,8 +79,7 @@ export function registerScopeRoutes(app: FastifyInstance, ctx: CoordinatorContex
       .catch((err: unknown) => ctx.log.warn({ err, scopeId }, "scope sync failed"));
   };
   const idOf = (req: { params: unknown }) => (req.params as { id: string }).id;
-  const keptByGitHub = () =>
-    new PiFiError("conflict", "This scope's projects are kept by GitHub");
+  const keptByGitHub = () => new PiFiError("conflict", "This scope's projects are kept by GitHub");
 
   app.get("/api/scopes", async () => store.scopes.list(undefined, [], "created_at, rowid"));
 

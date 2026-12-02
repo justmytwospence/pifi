@@ -38,9 +38,7 @@ afterEach(() => {
 
 describe("Pi request errors", () => {
   it("maps Pi rejections to invalid_request and transport failures to internal", () => {
-    expect(piErrorToPiFi(new PiRpcError("x", "nope", "rejected")).code).toBe(
-      "invalid_request",
-    );
+    expect(piErrorToPiFi(new PiRpcError("x", "nope", "rejected")).code).toBe("invalid_request");
     expect(piErrorToPiFi(new PiRpcError("x", "slow", "timeout")).code).toBe("internal");
     const t = piErrorToPiFi(new PiRpcError("x", "gone", "transport"));
     expect(t.code).toBe("internal");

@@ -6,6 +6,7 @@ import {
   type ContextUsage,
   type NativeHandle,
   newId,
+  PiFiError,
   type Profile,
   type PromptCacheInfo,
   type RuntimeState,
@@ -15,7 +16,6 @@ import {
   type SessionModel,
   type SlashCommand,
   type StreamDelta,
-  PiFiError,
   ThinkingLevel,
   type ToolItemData,
   type TranscriptItem,
@@ -255,11 +255,10 @@ interface Block {
 
 /** Pi rejecting a command is the caller's problem; Pi or its transport failing is ours. */
 export function piErrorToPiFi(err: PiRpcError): PiFiError {
-  return new PiFiError(
-    err.kind === "rejected" ? "invalid_request" : "internal",
-    err.message,
-    { command: err.command, kind: err.kind },
-  );
+  return new PiFiError(err.kind === "rejected" ? "invalid_request" : "internal", err.message, {
+    command: err.command,
+    kind: err.kind,
+  });
 }
 
 const RUNNING_MESSAGE = "Session is running: choose Steer or Queue follow-up";
@@ -429,10 +428,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       );
     const binding = this.resourceBinding;
     if (!binding)
-      throw new PiFiError(
-        "conflict",
-        "Configure the live Pi bridge before resource inspection",
-      );
+      throw new PiFiError("conflict", "Configure the live Pi bridge before resource inspection");
     const result = await this.bridgeRequest("resources.snapshot", {}, { timeoutMs: 5000 });
     if (this._bridgeFeatures !== features || this.resourceBinding !== binding)
       throw new PiFiError("conflict", "Bridge identity changed during resource inspection");

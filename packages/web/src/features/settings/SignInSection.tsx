@@ -1,5 +1,5 @@
-import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import type { AuthMethods, Passkey } from "@pifi/protocol";
+import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import { CircleCheck, KeyRound, LogOut, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { signOut } from "../../app/auth";
@@ -184,8 +184,8 @@ export function SignInSection() {
               </div>
             ) : (
               <p data-testid="signin-oidc-status" className="text-sm text-muted">
-                Not configured. Set the <code>PIFI_OIDC_*</code> variables on the server to
-                sign in with an identity provider.
+                Not configured. Set the <code>PIFI_OIDC_*</code> variables on the server to sign in
+                with an identity provider.
               </p>
             )}
           </Card>
@@ -241,8 +241,8 @@ export function SignInSection() {
         onConfirm={doSignOut}
       >
         <p className="text-sm">
-          You will need single sign-on, a passkey or <code>pifi pair</code> on the server to
-          sign in here again.
+          You will need single sign-on, a passkey or <code>pifi pair</code> on the server to sign in
+          here again.
         </p>
       </ConfirmDialog>
     </SectionPage>

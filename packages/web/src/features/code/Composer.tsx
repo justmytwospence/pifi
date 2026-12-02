@@ -1450,8 +1450,8 @@ function SlashHint({ onClose, className }: { onClose?: () => void; className?: s
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 text-sm">
           Text starting with <code className="font-mono">/</code> is sent to Pi as a command
-          (extension commands and prompt templates). PiFi does not list Pi&apos;s commands;
-          type the command name.
+          (extension commands and prompt templates). PiFi does not list Pi&apos;s commands; type the
+          command name.
         </p>
         {onClose && (
           <IconButton

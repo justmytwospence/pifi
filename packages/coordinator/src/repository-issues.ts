@@ -1,13 +1,13 @@
 import {
   IssueDescriptionResult,
   type OpenRepoIssueRequest,
+  PiFiError,
   parseRepoIdentity,
   type RepoIssueItem,
   RepoIssueResult,
   type RepoIssuesPage,
   RepoIssuesPageResult,
   repoIdentityUrl,
-  PiFiError,
   type SyncedIssue,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
@@ -33,10 +33,7 @@ export class RepositoryIssuesService {
     const catalog = getService(this.ctx, "catalog");
     const provider = catalog?.provider;
     if (!catalog || !provider?.[method]) {
-      throw new PiFiError(
-        "unsupported_capability",
-        "GitHub repository issues are unavailable",
-      );
+      throw new PiFiError("unsupported_capability", "GitHub repository issues are unavailable");
     }
     const resolved = catalog.resolveProjectConnection(project);
     if (!resolved) {

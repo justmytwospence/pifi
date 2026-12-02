@@ -6,9 +6,9 @@ import { join } from "node:path";
 import {
   type AgentReceiptPeekResult,
   type AgentRequestFrame,
+  PiFiError,
   type Profile,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageService } from "../src/agents/messages.js";

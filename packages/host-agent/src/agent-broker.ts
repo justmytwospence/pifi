@@ -7,9 +7,9 @@ import {
   AgentToolPolicyWait,
   HostPolicyBoundary,
   type HostToolPolicyContext,
+  PiFiError,
   PolicyEvaluateRequest,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import { z } from "zod";
 import type { CoordinatorLink } from "./link.js";
@@ -316,10 +316,7 @@ export class AgentBrokerHandle {
           frame.receiptReplay !== undefined) &&
         !frame.toolCallId
       )
-        throw new PiFiError(
-          "invalid_request",
-          "Tool mutation or receipt requires toolCallId",
-        );
+        throw new PiFiError("invalid_request", "Tool mutation or receipt requires toolCallId");
       if (frame.method === "receipt.peek" && !AgentReceiptPeekRequest.safeParse(frame.args).success)
         throw new PiFiError("invalid_request", "Invalid receipt lookup arguments");
       const policy = frame.method.startsWith("policy.");
@@ -339,10 +336,7 @@ export class AgentBrokerHandle {
         decisionId = decision.data.decisionId;
       }
       if (!policy && !this.state?.agentTools)
-        throw new PiFiError(
-          "unsupported_capability",
-          "The extension has no agent tools installed",
-        );
+        throw new PiFiError("unsupported_capability", "The extension has no agent tools installed");
       let evaluation: PolicyEvaluateRequest | undefined;
       if (frame.method === "policy.evaluate") {
         const parsed = PolicyEvaluateRequest.safeParse(frame.args);
@@ -397,10 +391,7 @@ export class AgentBrokerHandle {
       const reply = result as { verdict?: unknown; decisionId?: unknown; state?: unknown } | null;
       if (frame.method === "policy.evaluate" && reply?.verdict === "ASK") {
         if (!Id.safeParse(reply.decisionId).success)
-          throw new PiFiError(
-            "invalid_request",
-            "Policy ASK is missing its decision identity",
-          );
+          throw new PiFiError("invalid_request", "Policy ASK is missing its decision identity");
         this.beginDecision(reply.decisionId as string);
       }
       if (
@@ -515,9 +506,7 @@ export class AgentBrokerHandle {
     this.failure = null;
     const timer = setTimeout(
       () =>
-        controller.abort(
-          new PiFiError("timeout", "Agent bridge startup/reconnection timed out"),
-        ),
+        controller.abort(new PiFiError("timeout", "Agent bridge startup/reconnection timed out")),
       this.broker.timeoutMs,
     );
     // Enforce the whole deadline even if an adapter forgets to implement cancellation.
@@ -728,10 +717,7 @@ export class AgentBrokerHandle {
     }
     this.notify();
     if (this.required && this.state?.policyState !== "active")
-      throw new PiFiError(
-        "unsupported_capability",
-        "Required bridge policies are unavailable",
-      );
+      throw new PiFiError("unsupported_capability", "Required bridge policies are unavailable");
   }
 
   private policyActive(hello: AgentBrokerHello, features: string[]): boolean {
@@ -813,8 +799,7 @@ export class AgentBrokerHandle {
     const waiting = this.decisions.has(id);
     this.endDecision(id);
     for (const [controller, decisionId] of this.pending) {
-      if (decisionId === id)
-        controller.abort(new PiFiError("conflict", "Policy wait canceled"));
+      if (decisionId === id) controller.abort(new PiFiError("conflict", "Policy wait canceled"));
     }
     const configuration = this.configuration;
     if (!waiting || !notifyCoordinator || !configuration) return;

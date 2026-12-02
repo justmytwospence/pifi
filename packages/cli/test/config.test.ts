@@ -19,9 +19,7 @@ import { stubFetch, testCtx } from "./helpers.js";
 describe("paths and options", () => {
   it("lets PIFI_CLIENT_CONFIG choose the client config", () => {
     expect(clientConfigPath({}, "/home/me")).toBe("/home/me/.config/pifi/client.json");
-    expect(clientConfigPath({ PIFI_CLIENT_CONFIG: "/x/dev.json" }, "/home/me")).toBe(
-      "/x/dev.json",
-    );
+    expect(clientConfigPath({ PIFI_CLIENT_CONFIG: "/x/dev.json" }, "/home/me")).toBe("/x/dev.json");
   });
 
   it("defaults the data dir per platform", () => {
@@ -199,9 +197,9 @@ describe("credentials", () => {
     expect(() => resolveConnection({ coordinator: "https://remote.example" }, {}, paths)).toThrow(
       refused,
     );
-    expect(() =>
-      resolveConnection({}, { PIFI_URL: "https://remote.example" }, paths),
-    ).toThrow(refused);
+    expect(() => resolveConnection({}, { PIFI_URL: "https://remote.example" }, paths)).toThrow(
+      refused,
+    );
     expect(resolveConnection({ coordinator: "http://localhost:9999" }, {}, paths)).toEqual({
       url: "http://localhost:9999",
       credential: "admintok",
@@ -350,8 +348,7 @@ describe("credentials", () => {
           url: "http://127.0.0.1:7400/sign-in#token=t1",
           expiresAt: "2026-11-02T10:10:00.000Z",
           qrSvg: "<svg/>",
-          command:
-            (c.body as { kind: string }).kind === "host" ? "pifi host enroll ..." : null,
+          command: (c.body as { kind: string }).kind === "host" ? "pifi host enroll ..." : null,
         },
       }),
     });
@@ -386,8 +383,7 @@ describe("credentials", () => {
           url: "http://127.0.0.1:7400/sign-in#token=t1",
           expiresAt: "2026-11-02T10:10:00.000Z",
           qrSvg: "<svg/>",
-          command:
-            (c.body as { kind: string }).kind === "host" ? "pifi host enroll ..." : null,
+          command: (c.body as { kind: string }).kind === "host" ? "pifi host enroll ..." : null,
         },
       }),
     });

@@ -1,10 +1,4 @@
-import type {
-  Client,
-  ClientBindingInput,
-  ClientKind,
-  ClientReport,
-  Scope,
-} from "@pifi/protocol";
+import type { Client, ClientBindingInput, ClientKind, ClientReport, Scope } from "@pifi/protocol";
 import { findScope } from "@pifi/protocol";
 import { type ApiClient, ApiRequestError } from "@pifi/terminal";
 import type { Env } from "../paths.js";

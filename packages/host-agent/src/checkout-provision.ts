@@ -8,8 +8,8 @@ import {
   type CheckoutPreviewResult,
   type ErrorBody,
   type HostCommandOf,
-  parseRepoIdentity,
   PiFiError,
+  parseRepoIdentity,
 } from "@pifi/protocol";
 import { normalizeRemote, parseWorktreePorcelain, runCheckoutGit } from "./git.js";
 

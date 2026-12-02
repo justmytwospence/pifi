@@ -8,10 +8,10 @@ import {
   type HostPolicyBoundary,
   type HostPolicySampleRequest,
   type HostPolicySampleResult,
+  PiFiError,
   type PolicyTestRequest,
   type Profile,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDb } from "../src/db/index.js";

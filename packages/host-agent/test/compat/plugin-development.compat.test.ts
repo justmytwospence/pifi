@@ -117,9 +117,9 @@ describe.skipIf(skip !== null)(`plugin development compat${skip ? ` (${skip})` :
           }),
         ]),
       );
-      expect(
-        readFileSync(join(PLUGINS_DIR, "packages/pi-todo/src/pifi/adapter.ts"), "utf8"),
-      ).toBe(sharedOriginal);
+      expect(readFileSync(join(PLUGINS_DIR, "packages/pi-todo/src/pifi/adapter.ts"), "utf8")).toBe(
+        sharedOriginal,
+      );
       const stale = await h.coord.command({
         type: "session.adapterAction",
         sessionId: s.id,

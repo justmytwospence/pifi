@@ -52,9 +52,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
       {
         when: when.userSays("receipt work"),
         reply: {
-          toolCalls: [
-            { name: "pifi_create_task", id, arguments: { objective: "original task" } },
-          ],
+          toolCalls: [{ name: "pifi_create_task", id, arguments: { objective: "original task" } }],
         },
       },
     ]);
@@ -117,9 +115,7 @@ describe.skipIf(skipRealPi)("real Pi receipt preflight", () => {
         "receipt.peek",
         "task.create",
       ]);
-      const modelResult = h.mock.requests.findLast(
-        (r) => r.lastToolName === "pifi_create_task",
-      );
+      const modelResult = h.mock.requests.findLast((r) => r.lastToolName === "pifi_create_task");
       expect(modelResult?.lastText).toBe(JSON.stringify(stored));
     } finally {
       await resumed.stop({ graceMs: 1000, termMs: 1000 });

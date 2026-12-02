@@ -64,11 +64,7 @@ describe("precedence", () => {
   it("orders project > owner > plugin > bundled and lets the highest tier claim", async () => {
     const root = tmp();
     const project = join(root, "repo");
-    writeAdapterDir(
-      join(project, ".pifi", "adapters", "p"),
-      "proj",
-      claimingServer("project"),
-    );
+    writeAdapterDir(join(project, ".pifi", "adapters", "p"), "proj", claimingServer("project"));
     const owner = join(root, "owner");
     writeAdapterDir(join(owner, "o"), "own", claimingServer("owner"));
     const pkg = join(root, "pkg");

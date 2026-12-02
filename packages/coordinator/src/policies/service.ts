@@ -12,6 +12,7 @@ import {
   HostToolPolicyContext,
   type Interaction,
   newId,
+  PiFiError,
   POLICY_CAPABILITY_EXPLANATION,
   PolicyCancelRequest,
   type PolicyCancelResult,
@@ -31,7 +32,6 @@ import {
   type Run,
   SendAgentMessage,
   type Session,
-  PiFiError,
   type Task,
   UpdatePolicyRuleRequest,
   UpdatePolicySettingsRequest,
@@ -223,10 +223,7 @@ export class PolicyService {
           `Policy evaluator initialization failed: ${result.error.message}`,
         );
       if (!this.started)
-        throw new PiFiError(
-          "host_unreachable",
-          "Policy service stopped during initialization.",
-        );
+        throw new PiFiError("host_unreachable", "Policy service stopped during initialization.");
       this.initialized = true;
     })();
     return this.initialization;
@@ -373,27 +370,18 @@ export class PolicyService {
       workspace &&
       (workspace.hostId !== session.hostId || workspace.projectId !== session.projectId)
     )
-      throw new PiFiError(
-        "forbidden",
-        "Cannot verify workspace boundary for policy enforcement.",
-      );
+      throw new PiFiError("forbidden", "Cannot verify workspace boundary for policy enforcement.");
     if (
       !session.cwd.startsWith("/") ||
       session.cwd.includes("\0") ||
       (workspace && (!workspace.path.startsWith("/") || workspace.path.includes("\0")))
     )
-      throw new PiFiError(
-        "forbidden",
-        "Cannot verify workspace boundary for policy enforcement.",
-      );
+      throw new PiFiError("forbidden", "Cannot verify workspace boundary for policy enforcement.");
     if (
       boundary.cwd !== posix.resolve(session.cwd) ||
       boundary.workspaceRoot !== posix.resolve(workspace?.path ?? session.cwd)
     )
-      throw new PiFiError(
-        "forbidden",
-        "Cannot verify workspace boundary for policy enforcement.",
-      );
+      throw new PiFiError("forbidden", "Cannot verify workspace boundary for policy enforcement.");
     const existing = this.boundary(owner);
     if (existing && !equal(existing, boundary))
       throw new PiFiError("conflict", "A policy runtime boundary cannot be repinned.");
@@ -439,10 +427,7 @@ export class PolicyService {
       session.archivedAt ||
       ["stopped", "failed", "interrupted"].includes(session.runtime)
     )
-      throw new PiFiError(
-        "forbidden",
-        "This session cannot execute policy-protected actions.",
-      );
+      throw new PiFiError("forbidden", "This session cannot execute policy-protected actions.");
     return session;
   }
 
@@ -552,10 +537,7 @@ export class PolicyService {
           input.expectedSettleCount,
         ].every(positive)
       )
-        throw new PiFiError(
-          "invalid_request",
-          "Invalid continuation authorization identity.",
-        );
+        throw new PiFiError("invalid_request", "Invalid continuation authorization identity.");
       if (input.expectedWatermark !== null) parse(CompletedUsageWatermark, input.expectedWatermark);
       run = this.store.runs.require(input.runId);
       // Only the reserved form may reconstruct the pre-reservation count, and only after
@@ -641,10 +623,7 @@ export class PolicyService {
         )
           throw new PiFiError("forbidden", "Policy tool identity or hash mismatch.");
         if (!equal(proof.boundary, this.boundary(owner)))
-          throw new PiFiError(
-            "stale_control",
-            "The verified policy workspace boundary changed.",
-          );
+          throw new PiFiError("stale_control", "The verified policy workspace boundary changed.");
         defaultBranch = proof.defaultBranch;
         tool = { ...request.tool, safety: proof.safety };
         logical = { kind: "tool", tool: request.tool };
@@ -808,10 +787,7 @@ export class PolicyService {
           (r.scope === "profile" && r.scopeId === session.profileSnapshot.id)),
     );
     if (rules.length > 128)
-      throw new PiFiError(
-        "invalid_request",
-        "At most 128 enabled policy rules may be evaluated.",
-      );
+      throw new PiFiError("invalid_request", "At most 128 enabled policy rules may be evaluated.");
     const counters: Record<string, Counter> = {};
     for (const rule of rules) {
       const row = this.store.db
@@ -1087,8 +1063,7 @@ export class PolicyService {
             "conflict",
             "Policy evaluation identity was reused with different arguments.",
           );
-        if (this.decision(prior.decision_id).canceled)
-          throw new PiFiError("stale_control", stale);
+        if (this.decision(prior.decision_id).canceled) throw new PiFiError("stale_control", stale);
         if (prior.revisions_json !== snapshot.revisions) {
           this.cancelRow(prior, stale);
           throw new PiFiError("stale_control", stale);
@@ -1959,8 +1934,7 @@ export class PolicyService {
       )
         throw new PiFiError("forbidden", "Policy sample identity or hash mismatch.");
       // Re-read the original context, including ownership, before trusting the host's proof.
-      if (reread().revisions !== before.revisions)
-        throw new PiFiError("stale_control", stale);
+      if (reread().revisions !== before.revisions) throw new PiFiError("stale_control", stale);
       input.sample = sample;
     }
     const snapshot = this.build(input);
@@ -1974,8 +1948,7 @@ export class PolicyService {
       };
     const result = await abortable(this.evaluate(snapshot, true, signal), signal);
     signal?.throwIfAborted();
-    if (reread().revisions !== snapshot.revisions)
-      throw new PiFiError("stale_control", stale);
+    if (reread().revisions !== snapshot.revisions) throw new PiFiError("stale_control", stale);
     return result;
   }
 }

@@ -8,11 +8,11 @@ import {
   issueLinkProblem,
   issueUnlinkProblem,
   type OpenIssueRequest,
+  PiFiError,
   type Project,
   parseRepoIdentity,
   repoIdentityUrl,
   type Scope,
-  PiFiError,
   type SyncedIssue,
   sourceBacklog,
   sourceFollow,
@@ -515,10 +515,7 @@ export class ScopeSourceService {
             beforeSend: () => {
               requireWorkProject(this.ctx, project.id);
               if (!projectMatchesIssue(store, issue)) {
-                throw new PiFiError(
-                  "conflict",
-                  "The issue repository changed; refresh the source",
-                );
+                throw new PiFiError("conflict", "The issue repository changed; refresh the source");
               }
             },
           },
@@ -717,10 +714,7 @@ export class ScopeSourceService {
         }
         const other = store.listIssueWork(issue.projectId).find((w) => w.branch === ws.branch);
         if (other)
-          throw new PiFiError(
-            "conflict",
-            `This branch is already linked to #${other.number}`,
-          );
+          throw new PiFiError("conflict", `This branch is already linked to #${other.number}`);
         store.putIssueWork({
           projectId: issue.projectId,
           nodeId: issue.itemId,

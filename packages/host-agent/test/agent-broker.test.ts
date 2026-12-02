@@ -7,8 +7,8 @@ import {
   canonicalPolicyJson,
   type HostPolicyBoundary,
   type HostToolPolicyContext,
-  type PolicyEvaluateRequest,
   PiFiError,
+  type PolicyEvaluateRequest,
 } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
@@ -558,9 +558,7 @@ describe("AgentBroker direct request lane", () => {
   it("never converts coordinator errors to successes and does not leak unknown exception details", async () => {
     const f = fixture();
     await f.announce();
-    f.link.requestAgent.mockRejectedValueOnce(
-      new PiFiError("forbidden", "Denied", { rule: "r" }),
-    );
+    f.link.requestAgent.mockRejectedValueOnce(new PiFiError("forbidden", "Denied", { rule: "r" }));
     await f.handle.request(f.frame());
     expect(f.session.replyAgent).toHaveBeenLastCalledWith(
       expect.objectContaining({

@@ -1,12 +1,4 @@
-import type {
-  AdapterInfo,
-  Host,
-  Project,
-  Run,
-  Session,
-  Task,
-  Workspace,
-} from "@pifi/protocol";
+import type { AdapterInfo, Host, Project, Run, Session, Task, Workspace } from "@pifi/protocol";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "../../components/ui/Toast";
 import { errorMessage, isApiError } from "../../sync/api";

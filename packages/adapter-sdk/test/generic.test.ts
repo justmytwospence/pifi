@@ -1,7 +1,4 @@
-import {
-  parseFrameMessage as protocolParseFrameMessage,
-  validateUINode,
-} from "@pifi/protocol";
+import { parseFrameMessage as protocolParseFrameMessage, validateUINode } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   genericClaim,

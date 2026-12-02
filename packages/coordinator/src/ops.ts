@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { PROTOCOL_VERSION, PiFiError } from "@pifi/protocol";
+import { PiFiError, PROTOCOL_VERSION } from "@pifi/protocol";
 import { LATEST_MIGRATION, migrationLevel } from "./db/index.js";
 
 export const DB_FILE = "coordinator.db";
@@ -45,10 +45,7 @@ export function lockHolder(dataDir: string): number | null {
 export function acquireLock(dataDir: string): void {
   const holder = lockHolder(dataDir);
   if (holder !== null && holder !== process.pid) {
-    throw new PiFiError(
-      "conflict",
-      `Another coordinator (pid ${holder}) is using ${dataDir}`,
-    );
+    throw new PiFiError("conflict", `Another coordinator (pid ${holder}) is using ${dataDir}`);
   }
   writeFileSync(lockPath(dataDir), `${process.pid}\n`);
 }
@@ -109,8 +106,7 @@ export function restore(
   } finally {
     check.close();
   }
-  if (level === 0)
-    throw new PiFiError("invalid_request", "Not a PiFi coordinator backup");
+  if (level === 0) throw new PiFiError("invalid_request", "Not a PiFi coordinator backup");
   if (level > LATEST_MIGRATION) {
     throw new PiFiError(
       "conflict",

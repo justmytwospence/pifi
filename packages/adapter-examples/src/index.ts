@@ -6,10 +6,10 @@ import {
   parseManifest,
   type ServerAdapter,
 } from "@pifi/adapter-sdk";
-import hello from "./hello/server.js";
 import helloManifest from "./hello/pifi-adapter.json" with { type: "json" };
-import tasks from "./tasks/server.js";
+import hello from "./hello/server.js";
 import tasksManifest from "./tasks/pifi-adapter.json" with { type: "json" };
+import tasks from "./tasks/server.js";
 
 /**
  * Example adapters for adapter authors. PiFi does not load them: real adapters ship with the

@@ -4,8 +4,8 @@ import {
   AgentRequestFrame,
   AgentResultFrame,
   ErrorBody,
-  type Session,
   PiFiError,
+  type Session,
 } from "@pifi/protocol";
 import { z } from "zod";
 
@@ -243,16 +243,11 @@ export class BridgeRequests {
     if (options.signal?.aborted)
       return Promise.reject(new PiFiError("conflict", "Bridge request canceled"));
     if (this.pending.size >= 256)
-      return Promise.reject(
-        new PiFiError("rate_limited", "Too many pending bridge requests"),
-      );
+      return Promise.reject(new PiFiError("rate_limited", "Too many pending bridge requests"));
     const timeoutMs = options.timeoutMs ?? 5000;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30000)
       return Promise.reject(
-        new PiFiError(
-          "invalid_request",
-          "Bridge timeout must be positive and at most 30 seconds",
-        ),
+        new PiFiError("invalid_request", "Bridge timeout must be positive and at most 30 seconds"),
       );
     let frame: BridgeCommand;
     let configuration: BridgeConfiguration | null = null;
@@ -303,12 +298,7 @@ export class BridgeRequests {
       const abort = () => fail(new PiFiError("conflict", "Bridge request canceled"));
       const timer = setTimeout(
         () =>
-          fail(
-            new PiFiError(
-              "timeout",
-              `Bridge did not answer ${method} within ${timeoutMs} ms`,
-            ),
-          ),
+          fail(new PiFiError("timeout", `Bridge did not answer ${method} within ${timeoutMs} ms`)),
         timeoutMs,
       );
       this.pending.set(requestId, {
@@ -353,9 +343,7 @@ export class BridgeRequests {
         p.resolve(parsed.data);
       } else p.resolve(receipt.result);
     } else
-      p.reject(
-        new PiFiError(receipt.error.code, receipt.error.message, receipt.error.details),
-      );
+      p.reject(new PiFiError(receipt.error.code, receipt.error.message, receipt.error.details));
   }
 
   cancel(reason: string): void {

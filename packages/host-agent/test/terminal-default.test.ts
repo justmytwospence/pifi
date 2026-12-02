@@ -5,9 +5,7 @@ describe("terminalSessionsWanted", () => {
   it("defaults on, and host.json, env and options turn it off", () => {
     expect(terminalSessionsWanted(undefined, {}, {})).toBe(true);
     expect(terminalSessionsWanted(undefined, { terminalSessions: false }, {})).toBe(false);
-    expect(terminalSessionsWanted(undefined, {}, { PIFI_TERMINAL_SESSIONS: "0" })).toBe(
-      false,
-    );
+    expect(terminalSessionsWanted(undefined, {}, { PIFI_TERMINAL_SESSIONS: "0" })).toBe(false);
     expect(terminalSessionsWanted(false, { terminalSessions: true }, {})).toBe(false);
     // host.json wins over the environment.
     expect(

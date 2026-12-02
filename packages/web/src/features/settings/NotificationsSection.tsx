@@ -245,9 +245,9 @@ export function NotificationsSection() {
             question, a failure, a review, a finished turn) and clears once nothing is waiting.
           </p>
           <p className="text-sm text-muted">
-            While you are using a computer (this app on a desktop, or any Mac running a PiFi
-            host), only computers are notified. Phones and tablets get the notification once no
-            computer has been used for the time set above.
+            While you are using a computer (this app on a desktop, or any Mac running a PiFi host),
+            only computers are notified. Phones and tablets get the notification once no computer
+            has been used for the time set above.
           </p>
           <p className="text-sm text-muted">
             Quiet hours and hidden previews come from each device: use Focus or Do Not Disturb, and

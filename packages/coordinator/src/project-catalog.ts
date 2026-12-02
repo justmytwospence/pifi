@@ -16,11 +16,11 @@ import {
   type DirectPrViewInput,
   isListedProject,
   newId,
+  PiFiError,
   type Project,
   parseRepoIdentity,
   type RepositoryProvider,
   repoIdentityUrl,
-  PiFiError,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import type { Store } from "./store.js";
@@ -50,10 +50,7 @@ const displayName = (r: CatalogRepository) => `${r.owner}/${r.name}`;
 /** Local membership gate shared by HTTP and agent-side task creation. No network access. */
 export function requireListedRepository(store: Store, project: Project): Project {
   if (!isListedProject(project)) {
-    throw new PiFiError(
-      "conflict",
-      "This repository is not in the connected Git provider catalog",
-    );
+    throw new PiFiError("conflict", "This repository is not in the connected Git provider catalog");
   }
   const { authority, externalId } = project.catalog!;
   const rows = store.db
@@ -305,8 +302,7 @@ export class ProjectCatalog {
 
   private async doRefresh(id: string) {
     const c = this.connection(id);
-    if (c.state === "disconnected")
-      throw new PiFiError("conflict", "Git provider is disconnected");
+    if (c.state === "disconnected") throw new PiFiError("conflict", "Git provider is disconnected");
     try {
       const provider = this.requireProvider();
       if (c.authority !== provider.authority) throw new Error("Provider unavailable");
@@ -562,10 +558,7 @@ export class ProjectCatalog {
       throw new PiFiError("conflict", "Git provider is disconnected");
     }
     if (c.kind !== "pat") {
-      throw new PiFiError(
-        "invalid_request",
-        "GitHub App repositories are selected on GitHub",
-      );
+      throw new PiFiError("invalid_request", "GitHub App repositories are selected on GitHub");
     }
     this.putConnection({ ...c, selection });
     await this.refresh(id);
@@ -717,8 +710,7 @@ export class ProjectCatalog {
 
   async grant(project: Project) {
     const { connectionId, repo } = this.repository(project, true);
-    if (!repo.defaultBranch)
-      throw new PiFiError("conflict", "No default branch to start work on");
+    if (!repo.defaultBranch) throw new PiFiError("conflict", "No default branch to start work on");
     try {
       return await this.requireProvider().issueCloneGrant(connectionId, repo);
     } catch {

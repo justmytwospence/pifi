@@ -8,8 +8,8 @@ import {
   HostAgentRequestFrame,
   type HostPolicyBoundary,
   type HostToolPolicyContext,
-  type PolicyEvaluateRequest,
   PiFiError,
+  type PolicyEvaluateRequest,
 } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";

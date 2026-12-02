@@ -3,8 +3,8 @@ import {
   ClientBindingInput,
   type ClientMirror,
   ClientReport,
-  parseClientId,
   PiFiError,
+  parseClientId,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
@@ -42,10 +42,7 @@ export function reportClient(
 ): Client {
   const { store } = ctx;
   if (id !== `${body.kind}:${body.name}@${body.machine}`) {
-    throw new PiFiError(
-      "invalid_request",
-      "Client id does not match its kind, name and machine",
-    );
+    throw new PiFiError("invalid_request", "Client id does not match its kind, name and machine");
   }
   return store.tx(() => {
     const existing = store.clients.get(id);

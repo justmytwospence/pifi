@@ -170,10 +170,7 @@ export class MessageDeliveryWorker {
       const existing = this.row(input.sessionId, input.messageId);
       if (existing) {
         if (existing.offer_hash !== offerHash) {
-          throw new PiFiError(
-            "conflict",
-            "Message delivery ID reused with different content",
-          );
+          throw new PiFiError("conflict", "Message delivery ID reused with different content");
         }
         return this.statusOf(existing);
       }

@@ -4,8 +4,8 @@ import {
   CheckoutProvisionRequest,
   CreateProjectRequest,
   isListedProject,
-  type Project,
   PiFiError,
+  type Project,
   UpdateProjectRequest,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
@@ -106,8 +106,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: CoordinatorCont
       try {
         await refreshCheckoutWorkspaces(ctx, c);
       } catch (err) {
-        const e =
-          err instanceof PiFiError ? err : new PiFiError("internal", String(err));
+        const e = err instanceof PiFiError ? err : new PiFiError("internal", String(err));
         errors.push({ checkoutId: c.id, code: e.code, message: e.message });
       }
     }

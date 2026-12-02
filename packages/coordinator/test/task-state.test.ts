@@ -184,9 +184,9 @@ describe("helpers", () => {
       reason: "need the API key",
     });
     expect(parseMarker("PIFI: NO_CHANGE")).toEqual({ kind: "no_change" });
-    expect(parseMarker("PIFI: DONE\nmore work then\nPIFI: BLOCKED oops")).toMatchObject(
-      { kind: "blocked" },
-    );
+    expect(parseMarker("PIFI: DONE\nmore work then\nPIFI: BLOCKED oops")).toMatchObject({
+      kind: "blocked",
+    });
     expect(parseMarker("still working")).toBeNull();
   });
 

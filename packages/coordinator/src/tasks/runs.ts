@@ -3,10 +3,10 @@ import {
   type CheckResult,
   ChecksResult,
   MARKERS,
+  PiFiError,
   type PolicyEvaluation,
   type Run,
   type Session,
-  PiFiError,
   type Task,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";

@@ -1,9 +1,4 @@
-import {
-  type Device,
-  type FormFactor,
-  NotificationSettings,
-  type Presence,
-} from "@pifi/protocol";
+import { type Device, type FormFactor, NotificationSettings, type Presence } from "@pifi/protocol";
 import type { EventHub } from "./event-hub.js";
 import type { PresenceRow, Store } from "./store.js";
 

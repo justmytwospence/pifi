@@ -2,8 +2,8 @@ import {
   type DispatchStartResult,
   type ErrorCode,
   type HostCommandOf,
-  type ReconcileResult,
   PiFiError,
+  type ReconcileResult,
 } from "@pifi/protocol";
 import type { HostDb } from "./db/index.js";
 import type { Logger } from "./logger.js";
@@ -151,11 +151,11 @@ export class Dispatcher {
   private storedOutcome(row: DispatchRow): DispatchStartResult {
     if (row.state === "started" && row.result) return { ...row.result, reused: true };
     if (row.state === "failed") {
-      throw new PiFiError(
-        row.error?.code ?? "internal",
-        row.error?.message ?? "Dispatch failed",
-        { ...(row.error?.details ?? {}), dispatchKey: row.dispatchKey, reused: true },
-      );
+      throw new PiFiError(row.error?.code ?? "internal", row.error?.message ?? "Dispatch failed", {
+        ...(row.error?.details ?? {}),
+        dispatchKey: row.dispatchKey,
+        reused: true,
+      });
     }
     throw new PiFiError("conflict", `Dispatch ${row.dispatchKey} is still ${row.state}`, {
       dispatchKey: row.dispatchKey,

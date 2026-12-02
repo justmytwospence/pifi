@@ -89,8 +89,8 @@ export function CheckoutLocationCard({ host }: { host: Host }) {
           )}
           {!host.checkoutProvision && (
             <p className="text-sm text-muted">
-              Update this host agent to prepare checkouts from PiFi. Existing clones can still
-              be attached manually.
+              Update this host agent to prepare checkouts from PiFi. Existing clones can still be
+              attached manually.
             </p>
           )}
           <InlineError error={error} />

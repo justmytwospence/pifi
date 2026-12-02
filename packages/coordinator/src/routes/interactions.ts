@@ -1,9 +1,4 @@
-import {
-  AnswerRequest,
-  AnswerResult,
-  InteractionState,
-  PiFiError,
-} from "@pifi/protocol";
+import { AnswerRequest, AnswerResult, InteractionState, PiFiError } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";

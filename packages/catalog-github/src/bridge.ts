@@ -24,12 +24,12 @@ import {
   type IssueHostSyncRequest,
   type IssueSetStatusResult,
   type IssueSyncResult,
+  PiFiError,
   type RepoIssueRequest,
   type RepoIssueResult,
   type RepoIssuesPageRequest,
   type RepoIssuesPageResult,
   type RepositoryProvider,
-  PiFiError,
 } from "@pifi/protocol";
 import { RECONNECT_MESSAGE } from "./github-app.js";
 
@@ -69,9 +69,7 @@ export class CatalogBridge implements RepositoryProvider {
     const resolved = typeof opts === "string" ? { entry: opts } : opts;
     this.entry = resolved.entry;
     this.authority = GitAuthority.parse(
-      resolved.authority ??
-        process.env.PIFI_GITHUB_AUTHORITY?.trim() ??
-        DEFAULT_GITHUB_AUTHORITY,
+      resolved.authority ?? process.env.PIFI_GITHUB_AUTHORITY?.trim() ?? DEFAULT_GITHUB_AUTHORITY,
     );
   }
   private start(): ChildProcess {

@@ -1,5 +1,5 @@
 // @module-tag slow
-import { type Session, PiFiError } from "@pifi/protocol";
+import { PiFiError, type Session } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireService } from "../src/services.js";
 import {

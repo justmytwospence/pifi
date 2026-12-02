@@ -4,8 +4,8 @@ import {
   type AgentRequestFrame,
   type AgentResultFrame,
   type Interaction,
-  type Session,
   PiFiError,
+  type Session,
 } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionSettled } from "../src/index.js";

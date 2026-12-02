@@ -156,9 +156,7 @@ export function resolveConnection(
     };
   }
   if (target) {
-    throw new CliError(
-      `Not signed in to ${target}; run \`pifi login --coordinator ${target}\``,
-    );
+    throw new CliError(`Not signed in to ${target}; run \`pifi login --coordinator ${target}\``);
   }
   throw new CliError(
     "Not signed in. Run `pifi login --coordinator <url>`, or set PIFI_URL and PIFI_TOKEN.",

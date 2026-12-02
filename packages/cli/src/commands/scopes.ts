@@ -384,9 +384,7 @@ export async function scopesRemoveSource(ctx: Ctx, ref: string, flags: ScopeFlag
   const { api } = connect(ctx, flags);
   const v = await resolveScope(api, ref);
   await api.request<Scope>("PATCH", `/api/scopes/${encodeURIComponent(v.id)}`, { source: null });
-  ctx.out(
-    `Removed the GitHub source of scope ${v.name}; "pifi scopes delete" deletes the scope`,
-  );
+  ctx.out(`Removed the GitHub source of scope ${v.name}; "pifi scopes delete" deletes the scope`);
 }
 
 export async function scopesPin(

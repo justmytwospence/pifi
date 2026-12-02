@@ -41,9 +41,7 @@ export async function hostEnroll(ctx: Ctx, flags: HostEnrollFlags): Promise<void
   });
   ctx.out(`Enrolled host "${cfg.name}" (${cfg.hostId}) with ${cfg.coordinatorUrl}.`);
   ctx.out(`Config written to ${cfg.configPath} (mode 0600).`);
-  ctx.out(
-    "Start it with `pifi host run`, or `pifi host install-service` to run it at login.",
-  );
+  ctx.out("Start it with `pifi host run`, or `pifi host install-service` to run it at login.");
 }
 
 export async function hostRun(

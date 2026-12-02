@@ -139,8 +139,7 @@ export class Auth {
     if (row.kind !== kind) {
       throw new PiFiError("forbidden", `This token enrolls a ${row.kind}, not a ${kind}`);
     }
-    if (row.used_at)
-      throw new PiFiError("enrollment_used", "This enrollment was already used");
+    if (row.used_at) throw new PiFiError("enrollment_used", "This enrollment was already used");
     if (Date.parse(row.expires_at) <= this.store.now().getTime()) {
       throw new PiFiError("enrollment_expired", "This enrollment has expired");
     }
@@ -207,10 +206,7 @@ export class Auth {
   ): { host: Host; credential: string } {
     const expected = this.config.hostEnrollSecret;
     if (!expected) {
-      throw new PiFiError(
-        "forbidden",
-        "Shared host enrollment is not enabled on this server",
-      );
+      throw new PiFiError("forbidden", "Shared host enrollment is not enabled on this server");
     }
     if (!safeEqualHex(sha256(secret), sha256(expected))) {
       throw new PiFiError("unauthorized", "Wrong host enrollment secret");

@@ -1,11 +1,7 @@
 // @module-tag slow
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import {
-  type ContinuationPolicy,
-  canonicalPolicyJson,
-  type PolicyRule,
-} from "@pifi/protocol";
+import { type ContinuationPolicy, canonicalPolicyJson, type PolicyRule } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCoordinator, createLogger } from "../src/index.js";
 import { builtinPolicyRules } from "../src/policies/builtins.js";

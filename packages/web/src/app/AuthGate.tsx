@@ -26,11 +26,7 @@ export function AuthGate() {
   if (status === "error") {
     return (
       <div className="flex min-h-dvh items-center justify-center">
-        <ErrorState
-          title="Cannot reach PiFi"
-          error={error}
-          onRetry={() => void checkAuth()}
-        />
+        <ErrorState title="Cannot reach PiFi" error={error} onRetry={() => void checkAuth()} />
       </div>
     );
   }

@@ -3,10 +3,10 @@ import {
   type AgentInbox,
   AgentMessage,
   DeliveryState,
+  PiFiError,
   ReadAgentInbox,
   SendAgentMessage,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import { z } from "zod";
 import type { HostHub } from "../host-hub.js";
@@ -175,10 +175,7 @@ export class MessageService {
         );
       }
       if (!caller.projectId || !target.projectId || caller.projectId !== target.projectId) {
-        throw new PiFiError(
-          "invalid_request",
-          "Messages require sessions in the same project.",
-        );
+        throw new PiFiError("invalid_request", "Messages require sessions in the same project.");
       }
       if (target.archivedAt || target.readOnly || !this.isResumable(target)) {
         throw new PiFiError(
@@ -191,10 +188,7 @@ export class MessageService {
       const parentId = args.replyTo ?? causalId;
       const parent = parentId ? this.requireCausalMessage(caller.id, parentId) : undefined;
       if (causal && parent && causal.chainId !== parent.chainId) {
-        throw new PiFiError(
-          "conflict",
-          "A reply cannot substitute another causal message chain.",
-        );
+        throw new PiFiError("conflict", "A reply cannot substitute another causal message chain.");
       }
       const depth = causal || parent ? Math.max(causal?.depth ?? -1, parent?.depth ?? -1) + 1 : 0;
       if (depth > 4) {
@@ -219,10 +213,7 @@ export class MessageService {
           AND recipient_session_id = ? AND delivery_state NOT IN ('appended', 'failed')`)
         .get(target.id) as { n: number };
       if (pending.n >= 100) {
-        throw new PiFiError(
-          "rate_limited",
-          "The recipient already has 100 pending messages.",
-        );
+        throw new PiFiError("rate_limited", "The recipient already has 100 pending messages.");
       }
       const id = `msg_${randomUUID()}`;
       return insertMessage(
@@ -306,10 +297,7 @@ export class MessageService {
           Buffer.byteLength(JSON.stringify(candidate)) > INBOX_PAGE_BYTES
         ) {
           if (!page.messages.length) {
-            throw new PiFiError(
-              "too_large",
-              "An inbox item exceeds the serialized page limit.",
-            );
+            throw new PiFiError("too_large", "An inbox item exceeds the serialized page limit.");
           }
           page.hasMore = true;
           break;

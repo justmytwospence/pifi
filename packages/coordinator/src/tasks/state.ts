@@ -1,10 +1,4 @@
-import {
-  type Run,
-  type RunState,
-  PiFiError,
-  type Task,
-  type TaskState,
-} from "@pifi/protocol";
+import { PiFiError, type Run, type RunState, type Task, type TaskState } from "@pifi/protocol";
 
 /** Allowed manual task transitions (spec section 9 / plan). */
 export const TRANSITIONS: Readonly<Record<TaskState, readonly TaskState[]>> = {

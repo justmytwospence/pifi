@@ -1,5 +1,5 @@
 // @module-tag slow
-import { PROTOCOL_VERSION, PiFiError } from "@pifi/protocol";
+import { PiFiError, PROTOCOL_VERSION } from "@pifi/protocol";
 import { describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { sha256 } from "../src/auth.js";

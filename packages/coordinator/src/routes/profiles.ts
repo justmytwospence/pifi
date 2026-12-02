@@ -1,4 +1,4 @@
-import { newId, Profile, ProfileInput, PiFiError } from "@pifi/protocol";
+import { newId, PiFiError, Profile, ProfileInput } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";

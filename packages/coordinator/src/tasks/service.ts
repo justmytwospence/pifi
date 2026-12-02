@@ -47,10 +47,7 @@ export function validateDependencies(
     }
     const dependency = ctx.store.tasks.require(id);
     if (dependency.projectId !== projectId && !previous.includes(id)) {
-      throw new PiFiError(
-        "invalid_request",
-        "Dependencies must belong to the task's project",
-      );
+      throw new PiFiError("invalid_request", "Dependencies must belong to the task's project");
     }
   }
   detectCycle(taskId, dependencies, (id) => ctx.store.tasks.get(id), title);
@@ -68,10 +65,7 @@ export function validateParent(
   let id = parentTaskId;
   while (id !== null) {
     if (seen.has(id)) {
-      throw new PiFiError(
-        "invalid_request",
-        "A task's parent cannot introduce an ancestry cycle",
-      );
+      throw new PiFiError("invalid_request", "A task's parent cannot introduce an ancestry cycle");
     }
     seen.add(id);
     const parent = ctx.store.tasks.require(id);

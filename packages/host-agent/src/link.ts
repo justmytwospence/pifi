@@ -18,12 +18,12 @@ import {
   type HostToCoordinator,
   type HostToolPolicyContext,
   newId,
+  PiFiError,
   projectHostEvent,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   reconnectDelay,
   type StreamDelta,
-  PiFiError,
   type TermCoordinatorMsg,
   type TermServerToViewer,
 } from "@pifi/protocol";
@@ -316,10 +316,7 @@ export class CoordinatorLink {
   ): Promise<unknown> {
     if (!this.ready) throw new PiFiError("host_unreachable", "Host link is not ready");
     if (!this.features.has("agentRequests.v1")) {
-      throw new PiFiError(
-        "unsupported_capability",
-        "Coordinator does not support agent requests",
-      );
+      throw new PiFiError("unsupported_capability", "Coordinator does not support agent requests");
     }
     if (method.startsWith("policy.") && !this.features.has("policies.v1")) {
       throw new PiFiError("unsupported_capability", "Coordinator does not support policies");
@@ -335,8 +332,7 @@ export class CoordinatorLink {
     if (!HostAgentRequestFrame.shape.deadlineAt.safeParse(opts.deadlineAt).success)
       throw new PiFiError("invalid_request", "Invalid agent request deadline");
     const deadline = Math.min(Date.now() + Math.min(timeoutMs, 30_000), suppliedDeadline);
-    if (deadline <= Date.now())
-      throw new PiFiError("timeout", "Agent request deadline expired");
+    if (deadline <= Date.now()) throw new PiFiError("timeout", "Agent request deadline expired");
     const parsed = HostAgentRequestFrame.safeParse({
       type: "agent.request",
       requestId: randomUUID(),
@@ -418,10 +414,7 @@ export class CoordinatorLink {
     this.pendingAgent.delete(frame.requestId);
     pending.cleanup();
     if (frame.ok) pending.resolve(frame.result);
-    else
-      pending.reject(
-        new PiFiError(frame.error.code, frame.error.message, frame.error.details),
-      );
+    else pending.reject(new PiFiError(frame.error.code, frame.error.message, frame.error.details));
   }
 
   // ---- internals ----

@@ -1,3 +1,4 @@
+import { type Device, type Passkey, PiFiError } from "@pifi/protocol";
 import {
   type AuthenticationResponseJSON,
   generateAuthenticationOptions,
@@ -6,7 +7,6 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
-import { type Device, type Passkey, PiFiError } from "@pifi/protocol";
 import type { Auth } from "./auth.js";
 import type { CoordinatorConfig } from "./context.js";
 import { matchesTrustedOrigin } from "./origins.js";
@@ -186,10 +186,7 @@ export class Passkeys {
 
   async signInOptions(): Promise<{ challengeId: string; options: unknown }> {
     if (this.count() === 0) {
-      throw new PiFiError(
-        "unsupported_capability",
-        "No passkey is registered on this server yet",
-      );
+      throw new PiFiError("unsupported_capability", "No passkey is registered on this server yet");
     }
     const rpID = this.requireAvailable();
     const options = await generateAuthenticationOptions({ rpID, userVerification: "preferred" });
@@ -231,10 +228,7 @@ export class Passkeys {
         requireUserVerification: false,
       });
     } catch (err) {
-      throw new PiFiError(
-        "unauthorized",
-        `Passkey sign-in failed: ${(err as Error).message}`,
-      );
+      throw new PiFiError("unauthorized", `Passkey sign-in failed: ${(err as Error).message}`);
     }
     if (!verified.verified) {
       throw new PiFiError("unauthorized", "Passkey sign-in could not be verified");

@@ -1,5 +1,5 @@
-import type { Page } from "@playwright/test";
 import type { Project, RepoIssueItem, Scope, Session } from "@pifi/protocol";
+import type { Page } from "@playwright/test";
 
 export const launcherSourceId = "fixture-source";
 const cachedAt = "2026-01-01T00:00:00.000Z";

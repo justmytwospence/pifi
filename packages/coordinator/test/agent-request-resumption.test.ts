@@ -1,10 +1,10 @@
 import {
   type AgentRequestFrame,
   AgentToolPolicyWait,
+  PiFiError,
   type PolicyEvaluation,
   type Profile,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentService, type AgentServiceOptions } from "../src/agents/service.js";

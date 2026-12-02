@@ -6,8 +6,8 @@ import {
   OidcClaimRequest,
   PasskeyRegisterVerifyRequest,
   PasskeySignInVerifyRequest,
-  type SetupState,
   PiFiError,
+  type SetupState,
   TerminalLoginClaimRequest,
   TerminalLoginStartRequest,
 } from "@pifi/protocol";

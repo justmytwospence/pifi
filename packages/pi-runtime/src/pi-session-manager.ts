@@ -86,10 +86,7 @@ export async function branchSession(
 ): Promise<{ sessionFile: string | null; prefill: string | null }> {
   const SM = await load(piBin);
   if (!SM) {
-    throw new PiFiError(
-      "invalid_request",
-      "Pi's SessionManager could not be loaded on this host",
-    );
+    throw new PiFiError("invalid_request", "Pi's SessionManager could not be loaded on this host");
   }
   const sm = SM.open(sessionFile, dirname(sessionFile));
   let target: string | null;

@@ -307,9 +307,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   const herdr = program
     .command("herdr")
     .description("herdr client module: mirror PiFi into a herdr session");
-  connectionOptions(
-    herdr.command("daemon").description("Mirror PiFi into this herdr session"),
-  )
+  connectionOptions(herdr.command("daemon").description("Mirror PiFi into this herdr session"))
     .option("--ensure", "start the daemon in the background unless it runs")
     .option("--once", "sync once and print what changed")
     .action(async (o) => {

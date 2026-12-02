@@ -1,7 +1,7 @@
 import {
   DeletePolicyRuleQuery,
-  PolicyTestRequest,
   PiFiError,
+  PolicyTestRequest,
   UpdatePolicySettingsRequest,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
@@ -13,8 +13,7 @@ import type { PolicyService } from "../policies/service.js";
 export function registerPolicyRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
   const service = (): PolicyService => {
     const registered = ctx.services.get("policies") as PolicyService | undefined;
-    if (!registered)
-      throw new PiFiError("unsupported_capability", "Policies are unavailable.");
+    if (!registered) throw new PiFiError("unsupported_capability", "Policies are unavailable.");
     return registered;
   };
   const id = (request: { params: unknown }) => (request.params as { id: string }).id;

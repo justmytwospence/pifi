@@ -1,11 +1,6 @@
 import { parentPort } from "node:worker_threads";
 import { type ASTNode, Environment, type ParseResult } from "@marcbachmann/cel-js";
-import {
-  PolicyContext,
-  PolicyCounterMap,
-  PolicyRule,
-  PolicyRuleResult,
-} from "@pifi/protocol";
+import { PolicyContext, PolicyCounterMap, PolicyRule, PolicyRuleResult } from "@pifi/protocol";
 import type { EvaluatedRule, PolicyEngineError } from "./contracts.js";
 import {
   checkPolicyJson,

@@ -11,11 +11,11 @@ import {
   type ErrorBody,
   HostPolicyBoundary,
   HostToolPolicyContext,
+  PiFiError,
   PolicyEvaluation,
   ReadAgentInbox,
   SendAgentMessage,
   type Session,
-  PiFiError,
   titleFrom,
 } from "@pifi/protocol";
 import { z } from "zod";
@@ -314,10 +314,7 @@ export class AgentService {
 
   private bind(caller: Session, frame: AgentRequestFrame): unknown {
     if (frame.toolCallId) {
-      throw new PiFiError(
-        "invalid_request",
-        "Session binding is broker-only, not an agent tool",
-      );
+      throw new PiFiError("invalid_request", "Session binding is broker-only, not an agent tool");
     }
     const args = parse(BindingArgs, frame.args);
     const negotiated = this.options.negotiatedFeatures?.(caller.hostId) ?? new Set<string>();
@@ -336,10 +333,7 @@ export class AgentService {
       args.policyBoundary !== undefined &&
       this.options.bindPolicyBoundary !== undefined;
     if (policyRequired && !policyEnabled)
-      throw new PiFiError(
-        "unsupported_capability",
-        "Required policy enforcement is unavailable.",
-      );
+      throw new PiFiError("unsupported_capability", "Required policy enforcement is unavailable.");
     if (
       (policyEnabled || policyRequired || caller.bridge?.controllerEpoch) &&
       !args.controllerEpoch
@@ -484,10 +478,7 @@ export class AgentService {
     }
     const target = this.store.sessions.require(sessionId);
     if (!caller.projectId || target.projectId !== caller.projectId) {
-      throw new PiFiError(
-        "invalid_request",
-        "Agent messages require sessions in the same project",
-      );
+      throw new PiFiError("invalid_request", "Agent messages require sessions in the same project");
     }
     if (
       target.readOnly ||
@@ -566,10 +557,7 @@ export class AgentService {
     }
     if (row.request_hash !== hash) {
       if (replayOnly) this.unavailableReceipt();
-      throw new PiFiError(
-        "conflict",
-        "Agent call identity was reused with different arguments",
-      );
+      throw new PiFiError("conflict", "Agent call identity was reused with different arguments");
     }
     return JSON.parse(row.result_json) as StoredResult;
   }

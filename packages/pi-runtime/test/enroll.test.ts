@@ -44,14 +44,12 @@ describe("clientId", () => {
         tmuxProbe,
       ),
     ).toBe("zellij:main@box");
-    expect(clientId({ PIFI_CLIENT_ID: "zellij:main" }, "mac", tmuxProbe)).toBe(
-      "zellij:main@mac",
-    );
+    expect(clientId({ PIFI_CLIENT_ID: "zellij:main" }, "mac", tmuxProbe)).toBe("zellij:main@mac");
     expect(probed).toBe(false);
     // Invalid explicit ID falls back cleanly.
-    expect(
-      clientId({ PIFI_CLIENT_ID: "BAD ID", HERDR_ENV: "1", HERDR_SESSION: "vo" }, "mac"),
-    ).toBe("herdr:vo@mac");
+    expect(clientId({ PIFI_CLIENT_ID: "BAD ID", HERDR_ENV: "1", HERDR_SESSION: "vo" }, "mac")).toBe(
+      "herdr:vo@mac",
+    );
     expect(paneId({ PIFI_PANE_ID: "pane-7", HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2" })).toBe(
       "pane-7",
     );
@@ -81,9 +79,9 @@ describe("enrollRuntimeDir", () => {
     const d = stateDir();
     expect(enrollRuntimeDir({ PIFI_STATE_DIR: d }, true)).toBe(join(d, "runtime"));
     const other = stateDir();
-    expect(
-      enrollRuntimeDir({ PIFI_STATE_DIR: d, PIFI_ENROLL_STATE_DIR: other }, true),
-    ).toBe(join(other, "runtime"));
+    expect(enrollRuntimeDir({ PIFI_STATE_DIR: d, PIFI_ENROLL_STATE_DIR: other }, true)).toBe(
+      join(other, "runtime"),
+    );
   });
 
   it("does not enrol Pi that PiFi started, opted out, without a terminal or agent", () => {

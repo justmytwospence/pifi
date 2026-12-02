@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import {
   type ContinuationPolicy,
   canonicalPolicyJson,
-  type PolicyRule,
   PiFiError,
+  type PolicyRule,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { getService } from "../services.js";
@@ -96,8 +96,7 @@ export function currentPolicyLaunchRequirement(
   input: PolicyLaunchInput,
 ): PolicyLaunchRequirement {
   const policies = getService(ctx, "policies");
-  if (!policies)
-    throw new PiFiError("unsupported_capability", "Policy service is unavailable.");
+  if (!policies) throw new PiFiError("unsupported_capability", "Policy service is unavailable.");
   return policies.launchRequirement(input);
 }
 

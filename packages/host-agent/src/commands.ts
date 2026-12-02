@@ -2,8 +2,8 @@ import {
   type ErrorBody,
   HostCommand,
   type HostCommandType,
-  type Receipt,
   PiFiError,
+  type Receipt,
 } from "@pifi/protocol";
 import {
   checkoutCommandError,
@@ -422,10 +422,7 @@ export class CommandRouter {
       case "session.deliverMessage": {
         const worker = this.opts.delivery;
         if (!worker)
-          throw new PiFiError(
-            "unsupported_capability",
-            "Message delivery worker is unavailable",
-          );
+          throw new PiFiError("unsupported_capability", "Message delivery worker is unavailable");
         if (!sup.record(c.sessionId))
           throw new PiFiError("not_found", `Session ${c.sessionId} not found`);
         // Acceptance only persists/reuses the job. The independent worker owns all Pi effects.
@@ -433,10 +430,7 @@ export class CommandRouter {
       }
       case "session.messageStatus": {
         if (!this.opts.delivery)
-          throw new PiFiError(
-            "unsupported_capability",
-            "Message delivery worker is unavailable",
-          );
+          throw new PiFiError("unsupported_capability", "Message delivery worker is unavailable");
         return this.opts.delivery.getStatus(c.sessionId, c.messageIds);
       }
       case "session.classifyPolicySample": {

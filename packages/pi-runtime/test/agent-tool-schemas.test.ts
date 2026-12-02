@@ -25,11 +25,7 @@ function registeredTools(mode: "rpc" | "terminal") {
   cleanup.push(() => channel.close());
   const tools: any[] = [];
   registerAgentTools({ registerTool: (tool: any) => tools.push(tool) }, channel);
-  expect(tools.map((tool) => tool.name)).toEqual([
-    "pifi_create_task",
-    "pifi_send",
-    "pifi_inbox",
-  ]);
+  expect(tools.map((tool) => tool.name)).toEqual(["pifi_create_task", "pifi_send", "pifi_inbox"]);
   for (const tool of tools) {
     expect(tool.execute).toHaveLength(5);
     expect(JSON.parse(JSON.stringify(tool.parameters))).toEqual(tool.parameters);

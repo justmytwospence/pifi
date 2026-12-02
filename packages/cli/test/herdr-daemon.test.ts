@@ -211,9 +211,7 @@ describe("MirrorDaemon", () => {
   it("opens a space and tabs, types pane commands, and reports claimed panes", async () => {
     const { herdr, daemon } = setup([session("ses_1"), session("ses_2")]);
     await daemon.reconcile();
-    expect(herdr.of("workspace.create")).toEqual([
-      { cwd: "/repo", label: "pifi", focus: false },
-    ]);
+    expect(herdr.of("workspace.create")).toEqual([{ cwd: "/repo", label: "pifi", focus: false }]);
     expect(herdr.of("tab.rename")[0]).toMatchObject({ label: "Title ses_1" });
     expect(herdr.of("pane.send_text").map((p) => p.text)).toEqual([
       "sh '/state/pifi-herdr' 'pane' 'ses_1'",
@@ -247,8 +245,7 @@ describe("MirrorDaemon", () => {
     herdr.openByHand("w1", "ses_1");
     herdr.claimTyped();
     await daemon.reconcile();
-    const tabOf = (sid: string) =>
-      herdr.panes.find((p) => p.tokens?.pifi_session === sid)!.tab_id;
+    const tabOf = (sid: string) => herdr.panes.find((p) => p.tokens?.pifi_session === sid)!.tab_id;
 
     responses.set("/api/sessions/ses_2/release", {
       status: 409,

@@ -15,11 +15,11 @@ import {
   IssueDescriptionRequest,
   IssueHostSetStatusRequest as IssueHostSetStatusRequestSchema,
   IssueHostSyncRequest as IssueHostSyncRequestSchema,
+  PiFiError,
   RepoIssueRequest,
   RepoIssueResult,
   RepoIssuesPageRequest,
   RepoIssuesPageResult,
-  PiFiError,
 } from "@pifi/protocol";
 import type { GitHubApiClient } from "./github-client.js";
 

@@ -1,9 +1,5 @@
 import { execFile } from "node:child_process";
-import {
-  PI_SUPPORTED_RANGE,
-  type RuntimeCapabilities,
-  PiFiError,
-} from "@pifi/protocol";
+import { PI_SUPPORTED_RANGE, PiFiError, type RuntimeCapabilities } from "@pifi/protocol";
 import semver from "semver";
 
 /** Pi versions PiFi is tested against. */

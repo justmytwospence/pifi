@@ -3,12 +3,7 @@
  * row is opened. The derivation lives in `@pifi/protocol` (`tool-view.ts`) so the host,
  * adapters and every client agree; a host or adapter view on the item is applied on top.
  */
-import {
-  applyToolView,
-  describeTool,
-  type ToolItemData,
-  type ToolView,
-} from "@pifi/protocol";
+import { applyToolView, describeTool, type ToolItemData, type ToolView } from "@pifi/protocol";
 
 export {
   applyToolView,

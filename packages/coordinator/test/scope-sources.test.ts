@@ -5,10 +5,10 @@ import {
   type IssueDescriptionRequest,
   type IssueHostSetStatusRequest,
   type IssueHostSyncRequest,
+  PiFiError,
   type RepoIssueRequest,
   type RepoIssuesPageRequest,
   type Scope,
-  PiFiError,
   type SyncedIssue,
   type Task,
 } from "@pifi/protocol";

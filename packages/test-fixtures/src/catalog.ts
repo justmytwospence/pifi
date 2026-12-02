@@ -11,11 +11,11 @@ import {
   type IssueHostSyncRequest,
   type IssueSetStatusResult,
   type IssueSyncResult,
+  PiFiError,
   type RepoIssueRequest,
   type RepoIssueResult,
   type RepoIssuesPageRequest,
   type RepoIssuesPageResult,
-  PiFiError,
 } from "@pifi/protocol";
 
 export interface FakeDirectPrViewInput {

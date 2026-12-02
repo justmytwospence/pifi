@@ -65,9 +65,7 @@ export function resolvedNotice(tag: string, prev: { title: string; data: unknown
   return {
     title: "Resolved",
     options: {
-      body: prev?.title
-        ? `${prev.title} no longer needs you.`
-        : "A PiFi item no longer needs you.",
+      body: prev?.title ? `${prev.title} no longer needs you.` : "A PiFi item no longer needs you.",
       tag,
       silent: true,
       renotify: false,

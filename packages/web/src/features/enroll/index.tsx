@@ -1,5 +1,5 @@
-import { startAuthentication } from "@simplewebauthn/browser";
 import type { OidcBeginResponse, OidcClaimResponse, SetupState } from "@pifi/protocol";
+import { startAuthentication } from "@simplewebauthn/browser";
 import { KeyRound, LogIn, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -345,8 +345,8 @@ function SignInPanel({ next }: { next: string | null }) {
       </div>
       {!setup.oidc && !passkeyReady ? (
         <p data-testid="signin-pair-hint" className="text-muted">
-          No sign-in method is set up. On the machine running PiFi, run{" "}
-          <code>pifi pair</code> for a single-use sign-in link.
+          No sign-in method is set up. On the machine running PiFi, run <code>pifi pair</code> for a
+          single-use sign-in link.
         </p>
       ) : (
         <p className="text-xs text-muted">

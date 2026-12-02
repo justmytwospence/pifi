@@ -1,9 +1,9 @@
 import {
   type AgentRequestFrame,
   HostPolicySampleResult,
+  PiFiError,
   PolicyCancelRequest,
   PolicyStatusRequest,
-  PiFiError,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { createMessageDeliveryTransport, MessageService } from "./agents/messages.js";

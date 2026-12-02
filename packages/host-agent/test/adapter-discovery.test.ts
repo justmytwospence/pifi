@@ -101,10 +101,7 @@ describe("session adapter catalog", () => {
     writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [plugin.root] }));
     const ownerMarker = adapter(join(ownerDir, "owner"), "owner");
     const request = input("untrusted");
-    const projectMarker = adapter(
-      join(request.cwd, ".pifi", "adapters", "project"),
-      "project",
-    );
+    const projectMarker = adapter(join(request.cwd, ".pifi", "adapters", "project"), "project");
     await c.init();
     expect(existsSync(ownerMarker)).toBe(true);
     expect(existsSync(plugin.marker)).toBe(false);

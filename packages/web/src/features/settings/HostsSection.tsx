@@ -170,9 +170,7 @@ export const NPM_PACKAGE = "@spencerboucher/pifi";
 
 /** Install, enroll and run as a service: what a new host needs, in order. */
 export function hostSetupScript(enrollCommand: string): string {
-  return [`npm install -g ${NPM_PACKAGE}`, enrollCommand, "pifi host install-service"].join(
-    "\n",
-  );
+  return [`npm install -g ${NPM_PACKAGE}`, enrollCommand, "pifi host install-service"].join("\n");
 }
 
 /** "Add host": a single-use enrollment with the command to run on the host. */

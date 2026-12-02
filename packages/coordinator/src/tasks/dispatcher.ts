@@ -10,12 +10,12 @@ import {
   MARKERS,
   type NowResponse,
   newId,
+  PiFiError,
   type Profile,
   type Project,
   ReconcileResult,
   type Run,
   type Session,
-  PiFiError,
   type Task,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
@@ -654,11 +654,9 @@ export class Dispatcher {
     const ev = this.evaluate(probe, { manual: true });
     if (!ev.eligibility.eligible || !ev.plan) {
       const e = ev.eligibility as Extract<Eligibility, { eligible: false }>;
-      throw new PiFiError(
-        e.wait === "host_offline" ? "host_unreachable" : "conflict",
-        e.message,
-        { wait: e.wait },
-      );
+      throw new PiFiError(e.wait === "host_offline" ? "host_unreachable" : "conflict", e.message, {
+        wait: e.wait,
+      });
     }
     return this.launch(task.id, ev.plan, {
       newAttempt: true,

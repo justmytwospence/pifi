@@ -133,9 +133,7 @@ export function authOptionsFromEnv(
       },
     };
   } else if (issuer || clientId) {
-    throw new CliError(
-      "Single sign-on needs both PIFI_OIDC_ISSUER and PIFI_OIDC_CLIENT_ID",
-    );
+    throw new CliError("Single sign-on needs both PIFI_OIDC_ISSUER and PIFI_OIDC_CLIENT_ID");
   }
   return out;
 }
@@ -148,9 +146,7 @@ export function coordinatorOptions(flags: CoordinatorFlags, env: Env): CreateCoo
   if (publicUrl && !/^https?:\/\//.test(publicUrl)) {
     throw new CliError(`Public URL must start with http:// or https://, got "${publicUrl}"`);
   }
-  const trustedOrigins = parseTrustedOrigins(
-    flags.trustedOrigins ?? env.PIFI_TRUSTED_ORIGINS,
-  );
+  const trustedOrigins = parseTrustedOrigins(flags.trustedOrigins ?? env.PIFI_TRUSTED_ORIGINS);
   return {
     dataDir,
     listen,

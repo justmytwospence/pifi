@@ -1,4 +1,4 @@
-import { isListedProject, type Project, PiFiError } from "@pifi/protocol";
+import { isListedProject, PiFiError, type Project } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { requireListedRepository } from "./project-catalog.js";
 

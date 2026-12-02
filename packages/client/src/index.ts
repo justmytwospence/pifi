@@ -18,9 +18,9 @@ export {
   type CreateSessionInput,
   type CreateTaskInput,
   type EventSubscribeOptions,
+  PiFiClient,
   type PromptInput,
   type PromptResponse,
-  PiFiClient,
   type TaskListQuery,
   type TranscriptQuery,
 } from "./client.js";

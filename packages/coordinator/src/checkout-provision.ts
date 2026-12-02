@@ -6,9 +6,9 @@ import {
   CheckoutLocateResult,
   CheckoutPreviewResult,
   type Host,
+  PiFiError,
   type Project,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { isLoopbackUrl } from "./owner.js";
@@ -203,10 +203,7 @@ export class CheckoutProvisionService {
           };
         }
       } catch (err) {
-        if (
-          !(err instanceof PiFiError) ||
-          !["not_a_git_repo", "not_found"].includes(err.code)
-        )
+        if (!(err instanceof PiFiError) || !["not_a_git_repo", "not_found"].includes(err.code))
           throw err;
       }
     }
@@ -226,10 +223,7 @@ export class CheckoutProvisionService {
     );
     const { root, path, state, checkout: info } = CheckoutPreviewResult.parse(raw);
     if (!absolute(root) || !absolute(path) || posix.join(root, folderName) !== path) {
-      throw new PiFiError(
-        "conflict",
-        "Host reported a checkout outside the configured location",
-      );
+      throw new PiFiError("conflict", "Host reported a checkout outside the configured location");
     }
     const owner = this.ownerAt(id, path);
     if (owner && owner.projectId !== project.id) return { action: "collision", path, root };
@@ -282,10 +276,7 @@ export class CheckoutProvisionService {
   private async atDestination<T>(hostId: string, path: string, act: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([hostId, path]);
     if (this.destinations.has(key))
-      throw new PiFiError(
-        "conflict",
-        "Checkout preparation is already in progress at this path",
-      );
+      throw new PiFiError("conflict", "Checkout preparation is already in progress at this path");
     this.destinations.add(key);
     try {
       return await act();
@@ -298,10 +289,7 @@ export class CheckoutProvisionService {
     this.prunePreviews(this.ctx.store.now().getTime());
     const preview = this.previews.get(previewId);
     if (!preview || preview.deviceId !== deviceId || preview.projectId !== projectId) {
-      throw new PiFiError(
-        "conflict",
-        "The checkout preview is invalid or expired. Preview again.",
-      );
+      throw new PiFiError("conflict", "The checkout preview is invalid or expired. Preview again.");
     }
     this.previews.delete(previewId);
     const { hostId, target: expected } = preview;

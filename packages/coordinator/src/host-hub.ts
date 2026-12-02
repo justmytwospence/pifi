@@ -24,13 +24,13 @@ import {
   isLiveRuntime,
   newId,
   Panel,
+  PiFiError,
   PROTOCOL_VERSION,
   type Profile,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   Session,
   StreamDelta,
-  PiFiError,
   type TermCoordinatorMsg,
   type TermServerToViewer,
   TranscriptItem,
@@ -137,13 +137,9 @@ const FALLBACK_PROFILE: Profile = {
 const WsOpen = 1;
 
 function uncertainCheckout(code: "host_unreachable" | "timeout") {
-  return new PiFiError(
-    code,
-    "Clone outcome is unknown. Check checkout status before retrying.",
-    {
-      checkCheckoutStatus: true,
-    },
-  );
+  return new PiFiError(code, "Clone outcome is unknown. Check checkout status before retrying.", {
+    checkCheckoutStatus: true,
+  });
 }
 
 /**
@@ -314,9 +310,7 @@ export class HostHub {
     }
     const commandId = opts.commandId ?? newId("cmd");
     if (parsed.type === "session.prompt" && /^cont_.+_\d+$/.test(commandId) && !opts.beforeSend) {
-      return Promise.reject(
-        new PiFiError("stale_control", "Continuation requires a send guard"),
-      );
+      return Promise.reject(new PiFiError("stale_control", "Continuation requires a send guard"));
     }
     const existing = this.pending.get(commandId);
     if (existing) {
@@ -655,9 +649,7 @@ export class HostHub {
       // A replacement may be older than the original host. Do not replay new commands to it.
       clearTimeout(p.timer);
       this.pending.delete(id);
-      p.reject(
-        new PiFiError("unsupported_capability", "Replacement host lacks command support"),
-      );
+      p.reject(new PiFiError("unsupported_capability", "Replacement host lacks command support"));
       return false;
     });
     const sent = new Set<string>();
@@ -790,10 +782,7 @@ export class HostHub {
         !features.has("agentRequests.v1") ||
         (frame.method.startsWith("policy.") && !features.has("policies.v1"))
       ) {
-        throw new PiFiError(
-          "unsupported_capability",
-          "Agent request feature was not negotiated",
-        );
+        throw new PiFiError("unsupported_capability", "Agent request feature was not negotiated");
       }
       const session = this.ownedSession(hostId, frame.sessionId);
       if (!session) throw new PiFiError("not_found", `Session ${frame.sessionId} not found`);
@@ -1101,8 +1090,7 @@ export class HostHub {
           this.store.workspaceByPath(hostId, key) ??
           this.store.workspaces.get(key);
         if (!ws) return;
-        if (ws.hostId !== hostId)
-          throw new PiFiError("forbidden", "Workspace of another host");
+        if (ws.hostId !== hostId) throw new PiFiError("forbidden", "Workspace of another host");
         this.store.archiveWorkspace(ws);
         return;
       }
@@ -1388,8 +1376,7 @@ export class HostHub {
       }
       return;
     }
-    if (existing.hostId !== hostId)
-      throw new PiFiError("forbidden", "Workspace of another host");
+    if (existing.hostId !== hostId) throw new PiFiError("forbidden", "Workspace of another host");
     const next: Workspace = {
       ...existing,
       branch: partial.branch !== undefined ? partial.branch : existing.branch,

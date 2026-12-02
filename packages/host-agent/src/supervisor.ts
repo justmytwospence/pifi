@@ -56,6 +56,7 @@ import {
   type NativeHandle,
   newId,
   type Panel,
+  PiFiError,
   PolicyEvaluateRequest,
   type Profile,
   type PromptCacheInfo,
@@ -66,7 +67,6 @@ import {
   type SessionModel,
   type SessionStats,
   type SnapshotResult,
-  PiFiError,
   type ThinkingLevel,
   type TranscriptItem,
   titleFrom,
@@ -1346,10 +1346,7 @@ export class SessionSupervisor {
 
   private async startNew(p: StartParams, signal: AbortSignal): Promise<StartResult> {
     if (p.readOnly) {
-      throw new PiFiError(
-        "forbidden",
-        "Read-only subagent view: live control is not supported",
-      );
+      throw new PiFiError("forbidden", "Read-only subagent view: live control is not supported");
     }
     const pi = this.opts.pi();
     if (!pi.compatible) {
@@ -1464,8 +1461,7 @@ export class SessionSupervisor {
       l.markStartReady();
       await l.chain;
       if (policyRequired) {
-        if (!l.broker)
-          throw new PiFiError("unsupported_capability", "Agent broker is unavailable");
+        if (!l.broker) throw new PiFiError("unsupported_capability", "Agent broker is unavailable");
         await l.broker.ready({ require: "policies", signal, timeoutMs: 30_000 });
       }
       if (signal.aborted || ms.runtime === "stopped") {
@@ -1625,10 +1621,7 @@ export class SessionSupervisor {
     const ms = this.requireLive(sessionId, "prompt");
     const l = this.live.get(sessionId)!;
     if (l.adapterMaintenance)
-      throw new PiFiError(
-        "conflict",
-        "Adapters are reloading; wait before sending a message.",
-      );
+      throw new PiFiError("conflict", "Adapters are reloading; wait before sending a message.");
     if (l.rec.policyRequired) await l.broker!.ready({ require: "policies" });
     if (origin === "human") await this.recordHumanInput(l);
     const { disposition, view } = await ms.prompt(text, images, mode);
@@ -1802,10 +1795,7 @@ export class SessionSupervisor {
       throw new PiFiError("native_session_missing", `Native session file not found: ${file}`);
     }
     if (info.size > 50 * 1024 * 1024) {
-      throw new PiFiError(
-        "invalid_request",
-        "Session file is too large to export (over 50 MB)",
-      );
+      throw new PiFiError("invalid_request", "Session file is too large to export (over 50 MB)");
     }
     return { fileName: basename(file), content: await readFile(file, "utf8") };
   }
@@ -1844,10 +1834,7 @@ export class SessionSupervisor {
         "Pi reloaded; refresh its extension views before using their actions.",
       );
     if (l?.adapterMaintenance)
-      throw new PiFiError(
-        "conflict",
-        "Adapters are reloading; reopen this view when they finish.",
-      );
+      throw new PiFiError("conflict", "Adapters are reloading; reopen this view when they finish.");
     if (generation !== undefined && generation !== rec.adapterGeneration)
       throw new PiFiError(
         "conflict",
@@ -2149,10 +2136,7 @@ export class SessionSupervisor {
           rec.cwd !== cwd ||
           rec.workspaceRoot !== workspaceRoot
         )
-          throw new PiFiError(
-            "stale_control",
-            "Bridge identity or local binding is obsolete",
-          );
+          throw new PiFiError("stale_control", "Bridge identity or local binding is obsolete");
       };
       check();
       if (workspaceRoot === undefined) throw unverifiedBoundary();
@@ -2249,10 +2233,7 @@ export class SessionSupervisor {
           current?.bridge?.policyState !== "active" ||
           !current.bridge.policyPhases.includes("tool_call")
         )
-          throw new PiFiError(
-            "stale_control",
-            "Bridge identity or local binding is obsolete",
-          );
+          throw new PiFiError("stale_control", "Bridge identity or local binding is obsolete");
       };
       check();
       if (!policyBoundaries.has(fence.key)) throw unverifiedBoundary();
@@ -3368,8 +3349,7 @@ export class SessionSupervisor {
 
   private requireRecord(sessionId: string): HostSessionRecord {
     const rec = this.getRecord(sessionId);
-    if (!rec)
-      throw new PiFiError("not_found", `Session ${sessionId} is not known on this host`);
+    if (!rec) throw new PiFiError("not_found", `Session ${sessionId} is not known on this host`);
     return rec;
   }
 

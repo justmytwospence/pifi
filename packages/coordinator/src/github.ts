@@ -7,8 +7,8 @@ import {
   type GitHubViewResponse,
   GitHubViewResult,
   type HostGitHub,
-  parseRepoIdentity,
   PiFiError,
+  parseRepoIdentity,
   type Workspace,
   type WorkspaceGitHub,
 } from "@pifi/protocol";
@@ -407,8 +407,7 @@ export class GitHubService {
         : {}),
     });
     const parsed = GitHubViewResult.safeParse(raw);
-    if (!parsed.success)
-      throw new PiFiError("internal", "Invalid GitHub snapshot from provider");
+    if (!parsed.success) throw new PiFiError("internal", "Invalid GitHub snapshot from provider");
     const result = parsed.data;
     const current = this.current(ws);
     this.capable(current, "prView");

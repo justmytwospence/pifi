@@ -1,9 +1,9 @@
 import {
   type Checkout,
   type OpenBranchRequest,
+  PiFiError,
   primarySession,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { createSession, pinIfOutsideScope } from "./sessions/service.js";

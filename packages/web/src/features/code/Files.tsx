@@ -486,10 +486,7 @@ function FilePreview({
   if (loading) body = <LoadingState label="Loading file…" />;
   else if (error !== null) {
     body = isApiError(error, "too_large") ? (
-      <EmptyState
-        title="Too large to preview"
-        description="PiFi previews files up to 1 MB."
-      />
+      <EmptyState title="Too large to preview" description="PiFi previews files up to 1 MB." />
     ) : (
       <ErrorState
         compact

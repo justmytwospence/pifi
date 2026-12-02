@@ -1,9 +1,4 @@
-import {
-  FRAME_MAX_HEIGHT,
-  parseFrameMessage,
-  renderMessage,
-  type UINode,
-} from "@pifi/protocol";
+import { FRAME_MAX_HEIGHT, parseFrameMessage, renderMessage, type UINode } from "@pifi/protocol";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 

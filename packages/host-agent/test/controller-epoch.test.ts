@@ -37,9 +37,7 @@ function fixture() {
         runtimeId,
         features,
         policyRequired: false,
-        sessionUrl: features.includes("policies.v1")
-          ? "https://pifi.test/code/session"
-          : null,
+        sessionUrl: features.includes("policies.v1") ? "https://pifi.test/code/session" : null,
       };
     },
   );

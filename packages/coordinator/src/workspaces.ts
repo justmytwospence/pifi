@@ -6,9 +6,9 @@ import {
   DiscoveredWorktree,
   GitState,
   newId,
+  PiFiError,
   type Project,
   type Session,
-  PiFiError,
   type Workspace,
 } from "@pifi/protocol";
 import { z } from "zod";

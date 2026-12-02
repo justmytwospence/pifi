@@ -274,8 +274,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
       });
       try {
         await waitFor(
-          () =>
-            !!captured || nativeToolResults(env, creator.id, "pifi_create_task").length > 0,
+          () => !!captured || nativeToolResults(env, creator.id, "pifi_create_task").length > 0,
           "task persisted before its acknowledgement",
         );
         expect(
@@ -283,9 +282,9 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
           JSON.stringify(nativeToolResults(env, creator.id, "pifi_create_task")),
         ).toBeDefined();
         expect(captured!.result.ok, JSON.stringify(captured!.result)).toBe(true);
-        expect(
-          env.mock!.requests.some((req) => req.lastToolName === "pifi_create_task"),
-        ).toBe(false);
+        expect(env.mock!.requests.some((req) => req.lastToolName === "pifi_create_task")).toBe(
+          false,
+        );
         const task = env.c.store.tasks.list().find((t) => t.objective === objective)!;
         expect(task).toBeDefined();
         expect(task.state).toBe("ready");

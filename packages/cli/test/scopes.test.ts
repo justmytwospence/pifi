@@ -346,9 +346,7 @@ describe("the old command names", () => {
     const ctx = testCtx(fetch);
     expect(await run(ctx, "views", "create", "work", "--host", "Mac")).toBe(0);
     expect(posted(calls)).toEqual({ name: "work", hostIds: ["hst_1"] });
-    expect(ctx.errors).toEqual([
-      '"pifi views" is now "pifi scopes"; the old name will be removed',
-    ]);
+    expect(ctx.errors).toEqual(['"pifi views" is now "pifi scopes"; the old name will be removed']);
     expect(await run(ctx, "views", "delete", "daily")).toBe(0);
     expect(calls.at(-1)).toMatchObject({ method: "DELETE", path: "/api/scopes/viw_1" });
   });

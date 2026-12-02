@@ -13,10 +13,7 @@ import {
 import { parse } from "shell-quote";
 
 export function unverifiedBoundary(): PiFiError {
-  return new PiFiError(
-    "forbidden",
-    "Cannot verify workspace boundary for policy enforcement.",
-  );
+  return new PiFiError("forbidden", "Cannot verify workspace boundary for policy enforcement.");
 }
 
 export async function resolvePolicyBoundary(

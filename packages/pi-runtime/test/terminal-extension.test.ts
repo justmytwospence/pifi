@@ -241,9 +241,7 @@ describe("pifi terminal extension", () => {
     draft = "typed after the request";
     const command = pi.sendUserMessage.mock.calls[0]![0] as string;
     const reload = vi.fn();
-    await pi.registered
-      .get("pifi-internal")
-      .handler(command.split(" ")[1], { ...ctx, reload });
+    await pi.registered.get("pifi-internal").handler(command.split(" ")[1], { ...ctx, reload });
     await until(() => holder.lines.some((l) => l.id === "guarded"));
     expect(holder.lines.find((l) => l.id === "guarded")).toMatchObject({
       success: false,

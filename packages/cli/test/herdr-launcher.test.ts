@@ -6,9 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const LAUNCHER = fileURLToPath(
-  new URL("../../../modules/herdr/pifi-herdr.sh", import.meta.url),
-);
+const LAUNCHER = fileURLToPath(new URL("../../../modules/herdr/pifi-herdr.sh", import.meta.url));
 
 let home: string;
 beforeEach(() => {

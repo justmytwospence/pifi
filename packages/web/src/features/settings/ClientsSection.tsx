@@ -274,8 +274,8 @@ export function ClientsSection() {
             </p>
             {clients.length === 0 ? (
               <p className="text-sm text-muted">
-                None yet. A session appears once the PiFi plugin runs in it, or after
-                pifi clients bind.
+                None yet. A session appears once the PiFi plugin runs in it, or after pifi clients
+                bind.
               </p>
             ) : (
               <ul

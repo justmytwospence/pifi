@@ -531,8 +531,8 @@ function PendingInstallCard({
     <div className="space-y-3">
       <p className="text-sm font-medium">Signed in as {connection.account}</p>
       <p className="text-sm text-muted">
-        Choose which repositories to share on GitHub. PiFi syncs them automatically when you
-        return to this tab.
+        Choose which repositories to share on GitHub. PiFi syncs them automatically when you return
+        to this tab.
       </p>
       <InlineError error={error} />
       <div className="flex flex-wrap gap-2">
@@ -656,8 +656,8 @@ export function CatalogConnect() {
         ) : flow ? (
           <div className="space-y-4">
             <p className="text-sm text-muted">
-              Enter this code on GitHub to authorize PiFi. This page updates automatically
-              once you approve it.
+              Enter this code on GitHub to authorize PiFi. This page updates automatically once you
+              approve it.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <code

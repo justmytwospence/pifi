@@ -14,6 +14,7 @@ import {
   NavigateRequest,
   NavigateResult,
   newId,
+  PiFiError,
   PromptRequest,
   RenameRequest,
   type Session,
@@ -26,7 +27,6 @@ import {
   SetModelRequest,
   SetPrimaryRequest,
   SetThinkingRequest,
-  PiFiError,
   TranscriptItem,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
@@ -435,10 +435,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
       s.terminal !== true ||
       ctx.store.hosts.get(s.hostId)?.capabilities?.treeNavigation !== true
     ) {
-      throw new PiFiError(
-        "invalid_request",
-        "Rewind needs a terminal session on an updated host",
-      );
+      throw new PiFiError("invalid_request", "Rewind needs a terminal session on an updated host");
     }
     if (s.runtime !== "idle") {
       throw new PiFiError("conflict", "Wait for the reply to finish before rewinding");

@@ -466,10 +466,7 @@ export async function createWorktree(
       throw new PiFiError("path_collision", `${path} already exists`);
     }
     if (w.branch === branch) {
-      throw new PiFiError(
-        "path_collision",
-        `Branch ${branch} is already checked out at ${w.real}`,
-      );
+      throw new PiFiError("path_collision", `Branch ${branch} is already checked out at ${w.real}`);
     }
     if (w.branch !== null && branchSlug(w.branch) === slug) {
       throw new PiFiError(
@@ -887,10 +884,7 @@ export async function removeWorktree(opts: {
     throw new PiFiError("workspace_dirty", "Workspace has uncommitted changes");
   }
   if (status.unmerged && !opts.force.unmerged) {
-    throw new PiFiError(
-      "workspace_unmerged",
-      `Workspace has commits not merged into ${base}`,
-    );
+    throw new PiFiError("workspace_unmerged", `Workspace has commits not merged into ${base}`);
   }
   const args = ["worktree", "remove"];
   if (status.dirty) args.push("--force");
@@ -949,8 +943,7 @@ export async function assertLocalBranchAbsent(checkoutPath: string, branch: stri
       allowFail: true,
     },
   );
-  if (local.code === 0)
-    throw new PiFiError("conflict", `Local branch ${branch} already exists`);
+  if (local.code === 0) throw new PiFiError("conflict", `Local branch ${branch} already exists`);
   if (local.code !== 1)
     throw new PiFiError("internal", local.stderr.trim() || "git show-ref failed");
 }
@@ -989,10 +982,7 @@ export async function prepareTrackingBranch(
       !(remote === "origin" && ref === `refs/heads/${branch}`) &&
       known.stdout.trim() !== tip.stdout.trim()
     ) {
-      throw new PiFiError(
-        "conflict",
-        `Local branch ${branch} does not match origin/${branch}`,
-      );
+      throw new PiFiError("conflict", `Local branch ${branch} does not match origin/${branch}`);
     }
   }
 }

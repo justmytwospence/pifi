@@ -3,10 +3,10 @@ import {
   type AgentMessage,
   type AgentRequestFrame,
   DEFAULT_TASK_POLICY,
+  PiFiError,
   type Profile,
   type Run,
   type Session,
-  PiFiError,
 } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageService } from "../src/agents/messages.js";
