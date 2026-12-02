@@ -258,7 +258,7 @@ describe("passkeys", () => {
     expect(r.status).toBe(201);
     expect(r.body.credential).toBe("");
     const cookie = r.headers.get("set-cookie")!;
-    expect(cookie).toMatch(/^sy_device=/);
+    expect(cookie).toMatch(/^pifi_device=/);
     const me = await t.api("GET", "/api/me", { cookie: cookie.split(";")[0]! });
     expect(me.status).toBe(200);
     expect(me.body.device).toMatchObject({

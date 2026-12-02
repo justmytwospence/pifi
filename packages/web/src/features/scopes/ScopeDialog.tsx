@@ -183,7 +183,7 @@ export function ScopeDialog({
       >
         <div data-testid="scope-form" className="flex flex-col gap-3">
           {scope && <ScopeAbout scope={scope} describe={describe} onNavigate={onClose} />}
-          <Field label="Name" id="sy-scope-name" error={errors.name ?? conflict}>
+          <Field label="Name" id="pifi-scope-name" error={errors.name ?? conflict}>
             {(p) => (
               <TextInput
                 {...p}

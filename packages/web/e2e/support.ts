@@ -38,7 +38,7 @@ export async function poll<T>(
 interface Fixtures {
   state: E2EState;
   api: Api;
-  /** Enroll this browser context as a device (sets the HttpOnly sy_device cookie). */
+  /** Enroll this browser context as a device (sets the HttpOnly pifi_device cookie). */
   signIn: (page?: Page) => Promise<void>;
 }
 

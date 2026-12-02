@@ -710,7 +710,7 @@ export function Composer({
         // The conversation fades out under the top edge; everything on the composer stays on a
         // solid ground, so neither it nor the text behind is hard to read.
         "shrink-0 px-3 pt-4 md:px-6",
-        full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--sy-bg)_14px)]",
+        full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--pifi-bg)_14px)]",
         mobile ? "safe-pb-2" : "pb-2.5",
         full && "flex min-h-0 flex-1 flex-col",
         className,
@@ -768,7 +768,7 @@ export function Composer({
               className={cn(
                 "flex min-w-0 items-center gap-1.5",
                 mobile
-                  ? "sy-scroll-x [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] pr-4"
+                  ? "pifi-scroll-x [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] pr-4"
                   : "flex-wrap",
               )}
             >
@@ -1160,7 +1160,7 @@ export function Composer({
                       onClick={dictation.stop}
                       className="tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 text-xs font-medium text-danger"
                     >
-                      <span aria-hidden className="sy-wave flex h-3.5 items-center gap-0.5">
+                      <span aria-hidden className="pifi-wave flex h-3.5 items-center gap-0.5">
                         <i className="h-1.5" />
                         <i className="h-3.5" />
                         <i className="h-2" />
@@ -1273,7 +1273,7 @@ export function Composer({
             (mobile ? (
               <div
                 data-testid="status-footer"
-                className="sy-scroll-x flex min-w-0 items-center gap-1.5 px-0.5 [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
+                className="pifi-scroll-x flex min-w-0 items-center gap-1.5 px-0.5 [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
               >
                 {pills ? (
                   <div

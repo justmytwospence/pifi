@@ -76,7 +76,7 @@ describe("dispatcher", () => {
     expect(session.nativeHandle?.sessionFile).toBe(`/s/${session.id}.jsonl`);
     const ws = h.t.c.store.workspaces.require(session.workspaceId!);
     expect(ws).toMatchObject({
-      path: `${ROOT}/.worktrees/sy-fix-the-login-bug-${short}`,
+      path: `${ROOT}/.worktrees/pifi-fix-the-login-bug-${short}`,
       branch: `sy/fix-the-login-bug-${short}`,
       baseBranch: "main",
       provenance: "managed",

@@ -16,7 +16,7 @@ describe("backup and restore", () => {
   it("backs up online, refuses restore while running, restores after stop", async () => {
     t = await startCoordinator();
     await t.admin("POST", "/api/profiles", { name: "Before backup" });
-    const out = join(tempDir("sy-bak-"), "coordinator-backup.db");
+    const out = join(tempDir("pifi-bak-"), "coordinator-backup.db");
     const b = backup(t.dir, out);
     expect(b.migrationLevel).toBe(LATEST_MIGRATION);
     expect(existsSync(out)).toBe(true);
@@ -99,7 +99,7 @@ describe("backup and restore", () => {
 
   it("refuses backups from a newer schema", async () => {
     t = await startCoordinator();
-    const out = join(tempDir("sy-bak-"), "newer.db");
+    const out = join(tempDir("pifi-bak-"), "newer.db");
     backup(t.dir, out);
     const db = new DatabaseSync(out);
     db.prepare(

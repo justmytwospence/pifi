@@ -194,7 +194,7 @@ export function UserMessageMenu({
                 checked={summarize === v}
                 disabled={busy}
                 onChange={() => setSummarize(v)}
-                className="tap size-5 shrink-0 accent-[var(--sy-accent)]"
+                className="tap size-5 shrink-0 accent-[var(--pifi-accent)]"
               />
               <label htmlFor={`${ids}-${v}`} className="text-sm">
                 {label}

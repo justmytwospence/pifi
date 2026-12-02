@@ -23,7 +23,7 @@ import { createTask, fetchEligibility } from "./api";
 import { eligibilityText, isRunActive, parentCandidates, previewEligibility } from "./logic";
 import { DependencyPicker, EligibilityNote, ParentPicker } from "./TaskDetail";
 
-const DRAFT_KEY = "sy:new-task-draft";
+const DRAFT_KEY = "pifi:new-task-draft";
 
 interface Draft {
   title: string;

@@ -493,11 +493,11 @@ function CommentForm({
           {draft.excerpt}
         </pre>
       )}
-      <label htmlFor="sy-review-comment" className="sr-only">
+      <label htmlFor="pifi-review-comment" className="sr-only">
         Comment
       </label>
       <TextArea
-        id="sy-review-comment"
+        id="pifi-review-comment"
         ref={ref}
         minRows={3}
         value={text}
@@ -619,11 +619,11 @@ function ReviewPanel({
       {task && inReview && (
         <div className="mt-2 flex flex-col gap-2 rounded-xl bg-surface p-3">
           <h3 className="text-sm font-semibold">Task review: {task.title}</h3>
-          <label htmlFor="sy-overall-feedback" className="text-xs font-medium text-muted">
+          <label htmlFor="pifi-overall-feedback" className="text-xs font-medium text-muted">
             Overall feedback (optional, sent with the comments above)
           </label>
           <TextArea
-            id="sy-overall-feedback"
+            id="pifi-overall-feedback"
             minRows={2}
             value={overall}
             onChange={(e) => setOverall(e.target.value)}

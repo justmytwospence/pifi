@@ -8,35 +8,35 @@
  */
 :root {
   color-scheme: light dark;
-  --sy-bg: #f7f7f8;
-  --sy-surface: #ffffff;
-  --sy-surface-2: #f0f1f3;
-  --sy-surface-3: #e4e6ea;
-  --sy-border: rgb(17 19 24 / 0.1);
-  --sy-border-strong: rgb(17 19 24 / 0.24);
-  --sy-text: #111318;
-  --sy-muted: #555966;
-  --sy-subtle: #6c707d;
-  --sy-accent: #3b63e6;
-  --sy-accent-hover: #2f52c9;
-  --sy-accent-fg: #ffffff;
-  --sy-accent-soft: #e3eaff;
-  --sy-success: #15803d;
-  --sy-success-soft: #dcfce7;
-  --sy-warning: #b45309;
-  --sy-warning-soft: #fef3c7;
-  --sy-danger: #b91c1c;
-  --sy-danger-hover: #991b1b;
-  --sy-danger-fg: #ffffff;
-  --sy-danger-soft: #fee2e2;
-  --sy-info: #0369a1;
-  --sy-info-soft: #e0f2fe;
-  --sy-diff-add: #e6f6ea;
-  --sy-diff-del: #fbe9e9;
-  --sy-diff-hunk: #eef2f7;
-  --sy-focus: #3b63e6;
-  --sy-overlay: rgb(15 23 42 / 0.4);
-  --sy-shadow: 0 10px 30px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.08);
+  --pifi-bg: #f7f7f8;
+  --pifi-surface: #ffffff;
+  --pifi-surface-2: #f0f1f3;
+  --pifi-surface-3: #e4e6ea;
+  --pifi-border: rgb(17 19 24 / 0.1);
+  --pifi-border-strong: rgb(17 19 24 / 0.24);
+  --pifi-text: #111318;
+  --pifi-muted: #555966;
+  --pifi-subtle: #6c707d;
+  --pifi-accent: #3b63e6;
+  --pifi-accent-hover: #2f52c9;
+  --pifi-accent-fg: #ffffff;
+  --pifi-accent-soft: #e3eaff;
+  --pifi-success: #15803d;
+  --pifi-success-soft: #dcfce7;
+  --pifi-warning: #b45309;
+  --pifi-warning-soft: #fef3c7;
+  --pifi-danger: #b91c1c;
+  --pifi-danger-hover: #991b1b;
+  --pifi-danger-fg: #ffffff;
+  --pifi-danger-soft: #fee2e2;
+  --pifi-info: #0369a1;
+  --pifi-info-soft: #e0f2fe;
+  --pifi-diff-add: #e6f6ea;
+  --pifi-diff-del: #fbe9e9;
+  --pifi-diff-hunk: #eef2f7;
+  --pifi-focus: #3b63e6;
+  --pifi-overlay: rgb(15 23 42 / 0.4);
+  --pifi-shadow: 0 10px 30px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.08);
 
   --rail-width: 64px;
   --rail-expanded-width: 200px;
@@ -49,67 +49,67 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --sy-bg: #0d0e11;
-    --sy-surface: #15171b;
-    --sy-surface-2: #1c1f25;
-    --sy-surface-3: #262a32;
-    --sy-border: rgb(255 255 255 / 0.08);
-    --sy-border-strong: rgb(255 255 255 / 0.16);
-    --sy-text: #ececf0;
-    --sy-muted: #9a9ca8;
-    --sy-subtle: #7d808c;
-    --sy-accent: #6b93ff;
-    --sy-accent-hover: #8aa9ff;
-    --sy-accent-fg: #0a1020;
-    --sy-accent-soft: rgb(107 147 255 / 0.16);
-    --sy-success: #3ecf8e;
-    --sy-success-soft: rgb(62 207 142 / 0.14);
-    --sy-warning: #f2b63c;
-    --sy-warning-soft: rgb(242 182 60 / 0.15);
-    --sy-danger: #f16a6f;
-    --sy-danger-hover: #f58a8e;
-    --sy-danger-fg: #1f0a0a;
-    --sy-danger-soft: rgb(241 106 111 / 0.15);
-    --sy-info: #52b4ff;
-    --sy-info-soft: rgb(82 180 255 / 0.14);
-    --sy-diff-add: #12291b;
-    --sy-diff-del: #2f1517;
-    --sy-diff-hunk: #1b2330;
-    --sy-focus: #8aa9ff;
-    --sy-overlay: rgb(0 0 0 / 0.55);
-    --sy-shadow: 0 10px 30px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+    --pifi-bg: #0d0e11;
+    --pifi-surface: #15171b;
+    --pifi-surface-2: #1c1f25;
+    --pifi-surface-3: #262a32;
+    --pifi-border: rgb(255 255 255 / 0.08);
+    --pifi-border-strong: rgb(255 255 255 / 0.16);
+    --pifi-text: #ececf0;
+    --pifi-muted: #9a9ca8;
+    --pifi-subtle: #7d808c;
+    --pifi-accent: #6b93ff;
+    --pifi-accent-hover: #8aa9ff;
+    --pifi-accent-fg: #0a1020;
+    --pifi-accent-soft: rgb(107 147 255 / 0.16);
+    --pifi-success: #3ecf8e;
+    --pifi-success-soft: rgb(62 207 142 / 0.14);
+    --pifi-warning: #f2b63c;
+    --pifi-warning-soft: rgb(242 182 60 / 0.15);
+    --pifi-danger: #f16a6f;
+    --pifi-danger-hover: #f58a8e;
+    --pifi-danger-fg: #1f0a0a;
+    --pifi-danger-soft: rgb(241 106 111 / 0.15);
+    --pifi-info: #52b4ff;
+    --pifi-info-soft: rgb(82 180 255 / 0.14);
+    --pifi-diff-add: #12291b;
+    --pifi-diff-del: #2f1517;
+    --pifi-diff-hunk: #1b2330;
+    --pifi-focus: #8aa9ff;
+    --pifi-overlay: rgb(0 0 0 / 0.55);
+    --pifi-shadow: 0 10px 30px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
   }
 }
 
 @theme inline {
-  --color-bg: var(--sy-bg);
-  --color-surface: var(--sy-surface);
-  --color-surface-2: var(--sy-surface-2);
-  --color-surface-3: var(--sy-surface-3);
-  --color-border: var(--sy-border);
-  --color-border-strong: var(--sy-border-strong);
-  --color-text: var(--sy-text);
-  --color-muted: var(--sy-muted);
-  --color-subtle: var(--sy-subtle);
-  --color-accent: var(--sy-accent);
-  --color-accent-hover: var(--sy-accent-hover);
-  --color-accent-fg: var(--sy-accent-fg);
-  --color-accent-soft: var(--sy-accent-soft);
-  --color-success: var(--sy-success);
-  --color-success-soft: var(--sy-success-soft);
-  --color-warning: var(--sy-warning);
-  --color-warning-soft: var(--sy-warning-soft);
-  --color-danger: var(--sy-danger);
-  --color-danger-hover: var(--sy-danger-hover);
-  --color-danger-fg: var(--sy-danger-fg);
-  --color-danger-soft: var(--sy-danger-soft);
-  --color-info: var(--sy-info);
-  --color-info-soft: var(--sy-info-soft);
-  --color-diff-add: var(--sy-diff-add);
-  --color-diff-del: var(--sy-diff-del);
-  --color-diff-hunk: var(--sy-diff-hunk);
-  --color-overlay: var(--sy-overlay);
-  --shadow-pop: var(--sy-shadow);
+  --color-bg: var(--pifi-bg);
+  --color-surface: var(--pifi-surface);
+  --color-surface-2: var(--pifi-surface-2);
+  --color-surface-3: var(--pifi-surface-3);
+  --color-border: var(--pifi-border);
+  --color-border-strong: var(--pifi-border-strong);
+  --color-text: var(--pifi-text);
+  --color-muted: var(--pifi-muted);
+  --color-subtle: var(--pifi-subtle);
+  --color-accent: var(--pifi-accent);
+  --color-accent-hover: var(--pifi-accent-hover);
+  --color-accent-fg: var(--pifi-accent-fg);
+  --color-accent-soft: var(--pifi-accent-soft);
+  --color-success: var(--pifi-success);
+  --color-success-soft: var(--pifi-success-soft);
+  --color-warning: var(--pifi-warning);
+  --color-warning-soft: var(--pifi-warning-soft);
+  --color-danger: var(--pifi-danger);
+  --color-danger-hover: var(--pifi-danger-hover);
+  --color-danger-fg: var(--pifi-danger-fg);
+  --color-danger-soft: var(--pifi-danger-soft);
+  --color-info: var(--pifi-info);
+  --color-info-soft: var(--pifi-info-soft);
+  --color-diff-add: var(--pifi-diff-add);
+  --color-diff-del: var(--pifi-diff-del);
+  --color-diff-hunk: var(--pifi-diff-hunk);
+  --color-overlay: var(--pifi-overlay);
+  --shadow-pop: var(--pifi-shadow);
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono:
     ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -128,8 +128,8 @@
   }
   html,
   body {
-    background: var(--sy-bg);
-    color: var(--sy-text);
+    background: var(--pifi-bg);
+    color: var(--pifi-text);
     font-family: var(--font-sans);
     /* Guard against page-level horizontal overflow; wide content scrolls inside its own block. */
     overflow-x: clip;
@@ -157,18 +157,18 @@
    * width and has a background. This strip is that box: on top of everything, taking no taps,
    * its background clipped to text it does not have, so it paints nothing.
    */
-  .sy-edge-strip {
+  .pifi-edge-strip {
     display: none;
   }
   @supports (-webkit-touch-callout: none) {
     @media (display-mode: standalone), (display-mode: fullscreen) {
-      .sy-edge-strip {
+      .pifi-edge-strip {
         display: block;
         position: fixed;
         inset: 0 0 auto;
         z-index: 2147483647;
         height: max(var(--safe-top), 11px);
-        background: var(--sy-bg);
+        background: var(--pifi-bg);
         -webkit-background-clip: text;
         background-clip: text;
         pointer-events: none;
@@ -176,7 +176,7 @@
     }
   }
   :focus-visible {
-    outline: 2px solid var(--sy-focus);
+    outline: 2px solid var(--pifi-focus);
     outline-offset: 2px;
   }
   code,
@@ -205,157 +205,157 @@
   }
 
   /* Markdown body produced by react-markdown. */
-  .sy-prose {
+  .pifi-prose {
     overflow-wrap: anywhere;
     min-width: 0;
   }
-  .sy-prose > * + * {
+  .pifi-prose > * + * {
     margin-top: 0.6em;
   }
-  .sy-prose h1,
-  .sy-prose h2,
-  .sy-prose h3,
-  .sy-prose h4 {
+  .pifi-prose h1,
+  .pifi-prose h2,
+  .pifi-prose h3,
+  .pifi-prose h4 {
     font-weight: 600;
     line-height: 1.3;
     margin-top: 1em;
   }
-  .sy-prose h1 {
+  .pifi-prose h1 {
     font-size: 1.25rem;
   }
-  .sy-prose h2 {
+  .pifi-prose h2 {
     font-size: 1.125rem;
   }
-  .sy-prose h3,
-  .sy-prose h4 {
+  .pifi-prose h3,
+  .pifi-prose h4 {
     font-size: 1rem;
   }
-  .sy-prose ul {
+  .pifi-prose ul {
     list-style: disc;
     padding-left: 1.4em;
   }
-  .sy-prose ol {
+  .pifi-prose ol {
     list-style: decimal;
     padding-left: 1.4em;
   }
-  .sy-prose a {
-    color: var(--sy-accent);
+  .pifi-prose a {
+    color: var(--pifi-accent);
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  .sy-prose blockquote {
-    border-left: 3px solid var(--sy-border-strong);
+  .pifi-prose blockquote {
+    border-left: 3px solid var(--pifi-border-strong);
     padding-left: 0.75em;
-    color: var(--sy-muted);
+    color: var(--pifi-muted);
   }
-  .sy-prose :not(pre) > code {
-    background: var(--sy-surface-2);
-    border: 1px solid var(--sy-border);
+  .pifi-prose :not(pre) > code {
+    background: var(--pifi-surface-2);
+    border: 1px solid var(--pifi-border);
     border-radius: 4px;
     padding: 0 0.3em;
     font-size: 0.875em;
   }
-  .sy-prose hr {
-    border-color: var(--sy-border);
+  .pifi-prose hr {
+    border-color: var(--pifi-border);
   }
-  .sy-prose input[type="checkbox"] {
+  .pifi-prose input[type="checkbox"] {
     margin-right: 0.4em;
   }
 }
 
 @layer components {
   /* A long-press target sinks while held (useLongPress), and springs back on release. */
-  .sy-pressable {
+  .pifi-pressable {
     transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .sy-pressable[data-pressing] {
+  .pifi-pressable[data-pressing] {
     transform: scale(0.97);
     transition-duration: 320ms;
   }
   /* A list row highlights instead of sinking. */
-  .sy-pressable.sy-press-row[data-pressing] {
+  .pifi-pressable.pifi-press-row[data-pressing] {
     transform: none;
-    background-color: var(--sy-surface-2);
+    background-color: var(--pifi-surface-2);
   }
-  .sy-sheet-in {
-    animation: sy-sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  .pifi-sheet-in {
+    animation: pifi-sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1);
   }
-  .sy-drawer-in {
-    animation: sy-drawer-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  .pifi-drawer-in {
+    animation: pifi-drawer-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
   }
-  .sy-pop-in {
-    animation: sy-pop-in 160ms ease-out;
+  .pifi-pop-in {
+    animation: pifi-pop-in 160ms ease-out;
   }
-  .sy-fade-in {
-    animation: sy-fade-in 200ms ease-out;
+  .pifi-fade-in {
+    animation: pifi-fade-in 200ms ease-out;
   }
-  .sy-slide-from-right {
-    animation: sy-slide-from-right 180ms ease-out;
+  .pifi-slide-from-right {
+    animation: pifi-slide-from-right 180ms ease-out;
   }
-  .sy-slide-from-left {
-    animation: sy-slide-from-left 180ms ease-out;
+  .pifi-slide-from-left {
+    animation: pifi-slide-from-left 180ms ease-out;
   }
   /* A row that scrolls sideways without a visible scrollbar (chips, the phone footer). */
-  .sy-scroll-x {
+  .pifi-scroll-x {
     overflow-x: auto;
     scrollbar-width: none;
     overscroll-behavior-x: contain;
   }
-  .sy-scroll-x::-webkit-scrollbar {
+  .pifi-scroll-x::-webkit-scrollbar {
     display: none;
   }
   /* The dictation level meter. */
-  .sy-wave > i {
+  .pifi-wave > i {
     width: 2px;
     border-radius: 1px;
     background: currentColor;
-    animation: sy-wave 900ms ease-in-out infinite;
+    animation: pifi-wave 900ms ease-in-out infinite;
   }
-  .sy-wave > i:nth-child(2) {
+  .pifi-wave > i:nth-child(2) {
     animation-delay: 150ms;
   }
-  .sy-wave > i:nth-child(3) {
+  .pifi-wave > i:nth-child(3) {
     animation-delay: 300ms;
   }
-  .sy-wave > i:nth-child(4) {
+  .pifi-wave > i:nth-child(4) {
     animation-delay: 450ms;
   }
 }
 
-@keyframes sy-wave {
+@keyframes pifi-wave {
   50% {
     transform: scaleY(0.4);
   }
 }
 
-@keyframes sy-sheet-in {
+@keyframes pifi-sheet-in {
   from {
     transform: translateY(100%);
   }
 }
-@keyframes sy-drawer-in {
+@keyframes pifi-drawer-in {
   from {
     transform: translateX(100%);
   }
 }
-@keyframes sy-pop-in {
+@keyframes pifi-pop-in {
   from {
     opacity: 0;
     transform: scale(0.97);
   }
 }
-@keyframes sy-fade-in {
+@keyframes pifi-fade-in {
   from {
     opacity: 0;
   }
 }
-@keyframes sy-slide-from-right {
+@keyframes pifi-slide-from-right {
   from {
     opacity: 0.4;
     transform: translateX(24px);
   }
 }
-@keyframes sy-slide-from-left {
+@keyframes pifi-slide-from-left {
   from {
     opacity: 0.4;
     transform: translateX(-24px);
@@ -379,58 +379,58 @@
     animation: spin 2.4s linear infinite !important;
   }
   /* Short layout slides (the navigation rail) stay animated. */
-  .sy-motion {
+  .pifi-motion {
     /* biome-ignore lint/complexity/noImportantStyles: beats the clamp above */
     transition-duration: 200ms !important;
   }
 }
 
 @layer components {
-  .sy-prose-compact {
+  .pifi-prose-compact {
     font-size: 0.875rem;
     line-height: 1.5rem;
   }
   @media (min-width: 768px) {
-    .sy-prose-compact {
+    .pifi-prose-compact {
       font-size: 15px;
     }
   }
-  .sy-prose-compact > * + * {
+  .pifi-prose-compact > * + * {
     margin-top: 0.5em;
   }
-  .sy-prose-compact h1 {
+  .pifi-prose-compact h1 {
     font-size: 1.0625rem;
   }
-  .sy-prose-compact h2 {
+  .pifi-prose-compact h2 {
     font-size: 1rem;
   }
-  .sy-prose-compact h2[data-active="true"] {
+  .pifi-prose-compact h2[data-active="true"] {
     margin-left: -0.5rem;
     padding: 0.15em 0.5rem;
     border-radius: 0.375rem;
-    background: var(--sy-accent-soft);
-    box-shadow: inset 3px 0 0 var(--sy-accent);
+    background: var(--pifi-accent-soft);
+    box-shadow: inset 3px 0 0 var(--pifi-accent);
   }
-  .sy-prose-compact h3,
-  .sy-prose-compact h4 {
+  .pifi-prose-compact h3,
+  .pifi-prose-compact h4 {
     font-size: 0.9375rem;
   }
-  .sy-prose-compact h1,
-  .sy-prose-compact h2,
-  .sy-prose-compact h3,
-  .sy-prose-compact h4 {
+  .pifi-prose-compact h1,
+  .pifi-prose-compact h2,
+  .pifi-prose-compact h3,
+  .pifi-prose-compact h4 {
     margin-top: 1.1em;
     font-weight: 600;
   }
-  .sy-prose-compact ul,
-  .sy-prose-compact ol {
+  .pifi-prose-compact ul,
+  .pifi-prose-compact ol {
     padding-left: 1.2em;
   }
-  .sy-code span[style] {
+  .pifi-code span[style] {
     color: var(--shiki-light);
   }
   @media (prefers-color-scheme: dark) {
-    .sy-code span[style] {
+    .pifi-code span[style] {
       color: var(--shiki-dark);
     }
   }

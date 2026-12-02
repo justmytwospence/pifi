@@ -708,7 +708,7 @@ function DeleteTask({ task, onDeleted }: { task: Task; onDeleted?: () => void })
 
 /* ------------------------------------------------------------------ */
 
-const feedbackKey = (id: string) => `sy:feedback:${id}`;
+const feedbackKey = (id: string) => `pifi:feedback:${id}`;
 
 /** Review controls: Request changes with feedback, Accept, Start new attempt. */
 export function ReviewPanel({ task }: { task: Task }) {

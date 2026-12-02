@@ -496,14 +496,14 @@ export class Store {
     if (this.depth === 0) throw new Error("savepoint() requires an open transaction");
     const mark = this.pending.length;
     const fnMark = this.afterCommitFns.length;
-    this.db.exec("SAVEPOINT sy_sp");
+    this.db.exec("SAVEPOINT pifi_sp");
     try {
       const value = fn();
-      this.db.exec("RELEASE sy_sp");
+      this.db.exec("RELEASE pifi_sp");
       return { ok: true, value };
     } catch (error) {
-      this.db.exec("ROLLBACK TO sy_sp");
-      this.db.exec("RELEASE sy_sp");
+      this.db.exec("ROLLBACK TO pifi_sp");
+      this.db.exec("RELEASE pifi_sp");
       this.pending.length = mark;
       this.afterCommitFns.length = fnMark;
       return { ok: false, error };

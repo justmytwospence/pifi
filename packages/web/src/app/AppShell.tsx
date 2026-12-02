@@ -123,7 +123,7 @@ function Rail() {
 
   return (
     <div
-      className="sy-motion relative z-30 shrink-0 transition-[width] duration-200 ease-out"
+      className="pifi-motion relative z-30 shrink-0 transition-[width] duration-200 ease-out"
       style={{ width: expanded ? "var(--rail-expanded-width)" : "var(--rail-width)" }}
     >
       <nav
@@ -136,7 +136,7 @@ function Rail() {
           <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-lg" />
           <span
             className={cn(
-              "sy-motion min-w-0 truncate font-semibold transition-opacity duration-200",
+              "pifi-motion min-w-0 truncate font-semibold transition-opacity duration-200",
               expanded ? "opacity-100" : "opacity-0",
             )}
           >
@@ -164,7 +164,7 @@ function Rail() {
                   <Icon aria-hidden className="size-5 shrink-0" />
                   <span
                     className={cn(
-                      "sy-motion min-w-0 flex-1 truncate transition-opacity duration-200",
+                      "pifi-motion min-w-0 flex-1 truncate transition-opacity duration-200",
                       expanded ? "opacity-100" : "opacity-0",
                     )}
                   >
@@ -224,7 +224,7 @@ function Rail() {
             </span>
             <span
               className={cn(
-                "sy-motion min-w-0 truncate transition-opacity duration-200",
+                "pifi-motion min-w-0 truncate transition-opacity duration-200",
                 expanded ? "opacity-100" : "opacity-0",
               )}
             >
@@ -246,7 +246,7 @@ function Rail() {
             )}
             <span
               className={cn(
-                "sy-motion min-w-0 truncate transition-opacity duration-200",
+                "pifi-motion min-w-0 truncate transition-opacity duration-200",
                 expanded ? "opacity-100" : "opacity-0",
               )}
             >
@@ -318,7 +318,7 @@ function BottomNav() {
         <span
           ref={thumb}
           aria-hidden
-          className="sy-motion pointer-events-none absolute top-1 bottom-1 left-0 rounded-full bg-text opacity-0"
+          className="pifi-motion pointer-events-none absolute top-1 bottom-1 left-0 rounded-full bg-text opacity-0"
         />
         {[
           ...nav.bar,

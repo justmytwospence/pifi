@@ -92,7 +92,7 @@ export const Markdown = memo(function Markdown({
       }
     : undefined;
   return (
-    <div className={cn("sy-prose text-sm", className)}>
+    <div className={cn("pifi-prose text-sm", className)}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={externalComponents ?? render}>
         {text}
       </ReactMarkdown>

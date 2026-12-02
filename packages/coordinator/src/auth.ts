@@ -8,7 +8,7 @@ import type { EventHub } from "./event-hub.js";
 import { matchesTrustedOrigin } from "./origins.js";
 import type { Store } from "./store.js";
 
-export const DEVICE_COOKIE = "sy_device";
+export const DEVICE_COOKIE = "pifi_device";
 export const CSRF_HEADER = "x-pifi-request";
 export const ADMIN_DEVICE_ID = "dev_localadmin";
 export const DEVICE_ENROLLMENT_TTL_MS = 10 * 60_000;
@@ -370,7 +370,7 @@ export class Auth {
   }
 }
 
-/** Every `sy_device` value in a Cookie header, in the order the browser sent them. */
+/** Every `pifi_device` value in a Cookie header, in the order the browser sent them. */
 function deviceCookies(header: string | undefined): string[] {
   if (!header) return [];
   const out: string[] = [];

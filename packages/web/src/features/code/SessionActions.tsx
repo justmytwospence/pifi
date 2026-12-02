@@ -202,7 +202,7 @@ export function useSessionActions(ctx: SessionContext): SessionActions {
             <Button
               variant="primary"
               type="submit"
-              form="sy-rename-form"
+              form="pifi-rename-form"
               busy={rename.busy}
               disabled={!title.trim()}
             >
@@ -212,7 +212,7 @@ export function useSessionActions(ctx: SessionContext): SessionActions {
         }
       >
         <form
-          id="sy-rename-form"
+          id="pifi-rename-form"
           onSubmit={(e) => {
             e.preventDefault();
             if (!title.trim()) return;
@@ -220,9 +220,9 @@ export function useSessionActions(ctx: SessionContext): SessionActions {
           }}
           className="flex flex-col gap-2"
         >
-          <Field id="sy-rename-input" label="Title">
+          <Field id="pifi-rename-input" label="Title">
             <TextInput
-              id="sy-rename-input"
+              id="pifi-rename-input"
               value={title}
               maxLength={200}
               onChange={(e) => setTitle(e.target.value)}

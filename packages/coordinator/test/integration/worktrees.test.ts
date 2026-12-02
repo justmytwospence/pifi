@@ -11,7 +11,7 @@ describe("worktrees via the API", { timeout: 120_000 }, () => {
   let env: Integration;
   let external: string;
   beforeAll(async () => {
-    external = join(tempDir("sy-int-ext-"), "ext-wt");
+    external = join(tempDir("pifi-int-ext-"), "ext-wt");
     env = await Integration.create();
   });
   afterAll(async () => {

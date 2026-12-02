@@ -122,7 +122,7 @@ describe("OIDC owner sign-in", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/sessions");
     const cookie = res.headers.get("set-cookie")!;
-    expect(cookie).toMatch(/^sy_device=/);
+    expect(cookie).toMatch(/^pifi_device=/);
     const me = await t!.api("GET", "/api/me", { cookie: cookie.split(";")[0]! });
     expect(me.body.device).toMatchObject({ name: "Laptop", kind: "browser", enrolledVia: "oidc" });
     expect(idp!.tokenRequests[0]).toEqual({

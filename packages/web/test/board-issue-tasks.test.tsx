@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function form(draft: Record<string, unknown>) {
-  saved.set("sy:new-task-draft", JSON.stringify(draft));
+  saved.set("pifi:new-task-draft", JSON.stringify(draft));
   return renderToStaticMarkup(
     <NewTaskForm defaultProjectId="prj_1" onCreated={() => {}} onCancel={() => {}} />,
   );

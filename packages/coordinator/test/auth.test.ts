@@ -255,7 +255,7 @@ describe("enrollment", () => {
     expect(r.status).toBe(201);
     expect(r.body.credential).toBe("");
     const cookie = r.headers.get("set-cookie")!;
-    expect(cookie).toMatch(/^sy_device=/);
+    expect(cookie).toMatch(/^pifi_device=/);
     expect(cookie).toMatch(/HttpOnly/i);
     expect(cookie).toMatch(/SameSite=Strict/i);
     expect(cookie).not.toMatch(/Secure/i);
@@ -289,9 +289,9 @@ describe("shared domain", () => {
     const cookies = r.headers.getSetCookie();
     const shared = cookies.find((c) => /Domain=pifi\.example\.com/i.test(c));
     const hostOnly = cookies.find((c) => !/Domain=/i.test(c));
-    expect(shared).toMatch(/^sy_device=[^;]+/);
+    expect(shared).toMatch(/^pifi_device=[^;]+/);
     expect(shared).toMatch(/Secure/i);
-    expect(hostOnly).toMatch(/^sy_device=;/);
+    expect(hostOnly).toMatch(/^pifi_device=;/);
     expect(hostOnly).toMatch(/Expires=Thu, 01 Jan 1970/i);
   });
 
@@ -303,11 +303,11 @@ describe("shared domain", () => {
     });
     const live = r.headers
       .getSetCookie()
-      .map((c) => c.match(/^sy_device=([^;]+)/)?.[1])
+      .map((c) => c.match(/^pifi_device=([^;]+)/)?.[1])
       .find(Boolean);
-    const me = await t.api("GET", "/api/me", { cookie: `sy_device=stale; sy_device=${live}` });
+    const me = await t.api("GET", "/api/me", { cookie: `pifi_device=stale; pifi_device=${live}` });
     expect(me.status).toBe(200);
-    const bad = await t.api("GET", "/api/me", { cookie: "sy_device=stale; sy_device=old" });
+    const bad = await t.api("GET", "/api/me", { cookie: "pifi_device=stale; pifi_device=old" });
     expect(bad.status).toBe(401);
   });
 

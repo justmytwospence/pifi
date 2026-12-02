@@ -42,7 +42,7 @@ function shape(kind: GlyphKind): ReactNode {
             textAnchor="middle"
             fontSize={10}
             fontWeight={700}
-            fill="var(--sy-bg)"
+            fill="var(--pifi-bg)"
             fontFamily="system-ui, sans-serif"
           >
             {kind === "failed" ? "!" : "?"}

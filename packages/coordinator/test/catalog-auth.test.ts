@@ -38,7 +38,7 @@ it("requires the existing device and CSRF boundary for catalog writes", async ()
   t = await startCoordinator({ repositoryProvider: provider });
   const url = "/api/catalog/connections";
   expect((await t.api("GET", url)).status).toBe(401);
-  const cookie = `sy_device=${t.c.adminToken}`;
+  const cookie = `pifi_device=${t.c.adminToken}`;
   expect((await t.api("POST", `${url}/begin`, { cookie, body: {} })).status).toBe(403);
   const begin = await t.api("POST", `${url}/begin`, {
     cookie,

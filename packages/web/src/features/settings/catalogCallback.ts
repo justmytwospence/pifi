@@ -1,5 +1,5 @@
 export const CATALOG_CALLBACK_PATH = "/settings/projects/connect/callback";
-const KEY = "sy_catalog_oauth_callback";
+const KEY = "pifi_catalog_oauth_callback";
 
 export function captureCatalogCallback(): void {
   if (typeof window === "undefined" || window.location.pathname !== CATALOG_CALLBACK_PATH) return;

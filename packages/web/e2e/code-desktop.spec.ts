@@ -540,7 +540,7 @@ test.describe("desktop coding view", () => {
       await expect(code).toBeVisible();
       await expect(code).toContainText("export const short = 1;");
       await expect
-        .poll(() => code.locator(".sy-code span[style], span[style]").count())
+        .poll(() => code.locator(".pifi-code span[style], span[style]").count())
         .toBeGreaterThan(0);
       await inspector.getByRole("button", { name: "Wrap lines" }).click();
       await expect(inspector.getByRole("button", { name: "Don't wrap lines" })).toHaveAttribute(

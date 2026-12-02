@@ -42,7 +42,7 @@ export function Checkbox({
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
           aria-describedby={descId ?? rest["aria-describedby"]}
-          className="size-4 shrink-0 accent-[var(--sy-accent)]"
+          className="size-4 shrink-0 accent-[var(--pifi-accent)]"
         />
         <span className={cn("min-w-0", !!description && "font-medium")}>{label}</span>
       </label>

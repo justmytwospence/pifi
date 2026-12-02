@@ -313,7 +313,7 @@ describe("terminal presence", () => {
 
 describe("static web", () => {
   it("serves webDist with SPA fallback and JSON 404s for API paths", async () => {
-    const web = tempDir("sy-web-");
+    const web = tempDir("pifi-web-");
     mkdirSync(join(web, "assets"));
     writeFileSync(join(web, "index.html"), "<!doctype html><title>PiFi</title>");
     writeFileSync(join(web, "assets", "app.js"), "console.log(1)");

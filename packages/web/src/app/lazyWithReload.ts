@@ -1,7 +1,7 @@
 import { type ComponentType, lazy } from "react";
 import { flushAllDrafts } from "../drafts";
 
-export const CHUNK_RELOAD_KEY = "sy:chunk-reload-at";
+export const CHUNK_RELOAD_KEY = "pifi:chunk-reload-at";
 export const CHUNK_RELOAD_WINDOW_MS = 10_000;
 
 /** True (and records it) unless we already reloaded for a chunk error within the window. */

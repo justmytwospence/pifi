@@ -68,7 +68,7 @@ import { HistorySection, PreviewPanel, SummaryPanel, WebhookSection } from "./pa
 
 const LIST_PATH = "/automations";
 const editPath = (id: string) => `/automations/${encodeURIComponent(id)}`;
-const DRAFT_KEY = "sy:automation-draft";
+const DRAFT_KEY = "pifi:automation-draft";
 
 type LoadState =
   | { status: "idle" | "loading" }

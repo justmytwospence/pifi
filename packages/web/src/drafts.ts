@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * Drafts survive navigation, transient errors and reconnects (spec 18).
  */
 
-const DRAFT_PREFIX = "sy:draft:";
-const REVIEW_PREFIX = "sy:review:";
-const REPLY_PREFIX = "sy:replynotes:";
+const DRAFT_PREFIX = "pifi:draft:";
+const REVIEW_PREFIX = "pifi:review:";
+const REPLY_PREFIX = "pifi:replynotes:";
 export const DRAFT_DEBOUNCE_MS = 300;
 
 function read(key: string): string | null {

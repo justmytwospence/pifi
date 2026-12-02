@@ -27,8 +27,8 @@ export const useAuth = create<AuthStore>()(() => ({
   signedOutReason: null,
 }));
 
-const ME_KEY = "sy:me";
-const RETURN_KEY = "sy:returnTo";
+const ME_KEY = "pifi:me";
+const RETURN_KEY = "pifi:returnTo";
 
 let stopPresence: (() => void) | null = null;
 

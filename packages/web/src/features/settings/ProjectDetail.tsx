@@ -303,7 +303,7 @@ function ProjectForm({
                 checked={sharing === value}
                 onChange={() => setSharing(value)}
                 aria-describedby={`${ids}-sharing-${value}-desc`}
-                className="tap mt-0.5 size-5 shrink-0 accent-[var(--sy-accent)]"
+                className="tap mt-0.5 size-5 shrink-0 accent-[var(--pifi-accent)]"
               />
               <label htmlFor={`${ids}-sharing-${value}`} className="min-w-0 text-sm">
                 <span className="block font-medium">{label}</span>

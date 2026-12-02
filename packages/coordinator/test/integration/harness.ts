@@ -228,7 +228,7 @@ export interface Device {
   name: string;
   /** Bearer credential (terminal/cli). */
   credential: string | null;
-  /** `sy_device=<credential>` (browser/pwa). */
+  /** `pifi_device=<credential>` (browser/pwa). */
   cookie: string | null;
 }
 
@@ -350,7 +350,7 @@ export interface IntegrationOptions {
 
 export class Integration {
   c!: Coordinator;
-  readonly dataDir = tempDir("sy-int-coord-");
+  readonly dataDir = tempDir("pifi-int-coord-");
   readonly terminalScope = makeRuntimeTerminalScope(PiTerminalProcess);
   readonly stateDir = this.terminalScope.root;
   readonly configPath: string;

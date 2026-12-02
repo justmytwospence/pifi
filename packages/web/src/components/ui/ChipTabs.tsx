@@ -69,7 +69,7 @@ export function ChipTabs<T extends string>({
       }
       className={cn(
         "flex min-w-0 items-center gap-1.5",
-        wrap ? "flex-wrap gap-y-0.5" : "sy-scroll-x",
+        wrap ? "flex-wrap gap-y-0.5" : "pifi-scroll-x",
         className,
       )}
       onKeyDown={(e) => {

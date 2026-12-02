@@ -70,7 +70,7 @@ function Surface({
       )}
     >
       <div
-        className="sy-fade-in absolute inset-0 bg-overlay"
+        className="pifi-fade-in absolute inset-0 bg-overlay"
         aria-hidden
         onClick={dismissOnBackdrop ? onClose : undefined}
       />
@@ -84,9 +84,9 @@ function Surface({
         style={style}
         className={cn(
           "relative flex flex-col bg-surface text-text shadow-pop outline-none",
-          placement === "bottom" && "sy-sheet-in",
-          placement === "right" && "sy-drawer-in",
-          placement === "center" && "sy-pop-in",
+          placement === "bottom" && "pifi-sheet-in",
+          placement === "right" && "pifi-drawer-in",
+          placement === "center" && "pifi-pop-in",
           placement === "right" && "h-full max-w-full border-l border-border safe-pt safe-pb",
           placement === "bottom" &&
             (fullHeight

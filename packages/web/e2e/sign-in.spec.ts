@@ -85,7 +85,7 @@ async function virtualAuthenticator(
 }
 
 async function hasDeviceCookie(context: BrowserContext): Promise<boolean> {
-  return (await context.cookies()).some((c) => c.name === "sy_device" && c.httpOnly);
+  return (await context.cookies()).some((c) => c.name === "pifi_device" && c.httpOnly);
 }
 
 /** Signed in: the app shell is up, /sign-in is gone and the coordinator knows this device. */

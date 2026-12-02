@@ -1148,7 +1148,7 @@ function SessionRow({
         className={cn(
           "flex h-[60px] min-w-0 items-center gap-3 rounded-lg px-2 outline-offset-[-2px] pointer-fine:h-[52px]",
           selected ? "bg-surface-2" : "hover:bg-surface",
-          swipeable && cn(LONG_PRESS_CLASS, "sy-press-row"),
+          swipeable && cn(LONG_PRESS_CLASS, "pifi-press-row"),
         )}
       >
         <SessionRowContent

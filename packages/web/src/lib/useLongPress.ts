@@ -3,7 +3,7 @@ import { SLOP } from "./gestures";
 import { haptic } from "./haptics";
 
 /** Stops the browser's own selection and link callout so a long-press can open our actions. */
-export const LONG_PRESS_CLASS = "sy-pressable select-none [-webkit-touch-callout:none]";
+export const LONG_PRESS_CLASS = "pifi-pressable select-none [-webkit-touch-callout:none]";
 
 const RECENT_MS = 800;
 /** A hold starts to show (the element sinks) after this, so a quick tap never flickers. */

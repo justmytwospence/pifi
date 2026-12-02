@@ -70,7 +70,7 @@ function session(id: string, at: string): Session {
 
 describe("directed message quota after a coordinator database restart", () => {
   it("retains the pair's rolling minute usage and expires only the rows at the boundary", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "sy-message-quota-"));
+    const dir = mkdtempSync(join(tmpdir(), "pifi-message-quota-"));
     directories.push(dir);
     const path = join(dir, "coordinator.sqlite");
     const start = Date.parse("2026-01-01T00:00:00.000Z");

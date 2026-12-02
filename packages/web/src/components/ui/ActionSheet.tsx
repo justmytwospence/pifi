@@ -75,14 +75,14 @@ export function ActionSheet({
   const groups = groupItems(items);
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <div className="sy-fade-in absolute inset-0 bg-overlay" aria-hidden onClick={onClose} />
+      <div className="pifi-fade-in absolute inset-0 bg-overlay" aria-hidden onClick={onClose} />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className="sy-sheet-in relative flex max-h-[85dvh] w-full max-w-md flex-col gap-2 px-2 pb-[calc(var(--safe-bottom)+0.5rem)] outline-none select-none [-webkit-touch-callout:none]"
+        className="pifi-sheet-in relative flex max-h-[85dvh] w-full max-w-md flex-col gap-2 px-2 pb-[calc(var(--safe-bottom)+0.5rem)] outline-none select-none [-webkit-touch-callout:none]"
       >
         <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-pop">
           <div className="flex shrink-0 justify-center pt-2 pb-1" aria-hidden>

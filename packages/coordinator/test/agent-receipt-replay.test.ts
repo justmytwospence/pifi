@@ -167,7 +167,7 @@ function expectNoCallbacks() {
 
 beforeEach(async () => {
   now = start;
-  directory = mkdtempSync(join(tmpdir(), "sy-receipt-replay-"));
+  directory = mkdtempSync(join(tmpdir(), "pifi-receipt-replay-"));
   path = join(directory, "coordinator.sqlite");
   open();
   store.hosts.upsert(

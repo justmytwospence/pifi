@@ -10,7 +10,7 @@ import { Integration, steps, tempDir, waitFor } from "./harness.js";
  * running the checks again, and the task reaches Review once.
  */
 describe("coordinator restart while checking", { timeout: 180_000 }, () => {
-  const marks = tempDir("sy-int-checks-");
+  const marks = tempDir("pifi-int-checks-");
   const counter = join(marks, "runs.txt");
   let env: Integration;
   beforeAll(async () => {

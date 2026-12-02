@@ -10,7 +10,7 @@ import { cn } from "../../lib/cn";
 /** Shared look of text controls: border, focus ring, invalid and disabled states. */
 export const CONTROL_CLASSES = cn(
   "rounded-md border border-border bg-surface text-base text-text placeholder:text-subtle md:text-sm",
-  "outline-none focus:border-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-[var(--sy-focus)]",
+  "outline-none focus:border-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-0 focus-visible:outline-[var(--pifi-focus)]",
   "aria-[invalid=true]:border-danger aria-[invalid=true]:focus:border-danger",
   "disabled:cursor-not-allowed disabled:opacity-55",
 );

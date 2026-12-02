@@ -6,7 +6,7 @@ import { handleNavigationAction } from "./navigation";
 import { usePalette } from "./registry";
 import { matchNavigationKey, matchShortcut } from "./shortcuts";
 
-export const TOGGLE_TERMINAL_EVENT = "sy:toggle-terminal";
+export const TOGGLE_TERMINAL_EVENT = "pifi:toggle-terminal";
 
 function editable(target: Element | null): boolean {
   return !!target?.closest(

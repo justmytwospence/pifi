@@ -110,7 +110,7 @@ export function PageLoading({ label = "Loading…" }: { label?: string }) {
     <div
       role="status"
       aria-live="polite"
-      className="sy-fade-in flex h-full min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6"
+      className="pifi-fade-in flex h-full min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6"
     >
       <img src="/icon.svg" alt="" className="size-11 rounded-xl motion-safe:animate-pulse" />
       <span className="text-xs text-subtle">{label}</span>
@@ -125,7 +125,7 @@ const WIDTHS = ["62%", "44%", "78%", "53%", "70%", "38%", "66%", "48%"];
 /** A list that is loading, drawn as the rows it will become (the session and attention lists). */
 export function ListLoading({ label, rows = 6 }: { label: string; rows?: number }) {
   return (
-    <div role="status" aria-live="polite" className="sy-fade-in flex min-w-0 flex-col">
+    <div role="status" aria-live="polite" className="pifi-fade-in flex min-w-0 flex-col">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, i) => (
         <div
@@ -152,7 +152,7 @@ export function ListLoading({ label, rows = 6 }: { label: string; rows?: number 
 /** A board column that is loading, drawn as the cards it will hold. */
 export function CardsLoading({ label, cards = 4 }: { label: string; cards?: number }) {
   return (
-    <div role="status" aria-live="polite" className="sy-fade-in flex min-w-0 flex-col gap-2">
+    <div role="status" aria-live="polite" className="pifi-fade-in flex min-w-0 flex-col gap-2">
       <span className="sr-only">{label}</span>
       {Array.from({ length: cards }, (_, i) => (
         <div
@@ -185,7 +185,7 @@ export function TranscriptLoading({ label }: { label: string }) {
     <div
       role="status"
       aria-live="polite"
-      className="sy-fade-in mx-auto flex w-full max-w-[80ch] min-w-0 flex-col gap-6 py-2"
+      className="pifi-fade-in mx-auto flex w-full max-w-[80ch] min-w-0 flex-col gap-6 py-2"
     >
       <span className="sr-only">{label}</span>
       {[0, 1].map((turn) => (

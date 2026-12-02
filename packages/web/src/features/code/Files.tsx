@@ -480,7 +480,7 @@ function FilePreview({
     void copyText(value, "Copied");
   };
   const checkerboard =
-    "flex justify-center bg-[conic-gradient(var(--sy-surface-2)_25%,var(--sy-surface)_0_50%,var(--sy-surface-2)_0_75%,var(--sy-surface)_0)] bg-[length:16px_16px] p-4";
+    "flex justify-center bg-[conic-gradient(var(--pifi-surface-2)_25%,var(--pifi-surface)_0_50%,var(--pifi-surface-2)_0_75%,var(--pifi-surface)_0)] bg-[length:16px_16px] p-4";
 
   let body: React.ReactNode;
   if (loading) body = <LoadingState label="Loading file…" />;

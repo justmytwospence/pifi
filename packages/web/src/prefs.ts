@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 /**
- * Per-device preferences persisted under `sy:prefs` (spec 10: filters,
+ * Per-device preferences persisted under `pifi:prefs` (spec 10: filters,
  * selected project, pane sizes and last session persist per device).
  */
 
@@ -94,7 +94,7 @@ export const usePrefs = create<PrefsStore>()(
       setFilter: (view, value) => set((s) => ({ filters: { ...s.filters, [view]: value } })),
     }),
     {
-      name: "sy:prefs",
+      name: "pifi:prefs",
       version: 2,
       migrate: (persisted, version) => migratePrefs(persisted, version) as PrefsStore,
       storage: createJSONStorage(() => localStorage),

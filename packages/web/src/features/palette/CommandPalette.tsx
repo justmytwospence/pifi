@@ -10,7 +10,7 @@ import { type PaletteItem, usePalette } from "./registry";
 import { formatShortcut, paletteNavigationDelta, SHORTCUTS } from "./shortcuts";
 import { useGlobalItems } from "./useGlobalItems";
 
-const RECENT_KEY = "sy:palette:recent";
+const RECENT_KEY = "pifi:palette:recent";
 
 function loadRecent(): string[] {
   try {

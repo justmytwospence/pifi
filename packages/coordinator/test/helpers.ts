@@ -50,7 +50,7 @@ export interface ApiResult {
   headers: Headers;
 }
 
-export function tempDir(prefix = "sy-coord-"): string {
+export function tempDir(prefix = "pifi-coord-"): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 

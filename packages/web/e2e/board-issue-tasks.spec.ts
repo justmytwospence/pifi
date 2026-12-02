@@ -2,7 +2,7 @@ import { createTask, expect, test, uid } from "./support";
 
 const issueUrl = "https://github.com/Owner/Repo/issues/17";
 const launchPrompt = `Work on GitHub issue ${issueUrl}.`;
-const draftKey = "sy:new-task-draft";
+const draftKey = "pifi:new-task-draft";
 
 test.describe("issue task creation", () => {
   test.beforeEach(async ({ signIn, page }) => {

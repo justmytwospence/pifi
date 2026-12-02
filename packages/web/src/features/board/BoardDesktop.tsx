@@ -541,7 +541,7 @@ function DraggableCard({
     cardProps: { onPointerDown },
     handleProps: { ...drag.attributes, onKeyDown },
     dragging: drag.isDragging,
-    style: drop.isOver ? { boxShadow: "0 -3px 0 0 var(--sy-accent)" } : undefined,
+    style: drop.isOver ? { boxShadow: "0 -3px 0 0 var(--pifi-accent)" } : undefined,
   };
   return (
     <TaskCard

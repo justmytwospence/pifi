@@ -231,7 +231,7 @@ describe("atomic task completion captures", () => {
   });
 
   it("retains committed frozen captures across restart and delivers without resolving a null sender", async () => {
-    const path = join(tempDir("sy-completions-"), "db.sqlite");
+    const path = join(tempDir("pifi-completions-"), "db.sqlite");
     const h = setup(path);
     h.store.putTask({ ...h.store.tasks.require("child"), state: "review" });
     const frozen = h.snapshots();

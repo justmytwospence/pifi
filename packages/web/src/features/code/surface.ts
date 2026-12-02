@@ -13,7 +13,7 @@ export function canUseTerminal(session: Session, host: Host | undefined): boolea
 
 /** Per-session Chat/Terminal choice, kept in localStorage. */
 export function useSessionSurface(sessionId: string): [Surface, (v: Surface) => void] {
-  const key = `sy:surface:${sessionId}`;
+  const key = `pifi:surface:${sessionId}`;
   const read = (): Surface => {
     try {
       return localStorage.getItem(key) === "terminal" ? "terminal" : "chat";

@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function makeStore(): Store {
-  db = openDb(join(tempDir("sy-store-"), "db.sqlite"));
+  db = openDb(join(tempDir("pifi-store-"), "db.sqlite"));
   migrate(db);
   return new Store(db, new EventHub());
 }

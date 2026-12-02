@@ -136,7 +136,7 @@ describe("host self-enrollment and waiting", { timeout: 60_000 }, () => {
   });
 
   function dir(): string {
-    const d = tempDir("sy-int-wait-");
+    const d = tempDir("pifi-int-wait-");
     dirs.push(d);
     return d;
   }

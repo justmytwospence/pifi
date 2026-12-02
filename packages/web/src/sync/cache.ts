@@ -19,7 +19,7 @@ const STORE = "kv";
 const KEY = "sync";
 const TRANSCRIPTS = "transcripts";
 const MAX_CACHED_TRANSCRIPTS = 50;
-const LS_KEY = "sy:sync-cache";
+const LS_KEY = "pifi:sync-cache";
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 

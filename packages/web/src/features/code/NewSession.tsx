@@ -1194,7 +1194,7 @@ export function NewSessionFlow({
         role="dialog"
         aria-modal="false"
         aria-label="New session"
-        className="sy-fade-in absolute inset-0 z-10 flex min-w-0 flex-col bg-bg"
+        className="pifi-fade-in absolute inset-0 z-10 flex min-w-0 flex-col bg-bg"
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented || busy) return;
           e.stopPropagation();

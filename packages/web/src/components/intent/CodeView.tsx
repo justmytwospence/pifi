@@ -20,7 +20,7 @@ export function CodeView({
     <section
       aria-label="File contents"
       className={cn(
-        "sy-code min-w-0 overflow-auto overscroll-contain bg-surface-2 py-2 font-mono text-xs leading-5",
+        "pifi-code min-w-0 overflow-auto overscroll-contain bg-surface-2 py-2 font-mono text-xs leading-5",
         className,
       )}
     >
