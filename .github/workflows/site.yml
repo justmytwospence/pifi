@@ -72,4 +72,5 @@ jobs:
             echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set; not deploying."
             exit 0
           fi
+          npx --yes wrangler@4 pages project create pifi-site --production-branch main || echo "::notice::pifi-site exists or could not be created; the deploy below fails if it is missing"
           npx --yes wrangler@4 pages deploy dist --project-name pifi-site --branch "$BRANCH" --commit-hash "$GITHUB_SHA"

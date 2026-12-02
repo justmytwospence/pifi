@@ -229,16 +229,16 @@ importers:
 
   packages/adapter-examples:
     dependencies:
-      '@switchyard/adapter-sdk':
+      '@pifi/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
 
   packages/adapter-sdk:
     dependencies:
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
       semver:
@@ -254,28 +254,28 @@ importers:
 
   packages/catalog-github:
     dependencies:
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
 
   packages/cli:
     dependencies:
-      '@switchyard/catalog-github':
+      '@pifi/catalog-github':
         specifier: workspace:*
         version: link:../catalog-github
-      '@switchyard/coordinator':
+      '@pifi/coordinator':
         specifier: workspace:*
         version: link:../coordinator
-      '@switchyard/host-agent':
+      '@pifi/host-agent':
         specifier: workspace:*
         version: link:../host-agent
-      '@switchyard/pi-runtime':
+      '@pifi/pi-runtime':
         specifier: workspace:*
         version: link:../pi-runtime
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@switchyard/terminal':
+      '@pifi/terminal':
         specifier: workspace:*
         version: link:../terminal
       commander:
@@ -291,7 +291,7 @@ importers:
 
   packages/client:
     dependencies:
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
       ws:
@@ -319,12 +319,12 @@ importers:
       '@marcbachmann/cel-js':
         specifier: 8.0.0
         version: 8.0.0
+      '@pifi/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@simplewebauthn/server':
         specifier: ^14.0.3
         version: 14.0.3
-      '@switchyard/protocol':
-        specifier: workspace:*
-        version: link:../protocol
       croner:
         specifier: ^11.0.0
         version: 11.0.0
@@ -350,10 +350,10 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@switchyard/host-agent':
+      '@pifi/host-agent':
         specifier: workspace:*
         version: link:../host-agent
-      '@switchyard/test-fixtures':
+      '@pifi/test-fixtures':
         specifier: workspace:*
         version: link:../test-fixtures
       '@types/qrcode':
@@ -368,13 +368,13 @@ importers:
 
   packages/host-agent:
     dependencies:
-      '@switchyard/adapter-sdk':
+      '@pifi/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
-      '@switchyard/pi-runtime':
+      '@pifi/pi-runtime':
         specifier: workspace:*
         version: link:../pi-runtime
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
       pino:
@@ -390,7 +390,7 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@switchyard/test-fixtures':
+      '@pifi/test-fixtures':
         specifier: workspace:*
         version: link:../test-fixtures
       '@types/ws':
@@ -399,7 +399,7 @@ importers:
 
   packages/pi-runtime:
     dependencies:
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@xterm/addon-serialize':
@@ -415,7 +415,7 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@switchyard/test-fixtures':
+      '@pifi/test-fixtures':
         specifier: workspace:*
         version: link:../test-fixtures
       '@types/semver':
@@ -437,10 +437,10 @@ importers:
 
   packages/terminal:
     dependencies:
-      '@switchyard/client':
+      '@pifi/client':
         specifier: workspace:*
         version: link:../client
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
       ws:
@@ -453,7 +453,7 @@ importers:
 
   packages/test-fixtures:
     dependencies:
-      '@switchyard/protocol':
+      '@pifi/protocol':
         specifier: workspace:*
         version: link:../protocol
     devDependencies:
@@ -466,12 +466,12 @@ importers:
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@pifi/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@simplewebauthn/browser':
         specifier: ^14.0.0
         version: 14.0.0
-      '@switchyard/protocol':
-        specifier: workspace:*
-        version: link:../protocol
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
