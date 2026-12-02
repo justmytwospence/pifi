@@ -125,7 +125,7 @@ const DOWN = "\x1b[B";
 
 describe("fuzzy matching", () => {
   it("matches subsequences, preferring word starts and runs", () => {
-    expect(fuzzyMatch("swy", "pifi")?.positions).toEqual([0, 1, 6]);
+    expect(fuzzyMatch("pfi", "pifi")?.positions).toEqual([0, 2, 3]);
     expect(fuzzyMatch("xyz", "pifi")).toBeNull();
     expect(fuzzyMatch("mon pymc", "pymc-monitor")).not.toBeNull();
     const ranked = filterItems(
@@ -275,7 +275,7 @@ describe("chooseSession", () => {
   });
 
   it("picks an existing workspace and a title", async () => {
-    const io = fakeIO([..."swi", ENTER, ..."login", ENTER, ..."Fix it", ENTER]);
+    const io = fakeIO([..."pif", ENTER, ..."login", ENTER, ..."Fix it", ENTER]);
     const choice = await chooseSession(state(), new Screen(io));
     expect(choice).toEqual({
       projectId: "prj_sy",
@@ -286,22 +286,22 @@ describe("chooseSession", () => {
 
   it("asks for a branch when the new-worktree entry is chosen without a query", async () => {
     // pifi: two workspaces, then the new-worktree entry.
-    const io = fakeIO([..."swi", ENTER, DOWN, DOWN, ENTER, ENTER, ..."x y", ENTER, ENTER]);
+    const io = fakeIO([..."pif", ENTER, DOWN, DOWN, ENTER, ENTER, ..."x y", ENTER, ENTER]);
     const screen = new Screen(io);
     const choice = await chooseSession(state(), screen);
     expect(choice?.workspace).toEqual({ checkoutId: "chk_sy", newBranch: "x-y" });
   });
 
   it("goes back a step on Esc and returns null from the first step", async () => {
-    const back = fakeIO([..."swi", ENTER, ESC, ESC]);
+    const back = fakeIO([..."pif", ENTER, ESC, ESC]);
     expect(await chooseSession(state(), new Screen(back))).toBeNull();
-    // Back from the workspace step keeps the project query: "swi" + "\x7f" -> "sw".
-    const restore = fakeIO([..."swi", ENTER, ..."log", ESC, "\x7f", ENTER, ENTER, ENTER]);
+    // Back from the workspace step keeps the project query: "pif" + "\x7f" -> "pi".
+    const restore = fakeIO([..."pif", ENTER, ..."log", ESC, "\x7f", ENTER, ENTER, ENTER]);
     expect(await chooseSession(state(), new Screen(restore))).toEqual({
       projectId: "prj_sy",
       workspace: { existingId: "wsp_feat" },
     });
-    const cancel = fakeIO([..."swi", ENTER, "\x03"]);
+    const cancel = fakeIO([..."pif", ENTER, "\x03"]);
     expect(await chooseSession(state(), new Screen(cancel))).toBeNull();
   });
 
