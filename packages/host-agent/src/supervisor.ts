@@ -1784,11 +1784,9 @@ export class SessionSupervisor {
     const blocked = this.adapterReloadBlock(l);
     if (blocked) throw new PiFiError("conflict", blocked);
     const snapshot = await ms.resources();
-    if (snapshot.hasEditorDraft || snapshot.pendingDialogs > 0)
-      throw new PiFiError(
-        "conflict",
-        "Clear the terminal draft and answer pending questions before reloading Pi.",
-      );
+    // A terminal draft is carried across the reload by the bridge; an open dialog is not.
+    if (snapshot.pendingDialogs > 0)
+      throw new PiFiError("conflict", "Answer Pi's open question before reloading it.");
     const changed = this.adapterReloadBlock(l);
     if (changed) throw new PiFiError("conflict", changed);
     l.adapterMaintenance = true;

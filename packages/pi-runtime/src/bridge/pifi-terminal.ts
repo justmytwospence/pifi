@@ -111,6 +111,24 @@ function isCopy(path: string | undefined): boolean {
   }
 }
 
+/** The terminal draft across a PiFi-requested reload (the bridge itself is reloaded). */
+const RELOAD_DRAFT = Symbol.for("pifi.terminal.reloadDraft");
+
+function restoreReloadDraft(c: any): void {
+  const g = globalThis as Record<symbol, unknown>;
+  const draft = g[RELOAD_DRAFT];
+  delete g[RELOAD_DRAFT];
+  if (typeof draft !== "string") return;
+  // After the reload has put its editor back; never over text typed meanwhile.
+  setTimeout(() => {
+    try {
+      if (!c.ui?.getEditorText?.()) c.ui?.setEditorText?.(draft);
+    } catch {
+      // a stale context: the draft is lost, as before
+    }
+  }, 0);
+}
+
 export default function pifiTerminal(pi: any): void {
   const g = globalThis as any;
   if (g[LOADED]) return;
@@ -788,7 +806,6 @@ export default function pifiTerminal(pi: any): void {
             if (!c.isIdle() || c.hasPendingMessages?.()) return "Wait for Pi to become idle";
             const snapshot = resourceSnapshot(pi, c, nativeDialogs + pending.size);
             if (snapshot.pendingDialogs > 0) return "Answer the open dialog first";
-            if (snapshot.hasEditorDraft) return "Clear the terminal editor draft before reloading";
             return null;
           };
           const error = guard(ctx);
@@ -804,6 +821,15 @@ export default function pifiTerminal(pi: any): void {
               return;
             }
             respond(id, type);
+            // Reloading can replace the editor (extensions' custom editors are reset), so the
+            // terminal draft is carried to the reloaded bridge, which puts it back.
+            try {
+              const draft = c.ui?.getEditorText?.();
+              if (typeof draft === "string" && draft.length > 0)
+                (globalThis as Record<symbol, unknown>)[RELOAD_DRAFT] = draft;
+            } catch {
+              // no draft to carry
+            }
             await c.reload();
             return;
           });
@@ -1062,6 +1088,7 @@ export default function pifiTerminal(pi: any): void {
   on("session_start", (event, c) => {
     ctx = c;
     patchUi(c);
+    if (event?.reason === "reload") restoreReloadDraft(c);
     completer = null;
     try {
       c.ui?.addAutocompleteProvider?.((current: any) => {

@@ -215,12 +215,11 @@ describe("pifi terminal extension", () => {
     });
   });
 
-  it.each(["draft", "unknown draft", "busy", "dialog"])(
+  it.each(["busy", "dialog"])(
     "rejects native reload with %s without queueing a command",
     async (reason) => {
       const { ui } = fakeUi();
-      if (reason !== "unknown draft")
-        ui.getEditorText = () => (reason === "draft" ? "keep this draft" : "");
+      ui.getEditorText = () => "";
       const { pi, ctx } = await load(ui);
       if (reason === "busy") ctx.setIdle(false);
       if (reason === "dialog") pi.emit("ui_prompt_start", { kind: "custom" }, ctx);
@@ -231,24 +230,33 @@ describe("pifi terminal extension", () => {
     },
   );
 
-  it("rechecks the draft at the hidden command boundary", async () => {
+  it("carries the terminal draft across the reload", async () => {
     const { ui } = fakeUi();
-    let draft = "";
-    ui.getEditorText = () => draft;
+    ui.getEditorText = () => "keep this draft";
     const { pi, ctx } = await load(ui);
-    holder.send({ type: "reload", id: "guarded" });
+    holder.send({ type: "reload", id: "r" });
     await until(() => pi.sendUserMessage.mock.calls.length === 1);
-    draft = "typed after the request";
     const command = pi.sendUserMessage.mock.calls[0]![0] as string;
     const reload = vi.fn();
     await pi.registered.get("pifi-internal").handler(command.split(" ")[1], { ...ctx, reload });
-    await until(() => holder.lines.some((l) => l.id === "guarded"));
-    expect(holder.lines.find((l) => l.id === "guarded")).toMatchObject({
-      success: false,
-      error: expect.stringContaining("draft"),
+    await until(() => holder.lines.some((l) => l.id === "r"));
+    expect(holder.lines.find((l) => l.id === "r").success).toBe(true);
+    expect(reload).toHaveBeenCalled();
+    // The reloaded editor starts empty; the bridge puts the draft back.
+    let text = "";
+    const setEditorText = vi.fn((t: string) => {
+      text = t;
     });
-    expect(reload).not.toHaveBeenCalled();
-    expect(draft).toBe("typed after the request");
+    pi.emit(
+      "session_start",
+      { reason: "reload" },
+      {
+        ...ctx,
+        ui: { ...ctx.ui, getEditorText: () => text, setEditorText },
+      },
+    );
+    await until(() => setEditorText.mock.calls.length === 1);
+    expect(text).toBe("keep this draft");
   });
 
   it("does nothing without a control socket", () => {
