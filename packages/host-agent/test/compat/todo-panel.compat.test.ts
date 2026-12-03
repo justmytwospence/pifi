@@ -82,7 +82,7 @@ describe.skipIf(skip !== null)(`todo tracker compat${skip ? ` (${skip})` : ""}`,
       title: "Todo",
       contribution: {
         placement: "composer.tracker",
-        tracker: { count: "0/2", status: "running", step: "writing compat tests" },
+        tracker: { count: "0/2", status: "idle", step: "writing compat tests" },
       },
       node: {
         t: "checklist",
