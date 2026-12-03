@@ -200,6 +200,23 @@ export interface TrackerQuickAction {
   tone?: ActionTone;
 }
 
+/** `adapter.ui.v5`: a tracker's static colour. */
+export type TrackerTone = "neutral" | "accent" | "info" | "success" | "warning" | "danger";
+/** `adapter.ui.v5`: a named icon drawn before a tracker's text. */
+export type TrackerIcon =
+  | "hammer"
+  | "map"
+  | "message-circle"
+  | "list-checks"
+  | "shield"
+  | "zap"
+  | "eye"
+  | "bot"
+  | "terminal"
+  | "git-branch"
+  | "book-open"
+  | "clock";
+
 /** What a `composer.tracker` shows beside its title. */
 export interface TrackerSummary {
   /** Progress or a count: "2/5", "3". At most 32 characters. */
@@ -213,6 +230,10 @@ export interface TrackerSummary {
   quickAction?: TrackerQuickAction;
   /** `adapter.ui.v3`: false = the chip opens nothing. */
   detail?: boolean;
+  /** `adapter.ui.v5`: a static colour for the chip. */
+  tone?: TrackerTone;
+  /** `adapter.ui.v5`: an icon drawn before the chip's text. */
+  icon?: TrackerIcon;
 }
 
 /** Editable prompt or command text offered by a `composer.suggestion` contribution. */
@@ -346,7 +367,8 @@ export type AdapterFeature =
   | "composer.footer.v1"
   | "adapter.ui.v3"
   | "plugin.state.v1"
-  | "adapter.ui.v4";
+  | "adapter.ui.v4"
+  | "adapter.ui.v5";
 
 export interface AdapterContext {
   readonly sessionId: string;

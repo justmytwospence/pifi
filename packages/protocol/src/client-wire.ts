@@ -84,6 +84,8 @@ export const CLIENT_CAPABILITIES = [
   "adapter.ui.v3",
   /** The client shows action outcomes as toasts and binds `keyboard.shortcut` contributions. */
   "adapter.ui.v4",
+  /** The client draws tracker.tone and tracker.icon. */
+  "adapter.ui.v5",
 ] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 

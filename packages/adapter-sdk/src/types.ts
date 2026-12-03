@@ -42,6 +42,8 @@ export const ADAPTER_FEATURES = [
   "plugin.state.v1",
   /** `onAction` may return an `ActionOutcome` (shown as a toast), and the `keyboard.shortcut` placement validates. */
   "adapter.ui.v4",
+  /** `TrackerSummary.tone` and `TrackerSummary.icon` validate. */
+  "adapter.ui.v5",
 ] as const;
 export type AdapterFeature = (typeof ADAPTER_FEATURES)[number];
 

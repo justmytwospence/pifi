@@ -271,7 +271,7 @@ ctx.setContribution("todo", {
 
 Statuses that no adapter presented (`onStatus` returning `true`) show as one tracker named Status, from the host, in place of the Status panel.
 
-The Status Footer colours items from these fields, with no extra contract: a metric tracker (`role: "metric"`) gets a dot and text in the colour of its `status` (`ok` green, `attention` amber, `error` red), a `composer.pill` whose `node` is `text` takes the node's `tone`, and a `progress` node draws its `value` as a small bar (red when `status` is `error`). On the phone the footer is one line that scrolls sideways; on wider screens it wraps.
+The Status Footer colours items from these fields, with no extra contract (an explicit static colour and icon need `adapter.ui.v5`, below): a metric tracker (`role: "metric"`) gets a dot and text in the colour of its `status` (`ok` green, `attention` amber, `error` red), a `composer.pill` whose `node` is `text` takes the node's `tone`, and a `progress` node draws its `value` as a small bar (red when `status` is `error`). On the phone the footer is one line that scrolls sideways; on wider screens it wraps.
 
 ### Logs, action effects and quiet chips (`adapter.ui.v3`)
 
@@ -310,6 +310,15 @@ Check `supports(ctx, "adapter.ui.v4")`; a client without it never shows outcomes
 - **`keyboard.shortcut`**: one `actions` node with exactly one action (effects allowed) plus `keys`, a lowercase Pi key id: modifiers `ctrl`, `alt`, `shift`, `meta` then one key, such as `shift+tab`, `alt+a` or `ctrl+s`. It takes no `actionId`. The shortcut runs while the composer is focused, like the terminal's own keys, but not while an overlay is open, in a terminal or embedded frame, or in a read-only session. PiFi refuses keys of its own (`meta+k`, `ctrl+k`, `alt+k`, `alt+n`, `alt+1`, `alt+2`, `alt+3`, `alt+,`, `alt+t`, and `ctrl+j`, `ctrl+n`, `ctrl+p`, which move through the composer's completion list), plain Enter and Escape, and any key without `ctrl`, `alt` or `meta` except `shift+tab`. The help overlay lists the open session's shortcuts.
 
 A client without the feature never binds a shortcut and ignores outcomes.
+
+### Tracker colour and icon (`adapter.ui.v5`)
+
+Check `supports(ctx, "adapter.ui.v5")`; a validator on a host without it rejects the fields, and a client without it never sees them.
+
+- **`tracker.tone`**: `neutral`, `accent`, `info`, `success`, `warning` or `danger`. The chip is drawn with a soft fill and coloured text. It is static, not a status: use `status` for what is happening.
+- **`tracker.icon`**: one of `hammer`, `map`, `message-circle`, `list-checks`, `shield`, `zap`, `eye`, `bot`, `terminal`, `git-branch`, `book-open`, `clock`, drawn before the text. A `running` status still shows the spinner instead of the icon.
+
+A client without the feature draws the plain chip.
 
 ### Dialog kinds
 

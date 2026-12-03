@@ -38,6 +38,26 @@ export const TrackerQuickAction = z
   .strict();
 export type TrackerQuickAction = z.infer<typeof TrackerQuickAction>;
 
+/** `adapter.ui.v5`: a tracker's static colour. */
+export const TrackerTone = z.enum(["neutral", "accent", "info", "success", "warning", "danger"]);
+export type TrackerTone = z.infer<typeof TrackerTone>;
+/** `adapter.ui.v5`: a named icon drawn before a tracker's text. */
+export const TrackerIcon = z.enum([
+  "hammer",
+  "map",
+  "message-circle",
+  "list-checks",
+  "shield",
+  "zap",
+  "eye",
+  "bot",
+  "terminal",
+  "git-branch",
+  "book-open",
+  "clock",
+]);
+export type TrackerIcon = z.infer<typeof TrackerIcon>;
+
 /** What a `composer.tracker` shows beside its title. */
 export const TrackerSummary = z
   .object({
@@ -52,6 +72,10 @@ export const TrackerSummary = z
     quickAction: TrackerQuickAction.optional(),
     /** `adapter.ui.v3`: false = the chip opens nothing. */
     detail: z.boolean().optional(),
+    /** `adapter.ui.v5`: a static colour for the chip. */
+    tone: TrackerTone.optional(),
+    /** `adapter.ui.v5`: an icon drawn before the chip's text. */
+    icon: TrackerIcon.optional(),
   })
   .strict();
 export type TrackerSummary = z.infer<typeof TrackerSummary>;

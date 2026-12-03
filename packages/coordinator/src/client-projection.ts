@@ -30,6 +30,7 @@ function readerFor(capabilities: ReadonlySet<ClientCapability>): UiReader {
     footer: capabilities.has("composer.footer.v1"),
     v3: capabilities.has("adapter.ui.v3"),
     v4: capabilities.has("adapter.ui.v4"),
+    v5: capabilities.has("adapter.ui.v5"),
   };
 }
 

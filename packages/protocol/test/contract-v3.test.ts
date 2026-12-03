@@ -163,3 +163,34 @@ describe("adapter.ui.v4 keyboard.shortcut", () => {
     expect(projectPanel(shortcut, FULL_UI_READER)).toEqual(shortcut);
   });
 });
+
+describe("adapter.ui.v5 tracker tone and icon", () => {
+  const input = (tracker: object) => ({
+    placement: "composer.tracker",
+    title: "Mode",
+    node: { t: "text", text: "x" } as UINode,
+    mobileFallback: "x",
+    tracker,
+  });
+
+  it("validates a tone and an icon and refuses unknown ones", () => {
+    const tracker = { count: "plan · auto", role: "control", tone: "info", icon: "map" };
+    expect(validateContribution("mode", input(tracker)).descriptor.tracker).toEqual(tracker);
+    expect(() => validateContribution("mode", input({ tone: "purple" }))).toThrow();
+    expect(() => validateContribution("mode", input({ icon: "rocket" }))).toThrow();
+  });
+
+  it("is stripped for a reader without v5 and kept otherwise", () => {
+    const tracker = panel(
+      { t: "text", text: "x" },
+      {
+        id: "mode",
+        placement: "composer.tracker",
+        tracker: { count: "plan", tone: "info", icon: "map" },
+      },
+    );
+    const old = { ...FULL_UI_READER, v5: false };
+    expect(projectPanel(tracker, old).contribution?.tracker).toEqual({ count: "plan" });
+    expect(projectPanel(tracker, FULL_UI_READER)).toEqual(tracker);
+  });
+});

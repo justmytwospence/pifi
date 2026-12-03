@@ -31,6 +31,8 @@ export interface UiReader {
   v3: boolean;
   /** Action outcomes and the `keyboard.shortcut` placement (`adapter.ui.v4`). */
   v4: boolean;
+  /** `tracker.tone` and `tracker.icon` (`adapter.ui.v5`). */
+  v5: boolean;
 }
 
 export const FULL_UI_READER: UiReader = {
@@ -43,6 +45,7 @@ export const FULL_UI_READER: UiReader = {
   footer: true,
   v3: true,
   v4: true,
+  v5: true,
 };
 /** A reader from before contract v2: typed contributions and cards, nothing newer. */
 export const V1_UI_READER: UiReader = {
@@ -55,6 +58,7 @@ export const V1_UI_READER: UiReader = {
   footer: false,
   v3: false,
   v4: false,
+  v5: false,
 };
 
 const node = (n: UINode, reader: UiReader): UINode => {
@@ -96,6 +100,14 @@ export function projectPanel(panel: Panel, reader: UiReader): Panel {
   if (!reader.v4 && out.contribution?.placement === "keyboard.shortcut") {
     const { contribution: _c, state: _s, ...rest } = out;
     return { ...rest, node: null, webRenderer: false };
+  }
+  if (
+    !reader.v5 &&
+    out.contribution?.tracker &&
+    (out.contribution.tracker.tone !== undefined || out.contribution.tracker.icon !== undefined)
+  ) {
+    const { tone: _t, icon: _i, ...tracker } = out.contribution.tracker;
+    out = { ...out, contribution: { ...out.contribution, tracker } };
   }
   if (!reader.v3) {
     if (out.contribution?.placement === "composer.action") {
