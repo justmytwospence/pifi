@@ -165,7 +165,7 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
 }
 
 const CHIP =
-  "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors hover:bg-surface-2 hover:text-text";
+  "tap inline-flex h-8 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors hover:bg-surface-2 hover:text-text";
 
 /** Pi's built-in MCP in the status footer: how many servers are connected. */
 export function McpChip({ ctx }: { ctx: SessionContext }) {
