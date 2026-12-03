@@ -299,6 +299,48 @@ describe("session adapter reload races", () => {
     expect([...f.live.statuses.keys()]).toEqual(["other"]);
   });
 
+  it("replays plugin state to the adapter that loads after it was published", async () => {
+    const onPluginState = vi.fn();
+    const f = await reloadRace({ onPluginState });
+    f.gate.resolve();
+    f.ms.emit("plugin_state", { key: "tool-gate", value: { mode: "plan" } });
+    f.live.adaptersWithoutResources = true;
+    f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    await waitFor(() => f.candidate.commit.mock.calls.length === 1, 5000, "refresh");
+    await waitFor(() => onPluginState.mock.calls.length > 0, 5000, "state replayed");
+    expect(onPluginState.mock.calls[0]!.slice(0, 2)).toEqual(["tool-gate", { mode: "plan" }]);
+    f.ms.emit("plugin_state", { key: "tool-gate", value: undefined });
+    expect(f.live.pluginState.has("tool-gate")).toBe(false);
+  });
+
+  it("runs an action's collected commands and reports what they notified", async () => {
+    const f = await reloadRace({
+      onAction(id, _payload, ctx) {
+        if (id === "go") {
+          ctx.runCommand("/mode plan");
+          return { message: "Workflow: plan", tone: "info" };
+        }
+      },
+    });
+    f.gate.resolve();
+    f.live.adaptersWithoutResources = true;
+    f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    await waitFor(() => f.candidate.commit.mock.calls.length === 1, 5000, "refresh");
+    const gen = f.sup.record("ses_race")!.adapterGeneration;
+    const prompt = vi.fn(async () => {
+      f.ms.emit("ui_request", { method: "notify", notifyType: "error", message: "boom" });
+    });
+    Object.assign(f.ms, { prompt });
+    const result = await f.sup.adapterAction("ses_race", "race-fixture", "go", {}, gen);
+    expect(prompt).toHaveBeenCalledWith("/mode plan", [], "prompt");
+    expect(result).toEqual({ ok: true, outcome: { tone: "error", message: "boom" } });
+    prompt.mockImplementation(async () => {});
+    expect(await f.sup.adapterAction("ses_race", "race-fixture", "go", {}, gen)).toEqual({
+      ok: true,
+      outcome: { message: "Workflow: plan", tone: "info" },
+    });
+  });
+
   it("rejects a runtime replacement during restore without consuming its newer refresh marker", async () => {
     const f = await reloadRace();
     f.live.adapterRefreshPending = "runtime-old";

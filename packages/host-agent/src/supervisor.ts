@@ -37,6 +37,7 @@ import {
   type UiResolved,
 } from "@pifi/pi-runtime";
 import {
+  type ActionOutcome,
   ADAPTER_CONTRACT_FEATURE,
   type AnswerResult,
   builtinToolView,
@@ -280,6 +281,8 @@ interface Live {
   byPiRequest: Map<string, string>;
   chain: Promise<void>;
   statuses: Map<string, string>;
+  /** Latest structured plugin state per key (`pifi.state.v1`), replayed to adapters on every load. */
+  pluginState: Map<string, unknown>;
   /** Generic status and widget panels, rate-limited while they only tick. */
   genericPanels: TickThrottle<Omit<Panel, "sessionId" | "updatedAt">>;
   subagents: Map<string, { id: string; order: number }>;
@@ -337,6 +340,17 @@ function realpathOr(p: string): string {
   } catch {
     return p;
   }
+}
+
+const ACTION_COMMAND_CAP_MS = 20_000;
+
+/** An error from the commands wins; otherwise the adapter's own outcome, then the commands'. */
+function mergeOutcomes(
+  own: ActionOutcome | undefined,
+  ran: ActionOutcome | undefined,
+): ActionOutcome | undefined {
+  if (ran?.tone === "error") return ran;
+  return own ?? ran;
 }
 
 function errorMessage(err: unknown): string {
@@ -688,6 +702,7 @@ export class SessionSupervisor {
       byPiRequest: new Map(),
       chain: Promise.resolve(),
       statuses: new Map(),
+      pluginState: new Map(),
       genericPanels: new TickThrottle((_slot, panel) => this.setPanel(rec.id, panel)),
       subagents: new Map(),
       awaitingSettled: false,
@@ -1913,10 +1928,56 @@ export class SessionSupervisor {
     try {
       const r = await l.adapters.onAction(adapterId, actionId, payload);
       if (!r.ok) throw new PiFiError("invalid_request", r.reason);
-      return { ok: true };
+      const ran = r.commands?.length ? await this.runActionCommands(l, r.commands) : undefined;
+      const outcome = mergeOutcomes(r.outcome, ran);
+      return outcome ? { ok: true, outcome } : { ok: true };
     } finally {
       l.adapterActionCount--;
     }
+  }
+
+  /**
+   * Run the slash commands an adapter action collected, one at a time. In an RPC session a
+   * command resolves after its handler, so what it notified becomes the action's outcome; a
+   * terminal session resolves at once and reports nothing. Capped under the coordinator's
+   * request timeout.
+   */
+  private async runActionCommands(l: Live, commands: string[]): Promise<ActionOutcome | undefined> {
+    const ms = l.ms;
+    if (!ms || l.rec.readOnly) return undefined;
+    let last: ActionOutcome | undefined;
+    for (const cmd of commands) {
+      let error: string | undefined;
+      let info: string | undefined;
+      const onUi = (req: PiUiRequest) => {
+        if (req.method !== "notify" || typeof req.message !== "string") return;
+        if (req.notifyType === "error") error ??= req.message;
+        else info = req.message;
+      };
+      const onDiag = (d: { level: string; message: string }) => {
+        if (d.level === "error") error ??= d.message;
+      };
+      ms.on("ui_request", onUi);
+      ms.on("diagnostic", onDiag);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          ms.prompt(cmd, [], "prompt"),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, ACTION_COMMAND_CAP_MS);
+          }),
+        ]);
+      } catch (err) {
+        error ??= errorMessage(err);
+      } finally {
+        if (timer) clearTimeout(timer);
+        ms.off("ui_request", onUi);
+        ms.off("diagnostic", onDiag);
+      }
+      if (error) return { tone: "error", message: error.slice(0, 300) };
+      if (info) last = { tone: "info", message: info.slice(0, 300) };
+    }
+    return last;
   }
 
   snapshot(sessionId: string): SnapshotResult & { runtime: RuntimeState | null } {
@@ -2445,6 +2506,11 @@ export class SessionSupervisor {
     ms.on("stderr", (text) =>
       this.opts.log.debug({ sessionId: rec.id, stderr: text.slice(0, 2000) }, "pi stderr"),
     );
+    ms.on("plugin_state", ({ key, value }) => {
+      if (value === undefined) l.pluginState.delete(key);
+      else l.pluginState.set(key, value);
+      this.enqueue(l, () => l.adapters?.onPluginState(key, value));
+    });
     ms.on("ui_request", (req) => this.enqueue(l, () => this.onUiRequest(l, req)));
     ms.on("ui_resolved", (r) => {
       this.enqueue(l, () => this.onUiResolved(l, r));
@@ -2985,6 +3051,7 @@ export class SessionSupervisor {
    */
   /** Hand statuses Pi sent before this load to the adapters that now claim them. */
   private async replayStatuses(l: Live): Promise<void> {
+    for (const [key, value] of [...l.pluginState]) await l.adapters?.onPluginState(key, value);
     if (!l.statuses?.size) return;
     for (const [key, text] of [...l.statuses]) {
       if ((await l.adapters?.onStatus(key, text)) === true) l.statuses.delete(key);
