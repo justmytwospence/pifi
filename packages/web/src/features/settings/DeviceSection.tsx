@@ -17,6 +17,7 @@ import { KeyValues, SectionPage } from "./shared";
 export function DeviceSection() {
   const sendWithEnter = usePrefs((s) => s.sendWithEnter);
   const transcriptDetail = usePrefs((s) => s.transcriptDetail);
+  const vimEditing = usePrefs((s) => s.vimEditing);
   const followUpMode = usePrefs((s) => s.followUpMode);
   const densityPref = usePrefs((s) => s.density);
   const density = useDensity();
@@ -118,6 +119,12 @@ export function DeviceSection() {
             description="On desktop, Enter sends the message and Shift+Enter inserts a newline. When off, Enter inserts a newline; send with the Send button."
             checked={sendWithEnter}
             onChange={(v) => setPref("sendWithEnter", v)}
+          />
+          <SwitchRow
+            label="Vim editing"
+            description="Normal, Insert and Visual modes in the message box. Escape switches to Normal; Escape again leaves the box. Not available on touch screens."
+            checked={vimEditing}
+            onChange={(v) => setPref("vimEditing", v)}
           />
           <p className="text-sm text-muted">
             On mobile, Return always inserts a newline and messages are sent with the Send button.

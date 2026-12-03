@@ -19,6 +19,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { useHideBottomNav } from "../../app/chrome";
+import { useCoarsePointer } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
@@ -31,6 +32,7 @@ import { toast } from "../../components/ui/Toast";
 import { applyReplyNotes, type ReplyNotes } from "../../drafts";
 import { cn } from "../../lib/cn";
 import { formatDuration } from "../../lib/time";
+import { useVimTextarea } from "../../lib/useVimTextarea";
 import { usePrefs } from "../../prefs";
 import { errorMessage } from "../../sync/api";
 import { useContributions, useSyncStore } from "../../sync/store";
@@ -113,6 +115,13 @@ const SEND_LABEL = { prompt: "Send", followUp: "Queue message", steer: "Steer" }
 const ROUND =
   "tap inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-55";
 
+const VIM_LABEL = {
+  insert: "-- INSERT --",
+  normal: "-- NORMAL --",
+  visual: "-- VISUAL --",
+  "visual-line": "-- VISUAL LINE --",
+} as const;
+
 /**
  * Multiline composer: one card with the draft and one row of controls. Desktop: Enter sends,
  * Shift+Enter is a newline (configurable). Mobile: Return is a newline and Send is explicit.
@@ -188,6 +197,9 @@ export function Composer({
       setDraft(next.text);
     },
   });
+  const coarse = useCoarsePointer();
+  const vimOn = usePrefs((s) => s.vimEditing) && !coarse && !mobile && !dictation.listening;
+  const vim = useVimTextarea({ enabled: vimOn, ref: textRef, value: draft, onChange: setDraft });
   const startDictation = () => {
     const el = textRef.current;
     dictCaret.current = {
@@ -375,7 +387,10 @@ export function Composer({
     try {
       if (cmd) {
         await runClientCommand(cmd);
-        if (fromDraft && textRef.current?.value === rawText) clearDraft();
+        if (fromDraft && textRef.current?.value === rawText) {
+          clearDraft();
+          vim.clearHistory();
+        }
         setSlashDismissed(false);
         return;
       }
@@ -386,7 +401,10 @@ export function Composer({
         clientMessageId: `cm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
       });
       // Keep anything typed while sending.
-      if (fromDraft && textRef.current?.value === rawText) clearDraft();
+      if (fromDraft && textRef.current?.value === rawText) {
+        clearDraft();
+        vim.clearHistory();
+      }
       setComposerOpen(false);
       if (fromDraft) {
         setAttachments([]);
@@ -1044,7 +1062,10 @@ export function Composer({
                 data-keyboard-composer
                 ref={textRef}
                 bare
-                className="px-3.5 pt-3 pb-1.5"
+                className={cn(
+                  "px-3.5 pt-3 pb-1.5",
+                  vim.mode && vim.mode !== "insert" && "caret-transparent",
+                )}
                 value={shownDraft}
                 minRows={mobile ? 1 : 2}
                 maxHeight="33vh"
@@ -1067,7 +1088,10 @@ export function Composer({
                   setDraft(e.target.value);
                   if (!e.target.value.startsWith("/")) setSlashDismissed(false);
                 }}
-                onFocus={() => setFocused(true)}
+                onFocus={() => {
+                  setFocused(true);
+                  vim.onFocus();
+                }}
                 onBlur={() => setFocused(false)}
                 onPaste={(e) => {
                   const files = [...e.clipboardData.files].filter((f) =>
@@ -1080,6 +1104,7 @@ export function Composer({
                 }}
                 enterKeyHint={mobile ? "enter" : "send"}
                 onKeyDown={(e) => {
+                  if (vim.mode && vim.mode !== "insert" && vim.handleKeyDown(e)) return;
                   const delta =
                     e.key === "ArrowDown" ||
                     e.key === "ArrowUp" ||
@@ -1142,6 +1167,7 @@ export function Composer({
                     acceptSuggestion();
                     return;
                   }
+                  if (vim.mode === "insert" && vim.handleKeyDown(e)) return;
                   if (e.key !== "Enter" || e.nativeEvent.isComposing || mobile) return;
                   const mod = e.metaKey || e.ctrlKey;
                   const wantsSend = sendWithEnter ? !e.shiftKey || mod : mod;
@@ -1179,6 +1205,15 @@ export function Composer({
                 }}
               />
               <div className="flex min-w-0 items-center gap-1">
+                {vim.mode && focused && (
+                  <span
+                    className="px-1 font-mono text-xs text-muted"
+                    aria-live="polite"
+                    data-testid="vim-mode"
+                  >
+                    {VIM_LABEL[vim.mode]}
+                  </span>
+                )}
                 <Menu
                   side="top"
                   align="start"

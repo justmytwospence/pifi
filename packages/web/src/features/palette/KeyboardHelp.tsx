@@ -9,6 +9,7 @@ export function KeyboardHelp() {
   const open = usePalette((s) => s.helpOpen);
   const setOpen = usePalette((s) => s.setHelpOpen);
   const vim = usePrefs((s) => s.vimNavigation);
+  const vimEditing = usePrefs((s) => s.vimEditing);
   const set = usePrefs((s) => s.set);
   const mac = isMac();
   const extensions = useExtensionShortcuts((s) => s.shortcuts);
@@ -23,9 +24,18 @@ export function KeyboardHelp() {
           />
           Vim-style navigation
         </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={vimEditing}
+            onChange={(e) => set("vimEditing", e.target.checked)}
+          />
+          Vim editing in the message box
+        </label>
         <p className="text-muted">
-          Text fields keep normal editing and terminals own their keys. Enter activates only a
-          focused control; Escape dismisses overlays or leaves a field without clearing drafts.
+          Vim editing, when on, makes the message box modal; other text fields keep normal editing
+          and terminals own their keys. Enter activates only a focused control; Escape dismisses
+          overlays or leaves a field without clearing drafts.
         </p>
         <section aria-label="Global shortcuts">
           <h3 className="mb-2 font-semibold">Global</h3>

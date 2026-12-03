@@ -44,6 +44,8 @@ export interface Prefs {
   followUpMode: "queue" | "steer";
   /** Navigation-only Vim shortcuts; text editing and terminal input remain native. */
   vimNavigation: boolean;
+  /** Modal Vim editing in the message composer; off by default, ignored on touch screens. */
+  vimEditing: boolean;
   /** Order of the navigation destinations (rail, bottom bar, More); ids as in app/navigation. */
   navOrder: string[];
   /** How many of `navOrder` the phone's bottom bar shows; the rest are under More. */
@@ -108,6 +110,7 @@ export const usePrefs = create<PrefsStore>()(
       transcriptDetail: "normal",
       followUpMode: "queue",
       vimNavigation: true,
+      vimEditing: false,
       navOrder: ["code", "board", "attention", "tasks", "queue", "automations", "settings"],
       navBar: 3,
       filters: {},
