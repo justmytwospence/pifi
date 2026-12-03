@@ -66,6 +66,7 @@ import {
   type Session,
   type SessionAdaptersResult,
   type SessionEnd,
+  type SessionMcpDetail,
   type SessionModel,
   type SessionStats,
   type SnapshotResult,
@@ -81,7 +82,7 @@ import type { HostDb } from "./db/index.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import type { CoordinatorLink } from "./link.js";
 import type { Logger } from "./logger.js";
-import { MCP_SLOT, MCP_TAB_SLOT, mcpPanel, mcpTabPanel } from "./mcp-status.js";
+import { mcpDetail as mcpDetailOf, mcpSummary, retiredMcpPanels } from "./mcp-status.js";
 import type { MessageDeliveryBridge } from "./message-delivery.js";
 import {
   classifyToolSafety,
@@ -288,6 +289,8 @@ interface Live {
   pluginState: Map<string, unknown>;
   /** Built-in MCP servers as the bridge last reported them. */
   mcp: McpState | null;
+  /** The retired MCP panels were withdrawn (COMPAT(mcp-panels)). */
+  mcpPanelsRetired: boolean;
   /** Generic status and widget panels, rate-limited while they only tick. */
   genericPanels: TickThrottle<Omit<Panel, "sessionId" | "updatedAt">>;
   subagents: Map<string, { id: string; order: number }>;
@@ -709,6 +712,7 @@ export class SessionSupervisor {
       statuses: new Map(),
       pluginState: new Map(),
       mcp: null,
+      mcpPanelsRetired: false,
       genericPanels: new TickThrottle((_slot, panel) => this.setPanel(rec.id, panel)),
       subagents: new Map(),
       awaitingSettled: false,
@@ -1318,6 +1322,7 @@ export class SessionSupervisor {
       thinking: rec.thinking ?? null,
       compacting: rec.compacting ?? false,
       promptCache: rec.promptCache ?? null,
+      mcp: this.mcpOf(rec.id),
       lastAssistantText: rec.lastAssistantText,
       createdAt: rec.createdAt,
       terminal: rec.terminal != null && !rec.external,
@@ -1908,8 +1913,6 @@ export class SessionSupervisor {
     const rec = this.requireRecord(sessionId);
     const l = this.live.get(sessionId);
     if (rec.readOnly) throw new PiFiError("forbidden", "This session is read-only.");
-    // Host-offered chips (MCP) are core, not an adapter: no generation fence applies.
-    if (adapterId === GENERIC_ADAPTER_ID) return this.coreAction(l, actionId);
     if (l?.adapterRefreshPending)
       throw new PiFiError(
         "conflict",
@@ -1942,12 +1945,24 @@ export class SessionSupervisor {
     }
   }
 
-  /** An action on a host-offered chip: `/mcp reconnect|login <server>` (Pi's own subcommands). */
-  private async coreAction(l: Live | undefined, actionId: string) {
-    const m = /^mcp\.(reconnect|login):([A-Za-z0-9_-]{1,64})$/.exec(actionId);
-    if (!m) throw new PiFiError("invalid_request", `Unknown action ${actionId}`);
+  /** Pi's built-in MCP as the Session reports it (null when it has none or Pi is not live). */
+  private mcpOf(sessionId: string) {
+    const l = this.live.get(sessionId);
+    return mcpSummary(l?.mcp ?? null, l?.ms?.transport ?? "rpc");
+  }
+
+  /** What each built-in MCP server offers. */
+  mcpDetail(sessionId: string): SessionMcpDetail {
+    this.requireRecord(sessionId);
+    return mcpDetailOf(this.live.get(sessionId)?.mcp ?? null);
+  }
+
+  /** `/mcp reconnect|login <server>` (Pi's own subcommands). */
+  async mcpAction(sessionId: string, name: string, verb: "reconnect" | "login") {
+    const rec = this.requireRecord(sessionId);
+    if (rec.readOnly) throw new PiFiError("forbidden", "This session is read-only.");
+    const l = this.live.get(sessionId);
     if (!l?.ms) throw new PiFiError("invalid_request", "Session is not running");
-    const [, verb, name] = m;
     if (verb === "login" && l.ms.transport === "terminal")
       throw new PiFiError("invalid_request", `Sign in from the terminal: /mcp login ${name}`);
     l.adapterActionCount++;
@@ -2537,7 +2552,8 @@ export class SessionSupervisor {
     );
     ms.on("mcp_state", (state) => {
       l.mcp = state;
-      this.offerMcp(l);
+      this.retireMcpPanels(l);
+      this.db.tx(() => this.saveAndEmit(rec));
     });
     ms.on("plugin_state", ({ key, value }) => {
       if (value === undefined) l.pluginState.delete(key);
@@ -3131,12 +3147,11 @@ export class SessionSupervisor {
    * the Status Footer instead of being hidden inside one bucket; an older coordinator keeps the
    * legacy Status panel.
    */
-  /** The MCP chip, as a host-offered generic tracker. */
-  private offerMcp(l: Live): void {
-    if (!this.link.negotiatedFeatures.has(ADAPTER_CONTRACT_FEATURE)) return;
-    const chip = mcpPanel(l.mcp, l.ms?.transport ?? "rpc");
-    l.genericPanels.offer(MCP_SLOT, chip);
-    l.genericPanels.offer(MCP_TAB_SLOT, mcpTabPanel(chip));
+  /** COMPAT(mcp-panels): withdraw the generic MCP panels earlier hosts offered. */
+  private retireMcpPanels(l: Live): void {
+    if (l.mcpPanelsRetired || !this.link.negotiatedFeatures.has(ADAPTER_CONTRACT_FEATURE)) return;
+    l.mcpPanelsRetired = true;
+    for (const p of retiredMcpPanels()) l.genericPanels.offer(p.slot, p);
   }
 
   private offerStatus(l: Live): void {

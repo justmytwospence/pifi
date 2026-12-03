@@ -22,6 +22,7 @@ import {
   Interaction,
   isInputAttentionReason,
   isLiveRuntime,
+  MCP_FEATURE,
   newId,
   Panel,
   PiFiError,
@@ -84,6 +85,8 @@ interface Conn {
   gitLog: boolean;
   /** The host answers `session.clearQueue`. */
   queueClear: boolean;
+  /** The host answers `session.mcp` and `session.mcpAction`. */
+  mcp: boolean;
 }
 
 export type AgentRequestHandler = (
@@ -111,6 +114,7 @@ const HOST_SESSION_FIELDS = [
   "thinking",
   "compacting",
   "promptCache",
+  "mcp",
   "lastAssistantText",
   "adapterGeneration",
   "lastActivityAt",
@@ -441,6 +445,7 @@ export class HostHub {
     }
     if (command.type === "workspace.log") return conn.gitLog;
     if (command.type === "session.clearQueue") return conn.queueClear;
+    if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
       (command.type === "session.start" || command.type === "dispatch.start") &&
@@ -610,6 +615,7 @@ export class HostHub {
       checkoutProvision,
       gitLog: hello.features?.includes(GIT_LOG_FEATURE) === true,
       queueClear: hello.features?.includes(QUEUE_CLEAR_FEATURE) === true,
+      mcp: hello.features?.includes(MCP_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");
     const t = this.unreachableTimers.get(hostId);

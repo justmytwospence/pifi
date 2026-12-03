@@ -790,6 +790,61 @@ describe("session controls", () => {
     expect(r.body).toEqual({ steering: ["now"], followUp: ["later"] });
   });
 
+  it("serves built-in MCP only from a host that has mcp.v1, and relays the session summary", async () => {
+    await controlSetup();
+    const old = await t!.admin("GET", "/api/sessions/ses_c/mcp");
+    expect(old.status).toBe(409);
+    expect(old.body.error.code).toBe("unsupported_capability");
+
+    await host!.close();
+    await host!.open({
+      features: ["adapterContract.v2", "mcp.v1"],
+      capabilities: fullCapabilities({ sessionControls: true }),
+    });
+    host!.handler = (cmd) => {
+      if (cmd.type === "session.mcp")
+        return {
+          servers: [
+            {
+              name: "docs",
+              description: null,
+              tools: [{ name: "search", description: "Find" }],
+            },
+          ],
+        };
+      if (cmd.type === "session.mcpAction")
+        return { ok: true, outcome: { tone: "info", message: "Reconnecting docs" } };
+      return gitHandler(cmd);
+    };
+    const mcp = {
+      servers: [{ name: "docs", state: "connected", tools: 1, exposure: "codemode", oauth: false }],
+      signIn: true,
+    };
+    await host!.event("session.updated", hostSession("ses_c", { runtime: "running", mcp }));
+    expect((await t!.admin("GET", "/api/sessions/ses_c")).body.mcp).toEqual(mcp);
+    expect((await t!.admin("GET", "/api/sessions/ses_c/mcp")).body.servers[0].name).toBe("docs");
+    const act = await t!.admin("POST", "/api/sessions/ses_c/mcp/action", {
+      server: "docs",
+      verb: "reconnect",
+    });
+    expect(act.body).toEqual({
+      ok: true,
+      result: { ok: true, outcome: { tone: "info", message: "Reconnecting docs" } },
+    });
+    const sent = host!.commands.find((c) => c.command.type === "session.mcpAction")!.command;
+    expect(sent).toMatchObject({ server: "docs", verb: "reconnect" });
+    expect(
+      (
+        await t!.admin("POST", "/api/sessions/ses_c/mcp/action", {
+          server: "bad name",
+          verb: "login",
+        })
+      ).status,
+    ).toBe(400);
+    await host!.event("session.updated", hostSession("ses_c", { runtime: "running", mcp: null }));
+    expect((await t!.admin("GET", "/api/sessions/ses_c")).body.mcp).toBeNull();
+  });
+
   it("forwards models, model, thinking and compact", async () => {
     await controlSetup();
     const models = await t!.admin("GET", "/api/sessions/ses_c/models");

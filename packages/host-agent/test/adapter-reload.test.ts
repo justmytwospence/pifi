@@ -341,7 +341,7 @@ describe("session adapter reload races", () => {
     });
   });
 
-  it("runs a host MCP chip action without an adapter generation, and refuses bad ones", async () => {
+  it("runs a built-in MCP action, and refuses a generic adapter action", async () => {
     const f = await reloadRace();
     f.gate.resolve();
     const prompt = vi.fn(async () => {
@@ -352,16 +352,16 @@ describe("session adapter reload races", () => {
       });
     });
     Object.assign(f.ms, { prompt });
-    const result = await f.sup.adapterAction("ses_race", "generic", "mcp.reconnect:docs", null);
+    const result = await f.sup.mcpAction("ses_race", "docs", "reconnect");
     expect(prompt).toHaveBeenCalledWith("/mcp reconnect docs", [], "prompt");
     expect(result).toMatchObject({ ok: true, outcome: { tone: "info" } });
     // The fixture is a terminal session: signing in happens in the terminal.
-    await expect(
-      f.sup.adapterAction("ses_race", "generic", "mcp.login:docs", null),
-    ).rejects.toThrow("Sign in from the terminal");
-    await expect(f.sup.adapterAction("ses_race", "generic", "nope", null)).rejects.toThrow(
-      "Unknown action",
+    await expect(f.sup.mcpAction("ses_race", "docs", "login")).rejects.toThrow(
+      "Sign in from the terminal",
     );
+    await expect(
+      f.sup.adapterAction("ses_race", "generic", "mcp.reconnect:docs", null),
+    ).rejects.toThrow();
   });
 
   it("rejects a runtime replacement during restore without consuming its newer refresh marker", async () => {

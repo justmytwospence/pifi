@@ -10,6 +10,7 @@ import {
   HostNavigateResult,
   ImportableSession,
   ImportSessionRequest,
+  McpActionRequest,
   ModelStateResult,
   NavigateRequest,
   NavigateResult,
@@ -22,6 +23,7 @@ import {
   SessionCommandsResult,
   SessionCompleteResult,
   SessionExportResult,
+  SessionMcpDetail,
   SessionModelsResult,
   SessionTreeResult,
   SetModelRequest,
@@ -386,6 +388,28 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     return SessionTreeResult.parse(
       await ctx.hostHub.request(s.hostId, { type: "session.tree", sessionId: s.id }),
     );
+  });
+
+  app.get("/api/sessions/:id/mcp", async (req) => {
+    const s = get(idOf(req));
+    requireConnected(ctx, s.hostId);
+    return SessionMcpDetail.parse(
+      await ctx.hostHub.request(s.hostId, { type: "session.mcp", sessionId: s.id }),
+    );
+  });
+
+  app.post("/api/sessions/:id/mcp/action", async (req) => {
+    const s = get(idOf(req));
+    const body = parse(McpActionRequest, req.body);
+    requireWritableSession(s);
+    requireConnected(ctx, s.hostId);
+    const result = await ctx.hostHub.request(s.hostId, {
+      type: "session.mcpAction",
+      sessionId: s.id,
+      server: body.server,
+      verb: body.verb,
+    });
+    return { ok: true, result: result ?? null };
   });
 
   app.post("/api/sessions/:id/branch", async (req, reply) => {

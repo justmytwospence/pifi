@@ -1,6 +1,6 @@
 import type { McpState } from "@pifi/pi-runtime";
 import { describe, expect, it } from "vitest";
-import { mcpPanel, mcpTabPanel } from "../src/mcp-status.js";
+import { mcpDetail, mcpSummary, retiredMcpPanels } from "../src/mcp-status.js";
 
 const server = (over: Partial<McpState["servers"][number]>): McpState["servers"][number] => ({
   name: "a",
@@ -13,18 +13,17 @@ const server = (over: Partial<McpState["servers"][number]>): McpState["servers"]
   toolList: [],
   ...over,
 });
-const rowsOf = (p: ReturnType<typeof mcpPanel>) => (p.node as any).children[0].rows as any[];
 
-describe("mcpPanel", () => {
-  it("is hidden without built-in MCP servers", () => {
-    expect(mcpPanel(null, "rpc").node).toBeNull();
+describe("mcpSummary", () => {
+  it("is null without built-in MCP servers", () => {
+    expect(mcpSummary(null, "rpc")).toBeNull();
     expect(
-      mcpPanel({ builtin: false, starting: false, servers: [server({})] }, "rpc").node,
+      mcpSummary({ builtin: false, starting: false, servers: [server({})] }, "rpc"),
     ).toBeNull();
-    expect(mcpPanel({ builtin: true, starting: false, servers: [] }, "rpc").node).toBeNull();
+    expect(mcpSummary({ builtin: true, starting: false, servers: [] }, "rpc")).toBeNull();
   });
 
-  it("counts, orders and offers Reconnect, and Sign in only in RPC sessions", () => {
+  it("orders servers by state, and signs in only in RPC sessions", () => {
     const state: McpState = {
       builtin: true,
       starting: false,
@@ -34,41 +33,30 @@ describe("mcpPanel", () => {
         server({ name: "c", enabled: false }),
       ],
     };
-    const rpc = mcpPanel(state, "rpc");
-    expect(rpc.contribution?.tracker).toMatchObject({
-      count: "1/2",
-      status: "attention",
-      step: "1 need attention",
+    expect(mcpSummary(state, "rpc")).toEqual({
+      signIn: true,
+      servers: [
+        { name: "b", state: "not_connected", tools: 0, exposure: "codemode", oauth: true },
+        { name: "a", state: "connected", tools: 3, exposure: "codemode", oauth: false },
+        { name: "c", state: "disabled", tools: 0, exposure: "codemode", oauth: false },
+      ],
     });
-    expect(rowsOf(rpc).map((r) => [r.title, r.status])).toEqual([
-      ["b", "not connected"],
-      ["a", "connected"],
-      ["c", "disabled"],
-    ]);
-    expect(rowsOf(rpc)[0].actions.map((a: any) => a.id)).toEqual([
-      "mcp.reconnect:b",
-      "mcp.login:b",
-    ]);
-    expect(rowsOf(rpc)[1].meta).toBe("3 tools · codemode");
-
-    const terminal = mcpPanel(state, "terminal");
-    expect(rowsOf(terminal)[0].actions.map((a: any) => a.id)).toEqual(["mcp.reconnect:b"]);
-    expect(JSON.stringify(terminal.node)).toContain("Sign in from the terminal: /mcp login b");
+    expect(mcpSummary(state, "terminal")?.signIn).toBe(false);
   });
 
-  it("is connecting while starting, and ok when everything is connected", () => {
-    const starting = mcpPanel({ builtin: true, starting: true, servers: [server({})] }, "rpc");
-    expect(rowsOf(starting)[0].status).toBe("connecting…");
-    expect(starting.contribution?.tracker?.status).toBeUndefined();
-    const ok = mcpPanel({ builtin: true, starting: false, servers: [server({ tools: 1 })] }, "rpc");
-    expect(ok.contribution?.tracker).toMatchObject({ count: "1/1", status: "ok" });
+  it("is connecting while starting", () => {
+    const s = mcpSummary({ builtin: true, starting: true, servers: [server({})] }, "rpc");
+    expect(s?.servers[0]?.state).toBe("connecting");
   });
+});
 
-  it("lists each server's tools in a folded section, and mirrors the chip as a tab", () => {
+describe("mcpDetail", () => {
+  it("lists each server's tools in the summary's order", () => {
     const state: McpState = {
       builtin: true,
       starting: false,
       servers: [
+        server({ name: "z", tools: 0 }),
         server({
           name: "docs",
           tools: 2,
@@ -80,28 +68,33 @@ describe("mcpPanel", () => {
         }),
       ],
     };
-    const chip = mcpPanel(state, "rpc");
-    const section = (chip.node as any).children.find((c: any) => c.t === "section");
-    expect(section).toMatchObject({
-      title: "docs · 2 tools",
-      collapsible: true,
-      open: false,
-      children: [
-        { t: "text", text: "Product docs" },
+    expect(mcpDetail(state)).toEqual({
+      servers: [
+        { name: "z", description: null, tools: [] },
         {
-          t: "table",
-          rows: [
-            ["search", "Search the docs"],
-            ["read", "Read a page"],
+          name: "docs",
+          description: "Product docs",
+          tools: [
+            { name: "search", description: "Search the docs" },
+            { name: "read", description: "Read a page" },
           ],
         },
       ],
     });
-    expect(mcpTabPanel(chip)).toMatchObject({
-      title: "MCP",
-      node: chip.node,
-      contribution: { placement: "session.panel" },
+  });
+
+  it("is empty without built-in MCP", () => {
+    expect(mcpDetail(null)).toEqual({ servers: [] });
+    expect(mcpDetail({ builtin: false, starting: false, servers: [server({})] })).toEqual({
+      servers: [],
     });
-    expect(mcpTabPanel(mcpPanel(null, "rpc")).node).toBeNull();
+  });
+});
+
+describe("retiredMcpPanels", () => {
+  it("withdraws the old chip and tab", () => {
+    const panels = retiredMcpPanels();
+    expect(panels.map((p) => p.slot)).toEqual(["@slot/mcp", "@slot/mcp-tab"]);
+    expect(panels.every((p) => p.node === null)).toBe(true);
   });
 });

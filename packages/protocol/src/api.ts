@@ -203,6 +203,23 @@ export const TreeRow = z.object({
   at: z.string().nullable(),
 });
 export type TreeRow = z.infer<typeof TreeRow>;
+/** `GET /api/sessions/:id/mcp`: what each server offers, for the MCP chip and tab. */
+export const SessionMcpDetail = z.object({
+  servers: z
+    .array(
+      z.object({
+        name: z.string(),
+        description: z.string().nullable(),
+        tools: z.array(z.object({ name: z.string(), description: z.string() })).max(200),
+      }),
+    )
+    .max(64),
+});
+export type SessionMcpDetail = z.infer<typeof SessionMcpDetail>;
+export const McpActionRequest = z.object({
+  server: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  verb: z.enum(["reconnect", "login"]),
+});
 export const SessionTreeResult = z.object({ rows: z.array(TreeRow) });
 export const BranchRequest = z.object({
   entryId: z.string().nullable(),

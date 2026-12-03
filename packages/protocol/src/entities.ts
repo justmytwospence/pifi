@@ -379,6 +379,22 @@ export function endedByLettingGo(end: SessionEnd | null | undefined): boolean {
   return !!end && LET_GO_ENDS.includes(end);
 }
 
+/** One built-in MCP server as the host last saw it (`Session.mcp`). */
+export const SessionMcpServer = z.object({
+  name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  state: z.enum(["connected", "connecting", "not_connected", "disabled"]),
+  tools: z.number().int().min(0).max(10000),
+  exposure: z.string().max(40),
+  oauth: z.boolean(),
+});
+export type SessionMcpServer = z.infer<typeof SessionMcpServer>;
+/** Pi's built-in MCP servers (host-owned, live only). `signIn`: Sign in works here (RPC sessions). */
+export const SessionMcp = z.object({
+  servers: z.array(SessionMcpServer).max(64),
+  signIn: z.boolean(),
+});
+export type SessionMcp = z.infer<typeof SessionMcp>;
+
 export const Session = z.object({
   id: Id,
   title: z.string(),
@@ -459,6 +475,8 @@ export const Session = z.object({
     .optional(),
   /** Last assistant message's cache usage (host-owned). */
   promptCache: PromptCacheInfo.nullable().optional(),
+  /** Pi's built-in MCP (host-owned); null when it has none or Pi is not live. Older hosts omit it. */
+  mcp: SessionMcp.nullable().optional(),
   /** Warn before the prompt cache expires; non-null means on (coordinator-owned). */
   cacheAlert: z
     .object({ ttlSec: z.number().int().min(60).max(86400).nullable(), warnedFor: Iso.nullable() })

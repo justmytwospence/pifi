@@ -10,6 +10,8 @@ import { downgradeUINode, downgradeV3UINode, type UINode } from "./ui.js";
 export const ADAPTER_CONTRACT_FEATURE = "adapterContract.v2";
 /** Host feature: the host answers `session.clearQueue`. */
 export const QUEUE_CLEAR_FEATURE = "queueClear.v1";
+/** Host feature: the host answers `session.mcp` and `session.mcpAction`. */
+export const MCP_FEATURE = "mcp.v1";
 
 /** What a reader of adapter-made UI understands. */
 export interface UiReader {

@@ -123,6 +123,15 @@ export const HostCommand = z.discriminatedUnion("type", [
     text: z.string().max(500),
   }),
   z.object({ type: z.literal("session.tree"), sessionId: z.string() }),
+  /** `mcp.v1`: the built-in MCP servers' tool lists. */
+  z.object({ type: z.literal("session.mcp"), sessionId: z.string() }),
+  /** `mcp.v1`: run Pi's `/mcp reconnect|login <server>`. */
+  z.object({
+    type: z.literal("session.mcpAction"),
+    sessionId: z.string(),
+    server: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    verb: z.enum(["reconnect", "login"]),
+  }),
   z.object({
     type: z.literal("session.branch"),
     sessionId: z.string(),

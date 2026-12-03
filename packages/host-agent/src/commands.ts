@@ -104,6 +104,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "session.commands",
   "session.complete",
   "session.tree",
+  "session.mcp",
   "session.export",
   "session.importable",
   "session.readNative",
@@ -155,6 +156,8 @@ export function queueKey(command: HostCommand): string | null {
     command.type === "session.commands" ||
     command.type === "session.complete" ||
     command.type === "session.tree" ||
+    command.type === "session.mcp" ||
+    command.type === "session.mcpAction" ||
     command.type === "session.export" ||
     command.type === "session.reload" ||
     command.type === "session.reloadAdapters"
@@ -467,6 +470,10 @@ export class CommandRouter {
         return sup.complete(c.sessionId, c.text);
       case "session.tree":
         return sup.tree(c.sessionId);
+      case "session.mcp":
+        return sup.mcpDetail(c.sessionId);
+      case "session.mcpAction":
+        return sup.mcpAction(c.sessionId, c.server, c.verb);
       case "session.branch":
         return sup.branch(c.sessionId, c.entryId, c.fork);
       case "session.navigate":
