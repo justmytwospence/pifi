@@ -25,7 +25,6 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
 import { Spinner } from "../../components/ui/Spinner";
-import { ErrorState } from "../../components/ui/states";
 import { TextArea } from "../../components/ui/TextArea";
 import { TextLink } from "../../components/ui/TextLink";
 import { toast } from "../../components/ui/Toast";
@@ -142,7 +141,6 @@ export function Composer({
   const sendWithEnter = usePrefs((s) => s.sendWithEnter);
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const [busy, setBusy] = useState<PromptMode | null>(null);
-  const [error, setError] = useState<{ error: unknown; mode: PromptMode } | null>(null);
   const [focused, setFocused] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [commandSheet, setCommandSheet] = useState(false);
@@ -221,7 +219,6 @@ export function Composer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the session changes
   useEffect(() => {
     setAttachments([]);
-    setError(null);
     setDismissedSuggestionKey(null);
     setSendModeOverride(null);
     dictation.stop();
@@ -366,16 +363,14 @@ export function Composer({
     if (adapterPanel) {
       const problem = adapterCommandError(trimmed, typedName!, fromDraft ? attachments.length : 0);
       if (problem) {
-        setError({ error: problem, mode });
+        toast.error(problem);
         return;
       }
-      setError(null);
       setAdapterRequest({ panel: adapterPanel, source: "slash", draft: rawText });
       return;
     }
     dictation.abort();
     setBusy(mode);
-    setError(null);
     try {
       if (cmd) {
         await runClientCommand(cmd);
@@ -400,11 +395,23 @@ export function Composer({
       if (res?.result?.view) setView(res.result.view);
       if (res?.automationActive) toast.info(AUTOMATION_WARNING);
     } catch (e) {
-      setError({ error: e, mode });
+      // A toast, not a banner: the layout stays put, it can be dismissed, and the draft is kept.
+      toast.error(`Not sent: ${errorMessage(e)}`, {
+        label: "Retry",
+        onClick: () =>
+          void sendTextRef.current(
+            mode,
+            fromDraft ? (textRef.current?.value ?? rawText) : rawText,
+            fromDraft,
+          ),
+      });
     } finally {
       setBusy(null);
     }
   };
+
+  const sendTextRef = useRef(sendText);
+  sendTextRef.current = sendText;
 
   const send = (mode: PromptMode) => {
     if (dictation.listening) dictation.abort();
@@ -1390,14 +1397,6 @@ export function Composer({
             <p id={`${hintId}-reason`} className="sr-only">
               Sending is unavailable: {block.reason}
             </p>
-          )}
-          {error && (
-            <ErrorState
-              compact
-              title="Message not sent. Your draft is kept."
-              error={errorMessage(error.error)}
-              onRetry={() => void send(error.mode)}
-            />
           )}
         </div>
       </div>
