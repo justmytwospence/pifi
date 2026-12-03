@@ -10,7 +10,7 @@ import type { InspectorTab } from "./context";
 import { useSessionLookup } from "./hooks";
 import { useAdapterCommands } from "./useAdapterCommands";
 
-const INSPECTOR_TABS: readonly string[] = ["changes", "files", "task", "extensions", "pr"];
+const INSPECTOR_TABS: readonly string[] = ["changes", "files", "task", "extensions", "pr", "mcp"];
 
 /**
  * Code view: `/code` and `/code/:sessionId` (`?interaction=<id>` scrolls to and

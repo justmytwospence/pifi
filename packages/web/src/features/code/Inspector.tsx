@@ -10,6 +10,7 @@ import type { InspectorTab } from "./context";
 import { ExtensionsDisclosure, Section, SessionFacts, TaskSection } from "./Details";
 import { FilesTab } from "./Files";
 import type { SessionContext } from "./hooks";
+import { hasMcp, McpView } from "./Mcp";
 import { GitHubStatus, PullRequest } from "./PullRequest";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
@@ -47,6 +48,7 @@ export function Inspector({
     () => allContributions.filter((p) => p.contribution?.placement === "session.panel"),
     [allContributions],
   );
+  const mcp = hasMcp(ctx.session);
   const changed = ctx.workspace?.git.changedFiles ?? 0;
   const diff = useWorkspaceDiff(ctx);
   const [visited, setVisited] = useState<Set<InspectorTab>>(() => new Set([shown]));
@@ -56,7 +58,8 @@ export function Inspector({
   useEffect(() => {
     if (tab.startsWith("adapter:") && !contributions.some((p) => adapterTabId(p) === tab))
       onTab("changes");
-  }, [contributions, tab, onTab]);
+    if (tab === "mcp" && !mcp) onTab("changes");
+  }, [contributions, tab, onTab, mcp]);
   const panes: { id: InspectorTab; body: ReactNode; flush?: boolean }[] = [
     { id: "changes", body: <ChangesTab ctx={ctx} diff={diff} /> },
     { id: "files", body: <FilesTab ctx={ctx} diff={diff} openPath={openPath} />, flush: true },
@@ -74,6 +77,7 @@ export function Inspector({
       ),
     },
     { id: "pr", body: <PullRequest ctx={ctx} state={github} active={visible && tab === "pr"} /> },
+    ...(mcp ? [{ id: "mcp" as const, body: <McpView ctx={ctx} /> }] : []),
     ...contributions.map((panel) => ({
       id: adapterTabId(panel),
       body: <AdapterPanel ctx={ctx} panel={panel} allowFrame />,
@@ -104,6 +108,7 @@ export function Inspector({
           { id: "files", label: "Files" },
           { id: "task", label: "Details" },
           ...(github.snapshot?.pullRequest ? [{ id: "pr", label: "PR" }] : []),
+          ...(mcp ? [{ id: "mcp", label: "MCP" }] : []),
           ...contributions.map((p) => ({ id: adapterTabId(p), label: p.title })),
         ]}
       />

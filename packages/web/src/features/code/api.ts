@@ -15,6 +15,7 @@ import type {
   Session,
   SessionAdaptersResult,
   SessionCompleteResult,
+  SessionMcpDetail,
   SessionModel,
   SlashCommand,
   Task,
@@ -97,6 +98,9 @@ export const codeApi = {
     apiGet<{ models: SessionModel[] }>(`${s(id)}/models`, undefined, signal),
   commands: (id: string, signal?: AbortSignal) =>
     apiGet<{ commands: SlashCommand[] }>(`${s(id)}/commands`, undefined, signal),
+  mcp: (id: string) => apiGet<SessionMcpDetail>(`${s(id)}/mcp`),
+  mcpAction: (id: string, server: string, verb: "reconnect" | "login") =>
+    apiPost<AdapterActionResult>(`${s(id)}/mcp/action`, { server, verb }),
   tree: (id: string) => apiGet<{ rows: TreeRow[] }>(`${s(id)}/tree`),
   branch: (id: string, entryId: string | null, fork: boolean) =>
     apiPost<{ session: Session | null; prefill: string | null }>(`${s(id)}/branch`, {

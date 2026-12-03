@@ -54,6 +54,7 @@ import { spliceAtCaret, useDictation } from "./dictation";
 import type { DockSize } from "./dockState";
 import { type SessionContext, useNow } from "./hooks";
 import { ImageEditor } from "./ImageEditor";
+import { hasMcp, McpChip } from "./Mcp";
 import {
   activeArgumentHint,
   applyCompletion,
@@ -1320,7 +1321,11 @@ export function Composer({
           </div>
 
           {/* Desktop always has this line: it also says which project and branch Pi works in. */}
-          {(!mobile || pills || (controls && session.model) || (!pills && modelSummary(session))) &&
+          {(!mobile ||
+            pills ||
+            hasMcp(session) ||
+            (controls && session.model) ||
+            (!pills && modelSummary(session))) &&
             (mobile ? (
               <div
                 data-testid="status-footer"
@@ -1348,6 +1353,7 @@ export function Composer({
                     <ContextRing session={session} enabled={controls} mobile showPercent />
                   </span>
                 )}
+                <McpChip ctx={ctx} />
                 <PlaceChips ctx={ctx} className="shrink-0" changed={0} />
                 <span aria-hidden className="w-4 shrink-0" />
               </div>
@@ -1378,6 +1384,7 @@ export function Composer({
                         showPercent
                       />
                     )}
+                    <McpChip ctx={ctx} />
                     <PlaceChips ctx={ctx} className="ml-auto" changed={changed} />
                   </div>
                 }
