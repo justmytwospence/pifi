@@ -71,7 +71,7 @@ function deferred() {
 }
 
 /** Real reload, registry, restore and event lanes; only Pi and catalog discovery are in memory. */
-async function reloadRace() {
+async function reloadRace(candidateServer: Partial<ServerAdapter> = {}) {
   const db = new HostDb(":memory:");
   db.migrate();
   const now = new Date().toISOString();
@@ -139,6 +139,7 @@ async function reloadRace() {
   };
   const candidate = {
     registry: registry({
+      ...candidateServer,
       async onRestore(ctx) {
         ctx.setPanel("version", { t: "text", text: "candidate" });
         ctx.state.set("candidate", "uncommitted");
@@ -159,7 +160,7 @@ async function reloadRace() {
   };
   const sup = new SessionSupervisor({
     db,
-    link: { emit: vi.fn() } as unknown as CoordinatorLink,
+    link: { emit: vi.fn(), negotiatedFeatures: new Set() } as unknown as CoordinatorLink,
     hostId: "hst_race",
     catalog: catalog as unknown as AdapterCatalog,
     log: silentLogger(),
@@ -259,6 +260,42 @@ describe("session adapter reload races", () => {
     await waitFor(() => f.live.adapterRefreshPending === null, 5000, "refresh settles");
     expect(f.live.adaptersWithoutResources).toBe(false);
     expect(f.candidate.commit).toHaveBeenCalledOnce();
+  });
+
+  it("loads adapters mid-turn when the first load missed Pi's resources", async () => {
+    const f = await reloadRace();
+    f.gate.resolve();
+    f.ms.runtime = "running";
+    f.live.adaptersWithoutResources = true;
+    f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    await waitFor(() => f.catalog.prepareSession.mock.calls.length === 2, 5000, "refresh");
+    await waitFor(() => f.live.adapterRefreshPending === null, 5000, "refresh settles");
+    expect(f.live.adaptersWithoutResources).toBe(false);
+    expect(f.candidate.commit).toHaveBeenCalledOnce();
+  });
+
+  it("still waits for a pending dialog on a mid-turn first load", async () => {
+    const f = await reloadRace();
+    f.gate.resolve();
+    f.ms.runtime = "running";
+    f.ms.pendingDialogs = 1;
+    f.live.adaptersWithoutResources = true;
+    f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(f.candidate.commit).not.toHaveBeenCalled();
+    expect(f.live.adapterRefreshPending).toBe("runtime-old");
+  });
+
+  it("hands statuses sent before the load to the adapter that claims them", async () => {
+    const f = await reloadRace({ onStatus: (key) => key === "claimed" });
+    f.gate.resolve();
+    f.live.statuses.set("claimed", "a");
+    f.live.statuses.set("other", "b");
+    f.live.adaptersWithoutResources = true;
+    f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    await waitFor(() => f.candidate.commit.mock.calls.length === 1, 5000, "refresh");
+    await waitFor(() => !f.live.statuses.has("claimed"), 5000, "status replayed");
+    expect([...f.live.statuses.keys()]).toEqual(["other"]);
   });
 
   it("rejects a runtime replacement during restore without consuming its newer refresh marker", async () => {

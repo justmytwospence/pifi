@@ -802,6 +802,7 @@ export class SessionSupervisor {
     l: Live,
     _workspacePath: string,
     replacing = false,
+    firstLoad = false,
   ): Promise<string | null> {
     const discovery = await this.adapterResources(l);
     if (!replacing && !l.ms?.isAlive) return null;
@@ -852,7 +853,7 @@ export class SessionSupervisor {
         );
       if (this.live.get(l.rec.id) !== l || (replacing && !l.ms?.isAlive))
         throw new PiFiError("conflict", "Pi stopped while loading adapters");
-      if (replacing && this.adapterReloadBlock(l, true))
+      if (replacing && this.adapterReloadBlock(l, true, firstLoad))
         throw new PiFiError(
           "conflict",
           "Wait for Pi to finish and answer pending questions before reloading adapters.",
@@ -888,6 +889,7 @@ export class SessionSupervisor {
       l.adaptersWithoutResources = discovery.resources.status === "unavailable";
       this.emitAdapters();
       await this.reconcileLegacyStatus(l);
+      await this.replayStatuses(l);
       // The bridge reported after the inspection deadline but before this commit.
       const late = managed?.bridgeFeatures;
       if (l.adaptersWithoutResources && late?.capabilities.resourceSnapshot && l.ms === managed)
@@ -900,7 +902,11 @@ export class SessionSupervisor {
     }
   }
 
-  private adapterReloadBlock(l: Live | undefined, ignoreMaintenance = false): string | null {
+  private adapterReloadBlock(
+    l: Live | undefined,
+    ignoreMaintenance = false,
+    firstLoad = false,
+  ): string | null {
     if (!l?.ms?.isAlive) return "Resume the session before reloading adapters.";
     if (l.rec.readOnly) return "This session is read-only.";
     if (
@@ -908,14 +914,14 @@ export class SessionSupervisor {
       l.adapterActionCount > 0 ||
       l.nativeDialogOpen ||
       l.launchPromptPending ||
-      l.ms.runtime !== "idle" ||
+      (!firstLoad && l.ms.runtime !== "idle") ||
       l.ms.compacting ||
       this.pendingInteractions(l.rec.id).length > 0 ||
       this.db.get(
         "SELECT id FROM interactions WHERE session_id = ? AND state = 'unsupported' AND json_extract(json, '$.resolution') IS NULL LIMIT 1",
         [l.rec.id],
       ) ||
-      (l.adapters?.activeToolCalls().length ?? 0) > 0 ||
+      (!firstLoad && (l.adapters?.activeToolCalls().length ?? 0) > 0) ||
       Object.keys(l.adapters?.queuedAnswers() ?? {}).length > 0
     ) {
       return "Wait for Pi to finish and answer pending questions before reloading adapters.";
@@ -959,20 +965,21 @@ export class SessionSupervisor {
     };
   }
 
-  async reloadAdapters(sessionId: string) {
+  async reloadAdapters(sessionId: string, opts: { firstLoad?: boolean } = {}) {
+    const firstLoad = opts.firstLoad === true;
     const l = this.live.get(sessionId);
-    const blocked = this.adapterReloadBlock(l);
+    const blocked = this.adapterReloadBlock(l, false, firstLoad);
     if (blocked || !l) throw new PiFiError("conflict", blocked ?? "Session is unavailable");
     l.adapterMaintenance = true;
     const nativeAtStart = l.ms?.bridgeFeatures?.runtimeId ?? null;
     try {
       const task = l.chain.then(async () => {
-        if (this.adapterReloadBlock(l, true))
+        if (this.adapterReloadBlock(l, true, firstLoad))
           throw new PiFiError(
             "conflict",
             "Wait for Pi to finish and answer pending questions before reloading adapters.",
           );
-        const refreshedRuntime = await this.openAdapters(l, l.rec.cwd, true);
+        const refreshedRuntime = await this.openAdapters(l, l.rec.cwd, true, firstLoad);
         if (l.adapterRefreshPending === refreshedRuntime) l.adapterRefreshPending = null;
         this.diagnostic(sessionId, null, "info", "Adapters reloaded.");
       });
@@ -998,15 +1005,18 @@ export class SessionSupervisor {
   }
 
   private scheduleAdapterRefresh(l: Live): void {
+    // A first load that missed Pi's resources may run mid-turn: until it does, every adapter is
+    // disabled and each chip is generic. Dialogs, queued answers and compaction still block it.
+    const firstLoad = l.adaptersWithoutResources;
     if (
       !l.adapterRefreshPending ||
       l.adapterRefreshAttempted === l.adapterRefreshPending ||
       !l.adapters ||
-      this.adapterReloadBlock(l)
+      this.adapterReloadBlock(l, false, firstLoad)
     )
       return;
     l.adapterRefreshAttempted = l.adapterRefreshPending;
-    void this.reloadAdapters(l.rec.id).catch((err) => {
+    void this.reloadAdapters(l.rec.id, { firstLoad }).catch((err) => {
       this.diagnostic(
         l.rec.id,
         null,
@@ -2922,6 +2932,15 @@ export class SessionSupervisor {
    * replay its items through the active adapters, and emit individual `metric` chips for whatever
    * remains unclaimed.
    */
+  /** Hand statuses Pi sent before this load to the adapters that now claim them. */
+  private async replayStatuses(l: Live): Promise<void> {
+    if (!l.statuses?.size) return;
+    for (const [key, text] of [...l.statuses]) {
+      if ((await l.adapters?.onStatus(key, text)) === true) l.statuses.delete(key);
+    }
+    this.offerStatus(l);
+  }
+
   private async reconcileLegacyStatus(l: Live): Promise<void> {
     const panels = this.panels(l.rec.id);
     for (const p of panels) {
