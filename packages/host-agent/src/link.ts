@@ -17,6 +17,7 @@ import {
   type HostEventType,
   type HostToCoordinator,
   type HostToolPolicyContext,
+  MCP_FEATURE,
   newId,
   PiFiError,
   projectHostEvent,
@@ -43,6 +44,7 @@ const AGENT_FEATURES = ["agentRequests.v1", "policies.v1"] as const;
 /** Host features the coordinator gates commands on; not negotiated in `welcome`. */
 const HOST_FEATURES: readonly string[] = [
   QUEUE_CLEAR_FEATURE,
+  MCP_FEATURE,
   GIT_LOG_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
 ];
