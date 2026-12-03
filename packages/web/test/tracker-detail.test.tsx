@@ -1,6 +1,7 @@
 import type { Panel } from "@pifi/protocol";
+import { Map as MapIcon } from "lucide-react";
 import { describe, expect, it } from "vitest";
-import { isQuietTracker } from "../src/features/code/AdapterSlots";
+import { isQuietTracker, TRACKER_TONE, trackerIconFor } from "../src/features/code/AdapterSlots";
 
 const panel = (detail?: boolean) =>
   ({
@@ -14,5 +15,13 @@ describe("isQuietTracker", () => {
     expect(isQuietTracker(panel(true))).toBe(false);
     expect(isQuietTracker(panel(undefined))).toBe(false);
     expect(isQuietTracker({ adapterId: "a" } as unknown as Panel)).toBe(false);
+  });
+});
+
+describe("tracker tone and icon", () => {
+  it("maps names to icons and keeps neutral plain", () => {
+    expect(trackerIconFor("map")).toBe(MapIcon);
+    expect(trackerIconFor(undefined)).toBeNull();
+    expect(TRACKER_TONE.neutral).toBe("");
   });
 });

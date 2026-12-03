@@ -1,10 +1,27 @@
 import {
   type ContributionPlacement,
   type Panel,
+  type TrackerIcon,
   type TrackerRole,
+  type TrackerTone,
   trackerText,
 } from "@pifi/protocol";
-import { ChevronDown } from "lucide-react";
+import {
+  BookOpen,
+  Bot,
+  ChevronDown,
+  Clock,
+  Eye,
+  GitBranch,
+  Hammer,
+  ListChecks,
+  type LucideIcon,
+  Map as MapIcon,
+  MessageCircle,
+  Shield,
+  SquareTerminal,
+  Zap,
+} from "lucide-react";
 import { Fragment, useState } from "react";
 import { Sheet } from "../../components/ui/Overlay";
 import { Popover, type PopoverTriggerProps } from "../../components/ui/Popover";
@@ -106,6 +123,64 @@ const TRACKER_DOT = {
   error: "bg-danger",
   attention: "bg-warning",
 } as const;
+
+const TRACKER_ICON: Record<TrackerIcon, LucideIcon> = {
+  hammer: Hammer,
+  map: MapIcon,
+  "message-circle": MessageCircle,
+  "list-checks": ListChecks,
+  shield: Shield,
+  zap: Zap,
+  eye: Eye,
+  bot: Bot,
+  terminal: SquareTerminal,
+  "git-branch": GitBranch,
+  "book-open": BookOpen,
+  clock: Clock,
+};
+
+/** The icon for a tracker's `icon` name, or null without one. */
+export function trackerIconFor(icon?: TrackerIcon): LucideIcon | null {
+  return icon ? TRACKER_ICON[icon] : null;
+}
+
+/** Soft fill and coloured text; `neutral` and absent keep the default chip. */
+export const TRACKER_TONE: Record<TrackerTone, string> = {
+  neutral: "",
+  accent: "border-transparent bg-accent-soft text-accent hover:bg-accent-soft",
+  info: "border-transparent bg-info-soft text-info hover:bg-info-soft",
+  success: "border-transparent bg-success-soft text-success hover:bg-success-soft",
+  warning: "border-transparent bg-warning-soft text-warning hover:bg-warning-soft",
+  danger: "border-transparent bg-danger-soft text-danger hover:bg-danger-soft",
+};
+
+/** The class that lets a toned chip's title take the tone's colour. */
+const titleColor = (tone?: TrackerTone) =>
+  tone && tone !== "neutral" ? "text-current" : "text-text";
+
+/** A spinner while running, else the icon, then the status dot. */
+function TrackerLead({
+  status,
+  icon,
+  idleDot,
+}: {
+  status?: keyof typeof TRACKER_DOT | "running";
+  icon?: TrackerIcon;
+  idleDot: boolean;
+}) {
+  if (status === "running") return <Spinner className="size-3 text-info" />;
+  const Icon = trackerIconFor(icon);
+  const dot =
+    status && (idleDot || status !== "idle") ? (
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])} />
+    ) : null;
+  return (
+    <>
+      {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
+      {dot}
+    </>
+  );
+}
 
 const TRACKER_PRIORITY: Record<string, number> = {
   error: 0,
@@ -342,14 +417,11 @@ function QuietChip({
           : "min-h-6 px-1 py-0.5",
         status === "error" ? "text-danger" : status === "attention" && "text-warning",
         asleep && "opacity-60",
+        tracker?.tone && TRACKER_TONE[tracker.tone],
       )}
     >
-      {status === "running" ? (
-        <Spinner className="size-3 text-info" />
-      ) : status && status !== "idle" ? (
-        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])} />
-      ) : null}
-      <span className="shrink-0 font-medium text-text">{panel.title}</span>
+      <TrackerLead status={status} icon={tracker?.icon} idleDot={false} />
+      <span className={cn("shrink-0 font-medium", titleColor(tracker?.tone))}>{panel.title}</span>
       {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
       {tracker?.step && <span className="min-w-0 truncate">· {tracker.step}</span>}
       {status && status !== "running" && <span className="sr-only">({status})</span>}
@@ -385,17 +457,11 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
             "inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2",
             mobile && "shrink-0",
             asleep && "opacity-60",
+            tracker?.tone && TRACKER_TONE[tracker.tone],
           )}
         >
-          {status === "running" ? (
-            <Spinner className="size-3 text-info" />
-          ) : status ? (
-            <span
-              aria-hidden
-              className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])}
-            />
-          ) : null}
-          <span className="shrink-0 text-text">{panel.title}</span>
+          <TrackerLead status={status} icon={tracker?.icon} idleDot />
+          <span className={cn("shrink-0", titleColor(tracker?.tone))}>{panel.title}</span>
           {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
           {tracker?.step && !mobile && <span className="min-w-0 truncate">· {tracker.step}</span>}
           {status && status !== "running" && <span className="sr-only">({status})</span>}
@@ -441,18 +507,12 @@ function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }
             "inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-border-strong hover:bg-surface-2",
             mobile && "shrink-0",
             asleep && "opacity-60",
+            tracker?.tone && TRACKER_TONE[tracker.tone],
           )}
         >
-          {status === "running" ? (
-            <Spinner className="size-3 text-info" />
-          ) : status ? (
-            <span
-              aria-hidden
-              className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])}
-            />
-          ) : null}
+          <TrackerLead status={status} icon={tracker?.icon} idleDot />
           {tracker?.count && <span className="sr-only">{panel.title} </span>}
-          <span className="min-w-0 truncate text-text">{primary}</span>
+          <span className={cn("min-w-0 truncate", titleColor(tracker?.tone))}>{primary}</span>
           {tracker?.step && !mobile && (
             <span className="min-w-0 truncate text-muted">· {tracker.step}</span>
           )}
@@ -512,16 +572,10 @@ function FooterMetricItem({
                 ? "text-warning"
                 : "text-muted",
             asleep && "opacity-60",
+            tracker?.tone && TRACKER_TONE[tracker.tone],
           )}
         >
-          {status === "running" ? (
-            <Spinner className="size-3 text-info" />
-          ) : status && status !== "idle" ? (
-            <span
-              aria-hidden
-              className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])}
-            />
-          ) : null}
+          <TrackerLead status={status} icon={tracker?.icon} idleDot={false} />
           <span className="shrink-0 font-medium">{panel.title}</span>
           {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
           {tracker?.step && !mobile && <span className="min-w-0 truncate">{tracker.step}</span>}
