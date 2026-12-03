@@ -54,6 +54,7 @@ describe("host adapter contributions", () => {
       // This persistence-only fixture supplies a ready runtime; no Pi process is launched.
       ms: { isAlive: true, bridgeFeatures: null },
       registry: null,
+      pluginState: new Map(),
       adapters: null,
       adapterActionCount: 0,
       adapterMaintenance: false,
