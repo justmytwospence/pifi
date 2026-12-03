@@ -341,6 +341,29 @@ describe("session adapter reload races", () => {
     });
   });
 
+  it("runs a host MCP chip action without an adapter generation, and refuses bad ones", async () => {
+    const f = await reloadRace();
+    f.gate.resolve();
+    const prompt = vi.fn(async () => {
+      f.ms.emit("ui_request", {
+        method: "notify",
+        notifyType: "info",
+        message: 'Reconnected to MCP server "docs" (connected · 3 tools).',
+      });
+    });
+    Object.assign(f.ms, { prompt });
+    const result = await f.sup.adapterAction("ses_race", "generic", "mcp.reconnect:docs", null);
+    expect(prompt).toHaveBeenCalledWith("/mcp reconnect docs", [], "prompt");
+    expect(result).toMatchObject({ ok: true, outcome: { tone: "info" } });
+    // The fixture is a terminal session: signing in happens in the terminal.
+    await expect(
+      f.sup.adapterAction("ses_race", "generic", "mcp.login:docs", null),
+    ).rejects.toThrow("Sign in from the terminal");
+    await expect(f.sup.adapterAction("ses_race", "generic", "nope", null)).rejects.toThrow(
+      "Unknown action",
+    );
+  });
+
   it("rejects a runtime replacement during restore without consuming its newer refresh marker", async () => {
     const f = await reloadRace();
     f.live.adapterRefreshPending = "runtime-old";

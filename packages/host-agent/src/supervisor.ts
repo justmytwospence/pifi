@@ -24,6 +24,7 @@ import {
   listImportable,
   loadPiSessionManager,
   ManagedSession,
+  type McpState,
   messagesToItems,
   type PiDialogRequest,
   type PiEvent,
@@ -80,6 +81,7 @@ import type { HostDb } from "./db/index.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import type { CoordinatorLink } from "./link.js";
 import type { Logger } from "./logger.js";
+import { MCP_SLOT, mcpPanel } from "./mcp-status.js";
 import type { MessageDeliveryBridge } from "./message-delivery.js";
 import {
   classifyToolSafety,
@@ -284,6 +286,8 @@ interface Live {
   statuses: Map<string, string>;
   /** Latest structured plugin state per key (`pifi.state.v1`), replayed to adapters on every load. */
   pluginState: Map<string, unknown>;
+  /** Built-in MCP servers as the bridge last reported them. */
+  mcp: McpState | null;
   /** Generic status and widget panels, rate-limited while they only tick. */
   genericPanels: TickThrottle<Omit<Panel, "sessionId" | "updatedAt">>;
   subagents: Map<string, { id: string; order: number }>;
@@ -704,6 +708,7 @@ export class SessionSupervisor {
       chain: Promise.resolve(),
       statuses: new Map(),
       pluginState: new Map(),
+      mcp: null,
       genericPanels: new TickThrottle((_slot, panel) => this.setPanel(rec.id, panel)),
       subagents: new Map(),
       awaitingSettled: false,
@@ -1903,6 +1908,8 @@ export class SessionSupervisor {
     const rec = this.requireRecord(sessionId);
     const l = this.live.get(sessionId);
     if (rec.readOnly) throw new PiFiError("forbidden", "This session is read-only.");
+    // Host-offered chips (MCP) are core, not an adapter: no generation fence applies.
+    if (adapterId === GENERIC_ADAPTER_ID) return this.coreAction(l, actionId);
     if (l?.adapterRefreshPending)
       throw new PiFiError(
         "conflict",
@@ -1930,6 +1937,29 @@ export class SessionSupervisor {
       const ran = r.commands?.length ? await this.runActionCommands(l, r.commands) : undefined;
       const outcome = mergeOutcomes(r.outcome, ran);
       return outcome ? { ok: true, outcome } : { ok: true };
+    } finally {
+      l.adapterActionCount--;
+    }
+  }
+
+  /** An action on a host-offered chip: `/mcp reconnect|login <server>` (Pi's own subcommands). */
+  private async coreAction(l: Live | undefined, actionId: string) {
+    const m = /^mcp\.(reconnect|login):([A-Za-z0-9_-]{1,64})$/.exec(actionId);
+    if (!m) throw new PiFiError("invalid_request", `Unknown action ${actionId}`);
+    if (!l?.ms) throw new PiFiError("invalid_request", "Session is not running");
+    const [, verb, name] = m;
+    if (verb === "login" && l.ms.transport === "terminal")
+      throw new PiFiError("invalid_request", `Sign in from the terminal: /mcp login ${name}`);
+    l.adapterActionCount++;
+    try {
+      const ran = await this.runActionCommands(l, [`/mcp ${verb} ${name}`]);
+      return {
+        ok: true as const,
+        outcome: ran ?? {
+          tone: "info" as const,
+          message: verb === "login" ? `Signing in to ${name}` : `Reconnecting ${name}`,
+        },
+      };
     } finally {
       l.adapterActionCount--;
     }
@@ -2505,6 +2535,10 @@ export class SessionSupervisor {
     ms.on("stderr", (text) =>
       this.opts.log.debug({ sessionId: rec.id, stderr: text.slice(0, 2000) }, "pi stderr"),
     );
+    ms.on("mcp_state", (state) => {
+      l.mcp = state;
+      this.offerMcp(l);
+    });
     ms.on("plugin_state", ({ key, value }) => {
       if (value === undefined) l.pluginState.delete(key);
       else l.pluginState.set(key, value);
@@ -3097,6 +3131,12 @@ export class SessionSupervisor {
    * the Status Footer instead of being hidden inside one bucket; an older coordinator keeps the
    * legacy Status panel.
    */
+  /** The MCP chip, as a host-offered generic tracker. */
+  private offerMcp(l: Live): void {
+    if (!this.link.negotiatedFeatures.has(ADAPTER_CONTRACT_FEATURE)) return;
+    l.genericPanels.offer(MCP_SLOT, mcpPanel(l.mcp, l.ms?.transport ?? "rpc"));
+  }
+
   private offerStatus(l: Live): void {
     const tracker = this.link.negotiatedFeatures.has(ADAPTER_CONTRACT_FEATURE);
     const entries = [...l.statuses.entries()].sort(([a], [b]) => a.localeCompare(b));
