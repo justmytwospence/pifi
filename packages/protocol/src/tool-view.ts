@@ -39,6 +39,7 @@ export type ToolDetail =
   | { t: "write"; content: string }
   | { t: "read"; range: string | null }
   | { t: "search"; query: string; where: string | null }
+  | { t: "script"; code: string }
   | { t: "args"; value: unknown };
 
 export interface ToolView {
@@ -305,6 +306,56 @@ export function describeTool(data: ToolCall, cwd: string | null): ToolView {
         detail: { t: "search", query: target, where: null },
       };
     }
+    case "codemode": {
+      const code = typeof a.code === "string" ? a.code : "";
+      const lines = code
+        .split("\n")
+        .map(oneLine)
+        .filter((l) => l !== "" && !l.startsWith("//"));
+      const more = lines.length - 1;
+      return {
+        ...base,
+        kind: "command",
+        verb: "Ran script",
+        activeVerb: "Running script",
+        target: cut(lines[0] ?? "", TARGET_MAX),
+        meta: more > 0 ? [`+${more} ${more === 1 ? "line" : "lines"}`] : [],
+        detail: { t: "script", code },
+      };
+    }
+    case "tool_search": {
+      const query = str(a.query) ?? "";
+      return {
+        ...base,
+        kind: "search",
+        verb: "Searched tools",
+        activeVerb: "Searching tools",
+        target: query,
+        detail: { t: "search", query, where: null },
+      };
+    }
+    case "list_mcp_resources":
+    case "list_mcp_resource_templates": {
+      const templates = data.name === "list_mcp_resource_templates";
+      return {
+        ...base,
+        kind: "search",
+        verb: templates ? "Listed MCP resource templates" : "Listed MCP resources",
+        activeVerb: templates ? "Listing MCP resource templates" : "Listing MCP resources",
+        target: str(a.server) ?? "all servers",
+      };
+    }
+    case "read_mcp_resource": {
+      const server = str(a.server);
+      return {
+        ...base,
+        kind: "read",
+        verb: "Read MCP resource",
+        activeVerb: "Reading MCP resource",
+        target: str(a.uri) ?? "",
+        meta: server ? [server] : [],
+      };
+    }
     default: {
       let first = "";
       for (const v of Object.values(a)) {
@@ -314,9 +365,111 @@ export function describeTool(data: ToolCall, cwd: string | null): ToolView {
           break;
         }
       }
+      const mcp = parseMcpToolName(data.name);
+      if (mcp) {
+        const verb = cut(`${mcp.server} ${mcp.tool.replace(/_/g, " ")}`, 40);
+        return { ...base, target: first, verb, activeVerb: verb };
+      }
       return { ...base, target: first };
     }
   }
+}
+
+/** `mcp__<server>__<tool>` as its parts, or null for any other tool. */
+export function parseMcpToolName(name: string): { server: string; tool: string } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m ? { server: m[1]!, tool: m[2]! } : null;
+}
+
+/** A tool's name for people: `server · tool` for an MCP tool. */
+export function toolDisplayName(name: string): string {
+  const mcp = parseMcpToolName(name);
+  return mcp ? `${mcp.server} · ${mcp.tool}` : name;
+}
+
+const CODEMODE_SCRIPT_HEADER = /^Script (?:completed|failed)\nWall time [\d.]+ seconds\nOutput:\n/;
+
+/** A tool's output as shown: codemode's "Script completed / Wall time" header is left out. */
+export function toolOutputForDisplay(name: string, output: string): string {
+  return name === "codemode" ? output.replace(CODEMODE_SCRIPT_HEADER, "") : output;
+}
+
+const formatCallDuration = (ms: number) =>
+  ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+const formatCost = (cost: number) => `$${cost >= 0.01 ? cost.toFixed(2) : cost.toPrecision(2)}`;
+
+const CALL_STATUS = { running: "running", ok: "done", error: "failed", cancelled: "cancelled" };
+const CALL_TONE = { running: "muted", ok: "success", error: "danger", cancelled: "muted" } as const;
+const SHOWN_CALLS = 40;
+
+/**
+ * What a codemode call did, from the `details.calls` Pi attaches to its partial and final
+ * results: the tool and model calls the script made, with status, time and cost.
+ */
+export function codemodeToolView(tool: {
+  args: unknown;
+  details?: unknown;
+}): ToolViewData | undefined {
+  const raw = record(tool.details).calls;
+  if (!Array.isArray(raw)) return undefined;
+  type Call = {
+    name: string;
+    args: string;
+    status: keyof typeof CALL_STATUS;
+    durationMs: number | null;
+    error: string | null;
+    cost: number | null;
+  };
+  const calls: Call[] = [];
+  for (const entry of raw) {
+    const c = record(entry);
+    const status = c.status;
+    if (typeof c.name !== "string" || typeof status !== "string" || !(status in CALL_STATUS))
+      continue;
+    calls.push({
+      name: c.name,
+      args: typeof c.args === "string" ? c.args : "",
+      status: status as Call["status"],
+      durationMs: num(c.durationMs),
+      error: typeof c.error === "string" ? c.error : null,
+      cost: num(c.cost),
+    });
+  }
+  if (calls.length === 0) return undefined;
+  const shown = calls.slice(-SHOWN_CALLS);
+  const rows = shown.map((c) => {
+    const meta = [
+      c.durationMs !== null ? formatCallDuration(c.durationMs) : "",
+      c.cost !== null && c.cost > 0 ? formatCost(c.cost) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return {
+      title: toolDisplayName(c.name) + (c.args ? ` ${cut(oneLine(c.args), 80)}` : ""),
+      status: CALL_STATUS[c.status],
+      tone: CALL_TONE[c.status],
+      ...(meta ? { meta } : {}),
+    };
+  });
+  const children: UINode[] = [];
+  if (calls.length > shown.length)
+    children.push({
+      t: "text",
+      text: `${calls.length - shown.length} earlier calls`,
+      tone: "muted",
+    });
+  children.push({ t: "rows", rows });
+  for (const c of calls.filter((x) => x.status === "error" && x.error).slice(0, 5))
+    children.push({
+      t: "text",
+      tone: "danger",
+      text: `${toolDisplayName(c.name)}: ${cut(oneLine(c.error!), 200)}`,
+    });
+  const meta = [...describeTool({ name: "codemode", args: tool.args }, null).meta];
+  meta.push(`${calls.length} ${calls.length === 1 ? "call" : "calls"}`);
+  const total = calls.reduce((sum, c) => sum + (c.cost ?? 0), 0);
+  if (total > 0) meta.push(formatCost(total));
+  return { meta: meta.slice(0, 6), detail: { t: "section", children } };
 }
 
 /** The first words of a tool's row: its verb, or its own name (in mono) when it has none. */
@@ -446,6 +599,7 @@ export function builtinToolView(
   cwd: string | null,
 ): ToolViewData | undefined {
   if (tool.result === undefined) return undefined;
+  if (tool.name === "codemode") return codemodeToolView({ args: tool.args, details: tool.details });
   if (tool.name === "edit" && tool.isError !== true) {
     const diff = resultRecord(tool.details).diff;
     const path = describeTool(tool, cwd).target;
