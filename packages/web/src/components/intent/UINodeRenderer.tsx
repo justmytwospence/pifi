@@ -1,4 +1,4 @@
-import type { UINode, UIRef } from "@pifi/protocol";
+import type { ActionEffects, UINode, UIRef } from "@pifi/protocol";
 import {
   ChevronRight,
   Circle,
@@ -20,6 +20,7 @@ import { ConfirmRenderer } from "./ConfirmRenderer";
 import { IntentContext, type IntentHandlers, useIntent } from "./context";
 import { DiffView } from "./DiffView";
 import { FormRenderer } from "./FormRenderer";
+import { LogView } from "./LogView";
 import { Markdown } from "./Markdown";
 
 export interface UINodeRendererProps extends IntentHandlers {
@@ -45,6 +46,17 @@ export function UINodeRenderer({ node, className, ...handlers }: UINodeRendererP
       {content}
     </IntentContext.Provider>
   );
+}
+
+/** The effects an action asks of the client, or nothing at all. */
+function effectsOf(a: ActionEffects): ActionEffects | undefined {
+  const { insert, takeDraft, openPanel } = a;
+  if (insert === undefined && takeDraft === undefined && openPanel === undefined) return undefined;
+  return {
+    ...(insert !== undefined ? { insert } : {}),
+    ...(takeDraft !== undefined ? { takeDraft } : {}),
+    ...(openPanel !== undefined ? { openPanel } : {}),
+  };
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
@@ -153,6 +165,8 @@ export function NodeView({ node }: { node: UINode }) {
       return <RowsView node={node} />;
     case "badge":
       return <BadgeView text={node.text} tone={node.tone} />;
+    case "log":
+      return <LogView path={node.path} live={node.live === true} />;
     default:
       return null;
   }
@@ -408,9 +422,9 @@ function ChecklistView({ node }: { node: Extract<UINode, { t: "checklist" }> }) 
 
 function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
   const { onRespond, onAction, busy, disabled } = useIntent();
-  const trigger = (id: string) => {
-    if (onRespond) onRespond({ kind: "action", actionId: id });
-    else onAction?.(id);
+  const trigger = (a: { id: string } & ActionEffects) => {
+    if (onRespond) onRespond({ kind: "action", actionId: a.id });
+    else onAction?.(a.id, effectsOf(a));
   };
   const canAct = !disabled && (!!onRespond || !!onAction);
   return (
@@ -444,7 +458,7 @@ function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
                     a.tone === "primary" ? "primary" : a.tone === "danger" ? "danger" : "secondary"
                   }
                   disabled={busy || a.disabled === true}
-                  onClick={() => trigger(a.id)}
+                  onClick={() => trigger(a)}
                 >
                   {a.label}
                 </Button>
@@ -460,9 +474,9 @@ function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
 function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
   const { onRespond, onAction, busy, disabled } = useIntent();
   if (disabled) return null;
-  const trigger = (id: string) => {
-    if (onRespond) onRespond({ kind: "action", actionId: id });
-    else onAction?.(id);
+  const trigger = (a: { id: string } & ActionEffects) => {
+    if (onRespond) onRespond({ kind: "action", actionId: a.id });
+    else onAction?.(a.id, effectsOf(a));
   };
   const noHandler = !onRespond && !onAction;
   if (node.layout === "segmented") {
@@ -479,7 +493,7 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
               type="button"
               aria-pressed={a.active === true}
               disabled={busy || a.disabled === true || noHandler}
-              onClick={() => trigger(a.id)}
+              onClick={() => trigger(a)}
               className={cn(
                 "tap inline-flex min-h-7 items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
                 a.active
@@ -513,7 +527,7 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
                   : "secondary"
             }
             disabled={busy || a.disabled === true || noHandler}
-            onClick={() => trigger(a.id)}
+            onClick={() => trigger(a)}
           >
             {a.label}
           </Button>

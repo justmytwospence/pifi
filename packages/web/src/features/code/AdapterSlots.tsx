@@ -282,7 +282,13 @@ function DetailSurface({
           "aria-expanded": open,
         })}
         <Sheet open={open} onClose={() => onOpenChange(false)} title={panel.title}>
-          <AdapterPanel ctx={ctx} panel={panel} bare hideTitle />
+          <AdapterPanel
+            ctx={ctx}
+            panel={panel}
+            bare
+            hideTitle
+            onEffect={() => onOpenChange(false)}
+          />
         </Sheet>
       </>
     );
@@ -298,8 +304,53 @@ function DetailSurface({
       fitViewport
       trigger={(p) => trigger(p)}
     >
-      <AdapterPanel ctx={ctx} panel={panel} bare />
+      <AdapterPanel ctx={ctx} panel={panel} bare onEffect={() => onOpenChange(false)} />
     </Popover>
+  );
+}
+
+/** A chip that says all it has to say (`tracker.detail: false`): nothing opens, so nothing is a button. */
+export function isQuietTracker(panel: Panel): boolean {
+  return panel.contribution?.tracker?.detail === false;
+}
+
+function QuietChip({
+  ctx,
+  panel,
+  chip = true,
+}: {
+  ctx: SessionContext;
+  panel: Panel;
+  chip?: boolean;
+}) {
+  const tracker = panel.contribution?.tracker;
+  const asleep = !isLive(ctx.session);
+  const status = asleep && tracker?.status === "running" ? "idle" : tracker?.status;
+  return (
+    <span
+      data-testid="tracker"
+      data-status={status}
+      data-quiet
+      title={trackerText(panel.title, tracker)}
+      className={cn(
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted",
+        chip
+          ? "min-h-7 shrink-0 rounded-full border border-border/80 bg-surface px-2.5 py-0.5"
+          : "min-h-6 px-1 py-0.5",
+        status === "error" ? "text-danger" : status === "attention" && "text-warning",
+        asleep && "opacity-60",
+      )}
+    >
+      {status === "running" ? (
+        <Spinner className="size-3 text-info" />
+      ) : status && status !== "idle" ? (
+        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TRACKER_DOT[status])} />
+      ) : null}
+      <span className="shrink-0 font-medium text-text">{panel.title}</span>
+      {tracker?.count && <span className="shrink-0 tabular-nums">{tracker.count}</span>}
+      {tracker?.step && <span className="min-w-0 truncate">· {tracker.step}</span>}
+      {status && status !== "running" && <span className="sr-only">({status})</span>}
+    </span>
   );
 }
 
@@ -307,6 +358,8 @@ function TrackerPill({ ctx, panel }: { ctx: SessionContext; panel: Panel }) {
   const [open, setOpen] = useState(false);
   // A phone shows the short form: the name and its count, without the step in progress.
   const { mobile } = useCodeContext();
+  // Hooks above; a quiet chip is only a label.
+  if (isQuietTracker(panel)) return <QuietChip ctx={ctx} panel={panel} />;
   const tracker = panel.contribution?.tracker;
   // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
   const asleep = !isLive(ctx.session);
@@ -360,6 +413,8 @@ function FooterControlChip({ ctx, panel }: { ctx: SessionContext; panel: Panel }
   const [open, setOpen] = useState(false);
   // A phone shows the short form: the name and its count, without the step in progress.
   const { mobile } = useCodeContext();
+  // Hooks above; a quiet chip is only a label.
+  if (isQuietTracker(panel)) return <QuietChip ctx={ctx} panel={panel} />;
   const tracker = panel.contribution?.tracker;
   // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
   const asleep = !isLive(ctx.session);
@@ -425,6 +480,7 @@ function FooterMetricItem({
   const [open, setOpen] = useState(false);
   // A phone shows the short form: the name and its count, without the step in progress.
   const { mobile } = useCodeContext();
+  if (isQuietTracker(panel)) return <QuietChip ctx={ctx} panel={panel} chip={chip} />;
   const tracker = panel.contribution?.tracker;
   // What a tracker last said outlives Pi: once Pi is gone nothing is running any more.
   const asleep = !isLive(ctx.session);

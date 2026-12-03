@@ -48,7 +48,16 @@ export interface PromptResult {
   result: { disposition: string; view?: CommandView | null } | null;
 }
 
+export interface AdapterLogTail {
+  text: string;
+  size: number;
+  truncated: boolean;
+  missing: boolean;
+}
+
 export const codeApi = {
+  adapterLog: (id: string, adapterId: string, path: string) =>
+    apiGet<AdapterLogTail>(`${s(id)}/adapter-log`, { adapterId, path }),
   get: (id: string, signal?: AbortSignal) => apiGet<Session>(s(id), undefined, signal),
   /** A page of archived top-level sessions, newest first. */
   listArchived: (q: { query?: string; before?: string; limit: number }, signal?: AbortSignal) =>

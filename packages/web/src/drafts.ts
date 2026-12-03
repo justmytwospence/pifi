@@ -75,6 +75,17 @@ export function appendDraft(sessionId: string, text: string): void {
   for (const listener of draftListeners.get(sessionId) ?? []) listener(next);
 }
 
+/** The draft as the composer shows it, including text still waiting to be saved. */
+export function readDraft(sessionId: string): string {
+  return pending.get(sessionId)?.text ?? loadDraft(sessionId);
+}
+
+/** Replace a session's draft from outside its composer; an open composer shows it at once. */
+export function replaceDraft(sessionId: string, text: string): void {
+  setDraftNow(sessionId, text);
+  for (const listener of draftListeners.get(sessionId) ?? []) listener(text);
+}
+
 export function clearDraft(sessionId: string): void {
   const p = pending.get(sessionId);
   if (p) clearTimeout(p.timer);

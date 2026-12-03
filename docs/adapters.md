@@ -273,6 +273,17 @@ Statuses that no adapter presented (`onStatus` returning `true`) show as one tra
 
 The Status Footer colours items from these fields, with no extra contract: a metric tracker (`role: "metric"`) gets a dot and text in the colour of its `status` (`ok` green, `attention` amber, `error` red), a `composer.pill` whose `node` is `text` takes the node's `tone`, and a `progress` node draws its `value` as a small bar (red when `status` is `error`). On the phone the footer is one line that scrolls sideways; on wider screens it wraps.
 
+### Logs, action effects and quiet chips (`adapter.ui.v3`)
+
+Check `supports(ctx, "adapter.ui.v3")` first; a host or client without it never sees these.
+
+- **`log` node** (`{t: "log", path, live?}`): the tail of a file on the host, at most the last 64 KB, drawn as monospace text with terminal colour codes removed. `path` must be absolute. The host serves a file only when an active adapter's current panel contains a `log` node naming that exact path, so an adapter cannot widen what a client reads. The client re-reads once a second while `live` is true and the view is showing. A missing file reads as "No output yet."
+- **Action effects**: an action in an `actions` node or a `rows` row may carry `insert` (text added to the composer draft), `takeDraft` (the composer text is sent to `onAction` as the payload `{ draft }` and the composer is cleared) and `openPanel` (the id of one of the adapter's `session.panel` contributions to open). They run in the client only after the adapter action succeeded, so the adapter stays the authority. `insert` and `takeDraft` are at most 16,000 characters, which is also the limit of `ctx.runCommand`.
+- **`composer.action`**: one `actions` node with exactly one action, shown as an item in the composer's + menu. It takes no `actionId`: the action's own id is dispatched. Pair it with `takeDraft` to act on what the user typed.
+- **`tracker.detail: false`**: the chip says all it has to say. It is drawn as a label, not a button, and on a phone it keeps its step.
+
+A client without the feature sees a log as its path, loses actions that need `insert` or `takeDraft`, loses `openPanel`, and never shows a `composer.action`.
+
 ### Dialog kinds
 
 `Claim.kind` says what a dialog is: `"question"`, `"approval"` or `"plan"`. A question hides the row of the tool call it belongs to (the dock shows the question, and the transcript its answer) and can be answered with the number keys 1 to 9. An approval keeps its row, which is the command being approved, and is never answered by a key. Leave `kind` out when the adapter cannot tell: such a dialog gets neither. The tool call is the claim's `ownerToolCallId` when it names a running call, otherwise the running call when there is exactly one; Pi does not say which call opened a dialog, so with several in flight it stays unknown.

@@ -1,9 +1,8 @@
-import type { Panel } from "@pifi/protocol";
-import { useState } from "react";
+import type { ActionEffects, Panel } from "@pifi/protocol";
 import { CustomFrame } from "../../components/intent/CustomFrame";
 import { UINodeRenderer } from "../../components/intent/UINodeRenderer";
 import { UnsupportedCapability } from "../../components/ui/states";
-import { errorMessage } from "../../sync/api";
+import { useAdapterActionRunner } from "./adapterActions";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
 import type { SessionContext } from "./hooks";
@@ -22,6 +21,7 @@ export function AdapterPanel({
   allowFrame = false,
   bare = false,
   hideTitle = false,
+  onEffect,
 }: {
   ctx: SessionContext;
   panel: Panel;
@@ -30,30 +30,19 @@ export function AdapterPanel({
   bare?: boolean;
   /** Omit the panel header when the enclosing sheet already renders the title. */
   hideTitle?: boolean;
+  /** An action that asked something of this client (insert, take the draft, open a panel) succeeded. */
+  onEffect?: () => void;
 }) {
   const { mobile, openFile } = useCodeContext();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const runner = useAdapterActionRunner(ctx);
+  const { busy, error } = runner;
   const stale = isAdapterViewStale(panel.adapterGeneration, ctx.session.adapterGeneration);
   const disabled =
     stale || ctx.session.readOnly || ctx.session.archivedAt !== null || ctx.link !== "connected";
-  const action = async (id: string, payload?: unknown) => {
+  const action = async (id: string, payload?: unknown, effects?: ActionEffects) => {
     if (busy || disabled) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await codeApi.adapterAction(
-        ctx.session.id,
-        panel.adapterId,
-        id,
-        payload,
-        panel.adapterGeneration,
-      );
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    const done = await runner.run(panel, id, effects, payload);
+    if (done && effects && onEffect) onEffect();
   };
   const available = ctx.adapters.some(
     (adapter) =>
@@ -99,7 +88,8 @@ export function AdapterPanel({
             onOpenFile={openFile}
             busy={busy}
             disabled={disabled}
-            onAction={(id) => void action(id)}
+            onAction={(id, effects) => void action(id, undefined, effects)}
+            readLog={(path) => codeApi.adapterLog(ctx.session.id, panel.adapterId, path)}
             onRespond={
               panel.contribution
                 ? (response) => {

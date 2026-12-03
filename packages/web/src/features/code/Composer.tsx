@@ -45,6 +45,7 @@ import {
   useAdapterSlot,
   useFooterTrackers,
 } from "./AdapterSlots";
+import { useAdapterActionRunner } from "./adapterActions";
 import { adapterCommandError, adapterCommandName } from "./adapterIdentity";
 import { codeApi, type PromptMode } from "./api";
 import { applyPrefill, canNavigate, useOpenBranch } from "./branching";
@@ -153,6 +154,11 @@ export function Composer({
     metrics: metricTrackers,
   } = useFooterTrackers(session.id);
   const suggestionPanels = useAdapterSlot(session.id, "composer.suggestion");
+  const actionPanels = useAdapterSlot(session.id, "composer.action");
+  const actionRunner = useAdapterActionRunner(ctx);
+  useEffect(() => {
+    if (actionRunner.error) toast.error(actionRunner.error);
+  }, [actionRunner.error]);
   const [dismissedSuggestionKey, setDismissedSuggestionKey] = useState<string | null>(null);
   const [sendModeOverride, setSendModeOverride] = useState<"queue" | "steer" | null>(null);
   const CommandSurface = mobile ? Sheet : Dialog;
@@ -585,8 +591,22 @@ export function Composer({
       })
       .catch(() => {});
   };
+  // A shell command is for the user's own terminal: PiFi has none to run it in, so it is copied.
+  const copiesCommand =
+    activeSuggestion?.kind === "command" && !activeSuggestion.text.startsWith("/");
   const acceptSuggestion = () => {
     if (!activeSuggestion) return;
+    if (copiesCommand) {
+      const command = activeSuggestion.text.replace(/^!i /, "");
+      void navigator.clipboard.writeText(command).then(
+        () => {
+          toast.success("Command copied. Run it in your terminal.");
+          notifySuggestion("accepted");
+        },
+        () => toast.error("Could not copy the command"),
+      );
+      return;
+    }
     setDraft(activeSuggestion.text);
     notifySuggestion("accepted");
     textRef.current?.focus();
@@ -673,6 +693,26 @@ export function Composer({
       icon: <Slash className="size-4" />,
       onSelect: openCommands,
     },
+    ...actionPanels.flatMap((panel): MenuItem[] => {
+      const a = panel.node?.t === "actions" ? panel.node.actions[0] : undefined;
+      if (!a) return [];
+      return [
+        {
+          id: `adapter:${panel.adapterId}:${panel.contribution?.id}`,
+          label: panel.title,
+          disabled:
+            session.readOnly ||
+            a.disabled === true ||
+            (a.takeDraft === true && draft.trim() === ""),
+          onSelect: () =>
+            void actionRunner.run(panel, a.id, {
+              ...(a.insert !== undefined ? { insert: a.insert } : {}),
+              ...(a.takeDraft !== undefined ? { takeDraft: a.takeDraft } : {}),
+              ...(a.openPanel !== undefined ? { openPanel: a.openPanel } : {}),
+            }),
+        },
+      ];
+    }),
     ...(alternate && !noText
       ? [
           {
@@ -847,7 +887,9 @@ export function Composer({
                   ) : (
                     <Sparkles aria-hidden className="size-3.5 shrink-0 text-accent" />
                   )}
-                  <span className="sr-only">Use suggested message: </span>
+                  <span className="sr-only">
+                    {copiesCommand ? "Copy suggested command: " : "Use suggested message: "}
+                  </span>
                   <span
                     className={cn(
                       "min-w-0 flex-1 line-clamp-2",

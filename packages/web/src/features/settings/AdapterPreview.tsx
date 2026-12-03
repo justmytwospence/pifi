@@ -242,6 +242,7 @@ export function PreviewFrame({ preview, phone, disabled, onAction }: PreviewFram
     "composer.tracker",
     "composer.pill",
     "composer.suggestion",
+    "composer.action",
     "session.badge",
     "palette.item",
     "slash.command",
