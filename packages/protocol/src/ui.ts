@@ -62,6 +62,13 @@ export interface ChecklistItem {
   note?: string;
 }
 
+/** `adapter.ui.v4`: what an action reports back; the client shows `message` as a toast. */
+export interface ActionOutcome {
+  /** At most 300 characters. */
+  message?: string;
+  tone?: "success" | "info" | "error";
+}
+
 /** `adapter.ui.v3`: what the client does after an action succeeded. */
 export interface ActionEffects {
   /** Append this text to the session's composer draft. */

@@ -127,3 +127,39 @@ describe("adapter.ui.v3", () => {
     expect(projectPanel(tracker, V1_UI_READER).contribution?.tracker).toBeUndefined();
   });
 });
+
+describe("adapter.ui.v4 keyboard.shortcut", () => {
+  const node: UINode = {
+    t: "actions",
+    actions: [{ id: "workflow:cycle", label: "Cycle workflow" }],
+  };
+  const input = (extra: object = {}) => ({
+    placement: "keyboard.shortcut",
+    title: "Cycle workflow",
+    mobileFallback: "Cycle workflow",
+    node,
+    keys: "shift+tab",
+    ...extra,
+  });
+
+  it("validates with keys and refuses a missing, malformed or misplaced one", () => {
+    expect(validateContribution("cycle", input()).descriptor.keys).toBe("shift+tab");
+    expect(() => validateContribution("cycle", input({ keys: undefined }))).toThrow();
+    expect(() => validateContribution("cycle", input({ keys: "Shift+Tab" }))).toThrow();
+    expect(() => validateContribution("cycle", input({ actionId: "x" }))).toThrow();
+    expect(() =>
+      validateContribution("cycle", input({ node: { t: "text", text: "x" } })),
+    ).toThrow();
+    expect(() =>
+      validateContribution("cycle", { ...input(), placement: "composer.action" }),
+    ).toThrow();
+  });
+
+  it("is removed for a reader without v4", () => {
+    const shortcut = panel(node, { id: "cycle", placement: "keyboard.shortcut", keys: "alt+a" });
+    const old = { ...FULL_UI_READER, v4: false };
+    expect(projectPanel(shortcut, old)).toMatchObject({ node: null, webRenderer: false });
+    expect(projectPanel(shortcut, old).contribution).toBeUndefined();
+    expect(projectPanel(shortcut, FULL_UI_READER)).toEqual(shortcut);
+  });
+});

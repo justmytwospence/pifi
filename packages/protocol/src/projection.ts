@@ -29,6 +29,8 @@ export interface UiReader {
   footer: boolean;
   /** Log nodes, action effects, composer actions and `tracker.detail` (`adapter.ui.v3`). */
   v3: boolean;
+  /** Action outcomes and the `keyboard.shortcut` placement (`adapter.ui.v4`). */
+  v4: boolean;
 }
 
 export const FULL_UI_READER: UiReader = {
@@ -40,6 +42,7 @@ export const FULL_UI_READER: UiReader = {
   suggestions: true,
   footer: true,
   v3: true,
+  v4: true,
 };
 /** A reader from before contract v2: typed contributions and cards, nothing newer. */
 export const V1_UI_READER: UiReader = {
@@ -51,6 +54,7 @@ export const V1_UI_READER: UiReader = {
   suggestions: false,
   footer: false,
   v3: false,
+  v4: false,
 };
 
 const node = (n: UINode, reader: UiReader): UINode => {
@@ -89,6 +93,10 @@ function stripRowActions(n: UINode): UINode {
 
 export function projectPanel(panel: Panel, reader: UiReader): Panel {
   let out = panel;
+  if (!reader.v4 && out.contribution?.placement === "keyboard.shortcut") {
+    const { contribution: _c, state: _s, ...rest } = out;
+    return { ...rest, node: null, webRenderer: false };
+  }
   if (!reader.v3) {
     if (out.contribution?.placement === "composer.action") {
       // Nothing older can show a composer action: omit it for that reader.

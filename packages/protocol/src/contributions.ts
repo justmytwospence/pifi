@@ -16,6 +16,8 @@ export const ContributionPlacement = z.enum([
   "slash.command",
   /** `adapter.ui.v3`: one action in the composer's + menu. */
   "composer.action",
+  /** `adapter.ui.v4`: a key that runs one action. */
+  "keyboard.shortcut",
 ]);
 export type ContributionPlacement = z.infer<typeof ContributionPlacement>;
 
@@ -69,6 +71,11 @@ const Common = {
   actionId: ActionId.optional(),
   tracker: TrackerSummary.optional(),
   suggestion: ComposerSuggestion.optional(),
+  /** `keyboard.shortcut` only: a lowercase Pi key id such as `shift+tab`, `alt+a` or `ctrl+s`. */
+  keys: z
+    .string()
+    .regex(/^(?:(?:ctrl|alt|shift|meta)\+)*(?:[a-z0-9]|tab|enter|space|f\d{1,2}|[,./;'[\]-])$/)
+    .optional(),
 };
 export const ContributionDescriptor = z
   .object({
@@ -102,6 +109,14 @@ export const ContributionDescriptor = z
         code: "custom",
         message: "Composer actions dispatch their action's id",
       });
+    }
+    if (v.placement === "keyboard.shortcut") {
+      if (v.actionId !== undefined)
+        ctx.addIssue({ code: "custom", message: "Keyboard shortcuts dispatch their action's id" });
+      if (v.keys === undefined)
+        ctx.addIssue({ code: "custom", message: "Keyboard shortcuts need keys" });
+    } else if (v.keys !== undefined) {
+      ctx.addIssue({ code: "custom", message: "Only keyboard shortcuts have keys" });
     }
     if (v.placement === "session.badge" && v.actionId !== undefined) {
       ctx.addIssue({ code: "custom", message: "Session badges are not interactive" });
@@ -215,6 +230,12 @@ export function validateContribution(
   }
   if (descriptor.placement === "composer.suggestion" && node.t !== "text" && node.t !== "code") {
     throw new Error("Composer suggestion content must be text or code");
+  }
+  if (
+    descriptor.placement === "keyboard.shortcut" &&
+    !(node.t === "actions" && node.actions.length === 1)
+  ) {
+    throw new Error("A keyboard shortcut is one actions node with one action");
   }
   if (
     descriptor.placement === "composer.action" &&

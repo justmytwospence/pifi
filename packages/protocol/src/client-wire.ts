@@ -82,6 +82,8 @@ export const CLIENT_CAPABILITIES = [
   "composer.footer.v1",
   /** The client reads log nodes, action effects, composer actions and tracker.detail. */
   "adapter.ui.v3",
+  /** The client shows action outcomes as toasts and binds `keyboard.shortcut` contributions. */
+  "adapter.ui.v4",
 ] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 
