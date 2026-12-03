@@ -1,7 +1,8 @@
 // @module-tag slow
 // biome-ignore-all lint/complexity/useLiteralKeys: Exercise private supervisor wiring without bypassing reload guards.
 import { EventEmitter } from "node:events";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AdapterRegistry, type ServerAdapter } from "@pifi/adapter-sdk";
 import type { ManagedSession } from "@pifi/pi-runtime";
@@ -664,4 +665,70 @@ describe("session adapter reload", () => {
     expect(sup.sessionAdapters("ses_reload").reloadable).toBe(false);
     await expect(sup.reloadAdapters("ses_reload")).rejects.toThrow(/wait/i);
   }, 60000);
+});
+
+describe("adapter log nodes", () => {
+  const withLog = async (path: string) => {
+    const f = await reloadRace();
+    f.gate.resolve();
+    vi.spyOn(f.sup, "panels").mockReturnValue([
+      {
+        sessionId: "ses_race",
+        adapterId: "race-fixture",
+        slot: "@slot/bg-output",
+        title: "Background",
+        node: { t: "section", children: [{ t: "log", path, live: true }] },
+        webRenderer: false,
+        mobileFallback: "x",
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    return f;
+  };
+  const tmp = () => mkdtempSync(join(tmpdir(), "pifi-log-"));
+
+  it("serves the tail of a log a panel shows", async () => {
+    const path = join(tmp(), "a.log");
+    writeFileSync(path, "one\ntwo\n");
+    const f = await withLog(path);
+    await expect(f.sup.adapterLog("ses_race", "race-fixture", path)).resolves.toEqual({
+      text: "one\ntwo\n",
+      size: 8,
+      truncated: false,
+      missing: false,
+    });
+  });
+
+  it("refuses a path no panel shows and an adapter that is not active", async () => {
+    const dir = tmp();
+    writeFileSync(join(dir, "a.log"), "a");
+    writeFileSync(join(dir, "b.log"), "b");
+    const f = await withLog(join(dir, "a.log"));
+    await expect(f.sup.adapterLog("ses_race", "race-fixture", join(dir, "b.log"))).rejects.toThrow(
+      "No such adapter log",
+    );
+    await expect(f.sup.adapterLog("ses_race", "other", join(dir, "a.log"))).rejects.toThrow(
+      "No such adapter log",
+    );
+  });
+
+  it("reports a missing file and cuts a long one at a line start", async () => {
+    const dir = tmp();
+    const f = await withLog(join(dir, "none.log"));
+    await expect(
+      f.sup.adapterLog("ses_race", "race-fixture", join(dir, "none.log")),
+    ).resolves.toMatchObject({
+      missing: true,
+      text: "",
+    });
+    const big = join(dir, "big.log");
+    writeFileSync(big, `${"x".repeat(100)}\n`.repeat(700));
+    const g = await withLog(big);
+    const out = await g.sup.adapterLog("ses_race", "race-fixture", big);
+    expect(out.truncated).toBe(true);
+    expect(out.size).toBe(70700);
+    expect(out.text.startsWith("x")).toBe(true);
+    expect(out.text.length).toBeLessThan(65536);
+    expect(out.text.split("\n").every((line) => line === "" || line.length === 100)).toBe(true);
+  });
 });

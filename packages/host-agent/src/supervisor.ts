@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import {
@@ -963,6 +963,57 @@ export class SessionSupervisor {
         ...(this.adapterDiagnostics.get(sessionId) ?? []),
       ].slice(-100),
     };
+  }
+
+  /**
+   * The tail of a log an active adapter's current panel shows (`adapter.ui.v3` log node). Only
+   * a path named by such a node is served: the adapter cannot widen what the client may read.
+   */
+  async adapterLog(
+    sessionId: string,
+    adapterId: string,
+    path: string,
+  ): Promise<{ text: string; size: number; truncated: boolean; missing: boolean }> {
+    this.requireRecord(sessionId);
+    const refuse = () => new PiFiError("not_found", "No such adapter log");
+    const active = this.live
+      .get(sessionId)
+      ?.adapters?.statuses()
+      .some((a) => a.adapterId === adapterId && a.status === "active");
+    if (!active) throw refuse();
+    const shown = (node: UINode | null): boolean => {
+      if (!node) return false;
+      switch (node.t) {
+        case "log":
+          return node.path === path;
+        case "section":
+          return node.children.some(shown);
+        case "list":
+          return node.items.some(shown);
+        case "tabs":
+          return node.tabs.some((tab) => tab.children.some(shown));
+        default:
+          return false;
+      }
+    };
+    if (!this.panels(sessionId).some((p) => p.adapterId === adapterId && shown(p.node)))
+      throw refuse();
+    const MAX = 65536;
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile()) return { text: "", size: 0, truncated: false, missing: true };
+    const length = Math.min(info.size, MAX);
+    const file = await open(path, "r");
+    let text = "";
+    try {
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await file.read(buffer, 0, length, info.size - length);
+      text = buffer.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await file.close();
+    }
+    const truncated = info.size > MAX;
+    if (truncated) text = text.slice(text.indexOf("\n") + 1);
+    return { text, size: info.size, truncated, missing: false };
   }
 
   async reloadAdapters(sessionId: string, opts: { firstLoad?: boolean } = {}) {
@@ -3018,7 +3069,7 @@ export class SessionSupervisor {
             id,
             placement: "composer.tracker",
             order: 50,
-            tracker: { role: "metric", step: formatted.step.slice(0, 160) },
+            tracker: { role: "metric", step: formatted.step.slice(0, 160), detail: false },
           },
         });
       }

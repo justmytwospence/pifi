@@ -447,6 +447,8 @@ export class CommandRouter {
         return sup.answer(c.sessionId, c.interactionId, c.revision, c.response, c.deviceId);
       case "session.adapterAction":
         return sup.adapterAction(c.sessionId, c.adapterId, c.actionId, c.payload, c.generation);
+      case "session.adapterLog":
+        return sup.adapterLog(c.sessionId, c.adapterId, c.path);
       case "session.setControl":
         return sup.setControl(c.sessionId, c.controlRevision, c.mode);
       case "session.rename":
