@@ -3,7 +3,6 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import { stripVTControlCharacters } from "node:util";
 import {
   type AdapterEffect,
   type AdapterRegistry,
@@ -76,6 +75,7 @@ import {
 import type { AdapterCatalog } from "./adapters.js";
 import type { AgentBroker, AgentBrokerHandle } from "./agent-broker.js";
 import type { HostDb } from "./db/index.js";
+import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import type { CoordinatorLink } from "./link.js";
 import type { Logger } from "./logger.js";
 import type { MessageDeliveryBridge } from "./message-delivery.js";
@@ -2946,25 +2946,6 @@ export class SessionSupervisor {
     this.offerStatus(l);
   }
 
-  /** Format an unclaimed Pi status key/value for the quiet Status Footer telemetry row. */
-  private formatGenericStatus(
-    key: string,
-    raw: string,
-  ): { title: string; step: string; text: string } {
-    const clean = stripVTControlCharacters(raw).trim();
-    const strippedKey = key.replace(/^pi[-_]/i, "");
-    const first = strippedKey.split(/[-_\s]+/).filter(Boolean)[0] ?? key;
-    const title = first ? first[0]!.toUpperCase() + first.slice(1) : key;
-    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const step = clean
-      .replace(
-        new RegExp(`^(?:${esc(key)}|${esc(strippedKey)}|${esc(title)})(?:\\s*[:·-]\\s*|\\s+)`, "i"),
-        "",
-      )
-      .trim();
-    return { title: title.slice(0, 100), step: step || clean, text: clean };
-  }
-
   /**
    * Statuses no adapter presented. On contract v2 each status gets its own quiet metric chip in
    * the Status Footer instead of being hidden inside one bucket; an older coordinator keeps the
@@ -2992,9 +2973,18 @@ export class SessionSupervisor {
     });
     const nextSlots = new Set<string>();
     if (tracker) {
+      const firstWords = new Map<string, number>();
+      for (const [key] of entries) {
+        const word = genericStatusWords(key)[0]!.toLowerCase();
+        firstWords.set(word, (firstWords.get(word) ?? 0) + 1);
+      }
       for (const [key, raw] of entries) {
-        const formatted = this.formatGenericStatus(key, raw);
-        if (!formatted.text) continue;
+        const formatted = formatGenericStatus(
+          key,
+          raw,
+          (firstWords.get(genericStatusWords(key)[0]!.toLowerCase()) ?? 0) > 1,
+        );
+        if (!formatted.step) continue;
         const safe = key.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 60) || "item";
         const id = `status-${safe}`;
         const slot = `@slot/${id}`;
@@ -3003,7 +2993,7 @@ export class SessionSupervisor {
           ...base,
           slot,
           title: formatted.title,
-          node: { t: "text", text: formatted.text },
+          node: { t: "text", text: formatted.step },
           mobileFallback: `${formatted.title}: ${formatted.step}`.slice(0, 2000),
           contribution: {
             id,
