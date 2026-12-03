@@ -132,7 +132,7 @@ ctx.setContribution("build", null); // remove it
 | Placement | Web presentation and requirements |
 |---|---|
 | `sidebar.header`, `sidebar.footer` | Portable content above or below the selected session's navigator body. Areas scroll when full. |
-| `session.panel` | Inspector tab; may use the adapter's custom renderer on desktop. Only this placement accepts renderer `state`. |
+| `session.panel` | Inspector tab. On desktop it uses the adapter's custom renderer when it carries renderer `state` (only this placement accepts it); without `state` it is drawn from its portable node. |
 | `composer.pill` | Compact, non-interactive text or progress root node; no `actionId`. The title remains available when the display is truncated. |
 | `palette.item` | An Extensions palette entry; requires `actionId`, optionally `keywords`. Selection previews the portable node with interactions disabled; Run invokes the action. |
 | `slash.command` | Requires `actionId`, a root `form` node and a `name` matching `[a-z][a-z0-9-]{0,39}`. Its name is always `/adapter:<adapterId>:<name>`. It opens a form, not a Pi prompt. |

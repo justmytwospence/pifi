@@ -797,8 +797,10 @@ export class AdapterSession {
           slot,
           title: checked.title,
           node: checked.node,
+          // The custom renderer draws renderer `state`; a panel without it is portable everywhere.
           webRenderer:
             checked.descriptor.placement === "session.panel" &&
+            checked.state !== undefined &&
             entry.adapter.webRendererPath !== null,
           mobileFallback: checked.mobileFallback,
           contribution: checked.descriptor,

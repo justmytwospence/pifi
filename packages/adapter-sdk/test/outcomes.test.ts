@@ -50,3 +50,35 @@ describe("action outcomes and plugin state", () => {
     ]);
   });
 });
+
+describe("custom renderer for session panels", () => {
+  it("uses the frame only for a panel that carries renderer state", async () => {
+    const effects: AdapterEffect[] = [];
+    const registry = new AdapterRegistry();
+    registry.setAdapters([
+      {
+        ...inline("r", {
+          onToolStart(_e, ctx) {
+            const base = {
+              placement: "session.panel" as const,
+              title: "T",
+              node: { t: "text" as const, text: "x" },
+              mobileFallback: "x",
+            };
+            ctx.setContribution("portable", base);
+            ctx.setContribution("framed", { ...base, state: { n: 1 } });
+          },
+        }),
+        webRendererPath: "/tmp/r.html",
+      },
+    ]);
+    const session = registry.openSession({ sessionId: "s", emit: (e) => effects.push(e) });
+    await session.onToolStart({ toolCallId: "c", name: "x", args: {} });
+    const by = (id: string) =>
+      effects.find((e) => e.type === "panel" && e.contribution?.id === id) as {
+        webRenderer: boolean;
+      };
+    expect(by("portable").webRenderer).toBe(false);
+    expect(by("framed").webRenderer).toBe(true);
+  });
+});
