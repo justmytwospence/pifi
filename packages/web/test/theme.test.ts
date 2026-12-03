@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTheme, installTheme } from "../src/app/theme";
-import { resolveScheme, themeFor } from "../src/app/themeRegistry";
+import { resolveScheme, themeFor, toggledMode } from "../src/app/themeRegistry";
 import { usePrefs } from "../src/prefs";
 
 let dark = false;
@@ -32,6 +32,12 @@ describe("registry", () => {
     expect(resolveScheme("system", false)).toBe("light");
     expect(resolveScheme("light", true)).toBe("light");
     expect(resolveScheme("dark", false)).toBe("dark");
+  });
+  it("toggles to the other scheme, back to System when the device shows it", () => {
+    expect(toggledMode("light", false)).toBe("dark");
+    expect(toggledMode("dark", false)).toBe("system");
+    expect(toggledMode("dark", true)).toBe("light");
+    expect(toggledMode("light", true)).toBe("system");
   });
   it("falls back to the scheme's default", () => {
     expect(themeFor("solarized-light", "light").id).toBe("solarized-light");

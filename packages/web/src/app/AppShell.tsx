@@ -1,4 +1,4 @@
-import { Ellipsis, Keyboard, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Ellipsis, Keyboard, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { CountBadge } from "../components/ui/Badge";
@@ -22,6 +22,8 @@ import {
 } from "../sync/store";
 import { useChrome } from "./chrome";
 import { isActive, useNavLayout } from "./navigation";
+import { useActiveScheme, useSystemDark } from "./theme";
+import { toggledMode } from "./themeRegistry";
 import { useAppBadge } from "./useAppBadge";
 import { useBreakpoint } from "./useBreakpoint";
 import { useComposingWithKeyboard } from "./useComposing";
@@ -111,6 +113,28 @@ function ScrollReset() {
   return null;
 }
 
+/** Flips between the light and dark theme (Settings > This device chooses which ones). */
+function ThemeToggle({ expanded }: { expanded: boolean }) {
+  const scheme = useActiveScheme();
+  const systemDark = useSystemDark();
+  const setPref = usePrefs((s) => s.set);
+  const label = scheme === "dark" ? "Light theme" : "Dark theme";
+  const Icon = scheme === "dark" ? Sun : Moon;
+  return (
+    <button
+      type="button"
+      aria-label={`Switch to ${label.toLowerCase()}`}
+      title={`Switch to ${label.toLowerCase()}`}
+      onClick={() => setPref("themeMode", toggledMode(scheme, systemDark))}
+      className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
+      data-testid="theme-toggle"
+    >
+      <Icon aria-hidden className="size-5 shrink-0" />
+      <span className={cn("min-w-0 flex-1 truncate", !expanded && "sr-only")}>{label}</span>
+    </button>
+  );
+}
+
 function Rail() {
   const expanded = usePrefs((s) => s.railExpanded);
   const setPref = usePrefs((s) => s.set);
@@ -183,6 +207,7 @@ function Rail() {
           })}
         </ul>
         <div className="flex flex-col gap-1 border-t border-border px-2 py-2">
+          <ThemeToggle expanded={expanded} />
           <button
             type="button"
             aria-label="Keyboard shortcuts"

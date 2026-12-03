@@ -73,15 +73,19 @@ function subscribe(cb: () => void): () => void {
   return () => mq?.removeEventListener("change", cb);
 }
 
-/** The scheme in effect on this device now. */
-export function useActiveScheme(): Scheme {
-  const mode = usePrefs((s) => s.themeMode);
-  const systemDark = useSyncExternalStore(
+/** Whether the device asks for dark. */
+export function useSystemDark(): boolean {
+  return useSyncExternalStore(
     subscribe,
     () => query()?.matches ?? false,
     () => false,
   );
-  return resolveScheme(mode, systemDark);
+}
+
+/** The scheme in effect on this device now. */
+export function useActiveScheme(): Scheme {
+  const mode = usePrefs((s) => s.themeMode);
+  return resolveScheme(mode, useSystemDark());
 }
 
 /** The theme chosen for a scheme. */

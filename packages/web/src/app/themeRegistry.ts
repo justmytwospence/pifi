@@ -176,3 +176,12 @@ export function themeFor(id: string | null | undefined, scheme: Scheme): ThemeDe
 export function resolveScheme(mode: ThemeMode, systemDark: boolean): Scheme {
   return mode === "system" ? (systemDark ? "dark" : "light") : mode;
 }
+
+/**
+ * The mode after flipping the active scheme: the opposite scheme, or System when that is what
+ * the device already shows, so the app keeps following the device where it can.
+ */
+export function toggledMode(active: Scheme, systemDark: boolean): ThemeMode {
+  const next: Scheme = active === "dark" ? "light" : "dark";
+  return next === (systemDark ? "dark" : "light") ? "system" : next;
+}
