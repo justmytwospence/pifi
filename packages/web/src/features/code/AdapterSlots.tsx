@@ -70,10 +70,10 @@ export function AdapterSlot({
     return (
       <section
         aria-label="Adapter pills"
-        className={cn(
-          "inline-flex items-center",
-          nowrap ? "contents" : "min-w-0 flex-wrap gap-x-2 gap-y-1",
-        )}
+        // `contents` must stand alone: beside `inline-flex` the latter wins and the row can't wrap.
+        className={
+          nowrap ? "contents" : "inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+        }
       >
         {panels.map((p, i) => (
           <Fragment key={JSON.stringify([p.adapterId, p.contribution?.id])}>
@@ -155,7 +155,7 @@ export function FooterControlSlot({
   return (
     <section
       aria-label="Plugin controls"
-      className={cn("inline-flex items-center gap-1", nowrap ? "contents" : "min-w-0 flex-wrap")}
+      className={nowrap ? "contents" : "inline-flex min-w-0 flex-wrap items-center gap-1"}
     >
       {controls.map((p) => (
         <FooterControlChip
@@ -187,10 +187,9 @@ export function FooterMetricSlot({
   return (
     <section
       aria-label="Session telemetry"
-      className={cn(
-        "inline-flex items-center",
-        nowrap ? "contents" : "min-w-0 flex-wrap gap-x-2 gap-y-0.5",
-      )}
+      className={
+        nowrap ? "contents" : "inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
+      }
     >
       {metrics.map((p, i) => (
         <Fragment key={JSON.stringify([p.adapterId, p.contribution?.id])}>
