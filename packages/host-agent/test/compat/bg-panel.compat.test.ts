@@ -111,11 +111,17 @@ describe.skipIf(skip !== null)(`bg tracker compat${skip ? ` (${skip})` : ""}`, (
       },
     });
     expect(bgTracker().contribution.tracker.count).toBeUndefined();
-    // The tracker replaces the old panel; it is not shown beside it.
+    // The tracker replaces the old panel; it is not shown beside it. The only session panel is
+    // the Background tab (`adapter.ui.v3`, from pi-plugins 0.1.126), which older suites lack.
     expect(
       s
         .panels()
-        .filter((p) => p.adapterId === "bg" && p.contribution?.placement === "session.panel"),
+        .filter(
+          (p) =>
+            p.adapterId === "bg" &&
+            p.contribution?.placement === "session.panel" &&
+            p.contribution.id !== "bg-output",
+        ),
     ).toEqual([]);
     expect(updates().length).toBeGreaterThanOrEqual(2);
   });
