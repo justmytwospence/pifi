@@ -284,6 +284,33 @@ Check `supports(ctx, "adapter.ui.v3")` first; a host or client without it never 
 
 A client without the feature sees a log as its path, loses actions that need `insert` or `takeDraft`, loses `openPanel`, and never shows a `composer.action`.
 
+### Plugin state (`plugin.state.v1`)
+
+Parsing a status string for structure is fragile. A Pi plugin can instead publish structured state on Pi's event bus, and PiFi hands it to adapters. Check `supports(ctx, "plugin.state.v1")`; a host without it never calls the hook, so keep the status parser as the fallback.
+
+```ts
+// In the plugin: one key per plugin, named after it. `undefined` clears the key.
+pi.events?.emit?.("pifi.state.v1", { key: "tool-gate", value: { mode: "plan" } });
+
+// In the adapter:
+onPluginState(key, value, ctx) {
+  if (key !== "tool-gate") return;
+  // Validate the shape; ignore anything malformed.
+}
+```
+
+The key matches `^[a-z0-9][a-z0-9._-]{0,63}$` and the JSON value is at most 64 KiB; anything else is dropped. Both of PiFi's Pi bridges (RPC and terminal sessions) keep the latest value per key and resend all of them whenever they reconnect, and the host replays the latest values to adapters on every load, so an adapter that loads late, reloads or outlives a host-agent restart still sees the current state. Emit inside the same guards as `setStatus`, deduplicate values that tick, and clear the key when the plugin stops.
+
+### Outcomes and shortcuts (`adapter.ui.v4`)
+
+Check `supports(ctx, "adapter.ui.v4")`; a client without it never shows outcomes or binds shortcuts.
+
+- **Outcomes.** `onAction` may return `{ message?: string; tone?: "success" | "info" | "error" }` (message at most 300 characters; anything else is dropped). The client shows it as a toast. With `tone: "error"` the action's client effects (`insert`, `takeDraft`, `openPanel`) are not applied.
+- **Commands.** `ctx.runCommand` inside `onAction` no longer fires at once: the host collects the commands and runs them one at a time after `onAction` returns (never wait on them inside the hook, which has a 2 second budget). In an RPC session each command resolves after its handler, so what it reported through `notify` (or an extension error) becomes the outcome, an error winning over the adapter's own outcome; the host waits at most 20 seconds per command. A terminal session cannot observe a command finishing, so the outcome is only what the adapter returned.
+- **`keyboard.shortcut`**: one `actions` node with exactly one action (effects allowed) plus `keys`, a lowercase Pi key id: modifiers `ctrl`, `alt`, `shift`, `meta` then one key, such as `shift+tab`, `alt+a` or `ctrl+s`. It takes no `actionId`. The shortcut runs while the composer is focused, like the terminal's own keys, but not while an overlay is open, in a terminal or embedded frame, or in a read-only session. PiFi refuses keys of its own (`meta+k`, `ctrl+k`, `alt+k`, `alt+n`, `alt+1`, `alt+2`, `alt+3`, `alt+,`, `alt+t`, and `ctrl+j`, `ctrl+n`, `ctrl+p`, which move through the composer's completion list), plain Enter and Escape, and any key without `ctrl`, `alt` or `meta` except `shift+tab`. The help overlay lists the open session's shortcuts.
+
+A client without the feature never binds a shortcut and ignores outcomes.
+
 ### Dialog kinds
 
 `Claim.kind` says what a dialog is: `"question"`, `"approval"` or `"plan"`. A question hides the row of the tool call it belongs to (the dock shows the question, and the transcript its answer) and can be answered with the number keys 1 to 9. An approval keeps its row, which is the command being approved, and is never answered by a key. Leave `kind` out when the adapter cannot tell: such a dialog gets neither. The tool call is the claim's `ownerToolCallId` when it names a running call, otherwise the running call when there is exactly one; Pi does not say which call opened a dialog, so with several in flight it stays unknown.
