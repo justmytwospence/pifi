@@ -1,4 +1,9 @@
-import type { Interaction, ToolItemData, TranscriptItem } from "@pifi/protocol";
+import {
+  type Interaction,
+  type ToolItemData,
+  type TranscriptItem,
+  toolOutputForDisplay,
+} from "@pifi/protocol";
 import {
   ChevronRight,
   CircleAlert,
@@ -541,7 +546,8 @@ function ToolDetailView({
   const showOutput =
     data.status === "error" || (d.t !== "edit" && d.t !== "write" && d.t !== "node");
   const filePath = view.filePath;
-  const lineCount = output.replace(/\n+$/, "").split("\n").length;
+  const shownOutput = toolOutputForDisplay(data.name, output);
+  const lineCount = shownOutput.replace(/\n+$/, "").split("\n").length;
   const outputNote = running ? "last lines" : `${lineCount} ${lineCount === 1 ? "line" : "lines"}`;
   const noArgs =
     d.t === "args" &&
@@ -552,8 +558,8 @@ function ToolDetailView({
         Object.keys(d.value).length === 0));
   const outputParts: ToolPayloadPart[] =
     view.detail.t === "read" && data.status !== "error"
-      ? [{ kind: "text", text: output }]
-      : toolPayloadParts(output, running);
+      ? [{ kind: "text", text: shownOutput }]
+      : toolPayloadParts(shownOutput, running);
   return (
     <>
       <p className="text-xs text-subtle">
@@ -563,7 +569,13 @@ function ToolDetailView({
         ))}
       </p>
       {card}
-      {view.node && <UINodeRenderer node={view.node} onOpenFile={openFile} />}
+      {view.node && d.t !== "script" && <UINodeRenderer node={view.node} onOpenFile={openFile} />}
+      {d.t === "script" && (
+        <>
+          {d.code && <CodeBlock text={d.code} lang="js" maxHeight="24rem" />}
+          {view.node && <UINodeRenderer node={view.node} onOpenFile={openFile} />}
+        </>
+      )}
       {d.t === "command" && d.command && <CodeBlock text={`$ ${d.command}`} />}
       {d.t === "edit" &&
         (d.files.length > 0 ? (
@@ -618,7 +630,7 @@ function ToolDetailView({
         </div>
       )}
       {showOutput &&
-        (output ? (
+        (shownOutput ? (
           <div className="min-w-0">
             <p className="text-xs text-muted">
               Output <span className="text-subtle">({outputNote})</span>
