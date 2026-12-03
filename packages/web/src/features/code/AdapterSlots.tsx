@@ -14,6 +14,7 @@ import { cn } from "../../lib/cn";
 import { errorMessage } from "../../sync/api";
 import { useContributions, useSyncStore } from "../../sync/store";
 import { AdapterPanel, isAdapterViewStale } from "./AdapterPanel";
+import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
 import { type SessionContext, useSessionContext } from "./hooks";
@@ -227,12 +228,14 @@ function QuickActionButton({
     if (disabled) return;
     setBusy(true);
     try {
-      await codeApi.adapterAction(
-        ctx.session.id,
-        panel.adapterId,
-        action.id,
-        undefined,
-        panel.adapterGeneration,
+      toastOutcome(
+        await codeApi.adapterAction(
+          ctx.session.id,
+          panel.adapterId,
+          action.id,
+          undefined,
+          panel.adapterGeneration,
+        ),
       );
     } catch (e) {
       toast.error(errorMessage(e));

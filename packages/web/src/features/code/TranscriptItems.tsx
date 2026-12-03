@@ -38,6 +38,7 @@ import { errorMessage } from "../../sync/api";
 import type { StreamBuffer } from "../../sync/store";
 import { useSyncStore } from "../../sync/store";
 import { isAdapterViewStale, STALE_ADAPTER_VIEW } from "./AdapterPanel";
+import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
 import { useNow } from "./hooks";
@@ -370,14 +371,15 @@ export function ToolRow({
     setActionBusy(true);
     setActionError(null);
     try {
-      await codeApi.adapterAction(
+      const result = await codeApi.adapterAction(
         sessionId,
         data.adapterId,
         actionId,
         undefined,
         data.adapterGeneration,
       );
-      toast.success("Action sent");
+      if (!result?.result?.outcome?.message) toast.success("Action sent");
+      else toastOutcome(result);
     } catch (e) {
       setActionError(errorMessage(e));
     } finally {
@@ -703,7 +705,15 @@ function NoticeCard({
     setBusy(true);
     setError(null);
     try {
-      await codeApi.adapterAction(sessionId, data.adapterId, id, undefined, data.adapterGeneration);
+      toastOutcome(
+        await codeApi.adapterAction(
+          sessionId,
+          data.adapterId,
+          id,
+          undefined,
+          data.adapterGeneration,
+        ),
+      );
     } catch (e) {
       setError(errorMessage(e));
     } finally {

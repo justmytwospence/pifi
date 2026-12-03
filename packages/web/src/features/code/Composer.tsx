@@ -81,6 +81,7 @@ import { ResumeDialog, TreeDialog } from "./SessionCommandDialogs";
 import { SessionInfoDialog } from "./SessionInfoDialog";
 import { SlashCompletions, SlashPicker } from "./SlashPicker";
 import { rememberInitialPrompt } from "./startingPrompts";
+import { useAdapterShortcuts } from "./useAdapterShortcuts";
 import { useArgumentCompletions } from "./useArgumentCompletions";
 import { useSessionCommands } from "./useSessionCommands";
 
@@ -156,6 +157,7 @@ export function Composer({
   const suggestionPanels = useAdapterSlot(session.id, "composer.suggestion");
   const actionPanels = useAdapterSlot(session.id, "composer.action");
   const actionRunner = useAdapterActionRunner(ctx);
+  useAdapterShortcuts(ctx, actionRunner);
   useEffect(() => {
     if (actionRunner.error) toast.error(actionRunner.error);
   }, [actionRunner.error]);

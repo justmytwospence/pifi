@@ -1,12 +1,26 @@
-import type { ActionEffects, Panel } from "@pifi/protocol";
+import type { ActionEffects, ActionOutcome, Panel } from "@pifi/protocol";
 import { useCallback, useState } from "react";
+import { toast } from "../../components/ui/Toast";
 import { appendDraft, readDraft, replaceDraft } from "../../drafts";
 import { errorMessage } from "../../sync/api";
 import { contributionsForSession, useSyncStore } from "../../sync/store";
 import { adapterTabId } from "./adapterIdentity";
-import { codeApi } from "./api";
+import { type AdapterActionResult, codeApi } from "./api";
 import { useCodeContext } from "./context";
 import type { SessionContext } from "./hooks";
+
+/**
+ * Show what an action reported (`adapter.ui.v4`) as a toast. Returns the outcome when it was an
+ * error, so the caller can skip the action's client-side effects.
+ */
+export function toastOutcome(result: AdapterActionResult | null | undefined): ActionOutcome | null {
+  const outcome = result?.result?.outcome;
+  if (!outcome?.message) return outcome?.tone === "error" ? outcome : null;
+  if (outcome.tone === "error") toast.error(outcome.message);
+  else if (outcome.tone === "success") toast.success(outcome.message);
+  else toast.info(outcome.message);
+  return outcome.tone === "error" ? outcome : null;
+}
 
 /**
  * Runs an adapter action and, once it succeeded, what the action asks of this client
@@ -31,16 +45,20 @@ export function useAdapterActionRunner(ctx: SessionContext) {
         let body = payload;
         if (effects?.takeDraft) {
           const draft = readDraft(sessionId);
-          if (draft.trim() === "") return false;
+          if (draft.trim() === "") {
+            toast.info("The draft is empty");
+            return false;
+          }
           body = { draft };
         }
-        await codeApi.adapterAction(
+        const result = await codeApi.adapterAction(
           sessionId,
           panel.adapterId,
           actionId,
           body,
           panel.adapterGeneration,
         );
+        if (toastOutcome(result)) return false;
         if (effects?.insert) appendDraft(sessionId, effects.insert);
         if (effects?.takeDraft) replaceDraft(sessionId, "");
         if (effects?.openPanel) {

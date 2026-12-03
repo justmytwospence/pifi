@@ -1,6 +1,7 @@
 import { Dialog } from "../../components/ui/Overlay";
 import { usePrefs } from "../../prefs";
 import { isMac } from "./CommandPalette";
+import { formatExtensionKeys, useExtensionShortcuts } from "./extensionShortcuts";
 import { usePalette } from "./registry";
 import { formatShortcut, NAVIGATION_SHORTCUTS, SHORTCUTS } from "./shortcuts";
 
@@ -10,6 +11,7 @@ export function KeyboardHelp() {
   const vim = usePrefs((s) => s.vimNavigation);
   const set = usePrefs((s) => s.set);
   const mac = isMac();
+  const extensions = useExtensionShortcuts((s) => s.shortcuts);
   return (
     <Dialog open={open} onClose={() => setOpen(false)} title="Keyboard shortcuts">
       <div className="space-y-5 text-sm">
@@ -42,6 +44,19 @@ export function KeyboardHelp() {
             </li>
           </ul>
         </section>
+        {extensions.length > 0 && (
+          <section aria-label="This session's extensions">
+            <h3 className="mb-2 font-semibold">This session's extensions</h3>
+            <ul className="space-y-1">
+              {extensions.map((entry) => (
+                <li key={`${entry.keys}:${entry.title}`} className="flex justify-between gap-4">
+                  <span>{entry.title}</span>
+                  <kbd className="shrink-0 text-muted">{formatExtensionKeys(entry.keys, mac)}</kbd>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {(["Global", "Navigation", "Code"] as const).map((group) => (
           <section
             key={group}

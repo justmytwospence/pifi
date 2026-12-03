@@ -1,4 +1,5 @@
 import type {
+  ActionOutcome,
   CommandView,
   DiffResult,
   FileEntry,
@@ -53,6 +54,12 @@ export interface AdapterLogTail {
   size: number;
   truncated: boolean;
   missing: boolean;
+}
+
+/** The coordinator's answer to an adapter action: the adapter host's result, if any. */
+export interface AdapterActionResult {
+  ok: boolean;
+  result: { ok: true; outcome?: ActionOutcome } | null;
 }
 
 export const codeApi = {
@@ -142,7 +149,7 @@ export const codeApi = {
     payload?: unknown,
     generation?: string,
   ) =>
-    apiPost<{ ok: boolean; result: unknown }>(`${s(id)}/adapter-action`, {
+    apiPost<AdapterActionResult>(`${s(id)}/adapter-action`, {
       adapterId,
       actionId,
       payload,
