@@ -43,6 +43,18 @@ const WRAPPED = Symbol.for("pifi.terminal.wrapped");
 const REMOTE_UI_CHANNEL = "pifi.remote-ui.v1";
 /** Set while one copy of this extension is active in the process (a global shim plus `-e`). */
 const LOADED = Symbol.for("pifi.terminal.loaded");
+/**
+ * An enrolled Pi's control server and the host's connection to it. A `/reload` replaces this
+ * extension but not the process: the reloaded instance takes these over (and routes them to
+ * itself), so the host stays attached and sees the new bridge instead of a Pi that quit.
+ */
+const ENROLLED = Symbol.for("pifi.terminal.enrolled");
+interface EnrolledServer {
+  server: Server;
+  path: string;
+  socket: Socket | null;
+  route: { attach(s: Socket): void; line(s: Socket, line: string): void; close(s: Socket): void };
+}
 /** Records kept for the host while no controller is attached (enrolled mode). */
 const BACKLOG_MAX = 5000;
 
@@ -996,9 +1008,11 @@ export default function pifiTerminal(pi: any): void {
   };
 
   /** A host agent attached: replay what it missed, then announce like a fresh holder attach. */
+  let enrolledServer: EnrolledServer | null = null;
   const attachControl = (s: Socket): void => {
     if (socket && socket !== s) socket.destroy();
     socket = s;
+    if (enrolledServer) enrolledServer.socket = s;
     s.write(`${JSON.stringify({ type: "holder_status", piPid: process.pid })}\n`);
     if (gap) s.write(`${JSON.stringify({ type: "holder_gap" })}\n`);
     for (const line of backlog.splice(0)) s.write(`${line}\n`);
@@ -1009,21 +1023,53 @@ export default function pifiTerminal(pi: any): void {
     attachedBefore = true;
   };
 
+  const route: EnrolledServer["route"] = {
+    attach: (s) => attachControl(s),
+    line: (s, line) => {
+      if (socket !== s) return;
+      try {
+        if (JSON.parse(line)?.type === "holder_kill") return; // the user's Pi is not killed
+      } catch {
+        return;
+      }
+      onLine(line);
+    },
+    close: (s) => {
+      if (socket === s) {
+        channel.onDisconnect();
+        socket = null;
+        if (enrolledServer) enrolledServer.socket = null;
+      }
+    },
+  };
+
   const listen = (): void => {
     if (!enrollDir || server) return;
+    const kept = g[ENROLLED] as EnrolledServer | undefined;
+    if (kept?.server.listening) {
+      // Reloaded: take over the server and the host's connection from the instance we replace.
+      enrolledServer = kept;
+      kept.route = route;
+      server = kept.server;
+      enrollSocket = kept.path;
+      process.once("exit", removeEnrollFiles);
+      writeMeta();
+      if (kept.socket && !kept.socket.destroyed) attachControl(kept.socket);
+      return;
+    }
     try {
       const path = shortSocketPath(enrollDir, "ext");
+      const state: EnrolledServer = {
+        server: null as unknown as Server,
+        path,
+        socket: null,
+        route,
+      };
       const srv = createServer((s) => {
         let role: string | null = null;
         const lines = new LineSplitter((line) => {
           if (role === "control") {
-            if (socket !== s) return;
-            try {
-              if (JSON.parse(line)?.type === "holder_kill") return; // the user's Pi is not killed
-            } catch {
-              return;
-            }
-            onLine(line);
+            state.route.line(s, line);
             return;
           }
           try {
@@ -1031,20 +1077,18 @@ export default function pifiTerminal(pi: any): void {
           } catch {
             role = "";
           }
-          if (role === "control") attachControl(s);
+          if (role === "control") state.route.attach(s);
           else s.destroy(); // no viewers: the terminal is the user's
         });
         s.setEncoding("utf8");
         s.on("data", (chunk: string) => lines.push(chunk));
         s.on("error", () => {});
-        s.on("close", () => {
-          if (socket === s) {
-            channel.onDisconnect();
-            socket = null;
-          }
-        });
+        s.on("close", () => state.route.close(s));
         s.unref();
       });
+      state.server = srv;
+      enrolledServer = state;
+      g[ENROLLED] = state;
       srv.on("error", () => {});
       const old = process.umask(0o077);
       try {
@@ -1227,7 +1271,14 @@ export default function pifiTerminal(pi: any): void {
     delivery?.close();
     channel.close();
     delete g[LOADED];
-    if (enrolled) {
+    if (enrolled && event?.reason === "reload" && enrolledServer) {
+      // The reloaded instance takes over the server and the host's connection (see ENROLLED).
+      process.removeListener("exit", removeEnrollFiles);
+      socket = null;
+      server = null;
+      enrolledServer = null;
+    } else if (enrolled) {
+      delete g[ENROLLED];
       // Like a holder whose Pi quit: the host marks the session stopped.
       send({ type: "holder_exit", code: 0, signal: null, screen: [] });
       socket?.end();

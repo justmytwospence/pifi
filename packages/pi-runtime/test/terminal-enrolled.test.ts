@@ -216,6 +216,36 @@ describe("enrolled terminal extension", () => {
     second.s.destroy();
   });
 
+  it("keeps the host attached across a reload, which announces the new bridge", async () => {
+    const pi = fakePi();
+    pifiTerminal(pi);
+    const ctx = fakeCtx();
+    pi.emit("session_start", { reason: "startup" }, ctx);
+    await until(() => sockets().length === 1);
+    const path = join(runtime, sockets()[0]!);
+    const c = control(path);
+    await until(() => c.lines.some((l) => l.type === "agent.hello"));
+    const before = c.lines.find((l) => l.type === "agent.hello").runtimeId;
+
+    // Pi's /reload: the old extension shuts down, a fresh copy loads in the same process.
+    pi.emit("session_shutdown", { reason: "reload" }, ctx);
+    const next = fakePi();
+    pifiTerminal(next);
+    next.emit("session_start", { reason: "reload" }, ctx);
+    await until(() => c.lines.some((l) => l.type === "agent.hello" && l.runtimeId !== before));
+    expect(c.lines.some((l) => l.type === "holder_exit")).toBe(false);
+    expect(sockets()).toEqual([path.split("/").pop()]);
+    // The reloaded copy answers on the same connection.
+    c.send({ type: "get_state", id: "after" });
+    await until(() => c.lines.some((l) => l.id === "after"));
+    expect(c.lines.find((l) => l.id === "after")).toMatchObject({ success: true });
+
+    next.emit("session_shutdown", { reason: "quit" }, ctx);
+    await until(() => c.lines.some((l) => l.type === "holder_exit"));
+    expect(sockets()).toHaveLength(0);
+    c.s.destroy();
+  });
+
   it("replays what happened before the host attached", async () => {
     const pi = fakePi();
     pifiTerminal(pi);
