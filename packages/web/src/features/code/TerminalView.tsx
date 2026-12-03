@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSchemeTheme } from "../../app/theme";
 import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
 import {
@@ -33,6 +34,16 @@ export function TerminalView({ session }: { session: Session }) {
   const [alt, setAlt] = useState(false);
   const [closed, setClosed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Pi's TUI draws for a dark background, so the terminal always uses the dark theme.
+  const termTheme = useSchemeTheme("dark").terminal ?? {
+    background: "#000000",
+    foreground: "#ffffff",
+  };
+  const termThemeRef = useRef(termTheme);
+  termThemeRef.current = termTheme;
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = termTheme;
+  }, [termTheme]);
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
   const send = useCallback((msg: object) => {
@@ -58,6 +69,7 @@ export function TerminalView({ session }: { session: Session }) {
       fontSize: 13,
       scrollback: 5000,
       cursorBlink: true,
+      theme: termThemeRef.current,
       fontFamily:
         getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace",
     });
@@ -175,7 +187,11 @@ export function TerminalView({ session }: { session: Session }) {
           </>
         )}
       </div>
-      <div ref={box} className="min-h-0 min-w-0 flex-1 overflow-hidden bg-black p-1" />
+      <div
+        ref={box}
+        className="min-h-0 min-w-0 flex-1 overflow-hidden p-1"
+        style={{ background: termTheme.background }}
+      />
       {coarse && (
         <div
           data-testid="terminal-keybar"

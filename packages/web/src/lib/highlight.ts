@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { useSchemeTheme } from "../app/theme";
+import type { ShikiThemeId } from "../app/themeRegistry";
 
 /** Languages are loaded on first use, one chunk each. */
 const LANG_LOADERS: Record<string, () => Promise<unknown>> = {
@@ -29,6 +31,25 @@ const LANG_LOADERS: Record<string, () => Promise<unknown>> = {
   c: () => import("shiki/langs/c.mjs"),
   cpp: () => import("shiki/langs/cpp.mjs"),
   lua: () => import("shiki/langs/lua.mjs"),
+};
+
+/** Syntax themes load on first use, one chunk each. */
+export const SHIKI_THEME_LOADERS: Record<ShikiThemeId, () => Promise<unknown>> = {
+  "github-light": () => import("shiki/themes/github-light.mjs"),
+  "github-dark": () => import("shiki/themes/github-dark.mjs"),
+  "solarized-light": () => import("shiki/themes/solarized-light.mjs"),
+  "solarized-dark": () => import("shiki/themes/solarized-dark.mjs"),
+  "github-light-default": () => import("shiki/themes/github-light-default.mjs"),
+  "github-dark-default": () => import("shiki/themes/github-dark-default.mjs"),
+  "catppuccin-latte": () => import("shiki/themes/catppuccin-latte.mjs"),
+  "catppuccin-mocha": () => import("shiki/themes/catppuccin-mocha.mjs"),
+  "gruvbox-light-medium": () => import("shiki/themes/gruvbox-light-medium.mjs"),
+  "gruvbox-dark-medium": () => import("shiki/themes/gruvbox-dark-medium.mjs"),
+  "rose-pine-dawn": () => import("shiki/themes/rose-pine-dawn.mjs"),
+  nord: () => import("shiki/themes/nord.mjs"),
+  dracula: () => import("shiki/themes/dracula.mjs"),
+  "tokyo-night": () => import("shiki/themes/tokyo-night.mjs"),
+  "one-dark-pro": () => import("shiki/themes/one-dark-pro.mjs"),
 };
 
 const ALIASES: Record<string, string> = {
@@ -108,10 +129,11 @@ export type Token = { content: string; style?: Record<string, string> };
 
 let highlighter: Promise<HighlighterCore> | undefined;
 const loaded = new Map<string, Promise<void>>();
+const loadedThemes = new Map<string, Promise<void>>();
 
 function getHighlighter(): Promise<HighlighterCore> {
   highlighter ??= createHighlighterCore({
-    themes: [import("shiki/themes/github-light.mjs"), import("shiki/themes/github-dark.mjs")],
+    themes: [],
     langs: [],
     engine: createJavaScriptRegexEngine({ forgiving: true }),
   });
@@ -120,8 +142,13 @@ function getHighlighter(): Promise<HighlighterCore> {
 
 const cache = new Map<string, Token[][]>();
 
-async function tokenize(text: string, lang: string): Promise<Token[][]> {
-  const key = `${lang}\0${text}`;
+async function tokenize(
+  text: string,
+  lang: string,
+  light: ShikiThemeId,
+  dark: ShikiThemeId,
+): Promise<Token[][]> {
+  const key = `${lang}\0${light}\0${dark}\0${text}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const hl = await getHighlighter();
@@ -131,9 +158,17 @@ async function tokenize(text: string, lang: string): Promise<Token[][]> {
     loaded.set(lang, ready);
   }
   await ready;
+  for (const id of [light, dark]) {
+    let t = loadedThemes.get(id);
+    if (!t) {
+      t = hl.loadTheme(SHIKI_THEME_LOADERS[id] as never);
+      loadedThemes.set(id, t);
+    }
+    await t;
+  }
   const { tokens } = hl.codeToTokens(text, {
     lang,
-    themes: { light: "github-light", dark: "github-dark" },
+    themes: { light, dark },
     defaultColor: false,
   });
   const out = tokens.map((line) =>
@@ -150,6 +185,8 @@ async function tokenize(text: string, lang: string): Promise<Token[][]> {
 /** Highlighted tokens per line, or null while loading, when unsupported or too large. */
 export function useHighlight(text: string, lang: string | null): Token[][] | null {
   const ok = shouldHighlight(text, lang);
+  const light = useSchemeTheme("light").shiki;
+  const dark = useSchemeTheme("dark").shiki;
   const [tokens, setTokens] = useState<Token[][] | null>(null);
   useEffect(() => {
     if (!ok || !lang) {
@@ -157,13 +194,13 @@ export function useHighlight(text: string, lang: string | null): Token[][] | nul
       return;
     }
     let live = true;
-    tokenize(text, lang).then(
+    tokenize(text, lang, light, dark).then(
       (t) => live && setTokens(t),
       () => live && setTokens(null),
     );
     return () => {
       live = false;
     };
-  }, [ok, text, lang]);
+  }, [ok, text, lang, light, dark]);
   return ok ? tokens : null;
 }

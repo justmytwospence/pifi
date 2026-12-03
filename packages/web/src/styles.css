@@ -3,11 +3,29 @@
 /*
  * Design tokens. Components use the Tailwind utilities generated from @theme
  * (bg-surface, text-muted, border-border, ...); the raw values switch with the
- * system color scheme. Status is never conveyed by color alone (a status is a glyph
- * with its own shape and a spoken label), so tones only reinforce meaning.
+ * active theme (data-scheme and data-theme on <html>; the other themes are in themes.css).
+ * Status is never conveyed by color alone (a status is a glyph with its own shape and a
+ * spoken label), so tones only reinforce meaning.
  */
 :root {
   color-scheme: light dark;
+  --rail-width: 64px;
+  --rail-expanded-width: 200px;
+  --tabbar-space: 68px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* Reading text (.pifi-prose); html[data-density] below changes them. */
+  --pifi-prose-size: 1rem;
+  --pifi-prose-leading: 1.6;
+  --pifi-prose-gap: 0.85em;
+}
+
+:root,
+[data-scheme="light"] {
+  color-scheme: light;
   --pifi-bg: #f7f7f8;
   --pifi-surface: #ffffff;
   --pifi-surface-2: #f0f1f3;
@@ -37,53 +55,39 @@
   --pifi-focus: #3b63e6;
   --pifi-overlay: rgb(15 23 42 / 0.4);
   --pifi-shadow: 0 10px 30px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.08);
-
-  /* Reading text (.pifi-prose); html[data-density] below changes them. */
-  --pifi-prose-size: 1rem;
-  --pifi-prose-leading: 1.6;
-  --pifi-prose-gap: 0.85em;
-
-  --rail-width: 64px;
-  --rail-expanded-width: 200px;
-  --tabbar-space: 68px;
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --pifi-bg: #0d0e11;
-    --pifi-surface: #15171b;
-    --pifi-surface-2: #1c1f25;
-    --pifi-surface-3: #262a32;
-    --pifi-border: rgb(255 255 255 / 0.08);
-    --pifi-border-strong: rgb(255 255 255 / 0.16);
-    --pifi-text: #ececf0;
-    --pifi-muted: #9a9ca8;
-    --pifi-subtle: #7d808c;
-    --pifi-accent: #6b93ff;
-    --pifi-accent-hover: #8aa9ff;
-    --pifi-accent-fg: #0a1020;
-    --pifi-accent-soft: rgb(107 147 255 / 0.16);
-    --pifi-success: #3ecf8e;
-    --pifi-success-soft: rgb(62 207 142 / 0.14);
-    --pifi-warning: #f2b63c;
-    --pifi-warning-soft: rgb(242 182 60 / 0.15);
-    --pifi-danger: #f16a6f;
-    --pifi-danger-hover: #f58a8e;
-    --pifi-danger-fg: #1f0a0a;
-    --pifi-danger-soft: rgb(241 106 111 / 0.15);
-    --pifi-info: #52b4ff;
-    --pifi-info-soft: rgb(82 180 255 / 0.14);
-    --pifi-diff-add: #12291b;
-    --pifi-diff-del: #2f1517;
-    --pifi-diff-hunk: #1b2330;
-    --pifi-focus: #8aa9ff;
-    --pifi-overlay: rgb(0 0 0 / 0.55);
-    --pifi-shadow: 0 10px 30px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
-  }
+[data-scheme="dark"] {
+  color-scheme: dark;
+  --pifi-bg: #0d0e11;
+  --pifi-surface: #15171b;
+  --pifi-surface-2: #1c1f25;
+  --pifi-surface-3: #262a32;
+  --pifi-border: rgb(255 255 255 / 0.08);
+  --pifi-border-strong: rgb(255 255 255 / 0.16);
+  --pifi-text: #ececf0;
+  --pifi-muted: #9a9ca8;
+  --pifi-subtle: #7d808c;
+  --pifi-accent: #6b93ff;
+  --pifi-accent-hover: #8aa9ff;
+  --pifi-accent-fg: #0a1020;
+  --pifi-accent-soft: rgb(107 147 255 / 0.16);
+  --pifi-success: #3ecf8e;
+  --pifi-success-soft: rgb(62 207 142 / 0.14);
+  --pifi-warning: #f2b63c;
+  --pifi-warning-soft: rgb(242 182 60 / 0.15);
+  --pifi-danger: #f16a6f;
+  --pifi-danger-hover: #f58a8e;
+  --pifi-danger-fg: #1f0a0a;
+  --pifi-danger-soft: rgb(241 106 111 / 0.15);
+  --pifi-info: #52b4ff;
+  --pifi-info-soft: rgb(82 180 255 / 0.14);
+  --pifi-diff-add: #12291b;
+  --pifi-diff-del: #2f1517;
+  --pifi-diff-hunk: #1b2330;
+  --pifi-focus: #8aa9ff;
+  --pifi-overlay: rgb(0 0 0 / 0.55);
+  --pifi-shadow: 0 10px 30px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
 }
 
 /*
@@ -152,6 +156,13 @@ html[data-density="comfortable"] {
 }
 
 @layer base {
+  /* No color animation for the frame a theme switches (see app/theme.ts). */
+  .pifi-theme-switching *,
+  .pifi-theme-switching *::before,
+  .pifi-theme-switching *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: beats every transition utility */
+    transition: none !important;
+  }
   html {
     /* Controls draw their own pressed state; no grey flash from the browser. */
     -webkit-tap-highlight-color: transparent;
@@ -499,10 +510,8 @@ html[data-density="comfortable"] {
   .pifi-code span[style] {
     color: var(--shiki-light);
   }
-  @media (prefers-color-scheme: dark) {
-    .pifi-code span[style] {
-      color: var(--shiki-dark);
-    }
+  [data-scheme="dark"] .pifi-code span[style] {
+    color: var(--shiki-dark);
   }
 }
 

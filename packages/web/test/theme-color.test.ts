@@ -6,7 +6,7 @@ const css = read("src/styles.css");
 const html = read("index.html");
 const vite = read("vite.config.ts");
 
-const darkAt = css.indexOf("prefers-color-scheme: dark");
+const darkAt = css.indexOf('[data-scheme="dark"] {');
 const bg = (from: number) => /--pifi-bg:\s*([^;]+);/.exec(css.slice(from))?.[1]?.trim();
 const meta = (scheme: string) =>
   new RegExp(

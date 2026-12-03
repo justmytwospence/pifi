@@ -317,7 +317,7 @@ These are binding product decisions, not copied upstream layouts.
 - Mobile: below 768.
 - Verify at 1440×900, 1024×768, 390×844, and 360×740.
 
-Support system light/dark themes with restrained surfaces, clear borders, readable text, and no decorative dashboard charts.
+Support light and dark with restrained surfaces, clear borders, readable text, and no decorative dashboard charts. Settings > This device > Display chooses the appearance (System, Light or Dark) and a light and a dark theme: PiFi (the default), Solarized, GitHub, Catppuccin, Gruvbox and Rosé Pine in light; PiFi, Solarized, GitHub, Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night and One Dark in dark. Every theme keeps text at WCAG AA contrast; code highlighting follows the theme, and the terminal uses the dark theme.
 
 ### Typography and density
 

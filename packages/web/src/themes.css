@@ -1,0 +1,244 @@
+/*
+ * Color themes other than PiFi. PiFi Light and PiFi Dark are the [data-scheme] defaults in
+ * styles.css. Every other theme sets the 14 base tokens below; the rest derive from them here.
+ * Selectors are attribute-only, so a settings preview tile can carry its own theme. Text-like
+ * tokens meet WCAG AA against bg, surface and surface-2 (enforced by test/themes.test.ts).
+ */
+[data-scheme="light"]:not([data-theme="pifi-light"]) {
+  --pifi-border: color-mix(in oklab, var(--pifi-text) 12%, transparent);
+  --pifi-border-strong: color-mix(in oklab, var(--pifi-text) 26%, transparent);
+  --pifi-accent-hover: color-mix(in oklab, var(--pifi-accent) 85%, black);
+  --pifi-accent-soft: color-mix(in oklab, var(--pifi-accent) 14%, var(--pifi-surface));
+  --pifi-success-soft: color-mix(in oklab, var(--pifi-success) 14%, var(--pifi-surface));
+  --pifi-warning-soft: color-mix(in oklab, var(--pifi-warning) 14%, var(--pifi-surface));
+  --pifi-danger-soft: color-mix(in oklab, var(--pifi-danger) 12%, var(--pifi-surface));
+  --pifi-danger-hover: color-mix(in oklab, var(--pifi-danger) 85%, black);
+  --pifi-info-soft: color-mix(in oklab, var(--pifi-info) 12%, var(--pifi-surface));
+  --pifi-diff-add: color-mix(in oklab, var(--pifi-success) 12%, var(--pifi-surface));
+  --pifi-diff-del: color-mix(in oklab, var(--pifi-danger) 10%, var(--pifi-surface));
+  --pifi-diff-hunk: color-mix(in oklab, var(--pifi-info) 8%, var(--pifi-surface));
+  --pifi-focus: var(--pifi-accent);
+}
+[data-scheme="dark"]:not([data-theme="pifi-dark"]) {
+  --pifi-border: color-mix(in oklab, var(--pifi-text) 10%, transparent);
+  --pifi-border-strong: color-mix(in oklab, var(--pifi-text) 20%, transparent);
+  --pifi-accent-hover: color-mix(in oklab, var(--pifi-accent) 85%, white);
+  --pifi-accent-soft: color-mix(in oklab, var(--pifi-accent) 16%, transparent);
+  --pifi-success-soft: color-mix(in oklab, var(--pifi-success) 14%, transparent);
+  --pifi-warning-soft: color-mix(in oklab, var(--pifi-warning) 15%, transparent);
+  --pifi-danger-soft: color-mix(in oklab, var(--pifi-danger) 15%, transparent);
+  --pifi-danger-hover: color-mix(in oklab, var(--pifi-danger) 85%, white);
+  --pifi-info-soft: color-mix(in oklab, var(--pifi-info) 14%, transparent);
+  --pifi-diff-add: color-mix(in oklab, var(--pifi-success) 16%, var(--pifi-surface));
+  --pifi-diff-del: color-mix(in oklab, var(--pifi-danger) 16%, var(--pifi-surface));
+  --pifi-diff-hunk: color-mix(in oklab, var(--pifi-info) 12%, var(--pifi-surface));
+  --pifi-focus: var(--pifi-accent);
+}
+[data-theme="solarized-light"] {
+  --pifi-bg: #eee8d5;
+  --pifi-surface: #fdf6e3;
+  --pifi-surface-2: #f5efdc;
+  --pifi-surface-3: #e6dfc8;
+  --pifi-text: #073642;
+  --pifi-muted: #556b72;
+  --pifi-subtle: #576c74;
+  --pifi-accent: #006cb1;
+  --pifi-accent-fg: #fdf6e3;
+  --pifi-success: #5e7000;
+  --pifi-warning: #8b6000;
+  --pifi-danger: #cc1d20;
+  --pifi-danger-fg: #fdf6e3;
+  --pifi-info: #00756d;
+}
+[data-theme="github-light"] {
+  --pifi-bg: #f6f8fa;
+  --pifi-surface: #ffffff;
+  --pifi-surface-2: #eff2f5;
+  --pifi-surface-3: #e1e4e8;
+  --pifi-text: #1f2328;
+  --pifi-muted: #59636e;
+  --pifi-subtle: #656e78;
+  --pifi-accent: #0969da;
+  --pifi-accent-fg: #ffffff;
+  --pifi-success: #1a7f37;
+  --pifi-warning: #976400;
+  --pifi-danger: #d1242f;
+  --pifi-danger-fg: #ffffff;
+  --pifi-info: #0550ae;
+}
+[data-theme="catppuccin-latte"] {
+  --pifi-bg: #e6e9ef;
+  --pifi-surface: #eff1f5;
+  --pifi-surface-2: #e6e9ef;
+  --pifi-surface-3: #dce0e8;
+  --pifi-text: #4c4f69;
+  --pifi-muted: #5c5f77;
+  --pifi-subtle: #65687e;
+  --pifi-accent: #135cea;
+  --pifi-accent-fg: #eff1f5;
+  --pifi-success: #0c7900;
+  --pifi-warning: #a25500;
+  --pifi-danger: #d00a38;
+  --pifi-danger-fg: #eff1f5;
+  --pifi-info: #007388;
+}
+[data-theme="gruvbox-light"] {
+  --pifi-bg: #f2e5bc;
+  --pifi-surface: #fbf1c7;
+  --pifi-surface-2: #f2e5bc;
+  --pifi-surface-3: #ebdbb2;
+  --pifi-text: #3c3836;
+  --pifi-muted: #504945;
+  --pifi-subtle: #665c54;
+  --pifi-accent: #076678;
+  --pifi-accent-fg: #fbf1c7;
+  --pifi-success: #6d6800;
+  --pifi-warning: #955800;
+  --pifi-danger: #9d0006;
+  --pifi-danger-fg: #fbf1c7;
+  --pifi-info: #397250;
+}
+[data-theme="rose-pine-dawn"] {
+  --pifi-bg: #faf4ed;
+  --pifi-surface: #fffaf3;
+  --pifi-surface-2: #f4ede8;
+  --pifi-surface-3: #dfdad9;
+  --pifi-text: #575279;
+  --pifi-muted: #6d6987;
+  --pifi-subtle: #6e6a7b;
+  --pifi-accent: #786390;
+  --pifi-accent-fg: #fffaf3;
+  --pifi-success: #286983;
+  --pifi-warning: #a15900;
+  --pifi-danger: #a2536a;
+  --pifi-danger-fg: #fffaf3;
+  --pifi-info: #36747f;
+}
+[data-theme="solarized-dark"] {
+  --pifi-bg: #002b36;
+  --pifi-surface: #073642;
+  --pifi-surface-2: #0d3f4c;
+  --pifi-surface-3: #174956;
+  --pifi-text: #eee8d5;
+  --pifi-muted: #98a6a6;
+  --pifi-subtle: #95a6a8;
+  --pifi-accent: #4aa9f2;
+  --pifi-accent-fg: #002b36;
+  --pifi-success: #97ac29;
+  --pifi-warning: #ca9d2b;
+  --pifi-danger: #ff7a6d;
+  --pifi-danger-fg: #002b36;
+  --pifi-info: #43b4ab;
+}
+[data-theme="github-dark"] {
+  --pifi-bg: #010409;
+  --pifi-surface: #0d1117;
+  --pifi-surface-2: #151b23;
+  --pifi-surface-3: #212830;
+  --pifi-text: #f0f6fc;
+  --pifi-muted: #9198a1;
+  --pifi-subtle: #848d97;
+  --pifi-accent: #4493f8;
+  --pifi-accent-fg: #0d1117;
+  --pifi-success: #3fb950;
+  --pifi-warning: #d29922;
+  --pifi-danger: #f85149;
+  --pifi-danger-fg: #0d1117;
+  --pifi-info: #58a6ff;
+}
+[data-theme="catppuccin-mocha"] {
+  --pifi-bg: #181825;
+  --pifi-surface: #1e1e2e;
+  --pifi-surface-2: #313244;
+  --pifi-surface-3: #45475a;
+  --pifi-text: #cdd6f4;
+  --pifi-muted: #a6adc8;
+  --pifi-subtle: #959bb4;
+  --pifi-accent: #89b4fa;
+  --pifi-accent-fg: #11111b;
+  --pifi-success: #a6e3a1;
+  --pifi-warning: #f9e2af;
+  --pifi-danger: #f38ba8;
+  --pifi-danger-fg: #11111b;
+  --pifi-info: #74c7ec;
+}
+[data-theme="gruvbox-dark"] {
+  --pifi-bg: #1d2021;
+  --pifi-surface: #282828;
+  --pifi-surface-2: #32302f;
+  --pifi-surface-3: #3c3836;
+  --pifi-text: #ebdbb2;
+  --pifi-muted: #bdae93;
+  --pifi-subtle: #a89984;
+  --pifi-accent: #83a598;
+  --pifi-accent-fg: #1d2021;
+  --pifi-success: #b8bb26;
+  --pifi-warning: #fabd2f;
+  --pifi-danger: #ff664f;
+  --pifi-danger-fg: #1d2021;
+  --pifi-info: #8ec07c;
+}
+[data-theme="nord"] {
+  --pifi-bg: #242933;
+  --pifi-surface: #2e3440;
+  --pifi-surface-2: #3b4252;
+  --pifi-surface-3: #434c5e;
+  --pifi-text: #eceff4;
+  --pifi-muted: #d8dee9;
+  --pifi-subtle: #a5aec0;
+  --pifi-accent: #88c0d0;
+  --pifi-accent-fg: #2e3440;
+  --pifi-success: #a3be8c;
+  --pifi-warning: #ebcb8b;
+  --pifi-danger: #f6929a;
+  --pifi-danger-fg: #2e3440;
+  --pifi-info: #90b1d1;
+}
+[data-theme="dracula"] {
+  --pifi-bg: #21222c;
+  --pifi-surface: #282a36;
+  --pifi-surface-2: #343746;
+  --pifi-surface-3: #44475a;
+  --pifi-text: #f8f8f2;
+  --pifi-muted: #c0c2d0;
+  --pifi-subtle: #8e9fd4;
+  --pifi-accent: #bd93f9;
+  --pifi-accent-fg: #21222c;
+  --pifi-success: #50fa7b;
+  --pifi-warning: #ffb86c;
+  --pifi-danger: #ff7672;
+  --pifi-danger-fg: #21222c;
+  --pifi-info: #8be9fd;
+}
+[data-theme="tokyo-night"] {
+  --pifi-bg: #16161e;
+  --pifi-surface: #1a1b26;
+  --pifi-surface-2: #24283b;
+  --pifi-surface-3: #292e42;
+  --pifi-text: #c0caf5;
+  --pifi-muted: #a9b1d6;
+  --pifi-subtle: #868db7;
+  --pifi-accent: #7aa2f7;
+  --pifi-accent-fg: #16161e;
+  --pifi-success: #9ece6a;
+  --pifi-warning: #e0af68;
+  --pifi-danger: #f7768e;
+  --pifi-danger-fg: #16161e;
+  --pifi-info: #7dcfff;
+}
+[data-theme="one-dark"] {
+  --pifi-bg: #21252b;
+  --pifi-surface: #282c34;
+  --pifi-surface-2: #2c313a;
+  --pifi-surface-3: #3e4451;
+  --pifi-text: #abb2bf;
+  --pifi-muted: #9da5b4;
+  --pifi-subtle: #9298a2;
+  --pifi-accent: #61afef;
+  --pifi-accent-fg: #21252b;
+  --pifi-success: #98c379;
+  --pifi-warning: #e5c07b;
+  --pifi-danger: #e9747c;
+  --pifi-danger-fg: #21252b;
+  --pifi-info: #56b6c2;
+}

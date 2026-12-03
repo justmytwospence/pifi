@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import type { ThemeMode } from "./app/themeRegistry";
 
 /**
  * Per-device preferences persisted under `pifi:prefs` (spec 10: filters,
@@ -31,6 +32,12 @@ export interface Prefs {
   sendWithEnter: boolean;
   /** Spacing and reading-text size; null follows the device (resolveDensity). */
   density: Density | null;
+  /** Light, dark, or follow the device. */
+  themeMode: ThemeMode;
+  /** Theme id used when the appearance is light. */
+  lightTheme: string;
+  /** Theme id used when the appearance is dark. */
+  darkTheme: string;
   /** How much tool activity the transcript shows. */
   transcriptDetail: "detailed" | "normal" | "summary";
   /** What Send does while Pi works: queue the message, or steer now. */
@@ -95,6 +102,9 @@ export const usePrefs = create<PrefsStore>()(
       railExpanded: false,
       sendWithEnter: defaultSendWithEnter(),
       density: null,
+      themeMode: "system",
+      lightTheme: "pifi-light",
+      darkTheme: "pifi-dark",
       transcriptDetail: "normal",
       followUpMode: "queue",
       vimNavigation: true,
