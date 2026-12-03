@@ -14,6 +14,8 @@ export const PANE_LIMITS = {
 
 export type PaneName = keyof typeof PANE_LIMITS;
 
+export type Density = "compact" | "standard" | "comfortable";
+
 export interface Prefs {
   /** Selected project for Board/Code filters; null means all projects. */
   selectedProjectId: string | null;
@@ -27,6 +29,8 @@ export interface Prefs {
   railExpanded: boolean;
   /** Desktop composer: Enter sends, Shift+Enter inserts a newline. */
   sendWithEnter: boolean;
+  /** Spacing and reading-text size; null follows the device (resolveDensity). */
+  density: Density | null;
   /** How much tool activity the transcript shows. */
   transcriptDetail: "detailed" | "normal" | "summary";
   /** What Send does while Pi works: queue the message, or steer now. */
@@ -58,6 +62,14 @@ function defaultSendWithEnter(): boolean {
   return window.matchMedia("(min-width: 768px) and (pointer: fine)").matches;
 }
 
+/** Media query under which an unset density is Comfortable: touch screens and phone widths. */
+export const COMFORTABLE_BY_DEFAULT = "(pointer: coarse), (max-width: 767px)";
+
+/** The density in effect: the device's choice, else Comfortable on touch/phone and Standard elsewhere. */
+export function resolveDensity(pref: Density | null, comfortableByDefault: boolean): Density {
+  return pref ?? (comfortableByDefault ? "comfortable" : "standard");
+}
+
 /**
  * Upgrade stored preferences. Version 2 replaced the "Fold finished turns" switch with the three
  * levels of tool activity: a device that had folding off keeps every tool call visible.
@@ -82,6 +94,7 @@ export const usePrefs = create<PrefsStore>()(
       inspectorCollapsed: false,
       railExpanded: false,
       sendWithEnter: defaultSendWithEnter(),
+      density: null,
       transcriptDetail: "normal",
       followUpMode: "queue",
       vimNavigation: true,

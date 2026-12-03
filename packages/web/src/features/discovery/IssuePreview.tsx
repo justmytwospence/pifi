@@ -125,6 +125,7 @@ function IssueDetails({ locator, issue, branchName, sessionId, children }: Issue
         ) : data?.body.trim() ? (
           <Markdown
             text={cleanGitHubText(data.body)}
+            variant="dense"
             externalBaseUrl={url ?? "https://github.com/"}
           />
         ) : (

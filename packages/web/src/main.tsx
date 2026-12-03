@@ -1,8 +1,11 @@
 import "./styles.css";
+import "@fontsource-variable/source-serif-4/wght.css";
+import "@fontsource-variable/source-serif-4/wght-italic.css";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useNavigate } from "react-router";
 import { checkAuth, initAuth } from "./app/auth";
+import { installDensity } from "./app/density";
 import { AppRoutes } from "./app/routes";
 import { captureCatalogCallback } from "./features/settings/catalogCallback";
 import { closeResolvedNotifications } from "./push";
@@ -36,6 +39,7 @@ function ServiceWorkerNavigation() {
 
 captureCatalogCallback();
 initAuth();
+installDensity();
 if (
   !/^\/(sign-in|enroll)/.test(location.pathname) ||
   !/token=/.test(location.hash + location.search)

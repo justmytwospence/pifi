@@ -283,7 +283,11 @@ function AssistantMessage({
       <span className="sr-only select-none">Pi: </span>
       {thinking && <ThinkingItem text={shownThinking} live />}
       {text ? (
-        <Markdown text={shownText} className={quiet ? "text-[13px] text-muted" : undefined} />
+        <Markdown
+          text={shownText}
+          variant={quiet ? "dense" : "reading"}
+          className={quiet ? "text-muted" : undefined}
+        />
       ) : (
         !thinking &&
         (streaming ? (

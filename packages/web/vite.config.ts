@@ -19,6 +19,8 @@ export default defineConfig({
       includeManifestIcons: false,
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // The serif's non-Latin subsets load on demand (unicode-range) instead of being precached.
+        globIgnores: ["**/source-serif-4-{cyrillic,cyrillic-ext,greek,vietnamese}-*.woff2"],
       },
       manifest: {
         name: "PiFi",

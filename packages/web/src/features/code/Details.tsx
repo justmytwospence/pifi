@@ -197,7 +197,7 @@ export function TaskSection({
       </div>
       <Section title="Objective">
         {task.objective ? (
-          <Markdown text={task.objective} />
+          <Markdown text={task.objective} variant="dense" />
         ) : (
           <p className="text-xs text-subtle">No objective written.</p>
         )}

@@ -61,6 +61,7 @@ export const Markdown = memo(function Markdown({
   className,
   headingIds,
   externalBaseUrl,
+  variant = "reading",
 }: {
   text: string;
   className?: string;
@@ -68,6 +69,8 @@ export const Markdown = memo(function Markdown({
   headingIds?: boolean;
   /** Resolve links from an external document without navigating PiFi. */
   externalBaseUrl?: string;
+  /** reading: serif body text; dense: smaller serif for side panes; ui: sans interface copy. */
+  variant?: "reading" | "dense" | "ui";
 }) {
   const render = headingIds ? componentsWithIds : components;
   const externalComponents: Components | undefined = externalBaseUrl
@@ -92,7 +95,14 @@ export const Markdown = memo(function Markdown({
       }
     : undefined;
   return (
-    <div className={cn("pifi-prose text-sm", className)}>
+    <div
+      className={cn(
+        "pifi-prose",
+        variant === "dense" && "pifi-prose-dense",
+        variant === "ui" && "pifi-prose-ui",
+        className,
+      )}
+    >
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={externalComponents ?? render}>
         {text}
       </ReactMarkdown>

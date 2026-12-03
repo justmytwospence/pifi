@@ -366,7 +366,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
         ) : (
           <>
             {task.objective.trim() ? (
-              <Markdown text={task.objective} />
+              <Markdown text={task.objective} variant="dense" />
             ) : (
               <p className="text-sm text-muted">
                 No objective yet. Edit the task to describe what done looks like.

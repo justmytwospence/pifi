@@ -10,7 +10,7 @@ export function ConfirmRenderer({ node }: { node: ConfirmNode }) {
   const { onRespond, busy, disabled } = useIntent();
   return (
     <div className="flex flex-col gap-3">
-      <Markdown text={node.message} />
+      <Markdown text={node.message} variant="ui" />
       {!disabled && (
         <div className="flex flex-wrap gap-2">
           <Button

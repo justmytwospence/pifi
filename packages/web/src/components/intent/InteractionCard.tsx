@@ -743,7 +743,7 @@ function DocumentInteraction({
         <div ref={startRef} className="min-w-0 scroll-mt-14">
           <div
             ref={bodyRef}
-            className="pifi-prose-compact max-w-[80ch] min-w-0 2xl:max-w-[100ch] min-[1800px]:text-base [&_h2]:scroll-mt-14"
+            className="pifi-prose-compact max-w-[72ch] min-w-0 [&_h2]:scroll-mt-14"
           >
             <Markdown text={rest} headingIds className="text-inherit" />
           </div>

@@ -1,9 +1,11 @@
 import { currentDeviceId, useAuth } from "../../app/auth";
+import { useDensity } from "../../app/density";
 import { NavigationEditor } from "../../app/NavigationEditor";
 import { useBreakpoint, useCoarsePointer } from "../../app/useBreakpoint";
 import { Card } from "../../components/ui/Card";
 import { RadioCards } from "../../components/ui/RadioCards";
 import { SwitchRow } from "../../components/ui/Switch";
+import { TextLink } from "../../components/ui/TextLink";
 import { usePrefs } from "../../prefs";
 import { useSyncStore } from "../../sync/store";
 import { DEVICE_KIND_LABEL } from "./ClientsSection";
@@ -14,6 +16,8 @@ export function DeviceSection() {
   const sendWithEnter = usePrefs((s) => s.sendWithEnter);
   const transcriptDetail = usePrefs((s) => s.transcriptDetail);
   const followUpMode = usePrefs((s) => s.followUpMode);
+  const densityPref = usePrefs((s) => s.density);
+  const density = useDensity();
   const setPref = usePrefs((s) => s.set);
   const bp = useBreakpoint();
   const coarse = useCoarsePointer();
@@ -32,6 +36,44 @@ export function DeviceSection() {
         testId="navigation-settings"
       >
         <NavigationEditor />
+      </Card>
+      <Card title="Display">
+        <RadioCards
+          legend="Density"
+          value={density}
+          onChange={(v) => setPref("density", v)}
+          hint={
+            <>
+              {densityPref === null ? (
+                "Following this device's default."
+              ) : (
+                <TextLink onClick={() => setPref("density", null)}>
+                  Use this device's default
+                </TextLink>
+              )}
+              {coarse
+                ? " On a touch screen, controls keep their touch size; density changes the reading text."
+                : ""}
+            </>
+          }
+          options={[
+            {
+              value: "compact",
+              label: "Compact",
+              explanation: "Tighter spacing and smaller reading text, so more fits on screen.",
+            },
+            {
+              value: "standard",
+              label: "Standard",
+              explanation: "Balanced spacing. The default on desktop.",
+            },
+            {
+              value: "comfortable",
+              label: "Comfortable",
+              explanation: "More room and larger reading text. The default on phones and tablets.",
+            },
+          ]}
+        />
       </Card>
       <Card title="Composer">
         <div className="flex flex-col gap-3">

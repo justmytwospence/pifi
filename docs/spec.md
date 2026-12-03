@@ -319,6 +319,12 @@ These are binding product decisions, not copied upstream layouts.
 
 Support system light/dark themes with restrained surfaces, clear borders, readable text, and no decorative dashboard charts.
 
+### Typography and density
+
+Interface text (navigation, headings, labels, controls, your own messages) uses the system sans. Reading text (Pi's replies, plans, task objectives, issue and pull request bodies, Markdown previews) uses Source Serif 4 with sans headings, mono code and sans tables. Headings are balanced and paragraphs avoid orphans; reading text keeps a 60-80 character measure where the layout allows; tables use tabular figures.
+
+Settings > This device > Display > Density offers Compact, Standard and Comfortable. Unset, it is Standard on desktop and Comfortable on phones and touch tablets. It sets reading-text size and leading (15/1.5, 16/1.6, 17/1.65 px); with a mouse or trackpad it also scales spacing and control sizes (x0.875, x1, x1.125). Touch screens keep 44x44 targets at every density.
+
 Use text plus icons for status. Never rely on color alone.
 
 Touch targets: at least 44×44 CSS pixels. Respect safe areas and on-screen keyboards.

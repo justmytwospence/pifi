@@ -38,6 +38,11 @@
   --pifi-overlay: rgb(15 23 42 / 0.4);
   --pifi-shadow: 0 10px 30px rgb(15 23 42 / 0.12), 0 2px 6px rgb(15 23 42 / 0.08);
 
+  /* Reading text (.pifi-prose); html[data-density] below changes them. */
+  --pifi-prose-size: 1rem;
+  --pifi-prose-leading: 1.6;
+  --pifi-prose-gap: 0.85em;
+
   --rail-width: 64px;
   --rail-expanded-width: 200px;
   --tabbar-space: 68px;
@@ -81,6 +86,30 @@
   }
 }
 
+/*
+ * Density (Settings > This device). Reading text changes everywhere; on a mouse or trackpad
+ * the spacing unit behind every p-, gap-, h- and size- utility scales too. Touch screens keep
+ * it, so 44px targets stay 44px.
+ */
+html[data-density="compact"] {
+  --pifi-prose-size: 0.9375rem;
+  --pifi-prose-leading: 1.5;
+  --pifi-prose-gap: 0.7em;
+}
+html[data-density="comfortable"] {
+  --pifi-prose-size: 1.0625rem;
+  --pifi-prose-leading: 1.65;
+  --pifi-prose-gap: 0.95em;
+}
+@media (pointer: fine) {
+  html[data-density="compact"] {
+    --spacing: 0.21875rem;
+  }
+  html[data-density="comfortable"] {
+    --spacing: 0.28125rem;
+  }
+}
+
 @theme inline {
   --color-bg: var(--pifi-bg);
   --color-surface: var(--pifi-surface);
@@ -111,6 +140,9 @@
   --color-overlay: var(--pifi-overlay);
   --shadow-pop: var(--pifi-shadow);
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif:
+    "Source Serif 4 Variable", Charter, "Iowan Old Style", Georgia, Cambria, "Times New Roman",
+    serif;
   --font-mono:
     ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -125,6 +157,29 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    font-kerning: normal;
+    font-optical-sizing: auto;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    text-wrap: balance;
+  }
+  p,
+  li,
+  blockquote,
+  dd,
+  figcaption {
+    text-wrap: pretty;
+  }
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--pifi-accent) 28%, transparent);
   }
   html,
   body {
@@ -204,59 +259,107 @@
     }
   }
 
-  /* Markdown body produced by react-markdown. */
+  /* Markdown body produced by react-markdown: serif reading text, sans headings. */
   .pifi-prose {
-    overflow-wrap: anywhere;
     min-width: 0;
+    overflow-wrap: anywhere;
+    font-family: var(--font-serif);
+    font-size: var(--pifi-prose-size);
+    line-height: var(--pifi-prose-leading);
+    text-rendering: optimizeLegibility;
+    hanging-punctuation: first;
+  }
+  /* Smaller reading text for side panes and folded interim replies. */
+  .pifi-prose-dense {
+    font-size: calc(var(--pifi-prose-size) * 0.9375);
+  }
+  /* Short interface copy that happens to be Markdown (confirm dialogs). */
+  .pifi-prose-ui {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
   .pifi-prose > * + * {
-    margin-top: 0.6em;
+    margin-top: var(--pifi-prose-gap);
   }
-  .pifi-prose h1,
-  .pifi-prose h2,
-  .pifi-prose h3,
-  .pifi-prose h4 {
+  .pifi-prose :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--font-sans);
     font-weight: 600;
     line-height: 1.3;
-    margin-top: 1em;
+    letter-spacing: -0.005em;
+    margin-top: 1.5em;
+  }
+  /* A heading belongs to what follows it: more space above than below. */
+  .pifi-prose :is(h1, h2, h3, h4, h5, h6) + * {
+    margin-top: 0.4em;
+  }
+  .pifi-prose > :first-child {
+    margin-top: 0;
   }
   .pifi-prose h1 {
-    font-size: 1.25rem;
+    font-size: 1.3em;
   }
   .pifi-prose h2 {
-    font-size: 1.125rem;
+    font-size: 1.15em;
   }
-  .pifi-prose h3,
-  .pifi-prose h4 {
-    font-size: 1rem;
+  .pifi-prose h3 {
+    font-size: 1em;
+  }
+  .pifi-prose :is(h4, h5, h6) {
+    font-size: 0.9375em;
+    color: var(--pifi-muted);
   }
   .pifi-prose ul {
     list-style: disc;
-    padding-left: 1.4em;
+    padding-left: 1.5em;
   }
   .pifi-prose ol {
     list-style: decimal;
-    padding-left: 1.4em;
+    padding-left: 1.5em;
+  }
+  .pifi-prose li + li,
+  .pifi-prose li > :is(ul, ol) {
+    margin-top: 0.3em;
+  }
+  .pifi-prose li::marker {
+    color: var(--pifi-subtle);
+  }
+  .pifi-prose ol > li::marker {
+    font-variant-numeric: tabular-nums;
+  }
+  .pifi-prose strong {
+    font-weight: 600;
   }
   .pifi-prose a {
     color: var(--pifi-accent);
     text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.2em;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  }
+  .pifi-prose a:hover {
+    text-decoration-color: currentColor;
   }
   .pifi-prose blockquote {
-    border-left: 3px solid var(--pifi-border-strong);
-    padding-left: 0.75em;
+    border-left: 2px solid var(--pifi-border-strong);
+    padding-left: 1em;
     color: var(--pifi-muted);
   }
+  /* Mono runs larger than the serif at the same size. */
   .pifi-prose :not(pre) > code {
     background: var(--pifi-surface-2);
     border: 1px solid var(--pifi-border);
     border-radius: 4px;
-    padding: 0 0.3em;
-    font-size: 0.875em;
+    padding: 0.05em 0.3em;
+    font-size: 0.85em;
+  }
+  /* Interface inside prose (tables, copy buttons, task-list boxes) stays sans. */
+  .pifi-prose :is(table, button, input, select, textarea) {
+    font-family: var(--font-sans);
   }
   .pifi-prose hr {
     border-color: var(--pifi-border);
+    margin-block: 1.5em;
   }
   .pifi-prose input[type="checkbox"] {
     margin-right: 0.4em;
@@ -386,45 +489,12 @@
 }
 
 @layer components {
-  .pifi-prose-compact {
-    font-size: 0.875rem;
-    line-height: 1.5rem;
-  }
-  @media (min-width: 768px) {
-    .pifi-prose-compact {
-      font-size: 15px;
-    }
-  }
-  .pifi-prose-compact > * + * {
-    margin-top: 0.5em;
-  }
-  .pifi-prose-compact h1 {
-    font-size: 1.0625rem;
-  }
-  .pifi-prose-compact h2 {
-    font-size: 1rem;
-  }
   .pifi-prose-compact h2[data-active="true"] {
     margin-left: -0.5rem;
     padding: 0.15em 0.5rem;
     border-radius: 0.375rem;
     background: var(--pifi-accent-soft);
     box-shadow: inset 3px 0 0 var(--pifi-accent);
-  }
-  .pifi-prose-compact h3,
-  .pifi-prose-compact h4 {
-    font-size: 0.9375rem;
-  }
-  .pifi-prose-compact h1,
-  .pifi-prose-compact h2,
-  .pifi-prose-compact h3,
-  .pifi-prose-compact h4 {
-    margin-top: 1.1em;
-    font-weight: 600;
-  }
-  .pifi-prose-compact ul,
-  .pifi-prose-compact ol {
-    padding-left: 1.2em;
   }
   .pifi-code span[style] {
     color: var(--shiki-light);

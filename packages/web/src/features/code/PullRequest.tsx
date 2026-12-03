@@ -368,7 +368,7 @@ export function PullRequest({
                     <ExternalLink url={c.url}>
                       {cleanGitHubText(c.author ?? "Unknown author")}
                     </ExternalLink>
-                    <Markdown text={cleanGitHubText(c.body)} />
+                    <Markdown text={cleanGitHubText(c.body)} variant="dense" />
                     {c.bodyTruncated && <p className="text-warning text-xs">Comment truncated.</p>}
                   </div>
                 ))}
