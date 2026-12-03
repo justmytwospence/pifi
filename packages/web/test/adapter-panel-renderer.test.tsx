@@ -36,6 +36,13 @@ describe("adapter renderer availability", () => {
       expect(html).toContain("portable content");
     }
   });
+  it("hides the adapter id in bare detail views", () => {
+    const bare = renderToStaticMarkup(<AdapterPanel ctx={ctx} panel={panel} bare />);
+    expect(bare).not.toContain(">frame<");
+    expect(bare).toContain("Frame");
+    const card = renderToStaticMarkup(<AdapterPanel ctx={ctx} panel={panel} />);
+    expect(card).toContain(">frame<");
+  });
   it("uses portable disabled content rather than an actionable stale custom frame", () => {
     const html = renderToStaticMarkup(
       <AdapterPanel

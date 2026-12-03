@@ -73,7 +73,9 @@ export function AdapterPanel({
           <h4 className="min-w-0 flex-1 truncate text-sm font-medium" title={panel.title}>
             {panel.title}
           </h4>
-          <span className="shrink-0 font-mono text-xs text-subtle">{panel.adapterId}</span>
+          {!bare && (
+            <span className="shrink-0 font-mono text-xs text-subtle">{panel.adapterId}</span>
+          )}
         </header>
       )}
       {frame ? (
