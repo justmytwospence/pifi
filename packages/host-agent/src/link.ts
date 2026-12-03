@@ -18,6 +18,7 @@ import {
   type HostToCoordinator,
   type HostToolPolicyContext,
   MCP_FEATURE,
+  MCP_SIGN_IN_FEATURE,
   newId,
   PiFiError,
   projectHostEvent,
@@ -45,6 +46,7 @@ const AGENT_FEATURES = ["agentRequests.v1", "policies.v1"] as const;
 const HOST_FEATURES: readonly string[] = [
   QUEUE_CLEAR_FEATURE,
   MCP_FEATURE,
+  MCP_SIGN_IN_FEATURE,
   GIT_LOG_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
 ];

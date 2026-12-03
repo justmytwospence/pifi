@@ -845,6 +845,63 @@ describe("session controls", () => {
     expect((await t!.admin("GET", "/api/sessions/ses_c")).body.mcp).toBeNull();
   });
 
+  it("relays MCP sign-in to a host with mcpSignIn.v1", async () => {
+    await controlSetup();
+    await host!.close();
+    await host!.open({
+      features: ["adapterContract.v2", "mcp.v1"],
+      capabilities: fullCapabilities({ sessionControls: true }),
+    });
+    await host!.event("session.updated", hostSession("ses_c", { runtime: "running" }));
+    const old = await t!.admin("POST", "/api/sessions/ses_c/mcp/signin", { server: "docs" });
+    expect(old.status).toBe(409);
+    expect(old.body.error.code).toBe("unsupported_capability");
+
+    await host!.close();
+    await host!.open({
+      features: ["adapterContract.v2", "mcp.v1", "mcpSignIn.v1"],
+      capabilities: fullCapabilities({ sessionControls: true }),
+    });
+    await host!.event("session.updated", hostSession("ses_c", { runtime: "running" }));
+    const view = (state: string, url: string | null = null) => ({
+      flowId: "f1",
+      server: "docs",
+      state,
+      url,
+      message: null,
+    });
+    host!.handler = (cmd) => {
+      if (cmd.type === "session.mcpSignIn") {
+        if (cmd.op === "start") return view("waiting", "https://auth.example/a");
+        if (cmd.op === "complete") return view("signed_in");
+        if (cmd.op === "cancel") return view("cancelled");
+        return view("waiting", "https://auth.example/a");
+      }
+      return gitHandler(cmd);
+    };
+    const sent = () =>
+      host!.commands.filter((c) => c.command.type === "session.mcpSignIn").map((c) => c.command);
+    const start = await t!.admin("POST", "/api/sessions/ses_c/mcp/signin", { server: "docs" });
+    expect(start.body).toEqual(view("waiting", "https://auth.example/a"));
+    expect(sent().at(-1)).toMatchObject({ op: "start", server: "docs", sessionId: "ses_c" });
+    const status = await t!.admin("GET", "/api/sessions/ses_c/mcp/signin/f1?server=docs");
+    expect(status.body.state).toBe("waiting");
+    expect(sent().at(-1)).toMatchObject({ op: "status", flowId: "f1", server: "docs" });
+    const redirectUrl = "http://127.0.0.1:4000/callback?code=x";
+    const done = await t!.admin("POST", "/api/sessions/ses_c/mcp/signin/f1?server=docs", {
+      redirectUrl,
+    });
+    expect(done.body.state).toBe("signed_in");
+    expect(sent().at(-1)).toMatchObject({ op: "complete", flowId: "f1", redirectUrl });
+    const gone = await t!.admin("DELETE", "/api/sessions/ses_c/mcp/signin/f1?server=docs");
+    expect(gone.body.state).toBe("cancelled");
+    expect(sent().at(-1)).toMatchObject({ op: "cancel", flowId: "f1" });
+    expect(
+      (await t!.admin("POST", "/api/sessions/ses_c/mcp/signin", { server: "bad name" })).status,
+    ).toBe(400);
+    expect((await t!.admin("GET", "/api/sessions/ses_c/mcp/signin/f1")).status).toBe(400);
+  });
+
   it("forwards models, model, thinking and compact", async () => {
     await controlSetup();
     const models = await t!.admin("GET", "/api/sessions/ses_c/models");

@@ -8,6 +8,7 @@ import type {
   GitHubViewResponse,
   ImportableSession,
   LogResult,
+  McpSignIn,
   ModelStateResult,
   NavigateResult,
   OpenBranchRequest,
@@ -22,7 +23,7 @@ import type {
   ThinkingLevel,
   TreeRow,
 } from "@pifi/protocol";
-import { apiGet, apiPost } from "../../sync/api";
+import { apiDelete, apiGet, apiPost } from "../../sync/api";
 
 /** REST calls used by the Code feature (paths match packages/coordinator/src/routes). */
 
@@ -101,6 +102,15 @@ export const codeApi = {
   mcp: (id: string) => apiGet<SessionMcpDetail>(`${s(id)}/mcp`),
   mcpAction: (id: string, server: string, verb: "reconnect" | "login") =>
     apiPost<AdapterActionResult>(`${s(id)}/mcp/action`, { server, verb }),
+  mcpSignIn: (id: string, server: string) => apiPost<McpSignIn>(`${s(id)}/mcp/signin`, { server }),
+  mcpSignInStatus: (id: string, server: string, flowId: string) =>
+    apiGet<McpSignIn>(`${s(id)}/mcp/signin/${flowId}`, { server }),
+  mcpSignInFinish: (id: string, server: string, flowId: string, redirectUrl: string) =>
+    apiPost<McpSignIn>(`${s(id)}/mcp/signin/${flowId}?server=${encodeURIComponent(server)}`, {
+      redirectUrl,
+    }),
+  mcpSignInCancel: (id: string, server: string, flowId: string) =>
+    apiDelete<McpSignIn>(`${s(id)}/mcp/signin/${flowId}?server=${encodeURIComponent(server)}`),
   tree: (id: string) => apiGet<{ rows: TreeRow[] }>(`${s(id)}/tree`),
   branch: (id: string, entryId: string | null, fork: boolean) =>
     apiPost<{ session: Session | null; prefill: string | null }>(`${s(id)}/branch`, {

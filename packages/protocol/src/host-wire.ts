@@ -132,6 +132,18 @@ export const HostCommand = z.discriminatedUnion("type", [
     server: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     verb: z.enum(["reconnect", "login"]),
   }),
+  /** `mcpSignIn.v1`: Pi's `/mcp login` in a helper Pi, driven step by step. */
+  z.object({
+    type: z.literal("session.mcpSignIn"),
+    sessionId: z.string(),
+    server: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    op: z.enum(["start", "status", "complete", "cancel"]),
+    flowId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
+    redirectUrl: z.string().max(4096).optional(),
+  }),
   z.object({
     type: z.literal("session.branch"),
     sessionId: z.string(),

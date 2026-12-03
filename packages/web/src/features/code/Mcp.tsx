@@ -1,9 +1,11 @@
-import type { Session, SessionMcp, SessionMcpDetail } from "@pifi/protocol";
+import type { McpSignIn, Session, SessionMcp, SessionMcpDetail } from "@pifi/protocol";
 import { Plug } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Button } from "../../components/ui/Button";
+import { useEffect, useRef, useState } from "react";
+import { Button, buttonClasses } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Overlay";
 import { Popover, type PopoverTriggerProps } from "../../components/ui/Popover";
+import { Spinner } from "../../components/ui/Spinner";
+import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../sync/api";
@@ -41,13 +43,31 @@ const STATE_TONE = {
   disabled: "text-subtle",
 } as const;
 
-/** Each server with its state, Reconnect and Sign in, and what it offers. */
+type RowResult = { tone: "error" | "info"; text: string };
+
+/** The address Pi's sign-in redirects to: loopback, carrying the result. */
+export function isRedirectUrl(text: string): boolean {
+  try {
+    const u = new URL(text.trim());
+    return (
+      u.protocol === "http:" &&
+      (u.hostname === "127.0.0.1" || u.hostname === "localhost") &&
+      (u.searchParams.has("code") || u.searchParams.has("error"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Each server with its state, why it is down, Reconnect and Sign in, and what it offers. */
 export function McpView({ ctx }: { ctx: SessionContext }) {
   const { session } = ctx;
   const mcp = session.mcp;
   const [detail, setDetail] = useState<SessionMcpDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [results, setResults] = useState<Record<string, RowResult | undefined>>({});
+  const [signingIn, setSigningIn] = useState<string | null>(null);
   const key = JSON.stringify(mcp);
   // biome-ignore lint/correctness/useExhaustiveDependencies: refetch when the servers change
   useEffect(() => {
@@ -66,24 +86,43 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
   }, [session.id, key]);
   if (!mcp) return null;
   const locked = session.readOnly || ctx.link !== "connected";
-  const run = async (server: string, verb: "reconnect" | "login") => {
+  const setResult = (server: string, r: RowResult | undefined) =>
+    setResults((prev) => ({ ...prev, [server]: r }));
+  const reconnect = async (server: string) => {
+    setBusy(server);
+    setResult(server, undefined);
+    try {
+      const r = await codeApi.mcpAction(session.id, server, "reconnect");
+      const outcome = r.result?.outcome;
+      if (!outcome?.message) setResult(server, { tone: "info", text: "Pi did not answer." });
+      else if (outcome.tone === "error")
+        setResult(server, { tone: "error", text: outcome.message });
+      else if (outcome.tone === "success") toast.success(outcome.message);
+      else setResult(server, { tone: "info", text: outcome.message });
+    } catch (e) {
+      setResult(server, { tone: "error", text: errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const login = async (server: string) => {
     setBusy(server);
     try {
-      toastOutcome(await codeApi.mcpAction(session.id, server, verb));
+      toastOutcome(await codeApi.mcpAction(session.id, server, "login"));
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
       setBusy(null);
     }
   };
-  const anyDown = mcp.servers.some((s) => s.state === "not_connected");
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
-      <ul className="flex flex-col gap-1.5">
+      <ul className="flex flex-col gap-2">
         {mcp.servers.map((s) => {
           const meta = [s.tools > 0 ? `${s.tools} tools` : null, s.exposure]
             .filter(Boolean)
             .join(" · ");
+          const result = results[s.name];
           return (
             <li key={s.name} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium text-text">{s.name}</span>
@@ -94,37 +133,50 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={locked || busy === s.name}
-                    onClick={() => void run(s.name, "reconnect")}
+                    busy={busy === s.name}
+                    disabled={locked || signingIn === s.name}
+                    onClick={() => void reconnect(s.name)}
                   >
-                    Reconnect
+                    {busy === s.name ? "Reconnecting…" : "Reconnect"}
                   </Button>
-                  {s.oauth && mcp.signIn && (
+                  {s.oauth && (mcp.signInFlow || mcp.signIn) && (
                     <Button
                       size="sm"
-                      variant="primary"
-                      disabled={locked || busy === s.name}
-                      onClick={() => void run(s.name, "login")}
+                      variant={s.note === "Needs sign-in" ? "primary" : "ghost"}
+                      disabled={locked || busy === s.name || signingIn === s.name}
+                      onClick={() => (mcp.signInFlow ? setSigningIn(s.name) : void login(s.name))}
                     >
                       Sign in
                     </Button>
                   )}
                 </span>
               )}
-              {s.state === "not_connected" && s.oauth && !mcp.signIn && (
+              {s.state === "not_connected" && s.note && (
+                <span className="basis-full text-xs text-warning">{s.note}</span>
+              )}
+              {result && (
+                <span
+                  role={result.tone === "error" ? "alert" : "status"}
+                  className={cn(
+                    "basis-full text-xs break-words",
+                    result.tone === "error" ? "text-danger" : "text-muted",
+                  )}
+                >
+                  {result.text}
+                </span>
+              )}
+              {s.state === "not_connected" && s.oauth && !mcp.signIn && !mcp.signInFlow && (
                 <span className="basis-full text-xs text-muted">
                   Sign in from the terminal: /mcp login {s.name}
                 </span>
+              )}
+              {signingIn === s.name && (
+                <McpSignInPanel ctx={ctx} server={s.name} onClose={() => setSigningIn(null)} />
               )}
             </li>
           );
         })}
       </ul>
-      {anyDown && (
-        <p className="text-xs text-muted">
-          Pi does not report why a server is down; Reconnect tells you.
-        </p>
-      )}
       {error !== null && (
         <p className="text-xs text-muted">Could not load the tool lists: {errorMessage(error)}</p>
       )}
@@ -160,6 +212,182 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
           </details>
         );
       })}
+    </div>
+  );
+}
+
+/** Sign in to one server: open Pi's page, then paste back the address the browser lands on. */
+function McpSignInPanel({
+  ctx,
+  server,
+  onClose,
+}: {
+  ctx: SessionContext;
+  server: string;
+  onClose: () => void;
+}) {
+  const { session } = ctx;
+  const [flow, setFlow] = useState<McpSignIn | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const flowRef = useRef<McpSignIn | null>(null);
+  flowRef.current = flow;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` restarts the sign-in
+  useEffect(() => {
+    let live = true;
+    setFlow(null);
+    setError(null);
+    setPasted("");
+    setInvalid(false);
+    codeApi.mcpSignIn(session.id, server).then(
+      (f) => live && setFlow(f),
+      (e) => live && setError(errorMessage(e)),
+    );
+    return () => {
+      live = false;
+      const f = flowRef.current;
+      if (f && (f.state === "starting" || f.state === "waiting"))
+        void codeApi.mcpSignInCancel(session.id, server, f.flowId).catch(() => {});
+    };
+  }, [session.id, server, attempt]);
+
+  const flowId = flow?.flowId;
+  const waiting = flow?.state === "waiting";
+  useEffect(() => {
+    if (!flowId || !waiting || posting) return;
+    const t = window.setInterval(() => {
+      codeApi.mcpSignInStatus(session.id, server, flowId).then(
+        (f) => setFlow(f),
+        () => {},
+      );
+    }, 2000);
+    return () => window.clearInterval(t);
+  }, [session.id, server, flowId, waiting, posting]);
+
+  const state = flow?.state;
+  const live = session.mcp?.servers.find((x) => x.name === server);
+  const connected = state === "signed_in" && live?.state === "connected";
+  useEffect(() => {
+    if (state === "cancelled") closeRef.current();
+    if (!connected) return;
+    const t = window.setTimeout(() => closeRef.current(), 3000);
+    return () => window.clearTimeout(t);
+  }, [state, connected]);
+
+  const finish = async () => {
+    if (!flow) return;
+    if (!isRedirectUrl(pasted)) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    setPosting(true);
+    try {
+      setFlow(await codeApi.mcpSignInFinish(session.id, server, flow.flowId, pasted.trim()));
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPosting(false);
+    }
+  };
+  const cancel = async () => {
+    const f = flowRef.current;
+    flowRef.current = null;
+    if (f) await codeApi.mcpSignInCancel(session.id, server, f.flowId).catch(() => {});
+    onClose();
+  };
+
+  return (
+    <div className="basis-full rounded-md border border-border bg-surface-2 p-3 text-xs">
+      {error !== null ? (
+        <div className="flex flex-col gap-2">
+          <p role="alert" className="text-danger break-words">
+            {error}
+          </p>
+          <span className="flex gap-2">
+            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              Close
+            </Button>
+          </span>
+        </div>
+      ) : !flow ? (
+        <span className="inline-flex items-center gap-2 text-muted">
+          <Spinner /> Starting sign-in…
+        </span>
+      ) : flow.state === "waiting" || flow.state === "starting" ? (
+        <div className="flex flex-col gap-2">
+          <p className="font-medium text-text">Sign in to {server}</p>
+          {flow.url && (
+            <a
+              href={flow.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(buttonClasses("primary", "sm"), "self-start")}
+            >
+              Open the sign-in page
+            </a>
+          )}
+          <p className="text-muted">
+            After you approve access, the browser opens an address starting with http://127.0.0.1
+            that will not load here. Copy it from the address bar and paste it below.
+          </p>
+          <TextInput
+            aria-label="Address the browser opened"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="http://127.0.0.1:…/callback?code=…"
+            value={pasted}
+            onChange={(e) => {
+              setPasted(e.target.value);
+              setInvalid(false);
+            }}
+          />
+          {invalid && (
+            <p role="alert" className="text-danger">
+              Paste the whole address; it starts with http://127.0.0.1.
+            </p>
+          )}
+          <span className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="primary" busy={posting} onClick={() => void finish()}>
+              Finish sign-in
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void cancel()}>
+              Cancel
+            </Button>
+          </span>
+          {flow.message && <p className="text-muted">{flow.message}</p>}
+          <p className="text-subtle">Signing in on the computer running Pi finishes on its own.</p>
+        </div>
+      ) : flow.state === "signed_in" ? (
+        <p role="status" className="text-success">
+          Signed in to {server}.{" "}
+          {connected ? `Connected · ${live?.tools ?? 0} tools` : "Reconnecting…"}
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p role="alert" className="text-danger break-words">
+            {flow.message ?? "Sign-in did not finish."}
+          </p>
+          <span className="flex gap-2">
+            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              Close
+            </Button>
+          </span>
+        </div>
+      )}
     </div>
   );
 }

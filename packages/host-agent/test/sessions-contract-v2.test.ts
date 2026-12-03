@@ -96,7 +96,7 @@ describe("adapter contract v2 with a coordinator that negotiated it", () => {
 
   it("advertises the contract, the queue command and built-in MCP", () => {
     expect(h.coord.hellos.at(-1)!.features).toEqual(
-      expect.arrayContaining([ADAPTER_CONTRACT_FEATURE, "queueClear.v1", "mcp.v1"]),
+      expect.arrayContaining([ADAPTER_CONTRACT_FEATURE, "queueClear.v1", "mcp.v1", "mcpSignIn.v1"]),
     );
     expect(h.coord.hellos.at(-1)!.capabilities?.queueEdit).toBe(true);
   });

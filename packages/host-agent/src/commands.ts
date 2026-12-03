@@ -144,6 +144,7 @@ export function queueKey(command: HostCommand): string | null {
   // opens a dialog does not return until that dialog is answered, so the answer (and Stop) must
   // not queue behind it. They are still serialized among themselves, and answers stay atomic
   // through the supervisor's id+revision transaction.
+  if (command.type === "session.mcpSignIn") return `mcpSignIn:${command.sessionId}`;
   if (
     command.type === "session.answer" ||
     command.type === "session.abort" ||
@@ -474,6 +475,8 @@ export class CommandRouter {
         return sup.mcpDetail(c.sessionId);
       case "session.mcpAction":
         return sup.mcpAction(c.sessionId, c.server, c.verb);
+      case "session.mcpSignIn":
+        return sup.mcpSignIn(c);
       case "session.branch":
         return sup.branch(c.sessionId, c.entryId, c.fork);
       case "session.navigate":

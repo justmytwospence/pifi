@@ -354,7 +354,19 @@ describe("session adapter reload races", () => {
     Object.assign(f.ms, { prompt });
     const result = await f.sup.mcpAction("ses_race", "docs", "reconnect");
     expect(prompt).toHaveBeenCalledWith("/mcp reconnect docs", [], "prompt");
-    expect(result).toMatchObject({ ok: true, outcome: { tone: "info" } });
+    expect(result).toMatchObject({ ok: true, outcome: { tone: "success" } });
+
+    // A terminal Pi resolves the prompt first and notifies afterwards: wait for the notify.
+    const late = 'MCP server "docs" requires sign-in. Run /mcp to sign in.';
+    prompt.mockImplementation(async () => {
+      setTimeout(
+        () => f.ms.emit("ui_request", { method: "notify", notifyType: "error", message: late }),
+        20,
+      );
+    });
+    const failed = await f.sup.mcpAction("ses_race", "docs", "reconnect");
+    expect(failed).toEqual({ ok: true, outcome: { tone: "error", message: late } });
+    expect(f.live.mcpNotes.get("docs")).toBe("Needs sign-in");
     // The fixture is a terminal session: signing in happens in the terminal.
     await expect(f.sup.mcpAction("ses_race", "docs", "login")).rejects.toThrow(
       "Sign in from the terminal",

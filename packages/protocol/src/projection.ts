@@ -12,6 +12,8 @@ export const ADAPTER_CONTRACT_FEATURE = "adapterContract.v2";
 export const QUEUE_CLEAR_FEATURE = "queueClear.v1";
 /** Host feature: the host answers `session.mcp` and `session.mcpAction`. */
 export const MCP_FEATURE = "mcp.v1";
+/** Host feature: the host answers `session.mcpSignIn` (Sign in from PiFi in any session). */
+export const MCP_SIGN_IN_FEATURE = "mcpSignIn.v1";
 
 /** What a reader of adapter-made UI understands. */
 export interface UiReader {

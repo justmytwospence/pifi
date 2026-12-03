@@ -216,10 +216,23 @@ export const SessionMcpDetail = z.object({
     .max(64),
 });
 export type SessionMcpDetail = z.infer<typeof SessionMcpDetail>;
+const McpServerName = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const McpActionRequest = z.object({
-  server: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  server: McpServerName,
   verb: z.enum(["reconnect", "login"]),
 });
+export const McpSignInStartRequest = z.object({ server: McpServerName });
+export const McpSignInFinishRequest = z.object({ redirectUrl: z.string().min(1).max(4096) });
+export const McpSignInState = z.enum(["starting", "waiting", "signed_in", "failed", "cancelled"]);
+/** One MCP sign-in the host runs in a helper Pi (`mcpSignIn.v1`). */
+export const McpSignIn = z.object({
+  flowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  server: McpServerName,
+  state: McpSignInState,
+  url: z.string().max(8192).nullable(),
+  message: z.string().max(500).nullable(),
+});
+export type McpSignIn = z.infer<typeof McpSignIn>;
 export const SessionTreeResult = z.object({ rows: z.array(TreeRow) });
 export const BranchRequest = z.object({
   entryId: z.string().nullable(),

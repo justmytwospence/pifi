@@ -11,6 +11,9 @@ import {
   ImportableSession,
   ImportSessionRequest,
   McpActionRequest,
+  McpSignIn,
+  McpSignInFinishRequest,
+  McpSignInStartRequest,
   ModelStateResult,
   NavigateRequest,
   NavigateResult,
@@ -116,6 +119,8 @@ const InboxQuery = z.object({
 });
 const AbortRequest = z.object({ clearQueue: z.boolean().default(false) });
 const ImportableQuery = z.object({ hostId: z.string() });
+const McpSignInQuery = z.object({ server: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
+const McpFlowParams = z.object({ flowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 
 function normalizeImportable(raw: unknown): ImportableSession[] {
   const list = Array.isArray(raw) ? raw : ((raw as { sessions?: unknown })?.sessions ?? []);
@@ -410,6 +415,45 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
       verb: body.verb,
     });
     return { ok: true, result: result ?? null };
+  });
+
+  /** Sign in to a built-in MCP server through a helper Pi on the host (`mcpSignIn.v1`). */
+  const mcpSignIn = async (
+    req: { params: unknown },
+    op: "start" | "status" | "complete" | "cancel",
+    server: string,
+    extra: { flowId?: string; redirectUrl?: string } = {},
+    timeoutMs?: number,
+  ) => {
+    const s = get(idOf(req));
+    requireWritableSession(s);
+    requireConnected(ctx, s.hostId);
+    const result = await ctx.hostHub.request(
+      s.hostId,
+      { type: "session.mcpSignIn", sessionId: s.id, server, op, ...extra },
+      timeoutMs === undefined ? {} : { timeoutMs },
+    );
+    return McpSignIn.parse(result);
+  };
+  app.post("/api/sessions/:id/mcp/signin", async (req) => {
+    const body = parse(McpSignInStartRequest, req.body);
+    return mcpSignIn(req, "start", body.server, {}, 45_000);
+  });
+  app.get("/api/sessions/:id/mcp/signin/:flowId", async (req) => {
+    const q = parse(McpSignInQuery, req.query, "query");
+    const { flowId } = parse(McpFlowParams, req.params, "params");
+    return mcpSignIn(req, "status", q.server, { flowId });
+  });
+  app.post("/api/sessions/:id/mcp/signin/:flowId", async (req) => {
+    const q = parse(McpSignInQuery, req.query, "query");
+    const { flowId } = parse(McpFlowParams, req.params, "params");
+    const body = parse(McpSignInFinishRequest, req.body);
+    return mcpSignIn(req, "complete", q.server, { flowId, redirectUrl: body.redirectUrl }, 45_000);
+  });
+  app.delete("/api/sessions/:id/mcp/signin/:flowId", async (req) => {
+    const q = parse(McpSignInQuery, req.query, "query");
+    const { flowId } = parse(McpFlowParams, req.params, "params");
+    return mcpSignIn(req, "cancel", q.server, { flowId });
   });
 
   app.post("/api/sessions/:id/branch", async (req, reply) => {

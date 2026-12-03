@@ -54,6 +54,7 @@ import {
   type Interaction,
   type InteractionResponse,
   isPlaceholderTitle,
+  type McpSignIn,
   mergeToolViewData,
   type NativeHandle,
   newId,
@@ -82,7 +83,15 @@ import type { HostDb } from "./db/index.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import type { CoordinatorLink } from "./link.js";
 import type { Logger } from "./logger.js";
-import { mcpDetail as mcpDetailOf, mcpSummary, retiredMcpPanels } from "./mcp-status.js";
+import { McpSignIns } from "./mcp-signin.js";
+import {
+  mcpDetail as mcpDetailOf,
+  mcpSummary,
+  normalizeServer,
+  parseMcpAttention,
+  reconnectNote,
+  retiredMcpPanels,
+} from "./mcp-status.js";
 import type { MessageDeliveryBridge } from "./message-delivery.js";
 import {
   classifyToolSafety,
@@ -289,6 +298,8 @@ interface Live {
   pluginState: Map<string, unknown>;
   /** Built-in MCP servers as the bridge last reported them. */
   mcp: McpState | null;
+  /** Why each down MCP server is down, from what Pi last said about it. */
+  mcpNotes: Map<string, string>;
   /** The retired MCP panels were withdrawn (COMPAT(mcp-panels)). */
   mcpPanelsRetired: boolean;
   /** Generic status and widget panels, rate-limited while they only tick. */
@@ -449,10 +460,19 @@ export class SessionSupervisor {
   /** Control changes for sessions this host has not created yet. */
   private readonly pendingControl = new Map<string, ControlState>();
 
+  private readonly signIns: McpSignIns;
+
   constructor(opts: SupervisorOptions) {
     this.opts = opts;
     this.db = opts.db;
     this.link = opts.link;
+    this.signIns = new McpSignIns({
+      piBin: opts.piBin,
+      env: opts.env,
+      runtimeDir: opts.runtimeDir,
+      log: opts.log,
+      onSignedIn: (id, server) => void this.reconnectAfterSignIn(id, server),
+    });
     // Only live sessions load now (recovery needs them); the rest load on first use.
     for (const rec of this.db.allJson<HostSessionRecord>(
       "SELECT json FROM sessions WHERE json_extract(json, '$.runtime') IN (?, ?, ?, ?)",
@@ -712,6 +732,7 @@ export class SessionSupervisor {
       statuses: new Map(),
       pluginState: new Map(),
       mcp: null,
+      mcpNotes: new Map(),
       mcpPanelsRetired: false,
       genericPanels: new TickThrottle((_slot, panel) => this.setPanel(rec.id, panel)),
       subagents: new Map(),
@@ -1948,7 +1969,11 @@ export class SessionSupervisor {
   /** Pi's built-in MCP as the Session reports it (null when it has none or Pi is not live). */
   private mcpOf(sessionId: string) {
     const l = this.live.get(sessionId);
-    return mcpSummary(l?.mcp ?? null, l?.ms?.transport ?? "rpc");
+    return mcpSummary(l?.mcp ?? null, {
+      transport: l?.ms?.transport ?? "rpc",
+      notes: l?.mcpNotes,
+      signInFlow: true,
+    });
   }
 
   /** What each built-in MCP server offers. */
@@ -1967,16 +1992,104 @@ export class SessionSupervisor {
       throw new PiFiError("invalid_request", `Sign in from the terminal: /mcp login ${name}`);
     l.adapterActionCount++;
     try {
+      if (verb === "reconnect")
+        return { ok: true as const, outcome: await this.mcpReconnect(l, name) };
       const ran = await this.runActionCommands(l, [`/mcp ${verb} ${name}`]);
       return {
         ok: true as const,
-        outcome: ran ?? {
-          tone: "info" as const,
-          message: verb === "login" ? `Signing in to ${name}` : `Reconnecting ${name}`,
-        },
+        outcome: ran ?? { tone: "info" as const, message: `Signing in to ${name}` },
       };
     } finally {
       l.adapterActionCount--;
+    }
+  }
+
+  /**
+   * `/mcp reconnect <server>`, answered with what Pi said. An RPC session resolves the prompt
+   * after the handler, a terminal session at once and notifies afterwards, so wait for the
+   * notify itself. A failure is kept as the server's note.
+   */
+  private async mcpReconnect(l: Live, name: string): Promise<ActionOutcome> {
+    const ms = l.ms;
+    if (!ms) return { tone: "error", message: "Session is not running" };
+    let answer: { ok: boolean; message: string } | undefined;
+    let wake: (() => void) | undefined;
+    const onUi = (req: PiUiRequest) => {
+      if (answer || req.method !== "notify" || typeof req.message !== "string") return;
+      const ok =
+        req.message.startsWith("Reconnected to MCP server") && req.message.includes(`"${name}"`);
+      if (ok || req.notifyType === "error") {
+        answer = { ok, message: req.message };
+        wake?.();
+      }
+    };
+    ms.on("ui_request", onUi);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await ms.prompt(`/mcp reconnect ${name}`, [], "prompt");
+      if (!answer) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          timer = setTimeout(resolve, ACTION_COMMAND_CAP_MS);
+        });
+      }
+    } catch (err) {
+      return { tone: "error", message: errorMessage(err).slice(0, 300) };
+    } finally {
+      if (timer) clearTimeout(timer);
+      ms.off("ui_request", onUi);
+    }
+    const got = answer as { ok: boolean; message: string } | undefined;
+    if (!got) return { tone: "info", message: `Pi has not answered for ${name} yet.` };
+    const key = normalizeServer(name);
+    for (const k of [...l.mcpNotes.keys()]) if (normalizeServer(k) === key) l.mcpNotes.delete(k);
+    if (got.ok) {
+      this.db.tx(() => this.saveAndEmit(l.rec));
+      return { tone: "success", message: got.message.slice(0, 300) };
+    }
+    l.mcpNotes.set(name, reconnectNote(got.message));
+    this.db.tx(() => this.saveAndEmit(l.rec));
+    return { tone: "error", message: got.message.slice(0, 300) };
+  }
+
+  /** Sign in to a built-in MCP server through Pi's own `/mcp login`, in a helper Pi. */
+  async mcpSignIn(c: {
+    sessionId: string;
+    server: string;
+    op: "start" | "status" | "complete" | "cancel";
+    flowId?: string;
+    redirectUrl?: string;
+  }): Promise<McpSignIn> {
+    const rec = this.requireRecord(c.sessionId);
+    if (rec.readOnly) throw new PiFiError("forbidden", "This session is read-only.");
+    if (c.op === "start") {
+      if (!this.live.get(c.sessionId)?.ms)
+        throw new PiFiError("invalid_request", "Session is not running");
+      return this.signIns.start({ sessionId: c.sessionId, cwd: rec.cwd, server: c.server });
+    }
+    if (!c.flowId) throw new PiFiError("invalid_request", "flowId is required");
+    if (c.op === "status") return this.signIns.status(c.sessionId, c.flowId);
+    if (c.op === "cancel") return this.signIns.cancel(c.sessionId, c.flowId);
+    if (!c.redirectUrl) throw new PiFiError("invalid_request", "redirectUrl is required");
+    return this.signIns.complete(c.sessionId, c.flowId, c.redirectUrl);
+  }
+
+  /** The helper saved the tokens: have the session's Pi reconnect the server. */
+  private async reconnectAfterSignIn(sessionId: string, server: string): Promise<void> {
+    try {
+      const l = this.live.get(sessionId);
+      if (!l?.ms) return;
+      l.adapterActionCount++;
+      try {
+        await this.mcpReconnect(l, server);
+      } finally {
+        l.adapterActionCount--;
+      }
+    } catch (err) {
+      this.opts.log.warn(
+        { sessionId, server, err: errorMessage(err) },
+        "MCP reconnect after sign-in failed",
+      );
     }
   }
 
@@ -2104,6 +2217,7 @@ export class SessionSupervisor {
    */
   async stopAll(opts: { terminals?: "detach" | "stop" } = {}): Promise<void> {
     this.closing = true;
+    await this.signIns.closeAll();
     await Promise.allSettled(
       [...this.live.values()].map(async (l) => {
         const ms = l.ms;
@@ -2552,6 +2666,13 @@ export class SessionSupervisor {
     );
     ms.on("mcp_state", (state) => {
       l.mcp = state;
+      for (const server of state.servers) {
+        if (server.tools > 0 || !server.enabled) {
+          const key = normalizeServer(server.name);
+          for (const k of [...l.mcpNotes.keys()])
+            if (normalizeServer(k) === key) l.mcpNotes.delete(k);
+        }
+      }
       this.retireMcpPanels(l);
       this.db.tx(() => this.saveAndEmit(rec));
     });
@@ -2874,7 +2995,12 @@ export class SessionSupervisor {
   private async onUiRequest(l: Live, req: PiUiRequest): Promise<void> {
     const rec = l.rec;
     switch (req.method) {
-      case "notify":
+      case "notify": {
+        const attention = parseMcpAttention(req.message);
+        if (attention) {
+          l.mcpNotes = attention;
+          this.db.tx(() => this.saveAndEmit(rec));
+        }
         this.hostItem(l, "notice", {
           level:
             req.notifyType === "error"
@@ -2885,6 +3011,7 @@ export class SessionSupervisor {
           text: req.message,
         });
         return;
+      }
       case "setStatus": {
         const presented = (await l.adapters?.onStatus(req.statusKey, req.statusText)) === true;
         // An adapter that presented this key owns it: leave it out of the generic Status panel.

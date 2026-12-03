@@ -386,12 +386,16 @@ export const SessionMcpServer = z.object({
   tools: z.number().int().min(0).max(10000),
   exposure: z.string().max(40),
   oauth: z.boolean(),
+  /** Pi's last word on why the server is down ("Needs sign-in", "Failed: ..."). */
+  note: z.string().max(300).nullable().optional(),
 });
 export type SessionMcpServer = z.infer<typeof SessionMcpServer>;
 /** Pi's built-in MCP servers (host-owned, live only). `signIn`: Sign in works here (RPC sessions). */
 export const SessionMcp = z.object({
   servers: z.array(SessionMcpServer).max(64),
   signIn: z.boolean(),
+  /** The host runs Sign in itself (mcpSignIn.v1), in every session. */
+  signInFlow: z.boolean().optional(),
 });
 export type SessionMcp = z.infer<typeof SessionMcp>;
 
