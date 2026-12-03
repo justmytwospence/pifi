@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   contributionSlot,
   InteractionDisplay,
@@ -20,6 +21,7 @@ import {
   responseFitsRequest,
 } from "./pi-ui.js";
 import {
+  type ActionOutcome,
   ADAPTER_FEATURES,
   type AdapterContext,
   type AdapterDiagnostic,
@@ -43,6 +45,20 @@ import {
 } from "./types.js";
 
 export const DEFAULT_HOOK_TIMEOUT_MS = 2000;
+
+/** Slash commands that `ctx.runCommand` collects while an action runs; the host runs them afterwards. */
+const commandScope = new AsyncLocalStorage<{ commands: string[] }>();
+
+/** A hook's return value as an outcome, or undefined when it is not a valid one. */
+function toOutcome(value: unknown): ActionOutcome | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { message, tone } = value as { message?: unknown; tone?: unknown };
+  const out: ActionOutcome = {};
+  if (typeof message === "string" && message.length > 0 && message.length <= 300)
+    out.message = message;
+  if (tone === "success" || tone === "info" || tone === "error") out.tone = tone;
+  return out.message || out.tone ? out : undefined;
+}
 
 export class HookTimeoutError extends Error {
   constructor(ms: number) {
@@ -455,6 +471,11 @@ export class AdapterSession {
     return results.some((r) => r === true);
   }
 
+  /** `pifi.state.v1`: structured plugin state (undefined value = cleared). */
+  async onPluginState(key: string, value: unknown): Promise<void> {
+    await this.callAll("onPluginState", key, value);
+  }
+
   /** `setWidget` (string lines only in RPC mode). */
   async onWidget(key: string, lines: string[] | undefined): Promise<boolean> {
     const results = await this.callAll("onWidget", key, lines);
@@ -466,7 +487,9 @@ export class AdapterSession {
     adapterId: string,
     actionId: string,
     payload: unknown,
-  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  ): Promise<
+    { ok: true; outcome?: ActionOutcome; commands?: string[] } | { ok: false; reason: string }
+  > {
     this.used = true;
     const entry = this.entries.find((e) => e.id === adapterId);
     if (!entry) return { ok: false, reason: `unknown adapter ${adapterId}` };
@@ -478,8 +501,17 @@ export class AdapterSession {
     }
     this.actionDepth++;
     try {
-      const r = await this.call(entry, "onAction", [actionId, payload]);
-      return r.ok ? { ok: true } : { ok: false, reason: entry.disabled ?? "action failed" };
+      const scope = { commands: [] as string[] };
+      const r = await commandScope.run(scope, () =>
+        this.call(entry, "onAction", [actionId, payload]),
+      );
+      if (!r.ok) return { ok: false, reason: entry.disabled ?? "action failed" };
+      const outcome = toOutcome(r.value);
+      return {
+        ok: true,
+        ...(outcome ? { outcome } : {}),
+        ...(scope.commands.length > 0 ? { commands: scope.commands } : {}),
+      };
     } finally {
       this.actionDepth--;
     }
@@ -813,6 +845,11 @@ export class AdapterSession {
         }
         if (/[\r\n\0]/.test(trimmed)) {
           throw new Error("Adapter commands must be a single line");
+        }
+        const scope = commandScope.getStore();
+        if (scope) {
+          if (scope.commands.length < 8) scope.commands.push(trimmed);
+          return;
         }
         this.emit({ type: "command", adapterId, command: trimmed });
       },

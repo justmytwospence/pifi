@@ -190,10 +190,12 @@ describe("adapter contract v2", () => {
         (e) => e.type === "diagnostic" && e.message.includes("only allowed inside onAction"),
       ),
     ).toBe(true);
-    expect(await session.onAction("v2", "plan", undefined)).toEqual({ ok: true });
-    expect(effects.filter((e) => e.type === "command")).toEqual([
-      { type: "command", adapterId: "v2", command: "/mode plan" },
-    ]);
+    // Inside an action the commands are collected for the host to run, not emitted.
+    expect(await session.onAction("v2", "plan", undefined)).toMatchObject({
+      ok: true,
+      commands: ["/mode plan"],
+    });
+    expect(effects.filter((e) => e.type === "command")).toHaveLength(0);
     const bad = await session.onAction("v2", "bad", undefined);
     expect(bad.ok).toBe(false);
   });

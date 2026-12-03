@@ -1,4 +1,5 @@
 import type {
+  ActionOutcome,
   AdapterContribution,
   AdapterInfo,
   AttentionReason,
@@ -37,6 +38,10 @@ export const ADAPTER_FEATURES = [
   "composer.footer.v1",
   /** `log` nodes, action effects (`insert`, `takeDraft`, `openPanel`), the `composer.action` placement and `tracker.detail` validate. */
   "adapter.ui.v3",
+  /** `ServerAdapter.onPluginState` receives structured state that plugins publish on `pifi.state.v1`. */
+  "plugin.state.v1",
+  /** `onAction` may return an `ActionOutcome` (shown as a toast), and the `keyboard.shortcut` placement validates. */
+  "adapter.ui.v4",
 ] as const;
 export type AdapterFeature = (typeof ADAPTER_FEATURES)[number];
 
@@ -245,8 +250,16 @@ export interface ServerAdapter {
     lines: string[] | undefined,
     ctx: AdapterContext,
   ): MaybePromise<PresentedFlag>;
-  onAction?(actionId: string, payload: unknown, ctx: AdapterContext): MaybePromise<void>;
+  /** `plugin.state.v1`: a plugin published (or, with `undefined`, cleared) structured state under `key`. */
+  onPluginState?(key: string, value: unknown, ctx: AdapterContext): MaybePromise<void>;
+  onAction?(
+    actionId: string,
+    payload: unknown,
+    ctx: AdapterContext,
+  ): MaybePromise<void | ActionOutcome>;
 }
+
+export type { ActionOutcome };
 
 export interface AdapterFactoryInit {
   manifest: AdapterManifest;
