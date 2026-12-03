@@ -50,12 +50,15 @@ export function TreeDialog({
 }: TreeDialogProps) {
   const [rows, setRows] = useState<TreeRow[] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [view, setView] = useState<"prompts" | "tree">(onJump ? "prompts" : "tree");
+  const canJump = !!onJump;
+  const [view, setView] = useState<"prompts" | "tree">(canJump ? "prompts" : "tree");
+  // Depend on whether a jump handler exists, not its identity: callers pass a fresh
+  // function each render, and refetching on every render made the dialog flicker.
   useEffect(() => {
     if (!open) return;
     setRows(null);
     setError(null);
-    setView(mode === "tree" && onJump ? "prompts" : "tree");
+    setView(mode === "tree" && canJump ? "prompts" : "tree");
     let live = true;
     codeApi.tree(session.id).then(
       (r) => live && setRows(r.rows),
@@ -64,7 +67,8 @@ export function TreeDialog({
     return () => {
       live = false;
     };
-  }, [open, session.id, mode, onJump]);
+  }, [open, session.id, mode, canJump]);
+  const indents = rows ? branchIndents(rows) : new Map<string, number>();
   const promptRows = rows ? rows.filter((r) => r.role === "user" && r.activeBranch) : [];
   const shown =
     rows === null
@@ -118,7 +122,9 @@ export function TreeDialog({
               <li
                 key={r.entryId}
                 style={
-                  view === "tree" ? { paddingLeft: `${Math.min(r.depth, 8) * 12}px` } : undefined
+                  view === "tree"
+                    ? { paddingLeft: `${Math.min(indents.get(r.entryId) ?? 0, 6) * 16}px` }
+                    : undefined
                 }
                 className="flex min-w-0 items-center gap-1"
               >
@@ -134,13 +140,20 @@ export function TreeDialog({
                   }}
                   className={cn(
                     "flex min-w-0 flex-1 items-start gap-2 rounded-md border-l-2 px-2 py-1.5 text-left text-sm hover:bg-surface-2",
-                    r.activeBranch ? "border-accent" : "border-transparent",
+                    r.activeBranch ? "border-accent" : "border-transparent text-muted",
                   )}
                 >
                   <span className="w-8 shrink-0 text-xs text-muted tabular-nums">
                     {view === "prompts" ? `#${idx + 1}` : r.role === "user" ? "You" : "Pi"}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{r.text || "(empty)"}</span>
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate",
+                      (!r.text || r.text === "(tool calls)") && "text-muted italic",
+                    )}
+                  >
+                    {r.text || "(empty)"}
+                  </span>
                   {r.label && <Badge>{r.label}</Badge>}
                   {r.leaf && <Badge>current</Badge>}
                 </button>
@@ -161,6 +174,22 @@ export function TreeDialog({
       )}
     </Surface>
   );
+}
+
+/**
+ * Indent level per row, rising only where the conversation forks (a parent with
+ * several children), like Pi's own /tree. Rows arrive in depth-first order, so a
+ * parent is always seen before its children.
+ */
+export function branchIndents(rows: TreeRow[]): Map<string, number> {
+  const children = new Map<string | null, number>();
+  for (const r of rows) children.set(r.parentId, (children.get(r.parentId) ?? 0) + 1);
+  const indent = new Map<string, number>();
+  for (const r of rows) {
+    const parent = r.parentId === null ? 0 : (indent.get(r.parentId) ?? 0);
+    indent.set(r.entryId, parent + ((children.get(r.parentId) ?? 0) > 1 ? 1 : 0));
+  }
+  return indent;
 }
 
 export interface ResumeDialogProps {
