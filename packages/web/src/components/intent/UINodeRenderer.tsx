@@ -423,8 +423,11 @@ function ChecklistView({ node }: { node: Extract<UINode, { t: "checklist" }> }) 
 function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
   const { onRespond, onAction, busy, disabled } = useIntent();
   const trigger = (a: { id: string } & ActionEffects) => {
-    if (onRespond) onRespond({ kind: "action", actionId: a.id });
-    else onAction?.(a.id, effectsOf(a));
+    // An action that asks something of the client goes where it can be done: to `onAction`.
+    const effects = effectsOf(a);
+    if (effects && onAction) onAction(a.id, effects);
+    else if (onRespond) onRespond({ kind: "action", actionId: a.id });
+    else onAction?.(a.id);
   };
   const canAct = !disabled && (!!onRespond || !!onAction);
   return (
@@ -475,8 +478,11 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
   const { onRespond, onAction, busy, disabled } = useIntent();
   if (disabled) return null;
   const trigger = (a: { id: string } & ActionEffects) => {
-    if (onRespond) onRespond({ kind: "action", actionId: a.id });
-    else onAction?.(a.id, effectsOf(a));
+    // An action that asks something of the client goes where it can be done: to `onAction`.
+    const effects = effectsOf(a);
+    if (effects && onAction) onAction(a.id, effects);
+    else if (onRespond) onRespond({ kind: "action", actionId: a.id });
+    else onAction?.(a.id);
   };
   const noHandler = !onRespond && !onAction;
   if (node.layout === "segmented") {
