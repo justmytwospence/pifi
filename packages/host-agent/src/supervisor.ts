@@ -42,6 +42,7 @@ import {
   type AnswerResult,
   builtinToolView,
   canonicalPolicyJson,
+  codemodeToolView,
   contributionSlot,
   type Diagnostic,
   type HostPolicyBoundary,
@@ -2700,13 +2701,15 @@ export class SessionSupervisor {
         return;
       }
       case "tool_execution_update": {
-        if (ev.parentToolCallId || !adapters) return;
         const id = String(ev.toolCallId);
         const pr = ev.partialResult;
         const details =
           pr && typeof pr === "object" && "details" in pr
             ? (pr as { details?: unknown }).details
             : undefined;
+        if (!ev.parentToolCallId && String(ev.toolName) === "codemode")
+          this.patchCodemodeView(l, id, details);
+        if (ev.parentToolCallId || !adapters) return;
         await adapters.onToolUpdate({
           toolCallId: id,
           name: String(ev.toolName),
@@ -2778,6 +2781,14 @@ export class SessionSupervisor {
     } catch (err) {
       this.opts.log.warn({ err: errorMessage(err) }, "custom card failed");
     }
+  }
+
+  /** The calls a running codemode script has made so far, as the tool row's view. */
+  private patchCodemodeView(l: Live, toolCallId: string, details: unknown): void {
+    const item = l.ms?.toolItem(toolCallId);
+    if (!item) return;
+    const view = codemodeToolView({ args: item.data.args, details });
+    if (view) l.ms?.patchItem(item.id, { view: mergeToolViewData(item.data.view, view) });
   }
 
   /** The adapter's card and the tool view (the host's, then an adapter's on top) for a call. */
