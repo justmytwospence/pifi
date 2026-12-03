@@ -1,6 +1,6 @@
 import { trackerText } from "./contributions.js";
 import type { Interaction, Panel, TranscriptItem } from "./entities.js";
-import { downgradeUINode, type UINode } from "./ui.js";
+import { downgradeUINode, downgradeV3UINode, type UINode } from "./ui.js";
 
 /**
  * Host feature, negotiated in `welcome`: the coordinator reads tool views, the v2 UI nodes, the
@@ -27,6 +27,8 @@ export interface UiReader {
   suggestions: boolean;
   /** Footer roles, quick actions, and per-row actions (`composer.footer.v1`). */
   footer: boolean;
+  /** Log nodes, action effects, composer actions and `tracker.detail` (`adapter.ui.v3`). */
+  v3: boolean;
 }
 
 export const FULL_UI_READER: UiReader = {
@@ -37,6 +39,7 @@ export const FULL_UI_READER: UiReader = {
   trackers: true,
   suggestions: true,
   footer: true,
+  v3: true,
 };
 /** A reader from before contract v2: typed contributions and cards, nothing newer. */
 export const V1_UI_READER: UiReader = {
@@ -47,9 +50,13 @@ export const V1_UI_READER: UiReader = {
   trackers: false,
   suggestions: false,
   footer: false,
+  v3: false,
 };
 
-const node = (n: UINode, reader: UiReader): UINode => (reader.nodes ? n : downgradeUINode(n));
+const node = (n: UINode, reader: UiReader): UINode => {
+  const m = reader.v3 ? n : downgradeV3UINode(n);
+  return reader.nodes ? m : downgradeUINode(m);
+};
 
 function stripRowActions(n: UINode): UINode {
   switch (n.t) {
@@ -82,6 +89,21 @@ function stripRowActions(n: UINode): UINode {
 
 export function projectPanel(panel: Panel, reader: UiReader): Panel {
   let out = panel;
+  if (!reader.v3) {
+    if (out.contribution?.placement === "composer.action") {
+      // Nothing older can show a composer action: omit it for that reader.
+      const { contribution: _c, state: _s, ...rest } = out;
+      return { ...rest, node: null, webRenderer: false };
+    }
+    if (out.node !== null) {
+      const n = downgradeV3UINode(out.node);
+      if (n !== out.node) out = { ...out, node: n };
+    }
+    if (out.contribution?.tracker?.detail !== undefined) {
+      const { detail: _d, ...tracker } = out.contribution.tracker;
+      out = { ...out, contribution: { ...out.contribution, tracker } };
+    }
+  }
   if (out.node !== null && !reader.nodes) {
     const n = downgradeUINode(out.node);
     if (n !== out.node) out = { ...out, node: n };

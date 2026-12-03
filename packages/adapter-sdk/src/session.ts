@@ -808,7 +808,7 @@ export class AdapterSession {
           throw new Error("Command must be a string");
         }
         const trimmed = command.trim();
-        if (!trimmed.startsWith("/") || trimmed.length < 2 || trimmed.length > 500) {
+        if (!trimmed.startsWith("/") || trimmed.length < 2 || trimmed.length > 16000) {
           throw new Error("Adapter commands must be slash commands (/name ...)");
         }
         if (/[\r\n\0]/.test(trimmed)) {

@@ -14,6 +14,8 @@ export const ContributionPlacement = z.enum([
   "session.badge",
   "palette.item",
   "slash.command",
+  /** `adapter.ui.v3`: one action in the composer's + menu. */
+  "composer.action",
 ]);
 export type ContributionPlacement = z.infer<typeof ContributionPlacement>;
 
@@ -46,6 +48,8 @@ export const TrackerSummary = z
     role: TrackerRole.optional(),
     /** `composer.footer.v1`: optional 1-tap inline action button beside the item. */
     quickAction: TrackerQuickAction.optional(),
+    /** `adapter.ui.v3`: false = the chip opens nothing. */
+    detail: z.boolean().optional(),
   })
   .strict();
 export type TrackerSummary = z.infer<typeof TrackerSummary>;
@@ -92,6 +96,12 @@ export const ContributionDescriptor = z
     }
     if (v.placement === "composer.pill" && v.actionId !== undefined) {
       ctx.addIssue({ code: "custom", message: "Composer pills are not interactive" });
+    }
+    if (v.placement === "composer.action" && v.actionId !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Composer actions dispatch their action's id",
+      });
     }
     if (v.placement === "session.badge" && v.actionId !== undefined) {
       ctx.addIssue({ code: "custom", message: "Session badges are not interactive" });
@@ -205,6 +215,12 @@ export function validateContribution(
   }
   if (descriptor.placement === "composer.suggestion" && node.t !== "text" && node.t !== "code") {
     throw new Error("Composer suggestion content must be text or code");
+  }
+  if (
+    descriptor.placement === "composer.action" &&
+    !(node.t === "actions" && node.actions.length === 1)
+  ) {
+    throw new Error("A composer action is one actions node with one action");
   }
   if (descriptor.placement === "session.badge") {
     if (node.t !== "text" && node.t !== "badge") {

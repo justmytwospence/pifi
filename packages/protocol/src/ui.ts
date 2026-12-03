@@ -62,6 +62,16 @@ export interface ChecklistItem {
   note?: string;
 }
 
+/** `adapter.ui.v3`: what the client does after an action succeeded. */
+export interface ActionEffects {
+  /** Append this text to the session's composer draft. */
+  insert?: string;
+  /** Send `{ draft }` (the composer text) as the action's payload; clear the draft afterwards. */
+  takeDraft?: boolean;
+  /** Open this adapter's `session.panel` contribution (by id). */
+  openPanel?: string;
+}
+
 /** `ui.nodes.v2`: one row of a `rows` node (a job, a subagent, a file). */
 export interface UIRow {
   title: string;
@@ -73,7 +83,12 @@ export interface UIRow {
   /** What "Open" opens. */
   ref?: UIRef;
   /** `composer.footer.v1`: inline per-row action buttons dispatched to `onAction`. */
-  actions?: { id: string; label: string; tone?: ActionTone; disabled?: boolean }[];
+  actions?: ({
+    id: string;
+    label: string;
+    tone?: ActionTone;
+    disabled?: boolean;
+  } & ActionEffects)[];
 }
 
 export type UINode =
@@ -99,19 +114,30 @@ export type UINode =
       t: "actions";
       label?: string;
       layout?: "row" | "segmented";
-      actions: {
+      actions: ({
         id: string;
         label: string;
         tone?: ActionTone;
         active?: boolean;
         disabled?: boolean;
-      }[];
+      } & ActionEffects)[];
     }
   /** `ui.nodes.v2`. */
   | { t: "checklist"; items: ChecklistItem[] }
   | { t: "facts"; items: { label: string; value: string; mono?: boolean }[] }
   | { t: "rows"; rows: UIRow[] }
-  | { t: "badge"; text: string; tone?: Tone };
+  | { t: "badge"; text: string; tone?: Tone }
+  /** `adapter.ui.v3`: the tail of a log file on the host, polled while `live`. */
+  | { t: "log"; path: string; live?: boolean };
+
+const EffectsShape = {
+  insert: z.string().min(1).max(16000).optional(),
+  takeDraft: z.boolean().optional(),
+  openPanel: z
+    .string()
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/)
+    .optional(),
+};
 
 const ToneSchema = z.enum(["default", "muted", "success", "warning", "danger"]);
 const ShowIfSchema = z.object({ field: z.string(), values: z.array(z.string()) });
@@ -228,6 +254,7 @@ export const UINodeSchema: z.ZodType<UINode> = z.lazy(() =>
           tone: z.enum(["default", "primary", "danger"]).optional(),
           active: z.boolean().optional(),
           disabled: z.boolean().optional(),
+          ...EffectsShape,
         }),
       ),
     }),
@@ -263,6 +290,7 @@ export const UINodeSchema: z.ZodType<UINode> = z.lazy(() =>
                 label: z.string().min(1).max(60),
                 tone: z.enum(["default", "primary", "danger"]).optional(),
                 disabled: z.boolean().optional(),
+                ...EffectsShape,
               }),
             )
             .max(4)
@@ -271,6 +299,11 @@ export const UINodeSchema: z.ZodType<UINode> = z.lazy(() =>
       ),
     }),
     z.object({ t: z.literal("badge"), text: z.string(), tone: ToneSchema.optional() }),
+    z.object({
+      t: z.literal("log"),
+      path: z.string().min(1).max(4096).startsWith("/"),
+      live: z.boolean().optional(),
+    }),
   ]),
 ) as z.ZodType<UINode>;
 
@@ -387,6 +420,70 @@ export function downgradeUINode(node: UINode): UINode {
   }
 }
 
+/**
+ * The same tree for a reader without `adapter.ui.v3`: a log becomes its path, actions that need
+ * the client to insert or take the draft are dropped, and `openPanel` is removed. Returns the
+ * input when nothing in it is new.
+ */
+export function downgradeV3UINode(node: UINode): UINode {
+  const all = (nodes: UINode[]): UINode[] => {
+    const out = nodes.map(downgradeV3UINode);
+    return out.some((n, i) => n !== nodes[i]) ? out : nodes;
+  };
+  type Item = { insert?: string; takeDraft?: boolean; openPanel?: string };
+  const keep = <T extends Item>(items: T[]): T[] | null => {
+    if (
+      !items.some(
+        (a) => a.insert !== undefined || a.takeDraft !== undefined || a.openPanel !== undefined,
+      )
+    )
+      return null;
+    return items
+      .filter((a) => a.insert === undefined && a.takeDraft === undefined)
+      .map(({ openPanel: _o, ...rest }) => rest as unknown as T);
+  };
+  switch (node.t) {
+    case "log":
+      return { t: "text", text: `Log: ${node.path}`, tone: "muted" };
+    case "actions": {
+      const actions = keep(node.actions);
+      if (!actions) return node;
+      return actions.length ? { ...node, actions } : { t: "section", children: [] };
+    }
+    case "rows": {
+      let changed = false;
+      const rows = node.rows.map((row) => {
+        const actions = row.actions ? keep(row.actions) : null;
+        if (!actions) return row;
+        changed = true;
+        const { actions: _a, ...rest } = row;
+        return actions.length ? { ...rest, actions } : rest;
+      });
+      return changed ? { ...node, rows } : node;
+    }
+    case "list": {
+      const items = all(node.items);
+      return items === node.items ? node : { ...node, items };
+    }
+    case "section": {
+      const children = all(node.children);
+      return children === node.children ? node : { ...node, children };
+    }
+    case "tabs": {
+      let changed = false;
+      const tabs = node.tabs.map((tab) => {
+        const children = all(tab.children);
+        if (children === tab.children) return tab;
+        changed = true;
+        return { ...tab, children };
+      });
+      return changed ? { ...node, tabs } : node;
+    }
+    default:
+      return node;
+  }
+}
+
 /** Whether a field with `showIf` is visible given current form values. */
 export function isFieldVisible(
   field: Field,
@@ -449,4 +546,6 @@ export const ui = {
   rows: (rows: UIRow[]): UINode => ({ t: "rows", rows }),
   badge: (text: string, tone?: Tone): UINode =>
     tone ? { t: "badge", text, tone } : { t: "badge", text },
+  log: (path: string, live?: boolean): UINode =>
+    live === undefined ? { t: "log", path } : { t: "log", path, live },
 };

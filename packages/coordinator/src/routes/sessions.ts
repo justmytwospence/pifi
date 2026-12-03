@@ -714,4 +714,20 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     });
     return { ok: true, result: result ?? null };
   });
+
+  /** A log an active adapter's panel shows (`adapter.ui.v3` log node). */
+  app.get("/api/sessions/:id/adapter-log", async (req) => {
+    const s = get(idOf(req));
+    const q = parse(
+      z.object({ adapterId: z.string().min(1).max(200), path: z.string().min(1).max(4096) }),
+      req.query,
+    );
+    requireConnected(ctx, s.hostId);
+    return ctx.hostHub.request(s.hostId, {
+      type: "session.adapterLog",
+      sessionId: s.id,
+      adapterId: q.adapterId,
+      path: q.path,
+    });
+  });
 }

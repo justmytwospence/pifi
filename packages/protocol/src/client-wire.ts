@@ -80,6 +80,8 @@ export const CLIENT_CAPABILITIES = [
   "composer.suggestions.v1",
   /** The client coordinates footer roles (`activity | control | metric`), quick actions, and per-row actions. */
   "composer.footer.v1",
+  /** The client reads log nodes, action effects, composer actions and tracker.detail. */
+  "adapter.ui.v3",
 ] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 

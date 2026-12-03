@@ -100,6 +100,12 @@ export const HostCommand = z.discriminatedUnion("type", [
     payload: z.unknown(),
   }),
   z.object({
+    type: z.literal("session.adapterLog"),
+    sessionId: z.string(),
+    adapterId: z.string(),
+    path: z.string().min(1).max(4096),
+  }),
+  z.object({
     type: z.literal("session.setControl"),
     sessionId: z.string(),
     controlRevision: z.number().int(),

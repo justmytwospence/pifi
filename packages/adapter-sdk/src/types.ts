@@ -35,6 +35,8 @@ export const ADAPTER_FEATURES = [
   "adapter.commands.v1",
   /** `TrackerSummary.role`, `TrackerSummary.quickAction`, and `UIRow.actions` validate and coordinate in the Status Footer. */
   "composer.footer.v1",
+  /** `log` nodes, action effects (`insert`, `takeDraft`, `openPanel`), the `composer.action` placement and `tracker.detail` validate. */
+  "adapter.ui.v3",
 ] as const;
 export type AdapterFeature = (typeof ADAPTER_FEATURES)[number];
 

@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import {
+  downgradeV3UINode,
+  FULL_UI_READER,
+  type Panel,
+  projectPanel,
+  type UINode,
+  V1_UI_READER,
+  validateContribution,
+  validateUINode,
+} from "../src/index.js";
+
+const panel = (node: UINode, contribution: Panel["contribution"]): Panel => ({
+  sessionId: "s",
+  adapterId: "a",
+  slot: "@slot/x",
+  title: "X",
+  node,
+  webRenderer: false,
+  mobileFallback: "x",
+  contribution,
+  updatedAt: "2026-01-01T00:00:00Z",
+});
+
+describe("adapter.ui.v3", () => {
+  it("validates log nodes and action effects", () => {
+    expect(validateUINode({ t: "log", path: "/tmp/x.log", live: true })).toEqual({
+      t: "log",
+      path: "/tmp/x.log",
+      live: true,
+    });
+    expect(() => validateUINode({ t: "log", path: "relative.log" })).toThrow();
+    const node = validateUINode({
+      t: "actions",
+      actions: [{ id: "a", label: "A", insert: "hello", takeDraft: true, openPanel: "bg-output" }],
+    });
+    expect(node).toMatchObject({
+      actions: [{ insert: "hello", takeDraft: true, openPanel: "bg-output" }],
+    });
+    expect(() =>
+      validateUINode({ t: "actions", actions: [{ id: "a", label: "A", openPanel: "bad id" }] }),
+    ).toThrow();
+  });
+
+  it("validates composer actions and tracker.detail", () => {
+    const ok = validateContribution("stash-draft", {
+      placement: "composer.action",
+      title: "Stash draft",
+      mobileFallback: "Stash",
+      node: { t: "actions", actions: [{ id: "push", label: "Stash draft", takeDraft: true }] },
+    });
+    expect(ok.descriptor.placement).toBe("composer.action");
+    expect(() =>
+      validateContribution("two", {
+        placement: "composer.action",
+        title: "Two",
+        mobileFallback: "two",
+        node: {
+          t: "actions",
+          actions: [
+            { id: "a", label: "A" },
+            { id: "b", label: "B" },
+          ],
+        },
+      }),
+    ).toThrow(/one action/);
+    const tracker = validateContribution("cache", {
+      placement: "composer.tracker",
+      title: "Cache",
+      mobileFallback: "cache",
+      node: { t: "text", text: "cache" },
+      tracker: { count: "1:00", detail: false },
+    });
+    expect(tracker.descriptor.tracker).toEqual({ count: "1:00", detail: false });
+  });
+
+  it("downgrades v3 nodes for older readers", () => {
+    const tree: UINode = {
+      t: "section",
+      children: [
+        { t: "log", path: "/tmp/x.log" },
+        {
+          t: "actions",
+          actions: [
+            { id: "load", label: "Load", insert: "hello" },
+            { id: "open", label: "Open", openPanel: "bg-output" },
+          ],
+        },
+        {
+          t: "rows",
+          rows: [{ title: "a", actions: [{ id: "x", label: "X", takeDraft: true }] }],
+        },
+      ],
+    };
+    expect(downgradeV3UINode(tree)).toEqual({
+      t: "section",
+      children: [
+        { t: "text", text: "Log: /tmp/x.log", tone: "muted" },
+        { t: "actions", actions: [{ id: "open", label: "Open" }] },
+        { t: "rows", rows: [{ title: "a" }] },
+      ],
+    });
+    expect(downgradeV3UINode({ t: "text", text: "hi" })).toEqual({ t: "text", text: "hi" });
+    const plain: UINode = { t: "section", children: [{ t: "text", text: "hi" }] };
+    expect(downgradeV3UINode(plain)).toBe(plain);
+    expect(
+      downgradeV3UINode({ t: "actions", actions: [{ id: "a", label: "A", insert: "x" }] }),
+    ).toEqual({ t: "section", children: [] });
+  });
+
+  it("projects panels for readers without v3 and leaves v3 readers alone", () => {
+    const action = panel(
+      { t: "actions", actions: [{ id: "push", label: "Stash", takeDraft: true }] },
+      { id: "stash-draft", placement: "composer.action" },
+    );
+    const old = { ...FULL_UI_READER, v3: false };
+    expect(projectPanel(action, old)).toMatchObject({ node: null, webRenderer: false });
+    expect(projectPanel(action, old).contribution).toBeUndefined();
+    expect(projectPanel(action, FULL_UI_READER)).toEqual(action);
+
+    const tracker = panel(
+      { t: "text", text: "x" },
+      { id: "c", placement: "composer.tracker", tracker: { count: "1", detail: false } },
+    );
+    expect(projectPanel(tracker, old).contribution?.tracker).toEqual({ count: "1" });
+    expect(projectPanel(tracker, FULL_UI_READER)).toEqual(tracker);
+    expect(projectPanel(tracker, V1_UI_READER).contribution?.tracker).toBeUndefined();
+  });
+});
