@@ -16,6 +16,10 @@ export interface McpServerState {
   exposure: string;
   /** Connected, non-hidden tools; 0 when the server is not connected. */
   tools: number;
+  /** The connected tools by their own name (without `mcp__<server>__`), with a short description. */
+  toolList: { name: string; description: string }[];
+  /** What the server offers, from its config. */
+  description?: string;
   /** An http server with no Authorization header: it may sign in with OAuth. */
   oauth: boolean;
   source: "user" | "project" | "extension";
@@ -31,6 +35,11 @@ const BUILTIN_SOURCE = "builtin:mcp";
 const STARTING_MS = 20_000;
 const MAX_SERVERS = 64;
 const NAME = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_TOOLS_LISTED = 200;
+const firstLine = (text: unknown, max: number): string =>
+  typeof text === "string"
+    ? (text.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, max)
+    : "";
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -66,7 +75,7 @@ function describe(
   name: string,
   config: Config,
   source: McpServerState["source"],
-): Omit<McpServerState, "tools"> {
+): Omit<McpServerState, "tools" | "toolList"> {
   const url = typeof config.url === "string";
   const type = config.type;
   const kind = url || type === "http" || type === "streamable-http" ? "http" : "stdio";
@@ -78,6 +87,9 @@ function describe(
     exposure: typeof config.exposure === "string" ? config.exposure.slice(0, 40) : "codemode",
     oauth: kind === "http" && !headers.some((h) => h.toLowerCase() === "authorization"),
     source,
+    ...(firstLine(config.description, 200)
+      ? { description: firstLine(config.description, 200) }
+      : {}),
   };
 }
 
@@ -119,7 +131,7 @@ export function readMcpState(pi: any, ctx: any, startedAt: number, now = Date.no
     // keep what was read
   }
 
-  const servers = new Map<string, Omit<McpServerState, "tools">>();
+  const servers = new Map<string, Omit<McpServerState, "tools" | "toolList">>();
   for (const [key, { name, config, source }] of configured)
     servers.set(key, describe(name, config, source));
   try {
@@ -133,6 +145,7 @@ export function readMcpState(pi: any, ctx: any, startedAt: number, now = Date.no
   }
 
   const tools = new Map<string, number>();
+  const toolLists = new Map<string, { name: string; description: string }[]>();
   try {
     for (const tool of (pi.getAllTools?.() ?? []) as any[]) {
       if (tool?.exposure === "hidden" || tool?.sourceInfo?.path !== BUILTIN_SOURCE) continue;
@@ -140,6 +153,16 @@ export function readMcpState(pi: any, ctx: any, startedAt: number, now = Date.no
       if (!ns.startsWith("mcp__") || ns.length === 5) continue;
       const key = normalize(ns.slice(5));
       tools.set(key, (tools.get(key) ?? 0) + 1);
+      const list = toolLists.get(key) ?? [];
+      if (list.length < MAX_TOOLS_LISTED) {
+        const full = String(tool?.name ?? "");
+        const prefix = `${ns}__`;
+        list.push({
+          name: (full.startsWith(prefix) ? full.slice(prefix.length) : full).slice(0, 128),
+          description: firstLine(tool?.description, 160),
+        });
+      }
+      toolLists.set(key, list);
     }
   } catch {
     // none
@@ -158,7 +181,11 @@ export function readMcpState(pi: any, ctx: any, startedAt: number, now = Date.no
 
   const list = [...servers.entries()]
     .filter(([, s]) => NAME.test(s.name))
-    .map(([key, s]) => ({ ...s, tools: Math.min(tools.get(key) ?? 0, 10000) }))
+    .map(([key, s]) => ({
+      ...s,
+      tools: Math.min(tools.get(key) ?? 0, 10000),
+      toolList: (toolLists.get(key) ?? []).sort((a, b) => a.name.localeCompare(b.name)),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, MAX_SERVERS);
   return { builtin: true, starting: now - startedAt < STARTING_MS, servers: list };

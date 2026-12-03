@@ -3,6 +3,8 @@ import type { Panel, UINode, UIRow } from "@pifi/protocol";
 
 /** The generic MCP tracker's slot, where the host-offered chips live. */
 export const MCP_SLOT = "@slot/mcp";
+/** The Inspector's MCP tab, the same view as the chip's. */
+export const MCP_TAB_SLOT = "@slot/mcp-tab";
 const GENERIC = "generic";
 
 type OfferedPanel = Omit<Panel, "sessionId" | "updatedAt">;
@@ -64,6 +66,27 @@ export function mcpPanel(state: McpState | null, transport: "rpc" | "terminal"):
   });
 
   const children: UINode[] = [{ t: "rows", rows }];
+  // Each server's tools (and what it offers), folded until opened.
+  for (const { s } of servers) {
+    if (s.toolList.length === 0 && !s.description) continue;
+    const inner: UINode[] = [];
+    if (s.description) inner.push({ t: "text", text: s.description, tone: "muted" });
+    if (s.toolList.length > 0)
+      inner.push({
+        t: "table",
+        columns: ["Tool", "What it does"],
+        rows: s.toolList.map((tool) => [tool.name, tool.description]),
+      });
+    if (s.tools > s.toolList.length)
+      inner.push({ t: "text", text: `${s.tools - s.toolList.length} more tools`, tone: "muted" });
+    children.push({
+      t: "section",
+      title: s.tools > 0 ? `${s.name} · ${s.tools} tools` : s.name,
+      collapsible: true,
+      open: false,
+      children: inner,
+    });
+  }
   if (transport === "terminal")
     for (const { s } of down.filter((x) => x.s.oauth).slice(0, 3))
       children.push({
@@ -99,5 +122,18 @@ export function mcpPanel(state: McpState | null, transport: "rpc" | "terminal"):
             : {}),
       },
     },
+  };
+}
+
+/** The chip's view as the Inspector's MCP tab (hidden with the chip). */
+export function mcpTabPanel(chip: OfferedPanel): OfferedPanel {
+  return {
+    adapterId: chip.adapterId,
+    slot: MCP_TAB_SLOT,
+    title: "MCP",
+    node: chip.node,
+    webRenderer: false,
+    mobileFallback: chip.mobileFallback,
+    contribution: { id: "mcp-tab", placement: "session.panel" },
   };
 }

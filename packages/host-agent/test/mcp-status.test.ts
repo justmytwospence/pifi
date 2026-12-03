@@ -1,6 +1,6 @@
 import type { McpState } from "@pifi/pi-runtime";
 import { describe, expect, it } from "vitest";
-import { mcpPanel } from "../src/mcp-status.js";
+import { mcpPanel, mcpTabPanel } from "../src/mcp-status.js";
 
 const server = (over: Partial<McpState["servers"][number]>): McpState["servers"][number] => ({
   name: "a",
@@ -10,6 +10,7 @@ const server = (over: Partial<McpState["servers"][number]>): McpState["servers"]
   tools: 0,
   oauth: false,
   source: "user",
+  toolList: [],
   ...over,
 });
 const rowsOf = (p: ReturnType<typeof mcpPanel>) => (p.node as any).children[0].rows as any[];
@@ -61,5 +62,46 @@ describe("mcpPanel", () => {
     expect(starting.contribution?.tracker?.status).toBeUndefined();
     const ok = mcpPanel({ builtin: true, starting: false, servers: [server({ tools: 1 })] }, "rpc");
     expect(ok.contribution?.tracker).toMatchObject({ count: "1/1", status: "ok" });
+  });
+
+  it("lists each server's tools in a folded section, and mirrors the chip as a tab", () => {
+    const state: McpState = {
+      builtin: true,
+      starting: false,
+      servers: [
+        server({
+          name: "docs",
+          tools: 2,
+          description: "Product docs",
+          toolList: [
+            { name: "search", description: "Search the docs" },
+            { name: "read", description: "Read a page" },
+          ],
+        }),
+      ],
+    };
+    const chip = mcpPanel(state, "rpc");
+    const section = (chip.node as any).children.find((c: any) => c.t === "section");
+    expect(section).toMatchObject({
+      title: "docs · 2 tools",
+      collapsible: true,
+      open: false,
+      children: [
+        { t: "text", text: "Product docs" },
+        {
+          t: "table",
+          rows: [
+            ["search", "Search the docs"],
+            ["read", "Read a page"],
+          ],
+        },
+      ],
+    });
+    expect(mcpTabPanel(chip)).toMatchObject({
+      title: "MCP",
+      node: chip.node,
+      contribution: { placement: "session.panel" },
+    });
+    expect(mcpTabPanel(mcpPanel(null, "rpc")).node).toBeNull();
   });
 });

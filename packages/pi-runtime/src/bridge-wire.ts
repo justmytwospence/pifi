@@ -221,6 +221,11 @@ export const McpStateFrame = z.object({
         enabled: z.boolean(),
         exposure: z.string().max(40),
         tools: z.number().int().min(0).max(10000),
+        toolList: z
+          .array(z.object({ name: z.string().max(128), description: z.string().max(200) }))
+          .max(200)
+          .default([]),
+        description: z.string().max(200).optional(),
         oauth: z.boolean(),
         source: z.enum(["user", "project", "extension"]),
       }),

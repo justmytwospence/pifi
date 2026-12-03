@@ -81,7 +81,7 @@ import type { HostDb } from "./db/index.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import type { CoordinatorLink } from "./link.js";
 import type { Logger } from "./logger.js";
-import { MCP_SLOT, mcpPanel } from "./mcp-status.js";
+import { MCP_SLOT, MCP_TAB_SLOT, mcpPanel, mcpTabPanel } from "./mcp-status.js";
 import type { MessageDeliveryBridge } from "./message-delivery.js";
 import {
   classifyToolSafety,
@@ -3134,7 +3134,9 @@ export class SessionSupervisor {
   /** The MCP chip, as a host-offered generic tracker. */
   private offerMcp(l: Live): void {
     if (!this.link.negotiatedFeatures.has(ADAPTER_CONTRACT_FEATURE)) return;
-    l.genericPanels.offer(MCP_SLOT, mcpPanel(l.mcp, l.ms?.transport ?? "rpc"));
+    const chip = mcpPanel(l.mcp, l.ms?.transport ?? "rpc");
+    l.genericPanels.offer(MCP_SLOT, chip);
+    l.genericPanels.offer(MCP_TAB_SLOT, mcpTabPanel(chip));
   }
 
   private offerStatus(l: Live): void {

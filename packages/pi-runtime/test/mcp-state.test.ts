@@ -28,7 +28,9 @@ const pi = (tools: object[] = [], commands: object[] = [{ name: "mcp", ...BUILTI
   getCommands: () => commands,
   getAllTools: () => tools,
 });
-const tool = (ns: string, exposure = "codemode") => ({
+const tool = (ns: string, exposure = "codemode", name = `${ns}__t`) => ({
+  name,
+  description: "Does a thing.\nMore.",
   exposure,
   namespace: { name: ns },
   ...BUILTIN,
@@ -38,14 +40,27 @@ describe("readMcpState", () => {
   it("counts a server's tools as connected and flags oauth servers", () => {
     const cwd = setup({ a: { command: "x" }, b: { url: "https://b" } });
     const state = readMcpState(
-      pi([tool("mcp__a"), tool("mcp__a"), tool("mcp__a", "hidden")]),
+      pi([
+        tool("mcp__a", "codemode", "mcp__a__search"),
+        tool("mcp__a", "codemode", "mcp__a__fetch"),
+        tool("mcp__a", "hidden"),
+      ]),
       { cwd },
       0,
       1000,
     );
     expect(state.builtin).toBe(true);
     expect(state.servers).toEqual([
-      expect.objectContaining({ name: "a", tools: 2, oauth: false, kind: "stdio" }),
+      expect.objectContaining({
+        name: "a",
+        tools: 2,
+        oauth: false,
+        kind: "stdio",
+        toolList: [
+          { name: "fetch", description: "Does a thing." },
+          { name: "search", description: "Does a thing." },
+        ],
+      }),
       expect.objectContaining({ name: "b", tools: 0, oauth: true, kind: "http" }),
     ]);
     expect(parseMcpState({ type: "mcp_state", ...state })).toEqual(state);
