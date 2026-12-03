@@ -22,6 +22,7 @@ import {
   type BridgeRequestOptions,
   BridgeRequests,
   parseBridgeRecord,
+  parseMcpState,
   parsePluginState,
   validateAgentResult,
 } from "./bridge-wire.js";
@@ -604,6 +605,11 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           shutdown: this.shutdown,
         });
         return;
+      case "mcp_state": {
+        const parsed = parseMcpState(rec);
+        if (parsed) this.emit("mcp_state", parsed);
+        return;
+      }
       case "plugin_state": {
         const parsed = parsePluginState(rec);
         if (parsed) this.emit("plugin_state", parsed);

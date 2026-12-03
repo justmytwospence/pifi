@@ -29,6 +29,7 @@ import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
 import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from "./enroll.js";
 import { LineSplitter } from "./lines.js";
+import { mcpStateReporter } from "./mcp-state.js";
 import { createMessageDelivery } from "./message-delivery.js";
 import { modelInfo } from "./pi-model.js";
 import { pluginStateRelay } from "./plugin-state.js";
@@ -257,6 +258,14 @@ export default function pifiTerminal(pi: any): void {
     send(frame);
     return true;
   });
+  const mcp = mcpStateReporter(
+    pi,
+    () => ctx,
+    (frame) => {
+      send(frame);
+      return true;
+    },
+  );
   const sendModelState = () =>
     send({
       type: "model_state",
@@ -878,6 +887,7 @@ export default function pifiTerminal(pi: any): void {
       sendLeaf();
     }
     stateRelay.flush();
+    mcp.flush();
     for (const p of pending.values()) send(p.request);
   };
 
@@ -1119,6 +1129,7 @@ export default function pifiTerminal(pi: any): void {
     sendModelState();
     sendLeaf();
     channel.announce();
+    mcp.start();
     if (event?.reason && event.reason !== "startup") {
       send({ type: "pifi_native", sessionId, sessionFile });
       writeMeta();
@@ -1204,6 +1215,7 @@ export default function pifiTerminal(pi: any): void {
     send({ type: "ui_prompt", event: event.type, kind: event.kind, title: event.title ?? null });
   });
   on("session_shutdown", (event) => {
+    mcp.stop();
     for (const sig of ["SIGHUP", "SIGTERM"] as const) process.off(sig, onSignal);
     send({
       type: "pi_shutdown",

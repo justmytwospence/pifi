@@ -11,6 +11,7 @@ import { createConnection, type Socket } from "node:net";
 import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
 import { LineSplitter } from "./lines.js";
+import { mcpStateReporter } from "./mcp-state.js";
 import { createMessageDelivery } from "./message-delivery.js";
 import { modelInfo } from "./pi-model.js";
 import { pluginStateRelay } from "./plugin-state.js";
@@ -49,6 +50,7 @@ export default function pifiBridge(pi: any): void {
     }
   };
   const stateRelay = pluginStateRelay(pi.events, rawSend);
+  const mcp = mcpStateReporter(pi, () => ctx, rawSend);
   const channel = createAgentChannel({
     send: rawSend,
     getContext: () => ctx,
@@ -96,6 +98,7 @@ export default function pifiBridge(pi: any): void {
       s.on("connect", () => {
         channel.onConnect();
         stateRelay.flush();
+        mcp.flush();
       });
       s.on("error", () => {
         channel.onDisconnect();
@@ -188,6 +191,7 @@ export default function pifiBridge(pi: any): void {
       }
       sendModelState(ctx);
       channel.announce();
+      mcp.start();
     });
     pi.on("model_select", (_event: any, ctx: any) => sendModelState(ctx));
     pi.on("thinking_level_select", (_event: any, ctx: any) => sendModelState(ctx));
@@ -203,6 +207,7 @@ export default function pifiBridge(pi: any): void {
       if (event?.source === "interactive") channel.noteHumanInput();
     });
     pi.on("session_shutdown", () => {
+      mcp.stop();
       snapshotRegistered = false;
       removeSnapshot();
       delivery.close();

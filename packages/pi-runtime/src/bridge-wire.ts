@@ -209,6 +209,34 @@ export function parsePluginState(raw: unknown): { key: string; value: unknown } 
   return { key, value };
 }
 
+export const McpStateFrame = z.object({
+  type: z.literal("mcp_state"),
+  builtin: z.boolean(),
+  starting: z.boolean(),
+  servers: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        kind: z.enum(["stdio", "http"]),
+        enabled: z.boolean(),
+        exposure: z.string().max(40),
+        tools: z.number().int().min(0).max(10000),
+        oauth: z.boolean(),
+        source: z.enum(["user", "project", "extension"]),
+      }),
+    )
+    .max(64),
+});
+export type McpState = Omit<z.infer<typeof McpStateFrame>, "type">;
+
+/** An `mcp_state` record from a bridge, or null when malformed. */
+export function parseMcpState(raw: unknown): McpState | null {
+  const parsed = McpStateFrame.safeParse(raw);
+  if (!parsed.success) return null;
+  const { type: _type, ...state } = parsed.data;
+  return state;
+}
+
 /** Scripts mirror these records without importing workspace packages. Unknown records stay native. */
 export function parseBridgeRecord(
   record: unknown,

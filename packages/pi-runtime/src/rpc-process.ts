@@ -13,6 +13,7 @@ import {
   type BridgeRequestOptions,
   BridgeRequests,
   parseBridgeRecord,
+  parseMcpState,
   parsePluginState,
   validateAgentResult,
 } from "./bridge-wire.js";
@@ -398,6 +399,11 @@ export class PiRpcProcess extends EventEmitter {
             this.bridgeConnected = true;
             // Legacy bridges can still report dialogs, but cannot originate agent requests.
             if (!this.bridgeOrigin) this.bridgeOrigin = socket;
+          }
+          if ((msg as { type: string }).type === "mcp_state") {
+            const parsed = parseMcpState(msg);
+            if (parsed) this.emit("mcp_state", parsed);
+            return;
           }
           if ((msg as { type: string }).type === "plugin_state") {
             const parsed = parsePluginState(msg);
