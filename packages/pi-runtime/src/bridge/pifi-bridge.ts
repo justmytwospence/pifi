@@ -13,6 +13,7 @@ import { registerAgentTools } from "./agent-tools.js";
 import { LineSplitter } from "./lines.js";
 import { createMessageDelivery } from "./message-delivery.js";
 import { modelInfo } from "./pi-model.js";
+import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
 
@@ -38,16 +39,18 @@ export default function pifiBridge(pi: any): void {
   let dialogs = 0;
   let toolPolicy = false;
   let snapshotRegistered = false;
+  const rawSend = (record: unknown): boolean => {
+    try {
+      if (!socket || socket.destroyed || socket.connecting) return false;
+      socket.write(`${JSON.stringify(record)}\n`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const stateRelay = pluginStateRelay(pi.events, rawSend);
   const channel = createAgentChannel({
-    send: (record) => {
-      try {
-        if (!socket || socket.destroyed || socket.connecting) return false;
-        socket.write(`${JSON.stringify(record)}\n`);
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    send: rawSend,
     getContext: () => ctx,
     appendEntry: (customType, data) => pi.appendEntry(customType, data),
     mode: "rpc",
@@ -90,7 +93,10 @@ export default function pifiBridge(pi: any): void {
       });
       s.setEncoding("utf8");
       s.on("data", (chunk: string) => lines.push(chunk));
-      s.on("connect", () => channel.onConnect());
+      s.on("connect", () => {
+        channel.onConnect();
+        stateRelay.flush();
+      });
       s.on("error", () => {
         channel.onDisconnect();
         disabled = true;

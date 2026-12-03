@@ -212,6 +212,8 @@ export interface ManagedSessionEventMap {
   ui_resolved: [UiResolved];
   /** Raw bridge socket line. */
   bridge: [BridgeEvent];
+  /** A plugin published structured state on `pifi.state.v1` (value undefined clears the key). */
+  plugin_state: [{ key: string; value: unknown }];
   /** Direct lane: never serialized behind a prompt waiting on this request. */
   agent_request: [BridgeAgentRequest];
   bridge_features: [BridgeFeatures];
@@ -1222,6 +1224,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       }
       this.emit("ui_request", req);
     });
+    proc.on("plugin_state", (s: { key: string; value: unknown }) => this.emit("plugin_state", s));
     proc.on("bridge", (msg: BridgeEvent) => {
       this.emit("bridge", msg);
       if (msg.type === "ui_prompt_end") this.onPromptEnd(msg);

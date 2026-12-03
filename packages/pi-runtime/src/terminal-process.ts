@@ -22,6 +22,7 @@ import {
   type BridgeRequestOptions,
   BridgeRequests,
   parseBridgeRecord,
+  parsePluginState,
   validateAgentResult,
 } from "./bridge-wire.js";
 import { JsonlReader, writeJsonl } from "./jsonl.js";
@@ -603,6 +604,11 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           shutdown: this.shutdown,
         });
         return;
+      case "plugin_state": {
+        const parsed = parsePluginState(rec);
+        if (parsed) this.emit("plugin_state", parsed);
+        return;
+      }
       default:
         if (
           rec.type === "pifi_native" &&

@@ -31,6 +31,7 @@ import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from ".
 import { LineSplitter } from "./lines.js";
 import { createMessageDelivery } from "./message-delivery.js";
 import { modelInfo } from "./pi-model.js";
+import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
 import { shortSocketPath } from "./socket-paths.js";
@@ -234,6 +235,10 @@ export default function pifiTerminal(pi: any): void {
     }
   };
 
+  const stateRelay = pluginStateRelay(pi.events, (frame) => {
+    send(frame);
+    return true;
+  });
   const sendModelState = () =>
     send({
       type: "model_state",
@@ -846,6 +851,7 @@ export default function pifiTerminal(pi: any): void {
       sendQueue();
       sendLeaf();
     }
+    stateRelay.flush();
     for (const p of pending.values()) send(p.request);
   };
 

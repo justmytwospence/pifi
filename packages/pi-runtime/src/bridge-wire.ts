@@ -185,6 +185,30 @@ function checkSize(record: unknown): void {
     throw new PiFiError("invalid_request", "Bridge frame exceeds 128 KiB");
 }
 
+export const PluginStateFrame = z.object({
+  type: z.literal("plugin_state"),
+  key: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
+  value: z.unknown().optional(),
+});
+const PLUGIN_STATE_MAX_BYTES = 64 * 1024;
+
+/** A `plugin_state` record from a bridge, or null when malformed or larger than 64 KiB. */
+export function parsePluginState(raw: unknown): { key: string; value: unknown } | null {
+  const parsed = PluginStateFrame.safeParse(raw);
+  if (!parsed.success) return null;
+  const { key, value } = parsed.data;
+  try {
+    if (
+      value !== undefined &&
+      Buffer.byteLength(JSON.stringify(value), "utf8") > PLUGIN_STATE_MAX_BYTES
+    )
+      return null;
+  } catch {
+    return null;
+  }
+  return { key, value };
+}
+
 /** Scripts mirror these records without importing workspace packages. Unknown records stay native. */
 export function parseBridgeRecord(
   record: unknown,
