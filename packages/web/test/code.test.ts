@@ -42,6 +42,7 @@ import {
   navRowCount,
   newSessionDefaults,
   newSessionProject,
+  noQueueReason,
   orderProjectsForScope,
   outputPreview,
   parseClientCommand,
@@ -1615,6 +1616,20 @@ describe("prefillDecision", () => {
     expect(prefillDecision("  \n", "hi")).toBe("set");
     expect(prefillDecision("typing", "hi")).toBe("kept");
     expect(prefillDecision("", null)).toBe("none");
+  });
+});
+
+describe("noQueueReason", () => {
+  it("names the host's reason when its Pi is unusable", () => {
+    const caps = {
+      unsupported: [{ capability: "all", reason: "Pi 1.9.0 is outside the tested range" }],
+    } as never;
+    expect(noQueueReason(caps, "Mac")).toBe(
+      "Pi on Mac is unusable: Pi 1.9.0 is outside the tested range",
+    );
+  });
+  it("otherwise says the runtime has no queue", () => {
+    expect(noQueueReason({ unsupported: [] } as never, "Mac")).toMatch(/cannot queue/);
   });
 });
 

@@ -880,6 +880,19 @@ export function sendModes(
   };
 }
 
+/**
+ * Why nothing can be sent while Pi works: the host's own reason when its Pi is unusable (missing or
+ * outside the tested range), else the runtime simply has no queue.
+ */
+export function noQueueReason(
+  caps: RuntimeCapabilities | null | undefined,
+  hostName: string,
+): string {
+  const all = caps?.unsupported.find((u) => u.capability === "all");
+  if (all) return `Pi on ${hostName} is unusable: ${all.reason}`;
+  return "Pi is running and this runtime cannot queue messages; wait or stop the session";
+}
+
 export type SendMode = "prompt" | "steer" | "followUp";
 
 /** What Send does, and the other mode while Pi works when the runtime has both. */

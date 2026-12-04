@@ -69,6 +69,7 @@ import {
   isBusy,
   mergeCommands,
   modelSummary,
+  noQueueReason,
   parseClientCommand,
   piControlsAvailable,
   queuedMessages,
@@ -525,7 +526,7 @@ export function Composer({
     : commandProblem
       ? commandProblem
       : running && !primaryMode
-        ? "Pi is running and this runtime cannot queue messages; wait or stop the session"
+        ? noQueueReason(host?.capabilities, ctx.hostName)
         : noText && attachments.length > 0
           ? "Add a message to send with the images"
           : null;
