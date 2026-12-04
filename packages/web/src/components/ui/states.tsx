@@ -64,7 +64,7 @@ function Panel({
     <div
       role={role}
       className={cn(
-        "mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-10 text-center",
+        "m-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-10 text-center",
         className,
       )}
     >

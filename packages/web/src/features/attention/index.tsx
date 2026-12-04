@@ -298,7 +298,7 @@ export default function AttentionView() {
         {notes}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{list}</div>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         {selected && show !== "history" ? (
           <div className="mx-auto w-full max-w-[90ch] p-4">
             <AttentionRow item={selected} nav={nav} />

@@ -30,7 +30,12 @@ export function Card({
       className={cn("min-w-0 rounded-lg border border-border bg-surface p-4", className)}
     >
       {(title || actions) && (
-        <div className="mb-3 flex min-w-0 flex-wrap items-start gap-2">
+        <div
+          className={cn(
+            "mb-3 flex min-w-0 flex-wrap gap-2",
+            description ? "items-start" : "items-center",
+          )}
+        >
           <div className="min-w-0 flex-[1_1_12rem]">
             {title && (
               <h2 id={titleId} className="text-base font-semibold">
