@@ -138,7 +138,7 @@ describe("McpView", () => {
 
   it("says why a server is down", () => {
     view();
-    expect(screen.getByText("Needs sign-in", { selector: "span.basis-full" })).toBeTruthy();
+    expect(screen.getByText("Needs sign-in", { selector: "span.text-warning" })).toBeTruthy();
   });
 
   it("shows Pi's answer to Reconnect on the row", async () => {
@@ -179,6 +179,33 @@ describe("McpView", () => {
       expect(api.mcpSignInFinish).toHaveBeenCalledWith("s1", "inoreader", "f1", good),
     );
     expect((await screen.findByRole("status")).textContent).toContain("Signed in to inoreader");
+  });
+
+  it("lists servers by state and opens one to its tools", async () => {
+    api.mcp.mockResolvedValueOnce({
+      servers: [
+        {
+          name: "a",
+          description: "Server A",
+          tools: [
+            { name: "alpha_tool", description: "Does alpha" },
+            { name: "beta_tool", description: "Does beta" },
+          ],
+        },
+      ],
+    });
+    view(mcp);
+    expect(
+      screen.getAllByRole("heading").map((h) => h.textContent?.replace(/\d+$/, "").trim()),
+    ).toEqual(["Needs attention", "Connected", "Disabled"]);
+    const row = await screen.findByRole("button", { name: /^a/ });
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(row);
+    expect(screen.getByText("alpha_tool")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Search tools"), { target: { value: "beta" } });
+    expect(screen.queryByText("alpha_tool")).toBeNull();
+    expect(screen.getByText("beta_tool")).toBeTruthy();
+    expect(screen.queryByText("b")).toBeNull();
   });
 
   it("keeps the terminal hint for a host without the sign-in flow", () => {
