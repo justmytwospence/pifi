@@ -1,7 +1,8 @@
-# One branch preview (scripts/preview.sh): a throwaway coordinator from the branch's CI image
-# (:br-<slug>), pairing-only sign-in, its own data, at https://<slug>.pifi-dev.<domain>
-# (WireGuard/LAN only). Piped to `docker compose -p pifi-preview-<slug> -f -` on the NUC
-# with NAME, IMAGE, HOST and DIR in the environment.
+# One backend branch preview (scripts/preview.sh): the branch's CI image (:br-<slug>) as a
+# coordinator, pairing-only sign-in, at https://<slug>.pifi-dev.<domain> (WireGuard/LAN only),
+# seeded with a copy of the real backend's data, plus the NUC as a host under its real identity
+# (its own copy of the host database). Piped to `docker compose -p pifi-preview-<slug> -f -` on
+# the NUC with NAME, IMAGE, HOST, DIR, HOST_CONFIG, HOST_STATE and HOMELAB_DIR in the environment.
 services:
   coordinator:
     container_name: ${NAME}
@@ -22,7 +23,51 @@ services:
       - traefik.http.services.${NAME}.loadbalancer.server.port=7400
     volumes:
       - ${DIR}/data:/data
-    networks: [traefik]
+    networks: [traefik, preview]
+
+  # Like homelab's pifi-host (the NUC's real home and Pi), with the preview's config and state.
+  host:
+    container_name: ${NAME}-host
+    image: ${IMAGE}
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    deploy:
+      resources:
+        limits: { cpus: "4", memory: 8g }
+    user: root
+    entrypoint:
+      - /opt/host-home/enter.sh
+      - /usr/local/bin/node
+      - /app/packages/cli/dist/main.js
+      - host
+      - run
+      - --config
+      - ${HOST_CONFIG}
+      - --state-dir
+      - ${HOST_STATE}
+    hostname: NUC
+    working_dir: /home/spencer
+    healthcheck:
+      disable: true
+    depends_on:
+      coordinator:
+        condition: service_healthy
+    environment:
+      HOME: /home/spencer
+      PIFI_PI_BIN: /home/spencer/.local/bin/pi
+    volumes:
+      - /home/spencer:/home/spencer
+      - ${HOMELAB_DIR}/host-home/enter.sh:/opt/host-home/enter.sh:ro
+      - /usr/bin/zsh:/usr/bin/zsh:ro
+      - /usr/lib/x86_64-linux-gnu/zsh:/usr/lib/x86_64-linux-gnu/zsh:ro
+      - /usr/share/zsh:/usr/share/zsh:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/bin/docker:/usr/local/bin/docker:ro
+      - /usr/libexec/docker/cli-plugins:/usr/libexec/docker/cli-plugins:ro
+    networks: [preview]
+
 networks:
   traefik:
     external: true
+  preview: {}

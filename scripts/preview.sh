@@ -4,12 +4,18 @@
 #             https://<slug>.pifi.spencerboucher.com, against the one real backend and signed
 #             in like pifi.spencerboucher.com. It acts on real data. The default when the
 #             branch changes only packages/web/, docs/, site/ or top-level *.md.
-#   backend   a throwaway coordinator per branch on the NUC, from the branch's CI image
-#             (:br-<slug>), at https://<slug>.pifi-dev.spencerboucher.com, with pairing-only
-#             sign-in and its own data, plus a host agent on this Mac running this checkout's
-#             build (launchd com.pifi.host.pv-<slug>).
+#   backend   a coordinator per branch on the NUC, from the branch's CI image (:br-<slug>), at
+#             https://<slug>.pifi-dev.spencerboucher.com with pairing-only sign-in, seeded with a
+#             copy of the real backend's data (projects, sessions, transcripts), plus the NUC
+#             (the branch image) and this Mac (this checkout's build, launchd
+#             com.pifi.host.pv-<slug>) as hosts under their real identities, each on a copy of
+#             its host database. The copy keeps to itself: no push, dispatch paused, automations
+#             off, projects start no sessions and remove no worktrees, and sessions working in
+#             the real backend sleep. Continue a session in a preview only when it is not running
+#             in the real backend: both would write its Pi session file.
 #
-#   scripts/preview.sh up [--frontend|--backend] [branch]   deploy the pushed branch (default: the current one)
+#   scripts/preview.sh up [--frontend|--backend] [--reseed] [branch]   deploy the pushed branch (default: the current one)
+#   scripts/preview.sh reseed [branch] copy the real backend's data into the backend preview again
 #   scripts/preview.sh pair [branch]   print a fresh single-use sign-in link (backend previews)
 #   scripts/preview.sh down [branch]   remove the preview (and its data and Mac host agent)
 #   scripts/preview.sh ls              list previews
@@ -19,7 +25,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
 
-usage() { sed -n '12,16s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+usage() { sed -n '/^#   scripts\/preview.sh /s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 setup() {
   BRANCH=${1:-$(git rev-parse --abbrev-ref HEAD)}
@@ -34,6 +40,8 @@ setup() {
   DIR="\$HOME/.local/share/pifi-previews/$SLUG" # expanded on the NUC
   CFG=$HOME/.config/pifi-preview/$SLUG
   STATE="$HOME/Library/Application Support/pifi-preview/$SLUG"
+  NUC_CFG="\$HOME/.config/pifi-preview/$SLUG" # expanded on the NUC
+  NUC_STATE="\$HOME/.local/state/pifi-preview/$SLUG"
   LABEL=com.pifi.host.pv-$SLUG
   PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
 }
@@ -84,6 +92,8 @@ up() {
     --frontend) mode=frontend; shift ;;
     --backend) mode=backend; shift ;;
   esac
+  local reseed=0
+  if [ "${1:-}" = --reseed ]; then reseed=1; shift; fi
   setup "$@"
   refuse_trunk
   require_pushed "$BRANCH"
@@ -97,23 +107,18 @@ up() {
   build_pid=$!
   wait_for_image "$SHA" "$BRANCH" "br-$SLUG"
 
+  wait "$build_pid" || { echo "pnpm build failed:" >&2; cat "$build_log" >&2; exit 1; }
+  if [ "$reseed" = 1 ] || [ ! -f "$CFG/.seeded" ]; then seed; fi
+
   step "Starting $NAME on $NUC"
-  ssh "$NUC" "mkdir -p $DIR/data && NAME=$NAME IMAGE=$IMAGE HOST=$HOST DIR=$DIR \
-    docker compose -p $NAME -f - up -d --wait" < deploy/preview.compose.yaml
+  compose_up
   REV=$(image_revision "$NAME")
   [ "$REV" = "$SHA" ] || { echo "$NAME runs $REV, expected $SHA" >&2; exit 1; }
   echo "$NAME runs $REV"
 
   step "Host agent on this Mac ($LABEL)"
-  wait "$build_pid" || { echo "pnpm build failed:" >&2; cat "$build_log" >&2; exit 1; }
-  if [ ! -f "$CFG/host.json" ]; then
-    local token
-    token=$(ssh "$NUC" "docker exec $NAME pifi pair host --json" | jq -r .token)
-    node packages/cli/dist/main.js host enroll --coordinator "$URL" --token "$token" \
-      --name "$(scutil --get LocalHostName)-$SLUG" --config "$CFG/host.json"
-  fi
   if [ -f "$PLIST" ]; then
-    launchctl kickstart -k "gui/$(id -u)/$LABEL"
+    launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/$(id -u)/$LABEL"
   else
     node packages/cli/dist/main.js host install-service --instance "pv-$SLUG" \
       --config "$CFG/host.json" --state-dir "$STATE"
@@ -122,12 +127,61 @@ up() {
   step "Preview ready"
   echo "$URL  (revision ${SHA:0:7})"
   report_tests
+  echo "Seeded from the real backend: continue a session here only when it is not running there."
   pair_link
+}
+
+compose_up() {
+  ssh "$NUC" "mkdir -p $DIR/data && NAME=$NAME IMAGE=$IMAGE HOST=$HOST DIR=$DIR \
+    HOST_CONFIG=$NUC_CFG/host.json HOST_STATE=$NUC_STATE HOMELAB_DIR=$HOMELAB \
+    docker compose -p $NAME -f - up -d --wait" < deploy/preview.compose.yaml
+}
+
+# seed: replace the preview's data with copies of the real backend's, which it only reads: the
+# coordinator database, and each host's database and identity (preview-seed.mjs keeps them inert).
+seed() {
+  step "Seeding $SLUG from the real backend"
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+  ssh "$NUC" "docker compose -p $NAME down 2>/dev/null; docker pull -q $IMAGE >/dev/null"
+  scp -q scripts/preview-seed.mjs "$NUC:/tmp/preview-seed-$SLUG.mjs"
+  ssh "$NUC" bash -s <<REMOTE
+set -euo pipefail
+SEED=/tmp/preview-seed-$SLUG.mjs
+cd $HOMELAB/pifi/data/backup
+docker exec pifi sh -c 'rm -f /data/backup/preview-$SLUG.db && pifi coordinator backup /data/backup/preview-$SLUG.db'
+rm -rf $DIR/data && mkdir -p $DIR/data
+docker run --rm -v $DIR/data:/data -v "\$PWD/preview-$SLUG.db:/backup.db:ro" $IMAGE coordinator restore /backup.db --data-dir /data
+rm -f preview-$SLUG.db $DIR/data/coordinator.db.bak-*
+docker run --rm --entrypoint node -v $DIR/data:/data -v "\$SEED:/seed.mjs:ro" $IMAGE /seed.mjs coordinator /data/coordinator.db
+rm -rf $NUC_STATE && mkdir -p $NUC_STATE $NUC_CFG
+docker exec -u 1000 pifi-host node /app/packages/cli/dist/main.js host backup --state-dir /home/spencer/.local/state/pifi $NUC_STATE/host.db
+docker run --rm --user 1000 --entrypoint node -v "$NUC_STATE:/state" -v "\$SEED:/seed.mjs:ro" $IMAGE /seed.mjs host /state/host.db
+docker run --rm --user 1000 --entrypoint node -v "\$HOME/.config/pifi:/real:ro" -v "$NUC_CFG:/out" -v "\$SEED:/seed.mjs:ro" $IMAGE /seed.mjs identity /real/host.json /out/host.json http://coordinator:7400
+rm -f "\$SEED"
+REMOTE
+  rm -rf "$STATE" "$CFG"
+  mkdir -p "$STATE" "$CFG"
+  # The real agent's own CLI copies its live database.
+  node "$HOME/Library/Application Support/pifi-app/packages/cli/dist/main.js" host backup \
+    --state-dir "$HOME/Library/Application Support/pifi" "$STATE/host.db"
+  node scripts/preview-seed.mjs host "$STATE/host.db"
+  node scripts/preview-seed.mjs identity "$HOME/.config/pifi/host.json" "$CFG/host.json" "$URL"
+  touch "$CFG/.seeded"
+}
+
+reseed() {
+  backend_exists || { echo "$SLUG has no backend preview; run up" >&2; exit 1; }
+  IMAGE=$(ssh "$NUC" "docker inspect $NAME --format '{{.Config.Image}}'")
+  seed
+  step "Starting $NAME on $NUC"
+  compose_up
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/$(id -u)/$LABEL"
+  echo "Reseeded $URL"
 }
 
 down() {
   step "Removing preview $SLUG"
-  ssh "$NUC" "docker compose -p $WEB_NAME down; docker compose -p $NAME down && rm -rf $DIR"
+  ssh "$NUC" "docker compose -p $WEB_NAME down; docker compose -p $NAME down && rm -rf $DIR $NUC_CFG $NUC_STATE"
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$PLIST"
   rm -rf "$CFG" "$STATE"
@@ -176,6 +230,7 @@ cmd=${1:-}
 case "$cmd" in
   up) up "$@" ;;
   pair) setup "$@"; refuse_trunk; pair_link ;;
+  reseed) setup "$@"; refuse_trunk; reseed ;;
   down) setup "$@"; down ;;
   ls) ls_previews ;;
   prune) prune ;;
