@@ -97,6 +97,7 @@ import { archiveWithUndo, clearNeedsInput } from "./rowActions";
 import { useSessionActions } from "./SessionActions";
 import { useSelectedScope } from "./scopes";
 import { shortActivity } from "./sessionListPresentation";
+import { useSettledOrder } from "./settledOrder";
 import { useArchivedSessions } from "./useArchivedSessions";
 
 interface NavPrefs {
@@ -205,7 +206,7 @@ export function Navigator({
     where,
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: navOpts is rebuilt each render from these
-  const list = useMemo(
+  const liveList = useMemo(
     () => buildSessionList(navInput, { ...navOpts, filter: prefs.filter, keepId: selectedId }),
     [
       navInput,
@@ -222,6 +223,22 @@ export function Navigator({
       where?.kind === "client" ? where.hostId : undefined,
     ],
   );
+  // Rows keep their place while two of them trade it back and forth; see useSettledOrder.
+  const list = useSettledOrder(
+    liveList,
+    JSON.stringify([
+      prefs.filter,
+      prefs.query,
+      groupBy,
+      prefs.showSubagents,
+      sort,
+      prefs.needsInputFirst,
+      scope?.id ?? null,
+      where?.kind ?? null,
+      where?.id ?? null,
+      where?.kind === "client" ? where.hostId : null,
+    ]),
+  );
   // Count matching session IDs, excluding an open row kept only for context.
   // biome-ignore lint/correctness/useExhaustiveDependencies: navOpts is rebuilt each render from these
   const counts = useMemo(() => {
@@ -229,13 +246,13 @@ export function Navigator({
     for (const f of FILTER_VALUES) {
       out[f] = navRowCount(
         f === prefs.filter
-          ? list
+          ? liveList
           : buildSessionList(navInput, { ...navOpts, groupBy: "none", filter: f }),
       );
     }
     return out;
-  }, [list]);
-  const latestNeedsInput = useMemo(() => navNeedsInput(list).first, [list]);
+  }, [liveList]);
+  const latestNeedsInput = useMemo(() => navNeedsInput(liveList).first, [liveList]);
   const navigate = useNavigate();
   const viewItems: (MenuItem | MenuHeading | "separator")[] = [
     { id: "group-heading", heading: "Group by" },
