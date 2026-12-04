@@ -114,6 +114,12 @@ html[data-density="comfortable"] {
   }
 }
 
+/* Stronger tints for the words that changed inside a changed line; derived, so every theme has them. */
+[data-scheme] {
+  --pifi-diff-add-strong: color-mix(in oklab, var(--pifi-success) 30%, var(--pifi-diff-add));
+  --pifi-diff-del-strong: color-mix(in oklab, var(--pifi-danger) 30%, var(--pifi-diff-del));
+}
+
 @theme inline {
   --color-bg: var(--pifi-bg);
   --color-surface: var(--pifi-surface);
@@ -141,6 +147,8 @@ html[data-density="comfortable"] {
   --color-diff-add: var(--pifi-diff-add);
   --color-diff-del: var(--pifi-diff-del);
   --color-diff-hunk: var(--pifi-diff-hunk);
+  --color-diff-add-strong: var(--pifi-diff-add-strong);
+  --color-diff-del-strong: var(--pifi-diff-del-strong);
   --color-overlay: var(--pifi-overlay);
   --shadow-pop: var(--pifi-shadow);
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
