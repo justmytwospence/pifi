@@ -579,35 +579,42 @@ test.describe("desktop coding view", () => {
   });
 
   test(
-    "the Changes tab lists commits and narrows the diff",
+    "the History tab draws the graph and shows a commit",
     { tag: "@smoke" },
     async ({ page, state }, info) => {
       test.skip(viewportOf(info) !== "desktop", "Desktop only");
       await page.goto(`/code/${state.sessions.long}`);
       const inspector = page.getByTestId("inspector");
-      await inspector.getByRole("tab", { name: /Changes/ }).click();
-      const list = inspector.getByRole("list", { name: "Commits" });
-      const all = list.getByRole("button", { name: /^All changes/ });
-      await expect(all).toHaveAttribute("aria-current", "true");
-      const divider = inspector.getByRole("separator", {
-        name: "Resize commit list",
-      });
+      await inspector.getByRole("tab", { name: /History/ }).click();
+      const list = inspector.getByRole("list", { name: "Commit graph" });
+      const rows = list.getByRole("button");
+      await expect(rows.first()).toBeVisible();
+      const divider = inspector.getByRole("separator", { name: "Resize commit graph" });
       const before = Number(await divider.getAttribute("aria-valuenow"));
       await divider.focus();
       await page.keyboard.press("ArrowDown");
       await expect(divider).toHaveAttribute("aria-valuenow", String(before + 16));
       await divider.press("Enter");
-      const rows = list.getByRole("button");
-      const first = rows.filter({ hasNotText: /^(All changes|Uncommitted)/ }).first();
-      await expect(first).toBeVisible();
+      const first = rows.filter({ hasNotText: /^Uncommitted changes/ }).first();
       await first.click();
       await expect(first).toHaveAttribute("aria-current", "true");
-      await expect(inspector.getByText(/^Commit [0-9a-f]{7}/)).toBeVisible();
-      await all.click();
-      await expect(inspector.getByRole("heading", { name: /^Against / })).toBeVisible();
-      await expect(inspector.getByText(/^Commit [0-9a-f]{7}/)).toHaveCount(0);
+      const detail = inspector.getByRole("region", { name: "Commit details" });
+      await expect(detail).toBeVisible();
+      await expect(detail.getByRole("button", { name: "Copy SHA" })).toBeVisible();
     },
   );
+
+  test("Changes switches between all and uncommitted work", async ({ page, state }, info) => {
+    test.skip(viewportOf(info) !== "desktop", "Desktop only");
+    await page.goto(`/code/${state.sessions.long}`);
+    const inspector = page.getByTestId("inspector");
+    await inspector.getByRole("tab", { name: /Changes/ }).click();
+    const scope = inspector.getByRole("radiogroup", { name: "Changes scope" });
+    await scope.getByRole("radio", { name: /^Uncommitted/ }).click();
+    await expect(inspector.getByRole("heading", { name: "Uncommitted changes" })).toBeVisible();
+    await scope.getByRole("radio", { name: /^All changes/ }).click();
+    await expect(inspector.getByRole("heading", { name: /^Against / })).toBeVisible();
+  });
 
   test("review comments are batched into one follow-up", async ({ page, state, api }, info) => {
     const id = await createSession(api, state, `Review ${uid(info)}`, "hello review");

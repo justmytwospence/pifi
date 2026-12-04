@@ -15,10 +15,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHideBottomNav } from "../../app/chrome";
 import { DiffView } from "../../components/intent/DiffView";
 import { type DiffFile, parseUnifiedDiff } from "../../components/intent/diff";
+import { CountBadge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
-import { Splitter } from "../../components/ui/Splitter";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import {
   EmptyState,
   ErrorState,
@@ -30,7 +31,6 @@ import { TextArea } from "../../components/ui/TextArea";
 import { formatReviewFollowUp, type ReviewComment, useReviewComments } from "../../drafts";
 import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/time";
-import { useFilter } from "../../prefs";
 import { errorMessage, isApiError } from "../../sync/api";
 import { codeApi } from "./api";
 import {
@@ -123,6 +123,7 @@ export function useWorkspaceDiff(
 export function useWorkspaceCommits(
   ctx: SessionContext,
   refreshKey: string | null,
+  enabled = true,
 ): { log: LogResult | null; unsupported: boolean; error: unknown } {
   const wsId = ctx.workspace?.id ?? null;
   const connected = ctx.link === "connected";
@@ -131,7 +132,7 @@ export function useWorkspaceCommits(
   const [error, setError] = useState<unknown>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey triggers a refetch
   useEffect(() => {
-    if (!wsId || !connected) return;
+    if (!wsId || !connected || !enabled) return;
     const ac = new AbortController();
     codeApi
       .commits(wsId, ac.signal)
@@ -146,7 +147,7 @@ export function useWorkspaceCommits(
         else setError(e);
       });
     return () => ac.abort();
-  }, [wsId, connected, refreshKey]);
+  }, [wsId, connected, refreshKey, enabled]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear when the workspace changes
   useEffect(() => {
     setLog(null);
@@ -160,9 +161,9 @@ export function useWorkspaceCommits(
  * The Changes tab's scope: the scoped diff to show, and the commit list to pick it from. Exported
  * for tests.
  */
-export function useChangesScope(ctx: SessionContext, diff: WorkspaceDiff) {
+export function useChangesScope(ctx: SessionContext, diff: WorkspaceDiff, withCommits = true) {
   const [scope, setScope] = useState<DiffScope>("all");
-  const commits = useWorkspaceCommits(ctx, diff.fetchedAt);
+  const commits = useWorkspaceCommits(ctx, diff.fetchedAt, withCommits);
   const scoped = useWorkspaceDiff(ctx, scope, scope !== "all");
   const wsId = ctx.workspace?.id ?? null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the workspace changes
@@ -213,9 +214,6 @@ function ScopeRow({
   );
 }
 
-/** Height limits of the desktop commit list (px). */
-const COMMITS_HEIGHT = { min: 72, default: 224, max: 640 };
-
 /** The branch's commits as a picker: all changes, uncommitted work, or one commit. */
 function ScopePicker({
   log,
@@ -224,7 +222,6 @@ function ScopePicker({
   onScope,
   base,
   large,
-  resizable,
 }: {
   log: LogResult | null;
   unsupported: boolean;
@@ -232,10 +229,7 @@ function ScopePicker({
   onScope: (s: DiffScope) => void;
   base: string | null;
   large?: boolean;
-  /** Desktop: a fixed-height list with a divider below it to resize it. */
-  resizable?: boolean;
 }) {
-  const [height, setHeight] = useFilter<number>("changesCommitsHeight", COMMITS_HEIGHT.default);
   if (unsupported) {
     return <p className="text-xs text-muted">Update this host's agent to see commits.</p>;
   }
@@ -246,11 +240,7 @@ function ScopePicker({
       <h3 className="text-xs font-semibold text-subtle">{commitsHeading(log)}</h3>
       <ul
         aria-label="Commits"
-        className={cn(
-          "flex min-w-0 flex-col overflow-y-auto overscroll-contain",
-          !resizable && "max-h-56",
-        )}
-        style={resizable ? { maxHeight: height } : undefined}
+        className="flex max-h-56 min-w-0 flex-col overflow-y-auto overscroll-contain"
       >
         <ScopeRow
           title="All changes"
@@ -282,24 +272,12 @@ function ScopePicker({
       {log.truncated && (
         <p className="text-xs text-muted">Showing the latest {log.commits.length} commits.</p>
       )}
-      {resizable && (
-        <Splitter
-          orientation="horizontal"
-          label="Resize commit list"
-          value={height}
-          min={COMMITS_HEIGHT.min}
-          max={COMMITS_HEIGHT.max}
-          onChange={setHeight}
-          onReset={() => setHeight(COMMITS_HEIGHT.default)}
-          className="my-1"
-        />
-      )}
     </section>
   );
 }
 
 /** Parsed diff of one file: from the full patch, else fetched with `?file=`. */
-function useFileDiff(ctx: SessionContext, diff: WorkspaceDiff, path: string | null) {
+export function useFileDiff(ctx: SessionContext, diff: WorkspaceDiff, path: string | null) {
   const fromPatch = path ? diff.parsed.get(path) : undefined;
   const [fetched, setFetched] = useState<{ path: string; file: DiffFile | null } | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -345,7 +323,7 @@ export const STATUS_LABEL: Record<ChangedFile["status"], string> = {
   binary: "Binary",
 };
 
-function ChangedFileList({
+export function ChangedFileList({
   files,
   selected,
   onSelect,
@@ -708,7 +686,7 @@ function useCommentCounts(comments: ReviewComment[]) {
   }, [comments]);
 }
 
-function ChangesUnavailable({ ctx }: { ctx: SessionContext }) {
+export function ChangesUnavailable({ ctx }: { ctx: SessionContext }) {
   if (!ctx.workspace) {
     return (
       <UnsupportedCapability
@@ -775,7 +753,7 @@ export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: Wor
   const counts = useCommentCounts(review.comments);
   const [selected, setSelected] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null);
-  const { scope, setScope, commits, shown: diff, refresh } = useChangesScope(ctx, full);
+  const { scope, setScope, shown: diff, refresh } = useChangesScope(ctx, full, false);
   const files = diff.result?.files ?? [];
   const pick = (s: DiffScope) => {
     setScope(s);
@@ -794,13 +772,24 @@ export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: Wor
   }
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <ScopePicker
-        log={commits.log}
-        unsupported={commits.unsupported}
-        scope={scope}
-        onScope={pick}
-        base={full.result?.base ?? null}
-        resizable
+      <SegmentedControl
+        label="Changes scope"
+        value={scope === "uncommitted" ? "uncommitted" : "all"}
+        onChange={pick}
+        options={[
+          { value: "all", label: "All changes" },
+          {
+            value: "uncommitted",
+            label: "Uncommitted",
+            badge: (
+              <CountBadge
+                count={ctx.workspace.git.changedFiles}
+                label="uncommitted files"
+                tone="neutral"
+              />
+            ),
+          },
+        ]}
       />
       {diff.result && (
         <RefreshRow diff={diff} label={scopeLabel(scope, diff.result.base)} onRefresh={refresh} />

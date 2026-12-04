@@ -6,6 +6,8 @@ import type {
   GitHubLogs,
   GitHubMergeResult,
   GitHubViewResponse,
+  GraphResult,
+  GraphScope,
   ImportableSession,
   LogResult,
   McpSignIn,
@@ -178,6 +180,8 @@ export const codeApi = {
     ),
   commits: (workspaceId: string, signal?: AbortSignal) =>
     apiGet<LogResult>(`${w(workspaceId)}/commits`, undefined, signal),
+  graph: (workspaceId: string, q: { scope: GraphScope; limit: number }, signal?: AbortSignal) =>
+    apiGet<GraphResult>(`${w(workspaceId)}/graph`, { scope: q.scope, limit: q.limit }, signal),
   files: async (workspaceId: string, dir: string, signal?: AbortSignal) =>
     normalizeEntries(await apiGet<unknown>(`${w(workspaceId)}/files`, { dir }, signal)),
   file: async (workspaceId: string, path: string, signal?: AbortSignal) =>

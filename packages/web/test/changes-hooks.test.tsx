@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import type { DiffResult, LogResult } from "@pifi/protocol";
+import type { DiffResult, GraphResult, LogResult } from "@pifi/protocol";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/features/code/api", () => ({
-  codeApi: { diff: vi.fn(), commits: vi.fn() },
+  codeApi: { diff: vi.fn(), commits: vi.fn(), graph: vi.fn() },
 }));
 
 import { codeApi } from "../src/features/code/api";
@@ -14,10 +14,12 @@ import {
   type WorkspaceDiff,
 } from "../src/features/code/Changes";
 import type { SessionContext } from "../src/features/code/hooks";
+import { useWorkspaceGraph } from "../src/features/code/useWorkspaceGraph";
 import { ApiClientError } from "../src/sync/api";
 
 const diffApi = vi.mocked(codeApi.diff);
 const commitsApi = vi.mocked(codeApi.commits);
+const graphApi = vi.mocked(codeApi.graph);
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -62,6 +64,7 @@ const allDiff = (fetchedAt: string | null = null): WorkspaceDiff => ({
 beforeEach(() => {
   diffApi.mockReset();
   commitsApi.mockReset();
+  graphApi.mockReset();
   diffApi.mockResolvedValue(diffResult());
 });
 
@@ -71,6 +74,12 @@ describe("useWorkspaceCommits", () => {
     const { result } = renderHook(() => useWorkspaceCommits(context("w1"), null));
     await waitFor(() => expect(result.current.log).toEqual(log(SHA)));
     expect(result.current).toMatchObject({ unsupported: false, error: null });
+  });
+
+  it("does not fetch when disabled", async () => {
+    renderHook(() => useWorkspaceCommits(context("w1"), null, false));
+    await Promise.resolve();
+    expect(commitsApi).not.toHaveBeenCalled();
   });
 
   it("marks an old host agent as unsupported without reporting an error", async () => {
@@ -168,5 +177,64 @@ describe("useChangesScope", () => {
     commitsApi.mockResolvedValueOnce(log(OTHER));
     rerender({ fetchedAt: "t2" });
     await waitFor(() => expect(result.current.scope).toBe("all"));
+  });
+});
+
+const graphResult = (): GraphResult => ({
+  base: "main",
+  mergeBase: null,
+  head: { sha: SHA, branch: "dev" },
+  upstream: null,
+  refs: [],
+  commits: [
+    {
+      sha: SHA,
+      parents: [],
+      subject: "one",
+      body: "",
+      author: "Ada",
+      authoredAt: "2026-01-01T00:00:00Z",
+    },
+  ],
+  truncated: false,
+  uncommitted: 0,
+});
+
+const graphContext = (updatedAt: string) =>
+  ({
+    link: "connected",
+    workspace: { id: "w1", updatedAt },
+  }) as unknown as SessionContext;
+
+describe("useWorkspaceGraph", () => {
+  it("loads the graph while active", async () => {
+    graphApi.mockResolvedValue(graphResult());
+    const { result } = renderHook(() => useWorkspaceGraph(context("w1"), "branch", 200, true));
+    await waitFor(() => expect(result.current.graph).toEqual(graphResult()));
+    expect(graphApi).toHaveBeenCalledWith("w1", { scope: "branch", limit: 200 }, expect.anything());
+  });
+
+  it("does not fetch while inactive", async () => {
+    renderHook(() => useWorkspaceGraph(context("w1"), "branch", 200, false));
+    await Promise.resolve();
+    expect(graphApi).not.toHaveBeenCalled();
+  });
+
+  it("marks an old host agent as unsupported without an error", async () => {
+    graphApi.mockRejectedValue(new ApiClientError("unsupported_capability", "Too old", 501));
+    const { result } = renderHook(() => useWorkspaceGraph(context("w1"), "branch", 200, true));
+    await waitFor(() => expect(result.current.unsupported).toBe(true));
+    expect(result.current.error).toBeNull();
+  });
+
+  it("refetches when the workspace changes while active", async () => {
+    graphApi.mockResolvedValue(graphResult());
+    const { rerender } = renderHook(
+      ({ at }) => useWorkspaceGraph(graphContext(at), "branch", 200, true),
+      { initialProps: { at: "2026-01-01T00:00:00.000Z" } },
+    );
+    await waitFor(() => expect(graphApi).toHaveBeenCalledTimes(1));
+    rerender({ at: "2026-01-01T00:00:05.000Z" });
+    await waitFor(() => expect(graphApi).toHaveBeenCalledTimes(2));
   });
 });

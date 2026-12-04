@@ -9,6 +9,7 @@ import { ChangesTab, useWorkspaceDiff } from "./Changes";
 import type { InspectorTab } from "./context";
 import { ExtensionsDisclosure, Section, SessionFacts, TaskSection } from "./Details";
 import { FilesTab } from "./Files";
+import { HistoryTab } from "./History";
 import type { SessionContext } from "./hooks";
 import { hasMcp, McpView } from "./Mcp";
 import { GitHubStatus, PullRequest } from "./PullRequest";
@@ -28,7 +29,7 @@ export interface InspectorProps {
   hideTitle?: boolean;
 }
 
-/** Inspector: Changes, Files (read-only), Details (with the extensions) and PR. */
+/** Inspector: Changes, History (commit graph), Files (read-only), Details (with the extensions) and PR. */
 export function Inspector({
   ctx,
   github,
@@ -62,6 +63,7 @@ export function Inspector({
   }, [contributions, tab, onTab, mcp]);
   const panes: { id: InspectorTab; body: ReactNode; flush?: boolean }[] = [
     { id: "changes", body: <ChangesTab ctx={ctx} diff={diff} /> },
+    { id: "history", body: <HistoryTab ctx={ctx} active={visible && shown === "history"} /> },
     { id: "files", body: <FilesTab ctx={ctx} diff={diff} openPath={openPath} />, flush: true },
     {
       id: "task",
@@ -105,6 +107,7 @@ export function Inspector({
             label: "Changes",
             badge: <CountBadge count={changed} label="changed files" tone="neutral" />,
           },
+          { id: "history", label: "History" },
           { id: "files", label: "Files" },
           { id: "task", label: "Details" },
           ...(github.snapshot?.pullRequest ? [{ id: "pr", label: "PR" }] : []),
