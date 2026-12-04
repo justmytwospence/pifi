@@ -779,6 +779,36 @@ test.describe("desktop coding view", () => {
     await expect(page.getByTestId("conversation")).toBeVisible();
   });
 
+  test("a closed inspector leaves its tabs as icons on the right", async ({
+    page,
+    state,
+  }, info) => {
+    const compact = viewportOf(info) === "compact";
+    await page.goto(`/code/${state.sessions.long}`);
+    if (!compact) {
+      await page.getByRole("button", { name: "Hide inspector" }).click();
+      await expect(page.getByTestId("inspector")).toHaveCount(0);
+    }
+    const rail = page.getByTestId("inspector-rail");
+    await expect(rail).toBeVisible();
+    for (const name of ["Changes", "History", "Files", "Details"]) {
+      await expect(rail.getByRole("button", { name })).toBeVisible();
+    }
+    await rail.getByRole("button", { name: "Files" }).click();
+    const inspector = page.getByTestId("inspector");
+    await expect(inspector.getByRole("tab", { name: /Files/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    if (!compact) {
+      await expect(rail).toHaveCount(0);
+      await page.getByRole("button", { name: "Hide inspector" }).click();
+      await rail.getByRole("button", { name: "Expand inspector" }).click();
+      await expect(inspector).toBeVisible();
+      await expect(rail).toHaveCount(0);
+    }
+  });
+
   test("keyboard-only navigation through the navigator", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
     const nav = page.getByTestId("navigator");

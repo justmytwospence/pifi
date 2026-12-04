@@ -14,6 +14,8 @@ import { CodeContext, type CodeViewContext, type InspectorTab } from "./context"
 import { type DocRef, useDocuments, useSessionDocuments, workspaceRelative } from "./documents";
 import { type SessionContext, useElementWidth, useSessionContext } from "./hooks";
 import { Inspector } from "./Inspector";
+import { InspectorRail } from "./InspectorRail";
+import { useInspectorTabs } from "./inspectorTabs";
 import { COMPACT_NAVIGATOR_MAX, CONVERSATION_MIN, fitPanes } from "./model";
 import { Navigator } from "./Navigator";
 import { NewSessionFlow } from "./NewSession";
@@ -276,6 +278,10 @@ function SessionPanes({
     },
   };
 
+  // With the inspector closed (collapsed, or the drawer on compact), its tabs stay as icons.
+  const { tabs: inspectorTabs } = useInspectorTabs(ctx, github);
+  const showRail = !maximized && !showInspector;
+
   return (
     <CodeContext.Provider value={codeCtx}>
       <div className="absolute inset-0 flex min-w-0">
@@ -317,6 +323,9 @@ function SessionPanes({
               />
             </div>
           </>
+        )}
+        {showRail && (
+          <InspectorRail tabs={inspectorTabs} onOpen={openInspector} onExpand={inspector.toggle} />
         )}
       </div>
       {compact && (

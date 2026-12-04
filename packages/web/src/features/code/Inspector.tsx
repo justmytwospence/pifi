@@ -1,8 +1,7 @@
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { CountBadge } from "../../components/ui/Badge";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
-import { useContributions } from "../../sync/store";
 import { INSPECTOR_TAB_EVENT } from "../palette/useGlobalShortcuts";
 import { AdapterPanel } from "./AdapterPanel";
 import { adapterTabId } from "./adapterIdentity";
@@ -12,7 +11,8 @@ import { ExtensionsDisclosure, Section, SessionFacts, TaskSection } from "./Deta
 import { FilesTab } from "./Files";
 import { HistoryTab } from "./History";
 import type { SessionContext } from "./hooks";
-import { hasMcp, McpView, mcpCounts } from "./Mcp";
+import { useInspectorTabs } from "./inspectorTabs";
+import { McpView } from "./Mcp";
 import { GitHubStatus, PullRequest } from "./PullRequest";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
@@ -49,13 +49,7 @@ export function Inspector({
   const prefix = useId();
   // `?tab=extensions` (older links) is Details with its Extensions line open.
   const shown: InspectorTab = tab === "extensions" ? "task" : tab;
-  const allContributions = useContributions(ctx.session.id);
-  const contributions = useMemo(
-    () => allContributions.filter((p) => p.contribution?.placement === "session.panel"),
-    [allContributions],
-  );
-  const mcp = hasMcp(ctx.session);
-  const changed = ctx.workspace?.git.changedFiles ?? 0;
+  const { tabs: tabInfo, contributions, mcp } = useInspectorTabs(ctx, github);
   const [visited, setVisited] = useState<Set<InspectorTab>>(() => new Set([shown]));
   useEffect(() => setVisited((v) => (v.has(shown) ? v : new Set(v).add(shown))), [shown]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: discard previously mounted panes when changing sessions
@@ -65,43 +59,14 @@ export function Inspector({
       onTab("changes");
     if (tab === "mcp" && !mcp) onTab("changes");
   }, [contributions, tab, onTab, mcp]);
-  const failedChecks =
-    github.snapshot?.checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel").length ?? 0;
-  const tabs = [
-    {
-      id: "changes",
-      label: "Changes",
-      badge: <CountBadge count={changed} label="changed files" tone="neutral" />,
-    },
-    { id: "history", label: "History" },
-    { id: "files", label: "Files" },
-    { id: "task", label: "Details" },
-    ...(github.snapshot?.pullRequest
-      ? [
-          {
-            id: "pr",
-            label: "PR",
-            badge: <CountBadge count={failedChecks} label="failed checks" tone="danger" />,
-          },
-        ]
-      : []),
-    ...(mcp
-      ? [
-          {
-            id: "mcp",
-            label: "MCP",
-            badge: (
-              <CountBadge
-                count={ctx.session.mcp ? mcpCounts(ctx.session.mcp).down : 0}
-                label="MCP servers down"
-                tone="warning"
-              />
-            ),
-          },
-        ]
-      : []),
-    ...contributions.map((p) => ({ id: adapterTabId(p), label: p.title })),
-  ];
+  const tabs = tabInfo.map((t) => ({
+    id: t.id,
+    label: t.label,
+    badge:
+      t.count !== undefined ? (
+        <CountBadge count={t.count} label={t.countLabel ?? ""} tone={t.tone} />
+      ) : undefined,
+  }));
   const tabIds = tabs.map((t) => t.id).join("\n");
   // Alt+] and Alt+[ step through the tabs while the inspector is shown.
   useEffect(() => {
