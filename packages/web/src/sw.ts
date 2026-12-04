@@ -25,14 +25,21 @@ self.addEventListener("activate", (event) => {
 
 const NO_SPA_FALLBACK = /^\/(api|ws|adapter-frames|healthz|readyz)(\/|$)/;
 
-// Network first for navigations; fall back to the precached shell when offline.
+// Network first for navigations; fall back to the precached shell when offline, and when the
+// server answers with an error (a deploy recreating the web container, a proxy without its
+// upstream) so a refresh never lands on a bare 404 or 502 page.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.mode !== "navigate") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || NO_SPA_FALLBACK.test(url.pathname)) return;
+  const shell = async (res?: Response) =>
+    (await matchPrecache("/index.html")) ?? res ?? Response.error();
   event.respondWith(
-    fetch(req).catch(async () => (await matchPrecache("/index.html")) ?? Response.error()),
+    fetch(req).then(
+      (res) => (res.status === 404 || res.status >= 500 ? shell(res) : res),
+      () => shell(),
+    ),
   );
 });
 
