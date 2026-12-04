@@ -95,9 +95,9 @@ describe("doctor", () => {
           nodeVersion: "22.1.0",
           detectPi: async () => ({
             ...okPi,
-            version: "1.8.0",
+            version: "1.9.0",
             compatible: false,
-            reason: "Pi 1.8.0 is outside the tested range >=1.4.0 <1.8.0",
+            reason: "Pi 1.9.0 is outside the tested range >=1.4.0 <1.9.0",
           }),
         },
         HOST,
@@ -106,7 +106,7 @@ describe("doctor", () => {
     );
     const byName = Object.fromEntries(results.map((r) => [r.name, r]));
     expect(byName["Node.js"]?.status).toBe("FAIL");
-    expect(byName.Pi).toMatchObject({ status: "FAIL", detail: expect.stringContaining("1.8.0") });
+    expect(byName.Pi).toMatchObject({ status: "FAIL", detail: expect.stringContaining("1.9.0") });
     expect(byName.Coordinator?.status).toBe("FAIL");
     expect(byName["Client credential"]?.status).toBe("WARN");
     expect(printDoctor(ctx, results)).toBe(1);

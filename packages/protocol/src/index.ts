@@ -30,7 +30,7 @@ export const PROTOCOL_VERSION = 1;
 export const WEB_API_LEVEL = 7;
 /** Oldest web app API level the coordinator still serves. Raise it when the coordinator drops or changes what older web apps use. */
 export const MIN_WEB_API_LEVEL = 2;
-export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.8.0";
+export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.9.0";
 export const DEFAULT_PORT = 7400;
 export const MARKERS = {
   done: "PIFI: DONE",

@@ -145,7 +145,7 @@ export const SESSION_LIVE_CONFLICT = "Session already live on this host";
 
 /** Potential A.1 support; actual protection still requires a live configure receipt. */
 export function supportsAgentBridge(version: string | null | undefined): boolean {
-  return typeof version === "string" && /^1\.[5-7]\.\d+$/.test(version);
+  return typeof version === "string" && /^1\.[5-8]\.\d+$/.test(version);
 }
 
 /** What a session the previous agent lost becomes: mid-turn work is interrupted, idle is stopped. */
@@ -1214,7 +1214,7 @@ export class SessionSupervisor {
     )
       throw new PiFiError(
         "unsupported_capability",
-        "Required policies need Pi >=1.5.0 <1.8.0 and a negotiated policy broker",
+        "Required policies need Pi >=1.5.0 <1.9.0 and a negotiated policy broker",
       );
   }
 
