@@ -1,9 +1,21 @@
 import type { GitHubLogs } from "@pifi/protocol";
+import {
+  ArrowRight,
+  CircleCheck,
+  CircleDashed,
+  CircleMinus,
+  CircleSlash,
+  CircleX,
+  GitBranch,
+  Loader,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/intent/Markdown";
+import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/Overlay";
 import { toast } from "../../components/ui/Toast";
+import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { errorMessage, isApiError } from "../../sync/api";
 import { codeApi } from "./api";
@@ -18,7 +30,34 @@ import {
 } from "./githubLogic";
 import { type SessionContext, useNow } from "./hooks";
 import { composerBlockReason, isBusy, sendModes } from "./model";
+import {
+  CHECK_LABEL,
+  checkDuration,
+  checkSummary,
+  groupChecks,
+  mergeChip,
+  prStateChip,
+  reviewChip,
+  threadsByFile,
+} from "./prView";
 import type { PullRequestState } from "./usePullRequest";
+
+const CHECK_ICON = {
+  pass: CircleCheck,
+  fail: CircleX,
+  cancel: CircleSlash,
+  pending: Loader,
+  skipping: CircleMinus,
+  unknown: CircleDashed,
+} as const;
+const CHECK_TONE = {
+  pass: "text-success",
+  fail: "text-danger",
+  cancel: "text-muted",
+  pending: "text-warning",
+  skipping: "text-subtle",
+  unknown: "text-subtle",
+} as const;
 
 function ExternalLink({ url, children }: { url: string; children: React.ReactNode }) {
   return (
@@ -292,22 +331,33 @@ export function PullRequest({
       )}
       {pr && snapshot && (
         <>
-          <h3 className="text-sm font-semibold">
-            <ExternalLink url={pr.url}>
-              #{pr.number} {cleanGitHubText(pr.title)}
-            </ExternalLink>
-          </h3>
-          <p className="text-xs break-words">
-            {pr.state}
-            {pr.isDraft ? " · Draft" : ""} · {pr.mergeable} · {pr.mergeStateStatus} ·{" "}
-            {pr.reviewDecision ?? "No review decision"}
-          </p>
-          <p className="text-xs break-words">
-            {pr.headRepository ?? "Unknown head repository"} · {pr.headRefName} → {pr.baseRefName}
-          </p>
-          <p className="text-xs break-all">
-            Head SHA: <code>{pr.headRefOid}</code>
-          </p>
+          <header className="flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3">
+            <h3 className="text-sm font-semibold">
+              <ExternalLink url={pr.url}>
+                #{pr.number} {cleanGitHubText(pr.title)}
+              </ExternalLink>
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
+              {[prStateChip(pr), reviewChip(pr), mergeChip(pr)].map((c) => (
+                <Badge key={c.label} tone={c.tone}>
+                  {c.label}
+                </Badge>
+              ))}
+              {pr.autoMergeEnabled && <Badge tone="info">Auto-merge on</Badge>}
+            </div>
+            <p className="flex min-w-0 flex-wrap items-center gap-1 font-mono text-xs text-muted">
+              <GitBranch aria-hidden className="size-3.5" />
+              <span className="break-all">{pr.headRefName}</span>
+              <ArrowRight aria-hidden className="size-3.5" />
+              <span className="break-all">{pr.baseRefName}</span>
+              {pr.headRepository && pr.headRepository !== snapshot.repository && (
+                <span className="break-all">({pr.headRepository})</span>
+              )}
+            </p>
+            <p className="text-xs break-all text-muted">
+              Head <code className="select-all">{pr.headRefOid}</code>
+            </p>
+          </header>
           {(!snapshot.checksComplete || !snapshot.threadsComplete || snapshot.truncated) && (
             <p className="text-sm text-warning">
               Partial data: {!snapshot.checksComplete ? "checks incomplete. " : ""}
@@ -316,7 +366,14 @@ export function PullRequest({
             </p>
           )}
           <section aria-label="Checks" className="flex flex-col gap-2">
-            <h4 className="text-sm font-semibold">Checks</h4>
+            <h4 className="flex items-baseline gap-2 text-sm font-semibold">
+              Checks
+              {snapshot.checks.length > 0 && (
+                <span className="text-xs font-normal text-muted">
+                  {checkSummary(snapshot.checks)}
+                </span>
+              )}
+            </h4>
             {!snapshot.checks.length && (
               <p className="text-sm text-muted">
                 {snapshot.checksComplete
@@ -324,30 +381,67 @@ export function PullRequest({
                   : "Checks are unavailable, not confirmed empty."}
               </p>
             )}
-            <ul className="flex flex-col gap-2">
-              {snapshot.checks.map((c) => (
-                <li key={c.id} className="text-sm break-words">
-                  {c.link ? (
-                    <ExternalLink url={c.link}>{cleanGitHubText(c.name)}</ExternalLink>
-                  ) : (
-                    cleanGitHubText(c.name)
-                  )}{" "}
-                  · {c.bucket} ({cleanGitHubText(c.state)})
-                  {c.workflow && (
-                    <p className="text-xs text-muted">
-                      {cleanGitHubText(c.workflow)}
-                      {c.event ? ` · ${cleanGitHubText(c.event)}` : ""}
-                    </p>
-                  )}
-                  {c.description && (
-                    <p className="text-xs text-muted">{cleanGitHubText(c.description)}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
+            {groupChecks(snapshot.checks).map((g) => (
+              <details
+                key={g.bucket}
+                open={g.bucket !== "pass" && g.bucket !== "skipping"}
+                className="min-w-0"
+              >
+                <summary className="cursor-pointer text-xs font-medium text-muted">
+                  {CHECK_LABEL[g.bucket]} ({g.checks.length})
+                </summary>
+                <ul className="mt-1 flex flex-col">
+                  {g.checks.map((c) => {
+                    const Icon = CHECK_ICON[c.bucket];
+                    const took = checkDuration(c);
+                    return (
+                      <li key={c.id} className="flex min-w-0 items-start gap-2 py-1 text-sm">
+                        <Icon
+                          aria-hidden
+                          className={cn(
+                            "mt-0.5 size-4 shrink-0",
+                            CHECK_TONE[c.bucket],
+                            c.bucket === "pending" && "animate-spin",
+                          )}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="break-words">
+                            {c.link ? (
+                              <ExternalLink url={c.link}>{cleanGitHubText(c.name)}</ExternalLink>
+                            ) : (
+                              cleanGitHubText(c.name)
+                            )}
+                          </div>
+                          {(c.workflow || c.description) && (
+                            <p className="text-xs break-words text-muted">
+                              {[
+                                c.workflow
+                                  ? `${cleanGitHubText(c.workflow)}${c.event ? ` · ${cleanGitHubText(c.event)}` : ""}`
+                                  : null,
+                                c.description ? cleanGitHubText(c.description) : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          )}
+                        </div>
+                        {took && (
+                          <span className="shrink-0 text-xs text-muted tabular-nums">{took}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            ))}
           </section>
           <section aria-label="Open review threads" className="flex flex-col gap-2">
-            <h4 className="text-sm font-semibold">Open review threads</h4>
+            <h4 className="flex items-baseline gap-2 text-sm font-semibold">
+              Open review threads
+              {snapshot.threads.length > 0 && (
+                <span className="text-xs font-normal text-muted">{snapshot.threads.length}</span>
+              )}
+            </h4>
             {!snapshot.threads.length && (
               <p className="text-sm text-muted">
                 {snapshot.threadsComplete
@@ -355,27 +449,43 @@ export function PullRequest({
                   : "Review threads are unavailable, not confirmed empty."}
               </p>
             )}
-            {snapshot.threads.map((t) => (
-              <article key={t.id} className="rounded-xl bg-surface p-3 text-sm">
-                <p className="break-words font-mono text-xs">
-                  {cleanGitHubText(t.path ?? "Unknown file")}
-                  {t.line ? `:${t.startLine ? `${t.startLine}–` : ""}${t.line}` : ""}
-                  {t.side ? ` (${t.side})` : ""}
-                  {t.isOutdated ? " · Outdated" : ""}
-                </p>
-                {t.comments.map((c) => (
-                  <div key={c.id} className="mt-2">
-                    <ExternalLink url={c.url}>
-                      {cleanGitHubText(c.author ?? "Unknown author")}
-                    </ExternalLink>
-                    <Markdown text={cleanGitHubText(c.body)} variant="dense" />
-                    {c.bodyTruncated && <p className="text-warning text-xs">Comment truncated.</p>}
-                  </div>
-                ))}
-                {!t.commentsComplete && (
-                  <p className="text-warning text-xs">Thread comments incomplete.</p>
-                )}
-              </article>
+            {threadsByFile(snapshot.threads).map((g) => (
+              <details key={g.path || "unknown"} open className="min-w-0">
+                <summary className="cursor-pointer truncate font-mono text-xs text-muted">
+                  {cleanGitHubText(g.path || "Unknown file")} ({g.threads.length})
+                </summary>
+                <div className="mt-1 flex flex-col gap-2">
+                  {g.threads.map((t) => (
+                    <article key={t.id} className="rounded-xl bg-surface p-3 text-sm">
+                      <p className="break-words font-mono text-xs">
+                        {cleanGitHubText(t.path ?? "Unknown file")}
+                        {t.line ? `:${t.startLine ? `${t.startLine}–` : ""}${t.line}` : ""}
+                        {t.side ? ` (${t.side})` : ""}
+                        {t.isOutdated ? " · Outdated" : ""}
+                      </p>
+                      {t.comments.map((c) => (
+                        <div key={c.id} className="mt-2">
+                          <ExternalLink url={c.url}>
+                            {cleanGitHubText(c.author ?? "Unknown author")}
+                          </ExternalLink>
+                          {c.createdAt && (
+                            <span className="ml-1 text-xs text-muted">
+                              {formatRelative(c.createdAt)}
+                            </span>
+                          )}
+                          <Markdown text={cleanGitHubText(c.body)} variant="dense" />
+                          {c.bodyTruncated && (
+                            <p className="text-warning text-xs">Comment truncated.</p>
+                          )}
+                        </div>
+                      ))}
+                      {!t.commentsComplete && (
+                        <p className="text-warning text-xs">Thread comments incomplete.</p>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </details>
             ))}
           </section>
           <div className="flex flex-wrap gap-2">
