@@ -33,6 +33,28 @@ const rest = {
 };
 
 describe("transcript rows", () => {
+  it("keeps warnings readable without a live MCP capability", () => {
+    for (const text of [
+      "tool-gate policy diagnostics: bad config",
+      "MCP servers need attention:\n  docs: needs sign-in",
+    ]) {
+      const item: TranscriptItem = {
+        id: "n",
+        sessionId: "s",
+        order: 1,
+        at,
+        kind: "notice",
+        data: { level: "warning", text },
+      };
+      const html = renderToStaticMarkup(
+        <MemoryRouter>
+          <TimelineRow entry={entry(item)} {...rest} />
+        </MemoryRouter>,
+      );
+      expect(html).toContain(text.split(":")[0]);
+      expect(html).not.toContain(">Reconnect<");
+    }
+  });
   it("shows a finished command as one closed line", () => {
     const html = renderToStaticMarkup(<ToolRow data={tool({})} stream={null} sessionId="s" />);
     expect(html).toContain('data-testid="tool-row"');

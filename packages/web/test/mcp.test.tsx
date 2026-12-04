@@ -15,7 +15,7 @@ vi.mock("../src/features/code/api", () => ({ codeApi: api }));
 
 import { CodeContext } from "../src/features/code/context";
 import type { SessionContext } from "../src/features/code/hooks";
-import { hasMcp, McpChip, McpView, mcpCounts } from "../src/features/code/Mcp";
+import { hasMcp, McpChip, McpServerList, McpView, mcpCounts } from "../src/features/code/Mcp";
 
 afterEach(() => {
   cleanup();
@@ -66,6 +66,38 @@ describe("McpChip", () => {
       </CodeContext.Provider>,
     );
     expect(container.textContent).toBe("");
+  });
+});
+
+describe("inline server recovery", () => {
+  it("retries only the selected disconnected server and reports its result", async () => {
+    let finish!: (value: unknown) => void;
+    api.mcpAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const ctx = { session: session(), link: "connected" } as unknown as SessionContext;
+    const view = render(<McpServerList ctx={ctx} onlyDisconnected />);
+    expect(screen.queryByText("a")).toBeNull();
+    expect(screen.getByText("b")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Reconnect" }) as HTMLButtonElement;
+    expect(button.className).toContain("min-h-11");
+    fireEvent.click(button);
+    expect(api.mcpAction).toHaveBeenCalledWith("s1", "b", "reconnect");
+    expect(button.disabled).toBe(true);
+    finish({ result: { outcome: { tone: "error", message: "Needs sign-in" } } });
+    expect((await screen.findByRole("alert")).textContent).toContain("Needs sign-in");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    const connected = {
+      ...mcp,
+      servers: mcp.servers.map((s) => (s.name === "b" ? { ...s, state: "connected" as const } : s)),
+    };
+    view.rerender(
+      <McpServerList ctx={{ ...ctx, session: session({ mcp: connected }) }} onlyDisconnected />,
+    );
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
   });
 });
 

@@ -537,6 +537,117 @@ describe("transcript timeline", () => {
     expect(entries.map((e) => (e.type === "item" ? (e.repeat ?? 1) : 0))).toEqual([3, 1, 1, 1]);
   });
 
+  it("groups alternating plain notices in first-occurrence order and keeps levels separate", () => {
+    const notice = (
+      id: string,
+      text: string,
+      level: "warning" | "info" = "warning",
+    ): TranscriptItem => ({
+      id,
+      sessionId: "ses_1",
+      order: Number(id.slice(1)),
+      at: T0,
+      kind: "notice",
+      data: { level, text },
+    });
+    const entries = buildTimeline(
+      [
+        notice("n1", "A"),
+        notice("n2", "B"),
+        notice("n3", "A"),
+        notice("n4", "B"),
+        notice("n5", "A", "info"),
+        notice("n6", "A", "info"),
+      ],
+      [],
+      [],
+    );
+    expect(entries.map((e) => [e.key, e.type === "item" ? e.repeat : undefined])).toEqual([
+      ["n1", 2],
+      ["n2", 2],
+      ["n5", 2],
+    ]);
+  });
+
+  it("groups changing MCP summaries using the newest content and the first key", () => {
+    const notice = (id: string, text: string): TranscriptItem => ({
+      id,
+      sessionId: "ses_1",
+      order: 1,
+      at: T0,
+      kind: "notice",
+      data: { level: "warning", text },
+    });
+    const latest = notice("n2", "  MCP servers need attention: beta");
+    const entries = buildTimeline(
+      [notice("n1", "MCP servers need attention: alpha"), latest],
+      [],
+      [],
+    );
+    expect(entries).toEqual([{ type: "item", key: "n1", item: latest, stream: null, repeat: 2 }]);
+    expect(
+      buildTimeline([notice("n1", "Other MCP servers need attention: alpha"), latest], [], []),
+    ).toHaveLength(2);
+  });
+
+  it("ends notice bursts at activity, streams and adapter notices", () => {
+    const notice = (
+      id: string,
+      data: Partial<Extract<TranscriptItem, { kind: "notice" }>["data"]> = {},
+    ): TranscriptItem => ({
+      id,
+      sessionId: "ses_1",
+      order: 1,
+      at: T0,
+      kind: "notice",
+      data: { level: "warning", text: "A", ...data },
+    });
+    const user: TranscriptItem = {
+      id: "user",
+      sessionId: "ses_1",
+      order: 1,
+      at: T0,
+      kind: "user",
+      data: { text: "go" },
+    };
+    const tool: TranscriptItem = {
+      id: "tool",
+      sessionId: "ses_1",
+      order: 1,
+      at: T0,
+      kind: "tool",
+      data: {
+        toolCallId: "tool",
+        name: "bash",
+        status: "ok",
+        args: {},
+        summary: "",
+        output: "",
+        startedAt: T0,
+        durationMs: 1,
+        card: null,
+        adapterId: null,
+      },
+    };
+    const items = [
+      notice("n1"),
+      user,
+      notice("n2"),
+      tool,
+      notice("n3"),
+      notice("streamed"),
+      notice("n4"),
+      notice("card", { card: { t: "text", text: "card" } }),
+      notice("n5"),
+      notice("adapter", { adapterId: "gate" }),
+      notice("n6"),
+      notice("adapter2", { adapterId: "gate" }),
+    ];
+    const entries = buildTimeline(items, [stream("streamed", { text: "live" })], []);
+    expect(entries.map((e) => e.key)).toEqual(items.map((item) => item.id));
+    expect(entries.every((e) => e.type === "item" && e.repeat === undefined)).toBe(true);
+  });
+
   it("counts entries after the baseline", () => {
     const e = [{ key: "a" }, { key: "b" }, { key: "c" }];
     expect(countAfter(e, "a")).toBe(2);

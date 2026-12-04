@@ -47,7 +47,9 @@ import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
 import { useNow } from "./hooks";
+import { McpNoticeRecovery } from "./Mcp";
 import { UserMessageMenu } from "./MessageActions";
+import { isMcpAttentionNotice } from "./mcpNotice";
 import {
   entrySpacing,
   formatWorkSummary,
@@ -187,6 +189,11 @@ export function TimelineRow(props: TimelineRowProps & { quiet?: boolean }) {
           sessionId={props.sessionId}
           readOnly={props.interactionReadOnly}
         />
+      ) : isMcpAttentionNotice(item.data.text) ? (
+        <div className="min-w-0 space-y-2">
+          <NoticeItem level={item.data.level} text={item.data.text} repeat={entry.repeat ?? 1} />
+          <McpNoticeRecovery sessionId={props.sessionId} readOnly={props.interactionReadOnly} />
+        </div>
       ) : (
         <NoticeItem level={item.data.level} text={item.data.text} repeat={entry.repeat ?? 1} />
       );

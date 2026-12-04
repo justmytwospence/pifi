@@ -9,10 +9,11 @@ import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../sync/api";
+import { useSyncStore } from "../../sync/store";
 import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
-import type { SessionContext } from "./hooks";
+import { type SessionContext, useSessionContext } from "./hooks";
 import { isLive } from "./model";
 
 /** Servers connected, enabled (not disabled) and down (not connected). */
@@ -65,9 +66,6 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
   const mcp = session.mcp;
   const [detail, setDetail] = useState<SessionMcpDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [results, setResults] = useState<Record<string, RowResult | undefined>>({});
-  const [signingIn, setSigningIn] = useState<string | null>(null);
   const key = JSON.stringify(mcp);
   // biome-ignore lint/correctness/useExhaustiveDependencies: refetch when the servers change
   useEffect(() => {
@@ -85,98 +83,9 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
     };
   }, [session.id, key]);
   if (!mcp) return null;
-  const locked = session.readOnly || ctx.link !== "connected";
-  const setResult = (server: string, r: RowResult | undefined) =>
-    setResults((prev) => ({ ...prev, [server]: r }));
-  const reconnect = async (server: string) => {
-    setBusy(server);
-    setResult(server, undefined);
-    try {
-      const r = await codeApi.mcpAction(session.id, server, "reconnect");
-      const outcome = r.result?.outcome;
-      if (!outcome?.message) setResult(server, { tone: "info", text: "Pi did not answer." });
-      else if (outcome.tone === "error")
-        setResult(server, { tone: "error", text: outcome.message });
-      else if (outcome.tone === "success") toast.success(outcome.message);
-      else setResult(server, { tone: "info", text: outcome.message });
-    } catch (e) {
-      setResult(server, { tone: "error", text: errorMessage(e) });
-    } finally {
-      setBusy(null);
-    }
-  };
-  const login = async (server: string) => {
-    setBusy(server);
-    try {
-      toastOutcome(await codeApi.mcpAction(session.id, server, "login"));
-    } catch (e) {
-      toast.error(errorMessage(e));
-    } finally {
-      setBusy(null);
-    }
-  };
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
-      <ul className="flex flex-col gap-2">
-        {mcp.servers.map((s) => {
-          const meta = [s.tools > 0 ? `${s.tools} tools` : null, s.exposure]
-            .filter(Boolean)
-            .join(" · ");
-          const result = results[s.name];
-          return (
-            <li key={s.name} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-medium text-text">{s.name}</span>
-              <span className={STATE_TONE[s.state]}>{STATE_LABEL[s.state]}</span>
-              {meta && <span className="min-w-0 truncate text-xs text-muted">{meta}</span>}
-              {s.state === "not_connected" && (
-                <span className="ml-auto inline-flex items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    busy={busy === s.name}
-                    disabled={locked || signingIn === s.name}
-                    onClick={() => void reconnect(s.name)}
-                  >
-                    {busy === s.name ? "Reconnecting…" : "Reconnect"}
-                  </Button>
-                  {s.oauth && (mcp.signInFlow || mcp.signIn) && (
-                    <Button
-                      size="sm"
-                      variant={s.note === "Needs sign-in" ? "primary" : "ghost"}
-                      disabled={locked || busy === s.name || signingIn === s.name}
-                      onClick={() => (mcp.signInFlow ? setSigningIn(s.name) : void login(s.name))}
-                    >
-                      Sign in
-                    </Button>
-                  )}
-                </span>
-              )}
-              {s.state === "not_connected" && s.note && (
-                <span className="basis-full text-xs text-warning">{s.note}</span>
-              )}
-              {result && (
-                <span
-                  role={result.tone === "error" ? "alert" : "status"}
-                  className={cn(
-                    "basis-full text-xs break-words",
-                    result.tone === "error" ? "text-danger" : "text-muted",
-                  )}
-                >
-                  {result.text}
-                </span>
-              )}
-              {s.state === "not_connected" && s.oauth && !mcp.signIn && !mcp.signInFlow && (
-                <span className="basis-full text-xs text-muted">
-                  Sign in from the terminal: /mcp login {s.name}
-                </span>
-              )}
-              {signingIn === s.name && (
-                <McpSignInPanel ctx={ctx} server={s.name} onClose={() => setSigningIn(null)} />
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <McpServerList ctx={ctx} />
       {error !== null && (
         <p className="text-xs text-muted">Could not load the tool lists: {errorMessage(error)}</p>
       )}
@@ -213,6 +122,144 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
         );
       })}
     </div>
+  );
+}
+
+/** Live server status and recovery actions, shared by the MCP pane and transcript warnings. */
+export function McpServerList({
+  ctx,
+  onlyDisconnected = false,
+}: {
+  ctx: SessionContext;
+  onlyDisconnected?: boolean;
+}) {
+  const { session } = ctx;
+  const mcp = session.mcp;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [results, setResults] = useState<Record<string, RowResult | undefined>>({});
+  const [signingIn, setSigningIn] = useState<string | null>(null);
+  if (!mcp) return null;
+  const locked = session.readOnly || ctx.link !== "connected";
+  const setResult = (server: string, r: RowResult | undefined) =>
+    setResults((prev) => ({ ...prev, [server]: r }));
+  const reconnect = async (server: string) => {
+    setBusy(server);
+    setResult(server, undefined);
+    try {
+      const r = await codeApi.mcpAction(session.id, server, "reconnect");
+      const outcome = r.result?.outcome;
+      if (!outcome?.message) setResult(server, { tone: "info", text: "Pi did not answer." });
+      else if (outcome.tone === "error")
+        setResult(server, { tone: "error", text: outcome.message });
+      else if (outcome.tone === "success") toast.success(outcome.message);
+      else setResult(server, { tone: "info", text: outcome.message });
+    } catch (e) {
+      setResult(server, { tone: "error", text: errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const login = async (server: string) => {
+    setBusy(server);
+    try {
+      toastOutcome(await codeApi.mcpAction(session.id, server, "login"));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <ul className="flex flex-col gap-2">
+      {(onlyDisconnected
+        ? mcp.servers.filter((s) => s.state === "not_connected")
+        : mcp.servers
+      ).map((s) => {
+        const meta = [s.tools > 0 ? `${s.tools} tools` : null, s.exposure]
+          .filter(Boolean)
+          .join(" · ");
+        const result = results[s.name];
+        return (
+          <li key={s.name} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-medium text-text">{s.name}</span>
+            <span className={STATE_TONE[s.state]}>{STATE_LABEL[s.state]}</span>
+            {meta && <span className="min-w-0 truncate text-xs text-muted">{meta}</span>}
+            {s.state === "not_connected" && (
+              <span className="ml-auto inline-flex items-center gap-1">
+                <Button
+                  className="min-h-11 px-3"
+                  size="sm"
+                  variant="ghost"
+                  busy={busy === s.name}
+                  disabled={locked || signingIn === s.name}
+                  onClick={() => void reconnect(s.name)}
+                >
+                  {busy === s.name ? "Reconnecting…" : "Reconnect"}
+                </Button>
+                {s.oauth && (mcp.signInFlow || mcp.signIn) && (
+                  <Button
+                    className="min-h-11 px-3"
+                    size="sm"
+                    variant={s.note === "Needs sign-in" ? "primary" : "ghost"}
+                    disabled={locked || busy === s.name || signingIn === s.name}
+                    onClick={() => (mcp.signInFlow ? setSigningIn(s.name) : void login(s.name))}
+                  >
+                    Sign in
+                  </Button>
+                )}
+              </span>
+            )}
+            {s.state === "not_connected" && s.note && (
+              <span className="basis-full text-xs text-warning">{s.note}</span>
+            )}
+            {result && (
+              <span
+                role={result.tone === "error" ? "alert" : "status"}
+                className={cn(
+                  "basis-full text-xs break-words",
+                  result.tone === "error" ? "text-danger" : "text-muted",
+                )}
+              >
+                {result.text}
+              </span>
+            )}
+            {s.state === "not_connected" && s.oauth && !mcp.signIn && !mcp.signInFlow && (
+              <span className="basis-full text-xs text-muted">
+                Sign in from the terminal: /mcp login {s.name}
+              </span>
+            )}
+            {signingIn === s.name && (
+              <McpSignInPanel ctx={ctx} server={s.name} onClose={() => setSigningIn(null)} />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Recovery for a historical attention notice, using the current session state. */
+export function McpNoticeRecovery({
+  sessionId,
+  readOnly,
+}: {
+  sessionId: string;
+  readOnly: string | null;
+}) {
+  const session = useSyncStore((s) => s.sessions[sessionId]);
+  const ctx = useSessionContext(session);
+  if (!ctx || readOnly || !ctx.session.mcp) return null;
+  if (!ctx.session.mcp.servers.some((s) => s.state === "not_connected")) {
+    return <p className="text-xs text-muted">MCP servers are connected.</p>;
+  }
+  return (
+    <section
+      aria-label="MCP servers need attention"
+      className="rounded-md border border-border bg-surface p-3"
+    >
+      <h3 className="mb-2 text-sm font-medium">MCP servers need attention</h3>
+      <McpServerList ctx={ctx} onlyDisconnected />
+    </section>
   );
 }
 

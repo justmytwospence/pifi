@@ -35,6 +35,7 @@ import {
   sessionWhereToken,
   type Where,
 } from "../scopes/where";
+import { plainNoticeGroupKey } from "./noticeGrouping";
 import { toolViewOf } from "./toolView";
 
 /**
@@ -938,22 +939,24 @@ export function buildTimeline(
   const byItem = new Map(streams.map((s) => [s.itemId, s]));
   const out: TimelineEntry[] = [];
   const seenInteractions = new Set<string>();
+  const noticeGroups = new Map<string, number>();
   for (const item of items) {
     const stream = byItem.get(item.id) ?? null;
     if (stream) byItem.delete(item.id);
     if (item.kind === "interaction") seenInteractions.add(item.data.interactionId);
-    // Consecutive identical notices (e.g. repeated "Host agent restarted") become one row with a count.
-    const prev = out[out.length - 1];
-    if (
-      item.kind === "notice" &&
-      !stream &&
-      prev?.type === "item" &&
-      prev.item.kind === "notice" &&
-      prev.item.data.level === item.data.level &&
-      prev.item.data.text === item.data.text
-    ) {
-      out[out.length - 1] = { ...prev, repeat: (prev.repeat ?? 1) + 1 };
-      continue;
+    const group = item.kind === "notice" && !stream ? plainNoticeGroupKey(item.data) : null;
+    if (group !== null) {
+      const index = noticeGroups.get(group);
+      if (index !== undefined) {
+        const previous = out[index]!;
+        if (previous.type === "item") {
+          out[index] = { ...previous, item, repeat: (previous.repeat ?? 1) + 1 };
+          continue;
+        }
+      }
+      noticeGroups.set(group, out.length);
+    } else {
+      noticeGroups.clear();
     }
     out.push({ type: "item", key: item.id, item, stream });
   }
