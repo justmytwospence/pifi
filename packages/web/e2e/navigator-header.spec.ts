@@ -378,7 +378,11 @@ test.describe("Sessions navigator header", () => {
               .getByTestId("session-title")
               .evaluate((el) => el.scrollWidth > el.clientWidth),
           ).toBe(true);
-          expect((await row.boundingBox())!.height).toBe((await sibling.boundingBox())!.height);
+          // Sub-pixel layout can differ by a hair while another row is still gliding into place.
+          expect((await row.boundingBox())!.height).toBeCloseTo(
+            (await sibling.boundingBox())!.height,
+            1,
+          );
           expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(timeBox.x + 1);
           expect(
             Math.abs((await row.boundingBox())!.x - (await sibling.boundingBox())!.x),
