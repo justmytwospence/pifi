@@ -1,9 +1,11 @@
 import type { AdapterInfo, Run, Task } from "@pifi/protocol";
-import { Bot, ChevronRight, CircleCheck, Hand, Square, SquareKanban } from "lucide-react";
+import { Bot, ChevronRight, CircleCheck, Copy, Hand, Square, SquareKanban } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Markdown } from "../../components/intent/Markdown";
 import { Button, buttonClasses } from "../../components/ui/Button";
+import { copyText } from "../../components/ui/Copy";
+import { IconButton } from "../../components/ui/IconButton";
 import { Dialog } from "../../components/ui/Overlay";
 import { StatusChip } from "../../components/ui/StatusChip";
 import { UnsupportedCapability } from "../../components/ui/states";
@@ -452,8 +454,22 @@ function sessionIssueKey(ctx: SessionContext, trackedId: string | undefined) {
 }
 
 /** Project, host, branch, model and context facts for a session. */
+/** A small copy button beside a fact. */
+function CopyFact({ text, label }: { text: string; label: string }) {
+  return (
+    <IconButton
+      size="sm"
+      label={label}
+      className="-my-1 shrink-0"
+      icon={<Copy className="size-3.5" />}
+      onClick={() => void copyText(text, "Copied")}
+    />
+  );
+}
+
 export function SessionFacts({ ctx }: { ctx: SessionContext }) {
   const { session, workspace, host } = ctx;
+  const { openInspector, mobile } = useCodeContext();
   const meter = contextMeter(session);
   const place = useSessionPlace(session);
   const note = scopeNote(place, session);
@@ -491,19 +507,45 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
         </>
       )}
       <dt className="text-muted">Branch</dt>
-      <dd className="min-w-0 font-mono text-xs break-all">
-        {workspaceLabel(workspace, session.cwd)}
-        {workspace?.baseBranch && ` (from ${workspace.baseBranch})`}
+      <dd className="flex min-w-0 items-start gap-1 font-mono text-xs">
+        <span className="min-w-0 break-all">
+          {workspaceLabel(workspace, session.cwd)}
+          {workspace?.baseBranch && ` (from ${workspace.baseBranch})`}
+        </span>
+        {workspace?.branch && <CopyFact text={workspace.branch} label="Copy branch name" />}
       </dd>
       <dt className="text-muted">Path</dt>
-      <dd className="min-w-0 font-mono text-xs break-all">{workspace?.path ?? session.cwd}</dd>
+      <dd className="flex min-w-0 items-start gap-1 font-mono text-xs">
+        <span className="min-w-0 break-all">{workspace?.path ?? session.cwd}</span>
+        <CopyFact text={workspace?.path ?? session.cwd} label="Copy path" />
+      </dd>
       {workspace && (
         <>
           <dt className="text-muted">Git</dt>
-          <dd>
-            {workspace.git.dirty ? `${workspace.git.changedFiles} changed files` : "Clean"}
-            {workspace.git.ahead > 0 && ` · ${workspace.git.ahead} ahead`}
-            {workspace.git.behind > 0 && ` · ${workspace.git.behind} behind`}
+          <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <span>
+              {workspace.git.dirty ? `${workspace.git.changedFiles} changed files` : "Clean"}
+              {workspace.git.ahead > 0 && ` · ${workspace.git.ahead} ahead`}
+              {workspace.git.behind > 0 && ` · ${workspace.git.behind} behind`}
+            </span>
+            {openInspector && !mobile && (
+              <span className="flex gap-2 text-xs">
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() => openInspector("changes")}
+                >
+                  Changes
+                </button>
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() => openInspector("history")}
+                >
+                  History
+                </button>
+              </span>
+            )}
           </dd>
         </>
       )}

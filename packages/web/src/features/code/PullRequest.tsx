@@ -72,6 +72,31 @@ function ExternalLink({ url, children }: { url: string; children: React.ReactNod
   );
 }
 
+/** The PR at a glance: title, state, review and merge chips, and the checks rollup. */
+function PrSummary({
+  pr,
+  checks,
+}: {
+  pr: NonNullable<PullRequestState["snapshot"]>["pullRequest"] & {};
+  checks: NonNullable<PullRequestState["snapshot"]>["checks"];
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <p className="font-medium break-words">
+        #{pr.number} {cleanGitHubText(pr.title)}
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {[prStateChip(pr), reviewChip(pr), mergeChip(pr)].map((c) => (
+          <Badge key={c.label} tone={c.tone}>
+            {c.label}
+          </Badge>
+        ))}
+      </div>
+      {checks.length > 0 && <p className="text-xs text-muted">Checks: {checkSummary(checks)}</p>}
+    </div>
+  );
+}
+
 /** Always visible in Details/Task, including before a conditional PR tab exists. */
 export function GitHubStatus({
   ctx,
@@ -94,6 +119,9 @@ export function GitHubStatus({
             : "No workspace linked to this session."}
         </p>
         {state.github?.reason && <p className="text-warning">{state.github.reason}</p>}
+        {onOpen && state.snapshot?.pullRequest && (
+          <PrSummary pr={state.snapshot.pullRequest} checks={state.snapshot.checks} />
+        )}
         {state.snapshot && (
           <p className="text-xs text-muted">
             {state.snapshot.fetchedAt
