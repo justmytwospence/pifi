@@ -124,3 +124,24 @@ export function reachableFrom(
   }
   return seen;
 }
+
+/**
+ * The row for uncommitted work, drawn just above HEAD's row: every lane entering HEAD's row passes
+ * through it, and its node sits in HEAD's column (the dashed link down to HEAD is drawn by the cell).
+ */
+export function uncommittedRow(head: GraphRow): GraphRow {
+  const edges: GraphEdge[] = [];
+  for (const e of head.edges) {
+    if (e.half !== "top") continue;
+    edges.push({ half: "top", from: e.from, to: e.from, color: e.color });
+    edges.push({ half: "bottom", from: e.from, to: e.from, color: e.color });
+  }
+  return {
+    sha: "uncommitted",
+    col: head.col,
+    color: head.color,
+    width: head.width,
+    edges,
+    merge: false,
+  };
+}

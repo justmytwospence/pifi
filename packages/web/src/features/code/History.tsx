@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Tag,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DiffView } from "../../components/intent/DiffView";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
@@ -42,7 +42,7 @@ import {
   revertPrompt,
   upstreamText,
 } from "./commitView";
-import { type GraphRow, laneColor, layoutGraph, reachableFrom } from "./graph";
+import { type GraphRow, laneColor, layoutGraph, reachableFrom, uncommittedRow } from "./graph";
 import type { SessionContext } from "./hooks";
 import { useWorkspaceGraph } from "./useWorkspaceGraph";
 
@@ -59,12 +59,15 @@ function GraphCell({
   row,
   isHead,
   dashedTop,
+  dashedBottom,
   hollow,
 }: {
   row: Pick<GraphRow, "col" | "color" | "width" | "edges" | "merge">;
   isHead?: boolean;
   /** A dashed segment from the top edge: uncommitted work above this commit. */
   dashedTop?: boolean;
+  /** A dashed segment to the bottom edge: the uncommitted row's link down to HEAD. */
+  dashedBottom?: boolean;
   /** The node is an uncommitted-work marker. */
   hollow?: boolean;
 }) {
@@ -93,6 +96,17 @@ function GraphCell({
           y1={0}
           x2={x(row.col)}
           y2={mid}
+          stroke={laneColor(row.color)}
+          strokeWidth={1.5}
+          strokeDasharray="2 2"
+        />
+      )}
+      {dashedBottom && (
+        <line
+          x1={x(row.col)}
+          y1={mid}
+          x2={x(row.col)}
+          y2={ROW_H}
           stroke={laneColor(row.color)}
           strokeWidth={1.5}
           strokeDasharray="2 2"
@@ -372,7 +386,9 @@ export function HistoryTab({ ctx, active }: { ctx: SessionContext; active: boole
 
   const headRow = rows.find((r) => r.sha === graph.head.sha);
   const showUncommitted = graph.uncommitted > 0;
-  const order = [...(showUncommitted ? [UNCOMMITTED] : []), ...graph.commits.map((c) => c.sha)];
+  const order = graph.commits.flatMap((c) =>
+    showUncommitted && headRow && c.sha === headRow.sha ? [UNCOMMITTED, c.sha] : [c.sha],
+  );
   const move = (e: KeyboardEvent<HTMLUListElement>) => {
     const i = selected ? order.indexOf(selected) : -1;
     let next = -1;
@@ -435,70 +451,66 @@ export function HistoryTab({ ctx, active }: { ctx: SessionContext; active: boole
         className="flex min-w-0 flex-col overflow-y-auto overscroll-contain"
         style={{ maxHeight: height }}
       >
-        {showUncommitted && headRow && (
-          <li className="min-w-0">
-            <button
-              type="button"
-              data-sha={UNCOMMITTED}
-              aria-current={selected === UNCOMMITTED ? "true" : undefined}
-              onClick={() => setSelected(UNCOMMITTED)}
-              className={rowClass(selected === UNCOMMITTED)}
-              style={{ height: ROW_H }}
-            >
-              <GraphCell
-                row={{
-                  col: headRow.col,
-                  color: headRow.color,
-                  width: headRow.col + 1,
-                  edges: [
-                    { half: "bottom", from: headRow.col, to: headRow.col, color: headRow.color },
-                  ],
-                  merge: false,
-                }}
-                hollow
-              />
-              <span className="min-w-0 flex-1 truncate">Uncommitted changes</span>
-              <span className="shrink-0 text-xs text-muted">
-                {graph.uncommitted} {graph.uncommitted === 1 ? "file" : "files"}
-              </span>
-            </button>
-          </li>
-        )}
         {graph.commits.map((c, i) => {
           const row = rows[i]!;
           const chips = refChips(c.sha, graph);
           const on = selected === c.sha;
+          const isHead = c.sha === graph.head.sha;
           return (
-            <li key={c.sha} className="min-w-0">
-              <button
-                type="button"
-                data-sha={c.sha}
-                aria-current={on ? "true" : undefined}
-                onClick={() => setSelected(c.sha)}
-                className={rowClass(on)}
-                style={{ height: ROW_H }}
-                title={`${c.subject}\n${c.author} · ${new Date(c.authoredAt).toLocaleString()}`}
-              >
-                <GraphCell
-                  row={row}
-                  isHead={c.sha === graph.head.sha}
-                  dashedTop={showUncommitted && i === 0 && c.sha === graph.head.sha}
-                />
-                {chips.slice(0, 3).map((chip) => (
-                  <Chip key={`${chip.kind}:${chip.label}`} chip={chip} />
-                ))}
-                {chips.length > 3 && (
-                  <span className="shrink-0 text-xs text-muted">+{chips.length - 3}</span>
-                )}
-                <span
-                  className={cn("min-w-0 flex-1 truncate", !fromHead.has(c.sha) && "text-muted")}
+            <Fragment key={c.sha}>
+              {showUncommitted && isHead && (
+                <li className="min-w-0">
+                  <button
+                    type="button"
+                    data-sha={UNCOMMITTED}
+                    aria-current={selected === UNCOMMITTED ? "true" : undefined}
+                    onClick={() => setSelected(UNCOMMITTED)}
+                    className={rowClass(selected === UNCOMMITTED)}
+                    style={{ height: ROW_H }}
+                  >
+                    <GraphCell row={uncommittedRow(row)} hollow dashedBottom />
+                    <span className="min-w-0 flex-1 truncate">Uncommitted changes</span>
+                    <span className="shrink-0 text-xs text-muted">
+                      {graph.uncommitted} {graph.uncommitted === 1 ? "file" : "files"}
+                    </span>
+                  </button>
+                </li>
+              )}
+              <li className="min-w-0">
+                <button
+                  type="button"
+                  data-sha={c.sha}
+                  aria-current={on ? "true" : undefined}
+                  onClick={() => setSelected(c.sha)}
+                  className={rowClass(on)}
+                  style={{ height: ROW_H }}
+                  title={`${c.subject}\n${c.author} · ${new Date(c.authoredAt).toLocaleString()}`}
                 >
-                  {c.subject}
-                </span>
-                <span className="shrink-0 font-mono text-xs text-subtle">{c.sha.slice(0, 7)}</span>
-                <span className="shrink-0 text-xs text-muted">{formatRelative(c.authoredAt)}</span>
-              </button>
-            </li>
+                  <GraphCell
+                    row={row}
+                    isHead={c.sha === graph.head.sha}
+                    dashedTop={showUncommitted && isHead}
+                  />
+                  {chips.slice(0, 3).map((chip) => (
+                    <Chip key={`${chip.kind}:${chip.label}`} chip={chip} />
+                  ))}
+                  {chips.length > 3 && (
+                    <span className="shrink-0 text-xs text-muted">+{chips.length - 3}</span>
+                  )}
+                  <span
+                    className={cn("min-w-0 flex-1 truncate", !fromHead.has(c.sha) && "text-muted")}
+                  >
+                    {c.subject}
+                  </span>
+                  <span className="shrink-0 font-mono text-xs text-subtle">
+                    {c.sha.slice(0, 7)}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted">
+                    {formatRelative(c.authoredAt)}
+                  </span>
+                </button>
+              </li>
+            </Fragment>
           );
         })}
       </ul>

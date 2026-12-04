@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutGraph, reachableFrom } from "../src/features/code/graph";
+import { layoutGraph, reachableFrom, uncommittedRow } from "../src/features/code/graph";
 
 const n = (sha: string, ...parents: string[]) => ({ sha, parents });
 
@@ -68,5 +68,19 @@ describe("reachableFrom", () => {
   });
   it("ignores unknown and empty tips", () => {
     expect(reachableFrom(["nope", null, undefined], commits).size).toBe(0);
+  });
+});
+
+describe("uncommittedRow", () => {
+  it("carries every lane entering HEAD's row and sits in HEAD's column", () => {
+    const rows = layoutGraph([n("t", "h"), n("x", "a"), n("h", "a"), n("a")]);
+    const head = rows[2]!;
+    const u = uncommittedRow(head);
+    expect(u.col).toBe(head.col);
+    expect(u.width).toBe(head.width);
+    const tops = head.edges.filter((e) => e.half === "top").map((e) => e.from);
+    expect(u.edges.filter((e) => e.half === "top").map((e) => e.from)).toEqual(tops);
+    expect(u.edges.filter((e) => e.half === "bottom").map((e) => e.from)).toEqual(tops);
+    expect(u.edges.every((e) => e.from === e.to)).toBe(true);
   });
 });
