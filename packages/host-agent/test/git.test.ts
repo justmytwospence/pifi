@@ -25,6 +25,7 @@ import {
   managedWorktreePath,
   normalizeRemote,
   parseWorktreePorcelain,
+  pathsWorkspace,
   prepareTrackingBranch,
   removeWorktree,
   runSetup,
@@ -596,6 +597,32 @@ describe("worktrees", () => {
     const one = await graphWorkspace(path, null, "all", 1);
     expect(one.commits).toHaveLength(1);
     expect(one.truncated).toBe(true);
+  });
+
+  it("graphs one file's history", async () => {
+    const { path } = await createWorktree(r.path, "feat/f", "main");
+    writeFileSync(join(path, "f.txt"), "1\n");
+    git(path, ["add", "f.txt"]);
+    git(path, ["commit", "-q", "-m", "test: f one"]);
+    writeFileSync(join(path, "other.txt"), "o\n");
+    git(path, ["add", "other.txt"]);
+    git(path, ["commit", "-q", "-m", "test: other"]);
+    writeFileSync(join(path, "f.txt"), "2\n");
+    git(path, ["commit", "-q", "-am", "test: f two"]);
+    const g = await graphWorkspace(path, null, "branch", 50, "f.txt");
+    expect(g.commits.map((c) => c.subject)).toEqual(["test: f two", "test: f one"]);
+  });
+
+  it("lists tracked and untracked files, not ignored ones", async () => {
+    writeFileSync(join(r.path, ".gitignore"), "ignored.txt\n");
+    writeFileSync(join(r.path, "ignored.txt"), "i\n");
+    writeFileSync(join(r.path, "new.txt"), "n\n");
+    const { paths, truncated } = await pathsWorkspace(r.path);
+    expect(paths).toContain("README.md");
+    expect(paths).toContain("new.txt");
+    expect(paths).toContain(".gitignore");
+    expect(paths).not.toContain("ignored.txt");
+    expect(truncated).toBe(false);
   });
 
   it("graphs an empty repository", async () => {

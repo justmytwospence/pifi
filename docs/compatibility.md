@@ -52,6 +52,8 @@ The transcript, interaction and panel REST reads are not projected per client; a
 
 `gitGraph.v1` adds `workspace.graph` (the History tab's commit graph) and lets `workspace.diff` with `rev` diff any commit on a branch or tag; the coordinator sends `workspace.graph` only to a host that advertised it.
 
+`fileIndex.v1` adds `workspace.paths` (the Files tab's search across the workspace) and `workspace.graph` with `file` (a file's history); the coordinator sends either only to a host that advertised it.
+
 [The typed Node SDK](client-sdk.md) exposes reset notices when replay history is gone; its `sessions.waitForFinish` observes session quiescence, not the completion of a specific submitted message. Pre-provider `model_request` enforcement remains deferred.
 
 ## Capabilities

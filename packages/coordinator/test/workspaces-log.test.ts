@@ -29,7 +29,9 @@ beforeEach(async () => {
       ? LOG
       : cmd.type === "workspace.diff"
         ? DIFF
-        : undefined;
+        : cmd.type === "workspace.paths"
+          ? { paths: ["a"], truncated: false }
+          : undefined;
   expect((await h.t.admin("POST", `/api/projects/${h.project.id}/refresh`)).status).toBe(200);
   wsId = h.t.c.store.workspaceByPath(h.creds.hostId, ROOT)!.id;
 });
@@ -63,6 +65,16 @@ describe("workspace commits", () => {
     expect((await h.t.admin("GET", `/api/workspaces/${wsId}/graph?scope=nope`)).status).toBe(400);
   });
 
+  it("lists paths and graphs one file through the host", async () => {
+    const paths = await h.t.admin("GET", `/api/workspaces/${wsId}/paths`);
+    expect(paths.body).toEqual({ paths: ["a"], truncated: false });
+    expect(commandsOf(h.host, "workspace.paths").at(-1)).toMatchObject({ path: ROOT });
+    expect((await h.t.admin("GET", `/api/workspaces/${wsId}/graph?file=src/a.ts`)).status).toBe(
+      200,
+    );
+    expect(commandsOf(h.host, "workspace.graph").at(-1)).toMatchObject({ file: "src/a.ts" });
+  });
+
   it("narrows the diff with rev", async () => {
     expect((await h.t.admin("GET", `/api/workspaces/${wsId}/diff?rev=uncommitted`)).status).toBe(
       200,
@@ -80,6 +92,8 @@ describe("workspace commits", () => {
     expect(log.body.error?.code ?? log.body.code).toBe("unsupported_capability");
     const graph = await h.t.admin("GET", `/api/workspaces/${wsId}/graph`);
     expect(graph.body.error?.code ?? graph.body.code).toBe("unsupported_capability");
+    const paths = await h.t.admin("GET", `/api/workspaces/${wsId}/paths`);
+    expect(paths.body.error?.code ?? paths.body.code).toBe("unsupported_capability");
     const narrowed = await h.t.admin("GET", `/api/workspaces/${wsId}/diff?rev=uncommitted`);
     expect(narrowed.body.error?.code ?? narrowed.body.code).toBe("unsupported_capability");
     expect((await h.t.admin("GET", `/api/workspaces/${wsId}/diff`)).status).toBe(200);

@@ -83,6 +83,7 @@ describe("read-only and checkout lanes", () => {
       { type: "workspace.diff", path: "/r", base: null, file: null },
       { type: "workspace.log", path: "/r", base: null, limit: 50 },
       { type: "workspace.graph", path: "/r", base: null, scope: "branch", limit: 200 },
+      { type: "workspace.paths", path: "/r" },
       { type: "workspace.files", path: "/r", dir: "" },
       { type: "workspace.readFile", path: "/r", file: "a" },
       { type: "dispatch.reconcile", dispatchKey: "k" },

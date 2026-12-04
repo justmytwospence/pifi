@@ -18,6 +18,7 @@ import {
   type GraphResult,
   type GraphScope,
   type LogResult,
+  type PathsResult,
   PiFiError,
   WorktreeDir,
 } from "@pifi/protocol";
@@ -867,6 +868,16 @@ export async function logWorkspace(
   return { base: baseRef, scope: own > 0 ? "branch" : "recent", commits, truncated, uncommitted };
 }
 
+const MAX_PATHS = 50000;
+
+/** Every tracked and untracked (not ignored) file of the worktree, relative to its root. */
+export async function pathsWorkspace(path: string): Promise<PathsResult> {
+  const top = (await runGit(path, ["rev-parse", "--show-toplevel"])).stdout.trim();
+  const out = await runGit(top, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  const all = [...new Set(out.stdout.split("\0").filter(Boolean))].sort();
+  return { paths: all.slice(0, MAX_PATHS), truncated: all.length > MAX_PATHS };
+}
+
 /** The ref HEAD's branch tracks: its configured upstream, else `origin/<branch>` when that exists. */
 async function upstreamRef(top: string): Promise<string | null> {
   const up = await runGit(top, ["rev-parse", "--symbolic-full-name", "@{u}"], { allowFail: true });
@@ -889,6 +900,7 @@ export async function graphWorkspace(
   base: string | null,
   scope: GraphScope,
   limit: number,
+  file: string | null = null,
 ): Promise<GraphResult> {
   const { top, baseRef, mergeBase } = await branchPoint(path, base);
   const uncommitted = (await worktreeStatus(top, baseRef)).changedFiles;
@@ -941,6 +953,7 @@ export async function graphWorkspace(
   if (starts.length === 0) return result([], [], false);
 
   const out = await runGit(top, [
+    ...(file !== null ? ["--literal-pathspecs"] : []),
     "log",
     "-z",
     "--no-color",
@@ -950,6 +963,7 @@ export async function graphWorkspace(
     String(limit + 1),
     ...starts,
     "--",
+    ...(file !== null ? [file] : []),
   ]);
   const rows = out.stdout
     .split("\0")

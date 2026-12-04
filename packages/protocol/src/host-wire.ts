@@ -31,6 +31,8 @@ export const HOST_ACTIVITY_FEATURE = "hostActivity.v1";
 export const GIT_LOG_FEATURE = "gitLog.v1";
 /** Host feature: the host answers `workspace.graph`, and `workspace.diff` with `rev` for any commit on a branch or tag. */
 export const GIT_GRAPH_FEATURE = "gitGraph.v1";
+/** Host feature: the host answers `workspace.paths`, and `workspace.graph` with `file`. */
+export const FILE_INDEX_FEATURE = "fileIndex.v1";
 export const GraphScope = z.enum(["branch", "all"]);
 export type GraphScope = z.infer<typeof GraphScope>;
 /** Host feature: safe checkout preview, confirmed clone, and targeted checkout location. */
@@ -243,7 +245,10 @@ export const HostCommand = z.discriminatedUnion("type", [
     base: z.string().nullable(),
     scope: GraphScope,
     limit: z.number().int().min(1).max(1000),
+    /** Only commits that touch this file (workspace-relative); hosts without fileIndex.v1 never receive it. */
+    file: z.string().min(1).max(4096).optional(),
   }),
+  z.object({ type: z.literal("workspace.paths"), path: z.string() }),
   z.object({ type: z.literal("workspace.files"), path: z.string(), dir: z.string() }),
   z.object({ type: z.literal("workspace.readFile"), path: z.string(), file: z.string() }),
   IssueHostPrepareBranchRequest.extend({ type: z.literal("tracker.prepareBranch") }),
@@ -392,6 +397,13 @@ export const GraphResult = z.object({
   uncommitted: z.number().int().min(0),
 });
 export type GraphResult = z.infer<typeof GraphResult>;
+
+/** Every tracked and untracked (not ignored) file of a workspace, relative to its root. */
+export const PathsResult = z.object({
+  paths: z.array(z.string()).max(50000),
+  truncated: z.boolean(),
+});
+export type PathsResult = z.infer<typeof PathsResult>;
 
 export const DiffFile = z.object({
   path: z.string(),

@@ -19,6 +19,7 @@ const DiffQuery = z.object({ file: z.string().optional(), rev: DiffRev.optional(
 const GraphQuery = z.object({
   scope: GraphScope.default("branch"),
   limit: z.coerce.number().int().min(1).max(1000).default(200),
+  file: z.string().min(1).max(4096).optional(),
 });
 const CommitsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 const FilesQuery = z.object({ dir: z.string().default("") });
@@ -97,7 +98,14 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: CoordinatorCo
       base: baseFor(ctx, ws),
       scope: q.scope,
       limit: q.limit,
+      ...(q.file ? { file: q.file } : {}),
     });
+  });
+
+  app.get("/api/workspaces/:id/paths", async (req) => {
+    const ws = ctx.store.workspaces.require((req.params as { id: string }).id);
+    requireConnected(ctx, ws.hostId);
+    return ctx.hostHub.request(ws.hostId, { type: "workspace.paths", path: ws.path });
   });
 
   app.get("/api/workspaces/:id/files", async (req) => {
