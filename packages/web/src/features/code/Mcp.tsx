@@ -82,24 +82,64 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
       live = false;
     };
   }, [session.id, key]);
+  const [query, setQuery] = useState("");
   if (!mcp) return null;
+  const counts = mcpCounts(mcp);
+  const q = query.trim().toLowerCase();
+  const toolCount = mcp.servers.reduce((n, s) => n + s.tools, 0);
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
+      <div
+        className={cn(
+          "flex min-w-0 flex-wrap items-center gap-x-2 rounded-xl px-3 py-2",
+          counts.down > 0 ? "bg-warning-soft" : "bg-surface",
+        )}
+      >
+        <Plug aria-hidden className="size-4 shrink-0 text-muted" />
+        <span className="font-medium">
+          {counts.connected} of {counts.enabled} servers connected
+        </span>
+        {counts.down > 0 && <span className="text-warning">{counts.down} down</span>}
+        <span className="text-xs text-muted">{toolCount} tools</span>
+      </div>
       <McpServerList ctx={ctx} />
+      {detail?.servers.some((d) => d.tools.length > 0) && (
+        <TextInput
+          type="search"
+          aria-label="Search tools"
+          placeholder="Search tools"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="h-9 w-full rounded-lg border-transparent bg-surface"
+        />
+      )}
       {error !== null && (
         <p className="text-xs text-muted">Could not load the tool lists: {errorMessage(error)}</p>
       )}
+      {q &&
+        detail &&
+        !detail.servers.some((d) =>
+          d.tools.some((t) => `${t.name} ${t.description ?? ""}`.toLowerCase().includes(q)),
+        ) && <p className="text-xs text-muted">No tools match.</p>}
       {detail?.servers.map((d) => {
         const summary = mcp.servers.find((s) => s.name === d.name);
         if (d.tools.length === 0 && !d.description) return null;
-        const more = (summary?.tools ?? 0) - d.tools.length;
+        const tools = q
+          ? d.tools.filter((t) => `${t.name} ${t.description ?? ""}`.toLowerCase().includes(q))
+          : d.tools;
+        if (q && tools.length === 0) return null;
+        const more = q ? 0 : (summary?.tools ?? 0) - d.tools.length;
         return (
-          <details key={d.name} className="min-w-0">
+          <details
+            key={`${d.name}:${q ? "q" : ""}`}
+            open={q ? true : undefined}
+            className="min-w-0"
+          >
             <summary className="cursor-pointer text-text">
               {summary && summary.tools > 0 ? `${d.name} · ${summary.tools} tools` : d.name}
             </summary>
             {d.description && <p className="mt-1 text-xs text-muted">{d.description}</p>}
-            {d.tools.length > 0 && (
+            {tools.length > 0 && (
               <table className="mt-2 w-full text-left text-xs">
                 <thead className="text-muted">
                   <tr>
@@ -108,7 +148,7 @@ export function McpView({ ctx }: { ctx: SessionContext }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {d.tools.map((t) => (
+                  {tools.map((t) => (
                     <tr key={t.name} className="align-top">
                       <td className="pr-3 font-mono break-all">{t.name}</td>
                       <td className="text-muted">{t.description}</td>
