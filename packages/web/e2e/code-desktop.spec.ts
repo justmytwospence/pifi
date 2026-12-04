@@ -535,24 +535,35 @@ test.describe("desktop coding view", () => {
       const wide = tree.getByRole("treeitem", { name: /wide\.ts/ });
       await expect(wide.getByTitle(/Added|Modified|Untracked/)).toBeVisible();
       await wide.click();
-      await expect(inspector.getByRole("heading", { name: "wide.ts" })).toBeVisible();
-      const code = inspector.getByRole("region", { name: "File contents" });
+      const viewer = page.getByTestId("document-view");
+      await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
+      const code = viewer.getByRole("region", { name: "File contents" });
       await expect(code).toBeVisible();
       await expect(code).toContainText("export const short = 1;");
+      await expect(code.locator("[data-line-number]").first()).toHaveAttribute(
+        "data-line-number",
+        "1",
+      );
       await expect
         .poll(() => code.locator(".pifi-code span[style], span[style]").count())
         .toBeGreaterThan(0);
-      await inspector.getByRole("button", { name: "Wrap lines" }).click();
-      await expect(inspector.getByRole("button", { name: "Don't wrap lines" })).toHaveAttribute(
+      await viewer.getByRole("button", { name: "Wrap lines" }).click();
+      await expect(viewer.getByRole("button", { name: "Don't wrap lines" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
-      await inspector.getByRole("button", { name: "Back to files" }).click();
+      // A second single click replaces the preview tab instead of adding one.
       await tree.getByRole("treeitem", { name: /^docs/ }).click();
       await tree.getByRole("treeitem", { name: /guide\.md/ }).click();
-      await expect(inspector.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
-      await inspector.getByRole("radio", { name: "Source" }).click();
-      await expect(inspector.getByRole("region", { name: "File contents" })).toBeVisible();
+      await expect(viewer.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
+      const tabs = page.getByRole("tablist", { name: "Open files" }).getByRole("tab");
+      await expect(tabs).toHaveCount(2);
+      await viewer.getByRole("radio", { name: "Source" }).click();
+      await expect(viewer.getByRole("region", { name: "File contents" })).toBeVisible();
+      // The chat is one tab away, and the viewer is hidden while it shows.
+      await page.getByRole("tab", { name: "Chat" }).click();
+      await expect(viewer).toBeHidden();
+      await expect(page.getByTestId("conversation")).toBeVisible();
     },
   );
 
@@ -568,8 +579,9 @@ test.describe("desktop coding view", () => {
     await expect(match).toBeVisible();
     await expect(inspector.getByText(/ of \d+ files$/)).toBeVisible();
     await match.click();
-    await expect(inspector.getByRole("heading", { name: "wide.ts" })).toBeVisible();
-    await inspector
+    const viewer = page.getByTestId("document-view");
+    await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
+    await viewer
       .getByRole("navigation", { name: "Folder" })
       .getByRole("button", { name: "src" })
       .click();
@@ -593,10 +605,11 @@ test.describe("desktop coding view", () => {
     const tree = inspector.getByRole("tree", { name: "Workspace files" });
     await tree.getByRole("treeitem", { name: /^src/ }).click();
     await tree.getByRole("treeitem", { name: /wide\.ts/ }).click();
-    await expect(inspector.getByRole("heading", { name: "wide.ts" })).toBeVisible();
+    const viewer = page.getByTestId("document-view");
+    await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
     await inspector.getByRole("tab", { name: /Changes/ }).click();
     await inspector.getByRole("tab", { name: /Files/ }).click();
-    await expect(inspector.getByRole("heading", { name: "wide.ts" })).toBeVisible();
+    await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
     expect(diffs).toHaveLength(1);
   });
 
@@ -645,10 +658,12 @@ test.describe("desktop coding view", () => {
     await openInspector(page, viewportOf(info) === "compact");
     const inspector = page.getByTestId("inspector");
     await inspector.getByRole("button", { name: /docs\/guide\.md/ }).click();
-    await expect(inspector.getByRole("button", { name: "Send as one follow-up" })).toHaveCount(0);
+    const viewer = page.getByTestId("document-view");
+    await expect(viewer.getByRole("region", { name: "Diff of docs/guide.md" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send as one follow-up" })).toHaveCount(0);
 
     const addComment = async (line: number, text: string) => {
-      await inspector.getByRole("button", { name: `Comment on line ${line}` }).click();
+      await viewer.getByRole("button", { name: `Comment on line ${line}` }).click();
       const dialog = page.getByRole("dialog", { name: "Add review comment" });
       await dialog.getByRole("textbox").fill(text);
       await dialog.getByRole("button", { name: "Add comment" }).click();
@@ -656,10 +671,16 @@ test.describe("desktop coding view", () => {
     };
     await addComment(3, "Say more on the first line");
     await addComment(4, "Drop the second line");
+    await expect(viewer.getByText("2 review comments")).toBeVisible();
+    await expect(viewer.getByText("Say more on the first line")).toBeVisible();
+    await expect(viewer.getByText("Drop the second line")).toBeVisible();
+    // The inspector's review panel shows the same comments (on compact, the drawer closed).
+    if (viewportOf(info) === "compact") await openInspector(page, true);
     await expect(inspector.getByRole("heading", { name: "Review comments (2)" })).toBeVisible();
+    if (viewportOf(info) === "compact") await page.keyboard.press("Escape");
     expect(prompts).toHaveLength(0);
 
-    await inspector.getByRole("button", { name: "Send as one follow-up" }).click();
+    await viewer.getByRole("button", { name: "Send as one follow-up" }).click();
     await expect(page.getByText("Review comments sent as one follow-up.")).toBeVisible();
     await expect(inspector.getByRole("region", { name: "Review" })).toHaveCount(0);
     expect(prompts).toHaveLength(1);
@@ -677,7 +698,10 @@ test.describe("desktop coding view", () => {
     await openInspector(page, viewportOf(info) === "compact");
     const inspector = page.getByTestId("inspector");
     await inspector.getByRole("button", { name: /src\/wide\.ts/ }).click();
-    const diff = inspector.getByRole("region", { name: "Diff of src/wide.ts" });
+    const viewer = page.getByTestId("document-view");
+    const layout = viewer.getByRole("radiogroup", { name: "Diff layout" });
+    if (await layout.isVisible()) await layout.getByRole("radio", { name: "Unified" }).click();
+    const diff = viewer.getByRole("region", { name: "Diff of src/wide.ts" });
     const scroller = diff.locator(".overflow-x-auto");
     await expect(scroller).toBeVisible();
     expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
@@ -701,6 +725,58 @@ test.describe("desktop coding view", () => {
     const gBox = (await gutter.boundingBox())!;
     expect(gBox.x).toBeGreaterThanOrEqual(sBox.x - 1);
     await expect(gutter).toContainText("2");
+  });
+
+  test("changed files open as diffs in the viewer", async ({ page, state }, info) => {
+    const compact = viewportOf(info) === "compact";
+    await page.goto(`/code/${state.sessions.long}`);
+    await openInspector(page, compact);
+    const inspector = page.getByTestId("inspector");
+    const viewer = page.getByTestId("document-view");
+    await inspector.getByRole("tab", { name: /Changes/ }).click();
+    await inspector.getByRole("button", { name: /src\/wide\.ts/ }).click();
+    await expect(viewer.getByRole("region", { name: "Diff of src/wide.ts" })).toBeVisible();
+    // On compact the drawer closes to show the viewer.
+    if (compact) await expect(inspector).toBeHidden();
+
+    const tabs = page.getByRole("tablist", { name: "Open files" }).getByRole("tab");
+    await expect(tabs).toHaveCount(2);
+    const label = await viewer
+      .getByRole("region", { name: /^Diff of / })
+      .getAttribute("aria-label");
+    const next = viewer.getByRole("button", { name: "Next file" });
+    const step = (await next.isEnabled())
+      ? next
+      : viewer.getByRole("button", { name: "Previous file" });
+    await step.click();
+    await expect(viewer.getByRole("region", { name: /^Diff of / })).not.toHaveAttribute(
+      "aria-label",
+      label!,
+    );
+    await expect(tabs).toHaveCount(2);
+
+    // Esc with focus in the viewer returns to the chat and keeps the tab.
+    await viewer.getByRole("heading").first().click();
+    await viewer.focus();
+    await page.keyboard.press("Escape");
+    await expect(viewer).toBeHidden();
+    await expect(page.getByTestId("conversation")).toBeVisible();
+    await expect(tabs).toHaveCount(2);
+    await tabs.nth(1).click();
+    await expect(viewer).toBeVisible();
+
+    if (!compact) {
+      await page.getByRole("button", { name: "Maximize viewer" }).click();
+      await expect(page.getByTestId("navigator")).toBeHidden();
+      await expect(page.getByTestId("inspector")).toBeHidden();
+      await page.getByRole("button", { name: "Restore panes" }).click();
+      await expect(page.getByTestId("navigator")).toBeVisible();
+      await expect(page.getByTestId("inspector")).toBeVisible();
+    }
+
+    await page.getByRole("button", { name: /^Close .* \(changes\)$/ }).click();
+    await expect(page.getByRole("tablist", { name: "Open files" })).toHaveCount(0);
+    await expect(page.getByTestId("conversation")).toBeVisible();
   });
 
   test("keyboard-only navigation through the navigator", async ({ page, state }) => {

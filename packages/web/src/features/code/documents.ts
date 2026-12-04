@@ -1,0 +1,170 @@
+/** The files and diffs open in a session's viewer: editor-style tabs with one preview tab. */
+import { create } from "zustand";
+import type { DiffScope } from "./commits";
+
+export type DocRef =
+  | { kind: "file"; path: string }
+  | { kind: "diff"; path: string; scope: DiffScope };
+
+export interface OpenDoc {
+  id: string;
+  ref: DocRef;
+  /** An unpinned (preview) tab is replaced by the next file opened with a single click. */
+  pinned: boolean;
+}
+
+export interface SessionDocs {
+  docs: OpenDoc[];
+  /** The tab shown; null shows the chat. */
+  active: string | null;
+}
+
+/** Stable value for sessions with nothing open (a selector must not return a fresh object). */
+export const NO_DOCS: SessionDocs = { docs: [], active: null };
+
+export function docId(ref: DocRef): string {
+  return ref.kind === "file" ? `file:${ref.path}` : `diff:${ref.scope}:${ref.path}`;
+}
+
+export function openDoc(s: SessionDocs, ref: DocRef, pin: boolean): SessionDocs {
+  const id = docId(ref);
+  const existing = s.docs.find((d) => d.id === id);
+  if (existing) {
+    return {
+      docs:
+        pin && !existing.pinned
+          ? s.docs.map((d) => (d.id === id ? { ...d, pinned: true } : d))
+          : s.docs,
+      active: id,
+    };
+  }
+  const doc: OpenDoc = { id, ref, pinned: pin };
+  const preview = pin ? -1 : s.docs.findIndex((d) => !d.pinned);
+  if (preview >= 0) {
+    const docs = [...s.docs];
+    docs[preview] = doc;
+    return { docs, active: id };
+  }
+  const at = s.active === null ? s.docs.length : s.docs.findIndex((d) => d.id === s.active) + 1;
+  const docs = [...s.docs];
+  docs.splice(at, 0, doc);
+  return { docs, active: id };
+}
+
+export function closeDoc(s: SessionDocs, id: string): SessionDocs {
+  const i = s.docs.findIndex((d) => d.id === id);
+  if (i < 0) return s;
+  const docs = s.docs.filter((d) => d.id !== id);
+  if (s.active !== id) return { docs, active: s.active };
+  return { docs, active: (docs[i] ?? docs[i - 1])?.id ?? null };
+}
+
+export function closeOtherDocs(s: SessionDocs, id: string): SessionDocs {
+  const keep = s.docs.find((d) => d.id === id);
+  return keep ? { docs: [keep], active: id } : s;
+}
+
+/** Show another file or scope in the tab `id`, keeping its place and pin. */
+export function replaceDoc(s: SessionDocs, id: string, ref: DocRef): SessionDocs {
+  const next = docId(ref);
+  if (next === id) return activateDoc(s, id);
+  if (s.docs.some((d) => d.id === next)) return activateDoc(s, next);
+  const i = s.docs.findIndex((d) => d.id === id);
+  if (i < 0) return s;
+  const docs = [...s.docs];
+  docs[i] = { id: next, ref, pinned: docs[i]!.pinned };
+  return { docs, active: next };
+}
+
+export function pinDoc(s: SessionDocs, id: string): SessionDocs {
+  const d = s.docs.find((x) => x.id === id);
+  if (!d || d.pinned) return s;
+  return { ...s, docs: s.docs.map((x) => (x.id === id ? { ...x, pinned: true } : x)) };
+}
+
+export function activateDoc(s: SessionDocs, id: string | null): SessionDocs {
+  if (id === null) return s.active === null ? s : { ...s, active: null };
+  if (!s.docs.some((d) => d.id === id) || s.active === id) return s;
+  return { ...s, active: id };
+}
+
+/** A path relative to the workspace root (the transcript names files by absolute path). */
+export function workspaceRelative(path: string, wsPath: string | null): string {
+  const rel = wsPath && path.startsWith(`${wsPath}/`) ? path.slice(wsPath.length + 1) : path;
+  return rel.replace(/^\.\//, "");
+}
+
+/** What a tab shows besides the file's name: the folder, when another open file has the same name. */
+export function docLabels(docs: OpenDoc[]): Map<string, { name: string; hint: string | null }> {
+  const base = (p: string) => p.split("/").pop() ?? p;
+  const out = new Map<string, { name: string; hint: string | null }>();
+  for (const d of docs) {
+    const name = base(d.ref.path);
+    const clash = docs.some((o) => o.ref.path !== d.ref.path && base(o.ref.path) === name);
+    let hint: string | null = null;
+    if (clash) {
+      const parts = d.ref.path.split("/");
+      hint = parts.length > 1 ? (parts[parts.length - 2] ?? "/") : "/";
+    }
+    out.set(d.id, { name, hint });
+  }
+  return out;
+}
+
+/** Short name of a diff scope for a tab: nothing for all changes. */
+export function scopeHint(scope: DiffScope): string | null {
+  if (scope === "all") return null;
+  if (scope === "uncommitted") return "uncommitted";
+  return scope.slice(0, 7);
+}
+
+interface DocumentsStore {
+  sessions: Record<string, SessionDocs>;
+  /** The viewer fills the window: navigator and inspector are hidden. */
+  maximized: boolean;
+  open(sessionId: string, ref: DocRef, pin?: boolean): void;
+  close(sessionId: string, id: string): void;
+  closeOthers(sessionId: string, id: string): void;
+  closeAll(sessionId: string): void;
+  replace(sessionId: string, id: string, ref: DocRef): void;
+  pin(sessionId: string, id: string): void;
+  activate(sessionId: string, id: string | null): void;
+  setMaximized(v: boolean): void;
+}
+
+export const useDocuments = create<DocumentsStore>()((set) => {
+  /** Apply `f` to one session's tabs; showing the chat again ends the maximized view. */
+  const update = (sessionId: string, f: (s: SessionDocs) => SessionDocs) =>
+    set((st) => {
+      const prev = st.sessions[sessionId] ?? NO_DOCS;
+      const next = f(prev);
+      if (next === prev) return st;
+      return {
+        sessions: { ...st.sessions, [sessionId]: next },
+        maximized: next.active === null ? false : st.maximized,
+      };
+    });
+  return {
+    sessions: {},
+    maximized: false,
+    open: (sessionId, ref, pin = false) => update(sessionId, (s) => openDoc(s, ref, pin)),
+    close: (sessionId, id) => update(sessionId, (s) => closeDoc(s, id)),
+    closeOthers: (sessionId, id) => update(sessionId, (s) => closeOtherDocs(s, id)),
+    closeAll: (sessionId) => update(sessionId, (s) => (s.docs.length ? NO_DOCS : s)),
+    replace: (sessionId, id, ref) => update(sessionId, (s) => replaceDoc(s, id, ref)),
+    pin: (sessionId, id) => update(sessionId, (s) => pinDoc(s, id)),
+    activate: (sessionId, id) => update(sessionId, (s) => activateDoc(s, id)),
+    setMaximized: (maximized) => set({ maximized }),
+  };
+});
+
+export function useSessionDocuments(sessionId: string): SessionDocs {
+  return useDocuments((s) => s.sessions[sessionId] ?? NO_DOCS);
+}
+
+export function useActiveDocument(sessionId: string): OpenDoc | null {
+  return useDocuments((s) => {
+    const sd = s.sessions[sessionId];
+    return sd?.docs.find((d) => d.id === sd.active) ?? null;
+  });
+}

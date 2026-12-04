@@ -10,7 +10,6 @@ import {
   Tag,
 } from "lucide-react";
 import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { DiffView } from "../../components/intent/DiffView";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
@@ -30,7 +29,6 @@ import { useFilter } from "../../prefs";
 import {
   ChangedFileList,
   ChangesUnavailable,
-  useFileDiff,
   useWorkspaceDiff,
   type WorkspaceDiff,
 } from "./Changes";
@@ -42,6 +40,8 @@ import {
   revertPrompt,
   upstreamText,
 } from "./commitView";
+import { useCodeContext } from "./context";
+import { useActiveDocument } from "./documents";
 import { type GraphRow, laneColor, layoutGraph, reachableFrom, uncommittedRow } from "./graph";
 import type { SessionContext } from "./hooks";
 import { useWorkspaceGraph } from "./useWorkspaceGraph";
@@ -177,9 +177,9 @@ function Chip({ chip }: { chip: RefChip }) {
 /** Files of one commit (or the uncommitted work) and the read-only diff of the chosen one. */
 function FilesOfScope({ ctx, scope }: { ctx: SessionContext; scope: string }) {
   const diff: WorkspaceDiff = useWorkspaceDiff(ctx, scope, true);
-  const [open, setOpen] = useState<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new commit starts closed
-  useEffect(() => setOpen(null), [scope]);
+  const { openDocument } = useCodeContext();
+  const active = useActiveDocument(ctx.session.id);
+  const open = active?.ref.kind === "diff" && active.ref.scope === scope ? active.ref.path : null;
   const files = diff.result?.files ?? [];
   if (diff.error !== null && !diff.result) {
     return (
@@ -201,57 +201,12 @@ function FilesOfScope({ ctx, scope }: { ctx: SessionContext; scope: string }) {
       <ChangedFileList
         files={files}
         selected={open}
-        onSelect={(p) => setOpen((cur) => (cur === p ? null : p))}
+        onSelect={(p) => openDocument?.({ kind: "diff", path: p, scope })}
+        onPin={(p) => openDocument?.({ kind: "diff", path: p, scope }, { pin: true })}
         commentCounts={NO_COMMENTS}
       />
-      {open && <ReadOnlyDiff ctx={ctx} diff={diff} path={open} />}
     </div>
   );
-}
-
-/** One file's read-only diff in one commit (against its first parent). */
-export function CommitFileDiff({
-  ctx,
-  sha,
-  path,
-}: {
-  ctx: SessionContext;
-  sha: string;
-  path: string;
-}) {
-  const diff = useWorkspaceDiff(ctx, sha, true);
-  if (diff.error !== null && !diff.result) {
-    return (
-      <ErrorState
-        compact
-        title="Could not load this diff"
-        error={diff.error}
-        onRetry={diff.refresh}
-      />
-    );
-  }
-  if (!diff.result) return <LoadingState label="Loading diff…" />;
-  return <ReadOnlyDiff ctx={ctx} diff={diff} path={path} />;
-}
-
-function ReadOnlyDiff({
-  ctx,
-  diff,
-  path,
-}: {
-  ctx: SessionContext;
-  diff: WorkspaceDiff;
-  path: string;
-}) {
-  const fd = useFileDiff(ctx, diff, path);
-  if (fd.error) {
-    return (
-      <ErrorState compact title="Could not load this diff" error={fd.error} onRetry={fd.retry} />
-    );
-  }
-  if (fd.loading) return <LoadingState label="Loading diff…" />;
-  if (!fd.file) return <p className="text-sm text-muted">No textual diff for this file.</p>;
-  return <DiffView files={[fd.file]} />;
 }
 
 function CommitDetail({

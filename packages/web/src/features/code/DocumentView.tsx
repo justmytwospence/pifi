@@ -1,0 +1,281 @@
+import { FileDiff, Maximize2, MessageSquare, Minimize2, SquareTerminal, X } from "lucide-react";
+import { type KeyboardEvent, useEffect, useMemo } from "react";
+import { IconButton } from "../../components/ui/IconButton";
+import { hasKeyboardLayer } from "../../components/ui/keyboardLayers";
+import { sessionRuntimeStatus } from "../../components/ui/StatusChip";
+import { StatusDot } from "../../components/ui/StatusGlyph";
+import { HostUnavailable, UnsupportedCapability } from "../../components/ui/states";
+import { cn } from "../../lib/cn";
+import { usePrefs } from "../../prefs";
+import { horizontalNavigationDelta } from "../palette/shortcuts";
+import type { WorkspaceDiff } from "./Changes";
+import { scopeLabel } from "./commits";
+import { DiffDocument } from "./DiffDocument";
+import { docLabels, scopeHint, useDocuments, useSessionDocuments } from "./documents";
+import { FileDocument } from "./FileDocument";
+import { iconFor } from "./fileMeta";
+import type { SessionContext } from "./hooks";
+
+function editable(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+  );
+}
+
+/** The strip over the center pane: the chat (or terminal) and the files and diffs open beside it. */
+export function DocumentTabs({ ctx, chat }: { ctx: SessionContext; chat: "chat" | "terminal" }) {
+  const sessionId = ctx.session.id;
+  const { docs, active } = useSessionDocuments(sessionId);
+  const maximized = useDocuments((s) => s.maximized);
+  const activate = useDocuments((s) => s.activate);
+  const close = useDocuments((s) => s.close);
+  const pin = useDocuments((s) => s.pin);
+  const setMaximized = useDocuments((s) => s.setMaximized);
+  const labels = useMemo(() => docLabels(docs), [docs]);
+  const ids: (string | null)[] = [null, ...docs.map((d) => d.id)];
+
+  // The tab shown stays in view when the strip scrolls.
+  useEffect(() => {
+    document
+      .querySelector<HTMLElement>(`[data-doc-tab="${CSS.escape(active ?? "")}"]`)
+      ?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [active]);
+
+  const move = (to: string | null) => {
+    activate(sessionId, to);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-doc-tab="${CSS.escape(to ?? "")}"]`)?.focus(),
+    );
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const vim =
+      usePrefs.getState().vimNavigation &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      !e.nativeEvent.isComposing;
+    const delta = horizontalNavigationDelta(e.key, vim);
+    const at = ids.indexOf(active);
+    let next: string | null | undefined;
+    if (delta) next = ids[(at + delta + ids.length) % ids.length];
+    else if (e.key === "Home") next = ids[0];
+    else if (e.key === "End") next = ids[ids.length - 1];
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    move(next ?? null);
+  };
+
+  const ChatIcon = chat === "terminal" ? SquareTerminal : MessageSquare;
+  const chatName = chat === "terminal" ? "Terminal" : "Chat";
+  return (
+    <div className="flex h-9 shrink-0 border-b border-border bg-surface">
+      <div
+        role="tablist"
+        aria-label="Open files"
+        onKeyDown={onKeyDown}
+        className="flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+      >
+        <div
+          role="presentation"
+          className={cn(
+            "relative flex shrink-0 items-center border-r border-border",
+            active === null ? "bg-bg text-text" : "text-muted hover:bg-surface-2 hover:text-text",
+          )}
+        >
+          {active === null && (
+            <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-accent" />
+          )}
+          <button
+            type="button"
+            role="tab"
+            data-doc-tab=""
+            aria-selected={active === null}
+            aria-label={chatName}
+            tabIndex={active === null ? 0 : -1}
+            onClick={() => activate(sessionId, null)}
+            className="flex h-full items-center gap-1.5 px-3 text-sm"
+          >
+            <ChatIcon aria-hidden className="size-4" />
+            <span aria-hidden>{chatName}</span>
+            <span aria-hidden>
+              <StatusDot status={sessionRuntimeStatus(ctx.session)} />
+            </span>
+          </button>
+        </div>
+        {docs.map((d) => {
+          const selected = d.id === active;
+          const label = labels.get(d.id)!;
+          const diff = d.ref.kind === "diff";
+          const Icon = diff ? FileDiff : iconFor(label.name);
+          const hint = [label.hint, d.ref.kind === "diff" ? scopeHint(d.ref.scope) : null]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <div
+              key={d.id}
+              role="presentation"
+              className={cn(
+                "group relative flex max-w-56 min-w-0 shrink-0 items-center border-r border-border",
+                selected ? "bg-bg text-text" : "text-muted hover:bg-surface-2 hover:text-text",
+              )}
+            >
+              {selected && (
+                <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-accent" />
+              )}
+              <button
+                type="button"
+                role="tab"
+                data-doc-tab={d.id}
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                title={
+                  d.ref.kind === "diff"
+                    ? `${d.ref.path} · ${scopeLabel(d.ref.scope, null) || "All changes"}`
+                    : d.ref.path
+                }
+                onClick={() => activate(sessionId, d.id)}
+                onDoubleClick={() => pin(sessionId, d.id)}
+                onAuxClick={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    close(sessionId, d.id);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if ((e.key === "Delete" || e.key === "Backspace") && !editable(e.target)) {
+                    e.preventDefault();
+                    close(sessionId, d.id);
+                  }
+                }}
+                className="flex h-full min-w-0 items-center gap-1.5 pr-1 pl-3 text-sm"
+              >
+                <Icon
+                  aria-hidden
+                  className={cn("size-4 shrink-0", diff ? "text-warning" : "text-muted")}
+                />
+                <span className={cn("truncate", !d.pinned && "italic")}>{label.name}</span>
+                {diff && <span className="sr-only"> (changes)</span>}
+                {hint && <span className="shrink-0 text-xs text-subtle">{hint}</span>}
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={`Close ${label.name}${diff ? " (changes)" : ""}`}
+                title="Close (Alt+W)"
+                onClick={() => close(sessionId, d.id)}
+                className={cn(
+                  "mr-1.5 flex size-5 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-3 hover:text-text",
+                  !selected && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                )}
+              >
+                <X aria-hidden className="size-3.5" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {active !== null && (
+        <IconButton
+          size="sm"
+          label={maximized ? "Restore panes" : "Maximize viewer"}
+          aria-pressed={maximized}
+          className="mx-1 self-center"
+          icon={maximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          onClick={() => setMaximized(!maximized)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The center pane's viewer: every open file and diff, the shown one visible. */
+export function DocumentView({
+  ctx,
+  diff,
+  hidden,
+}: {
+  ctx: SessionContext;
+  diff: WorkspaceDiff;
+  hidden: boolean;
+}) {
+  const { docs, active } = useSessionDocuments(ctx.session.id);
+  const activate = useDocuments((s) => s.activate);
+
+  let content: React.ReactNode;
+  if (!ctx.workspace) {
+    content = (
+      <div className="p-4">
+        <UnsupportedCapability
+          capability="Files and changes"
+          reason={`This session is not linked to a PiFi workspace (it runs in ${ctx.session.cwd}).`}
+        />
+      </div>
+    );
+  } else if (ctx.link !== "connected") {
+    content = (
+      <div className="p-4">
+        <HostUnavailable
+          compact
+          hostName={ctx.hostName}
+          connectivity={ctx.link === "reconnecting" ? "reconnecting" : "unreachable"}
+          lastSeenAt={ctx.host?.lastSeenAt}
+          detail="Files and changes are read from the host; they load when it reconnects."
+        />
+      </div>
+    );
+  } else {
+    content = docs.map((d) => (
+      <div
+        key={d.id}
+        hidden={d.id !== active}
+        className={cn("min-h-0 min-w-0 flex-1 flex-col", d.id === active ? "flex" : "hidden")}
+      >
+        {d.ref.kind === "file" ? (
+          <FileDocument ctx={ctx} diff={diff} path={d.ref.path} />
+        ) : (
+          <DiffDocument
+            ctx={ctx}
+            shared={diff}
+            docId={d.id}
+            path={d.ref.path}
+            scope={d.ref.scope}
+          />
+        )}
+      </div>
+    ));
+  }
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a labelled region around the open document
+    <div
+      role="region"
+      aria-label="Viewer"
+      data-testid="document-view"
+      data-keyboard-pane
+      tabIndex={-1}
+      hidden={hidden}
+      onKeyDown={(e) => {
+        if (
+          e.key !== "Escape" ||
+          e.defaultPrevented ||
+          hasKeyboardLayer() ||
+          !e.currentTarget.contains(e.target as Node) ||
+          editable(e.target)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        activate(ctx.session.id, null);
+      }}
+      className={cn(
+        "min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none",
+        hidden ? "hidden" : "flex",
+      )}
+    >
+      {content}
+    </div>
+  );
+}

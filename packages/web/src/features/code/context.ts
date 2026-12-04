@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { DocRef } from "./documents";
 
 export type InspectorTab =
   | "changes"
@@ -14,8 +15,12 @@ export type InspectorTab =
 export interface CodeViewContext {
   /** Mobile presentation (collapsed tool output, sheets). */
   mobile: boolean;
-  /** Open a workspace file in the inspector Files tab (or mobile Details). */
+  /** Open a workspace file in the viewer (the main pane). */
   openFile?: (path: string) => void;
+  /** Open a file or a diff in the viewer; `pin` keeps its tab instead of letting the next one replace it. */
+  openDocument?: (ref: DocRef, opts?: { pin?: boolean }) => void;
+  /** Show a folder in the inspector's Files tree. */
+  revealInFiles?: (dir: string) => void;
   /** Show an inspector tab (opening the drawer on compact). */
   openInspector?: (tab: InspectorTab) => void;
 }

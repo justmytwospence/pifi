@@ -6,9 +6,12 @@ import { BACK_STATE } from "../../app/useBackTo";
 import { Drawer } from "../../components/ui/Overlay";
 import { Splitter } from "../../components/ui/Splitter";
 import { EmptyState, PageLoading } from "../../components/ui/states";
+import { cn } from "../../lib/cn";
 import { PANE_LIMITS, usePrefs } from "../../prefs";
 import type { IssueLocator } from "../discovery/model";
+import { useWorkspaceDiff } from "./Changes";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
+import { type DocRef, useDocuments, useSessionDocuments, workspaceRelative } from "./documents";
 import { type SessionContext, useElementWidth, useSessionContext } from "./hooks";
 import { Inspector } from "./Inspector";
 import { COMPACT_NAVIGATOR_MAX, CONVERSATION_MIN, fitPanes } from "./model";
@@ -98,6 +101,11 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ref, width] = useElementWidth<HTMLDivElement>();
   const ctx = useSessionContext(props.session);
+  // A file or diff is open in the viewer and has been maximized: only it and the header remain.
+  const maximized = useDocuments(
+    (s) =>
+      s.maximized && !!props.sessionId && (s.sessions[props.sessionId]?.active ?? null) !== null,
+  );
 
   const showInspector = !compact && !collapsed && !!ctx;
   const navMax = compact ? COMPACT_NAVIGATOR_MAX : PANE_LIMITS.navigator.max;
@@ -124,7 +132,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         onBrowseRepository={(pid) =>
           setNewFor({ projectId: pid, mode: "issue", browseRepository: true })
         }
-        className="shrink-0 border-r border-border"
+        className={cn("shrink-0 border-r border-border", maximized && "hidden")}
         style={{ width: fit.nav }}
       />
       <Splitter
@@ -134,7 +142,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         max={navMax}
         onChange={(px) => setPaneSize("navigator", px)}
         onReset={() => setPaneSize("navigator", PANE_LIMITS.navigator.default)}
-        className="-ml-1.5"
+        className={cn("-ml-1.5", maximized && "hidden")}
       />
       <div className="relative min-h-0 min-w-0 flex-1" style={{ minWidth: CONVERSATION_MIN }}>
         {!props.hydrated && props.sessionId ? (
@@ -144,6 +152,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
             key={ctx.session.id}
             ctx={ctx}
             compact={compact}
+            maximized={maximized}
             showInspector={showInspector}
             inspectorWidth={fit.insp}
             setInspectorWidth={(px) => setPaneSize("inspector", px)}
@@ -179,6 +188,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
 function SessionPanes({
   ctx,
   compact,
+  maximized,
   showInspector,
   inspectorWidth,
   setInspectorWidth,
@@ -191,6 +201,7 @@ function SessionPanes({
 }: {
   ctx: SessionContext;
   compact: boolean;
+  maximized: boolean;
   showInspector: boolean;
   inspectorWidth: number | null;
   setInspectorWidth: (px: number) => void;
@@ -207,7 +218,11 @@ function SessionPanes({
   useEffect(() => setTab("changes"), [ctx.session.id]);
   const inspectorVisible = compact ? drawerOpen : showInspector;
   const github = usePullRequest(ctx, inspectorVisible && tab === "pr");
-  const [openPath, setOpenPath] = useState<{ path: string; nonce: number } | null>(null);
+  const [reveal, setReveal] = useState<{ dir: string; nonce: number } | null>(null);
+  // The workspace's changes, fetched once for the inspector and the viewer.
+  const docs = useSessionDocuments(ctx.session.id);
+  const setMaximized = useDocuments((s) => s.setMaximized);
+  const diff = useWorkspaceDiff(ctx, "all", inspectorVisible || docs.docs.length > 0);
 
   const openInspector = useCallback(
     (t: InspectorTab) => {
@@ -217,17 +232,24 @@ function SessionPanes({
     },
     [compact, setDrawerOpen, setCollapsed],
   );
-  const codeCtx = useMemo<CodeViewContext>(
-    () => ({
+  const sessionId = ctx.session.id;
+  const wsPath = ctx.workspace?.path ?? null;
+  const codeCtx = useMemo<CodeViewContext>(() => {
+    const openDocument = (ref: DocRef, opts?: { pin?: boolean }) => {
+      useDocuments.getState().open(sessionId, ref, opts?.pin ?? false);
+      if (compact) setDrawerOpen(false);
+    };
+    return {
       mobile: false,
       openInspector,
-      openFile: (path) => {
-        setOpenPath({ path, nonce: Date.now() });
+      openDocument,
+      openFile: (path) => openDocument({ kind: "file", path: workspaceRelative(path, wsPath) }),
+      revealInFiles: (dir) => {
+        setReveal({ dir, nonce: Date.now() });
         openInspector("files");
       },
-    }),
-    [openInspector],
-  );
+    };
+  }, [openInspector, sessionId, wsPath, compact, setDrawerOpen]);
 
   // `?tab=changes` (Board "Review changes", attention links) opens that inspector tab.
   const tabKey = tabRequest ? `${tabRequest.tab}:${tabRequest.key}` : null;
@@ -241,11 +263,17 @@ function SessionPanes({
     if (!compact) setDrawerOpen(false);
   }, [compact, setDrawerOpen]);
 
-  const inspectorOpen = compact ? drawerOpen : !collapsed;
+  const inspectorOpen = compact ? drawerOpen : !collapsed && !maximized;
   const inspector = {
     open: inspectorOpen,
     label: inspectorOpen ? "Hide inspector" : "Show inspector",
-    toggle: () => (compact ? setDrawerOpen(!drawerOpen) : setCollapsed(!collapsed)),
+    toggle: () => {
+      if (maximized) {
+        setMaximized(false);
+        setCollapsed(false);
+      } else if (compact) setDrawerOpen(!drawerOpen);
+      else setCollapsed(!collapsed);
+    },
   };
 
   return (
@@ -257,6 +285,7 @@ function SessionPanes({
             actions={actions}
             focusInteractionId={focusInteractionId}
             inspector={inspector}
+            diff={diff}
           />
         </div>
         {showInspector && inspectorWidth !== null && (
@@ -269,10 +298,10 @@ function SessionPanes({
               max={PANE_LIMITS.inspector.max}
               onChange={setInspectorWidth}
               onReset={() => setInspectorWidth(PANE_LIMITS.inspector.default)}
-              className="-mr-1.5"
+              className={cn("-mr-1.5", maximized && "hidden")}
             />
             <div
-              className="min-h-0 shrink-0 border-l border-border"
+              className={cn("min-h-0 shrink-0 border-l border-border", maximized && "hidden")}
               style={{ width: inspectorWidth }}
             >
               <Inspector
@@ -282,7 +311,8 @@ function SessionPanes({
                 actions={actions}
                 tab={tab}
                 onTab={setTab}
-                openPath={openPath}
+                diff={diff}
+                reveal={reveal}
                 className="h-full"
               />
             </div>
@@ -304,7 +334,8 @@ function SessionPanes({
             actions={actions}
             tab={tab}
             onTab={setTab}
-            openPath={openPath}
+            diff={diff}
+            reveal={reveal}
             hideTitle
           />
         </Drawer>

@@ -1,25 +1,7 @@
 import type { FileEntry } from "@pifi/protocol";
-import {
-  ArrowLeft,
-  ChevronRight,
-  Copy,
-  File,
-  FileCode,
-  FileImage,
-  FileJson,
-  FileText,
-  Folder,
-  FolderOpen,
-  GitCompare,
-  Link2,
-  WrapText,
-} from "lucide-react";
+import { ChevronRight, Folder, FolderOpen, GitCompare, Link2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CodeView } from "../../components/intent/CodeView";
-import { Markdown } from "../../components/intent/Markdown";
-import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import {
   EmptyState,
   ErrorState,
@@ -29,90 +11,29 @@ import {
 } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { cn } from "../../lib/cn";
-import { langFor } from "../../lib/highlight";
-import { formatRelative } from "../../lib/time";
 import { usePrefs } from "../../prefs";
-import { isApiError } from "../../sync/api";
 import { horizontalNavigationDelta, verticalNavigationDelta } from "../palette/shortcuts";
-import { codeApi, type FileContent } from "./api";
-import { STATUS_LABEL, type WorkspaceDiff } from "./Changes";
+import { codeApi } from "./api";
+import type { WorkspaceDiff } from "./Changes";
+import { useCodeContext } from "./context";
+import { useActiveDocument } from "./documents";
+import {
+  ancestors,
+  type ChangeStatus,
+  formatSize,
+  iconFor,
+  parentDir,
+  StatusBadge,
+} from "./fileMeta";
 import { searchFiles } from "./fileSearch";
-import { CommitFileDiff } from "./History";
 import type { SessionContext } from "./hooks";
-import { useWorkspaceGraph } from "./useWorkspaceGraph";
 import { useWorkspacePaths } from "./useWorkspacePaths";
 
 type Listing = FileEntry[] | "loading" | { error: unknown };
-type ChangeStatus = keyof typeof STATUS_LABEL;
-
-const IMAGE_MIME: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  avif: "image/avif",
-  bmp: "image/bmp",
-  ico: "image/x-icon",
-};
-
-const BADGE: Record<ChangeStatus, { letter: string; tone: string }> = {
-  added: { letter: "A", tone: "text-success" },
-  untracked: { letter: "U", tone: "text-success" },
-  modified: { letter: "M", tone: "text-warning" },
-  renamed: { letter: "R", tone: "text-warning" },
-  deleted: { letter: "D", tone: "text-danger" },
-  binary: { letter: "B", tone: "text-muted" },
-};
-
-function parentDir(path: string): string {
-  const parts = path.split("/").filter(Boolean);
-  parts.pop();
-  return parts.join("/");
-}
-
-function ancestors(path: string): string[] {
-  const parts = path.split("/").filter(Boolean);
-  parts.pop();
-  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
-}
-
-function extOf(path: string): string {
-  const m = /\.([A-Za-z0-9]+)$/.exec(path);
-  return (m?.[1] ?? "").toLowerCase();
-}
-
-function formatSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function iconFor(name: string) {
-  const ext = extOf(name);
-  if (ext === "json" || ext === "jsonc") return FileJson;
-  if (["md", "mdx", "markdown", "txt"].includes(ext)) return FileText;
-  if (ext in IMAGE_MIME) return FileImage;
-  if (langFor(name)) return FileCode;
-  return File;
-}
 
 function relPath(e: FileEntry, ws: { path: string }, dir: string): string {
   if (e.path) return e.path.startsWith(`${ws.path}/`) ? e.path.slice(ws.path.length + 1) : e.path;
   return dir ? `${dir}/${e.name}` : e.name;
-}
-
-function StatusBadge({ status }: { status: ChangeStatus | undefined }) {
-  if (!status) return null;
-  const b = BADGE[status];
-  return (
-    <span
-      title={STATUS_LABEL[status]}
-      className={cn("shrink-0 font-mono text-[11px] font-semibold", b.tone)}
-    >
-      {b.letter}
-    </span>
-  );
 }
 
 /** `text` with the characters at `hits` emphasized (search matches). */
@@ -141,68 +62,30 @@ function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
   );
 }
 
-/** A file's folder as links back into the tree. */
-function Breadcrumbs({
-  dir,
-  root,
-  onReveal,
-}: {
-  dir: string;
-  root: string;
-  onReveal: (dir: string) => void;
-}) {
-  const parts = dir ? dir.split("/") : [];
-  return (
-    <nav aria-label="Folder" className="flex min-w-0 flex-wrap items-center font-mono text-xs">
-      <button
-        type="button"
-        className="rounded px-0.5 text-muted hover:text-text hover:underline"
-        onClick={() => onReveal("")}
-      >
-        {root}
-      </button>
-      {parts.map((part, i) => {
-        const to = parts.slice(0, i + 1).join("/");
-        return (
-          <span key={to} className="flex items-center">
-            <ChevronRight aria-hidden className="size-3 text-subtle" />
-            <button
-              type="button"
-              className="rounded px-0.5 text-muted hover:text-text hover:underline"
-              onClick={() => onReveal(to)}
-            >
-              {part}
-            </button>
-          </span>
-        );
-      })}
-    </nav>
-  );
-}
-
 /**
- * Workspace browser: a tree with change markers and a filter, and a preview with highlighted
- * source, rendered markdown and images. `openPath` (a file reference in the transcript) opens
- * that file directly.
+ * Workspace browser: a tree with change markers and a filter. A file opens in the viewer (the
+ * main pane); `reveal` (a folder in the viewer's breadcrumbs) opens the tree at that folder.
  */
 export function FilesTab({
   ctx,
   diff,
-  openPath,
+  reveal,
 }: {
   ctx: SessionContext;
   diff: WorkspaceDiff;
-  openPath?: { path: string; nonce: number } | null;
+  reveal?: { dir: string; nonce: number } | null;
 }) {
   const ws = ctx.workspace;
   const connected = ctx.link === "connected";
   const [listings, setListings] = useState<Map<string, Listing>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [file, setFile] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const { openDocument } = useCodeContext();
+  const active = useActiveDocument(ctx.session.id);
+  const activePath = active?.ref.kind === "file" ? active.ref.path : null;
 
   const changed = useMemo(
     () => new Map<string, ChangeStatus>(diff.result?.files.map((f) => [f.path, f.status]) ?? []),
@@ -239,30 +122,28 @@ export function FilesTab({
     for (const d of expanded) load(d, true);
   }, [wsId, connected]);
 
+  // The file shown in the viewer is found in the tree.
   useEffect(() => {
-    if (!openPath || !ws) return;
-    const rel = openPath.path.startsWith(`${ws.path}/`)
-      ? openPath.path.slice(ws.path.length + 1)
-      : openPath.path.replace(/^\.\//, "");
-    setFile(rel);
-    const dirs = ancestors(rel);
-    setExpanded((prev) => new Set([...prev, ...dirs]));
+    if (!activePath) return;
+    const dirs = ancestors(activePath);
+    setExpanded((prev) => (dirs.every((d) => prev.has(d)) ? prev : new Set([...prev, ...dirs])));
     for (const d of dirs) load(d);
-  }, [openPath, ws, load]);
+  }, [activePath, load]);
 
   const q = filter.trim().toLowerCase();
   const index = useWorkspacePaths(ctx, q !== "" && !changedOnly);
 
-  /** Back from a preview to the tree, opened at `dir`. */
-  const reveal = (dir: string) => {
-    setFile(null);
+  /** Open the tree at `dir` (from the viewer's breadcrumbs). */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per request
+  useEffect(() => {
+    if (!reveal) return;
     setFilter("");
     setChangedOnly(false);
-    const dirs = dir ? ancestors(`${dir}/x`) : [];
+    const dirs = reveal.dir ? ancestors(`${reveal.dir}/x`) : [];
     setExpanded((prev) => new Set([...prev, ...dirs]));
     for (const d of dirs) load(d);
-    setFocused(dir || null);
-  };
+    setFocused(reveal.dir || null);
+  }, [reveal?.nonce]);
 
   const toggle = (dir: string) => {
     setExpanded((prev) => {
@@ -292,18 +173,6 @@ export function FilesTab({
         connectivity={ctx.link === "reconnecting" ? "reconnecting" : "unreachable"}
         lastSeenAt={ctx.host?.lastSeenAt}
         detail="Files are read from the host; browsing resumes when it reconnects."
-      />
-    );
-  }
-
-  if (file !== null) {
-    return (
-      <FilePreview
-        ctx={ctx}
-        file={file}
-        status={changed.get(file)}
-        onBack={() => setFile(null)}
-        onReveal={reveal}
       />
     );
   }
@@ -446,13 +315,23 @@ export function FilesTab({
                   type="button"
                   role="treeitem"
                   data-keyboard-item
-                  aria-selected={false}
+                  aria-selected={!isDir && rel === activePath}
                   aria-expanded={isDir ? open : undefined}
                   tabIndex={rel === tabbable ? 0 : -1}
                   onFocus={() => setFocused(rel)}
                   style={{ paddingLeft: 8 + depth * 14 }}
-                  className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left text-[13px] hover:bg-surface-2"
-                  onClick={() => (isDir ? toggle(rel) : setFile(rel))}
+                  className={cn(
+                    "flex h-8 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left text-[13px] hover:bg-surface-2",
+                    !isDir &&
+                      rel === activePath &&
+                      "bg-accent-soft text-accent hover:bg-accent-soft",
+                  )}
+                  onClick={() =>
+                    isDir ? toggle(rel) : openDocument?.({ kind: "file", path: rel })
+                  }
+                  onDoubleClick={() =>
+                    !isDir && openDocument?.({ kind: "file", path: rel }, { pin: true })
+                  }
                   onKeyDown={(ev) => {
                     const vim =
                       usePrefs.getState().vimNavigation &&
@@ -553,251 +432,5 @@ export function FilesTab({
         </p>
       )}
     </div>
-  );
-}
-
-function FilePreview({
-  ctx,
-  file,
-  status,
-  onBack,
-  onReveal,
-}: {
-  ctx: SessionContext;
-  file: string;
-  status: ChangeStatus | undefined;
-  onBack: () => void;
-  onReveal: (dir: string) => void;
-}) {
-  const ws = ctx.workspace!;
-  const [content, setContent] = useState<FileContent | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-  const [nonce, setNonce] = useState(0);
-  const [wrap, setWrap] = useState(false);
-  const [view, setView] = useState<"preview" | "source">("preview");
-  const [dims, setDims] = useState<string | null>(null);
-
-  const name = file.split("/").pop() ?? file;
-  const ext = extOf(file);
-  const isMarkdown = ["md", "mdx", "markdown"].includes(ext);
-  const isSvg = ext === "svg";
-  const imageMime = IMAGE_MIME[ext];
-  const Icon = iconFor(name);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: nonce retries
-  useEffect(() => {
-    const ac = new AbortController();
-    setLoading(true);
-    setError(null);
-    setContent(null);
-    codeApi
-      .file(ws.id, file, ac.signal)
-      .then((c) => setContent(c))
-      .catch((e) => {
-        if (!ac.signal.aborted) setError(e);
-      })
-      .finally(() => {
-        if (!ac.signal.aborted) setLoading(false);
-      });
-    return () => ac.abort();
-  }, [ws.id, file, nonce]);
-
-  const text = content && !content.binary ? content.text : null;
-  const lines = text === null ? null : text.replace(/\n$/, "").split("\n").length;
-  const dir = parentDir(file);
-  const copy = (value: string) => {
-    void copyText(value, "Copied");
-  };
-  const checkerboard =
-    "flex justify-center bg-[conic-gradient(var(--pifi-surface-2)_25%,var(--pifi-surface)_0_50%,var(--pifi-surface-2)_0_75%,var(--pifi-surface)_0)] bg-[length:16px_16px] p-4";
-
-  let body: React.ReactNode;
-  if (loading) body = <LoadingState label="Loading file…" />;
-  else if (error !== null) {
-    body = isApiError(error, "too_large") ? (
-      <EmptyState title="Too large to preview" description="PiFi previews files up to 1 MB." />
-    ) : (
-      <ErrorState
-        compact
-        title="Could not read this file"
-        error={error}
-        onRetry={() => setNonce((n) => n + 1)}
-      />
-    );
-  } else if (content && imageMime && content.base64) {
-    body = (
-      <div className={checkerboard}>
-        <img
-          alt={name}
-          className="max-h-[60vh] max-w-full"
-          src={`data:${imageMime};base64,${content.base64}`}
-          onLoad={(e) =>
-            setDims(`${e.currentTarget.naturalWidth}×${e.currentTarget.naturalHeight}`)
-          }
-        />
-      </div>
-    );
-  } else if (text !== null && isSvg && view === "preview") {
-    body = (
-      <div className={checkerboard}>
-        <img
-          alt={name}
-          className="max-h-[60vh] max-w-full"
-          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`}
-        />
-      </div>
-    );
-  } else if (text !== null && isMarkdown && view === "preview") {
-    body = (
-      <div className="px-4 py-2">
-        <Markdown text={text} />
-      </div>
-    );
-  } else if (text !== null) {
-    body = <CodeView text={text} lang={langFor(file)} wrap={wrap} />;
-  } else if (content) {
-    body = (
-      <EmptyState
-        title="Binary file"
-        description={`${content.size !== null ? formatSize(content.size) : "Unknown size"} — not shown`}
-      />
-    );
-  }
-
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex flex-col gap-1 border-b border-border px-3 pt-2 pb-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <IconButton
-            size="sm"
-            label="Back to files"
-            icon={<ArrowLeft className="size-4" />}
-            onClick={onBack}
-          />
-          <Icon aria-hidden className="size-4 shrink-0 text-muted" />
-          <h3 className="min-w-0 flex-1 truncate font-medium">{name}</h3>
-          {status && (
-            <span className={cn("shrink-0 text-xs font-medium", BADGE[status].tone)}>
-              {STATUS_LABEL[status]}
-            </span>
-          )}
-        </div>
-        <Breadcrumbs dir={dir} root={ws.branch ?? "root"} onReveal={onReveal} />
-        <p className="min-w-0 truncate text-xs text-muted">
-          {[
-            content?.size != null ? formatSize(content.size) : null,
-            lines !== null ? `${lines} lines` : null,
-            dims,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-        <div className="flex flex-wrap items-center gap-1">
-          {(isMarkdown || isSvg) && text !== null && (
-            <SegmentedControl
-              label="View"
-              value={view}
-              onChange={setView}
-              options={[
-                { value: "preview", label: "Preview" },
-                { value: "source", label: "Source" },
-              ]}
-            />
-          )}
-          {text !== null && (
-            <>
-              <IconButton
-                size="sm"
-                label={wrap ? "Don't wrap lines" : "Wrap lines"}
-                aria-pressed={wrap}
-                icon={<WrapText className="size-4" />}
-                onClick={() => setWrap((w) => !w)}
-              />
-              <IconButton
-                size="sm"
-                label="Copy contents"
-                icon={<Copy className="size-4" />}
-                onClick={() => copy(text)}
-              />
-            </>
-          )}
-          <IconButton
-            size="sm"
-            label="Copy path"
-            icon={<Link2 className="size-4" />}
-            onClick={() => copy(file)}
-          />
-        </div>
-      </div>
-      <div className="min-w-0 pb-3">{body}</div>
-      <FileHistory ctx={ctx} file={file} />
-    </div>
-  );
-}
-
-/** The commits on this branch that touch `file`, each opening the file's diff in that commit. */
-function FileHistory({ ctx, file }: { ctx: SessionContext; file: string }) {
-  const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another file starts closed
-  useEffect(() => setShown(null), [file]);
-  const { graph, unsupported, error, refresh } = useWorkspaceGraph(ctx, "branch", 50, open, file);
-  return (
-    <details
-      className="mx-3 mb-3 min-w-0 rounded-lg border border-border"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">History</summary>
-      <div className="flex min-w-0 flex-col gap-1 border-t border-border px-2 py-2">
-        {unsupported ? (
-          <p className="text-xs text-muted">Update this host's agent to see a file's history.</p>
-        ) : error !== null && !graph ? (
-          <ErrorState compact title="Could not load history" error={error} onRetry={refresh} />
-        ) : !graph ? (
-          <LoadingState label="Loading history…" />
-        ) : graph.commits.length === 0 ? (
-          <p className="text-xs text-muted">No commits on this branch touch this file.</p>
-        ) : (
-          <ul aria-label="File history" className="flex min-w-0 flex-col">
-            {graph.commits.map((c) => (
-              <li key={c.sha} className="min-w-0">
-                <button
-                  type="button"
-                  aria-expanded={shown === c.sha}
-                  onClick={() => setShown((s) => (s === c.sha ? null : c.sha))}
-                  title={`${c.subject}\n${c.author} · ${new Date(c.authoredAt).toLocaleString()}`}
-                  className={cn(
-                    "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface-2",
-                    shown === c.sha && "bg-surface-2",
-                  )}
-                >
-                  <ChevronRight
-                    aria-hidden
-                    className={cn(
-                      "size-3.5 shrink-0 text-muted transition-transform",
-                      shown === c.sha && "rotate-90",
-                    )}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{c.subject}</span>
-                  <span className="shrink-0 font-mono text-xs text-subtle">
-                    {c.sha.slice(0, 7)}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted">
-                    {formatRelative(c.authoredAt)}
-                  </span>
-                </button>
-                {shown === c.sha && (
-                  <div className="px-1 py-2">
-                    <CommitFileDiff ctx={ctx} sha={c.sha} path={file} />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {graph?.truncated && <p className="text-xs text-muted">Showing the latest 50.</p>}
-      </div>
-    </details>
   );
 }

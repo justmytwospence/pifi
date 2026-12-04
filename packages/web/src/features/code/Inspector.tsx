@@ -6,7 +6,7 @@ import { useContributions } from "../../sync/store";
 import { INSPECTOR_TAB_EVENT } from "../palette/useGlobalShortcuts";
 import { AdapterPanel } from "./AdapterPanel";
 import { adapterTabId } from "./adapterIdentity";
-import { ChangesTab, useWorkspaceDiff } from "./Changes";
+import { ChangesTab, type WorkspaceDiff } from "./Changes";
 import type { InspectorTab } from "./context";
 import { ExtensionsDisclosure, Section, SessionFacts, TaskSection } from "./Details";
 import { FilesTab } from "./Files";
@@ -24,13 +24,16 @@ export interface InspectorProps {
   actions: SessionActions;
   tab: InspectorTab;
   onTab: (t: InspectorTab) => void;
-  openPath: { path: string; nonce: number } | null;
+  /** The workspace's changes, shared with the viewer. */
+  diff: WorkspaceDiff;
+  /** A folder to show in the Files tree (from the viewer's breadcrumbs). */
+  reveal: { dir: string; nonce: number } | null;
   className?: string;
   /** Hide the visible heading (the drawer has its own). */
   hideTitle?: boolean;
 }
 
-/** Inspector: Changes, History (commit graph), Files (read-only), Details (with the extensions) and PR. */
+/** Inspector: Changes, History (commit graph) and Files list what to open in the viewer; Details (with the extensions) and PR. */
 export function Inspector({
   ctx,
   github,
@@ -38,7 +41,8 @@ export function Inspector({
   actions,
   tab,
   onTab,
-  openPath,
+  diff,
+  reveal,
   className,
   hideTitle,
 }: InspectorProps) {
@@ -52,7 +56,6 @@ export function Inspector({
   );
   const mcp = hasMcp(ctx.session);
   const changed = ctx.workspace?.git.changedFiles ?? 0;
-  const diff = useWorkspaceDiff(ctx);
   const [visited, setVisited] = useState<Set<InspectorTab>>(() => new Set([shown]));
   useEffect(() => setVisited((v) => (v.has(shown) ? v : new Set(v).add(shown))), [shown]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: discard previously mounted panes when changing sessions
@@ -115,7 +118,7 @@ export function Inspector({
   const panes: { id: InspectorTab; body: ReactNode; flush?: boolean }[] = [
     { id: "changes", body: <ChangesTab ctx={ctx} diff={diff} /> },
     { id: "history", body: <HistoryTab ctx={ctx} active={visible && shown === "history"} /> },
-    { id: "files", body: <FilesTab ctx={ctx} diff={diff} openPath={openPath} />, flush: true },
+    { id: "files", body: <FilesTab ctx={ctx} diff={diff} reveal={reveal} />, flush: true },
     {
       id: "task",
       body: (

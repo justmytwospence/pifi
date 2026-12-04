@@ -114,6 +114,39 @@ export function langFor(nameOrLang: string | undefined): string | null {
   return ALIASES[ext] ?? null;
 }
 
+const LANGUAGE_NAMES: Record<string, string> = {
+  typescript: "TypeScript",
+  tsx: "TSX",
+  javascript: "JavaScript",
+  jsx: "JSX",
+  json: "JSON",
+  jsonc: "JSON with comments",
+  css: "CSS",
+  scss: "SCSS",
+  html: "HTML",
+  yaml: "YAML",
+  toml: "TOML",
+  shellscript: "Shell",
+  python: "Python",
+  go: "Go",
+  rust: "Rust",
+  sql: "SQL",
+  dockerfile: "Dockerfile",
+  diff: "Diff",
+  xml: "XML",
+  swift: "Swift",
+  ruby: "Ruby",
+  java: "Java",
+  c: "C",
+  cpp: "C++",
+  lua: "Lua",
+};
+
+/** A language's display name ("TypeScript"); null when there is none. */
+export function languageName(lang: string | null): string | null {
+  return lang ? (LANGUAGE_NAMES[lang] ?? null) : null;
+}
+
 const MAX_CHARS = 200_000;
 const MAX_LINES = 5000;
 

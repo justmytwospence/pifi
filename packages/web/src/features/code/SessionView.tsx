@@ -27,15 +27,17 @@ import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { useContributePalette } from "../palette/registry";
-import { TOGGLE_TERMINAL_EVENT } from "../palette/useGlobalShortcuts";
+import { CLOSE_DOCUMENT_EVENT, TOGGLE_TERMINAL_EVENT } from "../palette/useGlobalShortcuts";
 import { codeApi } from "./api";
 import { applyPrefill, canNavigate, useOpenBranch } from "./branching";
-import { MobileChanges } from "./Changes";
+import { MobileChanges, type WorkspaceDiff } from "./Changes";
 import { Composer } from "./Composer";
 import { ConversationHeader, sessionMenuItems } from "./ConversationHeader";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
 import { MobileDetails, SessionFacts } from "./Details";
+import { DocumentTabs, DocumentView } from "./DocumentView";
 import { useRequestDock } from "./dockState";
+import { useDocuments, useSessionDocuments } from "./documents";
 import { type SessionContext, useElementHeight } from "./hooks";
 import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
@@ -113,13 +115,23 @@ export function Conversation({
   actions,
   focusInteractionId,
   inspector,
+  diff,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
   focusInteractionId: string | null;
   inspector: { open: boolean; toggle: () => void; label: string };
+  /** The workspace's changes, shared with the inspector. */
+  diff: WorkspaceDiff;
 }) {
   const d = useComposerDraft(ctx.session.id);
+  const docs = useSessionDocuments(ctx.session.id);
+  const viewing = docs.active !== null;
+  const closeDoc = useDocuments((s) => s.close);
+  const closeAllDocs = useDocuments((s) => s.closeAll);
+  const activateDoc = useDocuments((s) => s.activate);
+  const maximized = useDocuments((s) => s.maximized);
+  const setMaximized = useDocuments((s) => s.setMaximized);
   const dock = useRequestDock(ctx.session.id, focusInteractionId);
   const full = dock.size === "full";
   const [composerRef, composerHeight] = useElementHeight<HTMLDivElement>();
@@ -141,7 +153,49 @@ export function Conversation({
     window.addEventListener(TOGGLE_TERMINAL_EVENT, toggle);
     return () => window.removeEventListener(TOGGLE_TERMINAL_EVENT, toggle);
   }, [terminalOk, surface, setSurface]);
+  // Alt+W closes the file or diff shown.
+  const activeDoc = docs.active;
+  const sessionId = ctx.session.id;
+  useEffect(() => {
+    if (activeDoc === null) return;
+    const onClose = () => closeDoc(sessionId, activeDoc);
+    window.addEventListener(CLOSE_DOCUMENT_EVENT, onClose);
+    return () => window.removeEventListener(CLOSE_DOCUMENT_EVENT, onClose);
+  }, [activeDoc, sessionId, closeDoc]);
   useContributePalette("session", [
+    ...(viewing
+      ? [
+          {
+            id: "session:back-to-chat",
+            title: "Back to chat",
+            group: "Actions" as const,
+            run: () => activateDoc(sessionId, null),
+          },
+          {
+            id: "session:close-document",
+            title: "Close file tab",
+            group: "Actions" as const,
+            shortcut: "closeDocument" as const,
+            run: () => closeDoc(sessionId, docs.active!),
+          },
+          {
+            id: "session:maximize-viewer",
+            title: maximized ? "Restore panes" : "Maximize viewer",
+            group: "Actions" as const,
+            run: () => setMaximized(!maximized),
+          },
+        ]
+      : []),
+    ...(docs.docs.length > 0
+      ? [
+          {
+            id: "session:close-all-documents",
+            title: "Close all file tabs",
+            group: "Actions" as const,
+            run: () => closeAllDocs(sessionId),
+          },
+        ]
+      : []),
     ...(actions.canStop
       ? [
           {
@@ -183,11 +237,15 @@ export function Conversation({
         surface={terminalOk ? { value: surface, onChange: setSurface } : null}
         onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
       />
+      {docs.docs.length > 0 && <DocumentTabs ctx={ctx} chat={surface} />}
       {surface === "terminal" ? (
-        <TerminalView session={ctx.session} />
+        !viewing && <TerminalView session={ctx.session} />
       ) : (
         // The composer lies over the end of the transcript, so the conversation scrolls under it.
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          className="relative min-h-0 min-w-0 flex-1 flex-col"
+          style={{ display: viewing ? "none" : "flex" }}
+        >
           <Transcript
             sessionId={ctx.session.id}
             onQuote={d.onQuote}
@@ -196,7 +254,7 @@ export function Conversation({
             focusInteractionId={focusInteractionId}
             jumpToEntry={tree.jumpToEntry}
             hidden={full}
-            active={!full}
+            active={!full && !viewing}
             bottomInset={composerHeight}
             footer={<SessionStatusBar ctx={ctx} actions={actions} />}
           />
@@ -228,6 +286,7 @@ export function Conversation({
           </div>
         </div>
       )}
+      {docs.docs.length > 0 && <DocumentView ctx={ctx} diff={diff} hidden={!viewing} />}
       {actions.dialogs}
       <TreeDialog
         session={ctx.session}

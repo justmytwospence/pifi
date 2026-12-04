@@ -170,4 +170,9 @@ describe("matchShortcut", () => {
     expect(matchShortcut(e("BracketLeft", { altKey: true }), false)).toBe("inspectorPrevious");
     expect(matchShortcut(e("BracketLeft"), true)).toBeNull();
   });
+
+  it("closes the viewer's tab with Alt+W", () => {
+    expect(matchShortcut(e("KeyW", { altKey: true }), true)).toBe("closeDocument");
+    expect(matchShortcut(e("KeyW"), true)).toBeNull();
+  });
 });

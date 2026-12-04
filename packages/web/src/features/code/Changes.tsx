@@ -42,6 +42,7 @@ import {
   scopeRev,
 } from "./commits";
 import { useCodeContext } from "./context";
+import { useActiveDocument } from "./documents";
 import type { SessionContext } from "./hooks";
 import { useMutation } from "./hooks";
 import { composerBlockReason, isBusy } from "./model";
@@ -329,10 +330,13 @@ export function ChangedFileList({
   onSelect,
   commentCounts,
   large,
+  onPin,
 }: {
   files: ChangedFile[];
   selected: string | null;
   onSelect: (path: string) => void;
+  /** Double click: keep the file's tab open. */
+  onPin?: (path: string) => void;
   commentCounts: Map<string, number>;
   large?: boolean;
 }) {
@@ -346,6 +350,7 @@ export function ChangedFileList({
               type="button"
               aria-current={selected === f.path ? "true" : undefined}
               onClick={() => onSelect(f.path)}
+              onDoubleClick={onPin ? () => onPin(f.path) : undefined}
               className={cn(
                 "tap flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-2",
                 large ? "min-h-12 py-2" : "py-1.5",
@@ -757,14 +762,12 @@ function RefreshRow({
 export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: WorkspaceDiff }) {
   const review = useReviewComments(ctx.session.id);
   const counts = useCommentCounts(review.comments);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null);
+  const { openDocument } = useCodeContext();
+  const active = useActiveDocument(ctx.session.id);
   const { scope, setScope, shown: diff, refresh } = useChangesScope(ctx, full, false);
   const files = diff.result?.files ?? [];
-  const pick = (s: DiffScope) => {
-    setScope(s);
-    setSelected(null);
-  };
+  const selected =
+    active?.ref.kind === "diff" && active.ref.scope === scope ? active.ref.path : null;
 
   if (!ctx.workspace || ctx.link !== "connected") {
     return (
@@ -781,7 +784,7 @@ export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: Wor
       <SegmentedControl
         label="Changes scope"
         value={scope === "uncommitted" ? "uncommitted" : "all"}
-        onChange={pick}
+        onChange={setScope}
         options={[
           { value: "all", label: "All changes" },
           {
@@ -828,32 +831,15 @@ export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: Wor
           <ChangedFileList
             files={files}
             selected={selected}
-            onSelect={(p) => setSelected((cur) => (cur === p ? null : p))}
+            onSelect={(p) => openDocument?.({ kind: "diff", path: p, scope })}
+            onPin={(p) => openDocument?.({ kind: "diff", path: p, scope }, { pin: true })}
             commentCounts={counts}
           />
-          {selected && (
-            <FileDiffView
-              ctx={ctx}
-              diff={diff}
-              path={selected}
-              comments={review.comments}
-              onComment={setCommentDraft}
-            />
-          )}
         </>
       )}
       {(review.comments.length > 0 || ctx.task?.state === "review") && (
         <ReviewPanel ctx={ctx} review={review} />
       )}
-      <CommentForm
-        draft={commentDraft}
-        mobile={false}
-        onClose={() => setCommentDraft(null)}
-        onSave={(text) => {
-          if (commentDraft) review.add({ ...commentDraft, text });
-          setCommentDraft(null);
-        }}
-      />
     </div>
   );
 }

@@ -377,6 +377,8 @@ Three main panes after the global rail:
 
 At compact widths, inspector overlays or replaces conversation temporarily; do not compress all three panes into unusable columns.
 
+A file or diff opened from the inspector, the commit view or a transcript link takes the conversation's place in the center pane, as a tab beside a Chat (or Terminal) tab (see [Viewer](#viewer)). Maximize hides the navigator and inspector.
+
 ### Navigator
 
 Each row is one session, including separate sessions on the same branch or on different hosts (see [model.md](model.md)). Rows link to their own conversations; branches without sessions are on the Board, not in this list.
@@ -450,9 +452,19 @@ Tabs:
 - PR, when the branch has one.
 - One tab per adapter panel placed in the inspector.
 
-Changes: changed-file list, added/deleted counts, selected diff, refresh state, review comments.
+Changes: changed-file list, added/deleted counts and refresh state; a file opens its diff in the viewer. Review comments are collected under the list.
 
-Files: read-only browsing in v1.
+Files: a tree with a go-to-file filter and change markers; a file opens in the viewer. Read-only.
+
+History: a commit's changed files open their diff in the viewer.
+
+### Viewer
+
+Single click on a file or changed file opens it in a preview tab (italic) that the next single click replaces; double click, or opening from a link in the viewer, keeps the tab. The Chat tab stays first. Esc (with focus in the viewer) returns to the chat, and Alt+W or the tab's close button closes a tab; opening the same file again shows its tab. The chat, its scroll position and its draft are kept while a file is shown.
+
+A file shows highlighted source with line numbers and gutter marks for lines changed against the base, rendered markdown and SVG (with a Source switch), images, a Changes button and the commits that touch the file (each opens that commit's diff).
+
+A diff shows syntax highlighting, the changed words of a changed line emphasized, and unified or side-by-side layout (side by side from 900 px of viewer width, remembered per device). For all changes and uncommitted work, the unchanged lines between hunks open on request from the file as it is now, and a line is clicked to add a review comment, shown under the line; a commit's diff is read-only. `]` and `[` (or Next file and Previous file) step through the scope's files. Collected comments are sent together from the bar under the diff, never one at a time.
 
 Details: objective, criteria, dependencies, limits, run history, takeover controls; then the extensions' own panels, and an Extensions line that opens the adapter compatibility diagnostics (loaded when opened; `?tab=extensions` opens it).
 

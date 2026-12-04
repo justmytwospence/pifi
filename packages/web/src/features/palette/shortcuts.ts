@@ -137,7 +137,8 @@ export type ShortcutId =
   | "goSettings"
   | "toggleTerminal"
   | "inspectorNext"
-  | "inspectorPrevious";
+  | "inspectorPrevious"
+  | "closeDocument";
 
 /** The one shortcut table. `Mod` is Cmd on Mac and Ctrl elsewhere; keys are `KeyboardEvent.code`. */
 export const SHORTCUTS: Record<ShortcutId, { label: string; keys: string[] }> = {
@@ -150,6 +151,7 @@ export const SHORTCUTS: Record<ShortcutId, { label: string; keys: string[] }> = 
   toggleTerminal: { label: "Toggle terminal", keys: ["Alt+KeyT"] },
   inspectorNext: { label: "Next inspector tab", keys: ["Alt+BracketRight"] },
   inspectorPrevious: { label: "Previous inspector tab", keys: ["Alt+BracketLeft"] },
+  closeDocument: { label: "Close file tab", keys: ["Alt+KeyW"] },
 };
 
 interface KeyEventLike {
