@@ -1,5 +1,7 @@
+import { PanelRightClose } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { CountBadge } from "../../components/ui/Badge";
+import { IconButton } from "../../components/ui/IconButton";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
 import { INSPECTOR_TAB_EVENT } from "../palette/useGlobalShortcuts";
@@ -31,6 +33,8 @@ export interface InspectorProps {
   className?: string;
   /** Hide the visible heading (the drawer has its own). */
   hideTitle?: boolean;
+  /** Collapse the docked inspector to its rail (the drawer closes on its own). */
+  onCollapse?: () => void;
 }
 
 /** Inspector: Changes, History (commit graph) and Files list what to open in the viewer; Details (with the extensions) and PR. */
@@ -45,6 +49,7 @@ export function Inspector({
   reveal,
   className,
   hideTitle,
+  onCollapse,
 }: InspectorProps) {
   const prefix = useId();
   // `?tab=extensions` (older links) is Details with its Extensions line open.
@@ -113,15 +118,25 @@ export function Inspector({
       className={cn("flex min-h-0 min-w-0 flex-col bg-bg", className)}
     >
       {!hideTitle && <h2 className="sr-only">Inspector</h2>}
-      <Tabs
-        idPrefix={prefix}
-        label="Inspector"
-        value={shown}
-        onChange={(t) => onTab(t as InspectorTab)}
-        className="shrink-0 px-2"
-        scrollable
-        tabs={tabs}
-      />
+      <div className="flex min-w-0 shrink-0 items-center border-b border-border">
+        <Tabs
+          idPrefix={prefix}
+          label="Inspector"
+          value={shown}
+          onChange={(t) => onTab(t as InspectorTab)}
+          className="min-w-0 flex-1 border-b-0! px-2"
+          scrollable
+          tabs={tabs}
+        />
+        {onCollapse && (
+          <IconButton
+            label="Hide inspector"
+            icon={<PanelRightClose className="size-4" />}
+            onClick={onCollapse}
+            className="mr-1 shrink-0"
+          />
+        )}
+      </div>
       {panes.map((p) => (
         <TabPanel
           key={`${ctx.session.id}:${p.id}`}

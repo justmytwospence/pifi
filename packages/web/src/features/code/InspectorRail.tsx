@@ -54,8 +54,8 @@ export function InspectorRail({
       <div className="flex justify-center border-t border-border px-1.5 py-2">
         <button
           type="button"
-          title="Expand inspector"
-          aria-label="Expand inspector"
+          title="Show inspector"
+          aria-label="Show inspector"
           onClick={onExpand}
           className="tap flex size-11 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-text"
         >

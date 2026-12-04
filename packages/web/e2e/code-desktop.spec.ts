@@ -803,7 +803,7 @@ test.describe("desktop coding view", () => {
     if (!compact) {
       await expect(rail).toHaveCount(0);
       await page.getByRole("button", { name: "Hide inspector" }).click();
-      await rail.getByRole("button", { name: "Expand inspector" }).click();
+      await rail.getByRole("button", { name: "Show inspector" }).click();
       await expect(inspector).toBeVisible();
       await expect(rail).toHaveCount(0);
     }

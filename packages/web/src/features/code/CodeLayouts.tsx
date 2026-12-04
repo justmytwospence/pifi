@@ -158,7 +158,6 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
             showInspector={showInspector}
             inspectorWidth={fit.insp}
             setInspectorWidth={(px) => setPaneSize("inspector", px)}
-            collapsed={collapsed}
             setCollapsed={(c) => setPref("inspectorCollapsed", c)}
             drawerOpen={drawerOpen}
             setDrawerOpen={setDrawerOpen}
@@ -194,7 +193,6 @@ function SessionPanes({
   showInspector,
   inspectorWidth,
   setInspectorWidth,
-  collapsed,
   setCollapsed,
   drawerOpen,
   setDrawerOpen,
@@ -207,7 +205,6 @@ function SessionPanes({
   showInspector: boolean;
   inspectorWidth: number | null;
   setInspectorWidth: (px: number) => void;
-  collapsed: boolean;
   setCollapsed: (c: boolean) => void;
   drawerOpen: boolean;
   setDrawerOpen: (o: boolean) => void;
@@ -223,7 +220,6 @@ function SessionPanes({
   const [reveal, setReveal] = useState<{ dir: string; nonce: number } | null>(null);
   // The workspace's changes, fetched once for the inspector and the viewer.
   const docs = useSessionDocuments(ctx.session.id);
-  const setMaximized = useDocuments((s) => s.setMaximized);
   const diff = useWorkspaceDiff(ctx, "all", inspectorVisible || docs.docs.length > 0);
 
   const openInspector = useCallback(
@@ -265,17 +261,10 @@ function SessionPanes({
     if (!compact) setDrawerOpen(false);
   }, [compact, setDrawerOpen]);
 
-  const inspectorOpen = compact ? drawerOpen : !collapsed && !maximized;
-  const inspector = {
-    open: inspectorOpen,
-    label: inspectorOpen ? "Hide inspector" : "Show inspector",
-    toggle: () => {
-      if (maximized) {
-        setMaximized(false);
-        setCollapsed(false);
-      } else if (compact) setDrawerOpen(!drawerOpen);
-      else setCollapsed(!collapsed);
-    },
+  // The rail opens the inspector (the drawer on compact); the inspector's own button hides it.
+  const expandInspector = () => {
+    if (compact) setDrawerOpen(true);
+    else setCollapsed(false);
   };
 
   // With the inspector closed (collapsed, or the drawer on compact), its tabs stay as icons.
@@ -290,7 +279,6 @@ function SessionPanes({
             ctx={ctx}
             actions={actions}
             focusInteractionId={focusInteractionId}
-            inspector={inspector}
             diff={diff}
           />
         </div>
@@ -319,13 +307,14 @@ function SessionPanes({
                 onTab={setTab}
                 diff={diff}
                 reveal={reveal}
+                onCollapse={() => setCollapsed(true)}
                 className="h-full"
               />
             </div>
           </>
         )}
         {showRail && (
-          <InspectorRail tabs={inspectorTabs} onOpen={openInspector} onExpand={inspector.toggle} />
+          <InspectorRail tabs={inspectorTabs} onOpen={openInspector} onExpand={expandInspector} />
         )}
       </div>
       {compact && (

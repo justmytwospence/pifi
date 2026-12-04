@@ -10,8 +10,6 @@ import {
   Info,
   Link2,
   ListTree,
-  PanelRightClose,
-  PanelRightOpen,
   Pencil,
   Plus,
   Server,
@@ -171,13 +169,11 @@ export function sessionMenuItems(
 export function ConversationHeader({
   ctx,
   actions,
-  inspector,
   surface,
   onOpenTree,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
-  inspector: { open: boolean; toggle: () => void; label: string };
   /** Chat/Terminal switch, shown when the session has a terminal. */
   surface?: { value: Surface; onChange: (v: Surface) => void } | null;
   onOpenTree?: () => void;
@@ -296,18 +292,6 @@ export function ConversationHeader({
         trigger={(p) => (
           <IconButton {...p} label="Session menu" icon={<EllipsisVertical className="size-4" />} />
         )}
-      />
-      <IconButton
-        label={inspector.label}
-        aria-expanded={inspector.open}
-        icon={
-          inspector.open ? (
-            <PanelRightClose className="size-4" />
-          ) : (
-            <PanelRightOpen className="size-4" />
-          )
-        }
-        onClick={inspector.toggle}
       />
     </header>
   );

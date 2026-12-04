@@ -114,13 +114,11 @@ export function Conversation({
   ctx,
   actions,
   focusInteractionId,
-  inspector,
   diff,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
   focusInteractionId: string | null;
-  inspector: { open: boolean; toggle: () => void; label: string };
   /** The workspace's changes, shared with the inspector. */
   diff: WorkspaceDiff;
 }) {
@@ -233,7 +231,6 @@ export function Conversation({
       <ConversationHeader
         ctx={ctx}
         actions={actions}
-        inspector={inspector}
         surface={terminalOk ? { value: surface, onChange: setSurface } : null}
         onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
       />
