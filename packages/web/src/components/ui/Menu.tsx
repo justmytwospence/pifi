@@ -1,5 +1,13 @@
 import { Check } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { verticalNavigationDelta } from "../../features/palette/shortcuts";
 import { cn } from "../../lib/cn";
@@ -55,6 +63,8 @@ export interface MenuProps {
   /** Phone sheet heading (defaults to the label) and a line under it. */
   sheetTitle?: ReactNode;
   sheetDescription?: ReactNode;
+  /** Position the menu `fixed` at the trigger, so a clipping (overflow-hidden) parent cannot cut it off. */
+  floating?: boolean;
 }
 
 /** Popup menu with arrow-key navigation, Escape and outside click to close. */
@@ -70,6 +80,7 @@ export function Menu({
   presentation = "auto",
   sheetTitle,
   sheetDescription,
+  floating,
 }: MenuProps) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = controlledOpen ?? innerOpen;
@@ -85,6 +96,25 @@ export function Menu({
   const id = useId();
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const [fixed, setFixed] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!open || sheet || !floating) {
+      setFixed(null);
+      return;
+    }
+    const place = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const x =
+        align === "end" ? { right: window.innerWidth - r.right } : { left: Math.max(r.left, 8) };
+      const y = side === "top" ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 };
+      setFixed({ position: "fixed", ...x, ...y });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, sheet, floating, side, align]);
 
   const focusItem = (dir: 1 | -1 | "first" | "last") => focusMenuItem(menuRef.current, dir);
 
@@ -153,10 +183,12 @@ export function Menu({
           role="menu"
           aria-label={label}
           tabIndex={-1}
+          style={fixed ?? undefined}
           className={cn(
-            "absolute z-40 max-h-[min(28rem,calc(100dvh-8rem))] min-w-48 max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface py-1 shadow-pop",
-            side === "top" ? "bottom-full mb-1" : "top-full mt-1",
-            align === "end" ? "right-0" : "left-0",
+            fixed ? "fixed" : "absolute",
+            "z-40 max-h-[min(28rem,calc(100dvh-8rem))] min-w-48 max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface py-1 shadow-pop",
+            !fixed && (side === "top" ? "bottom-full mb-1" : "top-full mt-1"),
+            !fixed && (align === "end" ? "right-0" : "left-0"),
           )}
           onKeyDown={(e) => {
             if (topKeyboardLayer()?.root !== menuRef) return;

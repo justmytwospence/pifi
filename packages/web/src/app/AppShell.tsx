@@ -1,7 +1,8 @@
 import { Ellipsis, Keyboard, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
-import { Link, Outlet, useLocation } from "react-router";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { CountBadge } from "../components/ui/Badge";
+import { Menu } from "../components/ui/Menu";
 import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
 import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
@@ -22,8 +23,8 @@ import {
 } from "../sync/store";
 import { useChrome } from "./chrome";
 import { isActive, useNavLayout } from "./navigation";
-import { useActiveScheme, useSystemDark } from "./theme";
-import { toggledMode } from "./themeRegistry";
+import { useActiveScheme, useSchemeTheme, useSystemDark } from "./theme";
+import { THEMES, toggledMode } from "./themeRegistry";
 import { useAppBadge } from "./useAppBadge";
 import { useBreakpoint } from "./useBreakpoint";
 import { useComposingWithKeyboard } from "./useComposing";
@@ -113,25 +114,70 @@ function ScrollReset() {
   return null;
 }
 
-/** Flips between the light and dark theme (Settings > This device chooses which ones). */
+/**
+ * Flips between the light and dark theme. Right-click (or the context-menu key, or a long press)
+ * picks which theme the current appearance uses, like the OS and editor theme switchers do.
+ */
 function ThemeToggle({ expanded }: { expanded: boolean }) {
   const scheme = useActiveScheme();
   const systemDark = useSystemDark();
+  const current = useSchemeTheme(scheme);
   const setPref = usePrefs((s) => s.set);
+  const navigate = useNavigate();
+  const [menu, setMenu] = useState(false);
   const label = scheme === "dark" ? "Light theme" : "Dark theme";
   const Icon = scheme === "dark" ? Sun : Moon;
+  const key = scheme === "dark" ? "darkTheme" : "lightTheme";
   return (
-    <button
-      type="button"
-      aria-label={`Switch to ${label.toLowerCase()}`}
-      title={`Switch to ${label.toLowerCase()}`}
-      onClick={() => setPref("themeMode", toggledMode(scheme, systemDark))}
-      className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
-      data-testid="theme-toggle"
-    >
-      <Icon aria-hidden className="size-5 shrink-0" />
-      <span className={cn("min-w-0 flex-1 truncate", !expanded && "sr-only")}>{label}</span>
-    </button>
+    <Menu
+      label={`${scheme === "dark" ? "Dark" : "Light"} themes`}
+      side="top"
+      align="start"
+      className="w-full"
+      floating
+      open={menu}
+      onOpenChange={setMenu}
+      items={[
+        { id: "heading", heading: `${scheme === "dark" ? "Dark" : "Light"} theme` },
+        ...THEMES.filter((t) => t.scheme === scheme).map((t) => ({
+          id: t.id,
+          label: t.label,
+          kind: "radio" as const,
+          checked: t.id === current.id,
+          onSelect: () => setPref(key, t.id),
+        })),
+        "separator",
+        {
+          id: "settings",
+          label: "Appearance settings…",
+          onSelect: () => navigate("/settings/device"),
+        },
+      ]}
+      trigger={(p) => (
+        <button
+          ref={p.ref}
+          onKeyDown={p.onKeyDown}
+          type="button"
+          aria-label={`Switch to ${label.toLowerCase()}`}
+          aria-haspopup="menu"
+          aria-expanded={p["aria-expanded"]}
+          aria-controls={p["aria-controls"]}
+          title={`Switch to ${label.toLowerCase()} (right-click to choose the ${scheme} theme)`}
+          onClick={() => setPref("themeMode", toggledMode(scheme, systemDark))}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu(true);
+          }}
+          className="tap flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
+          data-testid="theme-toggle"
+        >
+          <Icon aria-hidden className="size-5 shrink-0" />
+          <span className={cn("min-w-0 flex-1 truncate text-left", !expanded && "sr-only")}>
+            {label}
+          </span>
+        </button>
+      )}
+    />
   );
 }
 
