@@ -13,6 +13,8 @@ export function useWorkspaceGraph(
   scope: GraphScope,
   limit: number,
   active: boolean,
+  /** Only commits that touch this workspace-relative file. */
+  file?: string,
 ): {
   graph: GraphResult | null;
   loading: boolean;
@@ -34,7 +36,7 @@ export function useWorkspaceGraph(
     const ac = new AbortController();
     setLoading(true);
     codeApi
-      .graph(wsId, { scope, limit }, ac.signal)
+      .graph(wsId, { scope, limit, ...(file ? { file } : {}) }, ac.signal)
       .then((r) => {
         setGraph(r);
         setUnsupported(false);
@@ -49,13 +51,13 @@ export function useWorkspaceGraph(
         if (!ac.signal.aborted) setLoading(false);
       });
     return () => ac.abort();
-  }, [wsId, connected, scope, active, limit, nonce, updatedAt]);
+  }, [wsId, connected, scope, active, limit, nonce, updatedAt, file]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear when the workspace or scope changes
   useEffect(() => {
     setGraph(null);
     setUnsupported(false);
     setError(null);
-  }, [wsId, scope]);
+  }, [wsId, scope, file]);
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
   return { graph, loading, unsupported, error, refresh };
 }

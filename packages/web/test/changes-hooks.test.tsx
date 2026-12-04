@@ -214,6 +214,18 @@ describe("useWorkspaceGraph", () => {
     expect(graphApi).toHaveBeenCalledWith("w1", { scope: "branch", limit: 200 }, expect.anything());
   });
 
+  it("asks for one file's history", async () => {
+    graphApi.mockResolvedValue(graphResult());
+    renderHook(() => useWorkspaceGraph(context("w1"), "branch", 50, true, "src/a.ts"));
+    await waitFor(() =>
+      expect(graphApi).toHaveBeenCalledWith(
+        "w1",
+        { scope: "branch", limit: 50, file: "src/a.ts" },
+        expect.anything(),
+      ),
+    );
+  });
+
   it("does not fetch while inactive", async () => {
     renderHook(() => useWorkspaceGraph(context("w1"), "branch", 200, false));
     await Promise.resolve();

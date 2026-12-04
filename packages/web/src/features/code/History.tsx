@@ -209,6 +209,31 @@ function FilesOfScope({ ctx, scope }: { ctx: SessionContext; scope: string }) {
   );
 }
 
+/** One file's read-only diff in one commit (against its first parent). */
+export function CommitFileDiff({
+  ctx,
+  sha,
+  path,
+}: {
+  ctx: SessionContext;
+  sha: string;
+  path: string;
+}) {
+  const diff = useWorkspaceDiff(ctx, sha, true);
+  if (diff.error !== null && !diff.result) {
+    return (
+      <ErrorState
+        compact
+        title="Could not load this diff"
+        error={diff.error}
+        onRetry={diff.refresh}
+      />
+    );
+  }
+  if (!diff.result) return <LoadingState label="Loading diff…" />;
+  return <ReadOnlyDiff ctx={ctx} diff={diff} path={path} />;
+}
+
 function ReadOnlyDiff({
   ctx,
   diff,

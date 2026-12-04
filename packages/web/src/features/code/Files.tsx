@@ -30,13 +30,16 @@ import {
 import { TextInput } from "../../components/ui/TextArea";
 import { cn } from "../../lib/cn";
 import { langFor } from "../../lib/highlight";
+import { formatRelative } from "../../lib/time";
 import { usePrefs } from "../../prefs";
 import { isApiError } from "../../sync/api";
 import { horizontalNavigationDelta, verticalNavigationDelta } from "../palette/shortcuts";
 import { codeApi, type FileContent } from "./api";
 import { STATUS_LABEL, type WorkspaceDiff } from "./Changes";
 import { searchFiles } from "./fileSearch";
+import { CommitFileDiff } from "./History";
 import type { SessionContext } from "./hooks";
+import { useWorkspaceGraph } from "./useWorkspaceGraph";
 import { useWorkspacePaths } from "./useWorkspacePaths";
 
 type Listing = FileEntry[] | "loading" | { error: unknown };
@@ -728,6 +731,73 @@ function FilePreview({
         </div>
       </div>
       <div className="min-w-0 pb-3">{body}</div>
+      <FileHistory ctx={ctx} file={file} />
     </div>
+  );
+}
+
+/** The commits on this branch that touch `file`, each opening the file's diff in that commit. */
+function FileHistory({ ctx, file }: { ctx: SessionContext; file: string }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another file starts closed
+  useEffect(() => setShown(null), [file]);
+  const { graph, unsupported, error, refresh } = useWorkspaceGraph(ctx, "branch", 50, open, file);
+  return (
+    <details
+      className="mx-3 mb-3 min-w-0 rounded-lg border border-border"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">History</summary>
+      <div className="flex min-w-0 flex-col gap-1 border-t border-border px-2 py-2">
+        {unsupported ? (
+          <p className="text-xs text-muted">Update this host's agent to see a file's history.</p>
+        ) : error !== null && !graph ? (
+          <ErrorState compact title="Could not load history" error={error} onRetry={refresh} />
+        ) : !graph ? (
+          <LoadingState label="Loading history…" />
+        ) : graph.commits.length === 0 ? (
+          <p className="text-xs text-muted">No commits on this branch touch this file.</p>
+        ) : (
+          <ul aria-label="File history" className="flex min-w-0 flex-col">
+            {graph.commits.map((c) => (
+              <li key={c.sha} className="min-w-0">
+                <button
+                  type="button"
+                  aria-expanded={shown === c.sha}
+                  onClick={() => setShown((s) => (s === c.sha ? null : c.sha))}
+                  title={`${c.subject}\n${c.author} · ${new Date(c.authoredAt).toLocaleString()}`}
+                  className={cn(
+                    "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface-2",
+                    shown === c.sha && "bg-surface-2",
+                  )}
+                >
+                  <ChevronRight
+                    aria-hidden
+                    className={cn(
+                      "size-3.5 shrink-0 text-muted transition-transform",
+                      shown === c.sha && "rotate-90",
+                    )}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{c.subject}</span>
+                  <span className="shrink-0 font-mono text-xs text-subtle">
+                    {c.sha.slice(0, 7)}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted">
+                    {formatRelative(c.authoredAt)}
+                  </span>
+                </button>
+                {shown === c.sha && (
+                  <div className="px-1 py-2">
+                    <CommitFileDiff ctx={ctx} sha={c.sha} path={file} />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {graph?.truncated && <p className="text-xs text-muted">Showing the latest 50.</p>}
+      </div>
+    </details>
   );
 }
