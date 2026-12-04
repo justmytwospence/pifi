@@ -1,5 +1,5 @@
 import type { Interaction, InteractionResponse, UINode } from "@pifi/protocol";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, ChevronUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { cn } from "../../lib/cn";
@@ -8,6 +8,7 @@ import { apiPost, errorMessage, isApiError } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
+import { Menu } from "../ui/Menu";
 import { Sheet } from "../ui/Overlay";
 import { StatusChip } from "../ui/StatusChip";
 import { ErrorState } from "../ui/states";
@@ -598,32 +599,55 @@ function DocumentInteraction({
       )}
     </>
   ) : (
+    // One quiet row: the question, then the first answer and the rest behind one menu, so a long
+    // list of options never grows the sticky bar.
     <>
-      <span className="max-w-[16rem] min-w-0 shrink truncate text-sm font-medium" title={question}>
-        {question}
-      </span>
-      <div className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2">
-        {options.map((o, i) => (
-          <Button
-            key={o.id}
-            variant={variant(i, o.tone)}
-            disabled={busy}
-            className={cn(wrapBtn, "w-full md:text-center")}
-            onClick={() => answer(o.id)}
-          >
-            {o.label}
-          </Button>
-        ))}
-      </div>
       {planStart && (
         <IconButton
           label="Plan start"
           icon={<ArrowUp className="size-4" />}
-          variant="secondary"
           size="sm"
           onClick={() => jump(anchor())}
         />
       )}
+      <span className="min-w-0 flex-1 truncate text-sm text-muted" title={question}>
+        {question}
+      </span>
+      <div className="flex min-w-0 shrink items-center gap-2">
+        {(options.length > 3 ? options.slice(0, 1) : options).map((o, i) => (
+          <Button
+            key={o.id}
+            size="sm"
+            variant={variant(i, o.tone)}
+            disabled={busy}
+            className="max-w-[22rem] min-w-0"
+            title={o.label}
+            onClick={() => answer(o.id)}
+          >
+            <span className="truncate">{o.label}</span>
+          </Button>
+        ))}
+        {options.length > 3 && (
+          <Menu
+            label="More answers"
+            side="top"
+            align="end"
+            items={options.slice(1).map((o) => ({
+              id: o.id,
+              label: o.label,
+              danger: o.tone === "danger",
+              disabled: busy,
+              onSelect: () => answer(o.id),
+            }))}
+            trigger={(p) => (
+              <Button {...p} size="sm" variant="secondary" className="shrink-0">
+                {options.length - 1} more
+                <ChevronUp aria-hidden className="size-3.5" />
+              </Button>
+            )}
+          />
+        )}
+      </div>
     </>
   );
   const moreSheet = (
@@ -670,7 +694,7 @@ function DocumentInteraction({
       data-testid="document-interaction"
       aria-label={`Question: ${question}`}
       className={cn(
-        "w-full min-w-0 self-stretch border-t border-border",
+        "@container w-full min-w-0 self-stretch border-t border-border",
 
         className,
       )}
@@ -707,9 +731,17 @@ function DocumentInteraction({
           <UINodeRenderer node={changes} />
         </aside>
       )}
-      <div className="px-4 py-4 md:grid md:grid-cols-[13rem_minmax(0,1fr)] 2xl:grid-cols-[15rem_minmax(0,1fr)] md:gap-8 md:px-6">
+      {/* The contents column follows the card's own width, not the window's: a narrow pane or a
+          split view reads as one column. */}
+      <div
+        className={cn(
+          "px-4 py-4 md:px-6",
+          sections.length > 0 &&
+            "@4xl:grid @4xl:grid-cols-[12rem_minmax(0,1fr)] @4xl:gap-8 @6xl:grid-cols-[15rem_minmax(0,1fr)]",
+        )}
+      >
         {sections.length > 0 && (
-          <nav aria-label="Plan sections" className="hidden md:block">
+          <nav aria-label="Plan sections" className="hidden @4xl:block">
             <ol className="sticky top-16 flex flex-col gap-0.5 border-l border-border text-sm">
               <li>
                 <button
