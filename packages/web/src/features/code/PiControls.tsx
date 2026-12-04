@@ -55,7 +55,7 @@ function ControlPill({
       aria-label={ariaLabel}
       title={title}
       className={cn(
-        "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:opacity-55",
+        "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full text-xs font-semibold text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:opacity-55",
         iconOnly ? "w-8 justify-center px-0" : "px-2.5",
         className,
       )}
@@ -559,7 +559,7 @@ export function ContextRing({
           }
           className={cn(
             "tap relative inline-flex h-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text",
-            showPercent ? "gap-1.5 px-2 text-xs tabular-nums" : "w-8",
+            showPercent ? "gap-1.5 px-2 text-xs font-semibold tabular-nums" : "w-8",
           )}
         >
           {session.compacting ? (

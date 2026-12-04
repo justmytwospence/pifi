@@ -114,7 +114,7 @@ const AUTOMATION_WARNING = "Automation is active; take over to stop automatic co
 
 const SEND_LABEL = { prompt: "Send", followUp: "Queue message", steer: "Steer" } as const;
 const ROUND =
-  "tap inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-55";
+  "tap inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-55";
 
 const VIM_LABEL = {
   insert: "-- INSERT --",
@@ -885,7 +885,7 @@ export function Composer({
 
           <div
             data-testid="composer-card"
-            className="flex min-w-0 flex-col rounded-2xl border border-border bg-surface shadow-sm transition-colors focus-within:border-accent/70 focus-within:ring-2 focus-within:ring-accent/15"
+            className="flex min-w-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:border-accent/70 focus-within:ring-2 focus-within:ring-accent/15"
           >
             {attachments.map((a) =>
               a.id === editing ? (
@@ -903,7 +903,7 @@ export function Composer({
               ) : null,
             )}
             {showSuggestion && activeSuggestion && (
-              <div className="flex min-w-0 items-center gap-1.5 rounded-t-2xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5">
+              <div className="flex min-w-0 items-center gap-1.5 rounded-t-xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5">
                 <button
                   type="button"
                   data-testid="suggestion-chip"
@@ -1064,11 +1064,11 @@ export function Composer({
                 ref={textRef}
                 bare
                 className={cn(
-                  "px-3.5 pt-3 pb-1.5",
+                  "px-3 pt-2.5 pb-1",
                   vim.mode && vim.mode !== "insert" && "caret-transparent",
                 )}
                 value={shownDraft}
-                minRows={mobile ? 1 : 2}
+                minRows={1}
                 maxHeight="33vh"
                 disabled={session.readOnly}
                 {...(slashOpen && controls
@@ -1182,7 +1182,7 @@ export function Composer({
               />
             </div>
 
-            <div className="flex min-w-0 items-center justify-between gap-2 px-2 pt-1 pb-2">
+            <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5">
               <input
                 ref={fileRef}
                 type="file"
@@ -1223,6 +1223,7 @@ export function Composer({
                   trigger={(p) => (
                     <IconButton
                       {...p}
+                      size="sm"
                       label="Add"
                       icon={<Plus className="size-4" />}
                       className="rounded-full"
@@ -1232,6 +1233,7 @@ export function Composer({
                 />
                 {mobile && !session.readOnly && (
                   <IconButton
+                    size="sm"
                     label="Commands"
                     icon={<Slash className="size-4" />}
                     className="rounded-full"
@@ -1246,7 +1248,7 @@ export function Composer({
                       aria-pressed
                       onPointerDown={(e) => e.preventDefault()}
                       onClick={dictation.stop}
-                      className="tap inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 text-xs font-medium text-danger"
+                      className="tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 text-xs font-medium text-danger"
                     >
                       <span aria-hidden className="pifi-wave flex h-3.5 items-center gap-0.5">
                         <i className="h-1.5" />
@@ -1263,6 +1265,7 @@ export function Composer({
                     </button>
                   ) : (
                     <IconButton
+                      size="sm"
                       label="Dictate"
                       icon={<Mic className="size-4" />}
                       className="rounded-full"
@@ -1553,7 +1556,7 @@ function SlashHint({ onClose, className }: { onClose?: () => void; className?: s
 }
 
 const PLACE_PILL =
-  "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text";
+  "tap inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-muted transition-colors hover:bg-surface-2 hover:text-text";
 
 /**
  * Where Pi works: the project and the branch, under the conversation where a terminal shows
