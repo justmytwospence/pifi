@@ -7,6 +7,7 @@ export type NavigationAction =
   | "right"
   | "search"
   | "composer"
+  | "openSession"
   | "help"
   | "halfDown"
   | "halfUp"
@@ -40,6 +41,12 @@ export const NAVIGATION_SHORTCUTS: readonly {
   { action: "left", label: "Previous pane / column", keys: "h", context: "Navigation" },
   { action: "right", label: "Next pane / column", keys: "l", context: "Navigation" },
   { action: "composer", label: "Focus the composer", keys: "i", context: "Code" },
+  {
+    action: "openSession",
+    label: "Open the session in its composer",
+    keys: "Enter",
+    context: "Code",
+  },
   {
     action: "halfDown",
     label: "Scroll transcript down half a page",

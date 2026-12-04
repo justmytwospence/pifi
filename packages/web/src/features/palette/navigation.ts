@@ -77,6 +77,39 @@ function scrollTranscript(el: HTMLElement, action: NavigationAction): boolean {
 
 const lastPaneTarget = new WeakMap<HTMLElement, HTMLElement>();
 
+let cancelComposerFocus: (() => void) | null = null;
+
+/**
+ * Focus a session's composer once it is on screen: Enter on a session row opens the session and
+ * lands in its prompt. Gives up after `timeoutMs` (a read-only session has no composer) or when
+ * the user clicks or presses another key first.
+ */
+export function focusComposerWhenReady(sessionId: string, timeoutMs = 3000): void {
+  cancelComposerFocus?.();
+  const deadline = performance.now() + timeoutMs;
+  let frame = 0;
+  const cancel = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener("pointerdown", cancel, true);
+    window.removeEventListener("keydown", cancel, true);
+    if (cancelComposerFocus === cancel) cancelComposerFocus = null;
+  };
+  const tick = () => {
+    const el = [...document.querySelectorAll<HTMLElement>("main [data-keyboard-composer]")].find(
+      (c) => c.dataset.keyboardComposer === sessionId && visible(c),
+    );
+    if (el) {
+      cancel();
+      focus(el);
+    } else if (performance.now() > deadline) cancel();
+    else frame = requestAnimationFrame(tick);
+  };
+  window.addEventListener("pointerdown", cancel, true);
+  window.addEventListener("keydown", cancel, true);
+  cancelComposerFocus = cancel;
+  frame = requestAnimationFrame(tick);
+}
+
 export function handleNavigationAction(
   action: NavigationAction,
   target: HTMLElement | null,

@@ -1060,7 +1060,7 @@ export function Composer({
               </label>
               <TextArea
                 id={`${hintId}-input`}
-                data-keyboard-composer
+                data-keyboard-composer={session.id}
                 ref={textRef}
                 bare
                 className={cn(

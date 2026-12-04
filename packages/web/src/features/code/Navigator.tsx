@@ -1167,6 +1167,7 @@ function SessionRow({
         {...(swipeable ? press : {})}
         data-testid="session-row"
         data-keyboard-item
+        data-keyboard-opens-composer={session.id}
         to={`/code/${encodeURIComponent(session.id)}`}
         state={BACK_STATE}
         aria-current={selected ? "page" : undefined}

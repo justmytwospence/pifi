@@ -92,4 +92,23 @@ test.describe("Vim-style app navigation", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
   });
+
+  test("Enter on a session row opens the session in its prompt", async ({
+    page,
+    signIn,
+    state,
+  }, info) => {
+    test.skip(isMobile(info), "The phone list has no composer beside it");
+    await signIn();
+    await page.goto(`/code/${state.sessions.long}`);
+    const row = page.locator(`[data-keyboard-opens-composer="${state.sessions.question}"]`);
+    await expect(row).toBeVisible();
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.question}`));
+    const composer = page.locator(`[data-keyboard-composer="${state.sessions.question}"]`);
+    await expect(composer).toBeFocused();
+    await page.keyboard.type("jk");
+    await expect(composer).toHaveValue("jk");
+  });
 });

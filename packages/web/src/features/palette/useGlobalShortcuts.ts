@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { hasKeyboardLayer } from "../../components/ui/keyboardLayers";
 import { usePrefs } from "../../prefs";
-import { handleNavigationAction } from "./navigation";
+import { focusComposerWhenReady, handleNavigationAction } from "./navigation";
 import { usePalette } from "./registry";
 import { matchNavigationKey, matchShortcut } from "./shortcuts";
 
@@ -95,6 +95,22 @@ export function useGlobalShortcuts(): void {
       }
       if (editable(target)) {
         reset();
+        return;
+      }
+      // Enter on a session row opens it (the link does that) and lands in its prompt.
+      const opens = target?.closest<HTMLElement>("[data-keyboard-opens-composer]");
+      if (
+        opens &&
+        e.key === "Enter" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat
+      ) {
+        reset();
+        const id = opens.dataset.keyboardOpensComposer;
+        if (id) focusComposerWhenReady(id);
         return;
       }
       // A focused control owns its own keys unless it is a marked primary navigation item.
