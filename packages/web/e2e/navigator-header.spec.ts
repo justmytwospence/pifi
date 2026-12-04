@@ -357,6 +357,15 @@ test.describe("Sessions navigator header", () => {
         await page.emulateMedia({ colorScheme });
         for (const group of ["none", "project"] as const) {
           await chooseGroup(page, group === "none" ? /^None\b/ : /^Project\b/);
+          // Regrouping slides rows to their new places; measure where they land.
+          await nav.evaluate((el) =>
+            Promise.allSettled(
+              el
+                .getAnimations({ subtree: true })
+                .filter((a) => a.id === "flip")
+                .map((a) => a.finished),
+            ),
+          );
           const titleBox = (await row.getByTestId("session-title").boundingBox())!;
           const timeBox = (await row.getByTestId("row-activity").boundingBox())!;
           const lineHeight = await row

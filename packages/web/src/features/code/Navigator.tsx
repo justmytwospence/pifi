@@ -46,6 +46,7 @@ import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
 import { EmptyState, ErrorState, ListLoading } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { cn } from "../../lib/cn";
+import { useFlipList } from "../../lib/useFlipList";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
 import { useFilter } from "../../prefs";
 import {
@@ -157,6 +158,9 @@ export function Navigator({
   };
   const { groupBy, sort } = prefs;
   const hydrated = useSyncStore((s) => s.hydrated);
+  // Rows glide to their new place when the order changes, so the eye can follow them.
+  const listRef = useRef<HTMLDivElement>(null);
+  useFlipList(listRef);
   const projects = useSyncStore((s) => s.projects);
   const workspaces = useSyncStore((s) => s.workspaces);
   const sessions = useSyncStore((s) => s.sessions);
@@ -667,6 +671,7 @@ export function Navigator({
       )}
       <AdapterSlot sessionId={selectedId} placement="sidebar.header" />
       <div
+        ref={listRef}
         data-scroll-root
         className={cn(
           // Rows fade out under the header instead of vanishing at an unseen line.
@@ -892,7 +897,10 @@ function SessionGroup({
   const count = section.rows.filter((row) => !row.outside).length;
   return (
     <section data-testid="session-group" aria-labelledby={headingId} className="min-w-0">
-      <div className="flex min-w-0 items-center gap-1.5 px-2 pt-2 pb-0.5">
+      <div
+        data-flip-id={`group:${section.key}`}
+        className="flex min-w-0 items-center gap-1.5 px-2 pt-2 pb-0.5"
+      >
         <h3
           id={headingId}
           title={section.label}
@@ -1184,7 +1192,7 @@ function SessionRow({
     </div>
   );
   return (
-    <li className="min-w-0">
+    <li data-flip-id={session.id} className="min-w-0">
       {swipeable ? (
         <SwipeRow leading={leading} trailing={trailing} className="rounded-lg">
           {line}
