@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { ThemeMode } from "./app/themeRegistry";
+import type { KeymapOverrides } from "./features/keymap/keymap";
 
 /**
  * Per-device preferences persisted under `pifi:prefs` (spec 10: filters,
@@ -44,8 +45,10 @@ export interface Prefs {
   followUpMode: "queue" | "steer";
   /** Navigation-only Vim shortcuts; text editing and terminal input remain native. */
   vimNavigation: boolean;
-  /** Modal Vim editing in the message composer; off by default, ignored on touch screens. */
-  vimEditing: boolean;
+  /** Vim editing in the prompt box: follow the session's Pi (pi-vim), always, or never; ignored on touch screens. */
+  vimEditing: "pi" | "on" | "off";
+  /** Custom keys per context: `{ "global": { "session.back": ["alt+b"] } }`. */
+  keymapOverrides: KeymapOverrides;
   /** Order of the navigation destinations (rail, bottom bar, More); ids as in app/navigation. */
   navOrder: string[];
   /** How many of `navOrder` the phone's bottom bar shows; the rest are under More. */
@@ -84,9 +87,15 @@ export function resolveDensity(pref: Density | null, comfortableByDefault: boole
  * levels of tool activity: a device that had folding off keeps every tool call visible.
  */
 export function migratePrefs(persisted: unknown, version: number): unknown {
-  if (version >= 2 || persisted === null || typeof persisted !== "object") return persisted;
-  const { collapseWork, ...rest } = persisted as Record<string, unknown>;
-  return { ...rest, transcriptDetail: collapseWork === false ? "detailed" : "normal" };
+  if (version >= 3 || persisted === null || typeof persisted !== "object") return persisted;
+  let out = persisted as Record<string, unknown>;
+  if (version < 2) {
+    const { collapseWork, ...rest } = out;
+    out = { ...rest, transcriptDetail: collapseWork === false ? "detailed" : "normal" };
+  }
+  if (typeof out.vimEditing === "boolean")
+    out = { ...out, vimEditing: out.vimEditing ? "on" : "pi" };
+  return out;
 }
 
 export const usePrefs = create<PrefsStore>()(
@@ -110,7 +119,8 @@ export const usePrefs = create<PrefsStore>()(
       transcriptDetail: "normal",
       followUpMode: "queue",
       vimNavigation: true,
-      vimEditing: false,
+      vimEditing: "pi",
+      keymapOverrides: {},
       navOrder: ["code", "board", "attention", "tasks", "queue", "automations", "settings"],
       navBar: 3,
       filters: {},
@@ -121,7 +131,7 @@ export const usePrefs = create<PrefsStore>()(
     }),
     {
       name: "pifi:prefs",
-      version: 2,
+      version: 3,
       migrate: (persisted, version) => migratePrefs(persisted, version) as PrefsStore,
       storage: createJSONStorage(() => localStorage),
       partialize: ({ set: _s, setPaneSize: _p, setFilter: _f, ...prefs }) => prefs,

@@ -15,6 +15,7 @@ import { toast } from "../../components/ui/Toast";
 import { appendDraft } from "../../drafts";
 import { apiDelete, apiPost, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { recordArchived } from "../keymap/navState";
 import { unlinkIssue } from "../workboard/api";
 import { LinkIssueDialog, useIssueLink } from "../workboard/LinkIssue";
 import { codeApi } from "./api";
@@ -156,7 +157,14 @@ export function useSessionActions(ctx: SessionContext): SessionActions {
   const cacheAlert = useMutation(() => codeApi.cacheAlert(session.id, !session.cacheAlert), {
     errorToast: true,
   });
-  const archive = useMutation(() => codeApi.archive(session.id), { success: "Session archived." });
+  const archive = useMutation(
+    () =>
+      codeApi.archive(session.id).then((archived) => {
+        recordArchived(session.id);
+        return archived;
+      }),
+    { success: "Session archived." },
+  );
   const unarchive = useMutation(() => codeApi.unarchive(session.id), {
     success: "Session unarchived.",
     errorToast: true,

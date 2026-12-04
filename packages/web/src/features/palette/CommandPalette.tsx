@@ -5,9 +5,12 @@ import { cn } from "../../lib/cn";
 import { sessionsNeedingAttention } from "../../sync/selectors";
 import { useSyncStore } from "../../sync/store";
 import { statusBucket } from "../code/model";
+import { useKeymap } from "../keymap/keymap";
+import { formatChord, parseChord } from "../keymap/keys";
+import { isMac } from "../keymap/platform";
 import { emptyQueryItems, rankItems } from "./match";
 import { type PaletteItem, usePalette } from "./registry";
-import { formatShortcut, paletteNavigationDelta, SHORTCUTS } from "./shortcuts";
+import { paletteNavigationDelta } from "./shortcuts";
 import { useGlobalItems } from "./useGlobalItems";
 
 const RECENT_KEY = "pifi:palette:recent";
@@ -21,8 +24,7 @@ function loadRecent(): string[] {
   }
 }
 
-export const isMac = () =>
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+export { isMac };
 
 /** Cmd+K: jump to a session, task, project, host or setting, or run an action. */
 export function CommandPalette() {
@@ -30,6 +32,12 @@ export function CommandPalette() {
   const setOpen = usePalette((s) => s.setOpen);
   const providers = usePalette((s) => s.providers);
   const global = useGlobalItems();
+  const keymap = useKeymap();
+  const hint = (action: string): string | null => {
+    const id = keymap.chordsOf.get(action as never)?.[0];
+    const chord = id ? parseChord(id, isMac()) : null;
+    return chord ? formatChord(chord, isMac()) : null;
+  };
   const sessions = useSyncStore((s) => s.sessions);
   const attention = useSyncStore((s) => s.attention);
   const interactions = useSyncStore((s) => s.interactions);
@@ -172,14 +180,8 @@ export function CommandPalette() {
                   </span>
                 )}
                 <span className="shrink-0 text-xs text-subtle">{item.group}</span>
-                {item.shortcut && (
-                  <kbd className="shrink-0 text-xs text-muted">
-                    {formatShortcut(
-                      SHORTCUTS[item.shortcut].keys.find((k) => k.startsWith("Alt")) ??
-                        SHORTCUTS[item.shortcut].keys[0]!,
-                      isMac(),
-                    )}
-                  </kbd>
+                {item.shortcut && hint(item.shortcut) && (
+                  <kbd className="shrink-0 text-xs text-muted">{hint(item.shortcut)}</kbd>
                 )}
               </div>
             </div>

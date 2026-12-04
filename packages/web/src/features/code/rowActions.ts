@@ -2,6 +2,7 @@ import { isInputAttentionReason, type Session } from "@pifi/protocol";
 import { toast, useToasts } from "../../components/ui/Toast";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { recordArchived } from "../keymap/navState";
 import { codeApi } from "./api";
 import { dismissAttentionItem } from "./SessionActions";
 
@@ -9,6 +10,7 @@ import { dismissAttentionItem } from "./SessionActions";
 export async function archiveWithUndo(session: Session): Promise<void> {
   try {
     await codeApi.archive(session.id);
+    recordArchived(session.id);
   } catch (e) {
     toast.error(errorMessage(e));
     throw e;

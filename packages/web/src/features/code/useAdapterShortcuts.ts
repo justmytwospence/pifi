@@ -1,6 +1,9 @@
 import type { ActionEffects, Panel } from "@pifi/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { hasKeyboardLayer } from "../../components/ui/keyboardLayers";
+import { currentKeymap } from "../keymap/keymap";
+import { chordId, parseChord } from "../keymap/keys";
+import { isMac } from "../keymap/platform";
 import { useExtensionShortcuts } from "../palette/extensionShortcuts";
 import { useAdapterSlot } from "./AdapterSlots";
 import type { useAdapterActionRunner } from "./adapterActions";
@@ -13,27 +16,6 @@ export interface ParsedKeys {
   meta: boolean;
   key: string;
 }
-
-/** PiFi's own keys, which an extension may not take. */
-const RESERVED = new Set([
-  "meta+k",
-  "ctrl+k",
-  "alt+k",
-  "alt+n",
-  "alt+1",
-  "alt+2",
-  "alt+3",
-  "alt+,",
-  "alt+t",
-  "ctrl+j",
-  "ctrl+n",
-  "ctrl+p",
-]);
-
-const canon = (p: ParsedKeys): string =>
-  [p.meta && "meta", p.ctrl && "ctrl", p.alt && "alt", p.shift && "shift", p.key]
-    .filter(Boolean)
-    .join("+");
 
 export function parseKeys(keys: string): ParsedKeys {
   const parts = keys.split("+");
@@ -50,8 +32,9 @@ export function parseKeys(keys: string): ParsedKeys {
 /** Whether PiFi lets an extension bind these keys. */
 export function allowedKeys(keys: string): boolean {
   const p = parseKeys(keys);
-  const canonical = canon(p);
-  if (RESERVED.has(canonical)) return false;
+  const chord = parseChord(keys, isMac());
+  const canonical = chord ? chordId(chord) : "";
+  if (currentKeymap().reservedChords.has(canonical)) return false;
   if (["enter", "escape"].includes(p.key) && !p.ctrl && !p.alt && !p.meta) return false;
   if (!p.ctrl && !p.alt && !p.meta) return canonical === "shift+tab";
   return true;
@@ -91,7 +74,8 @@ export function useAdapterShortcuts(
         const keys = panel.contribution?.keys;
         const action = panel.node?.t === "actions" ? panel.node.actions[0] : undefined;
         if (!keys || !action || !allowedKeys(keys)) {
-          if (keys) console.warn(`PiFi refused the extension shortcut ${keys}`);
+          if (keys)
+            console.warn(`PiFi refused the extension shortcut "${keys}": PiFi uses that key.`);
           return [];
         }
         const effects: ActionEffects = {
@@ -112,7 +96,15 @@ export function useAdapterShortcuts(
 
   useEffect(() => {
     useExtensionShortcuts.setState({
-      shortcuts: bound.map((b) => ({ title: b.title, keys: b.keys })),
+      shortcuts: bound.map((b) => ({
+        title: b.title,
+        keys: b.keys,
+        run: () => {
+          const { runner: r, readOnly } = state.current;
+          if (!readOnly && b.action.disabled !== true)
+            void r.run(b.panel as Panel, b.action.id, b.effects);
+        },
+      })),
     });
     return () => useExtensionShortcuts.setState({ shortcuts: [] });
   }, [bound]);

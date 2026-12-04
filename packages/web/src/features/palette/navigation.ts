@@ -56,25 +56,6 @@ function defaultScope(): HTMLElement | null {
   return root;
 }
 
-function scrollTranscript(el: HTMLElement, action: NavigationAction): boolean {
-  if (!el.matches('[data-keyboard-scroll="transcript"]')) return false;
-  const delta =
-    action === "halfDown"
-      ? el.clientHeight / 2
-      : action === "halfUp"
-        ? -el.clientHeight / 2
-        : action === "next"
-          ? 48
-          : action === "previous"
-            ? -48
-            : 0;
-  if (action === "first") el.scrollTop = 0;
-  else if (action === "last") el.scrollTop = el.scrollHeight;
-  else if (delta) el.scrollBy({ top: delta, behavior: "instant" });
-  else return false;
-  return true;
-}
-
 const lastPaneTarget = new WeakMap<HTMLElement, HTMLElement>();
 
 let cancelComposerFocus: (() => void) | null = null;
@@ -132,10 +113,6 @@ export function handleNavigationAction(
     focus(el);
     return true;
   }
-  const transcript = target?.closest<HTMLElement>('[data-keyboard-scroll="transcript"]');
-  if (transcript && scrollTranscript(transcript, action)) return true;
-  if (action === "halfDown" || action === "halfUp") return false;
-
   if (action === "left" || action === "right") {
     const column = target?.closest<HTMLElement>("[data-keyboard-column]");
     const columnsRoot = column?.closest<HTMLElement>("[data-keyboard-columns]");

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { adjacentColumnTarget, nextIndex } from "../src/features/palette/navigation";
-import { NAVIGATION_SHORTCUTS } from "../src/features/palette/shortcuts";
 
 describe("keyboard navigation", () => {
   it("clamps row movement without wrapping and treats empty lists safely", () => {
@@ -15,11 +14,5 @@ describe("keyboard navigation", () => {
     expect(adjacentColumnTarget([3, 0, 1, 4], 3, 3, -1)).toEqual({ column: 2, row: 0 });
     expect(adjacentColumnTarget([3, 0, 1, 4], 3, 0, 1)).toBeNull();
     expect(adjacentColumnTarget([0, 0], 0, 0, 1)).toBeNull();
-  });
-  it("keeps display bindings distinct by action", () => {
-    expect(new Set(NAVIGATION_SHORTCUTS.map((item) => item.action)).size).toBe(
-      NAVIGATION_SHORTCUTS.length,
-    );
-    expect(NAVIGATION_SHORTCUTS.find((item) => item.action === "first")?.keys).toBe("g g");
   });
 });

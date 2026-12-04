@@ -5,10 +5,10 @@ import { BACK_STATE } from "../../app/useBackTo";
 import { useSyncStore } from "../../sync/store";
 import { githubRepository, issueInventory, repositoryInventory } from "../discovery/model";
 import { loadedRepositoryIssues, useRepositoryIssueCache } from "../discovery/useIssueInventory";
+import { runAction } from "../keymap/runAction";
 import { useSelectedScope } from "../scopes/selection";
 import { SECTIONS } from "../settings/shared";
-import type { PaletteItem } from "./registry";
-import { usePalette } from "./registry";
+import { type PaletteItem, usePalette } from "./registry";
 
 /** Palette items for every session, task, project, host, settings section and global action. */
 export function useGlobalItems(): PaletteItem[] {
@@ -124,15 +124,36 @@ export function useGlobalItems(): PaletteItem[] {
       run: () => void,
       shortcut?: PaletteItem["shortcut"],
     ) => items.push({ id: `action:${id}`, title, group: "Actions", run, shortcut });
-    action("new", "New session", go("/code", { newSession: true, mode: "prompt" }), "newSession");
-    action("code", "Go to Sessions", go("/code"), "goCode");
-    action("board", "Go to Board", go("/board"), "goBoard");
-    action("attention", "Go to Attention", go("/attention"), "goAttention");
+    action("new", "New session", go("/code", { newSession: true, mode: "prompt" }), "session.new");
+    action("code", "Go to Sessions", go("/code"), "go.code");
+    action("board", "Go to Board", go("/board"), "go.board");
+    action("attention", "Go to Attention", go("/attention"), "go.attention");
     action("tasks", "Go to Tasks", go("/tasks"));
     action("queue", "Go to Queue", go("/queue"));
     action("automations", "Go to Automations", go("/automations"));
-    action("settings", "Go to Settings", go("/settings"), "goSettings");
-    action("keyboard-help", "Keyboard shortcuts", () => usePalette.getState().setHelpOpen(true));
+    action("settings", "Go to Settings", go("/settings"), "go.settings");
+    action(
+      "next-attention",
+      "Next session that needs you",
+      () => {
+        runAction("session.nextAttention", { navigate, target: null });
+      },
+      "session.nextAttention",
+    );
+    action(
+      "reopen-archived",
+      "Reopen last archived session",
+      () => {
+        runAction("session.reopenArchived", { navigate, target: null });
+      },
+      "session.reopenArchived",
+    );
+    action(
+      "keyboard-help",
+      "Keyboard shortcuts",
+      () => usePalette.getState().setHelpOpen(true),
+      "app.help",
+    );
     return items;
   }, [navigate, sessions, tasks, projects, hosts, workspaces, issues, scopes, scopeId, repoCache]);
 }

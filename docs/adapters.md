@@ -307,9 +307,15 @@ Check `supports(ctx, "adapter.ui.v4")`; a client without it never shows outcomes
 
 - **Outcomes.** `onAction` may return `{ message?: string; tone?: "success" | "info" | "error" }` (message at most 300 characters; anything else is dropped). The client shows it as a toast. With `tone: "error"` the action's client effects (`insert`, `takeDraft`, `openPanel`) are not applied.
 - **Commands.** `ctx.runCommand` inside `onAction` no longer fires at once: the host collects the commands and runs them one at a time after `onAction` returns (never wait on them inside the hook, which has a 2 second budget). In an RPC session each command resolves after its handler, so what it reported through `notify` (or an extension error) becomes the outcome, an error winning over the adapter's own outcome; the host waits at most 20 seconds per command. A terminal session cannot observe a command finishing, so the outcome is only what the adapter returned.
-- **`keyboard.shortcut`**: one `actions` node with exactly one action (effects allowed) plus `keys`, a lowercase Pi key id: modifiers `ctrl`, `alt`, `shift`, `meta` then one key, such as `shift+tab`, `alt+a` or `ctrl+s`. It takes no `actionId`. The shortcut runs while the composer is focused, like the terminal's own keys, but not while an overlay is open, in a terminal or embedded frame, or in a read-only session. PiFi refuses keys of its own (`meta+k`, `ctrl+k`, `alt+k`, `alt+n`, `alt+1`, `alt+2`, `alt+3`, `alt+,`, `alt+t`, and `ctrl+j`, `ctrl+n`, `ctrl+p`, which move through the composer's completion list), plain Enter and Escape, and any key without `ctrl`, `alt` or `meta` except `shift+tab`. The help overlay lists the open session's shortcuts.
+- **`keyboard.shortcut`**: one `actions` node with exactly one action (effects allowed) plus `keys`, a lowercase Pi key id: modifiers `ctrl`, `alt`, `shift`, `meta` then one key, such as `shift+tab`, `alt+a` or `ctrl+s`. It takes no `actionId`. The shortcut runs while the composer is focused, like the terminal's own keys, but not while an overlay is open, in a terminal or embedded frame, or in a read-only session. PiFi refuses keys it uses itself: its global chords (`meta+k` or `ctrl+k` for the palette, `ctrl+enter`, `alt+j`, `alt+k`, `alt+h`, `alt+l`, `alt+1` to `alt+9`, `alt+space`, `alt+n`, `alt+t`, `alt+,`, `alt+[`, `alt+]`, `alt+w`), the prompt box's Pi keys (read from the host's `keybindings.json`, so with stock Pi `shift+tab` is refused, as in the terminal), `ctrl+c`, and `ctrl+j`, `ctrl+k`, `ctrl+n`, `ctrl+p`, which move through lists; plain Enter and Escape, and any key without `ctrl`, `alt` or `meta` except `shift+tab`. The help overlay lists the open session's shortcuts.
 
 A client without the feature never binds a shortcut and ignores outcomes.
+
+### Composer editor (`adapter.ui.v6`)
+
+Check `supports(ctx, "adapter.ui.v6")`; a client without it never sees the placement.
+
+- **`composer.editor`**: a `text` node plus `editor: { mode: "vim" }`. It says this session's Pi edits its prompt that way (pi-vim does), and takes no `actionId`. The web app's prompt box turns on its Vim editing when the device's Vim editing setting is Follow Pi (the default). Contribute it from `onRestore`; withdraw it with `setContribution(id, null)`.
 
 ### Tracker colour and icon (`adapter.ui.v5`)
 

@@ -637,3 +637,19 @@ export function ContextRing({
     </Popover>
   );
 }
+
+/** Step to the next effort level of the session's model (the keyboard's cycle key). */
+export async function cycleThinking(session: Session): Promise<void> {
+  const levels = session.model?.thinkingLevels ?? [];
+  if (levels.length < 2) {
+    toast.info("This model has one effort level");
+    return;
+  }
+  const next = levels[(levels.indexOf(session.thinking ?? levels[0]!) + 1) % levels.length]!;
+  try {
+    await codeApi.setThinking(session.id, next as ThinkingLevel);
+    toast.info(`Effort: ${next}`);
+  } catch (e) {
+    toast.error(errorMessage(e));
+  }
+}

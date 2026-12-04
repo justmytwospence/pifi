@@ -566,6 +566,12 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
 function listRows(list: SessionList): NavRow[] {
   return [...list.rows, ...list.sections.flatMap((section) => section.rows)];
 }
+/** The ids of the rows a list shows, top to bottom (rows kept only for context left out). */
+export function navOrderIds(list: SessionList): string[] {
+  return listRows(list)
+    .filter((row) => !row.outside)
+    .map((row) => row.session.id);
+}
 export function navRowCount(list: SessionList): number {
   return listRows(list).filter((row) => !row.outside).length;
 }

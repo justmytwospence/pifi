@@ -36,6 +36,11 @@ import { useVimTextarea } from "../../lib/useVimTextarea";
 import { usePrefs } from "../../prefs";
 import { errorMessage } from "../../sync/api";
 import { useContributions, useSyncStore } from "../../sync/store";
+import { useProvideCommands } from "../keymap/commands";
+import { useKeymap } from "../keymap/keymap";
+import { chordId, eventChord } from "../keymap/keys";
+import { isMac } from "../keymap/platform";
+import { runAction } from "../keymap/runAction";
 import { paletteNavigationDelta } from "../palette/shortcuts";
 import { AdapterCommandDialog, type AdapterCommandRequest } from "./AdapterCommandDialog";
 import {
@@ -79,7 +84,13 @@ import {
   sendPlan,
   workspaceLabel,
 } from "./model";
-import { ContextRing, EffortControl, MobileModelEffortControl, ModelControl } from "./PiControls";
+import {
+  ContextRing,
+  cycleThinking,
+  EffortControl,
+  MobileModelEffortControl,
+  ModelControl,
+} from "./PiControls";
 import { ResumeDialog, TreeDialog } from "./SessionCommandDialogs";
 import { SessionInfoDialog } from "./SessionInfoDialog";
 import { SlashCompletions, SlashPicker } from "./SlashPicker";
@@ -199,7 +210,12 @@ export function Composer({
     },
   });
   const coarse = useCoarsePointer();
-  const vimOn = usePrefs((s) => s.vimEditing) && !coarse && !mobile && !dictation.listening;
+  const vimPref = usePrefs((s) => s.vimEditing);
+  const editorPanels = useAdapterSlot(session.id, "composer.editor");
+  const piVim = editorPanels.some((p) => p.contribution?.editor?.mode === "vim");
+  const vimOn =
+    (vimPref === "on" || (vimPref === "pi" && piVim)) && !coarse && !mobile && !dictation.listening;
+  const keymap = useKeymap();
   const vim = useVimTextarea({ enabled: vimOn, ref: textRef, value: draft, onChange: setDraft });
   const startDictation = () => {
     const el = textRef.current;
@@ -508,6 +524,82 @@ export function Composer({
   }, [running]);
   const plan = sendPlan(modes, sendModeOverride ?? followUpMode);
   const primaryMode: PromptMode | null = plan.primary;
+
+  // Prompt history (Pi's history keys): the session's own earlier prompts, newest first.
+  const historyIndex = useRef<number | null>(null);
+  const historyBase = useRef("");
+  const stepHistory = (dir: 1 | -1) => {
+    const items = useSyncStore.getState().transcripts[session.id]?.items ?? [];
+    const prompts: string[] = [];
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]!;
+      if (item.kind !== "user") continue;
+      const text = item.data.text;
+      if (text && text !== prompts[prompts.length - 1]) prompts.push(text);
+    }
+    if (prompts.length === 0) return;
+    const cur = historyIndex.current;
+    if (dir === 1) {
+      if (cur === null) return;
+      if (cur === 0) {
+        historyIndex.current = null;
+        setDraft(historyBase.current);
+        return;
+      }
+      historyIndex.current = cur - 1;
+      setDraft(prompts[cur - 1]!);
+      return;
+    }
+    if (cur === null) historyBase.current = draft;
+    const next = Math.min((cur ?? -1) + 1, prompts.length - 1);
+    historyIndex.current = next;
+    setDraft(prompts[next]!);
+  };
+
+  /** The prompt box's own keys: Pi's (from the host's keybindings) and PiFi's. True when taken. */
+  const handleKeymapKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (e.nativeEvent.isComposing || mobile) return false;
+    const action = keymap.composer.get(chordId(eventChord(e)));
+    if (!action) return false;
+    const listOpen = completing || slashOpen;
+    switch (action) {
+      case "composer.followUp": {
+        const mode = running && modes.followUp ? "followUp" : primaryMode;
+        if (!mode) return false;
+        e.preventDefault();
+        void send(mode);
+        return true;
+      }
+      case "composer.dequeue":
+        if (!running) return false;
+        e.preventDefault();
+        void editQueue();
+        return true;
+      case "composer.historyPrevious":
+      case "composer.historyNext":
+        if (listOpen) return false;
+        e.preventDefault();
+        stepHistory(action === "composer.historyPrevious" ? 1 : -1);
+        return true;
+      case "session.stop": {
+        const el = e.currentTarget;
+        if (!running || !stop?.can || el.selectionStart !== el.selectionEnd) return false;
+        e.preventDefault();
+        stop.request();
+        return true;
+      }
+      default: {
+        const handled = runAction(action, { navigate, target: e.currentTarget });
+        if (handled) e.preventDefault();
+        return handled;
+      }
+    }
+  };
+
+  useProvideCommands("composer", {
+    "composer.modelPicker": () => setModelPickerOpen(true),
+    "composer.cycleThinking": () => void cycleThinking(session),
+  });
 
   const addFiles = async (files: FileList | File[] | null) => {
     if (!files) return;
@@ -1061,6 +1153,9 @@ export function Composer({
               <TextArea
                 id={`${hintId}-input`}
                 data-keyboard-composer={session.id}
+                data-keyboard-list-open={
+                  completing || (slashOpen && shown.length > 0) ? "" : undefined
+                }
                 ref={textRef}
                 bare
                 className={cn(
@@ -1086,6 +1181,7 @@ export function Composer({
                 placeholder={placeholder}
                 onChange={(e) => {
                   if (dictation.listening) dictation.abort();
+                  historyIndex.current = null;
                   setDraft(e.target.value);
                   if (!e.target.value.startsWith("/")) setSlashDismissed(false);
                 }}
@@ -1105,6 +1201,7 @@ export function Composer({
                 }}
                 enterKeyHint={mobile ? "enter" : "send"}
                 onKeyDown={(e) => {
+                  if (handleKeymapKey(e)) return;
                   if (vim.mode && vim.mode !== "insert" && vim.handleKeyDown(e)) return;
                   const delta =
                     e.key === "ArrowDown" ||
@@ -1170,7 +1267,7 @@ export function Composer({
                   }
                   if (vim.mode === "insert" && vim.handleKeyDown(e)) return;
                   if (e.key !== "Enter" || e.nativeEvent.isComposing || mobile) return;
-                  const mod = e.metaKey || e.ctrlKey;
+                  const mod = isMac() ? e.metaKey : e.ctrlKey;
                   const wantsSend = sendWithEnter ? !e.shiftKey || mod : mod;
                   if (!wantsSend) return;
                   e.preventDefault();

@@ -1,15 +1,20 @@
+import { useState } from "react";
 import { currentDeviceId, useAuth } from "../../app/auth";
 import { useDensity } from "../../app/density";
 import { NavigationEditor } from "../../app/NavigationEditor";
 import { themeFor } from "../../app/themeRegistry";
 import { useBreakpoint, useCoarsePointer } from "../../app/useBreakpoint";
+import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { RadioCards } from "../../components/ui/RadioCards";
 import { SwitchRow } from "../../components/ui/Switch";
+import { TextArea } from "../../components/ui/TextArea";
 import { TextLink } from "../../components/ui/TextLink";
 import { ThemePicker } from "../../components/ui/ThemePicker";
 import { usePrefs } from "../../prefs";
 import { useSyncStore } from "../../sync/store";
+import { validateOverrides } from "../keymap/keymap";
+import { usePalette } from "../palette/registry";
 import { DEVICE_KIND_LABEL } from "./ClientsSection";
 import { KeyValues, SectionPage } from "./shared";
 
@@ -120,11 +125,20 @@ export function DeviceSection() {
             checked={sendWithEnter}
             onChange={(v) => setPref("sendWithEnter", v)}
           />
-          <SwitchRow
-            label="Vim editing"
-            description="Normal, Insert and Visual modes in the message box. Escape switches to Normal; Escape again leaves the box. Not available on touch screens."
-            checked={vimEditing}
+          <RadioCards
+            legend="Vim editing"
+            value={vimEditing}
             onChange={(v) => setPref("vimEditing", v)}
+            hint="Normal, Insert and Visual modes in the prompt box. Escape switches to Normal; Escape again leaves the box. Not available on touch screens."
+            options={[
+              {
+                value: "pi",
+                label: "Follow Pi",
+                explanation: "On when this session's Pi edits with pi-vim.",
+              },
+              { value: "on", label: "On", explanation: "Always, in every session." },
+              { value: "off", label: "Off", explanation: "Never." },
+            ]}
           />
           <p className="text-sm text-muted">
             On mobile, Return always inserts a newline and messages are sent with the Send button.
@@ -134,7 +148,7 @@ export function DeviceSection() {
             legend="While Pi is working"
             value={followUpMode}
             onChange={(v) => setPref("followUpMode", v)}
-            hint="Cmd/Ctrl+Enter, or the + menu, does the other."
+            hint="Cmd+Enter on a Mac, the Pi follow-up key (Alt+Enter by default), or the + menu, does the other."
             options={[
               {
                 value: "queue",
@@ -151,6 +165,7 @@ export function DeviceSection() {
           />
         </div>
       </Card>
+      <KeyboardCard />
       <Card title="Transcript">
         <RadioCards
           legend="Tool activity"
@@ -191,5 +206,64 @@ export function DeviceSection() {
         />
       </Card>
     </SectionPage>
+  );
+}
+
+function KeyboardCard() {
+  const vimNavigation = usePrefs((s) => s.vimNavigation);
+  const overrides = usePrefs((s) => s.keymapOverrides);
+  const setPref = usePrefs((s) => s.set);
+  const saved = JSON.stringify(overrides, null, 2);
+  const [text, setText] = useState(saved === "{}" ? "" : saved);
+  const result = validateOverrides(text);
+  const changed = text.trim() !== (saved === "{}" ? "" : saved);
+  return (
+    <Card title="Keyboard">
+      <div className="flex flex-col gap-3">
+        <SwitchRow
+          label="Vim-style navigation"
+          description="Plain-letter keys outside text fields: j and k, gg, the Space leader menu, f link hints, marks and folds."
+          checked={vimNavigation}
+          onChange={(v) => setPref("vimNavigation", v)}
+        />
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="font-medium" id="custom-keys-label">
+            Custom keys
+          </span>
+          <TextArea
+            aria-labelledby="custom-keys-label"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            minRows={4}
+            spellCheck={false}
+            className="font-mono text-xs"
+            placeholder={'{ "global": { "session.back": ["alt+b"] } }'}
+          />
+        </div>
+        <p className={result.ok ? "text-sm text-muted" : "text-sm text-danger"} role="status">
+          {result.ok ? (changed ? "Valid. Save to apply." : "Applied.") : result.error}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            disabled={!result.ok || !changed}
+            onClick={() => result.ok && setPref("keymapOverrides", result.value)}
+          >
+            Save
+          </Button>
+          <Button
+            onClick={() => {
+              setText("");
+              setPref("keymapOverrides", {});
+            }}
+          >
+            Reset
+          </Button>
+          <Button onClick={() => usePalette.getState().setHelpOpen(true)}>
+            Show all shortcuts
+          </Button>
+        </div>
+      </div>
+    </Card>
   );
 }

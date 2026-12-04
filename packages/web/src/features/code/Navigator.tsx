@@ -58,7 +58,10 @@ import {
   useSyncStore,
 } from "../../sync/store";
 import { githubRepository } from "../discovery/model";
-import { isMac } from "../palette/CommandPalette";
+import { useNavState } from "../keymap/navState";
+import { useAltHeld } from "../keymap/overlays";
+import { isMac } from "../keymap/platform";
+import { publishSessionOrder, useSessionOrder } from "../keymap/sessionOrder";
 import { emptyScopeState, scopeOptionLabel } from "../scopes/describe";
 import { ScopeDialog } from "../scopes/ScopeDialog";
 import { useScopeDescriber } from "../scopes/ScopeSelect";
@@ -86,6 +89,7 @@ import {
   type NavSection,
   type NavSort,
   navNeedsInput,
+  navOrderIds,
   navOutsideRow,
   navRowCount,
   pendingTitles,
@@ -253,6 +257,11 @@ export function Navigator({
     return out;
   }, [liveList]);
   const latestNeedsInput = useMemo(() => navNeedsInput(liveList).first, [liveList]);
+  // The keyboard's Alt+1..9 and next/previous follow what this list shows.
+  const orderIds = useMemo(() => navOrderIds(list), [list]);
+  useEffect(() => {
+    if (!screen && prefs.filter !== "archived") publishSessionOrder(orderIds);
+  }, [orderIds, screen, prefs.filter]);
   const navigate = useNavigate();
   const viewItems: (MenuItem | MenuHeading | "separator")[] = [
     { id: "group-heading", heading: "Group by" },
@@ -1106,6 +1115,10 @@ function SessionRow({
   });
   const selected = session.id === selectedId;
   const pending = rowProps.pendingTitles.get(session.id) ?? null;
+  const altHeld = useAltHeld((s) => s.held);
+  const position = useSessionOrder((s) => s.ids.indexOf(session.id));
+  const mark = useNavState((s) => Object.entries(s.marks).find(([, id]) => id === session.id)?.[0]);
+  const keyBadge = altHeld && position >= 0 && position < 9 ? String(position + 1) : (mark ?? null);
   // A plugin's badge says what is happening in a running Pi; once Pi is gone it is only what
   // was last said, so a session that is not live shows none.
   const badges = isLive(session) ? (rowProps.badges[session.id] ?? NO_BADGES) : NO_BADGES;
@@ -1163,6 +1176,15 @@ function SessionRow({
   }
   const line = (
     <div className="relative min-w-0">
+      {keyBadge && (
+        <span
+          aria-hidden
+          data-testid="row-key-badge"
+          className="pointer-events-none absolute top-1/2 left-0.5 z-10 -translate-y-1/2 rounded bg-accent px-1 text-[10px] leading-4 font-semibold text-accent-fg"
+        >
+          {keyBadge}
+        </span>
+      )}
       <Link
         {...(swipeable ? press : {})}
         data-testid="session-row"

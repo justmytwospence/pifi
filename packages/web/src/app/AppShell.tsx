@@ -7,10 +7,12 @@ import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
 import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
+import { HintsOverlay } from "../features/keymap/HintsOverlay";
+import { KeyboardHelp } from "../features/keymap/KeyboardHelp";
+import { LeaderMenu } from "../features/keymap/LeaderMenu";
+import { useKeymapRuntime } from "../features/keymap/useKeymapRuntime";
 import { CommandPalette } from "../features/palette/CommandPalette";
-import { KeyboardHelp } from "../features/palette/KeyboardHelp";
 import { usePalette } from "../features/palette/registry";
-import { useGlobalShortcuts } from "../features/palette/useGlobalShortcuts";
 import { cn } from "../lib/cn";
 import { usePrefs } from "../prefs";
 import { isIos, isStandalone } from "../push";
@@ -52,7 +54,7 @@ export function AppShell() {
   const apiMismatch = useApiMismatch();
   const staleSince = useStaleSince();
   const mobile = bp === "mobile";
-  useGlobalShortcuts();
+  useKeymapRuntime();
   useAppBadge();
   useEdgeSwipeBack(mobile && isIos() && isStandalone());
   return (
@@ -89,6 +91,8 @@ export function AppShell() {
       </div>
       <CommandPalette />
       <KeyboardHelp />
+      <LeaderMenu />
+      <HintsOverlay />
       <Toaster />
     </div>
   );

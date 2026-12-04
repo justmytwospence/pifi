@@ -318,7 +318,7 @@ function AssistantMessage({
 
 function ThinkingItem({ text, live }: { text: string; live?: boolean }) {
   return (
-    <details className="group min-w-0">
+    <details data-thinking className="group min-w-0">
       <summary className="tap flex cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-muted">
         {live ? (
           <Spinner className="size-3.5" />

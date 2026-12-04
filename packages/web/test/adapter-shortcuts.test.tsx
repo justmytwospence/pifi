@@ -11,6 +11,17 @@ vi.mock("../src/features/code/AdapterSlots", () => ({ useAdapterSlot: () => slot
 import { registerKeyboardLayer } from "../src/components/ui/keyboardLayers";
 import { toastOutcome } from "../src/features/code/adapterActions";
 import { allowedKeys, useAdapterShortcuts } from "../src/features/code/useAdapterShortcuts";
+import { buildKeymap, keymapStore } from "../src/features/keymap/keymap";
+
+/** The keymap of a host whose Pi moves effort off Shift+Tab (as Spencer's does). */
+const keymapFor = (piKeybindings?: Record<string, string[]>) =>
+  buildKeymap({
+    mac: true,
+    platform: "mac",
+    vim: true,
+    overrides: {},
+    piHost: piKeybindings ? { name: "mac", piKeybindings } : null,
+  });
 
 const panel = (keys: string, id = "workflow:cycle") => ({
   adapterId: "tool-gate",
@@ -29,6 +40,7 @@ function press(init: KeyboardEventInit & { code?: string }) {
 beforeEach(() => {
   slot.panels = [];
   vi.clearAllMocks();
+  keymapStore.setState({ keymap: keymapFor({ "app.thinking.cycle": ["ctrl+t"] }) });
 });
 afterEach(cleanup);
 
@@ -44,6 +56,18 @@ describe("adapter shortcuts", () => {
     run.mockClear();
     press({ key: "k", code: "KeyK", ctrlKey: true });
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("refuses the keys that switch sessions", () => {
+    expect(allowedKeys("alt+j")).toBe(false);
+    expect(allowedKeys("ctrl+enter")).toBe(false);
+    expect(allowedKeys("alt+3")).toBe(false);
+    expect(allowedKeys("alt+p")).toBe(true);
+  });
+
+  it("refuses shift+tab while stock Pi binds it to effort", () => {
+    keymapStore.setState({ keymap: keymapFor() });
+    expect(allowedKeys("shift+tab")).toBe(false);
   });
 
   it("matches the physical key for Option combinations on a Mac", () => {

@@ -4,6 +4,7 @@ import { useBreakpoint } from "../../app/useBreakpoint";
 import { usePrefs } from "../../prefs";
 import { useViewingSession } from "../../presence";
 import { useSession, useSyncStore } from "../../sync/store";
+import { recordVisit } from "../keymap/navState";
 import { AdapterCommandDialog } from "./AdapterCommandDialog";
 import { CodeDesktop, CodeMobile } from "./CodeLayouts";
 import type { InspectorTab } from "./context";
@@ -51,6 +52,12 @@ export default function CodeView() {
     if (!session) return;
     if (session.id !== usePrefs.getState().lastSessionId) setPref("lastSessionId", session.id);
   }, [session, setPref]);
+
+  // What the keyboard's next-attention and back/forward cycle through.
+  const shownId = session?.id;
+  useEffect(() => {
+    if (shownId) recordVisit(shownId);
+  }, [shownId]);
 
   // Desktop and compact reopen the last session; mobile keeps the list at /code.
   if (!sessionId && bp !== "mobile" && hydrated && lastSession && lastSession.archivedAt === null) {

@@ -3,9 +3,6 @@ import { emptyQueryItems, rankItems, scoreMatch } from "../src/features/palette/
 import type { PaletteItem } from "../src/features/palette/registry";
 import {
   horizontalNavigationDelta,
-  matchNavigationKey,
-  matchShortcut,
-  NAVIGATION_SHORTCUTS,
   paletteNavigationDelta,
   verticalNavigationDelta,
 } from "../src/features/palette/shortcuts";
@@ -82,7 +79,7 @@ describe("emptyQueryItems", () => {
   });
 });
 
-describe("navigation shortcut matching", () => {
+describe("list navigation keys", () => {
   const key = (k: string, options: Record<string, unknown> = {}) => ({
     key: k,
     ctrlKey: false,
@@ -91,88 +88,13 @@ describe("navigation shortcut matching", () => {
     shiftKey: false,
     ...options,
   });
-  it("recognizes g sequences and expires or discards invalid continuations", () => {
-    expect(matchNavigationKey(key("g"), { pendingG: null, now: 1 })).toEqual({
-      action: null,
-      pendingG: 1,
-      handled: true,
-    });
-    for (const [letter, action] of [
-      ["c", "goCode"],
-      ["b", "goBoard"],
-      ["a", "goAttention"],
-      ["t", "goTasks"],
-      ["q", "goQueue"],
-      ["o", "goAutomations"],
-      ["s", "goSettings"],
-      ["g", "first"],
-    ]) {
-      expect(matchNavigationKey(key(letter), { pendingG: 1, now: 799 }).action).toBe(action);
-    }
-    expect(matchNavigationKey(key("c"), { pendingG: 1, now: 801 }).handled).toBe(false);
-    expect(matchNavigationKey(key("x"), { pendingG: 1, now: 2 }).handled).toBe(false);
-    expect(matchNavigationKey(key("g", { repeat: true }), { pendingG: 1, now: 2 }).handled).toBe(
-      false,
-    );
-  });
-  it("leaves modifiers, composition and disabled widget aliases alone", () => {
-    expect(
-      matchNavigationKey(key("?", { shiftKey: true }), { pendingG: null, now: 1 }).action,
-    ).toBe("help");
-    expect(
-      matchNavigationKey(key("G", { shiftKey: true }), { pendingG: null, now: 1 }).action,
-    ).toBe("last");
-    expect(
-      matchNavigationKey(key("j", { ctrlKey: true }), { pendingG: null, now: 1 }).handled,
-    ).toBe(false);
-    expect(
-      matchNavigationKey(key("g", { isComposing: true }), { pendingG: null, now: 1 }).handled,
-    ).toBe(false);
-    expect(
-      matchNavigationKey(key("g", { defaultPrevented: true }), { pendingG: null, now: 1 }).handled,
-    ).toBe(false);
-    expect(matchNavigationKey(key("d", { ctrlKey: true }), { pendingG: null, now: 1 }).action).toBe(
-      "halfDown",
-    );
+  it("moves with arrows, and with j and k only when vim aliases are on", () => {
     expect(verticalNavigationDelta("j", false)).toBe(0);
     expect(horizontalNavigationDelta("h", false)).toBe(0);
     expect(verticalNavigationDelta("ArrowDown", false)).toBe(1);
     expect(horizontalNavigationDelta("ArrowLeft", false)).toBe(-1);
+    expect(verticalNavigationDelta("j", true)).toBe(1);
     expect(paletteNavigationDelta(key("k", { ctrlKey: true }))).toBe(-1);
     expect(paletteNavigationDelta(key("n", { ctrlKey: true }))).toBe(1);
-    expect(NAVIGATION_SHORTCUTS.some((entry) => entry.keys === "?")).toBe(true);
-  });
-});
-
-describe("matchShortcut", () => {
-  const e = (
-    code: string,
-    o: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>> = {},
-  ) => ({
-    code,
-    metaKey: false,
-    ctrlKey: false,
-    altKey: false,
-    shiftKey: false,
-    ...o,
-  });
-  it("matches Mod per platform, Alt by code, and rejects extra modifiers", () => {
-    expect(matchShortcut(e("KeyK", { metaKey: true }), true)).toBe("palette");
-    expect(matchShortcut(e("KeyK", { ctrlKey: true }), true)).toBeNull();
-    expect(matchShortcut(e("KeyK", { ctrlKey: true }), false)).toBe("palette");
-    expect(matchShortcut(e("KeyN", { altKey: true }), true)).toBe("newSession");
-    expect(matchShortcut(e("KeyN", { altKey: true, shiftKey: true }), true)).toBeNull();
-    expect(matchShortcut(e("KeyK", { metaKey: true, altKey: true }), true)).toBeNull();
-  });
-
-  it("steps the inspector tabs with Alt+] and Alt+[", () => {
-    expect(matchShortcut(e("BracketRight", { altKey: true }), true)).toBe("inspectorNext");
-    expect(matchShortcut(e("BracketLeft", { altKey: true }), false)).toBe("inspectorPrevious");
-    expect(matchShortcut(e("BracketLeft"), true)).toBeNull();
-  });
-
-  it("closes the viewer's tab with Alt+W", () => {
-    expect(matchShortcut(e("KeyW", { altKey: true }), true)).toBe("closeDocument");
-    expect(matchShortcut(e("KeyW"), true)).toBeNull();
   });
 });

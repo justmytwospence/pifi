@@ -9,6 +9,7 @@ import { EmptyState, PageLoading } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { PANE_LIMITS, usePrefs } from "../../prefs";
 import type { IssueLocator } from "../discovery/model";
+import { useProvideCommands } from "../keymap/commands";
 import { useWorkspaceDiff } from "./Changes";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
 import { type DocRef, useDocuments, useSessionDocuments, workspaceRelative } from "./documents";
@@ -230,6 +231,17 @@ function SessionPanes({
     },
     [compact, setDrawerOpen, setCollapsed],
   );
+  const setMaximized = useDocuments((s) => s.setMaximized);
+  useProvideCommands("panes", {
+    "inspector.toggle": () => {
+      if (maximized) {
+        setMaximized(false);
+        setCollapsed(false);
+      } else if (compact) setDrawerOpen(!drawerOpen);
+      else setCollapsed(showInspector);
+    },
+    "inspector.tab": (t) => openInspector(t as InspectorTab),
+  });
   const sessionId = ctx.session.id;
   const wsPath = ctx.workspace?.path ?? null;
   const codeCtx = useMemo<CodeViewContext>(() => {

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { ShortcutId } from "./shortcuts";
+import type { ActionId } from "../keymap/actions";
 
 export interface PaletteItem {
   id: string;
@@ -17,7 +17,7 @@ export interface PaletteItem {
     | "Extensions";
   keywords?: string[];
   activityAt?: string;
-  shortcut?: ShortcutId;
+  shortcut?: ActionId;
   run: () => void;
 }
 

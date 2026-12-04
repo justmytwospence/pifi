@@ -3,6 +3,8 @@ import { create } from "zustand";
 export interface ExtensionShortcut {
   title: string;
   keys: string;
+  /** Run it (the leader menu's Extensions group). */
+  run?: () => void;
 }
 
 /** The keys the open session's extensions bind (`adapter.ui.v4`), for the help overlay. */

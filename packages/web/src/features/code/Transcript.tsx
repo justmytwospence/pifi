@@ -15,6 +15,8 @@ import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/time";
 import { usePrefs } from "../../prefs";
 import { usePendingInteractions, useStreams, useSyncStore, useTranscript } from "../../sync/store";
+import { TRANSCRIPT_EVENT, type TranscriptAction } from "../keymap/transcriptKeys";
+import { visible } from "../palette/navigation";
 import {
   buildTimeline,
   countAfter,
@@ -396,6 +398,41 @@ export function Transcript({
     showControls();
   };
 
+  // The keyboard's transcript keys (prompt jumps, top, bottom, pages).
+  const keyAction = (action: TranscriptAction) => {
+    const scroller = scrollRef.current;
+    if (!scroller?.isConnected || !visible(scroller)) return;
+    const page = scroller.clientHeight;
+    switch (action) {
+      case "previousCheckpoint":
+        return jumpPrompt(-1);
+      case "nextCheckpoint":
+        return jumpPrompt(1);
+      case "bottom":
+        return jumpToLatest();
+      case "top":
+        scroller.scrollTo({ top: 0 });
+        if (t.hasMore) requestOlder();
+        return;
+      case "pageUp":
+        return scroller.scrollBy({ top: -page * 0.9, behavior: "instant" });
+      case "pageDown":
+        return scroller.scrollBy({ top: page * 0.9, behavior: "instant" });
+      case "halfPageUp":
+        return scroller.scrollBy({ top: -page / 2, behavior: "instant" });
+      case "halfPageDown":
+        return scroller.scrollBy({ top: page / 2, behavior: "instant" });
+    }
+  };
+  const keyActionRef = useRef(keyAction);
+  keyActionRef.current = keyAction;
+  useEffect(() => {
+    const on = (e: Event) =>
+      keyActionRef.current((e as CustomEvent<{ action: TranscriptAction }>).detail.action);
+    window.addEventListener(TRANSCRIPT_EVENT, on);
+    return () => window.removeEventListener(TRANSCRIPT_EVENT, on);
+  }, []);
+
   const unseen = atBottom ? 0 : countAfter(entries, baselineKey);
 
   const jumpButton = !atBottom && (
@@ -472,7 +509,13 @@ export function Transcript({
                 {entries.map((entry, i) => (
                   <div
                     key={entry.key}
-                    className={cn(ROW, SPACING[entrySpacing(entries[i - 1] ?? null, entry)])}
+                    data-transcript-entry={entry.key}
+                    tabIndex={-1}
+                    className={cn(
+                      ROW,
+                      SPACING[entrySpacing(entries[i - 1] ?? null, entry)],
+                      "rounded-lg outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+                    )}
                   >
                     {entry.type === "work" ? (
                       <WorkRow

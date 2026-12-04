@@ -26,8 +26,9 @@ import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { useProvideCommands } from "../keymap/commands";
+import { CLOSE_DOCUMENT_EVENT, TOGGLE_TERMINAL_EVENT } from "../keymap/events";
 import { useContributePalette } from "../palette/registry";
-import { CLOSE_DOCUMENT_EVENT, TOGGLE_TERMINAL_EVENT } from "../palette/useGlobalShortcuts";
 import { codeApi } from "./api";
 import { applyPrefill, canNavigate, useOpenBranch } from "./branching";
 import { MobileChanges, type WorkspaceDiff } from "./Changes";
@@ -141,6 +142,13 @@ export function Conversation({
     if (dock.size === "full") dock.setSize("half");
   };
   const tree = useTreeControls(ctx);
+  useProvideCommands("conversation", {
+    "session.rename": () => actions.openRename(),
+    "session.stop": () => {
+      if (actions.canStop) actions.requestStop();
+      else toast.info("Pi is not working");
+    },
+  });
   useSubagentRefresh(ctx.session);
   const [stored, setSurface] = useSessionSurface(ctx.session.id);
   const terminalOk = canUseTerminal(ctx.session, ctx.host);
@@ -173,7 +181,7 @@ export function Conversation({
             id: "session:close-document",
             title: "Close file tab",
             group: "Actions" as const,
-            shortcut: "closeDocument" as const,
+            shortcut: "viewer.closeTab" as const,
             run: () => closeDoc(sessionId, docs.active!),
           },
           {
@@ -210,7 +218,7 @@ export function Conversation({
             id: "session:surface",
             title: surface === "terminal" ? "Switch to chat" : "Switch to terminal",
             group: "Actions" as const,
-            shortcut: "toggleTerminal" as const,
+            shortcut: "view.toggleTerminal" as const,
             run: () => setSurface(surface === "terminal" ? "chat" : "terminal"),
           },
         ]

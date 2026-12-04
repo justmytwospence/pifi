@@ -4,7 +4,7 @@ import { CountBadge } from "../../components/ui/Badge";
 import { IconButton } from "../../components/ui/IconButton";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
-import { INSPECTOR_TAB_EVENT } from "../palette/useGlobalShortcuts";
+import { INSPECTOR_TAB_EVENT } from "../keymap/events";
 import { AdapterPanel } from "./AdapterPanel";
 import { adapterTabId } from "./adapterIdentity";
 import { ChangesTab, type WorkspaceDiff } from "./Changes";

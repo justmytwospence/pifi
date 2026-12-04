@@ -13,8 +13,17 @@ describe("migratePrefs", () => {
       railExpanded: false,
     });
   });
+  it("turns the Vim editing switch into follow, on or off", () => {
+    expect(migratePrefs({ vimEditing: true }, 2)).toEqual({ vimEditing: "on" });
+    expect(migratePrefs({ vimEditing: false }, 2)).toEqual({ vimEditing: "pi" });
+    expect(migratePrefs({ collapseWork: true, vimEditing: true }, 1)).toEqual({
+      transcriptDetail: "normal",
+      vimEditing: "on",
+    });
+  });
   it("leaves current preferences alone", () => {
     const current = { transcriptDetail: "summary", collapseWork: false };
+    expect(migratePrefs(current, 3)).toBe(current);
     expect(migratePrefs(current, 2)).toBe(current);
     expect(migratePrefs(null, 1)).toBeNull();
   });
