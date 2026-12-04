@@ -3,6 +3,7 @@ import { CountBadge } from "../../components/ui/Badge";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
 import { useContributions } from "../../sync/store";
+import { INSPECTOR_TAB_EVENT } from "../palette/useGlobalShortcuts";
 import { AdapterPanel } from "./AdapterPanel";
 import { adapterTabId } from "./adapterIdentity";
 import { ChangesTab, useWorkspaceDiff } from "./Changes";
@@ -11,7 +12,7 @@ import { ExtensionsDisclosure, Section, SessionFacts, TaskSection } from "./Deta
 import { FilesTab } from "./Files";
 import { HistoryTab } from "./History";
 import type { SessionContext } from "./hooks";
-import { hasMcp, McpView } from "./Mcp";
+import { hasMcp, McpView, mcpCounts } from "./Mcp";
 import { GitHubStatus, PullRequest } from "./PullRequest";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
@@ -61,6 +62,56 @@ export function Inspector({
       onTab("changes");
     if (tab === "mcp" && !mcp) onTab("changes");
   }, [contributions, tab, onTab, mcp]);
+  const failedChecks =
+    github.snapshot?.checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel").length ?? 0;
+  const tabs = [
+    {
+      id: "changes",
+      label: "Changes",
+      badge: <CountBadge count={changed} label="changed files" tone="neutral" />,
+    },
+    { id: "history", label: "History" },
+    { id: "files", label: "Files" },
+    { id: "task", label: "Details" },
+    ...(github.snapshot?.pullRequest
+      ? [
+          {
+            id: "pr",
+            label: "PR",
+            badge: <CountBadge count={failedChecks} label="failed checks" tone="danger" />,
+          },
+        ]
+      : []),
+    ...(mcp
+      ? [
+          {
+            id: "mcp",
+            label: "MCP",
+            badge: (
+              <CountBadge
+                count={ctx.session.mcp ? mcpCounts(ctx.session.mcp).down : 0}
+                label="MCP servers down"
+                tone="warning"
+              />
+            ),
+          },
+        ]
+      : []),
+    ...contributions.map((p) => ({ id: adapterTabId(p), label: p.title })),
+  ];
+  const tabIds = tabs.map((t) => t.id).join("\n");
+  // Alt+] and Alt+[ step through the tabs while the inspector is shown.
+  useEffect(() => {
+    if (!visible) return;
+    const step = (e: Event) => {
+      const ids = tabIds.split("\n");
+      const delta = (e as CustomEvent<number>).detail;
+      const i = ids.indexOf(shown);
+      onTab(ids[(i + delta + ids.length) % ids.length] as InspectorTab);
+    };
+    window.addEventListener(INSPECTOR_TAB_EVENT, step);
+    return () => window.removeEventListener(INSPECTOR_TAB_EVENT, step);
+  }, [visible, tabIds, shown, onTab]);
   const panes: { id: InspectorTab; body: ReactNode; flush?: boolean }[] = [
     { id: "changes", body: <ChangesTab ctx={ctx} diff={diff} /> },
     { id: "history", body: <HistoryTab ctx={ctx} active={visible && shown === "history"} /> },
@@ -101,19 +152,7 @@ export function Inspector({
         onChange={(t) => onTab(t as InspectorTab)}
         className="shrink-0 px-2"
         scrollable
-        tabs={[
-          {
-            id: "changes",
-            label: "Changes",
-            badge: <CountBadge count={changed} label="changed files" tone="neutral" />,
-          },
-          { id: "history", label: "History" },
-          { id: "files", label: "Files" },
-          { id: "task", label: "Details" },
-          ...(github.snapshot?.pullRequest ? [{ id: "pr", label: "PR" }] : []),
-          ...(mcp ? [{ id: "mcp", label: "MCP" }] : []),
-          ...contributions.map((p) => ({ id: adapterTabId(p), label: p.title })),
-        ]}
+        tabs={tabs}
       />
       {panes.map((p) => (
         <TabPanel

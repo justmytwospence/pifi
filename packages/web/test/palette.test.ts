@@ -164,4 +164,10 @@ describe("matchShortcut", () => {
     expect(matchShortcut(e("KeyN", { altKey: true, shiftKey: true }), true)).toBeNull();
     expect(matchShortcut(e("KeyK", { metaKey: true, altKey: true }), true)).toBeNull();
   });
+
+  it("steps the inspector tabs with Alt+] and Alt+[", () => {
+    expect(matchShortcut(e("BracketRight", { altKey: true }), true)).toBe("inspectorNext");
+    expect(matchShortcut(e("BracketLeft", { altKey: true }), false)).toBe("inspectorPrevious");
+    expect(matchShortcut(e("BracketLeft"), true)).toBeNull();
+  });
 });
