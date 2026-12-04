@@ -9,6 +9,7 @@ import {
   HOST_ACTIVITY_FEATURE,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
+  PI_KEYMAP_FEATURE,
   PROTOCOL_VERSION,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
@@ -34,6 +35,7 @@ import { startActivityReports } from "./idle.js";
 import { CoordinatorLink } from "./link.js";
 import { createLogger, type Logger } from "./logger.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
+import { startPiKeymapReports } from "./piKeymap.js";
 import { SessionSupervisor, supportsAgentBridge } from "./supervisor.js";
 import { TerminalRelay } from "./terminal-relay.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -217,6 +219,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         ...(agentSupport ? ["agentRequests.v1", "policies.v1"] : []),
         ADAPTER_CONTRACT_FEATURE,
         ...(reportActivity ? [HOST_ACTIVITY_FEATURE] : []),
+        PI_KEYMAP_FEATURE,
         QUEUE_CLEAR_FEATURE,
         MCP_FEATURE,
         MCP_SIGN_IN_FEATURE,
@@ -387,6 +390,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
   // The router, recovery and owner catalog are ready; starting the outbound link here avoids
   // waiting for that binding before the link that establishes it has even started.
   const activity = reportActivity ? startActivityReports(link) : null;
+  const piKeymap = startPiKeymapReports(link);
   link.start();
   // After discovery: a reattached session opens its adapters, and a dialog Pi asks again must be
   // claimed by them (a plan, a question form), not shown as the generic fallback.
@@ -476,6 +480,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         // Let the final session.updated events go out before closing the socket.
         await new Promise((r) => setTimeout(r, 50));
         activity?.stop();
+        piKeymap.stop();
         await link.stop();
         clearInterval(pruneTimer);
         db.close();

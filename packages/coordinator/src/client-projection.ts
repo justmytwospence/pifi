@@ -31,6 +31,7 @@ function readerFor(capabilities: ReadonlySet<ClientCapability>): UiReader {
     v3: capabilities.has("adapter.ui.v3"),
     v4: capabilities.has("adapter.ui.v4"),
     v5: capabilities.has("adapter.ui.v5"),
+    v6: capabilities.has("adapter.ui.v6"),
   };
 }
 

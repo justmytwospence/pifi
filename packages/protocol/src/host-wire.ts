@@ -7,6 +7,7 @@ import {
   GitState,
   Interaction,
   NativeHandle,
+  PiKeybindings,
   Platform,
   Profile,
   ProviderUsage,
@@ -27,6 +28,8 @@ const Origin = z.enum(["human", "automation"]);
 
 /** Host feature: the host sends `activity` frames (system-wide input idle time). */
 export const HOST_ACTIVITY_FEATURE = "hostActivity.v1";
+/** Host feature, negotiated in `welcome`: the host sends `piKeymap` frames with its Pi keybindings.json. */
+export const PI_KEYMAP_FEATURE = "piKeymap.v1";
 /** Host feature: the host answers `workspace.log` and `workspace.diff` with `rev`. */
 export const GIT_LOG_FEATURE = "gitLog.v1";
 /** Host feature: the host answers `workspace.graph`, and `workspace.diff` with `rev` for any commit on a branch or tag. */
@@ -527,6 +530,7 @@ export const HostToCoordinator = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pong") }),
   z.object({ type: z.literal("activity"), idleMs: z.number().int().nonnegative() }),
   z.object({ type: z.literal("usage"), usage: z.array(ProviderUsage) }),
+  z.object({ type: z.literal("piKeymap"), keybindings: PiKeybindings.nullable() }),
   z.object({ type: z.literal("term"), streamId: z.string(), msg: TermServerToViewer }),
 ]);
 export type HostToCoordinator = z.infer<typeof HostToCoordinator>;

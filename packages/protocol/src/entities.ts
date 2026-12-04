@@ -95,6 +95,12 @@ export const ProviderUsage = z.object({
 });
 export type ProviderUsage = z.infer<typeof ProviderUsage>;
 
+/** A Pi keybindings.json: action id to keys. */
+export const PiKeybindings = z
+  .record(z.string().regex(/^[a-zA-Z][\w.]{0,79}$/), z.array(z.string().min(1).max(40)).max(8))
+  .refine((o) => Object.keys(o).length <= 300, "at most 300 actions");
+export type PiKeybindings = z.infer<typeof PiKeybindings>;
+
 export const Host = z.object({
   id: Id,
   name: z.string(),
@@ -115,6 +121,8 @@ export const Host = z.object({
   /** Subscription limits (host-reported, refreshed every few minutes). */
   usage: z.array(ProviderUsage).optional(),
   github: HostGitHub.optional(),
+  /** The host's Pi keybindings.json (action id -> keys); null when it has none. Absent: not reported. */
+  piKeybindings: PiKeybindings.nullable().optional(),
 });
 export type Host = z.infer<typeof Host>;
 

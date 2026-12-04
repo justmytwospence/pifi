@@ -7,6 +7,7 @@ import {
   CHECKOUT_PROVISION_FEATURE,
   HOST_ACTIVITY_FEATURE,
   type HostToCoordinator,
+  PI_KEYMAP_FEATURE,
 } from "@pifi/protocol";
 import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -349,6 +350,45 @@ describe("agent request transport", () => {
     expect(link.sendActivity(5)).toBe(true);
     await waitFor(() => frames.some((f) => f.type === "activity"));
     expect(frames.find((f) => f.type === "activity")).toEqual({ type: "activity", idleMs: 5 });
+  });
+
+  it("sends the Pi keymap only after the coordinator accepts piKeymap.v1", async () => {
+    await link.stop();
+    frames.length = 0;
+    link = new CoordinatorLink({
+      db,
+      coordinatorUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      hostId: "hst_agent",
+      credential: "secret",
+      hello: () => ({
+        name: "host",
+        agentVersion: "test",
+        piVersion: null,
+        piCompatible: false,
+        platform: "darwin",
+        capabilities: null,
+        protocolVersion: 1,
+        features: [PI_KEYMAP_FEATURE],
+      }),
+      onCommand,
+      log: silentLogger(),
+      backoffMs: [10],
+    });
+    link.start();
+    await waitFor(() => frames.some((f) => f.type === "hello"));
+    expect(link.sendPiKeymap(null)).toBe(false);
+    await welcome([]);
+    expect(link.sendPiKeymap(null)).toBe(false);
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 2);
+    await welcome([PI_KEYMAP_FEATURE]);
+    expect(link.sendPiKeymap({ "app.thinking.cycle": ["ctrl+t"] })).toBe(true);
+    await waitFor(() => frames.some((f) => f.type === "piKeymap"));
+    expect(frames.find((f) => f.type === "piKeymap")).toEqual({
+      type: "piKeymap",
+      keybindings: { "app.thinking.cycle": ["ctrl+t"] },
+    });
   });
 
   it("intersects welcome features and gates policy requests independently", async () => {

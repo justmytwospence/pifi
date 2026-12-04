@@ -22,7 +22,9 @@ import {
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   newId,
+  PI_KEYMAP_FEATURE,
   PiFiError,
+  type PiKeybindings,
   projectHostEvent,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
@@ -447,6 +449,7 @@ export class CoordinatorLink {
           (f) =>
             f === ADAPTER_CONTRACT_FEATURE ||
             f === HOST_ACTIVITY_FEATURE ||
+            f === PI_KEYMAP_FEATURE ||
             AGENT_FEATURES.some((known) => known === f),
         ),
       );
@@ -683,6 +686,12 @@ export class CoordinatorLink {
   sendActivity(idleMs: number): boolean {
     if (!this.ready || !this.features.has(HOST_ACTIVITY_FEATURE)) return false;
     return this.send({ type: "activity", idleMs });
+  }
+
+  /** Report this host's Pi keybindings; only once the coordinator accepted the feature. */
+  sendPiKeymap(keybindings: PiKeybindings | null): boolean {
+    if (!this.ready || !this.features.has(PI_KEYMAP_FEATURE)) return false;
+    return this.send({ type: "piKeymap", keybindings });
   }
 
   private send(frame: HostToCoordinator, encoded?: string): boolean {

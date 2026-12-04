@@ -356,3 +356,13 @@ describe("stable client discriminants", () => {
     }
   });
 });
+
+describe("piKeymap frame", () => {
+  it("parses a keybindings frame and rejects 301 actions", () => {
+    const ok = { type: "piKeymap", keybindings: { "app.thinking.cycle": ["ctrl+t"] } };
+    expect(HostToCoordinator.parse(ok)).toEqual(ok);
+    expect(HostToCoordinator.parse({ type: "piKeymap", keybindings: null })).toBeTruthy();
+    const many = Object.fromEntries(Array.from({ length: 301 }, (_, i) => [`a.b${i}`, ["x"]]));
+    expect(() => HostToCoordinator.parse({ type: "piKeymap", keybindings: many })).toThrow();
+  });
+});

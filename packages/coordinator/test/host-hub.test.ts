@@ -707,6 +707,25 @@ describe("host link", () => {
     expect(t.c.hostHub.isConnected(creds.hostId)).toBe(true);
   });
 
+  it("a piKeymap frame updates the host once and survives reconnect", async () => {
+    t = await startCoordinator();
+    const creds = await enrollHost(t);
+    const h = await connectAgent(t, creds, ["piKeymap.v1"]);
+    expect(h.inbox.messages[0]).toMatchObject({ features: ["piKeymap.v1"] });
+    const before = eventCount(t, "host.updated");
+    const keybindings = { "app.thinking.cycle": ["ctrl+t"] };
+    h.sendRaw({ type: "piKeymap", keybindings });
+    await until(() => t!.c.store.hosts.get(creds.hostId)?.piKeybindings !== undefined);
+    expect(t.c.store.hosts.get(creds.hostId)?.piKeybindings).toEqual(keybindings);
+    const after = eventCount(t, "host.updated");
+    expect(after).toBe(before + 1);
+    h.sendRaw({ type: "piKeymap", keybindings });
+    await sleep(100);
+    expect(eventCount(t, "host.updated")).toBe(after);
+    await connectAgent(t, creds, ["piKeymap.v1"]);
+    expect(t.c.store.hosts.get(creds.hostId)?.piKeybindings).toEqual(keybindings);
+  });
+
   it("emits host.connected with reconnect flag", async () => {
     t = await startCoordinator();
     const creds = await enrollHost(t);

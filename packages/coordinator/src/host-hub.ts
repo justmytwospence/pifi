@@ -28,6 +28,7 @@ import {
   MCP_SIGN_IN_FEATURE,
   newId,
   Panel,
+  PI_KEYMAP_FEATURE,
   PiFiError,
   PROTOCOL_VERSION,
   type Profile,
@@ -614,9 +615,12 @@ export class HostHub {
     const hostId = hello.hostId;
     const old = this.conns.get(hostId);
     const features = new Set(
-      [...this.availableAgentFeatures, ADAPTER_CONTRACT_FEATURE, HOST_ACTIVITY_FEATURE].filter(
-        (f) => hello.features?.includes(f),
-      ),
+      [
+        ...this.availableAgentFeatures,
+        ADAPTER_CONTRACT_FEATURE,
+        HOST_ACTIVITY_FEATURE,
+        PI_KEYMAP_FEATURE,
+      ].filter((f) => hello.features?.includes(f)),
     );
     const checkoutProvision = hello.features?.includes(CHECKOUT_PROVISION_FEATURE) === true;
     // A clone grant or unresolved external merge must not be replayed, even on replacement.
@@ -739,6 +743,14 @@ export class HostHub {
       case "activity":
         this.opts.presence?.noteHostActivity(hostId, frame.idleMs);
         return;
+      case "piKeymap": {
+        const host = this.store.hosts.get(hostId);
+        if (!host || host.revokedAt) return;
+        if (JSON.stringify(host.piKeybindings ?? null) === JSON.stringify(frame.keybindings))
+          return;
+        this.store.putHost({ ...host, piKeybindings: frame.keybindings });
+        return;
+      }
       case "usage":
         // Legacy hosts (<=0.24) may still emit usage frames; subscription usage is adapter-owned.
         return;
