@@ -19,6 +19,7 @@ import { listDir, readWorkspaceFile } from "./files.js";
 import {
   diffWorkspace,
   discoverWorktrees,
+  graphWorkspace,
   inspectCheckout,
   logWorkspace,
   prepareTrackingBranch,
@@ -78,6 +79,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "workspace.status",
   "workspace.diff",
   "workspace.log",
+  "workspace.graph",
   "workspace.files",
   "workspace.readFile",
   "dispatch.reconcile",
@@ -115,6 +117,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "workspace.status",
   "workspace.diff",
   "workspace.log",
+  "workspace.graph",
   "workspace.files",
   "workspace.readFile",
 ]);
@@ -528,6 +531,8 @@ export class CommandRouter {
         return diffWorkspace(c.path, c.base, c.file, c.rev ?? null);
       case "workspace.log":
         return logWorkspace(c.path, c.base, c.limit);
+      case "workspace.graph":
+        return graphWorkspace(c.path, c.base, c.scope, c.limit);
       case "workspace.files":
         return listDir(c.path, c.dir);
       case "workspace.readFile":

@@ -11,6 +11,7 @@ import {
   contributionSlot,
   Diagnostic,
   endedByLettingGo,
+  GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
   type Host,
@@ -84,6 +85,8 @@ interface Conn {
   checkoutProvision: boolean;
   /** The host answers `workspace.log` and `workspace.diff` with `rev`. */
   gitLog: boolean;
+  /** The host answers `workspace.graph` and diffs off-branch commits. */
+  gitGraph: boolean;
   /** The host answers `session.clearQueue`. */
   queueClear: boolean;
   /** The host answers `session.mcp` and `session.mcpAction`. */
@@ -447,6 +450,7 @@ export class HostHub {
       return conn.features.has("agentRequests.v1");
     }
     if (command.type === "workspace.log") return conn.gitLog;
+    if (command.type === "workspace.graph") return conn.gitGraph;
     if (command.type === "session.clearQueue") return conn.queueClear;
     if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
@@ -618,6 +622,7 @@ export class HostHub {
       features,
       checkoutProvision,
       gitLog: hello.features?.includes(GIT_LOG_FEATURE) === true,
+      gitGraph: hello.features?.includes(GIT_GRAPH_FEATURE) === true,
       queueClear: hello.features?.includes(QUEUE_CLEAR_FEATURE) === true,
       mcp: hello.features?.includes(MCP_FEATURE) === true,
       mcpSignIn: hello.features?.includes(MCP_SIGN_IN_FEATURE) === true,

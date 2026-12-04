@@ -10,6 +10,7 @@ import {
   type AgentResultFrame,
   CHECKOUT_PROVISION_FEATURE,
   CoordinatorToHost,
+  GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
   HostAgentRequestFrame,
@@ -48,6 +49,7 @@ const HOST_FEATURES: readonly string[] = [
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   GIT_LOG_FEATURE,
+  GIT_GRAPH_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
 ];
 

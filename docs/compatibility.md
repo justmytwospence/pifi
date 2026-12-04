@@ -50,6 +50,8 @@ The transcript, interaction and panel REST reads are not projected per client; a
 
 `queueClear.v1` is a host feature like `gitLog.v1`: the coordinator sends `session.clearQueue` (Edit queue) only to a host that advertised it, and the host reports `capabilities.queueEdit` so clients offer the action only there.
 
+`gitGraph.v1` adds `workspace.graph` (the History tab's commit graph) and lets `workspace.diff` with `rev` diff any commit on a branch or tag; the coordinator sends `workspace.graph` only to a host that advertised it.
+
 [The typed Node SDK](client-sdk.md) exposes reset notices when replay history is gone; its `sessions.waitForFinish` observes session quiescence, not the completion of a specific submitted message. Pre-provider `model_request` enforcement remains deferred.
 
 ## Capabilities

@@ -1,4 +1,9 @@
-import { CreateWorkspaceRequest, DiffRev, RemoveWorkspaceRequest } from "@pifi/protocol";
+import {
+  CreateWorkspaceRequest,
+  DiffRev,
+  GraphScope,
+  RemoveWorkspaceRequest,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
@@ -11,6 +16,10 @@ const ListQuery = z.object({
   includeArchived: z.enum(["true", "false"]).optional(),
 });
 const DiffQuery = z.object({ file: z.string().optional(), rev: DiffRev.optional() });
+const GraphQuery = z.object({
+  scope: GraphScope.default("branch"),
+  limit: z.coerce.number().int().min(1).max(1000).default(200),
+});
 const CommitsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 const FilesQuery = z.object({ dir: z.string().default("") });
 const FileQuery = z.object({ path: z.string().min(1) });
@@ -74,6 +83,19 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: CoordinatorCo
       type: "workspace.log",
       path: ws.path,
       base: baseFor(ctx, ws),
+      limit: q.limit,
+    });
+  });
+
+  app.get("/api/workspaces/:id/graph", async (req) => {
+    const ws = ctx.store.workspaces.require((req.params as { id: string }).id);
+    const q = parse(GraphQuery, req.query, "query");
+    requireConnected(ctx, ws.hostId);
+    return ctx.hostHub.request(ws.hostId, {
+      type: "workspace.graph",
+      path: ws.path,
+      base: baseFor(ctx, ws),
+      scope: q.scope,
       limit: q.limit,
     });
   });

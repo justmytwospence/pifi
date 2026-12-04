@@ -275,6 +275,7 @@ export class FakeHost {
               "trackers.board.v1",
               "trackers.description.v1",
               "gitLog.v1",
+              "gitGraph.v1",
             ],
             capabilities: {
               prompt: true,

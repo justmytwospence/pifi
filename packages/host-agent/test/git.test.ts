@@ -19,6 +19,7 @@ import {
   createWorktree,
   diffWorkspace,
   discoverWorktrees,
+  graphWorkspace,
   inspectCheckout,
   logWorkspace,
   managedWorktreePath,
@@ -546,7 +547,63 @@ describe("worktrees", () => {
     git(r.path, ["add", "main-only.txt"]);
     git(r.path, ["commit", "-q", "-m", "test: main only"]);
     const other = git(r.path, ["rev-parse", "HEAD"]).trim();
-    await expectCode(diffWorkspace(path, null, null, other), "not_found");
+    const offBranch = await diffWorkspace(path, null, null, other);
+    expect(offBranch.files.map((f) => f.path)).toEqual(["main-only.txt"]);
+    const dangling = git(r.path, ["commit-tree", "HEAD^{tree}", "-m", "dangling"]).trim();
+    await expectCode(diffWorkspace(path, null, null, dangling), "not_found");
+  });
+
+  it("graphs the branch, its upstream and its base", async () => {
+    const remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "origin", remote]);
+    git(r.path, ["tag", "-a", "v1", "-m", "v1"]);
+    const mainTip = git(r.path, ["rev-parse", "HEAD"]).trim();
+    const { path } = await createWorktree(r.path, "feat/x", "main");
+    writeFileSync(join(path, "g1.txt"), "1\n");
+    git(path, ["add", "g1.txt"]);
+    git(path, ["commit", "-q", "-m", "test: g1"]);
+    git(path, ["push", "-q", "-u", "origin", "feat/x"]);
+    writeFileSync(join(path, "g2.txt"), "2\n");
+    git(path, ["add", "g2.txt"]);
+    git(path, ["commit", "-q", "-m", "test: g2"]);
+    writeFileSync(join(path, "dirty.txt"), "d\n");
+    const g = await graphWorkspace(path, null, "branch", 50);
+    expect(g.commits.map((c) => c.subject).slice(0, 2)).toEqual(["test: g2", "test: g1"]);
+    expect(g.commits[0]!.parents).toEqual([g.commits[1]!.sha]);
+    expect(g.head.branch).toBe("feat/x");
+    expect(g.upstream).toMatchObject({ name: "origin/feat/x", ahead: 1, behind: 0 });
+    expect(g.mergeBase).toBe(mainTip);
+    expect(g.uncommitted).toBe(1);
+    const refs = g.refs.map((x) => `${x.kind}:${x.name}`);
+    expect(refs).toEqual(
+      expect.arrayContaining(["branch:feat/x", "remote:origin/feat/x", "branch:main", "tag:v1"]),
+    );
+    expect(g.refs.find((x) => x.name === "v1")!.sha).toBe(mainTip);
+  });
+
+  it("graphs all branches and truncates", async () => {
+    const { path } = await createWorktree(r.path, "feat/y", "main");
+    git(r.path, ["switch", "-q", "-c", "other"]);
+    writeFileSync(join(r.path, "o.txt"), "o\n");
+    git(r.path, ["add", "o.txt"]);
+    git(r.path, ["commit", "-q", "-m", "test: other"]);
+    git(r.path, ["switch", "-q", "main"]);
+    const branch = await graphWorkspace(path, null, "branch", 50);
+    expect(branch.commits.map((c) => c.subject)).not.toContain("test: other");
+    const all = await graphWorkspace(path, null, "all", 50);
+    expect(all.commits.map((c) => c.subject)).toContain("test: other");
+    const one = await graphWorkspace(path, null, "all", 1);
+    expect(one.commits).toHaveLength(1);
+    expect(one.truncated).toBe(true);
+  });
+
+  it("graphs an empty repository", async () => {
+    const dir = tempDir();
+    git(dir, ["init", "-q", "-b", "main"]);
+    const g = await graphWorkspace(dir, null, "branch", 50);
+    expect(g.commits).toEqual([]);
+    expect(g.head.sha).toBeNull();
   });
 
   it("prepares a local tracking branch for a remote-only branch", async () => {

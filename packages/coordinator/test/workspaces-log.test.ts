@@ -25,7 +25,11 @@ let wsId: string;
 beforeEach(async () => {
   h = await setupHarness();
   h.override = (cmd: HostCommand) =>
-    cmd.type === "workspace.log" ? LOG : cmd.type === "workspace.diff" ? DIFF : undefined;
+    cmd.type === "workspace.log" || cmd.type === "workspace.graph"
+      ? LOG
+      : cmd.type === "workspace.diff"
+        ? DIFF
+        : undefined;
   expect((await h.t.admin("POST", `/api/projects/${h.project.id}/refresh`)).status).toBe(200);
   wsId = h.t.c.store.workspaceByPath(h.creds.hostId, ROOT)!.id;
 });
@@ -44,6 +48,21 @@ describe("workspace commits", () => {
     expect((await h.t.admin("GET", `/api/workspaces/${wsId}/commits?limit=500`)).status).toBe(400);
   });
 
+  it("graphs through the host", async () => {
+    expect((await h.t.admin("GET", `/api/workspaces/${wsId}/graph`)).status).toBe(200);
+    expect(commandsOf(h.host, "workspace.graph").at(-1)).toMatchObject({
+      path: ROOT,
+      scope: "branch",
+      limit: 200,
+    });
+    expect((await h.t.admin("GET", `/api/workspaces/${wsId}/graph?scope=all&limit=5`)).status).toBe(
+      200,
+    );
+    expect(commandsOf(h.host, "workspace.graph").at(-1)).toMatchObject({ scope: "all", limit: 5 });
+    expect((await h.t.admin("GET", `/api/workspaces/${wsId}/graph?limit=5000`)).status).toBe(400);
+    expect((await h.t.admin("GET", `/api/workspaces/${wsId}/graph?scope=nope`)).status).toBe(400);
+  });
+
   it("narrows the diff with rev", async () => {
     expect((await h.t.admin("GET", `/api/workspaces/${wsId}/diff?rev=uncommitted`)).status).toBe(
       200,
@@ -59,6 +78,8 @@ describe("workspace commits", () => {
     await h.host.open({ features: ["agentRequests.v1", "policies.v1", "trackers.v1"] });
     const log = await h.t.admin("GET", `/api/workspaces/${wsId}/commits`);
     expect(log.body.error?.code ?? log.body.code).toBe("unsupported_capability");
+    const graph = await h.t.admin("GET", `/api/workspaces/${wsId}/graph`);
+    expect(graph.body.error?.code ?? graph.body.code).toBe("unsupported_capability");
     const narrowed = await h.t.admin("GET", `/api/workspaces/${wsId}/diff?rev=uncommitted`);
     expect(narrowed.body.error?.code ?? narrowed.body.code).toBe("unsupported_capability");
     expect((await h.t.admin("GET", `/api/workspaces/${wsId}/diff`)).status).toBe(200);

@@ -3,6 +3,7 @@ import { detectPi, type PiDetection, terminalSupport } from "@pifi/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
+  GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
   MCP_FEATURE,
@@ -219,6 +220,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         MCP_FEATURE,
         MCP_SIGN_IN_FEATURE,
         GIT_LOG_FEATURE,
+        GIT_GRAPH_FEATURE,
         CHECKOUT_PROVISION_FEATURE,
       ],
       protocolVersion: PROTOCOL_VERSION,

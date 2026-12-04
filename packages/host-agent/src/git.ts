@@ -13,6 +13,10 @@ import {
   type DiscoveredWorktree,
   type GitCommit,
   type GitState,
+  type GraphCommit,
+  type GraphRef,
+  type GraphResult,
+  type GraphScope,
   type LogResult,
   PiFiError,
   WorktreeDir,
@@ -703,7 +707,7 @@ async function branchPoint(
  * Changes of the worktree at `path` against its merge base with `base`: committed and uncommitted
  * changes plus untracked files. `file` limits the patch to one path and reads only that file: the
  * list still names every change, but other untracked files report `added: 0`. `rev` narrows it to
- * uncommitted work (against HEAD) or to one commit of the branch (against its first parent).
+ * uncommitted work (against HEAD) or to one commit on a branch or tag (against its first parent).
  */
 export async function diffWorkspace(
   path: string,
@@ -720,12 +724,32 @@ export async function diffWorkspace(
     label = "HEAD";
   } else if (rev !== null) {
     const exists = await runGit(top, ["cat-file", "-e", `${rev}^{commit}`], { allowFail: true });
-    const onBranch =
-      exists.code === 0
-        ? await runGit(top, ["merge-base", "--is-ancestor", rev, "HEAD"], { allowFail: true })
-        : null;
-    if (onBranch?.code !== 0) {
-      throw new PiFiError("not_found", "That commit is not on this branch");
+    let reachable = false;
+    if (exists.code === 0) {
+      const ancestor = await runGit(top, ["merge-base", "--is-ancestor", rev, "HEAD"], {
+        allowFail: true,
+      });
+      reachable = ancestor.code === 0;
+      if (!reachable) {
+        const named = await runGit(
+          top,
+          [
+            "for-each-ref",
+            "--count=1",
+            "--contains",
+            rev,
+            "--format=%(refname)",
+            "refs/heads",
+            "refs/remotes",
+            "refs/tags",
+          ],
+          { allowFail: true },
+        );
+        reachable = named.code === 0 && named.stdout.trim() !== "";
+      }
+    }
+    if (!reachable) {
+      throw new PiFiError("not_found", "That commit is not on any branch or tag");
     }
     range = [(await refResolves(top, `${rev}^`)) ? `${rev}^` : EMPTY_TREE, rev];
     label = `${rev.slice(0, 7)}^`;
@@ -841,6 +865,133 @@ export async function logWorkspace(
       pushed: unpushed ? !unpushed.has(sha) : false,
     }));
   return { base: baseRef, scope: own > 0 ? "branch" : "recent", commits, truncated, uncommitted };
+}
+
+/** The ref HEAD's branch tracks: its configured upstream, else `origin/<branch>` when that exists. */
+async function upstreamRef(top: string): Promise<string | null> {
+  const up = await runGit(top, ["rev-parse", "--symbolic-full-name", "@{u}"], { allowFail: true });
+  const name = up.stdout.trim();
+  if (up.code === 0 && name.startsWith("refs/")) return name;
+  const br = await runGit(top, ["symbolic-ref", "--quiet", "--short", "HEAD"], { allowFail: true });
+  const branch = br.code === 0 ? br.stdout.trim() : "";
+  if (branch && (await refResolves(top, `refs/remotes/origin/${branch}`))) {
+    return `refs/remotes/origin/${branch}`;
+  }
+  return null;
+}
+
+/**
+ * The commit graph around the worktree's HEAD: this branch, its upstream and its base, or every
+ * branch and tag, newest first in topological order, with the refs that point at them.
+ */
+export async function graphWorkspace(
+  path: string,
+  base: string | null,
+  scope: GraphScope,
+  limit: number,
+): Promise<GraphResult> {
+  const { top, baseRef, mergeBase } = await branchPoint(path, base);
+  const uncommitted = (await worktreeStatus(top, baseRef)).changedFiles;
+  const headOut = await runGit(top, ["rev-parse", "--verify", "--quiet", "HEAD"], {
+    allowFail: true,
+  });
+  const headSha = /^[0-9a-f]{40}$/.test(headOut.stdout.trim()) ? headOut.stdout.trim() : null;
+  const branchOut = await runGit(top, ["symbolic-ref", "--quiet", "--short", "HEAD"], {
+    allowFail: true,
+  });
+  const branch =
+    branchOut.code === 0 && branchOut.stdout.trim() !== "" ? branchOut.stdout.trim() : null;
+
+  const up = headSha ? await upstreamRef(top) : null;
+  let upstream: GraphResult["upstream"] = null;
+  if (up && headSha) {
+    const upSha = (await runGit(top, ["rev-parse", up])).stdout.trim();
+    const counts = (
+      await runGit(top, ["rev-list", "--left-right", "--count", `HEAD...${up}`])
+    ).stdout
+      .trim()
+      .split(/\s+/)
+      .map(Number);
+    upstream = {
+      name: up.replace(/^refs\/(remotes|heads)\//, ""),
+      sha: upSha,
+      ahead: counts[0] ?? 0,
+      behind: counts[1] ?? 0,
+    };
+  }
+  const result = (commits: GraphCommit[], refs: GraphRef[], truncated: boolean): GraphResult => ({
+    base: baseRef,
+    mergeBase: mergeBase === "HEAD" || mergeBase === EMPTY_TREE ? null : mergeBase,
+    head: { sha: headSha, branch },
+    upstream,
+    refs,
+    commits,
+    truncated,
+    uncommitted,
+  });
+
+  const starts =
+    scope === "all"
+      ? ["--branches", "--remotes", "--tags", ...(headSha ? ["HEAD"] : [])]
+      : [
+          ...(headSha ? ["HEAD"] : []),
+          ...(upstream && up ? [up] : []),
+          ...((await refResolves(top, baseRef)) ? [baseRef] : []),
+        ];
+  if (starts.length === 0) return result([], [], false);
+
+  const out = await runGit(top, [
+    "log",
+    "-z",
+    "--no-color",
+    "--topo-order",
+    "--format=%H%x1f%P%x1f%an%x1f%aI%x1f%s%x1f%b",
+    "-n",
+    String(limit + 1),
+    ...starts,
+    "--",
+  ]);
+  const rows = out.stdout
+    .split("\0")
+    .map((r) => r.replace(/^\n+/, ""))
+    .filter((r) => r !== "")
+    .map((r) => r.split("\x1f"));
+  const truncated = rows.length > limit;
+  const commits: GraphCommit[] = rows
+    .slice(0, limit)
+    .map(([sha = "", parents = "", author = "", at = "", subject = "", ...rest]) => ({
+      sha,
+      parents: parents.split(" ").filter(Boolean).slice(0, 64),
+      subject: subject.slice(0, 300),
+      body: rest.join("\x1f").trim().slice(0, 1000),
+      author: author.slice(0, 200),
+      authoredAt: at,
+    }));
+  const listed = new Set(commits.map((c) => c.sha));
+
+  const refOut = await runGit(top, [
+    "for-each-ref",
+    "--format=%(refname)%1f%(objectname)%1f%(*objectname)",
+    "refs/heads",
+    "refs/remotes",
+    "refs/tags",
+  ]);
+  const refs: GraphRef[] = [];
+  for (const line of refOut.stdout.split("\n")) {
+    const [full = "", obj = "", peeled = ""] = line.split("\x1f");
+    const sha = peeled !== "" ? peeled : obj;
+    if (!full || !listed.has(sha)) continue;
+    if (full.startsWith("refs/heads/")) {
+      refs.push({ name: full.slice(11).slice(0, 255), kind: "branch", sha });
+    } else if (full.startsWith("refs/remotes/")) {
+      if (full.endsWith("/HEAD")) continue;
+      refs.push({ name: full.slice(13).slice(0, 255), kind: "remote", sha });
+    } else if (full.startsWith("refs/tags/")) {
+      refs.push({ name: full.slice(10).slice(0, 255), kind: "tag", sha });
+    }
+    if (refs.length >= 1000) break;
+  }
+  return result(commits, refs, truncated);
 }
 
 /**

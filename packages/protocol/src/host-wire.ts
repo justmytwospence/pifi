@@ -29,6 +29,10 @@ const Origin = z.enum(["human", "automation"]);
 export const HOST_ACTIVITY_FEATURE = "hostActivity.v1";
 /** Host feature: the host answers `workspace.log` and `workspace.diff` with `rev`. */
 export const GIT_LOG_FEATURE = "gitLog.v1";
+/** Host feature: the host answers `workspace.graph`, and `workspace.diff` with `rev` for any commit on a branch or tag. */
+export const GIT_GRAPH_FEATURE = "gitGraph.v1";
+export const GraphScope = z.enum(["branch", "all"]);
+export type GraphScope = z.infer<typeof GraphScope>;
 /** Host feature: safe checkout preview, confirmed clone, and targeted checkout location. */
 export const CHECKOUT_PROVISION_FEATURE = "checkout.provision.v1";
 /** A narrower diff: only uncommitted work, or one commit (full SHA) against its first parent. */
@@ -233,6 +237,13 @@ export const HostCommand = z.discriminatedUnion("type", [
     base: z.string().nullable(),
     limit: z.number().int().min(1).max(200),
   }),
+  z.object({
+    type: z.literal("workspace.graph"),
+    path: z.string(),
+    base: z.string().nullable(),
+    scope: GraphScope,
+    limit: z.number().int().min(1).max(1000),
+  }),
   z.object({ type: z.literal("workspace.files"), path: z.string(), dir: z.string() }),
   z.object({ type: z.literal("workspace.readFile"), path: z.string(), file: z.string() }),
   IssueHostPrepareBranchRequest.extend({ type: z.literal("tracker.prepareBranch") }),
@@ -341,6 +352,46 @@ export const LogResult = z.object({
   uncommitted: z.number().int().min(0),
 });
 export type LogResult = z.infer<typeof LogResult>;
+
+const GraphSha = z.string().regex(/^[0-9a-f]{40}$/);
+export const GraphCommit = z.object({
+  sha: GraphSha,
+  parents: z.array(GraphSha).max(64),
+  subject: z.string().max(300),
+  /** Message body after the subject, trimmed, at most 1000 characters. */
+  body: z.string().max(1000),
+  author: z.string().max(200),
+  authoredAt: z.string(),
+});
+export type GraphCommit = z.infer<typeof GraphCommit>;
+export const GraphRef = z.object({
+  /** Short name: `dev`, `origin/dev`, `v1.2.0`. */
+  name: z.string().max(255),
+  kind: z.enum(["branch", "remote", "tag"]),
+  sha: GraphSha,
+});
+export type GraphRef = z.infer<typeof GraphRef>;
+export const GraphResult = z.object({
+  base: z.string(),
+  /** Where HEAD left `base`; null when unknown. */
+  mergeBase: GraphSha.nullable(),
+  head: z.object({ sha: GraphSha.nullable(), branch: z.string().nullable() }),
+  upstream: z
+    .object({
+      name: z.string(),
+      sha: GraphSha,
+      ahead: z.number().int().min(0),
+      behind: z.number().int().min(0),
+    })
+    .nullable(),
+  /** Refs pointing at listed commits only. */
+  refs: z.array(GraphRef).max(1000),
+  /** Topological order, newest first. */
+  commits: z.array(GraphCommit).max(1000),
+  truncated: z.boolean(),
+  uncommitted: z.number().int().min(0),
+});
+export type GraphResult = z.infer<typeof GraphResult>;
 
 export const DiffFile = z.object({
   path: z.string(),
