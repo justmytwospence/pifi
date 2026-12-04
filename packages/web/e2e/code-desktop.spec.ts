@@ -556,6 +556,28 @@ test.describe("desktop coding view", () => {
     },
   );
 
+  test("Files: go to file, changed only and breadcrumbs", async ({ page, state }, info) => {
+    test.skip(viewportOf(info) !== "desktop", "Desktop only");
+    await page.goto(`/code/${state.sessions.long}`);
+    const inspector = page.getByTestId("inspector");
+    await inspector.getByRole("tab", { name: /Files/ }).click();
+    const tree = inspector.getByRole("tree", { name: "Workspace files" });
+    const filter = inspector.getByRole("searchbox", { name: "Filter files" });
+    await filter.fill("wide");
+    const match = tree.getByRole("treeitem", { name: /src\/wide\.ts/ });
+    await expect(match).toBeVisible();
+    await expect(inspector.getByText(/ of \d+ files$/)).toBeVisible();
+    await match.click();
+    await expect(inspector.getByRole("heading", { name: "wide.ts" })).toBeVisible();
+    await inspector
+      .getByRole("navigation", { name: "Folder" })
+      .getByRole("button", { name: "src" })
+      .click();
+    await expect(tree.getByRole("treeitem", { name: /^wide\.ts/ })).toBeVisible();
+    await inspector.getByRole("button", { name: "Changed files only" }).click();
+    await expect(tree.getByRole("treeitem", { name: /src\/wide\.ts/ })).toBeVisible();
+  });
+
   test("inspector tabs keep their state and share one diff", async ({ page, state }, info) => {
     test.skip(viewportOf(info) !== "desktop", "Desktop only");
     const diffs: string[] = [];

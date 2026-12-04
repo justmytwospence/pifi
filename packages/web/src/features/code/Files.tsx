@@ -10,6 +10,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  GitCompare,
   Link2,
   WrapText,
 } from "lucide-react";
@@ -34,7 +35,9 @@ import { isApiError } from "../../sync/api";
 import { horizontalNavigationDelta, verticalNavigationDelta } from "../palette/shortcuts";
 import { codeApi, type FileContent } from "./api";
 import { STATUS_LABEL, type WorkspaceDiff } from "./Changes";
+import { searchFiles } from "./fileSearch";
 import type { SessionContext } from "./hooks";
+import { useWorkspacePaths } from "./useWorkspacePaths";
 
 type Listing = FileEntry[] | "loading" | { error: unknown };
 type ChangeStatus = keyof typeof STATUS_LABEL;
@@ -109,6 +112,71 @@ function StatusBadge({ status }: { status: ChangeStatus | undefined }) {
   );
 }
 
+/** `text` with the characters at `hits` emphasized (search matches). */
+function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
+  if (!hits?.length) return <>{text}</>;
+  const set = new Set(hits);
+  const parts: { s: string; on: boolean; at: number }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const on = set.has(i);
+    const last = parts.at(-1);
+    if (last && last.on === on) last.s += text[i];
+    else parts.push({ s: text[i]!, on, at: i });
+  }
+  return (
+    <>
+      {parts.map((p) =>
+        p.on ? (
+          <mark key={p.at} className="bg-transparent font-semibold text-accent">
+            {p.s}
+          </mark>
+        ) : (
+          <span key={p.at}>{p.s}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** A file's folder as links back into the tree. */
+function Breadcrumbs({
+  dir,
+  root,
+  onReveal,
+}: {
+  dir: string;
+  root: string;
+  onReveal: (dir: string) => void;
+}) {
+  const parts = dir ? dir.split("/") : [];
+  return (
+    <nav aria-label="Folder" className="flex min-w-0 flex-wrap items-center font-mono text-xs">
+      <button
+        type="button"
+        className="rounded px-0.5 text-muted hover:text-text hover:underline"
+        onClick={() => onReveal("")}
+      >
+        {root}
+      </button>
+      {parts.map((part, i) => {
+        const to = parts.slice(0, i + 1).join("/");
+        return (
+          <span key={to} className="flex items-center">
+            <ChevronRight aria-hidden className="size-3 text-subtle" />
+            <button
+              type="button"
+              className="rounded px-0.5 text-muted hover:text-text hover:underline"
+              onClick={() => onReveal(to)}
+            >
+              {part}
+            </button>
+          </span>
+        );
+      })}
+    </nav>
+  );
+}
+
 /**
  * Workspace browser: a tree with change markers and a filter, and a preview with highlighted
  * source, rendered markdown and images. `openPath` (a file reference in the transcript) opens
@@ -129,6 +197,7 @@ export function FilesTab({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [file, setFile] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [changedOnly, setChangedOnly] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -178,6 +247,20 @@ export function FilesTab({
     for (const d of dirs) load(d);
   }, [openPath, ws, load]);
 
+  const q = filter.trim().toLowerCase();
+  const index = useWorkspacePaths(ctx, q !== "" && !changedOnly);
+
+  /** Back from a preview to the tree, opened at `dir`. */
+  const reveal = (dir: string) => {
+    setFile(null);
+    setFilter("");
+    setChangedOnly(false);
+    const dirs = dir ? ancestors(`${dir}/x`) : [];
+    setExpanded((prev) => new Set([...prev, ...dirs]));
+    for (const d of dirs) load(d);
+    setFocused(dir || null);
+  };
+
   const toggle = (dir: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -212,12 +295,24 @@ export function FilesTab({
 
   if (file !== null) {
     return (
-      <FilePreview ctx={ctx} file={file} status={changed.get(file)} onBack={() => setFile(null)} />
+      <FilePreview
+        ctx={ctx}
+        file={file}
+        status={changed.get(file)}
+        onBack={() => setFile(null)}
+        onReveal={reveal}
+      />
     );
   }
 
   // Visible rows of the tree.
-  type Row = { entry: FileEntry; rel: string; depth: number };
+  type Row = { entry: FileEntry; rel: string; depth: number; hits?: number[] };
+  const fileRow = (rel: string, hits?: number[]): Row => ({
+    entry: { name: rel.split("/").pop() ?? rel, path: rel, kind: "file", size: null },
+    rel,
+    depth: 0,
+    hits,
+  });
   const rows: Row[] = [];
   const extra: { dir: string; depth: number; state: "loading" | { error: unknown } }[] = [];
   const walk = (dir: string, depth: number) => {
@@ -238,9 +333,16 @@ export function FilesTab({
   };
   walk("", 0);
 
-  const q = filter.trim().toLowerCase();
-  const matches: Row[] = [];
-  if (q) {
+  const flat = q !== "" || changedOnly;
+  let matches: Row[] = [];
+  if (changedOnly) {
+    const paths = [...changed.keys()].sort();
+    matches = q
+      ? searchFiles(paths, q).map((m) => fileRow(m.path, m.hits))
+      : paths.map((p) => fileRow(p));
+  } else if (q && index.paths) {
+    matches = searchFiles(index.paths, q).map((m) => fileRow(m.path, m.hits));
+  } else if (q) {
     for (const [dir, l] of listings) {
       if (!Array.isArray(l)) continue;
       for (const entry of l) {
@@ -254,7 +356,7 @@ export function FilesTab({
   }
 
   const root = listings.get("");
-  const visible = q ? matches.slice(0, 200) : rows;
+  const visible = flat ? matches.slice(0, 200) : rows;
   const tabbable = focused && visible.some((r) => r.rel === focused) ? focused : visible[0]?.rel;
 
   const move = (from: HTMLElement, delta: number) => {
@@ -264,15 +366,25 @@ export function FilesTab({
 
   return (
     <div className="flex min-w-0 flex-col gap-2 px-2 py-2">
-      <TextInput
-        type="search"
-        aria-label="Filter files"
-        data-keyboard-search
-        placeholder="Filter files"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        className="h-9 w-full rounded-lg border-transparent bg-surface"
-      />
+      <div className="flex min-w-0 items-center gap-1">
+        <TextInput
+          type="search"
+          aria-label="Filter files"
+          data-keyboard-search
+          placeholder={changedOnly ? "Search changed files" : "Go to file"}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-9 min-w-0 flex-1 rounded-lg border-transparent bg-surface"
+        />
+        <IconButton
+          size="sm"
+          label="Changed files only"
+          aria-pressed={changedOnly}
+          className={cn(changedOnly && "bg-accent-soft text-accent")}
+          icon={<GitCompare className="size-4" />}
+          onClick={() => setChangedOnly((v) => !v)}
+        />
+      </div>
       {root && !Array.isArray(root) && root !== "loading" ? (
         <ErrorState
           compact
@@ -282,9 +394,14 @@ export function FilesTab({
         />
       ) : root === undefined || root === "loading" ? (
         <LoadingState label="Loading folder…" />
-      ) : q && matches.length === 0 ? (
-        <EmptyState title="No matching files" className="py-6" />
-      ) : !q && rows.length === 0 ? (
+      ) : q && !changedOnly && !index.paths && index.loading ? (
+        <LoadingState label="Indexing files…" />
+      ) : flat && matches.length === 0 ? (
+        <EmptyState
+          title={changedOnly && !q ? "No changed files" : "No matching files"}
+          className="py-6"
+        />
+      ) : !flat && rows.length === 0 ? (
         <EmptyState title="Empty folder" className="py-6" />
       ) : (
         <div
@@ -309,7 +426,7 @@ export function FilesTab({
           }}
           className="flex min-w-0 flex-col"
         >
-          {visible.map(({ entry: e, rel, depth }) => {
+          {visible.map(({ entry: e, rel, depth, hits }) => {
             const isDir = e.kind === "dir";
             const open = isDir && expanded.has(rel);
             const Icon = isDir
@@ -374,7 +491,7 @@ export function FilesTab({
                   }}
                   data-path={rel}
                 >
-                  {q ? null : isDir ? (
+                  {flat ? null : isDir ? (
                     <ChevronRight
                       aria-hidden
                       className={cn(
@@ -386,8 +503,8 @@ export function FilesTab({
                     <span className="size-4 shrink-0" />
                   )}
                   <Icon aria-hidden className="size-4 shrink-0 text-muted" />
-                  <span className={cn("min-w-0 flex-1 truncate", q && "font-mono text-xs")}>
-                    {q ? rel : e.name}
+                  <span className={cn("min-w-0 flex-1 truncate", flat && "font-mono text-xs")}>
+                    {flat ? <Highlighted text={rel} hits={hits} /> : e.name}
                     <span className="sr-only"> {isDir ? "folder" : "file"}</span>
                   </span>
                   {isDir && changedDirs.has(rel) && (
@@ -406,7 +523,7 @@ export function FilesTab({
               </div>
             );
           })}
-          {!q &&
+          {!flat &&
             extra.map((x) => (
               <div key={`x-${x.dir}`} role="none" style={{ paddingLeft: 8 + x.depth * 14 }}>
                 {x.state === "loading" ? (
@@ -423,7 +540,15 @@ export function FilesTab({
             ))}
         </div>
       )}
-      {q && <p className="text-xs text-muted">Searches folders you have opened.</p>}
+      {q && !changedOnly && (
+        <p className="text-xs text-muted">
+          {index.paths
+            ? `${matches.length >= 200 ? "200+" : matches.length} of ${index.paths.length}${index.truncated ? "+" : ""} files`
+            : index.unsupported
+              ? "Searches folders you have opened. Update this host's agent to search every file."
+              : "Searches folders you have opened."}
+        </p>
+      )}
     </div>
   );
 }
@@ -433,11 +558,13 @@ function FilePreview({
   file,
   status,
   onBack,
+  onReveal,
 }: {
   ctx: SessionContext;
   file: string;
   status: ChangeStatus | undefined;
   onBack: () => void;
+  onReveal: (dir: string) => void;
 }) {
   const ws = ctx.workspace!;
   const [content, setContent] = useState<FileContent | null>(null);
@@ -553,11 +680,15 @@ function FilePreview({
             </span>
           )}
         </div>
+        <Breadcrumbs dir={dir} root={ws.branch ?? "root"} onReveal={onReveal} />
         <p className="min-w-0 truncate text-xs text-muted">
-          <span className="font-mono">{dir || (ws.branch ?? "root")}</span>
-          {content?.size != null && ` · ${formatSize(content.size)}`}
-          {lines !== null && ` · ${lines} lines`}
-          {dims && ` · ${dims}`}
+          {[
+            content?.size != null ? formatSize(content.size) : null,
+            lines !== null ? `${lines} lines` : null,
+            dims,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
         <div className="flex flex-wrap items-center gap-1">
           {(isMarkdown || isSvg) && text !== null && (

@@ -14,6 +14,7 @@ import type {
   ModelStateResult,
   NavigateResult,
   OpenBranchRequest,
+  PathsResult,
   Run,
   Session,
   SessionAdaptersResult,
@@ -180,8 +181,18 @@ export const codeApi = {
     ),
   commits: (workspaceId: string, signal?: AbortSignal) =>
     apiGet<LogResult>(`${w(workspaceId)}/commits`, undefined, signal),
-  graph: (workspaceId: string, q: { scope: GraphScope; limit: number }, signal?: AbortSignal) =>
-    apiGet<GraphResult>(`${w(workspaceId)}/graph`, { scope: q.scope, limit: q.limit }, signal),
+  graph: (
+    workspaceId: string,
+    q: { scope: GraphScope; limit: number; file?: string },
+    signal?: AbortSignal,
+  ) =>
+    apiGet<GraphResult>(
+      `${w(workspaceId)}/graph`,
+      { scope: q.scope, limit: q.limit, ...(q.file ? { file: q.file } : {}) },
+      signal,
+    ),
+  paths: (workspaceId: string, signal?: AbortSignal) =>
+    apiGet<PathsResult>(`${w(workspaceId)}/paths`, undefined, signal),
   files: async (workspaceId: string, dir: string, signal?: AbortSignal) =>
     normalizeEntries(await apiGet<unknown>(`${w(workspaceId)}/files`, { dir }, signal)),
   file: async (workspaceId: string, path: string, signal?: AbortSignal) =>
