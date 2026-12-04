@@ -380,7 +380,7 @@ export function ChangedFileList({
   );
 }
 
-interface CommentDraft {
+export interface CommentDraft {
   file: string;
   line: number | null;
   excerpt: string | null;
@@ -433,7 +433,7 @@ function FileDiffView({
   );
 }
 
-function CommentForm({
+export function CommentForm({
   draft,
   mobile,
   onClose,
@@ -489,26 +489,33 @@ function CommentForm({
   );
 }
 
-/** Collected comments with "Send as one follow-up" and, for a task in Review, the review actions. */
-function ReviewPanel({
-  ctx,
-  review,
-}: {
-  ctx: SessionContext;
-  review: ReturnType<typeof useReviewComments>;
-}) {
-  const { session, task } = ctx;
-  const { mobile } = useCodeContext();
-  const [overall, setOverall] = useState("");
-  const block = composerBlockReason({ session, hostLink: ctx.link, hostName: ctx.hostName });
+export type ReviewComments = ReturnType<typeof useReviewComments>;
+
+/** Sending the collected review comments to Pi as one follow-up; they are cleared once sent. */
+export function useReviewSend(ctx: SessionContext, review: ReviewComments) {
+  const block = composerBlockReason({
+    session: ctx.session,
+    hostLink: ctx.link,
+    hostName: ctx.hostName,
+  });
   const send = useMutation(
     () =>
-      codeApi.prompt(session.id, {
+      codeApi.prompt(ctx.session.id, {
         text: formatReviewFollowUp(review.comments),
-        mode: isBusy(session) ? "followUp" : "prompt",
+        mode: isBusy(ctx.session) ? "followUp" : "prompt",
       }),
     { success: "Review comments sent as one follow-up." },
   );
+  const run = () => void send.run().then((ok) => ok && review.clear());
+  return { send, run, blocked: block?.reason ?? null };
+}
+
+/** Collected comments with "Send as one follow-up" and, for a task in Review, the review actions. */
+function ReviewPanel({ ctx, review }: { ctx: SessionContext; review: ReviewComments }) {
+  const { task } = ctx;
+  const { mobile } = useCodeContext();
+  const [overall, setOverall] = useState("");
+  const { send, run: runSend, blocked: sendBlocked } = useReviewSend(ctx, review);
   const feedback = [
     ...(overall.trim() ? [overall.trim()] : []),
     ...review.comments.map((c) => {
@@ -526,7 +533,6 @@ function ReviewPanel({
     isApiError(accept.error, "invalid_transition") &&
     (accept.error.details as { needsConfirm?: boolean } | undefined)?.needsConfirm === true;
   const inReview = task?.state === "review";
-  const sendBlocked = block?.reason ?? null;
 
   return (
     <section
@@ -571,7 +577,7 @@ function ReviewPanel({
             icon={<Send className="size-3.5" />}
             disabled={!!sendBlocked}
             busy={send.busy}
-            onClick={() => void send.run().then((ok) => ok && review.clear())}
+            onClick={runSend}
           >
             Send as one follow-up
           </Button>
@@ -590,7 +596,7 @@ function ReviewPanel({
           compact
           title="Comments not sent; they are kept."
           error={errorMessage(send.error)}
-          onRetry={() => void send.run().then((ok) => ok && review.clear())}
+          onRetry={runSend}
         />
       )}
 

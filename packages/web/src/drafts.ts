@@ -157,12 +157,21 @@ export function loadReviewComments(sessionId: string): ReviewComment[] {
   }
 }
 
+/** Mounted `useReviewComments` instances, told when a session's comments change in storage. */
+const reviewListeners = new Set<(sessionId: string) => void>();
+
+function notifyReview(sessionId: string): void {
+  for (const l of reviewListeners) l(sessionId);
+}
+
 export function saveReviewComments(sessionId: string, comments: ReviewComment[]): void {
   write(REVIEW_PREFIX + sessionId, comments.length ? JSON.stringify(comments) : null);
+  notifyReview(sessionId);
 }
 
 export function clearReviewComments(sessionId: string): void {
   write(REVIEW_PREFIX + sessionId, null);
+  notifyReview(sessionId);
 }
 
 /** Format collected comments as one follow-up message. */
@@ -183,6 +192,17 @@ export function useReviewComments(sessionId: string | null) {
   useEffect(() => {
     setComments(sessionId ? loadReviewComments(sessionId) : []);
   }, [sessionId]);
+  // Another instance (the viewer and the inspector each have one) changed the comments.
+  useEffect(() => {
+    if (!sessionId) return;
+    const listener = (id: string) => {
+      if (id === sessionId) setComments(loadReviewComments(sessionId));
+    };
+    reviewListeners.add(listener);
+    return () => {
+      reviewListeners.delete(listener);
+    };
+  }, [sessionId]);
   const update = useCallback(
     (next: ReviewComment[]) => {
       setComments(next);
@@ -190,28 +210,26 @@ export function useReviewComments(sessionId: string | null) {
     },
     [sessionId],
   );
+  // Storage is the truth, so an instance that missed a change still appends to the latest list.
   const add = useCallback(
     (c: Omit<ReviewComment, "id" | "createdAt">) => {
+      if (!sessionId) return;
       const comment: ReviewComment = {
         ...c,
         id: `rc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
         createdAt: new Date().toISOString(),
       };
-      setComments((prev) => {
-        const next = [...prev, comment];
-        if (sessionId) saveReviewComments(sessionId, next);
-        return next;
-      });
+      saveReviewComments(sessionId, [...loadReviewComments(sessionId), comment]);
     },
     [sessionId],
   );
   const remove = useCallback(
     (id: string) => {
-      setComments((prev) => {
-        const next = prev.filter((c) => c.id !== id);
-        if (sessionId) saveReviewComments(sessionId, next);
-        return next;
-      });
+      if (!sessionId) return;
+      saveReviewComments(
+        sessionId,
+        loadReviewComments(sessionId).filter((c) => c.id !== id),
+      );
     },
     [sessionId],
   );
