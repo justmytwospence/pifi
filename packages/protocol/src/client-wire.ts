@@ -86,6 +86,8 @@ export const CLIENT_CAPABILITIES = [
   "adapter.ui.v4",
   /** The client draws tracker.tone and tracker.icon. */
   "adapter.ui.v5",
+  /** The client follows composer.editor contributions. */
+  "adapter.ui.v6",
 ] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 

@@ -44,6 +44,8 @@ export const ADAPTER_FEATURES = [
   "adapter.ui.v4",
   /** `TrackerSummary.tone` and `TrackerSummary.icon` validate. */
   "adapter.ui.v5",
+  /** The `composer.editor` placement validates. */
+  "adapter.ui.v6",
 ] as const;
 export type AdapterFeature = (typeof ADAPTER_FEATURES)[number];
 

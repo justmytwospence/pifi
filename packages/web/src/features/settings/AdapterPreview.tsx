@@ -244,6 +244,7 @@ export function PreviewFrame({ preview, phone, disabled, onAction }: PreviewFram
     "composer.suggestion",
     "composer.action",
     "keyboard.shortcut",
+    "composer.editor",
     "session.badge",
     "palette.item",
     "slash.command",

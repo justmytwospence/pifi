@@ -37,6 +37,8 @@ export interface UiReader {
   v4: boolean;
   /** `tracker.tone` and `tracker.icon` (`adapter.ui.v5`). */
   v5: boolean;
+  /** `composer.editor` (`adapter.ui.v6`). */
+  v6: boolean;
 }
 
 export const FULL_UI_READER: UiReader = {
@@ -50,6 +52,7 @@ export const FULL_UI_READER: UiReader = {
   v3: true,
   v4: true,
   v5: true,
+  v6: true,
 };
 /** A reader from before contract v2: typed contributions and cards, nothing newer. */
 export const V1_UI_READER: UiReader = {
@@ -63,6 +66,7 @@ export const V1_UI_READER: UiReader = {
   v3: false,
   v4: false,
   v5: false,
+  v6: false,
 };
 
 const node = (n: UINode, reader: UiReader): UINode => {
@@ -102,6 +106,10 @@ function stripRowActions(n: UINode): UINode {
 export function projectPanel(panel: Panel, reader: UiReader): Panel {
   let out = panel;
   if (!reader.v4 && out.contribution?.placement === "keyboard.shortcut") {
+    const { contribution: _c, state: _s, ...rest } = out;
+    return { ...rest, node: null, webRenderer: false };
+  }
+  if (!reader.v6 && out.contribution?.placement === "composer.editor") {
     const { contribution: _c, state: _s, ...rest } = out;
     return { ...rest, node: null, webRenderer: false };
   }

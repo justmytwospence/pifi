@@ -194,3 +194,38 @@ describe("adapter.ui.v5 tracker tone and icon", () => {
     expect(projectPanel(tracker, FULL_UI_READER)).toEqual(tracker);
   });
 });
+
+describe("adapter.ui.v6 composer.editor", () => {
+  const input = (extra: object = {}, node: UINode = { t: "text", text: "Vim" }) => ({
+    placement: "composer.editor",
+    title: "Vim editing",
+    node,
+    mobileFallback: "Vim editing",
+    editor: { mode: "vim" },
+    ...extra,
+  });
+
+  it("needs an editor and text content", () => {
+    expect(validateContribution("vim", input()).descriptor.editor).toEqual({ mode: "vim" });
+    expect(() => validateContribution("vim", input({ editor: undefined }))).toThrow();
+    expect(() => validateContribution("vim", input({ editor: { mode: "emacs" } }))).toThrow();
+    expect(() =>
+      validateContribution("vim", input({}, { t: "badge", text: "x" } as UINode)),
+    ).toThrow();
+  });
+
+  it("is refused on other placements", () => {
+    expect(() => validateContribution("vim", { ...input(), placement: "composer.pill" })).toThrow();
+  });
+
+  it("is removed for a reader without v6 and kept otherwise", () => {
+    const editor = panel(
+      { t: "text", text: "Vim" },
+      { id: "vim", placement: "composer.editor", editor: { mode: "vim" } },
+    );
+    const old = { ...FULL_UI_READER, v6: false };
+    expect(projectPanel(editor, old)).toMatchObject({ node: null, webRenderer: false });
+    expect(projectPanel(editor, old).contribution).toBeUndefined();
+    expect(projectPanel(editor, FULL_UI_READER)).toEqual(editor);
+  });
+});

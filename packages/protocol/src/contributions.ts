@@ -18,8 +18,14 @@ export const ContributionPlacement = z.enum([
   "composer.action",
   /** `adapter.ui.v4`: a key that runs one action. */
   "keyboard.shortcut",
+  /** `adapter.ui.v6`: the session's Pi edits its prompt this way. */
+  "composer.editor",
 ]);
 export type ContributionPlacement = z.infer<typeof ContributionPlacement>;
+
+/** `composer.editor`: how the session's Pi edits its prompt. */
+export const ComposerEditor = z.object({ mode: z.enum(["vim"]) }).strict();
+export type ComposerEditor = z.infer<typeof ComposerEditor>;
 
 const Id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/);
 const ActionId = z.string().min(1).max(200);
@@ -95,6 +101,8 @@ const Common = {
   actionId: ActionId.optional(),
   tracker: TrackerSummary.optional(),
   suggestion: ComposerSuggestion.optional(),
+  /** `composer.editor` only. */
+  editor: ComposerEditor.optional(),
   /** `keyboard.shortcut` only: a lowercase Pi key id such as `shift+tab`, `alt+a` or `ctrl+s`. */
   keys: z
     .string()
@@ -141,6 +149,13 @@ export const ContributionDescriptor = z
         ctx.addIssue({ code: "custom", message: "Keyboard shortcuts need keys" });
     } else if (v.keys !== undefined) {
       ctx.addIssue({ code: "custom", message: "Only keyboard shortcuts have keys" });
+    }
+    if (v.placement === "composer.editor") {
+      if (!v.editor) ctx.addIssue({ code: "custom", message: "Composer editors need editor" });
+      if (v.actionId !== undefined)
+        ctx.addIssue({ code: "custom", message: "Composer editors are not interactive" });
+    } else if (v.editor !== undefined) {
+      ctx.addIssue({ code: "custom", message: "Only composer editors have editor" });
     }
     if (v.placement === "session.badge" && v.actionId !== undefined) {
       ctx.addIssue({ code: "custom", message: "Session badges are not interactive" });
@@ -260,6 +275,9 @@ export function validateContribution(
     !(node.t === "actions" && node.actions.length === 1)
   ) {
     throw new Error("A keyboard shortcut is one actions node with one action");
+  }
+  if (descriptor.placement === "composer.editor" && node.t !== "text") {
+    throw new Error("Composer editor content must be text");
   }
   if (
     descriptor.placement === "composer.action" &&
