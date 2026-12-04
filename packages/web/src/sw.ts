@@ -12,7 +12,11 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null } | string>;
 };
 
-precacheAndRoute(self.__WB_MANIFEST);
+// Navigations never come from the precache: "/" would otherwise match the precached index.html
+// (directoryIndex) and every visit to the bare domain or the installed app's start URL would run
+// the previous build until a later reload. The network-first handler below serves navigations and
+// falls back to the precached shell only offline or on a server error.
+precacheAndRoute(self.__WB_MANIFEST, { directoryIndex: "", cleanURLs: false });
 cleanupOutdatedCaches();
 
 self.addEventListener("install", () => {
