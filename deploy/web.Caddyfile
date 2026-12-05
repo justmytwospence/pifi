@@ -9,6 +9,14 @@
 :8080 {
 	root * /srv
 	encode zstd gzip
+	# PIFI_WEB_FLAVOR=dev (dev.pifi, branch previews): the same image, with the dev build's
+	# icons and manifest (packages/web/public/dev) under the usual paths, so an installed dev
+	# app looks and is named apart from the main one.
+	@dev_asset {
+		expression `{env.PIFI_WEB_FLAVOR} == "dev"`
+		path /icon.svg /apple-touch-icon.png /icon-192.png /icon-512.png /maskable-512.png /manifest.webmanifest
+	}
+	rewrite @dev_asset /dev{path}
 	handle /assets/* {
 		header Cache-Control "public, max-age=31536000, immutable"
 		file_server

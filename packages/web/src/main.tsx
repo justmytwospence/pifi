@@ -5,6 +5,7 @@ import "@fontsource-variable/source-serif-4/wght-italic.css";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useNavigate } from "react-router";
+import { installAppName } from "./app/appName";
 import { installAppUpdates } from "./app/appUpdate";
 import { checkAuth, initAuth } from "./app/auth";
 import { installDensity } from "./app/density";
@@ -45,6 +46,7 @@ initAuth();
 installDensity();
 installTheme();
 installAppUpdates();
+installAppName();
 if (
   !/^\/(sign-in|enroll)/.test(location.pathname) ||
   !/token=/.test(location.hash + location.search)

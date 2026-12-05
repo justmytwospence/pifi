@@ -8,13 +8,16 @@ services:
     image: ${IMAGE}
     pull_policy: always
     restart: unless-stopped
+    environment:
+      PIFI_WEB_FLAVOR: dev # the dev icons and name (deploy/web.Caddyfile)
     deploy:
       resources:
         limits: { cpus: "0.25", memory: 64M }
     labels:
       - traefik.enable=true
       - traefik.http.routers.${NAME}.rule=Host(`${HOST}`)
-      - traefik.http.routers.${NAME}.priority=1
+      # Above the catch-all error-pages router (priority 1), which otherwise wins the tie.
+      - traefik.http.routers.${NAME}.priority=2
       - traefik.http.routers.${NAME}.middlewares=lan-only@file
       - traefik.http.services.${NAME}.loadbalancer.server.port=8080
     networks: [traefik]
