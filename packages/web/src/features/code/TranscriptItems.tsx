@@ -771,6 +771,10 @@ function NoticeCard({
 }
 
 const RESUME_HINT = /; resume to continue$/;
+/** A one-line notice: cut off with an ellipsis on a mouse; on a touch screen, drag it sideways
+ * to read the rest (the swipe between tabs leaves sideways scrollers alone). */
+const ONE_LINE =
+  "truncate pointer-coarse:overflow-x-auto pointer-coarse:overscroll-x-contain pointer-coarse:text-clip pointer-coarse:[scrollbar-width:none]";
 
 function NoticeItem({
   level,
@@ -793,7 +797,7 @@ function NoticeItem({
         className="flex min-w-0 items-center gap-2 py-0.5 text-xs text-subtle"
       >
         <CirclePause aria-hidden className="size-3 shrink-0" />
-        <span className="min-w-0 truncate" title={text}>
+        <span className={cn("min-w-0", ONE_LINE)} title={text}>
           {text.replace(RESUME_HINT, "")}
         </span>
         {repeat > 1 && <span className="shrink-0 tabular-nums">×{repeat}</span>}
@@ -839,7 +843,7 @@ function NoticeItem({
       <span
         className={cn(
           "min-w-0 flex-1",
-          level === "error" ? "break-words whitespace-pre-wrap" : "truncate",
+          level === "error" ? "break-words whitespace-pre-wrap" : ONE_LINE,
         )}
         title={text}
       >
