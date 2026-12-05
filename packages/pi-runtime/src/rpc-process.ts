@@ -5,6 +5,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { selectKey } from "./bridge/select-hint.js";
 import { shortSocketPath } from "./bridge/socket-paths.js";
 import {
   type BridgeAgentResult,
@@ -102,6 +103,18 @@ export {
   socketDirs,
 } from "./bridge/socket-paths.js";
 
+/** How long a select request waits for the bridge's hint of its `initial`. */
+const SELECT_HINT_WAIT_MS = 50;
+/** A hint older than this belongs to no request (its select never reached RPC). */
+const SELECT_HINT_TTL_MS = 2000;
+
+function withInitial(
+  req: Extract<PiUiRequest, { method: "select" }>,
+  initial: string | null,
+): PiUiRequest {
+  return initial !== null && req.options.includes(initial) ? { ...req, initial } : req;
+}
+
 /**
  * One `pi --mode rpc` child process: JSONL commands with id correlation, events,
  * extension UI requests, and the bridge socket.
@@ -126,6 +139,14 @@ export class PiRpcProcess extends EventEmitter {
   private stderrTail = "";
   /** True once the bridge extension connected and said hello. */
   bridgeConnected = false;
+  /** Bridge `select_hint`s not yet paired with a select request, by selectKey. */
+  private readonly selectHints = new Map<string, { initial: string | null; at: number }[]>();
+  /** Select requests waiting (briefly) for their hint. */
+  private readonly heldSelects: {
+    key: string;
+    req: Extract<PiUiRequest, { method: "select" }>;
+    timer: ReturnType<typeof setTimeout>;
+  }[] = [];
 
   private constructor(
     child: ChildProcessWithoutNullStreams,
@@ -405,6 +426,10 @@ export class PiRpcProcess extends EventEmitter {
             if (parsed) this.emit("mcp_state", parsed);
             return;
           }
+          if ((msg as { type: string }).type === "select_hint") {
+            this.onSelectHint(record as Record<string, unknown>);
+            return;
+          }
           if ((msg as { type: string }).type === "plugin_state") {
             const parsed = parsePluginState(msg);
             if (parsed) this.emit("plugin_state", parsed);
@@ -419,7 +444,68 @@ export class PiRpcProcess extends EventEmitter {
     );
   }
 
+  /**
+   * A select from Pi: attach its `initial` from the bridge's hint (select-hint.ts), which RPC
+   * mode drops. Both come from the same Pi tick over different pipes, so a request whose hint
+   * has not arrived waits for it briefly; a bridge that sends none costs that wait.
+   */
+  private onSelectRequest(req: Extract<PiUiRequest, { method: "select" }>): void {
+    const key = selectKey(req.title, req.options);
+    const hint = this.takeHint(key);
+    if (hint !== undefined || !this.bridgeConnected) {
+      this.emit("ui_request", withInitial(req, hint ?? null));
+      return;
+    }
+    const held = {
+      key,
+      req,
+      timer: setTimeout(() => {
+        const i = this.heldSelects.indexOf(held);
+        if (i >= 0) this.heldSelects.splice(i, 1);
+        this.emit("ui_request", req);
+      }, SELECT_HINT_WAIT_MS),
+    };
+    this.heldSelects.push(held);
+  }
+
+  private onSelectHint(rec: Record<string, unknown>): void {
+    if (typeof rec.title !== "string" || !Array.isArray(rec.options)) return;
+    const key = selectKey(rec.title, rec.options.map(String));
+    const initial = typeof rec.initial === "string" ? rec.initial : null;
+    const i = this.heldSelects.findIndex((h) => h.key === key);
+    if (i >= 0) {
+      const [held] = this.heldSelects.splice(i, 1);
+      clearTimeout(held!.timer);
+      this.emit("ui_request", withInitial(held!.req, initial));
+      return;
+    }
+    const now = Date.now();
+    const list = (this.selectHints.get(key) ?? []).filter((h) => now - h.at < SELECT_HINT_TTL_MS);
+    list.push({ initial, at: now });
+    this.selectHints.set(key, list.slice(-8));
+    if (this.selectHints.size > 64) {
+      const oldest = this.selectHints.keys().next().value;
+      if (oldest !== undefined) this.selectHints.delete(oldest);
+    }
+  }
+
+  /** The waiting hint for this select (`null`: the extension named no initial), if any. */
+  private takeHint(key: string): string | null | undefined {
+    const list = this.selectHints.get(key);
+    if (!list) return undefined;
+    const now = Date.now();
+    let hint = list.shift();
+    while (hint && now - hint.at >= SELECT_HINT_TTL_MS) hint = list.shift();
+    if (list.length === 0) this.selectHints.delete(key);
+    return hint ? hint.initial : undefined;
+  }
+
   private cleanupBridge(): void {
+    for (const h of this.heldSelects.splice(0)) {
+      clearTimeout(h.timer);
+      this.emit("ui_request", h.req);
+    }
+    this.selectHints.clear();
     this.bridgePending.cancel("Pi exited");
     this.agentOrigins.clear();
     this.bridgeFeatures = null;
@@ -452,7 +538,9 @@ export class PiRpcProcess extends EventEmitter {
       return;
     }
     if (rec.type === "extension_ui_request") {
-      this.emit("ui_request", rec as PiUiRequest);
+      const req = rec as PiUiRequest;
+      if (req.method === "select") this.onSelectRequest(req);
+      else this.emit("ui_request", req);
       return;
     }
     if (

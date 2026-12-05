@@ -17,6 +17,7 @@ import { modelInfo } from "./pi-model.js";
 import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
+import { wrapSelect } from "./select-hint.js";
 
 export interface BridgeMessage {
   type: "hello" | "ui_prompt_start" | "ui_prompt_end" | "model_state";
@@ -192,6 +193,15 @@ export default function pifiBridge(pi: any): void {
       sendModelState(ctx);
       channel.announce();
       mcp.start();
+      // RPC drops a select's `initial`: report it beside the request (select-hint.ts).
+      try {
+        wrapSelect(current?.ui, (hint) => {
+          ensureSocket();
+          rawSend(hint);
+        });
+      } catch {
+        // No hints: selects still work, without a preselected option.
+      }
     });
     pi.on("model_select", (_event: any, ctx: any) => sendModelState(ctx));
     pi.on("thinking_level_select", (_event: any, ctx: any) => sendModelState(ctx));
