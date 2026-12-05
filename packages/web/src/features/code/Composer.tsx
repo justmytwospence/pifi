@@ -127,11 +127,28 @@ const SEND_LABEL = { prompt: "Send", followUp: "Queue message", steer: "Steer" }
 const ROUND =
   "tap inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-55";
 
-const VIM_LABEL = {
-  insert: "-- INSERT --",
-  normal: "-- NORMAL --",
-  visual: "-- VISUAL --",
-  "visual-line": "-- VISUAL LINE --",
+/** Vim's mode, as a coloured pill beside the box and the box's focus colour (like a statusline). */
+const VIM_MODE = {
+  insert: {
+    label: "Insert",
+    pill: "bg-success-soft text-success",
+    frame: "focus-within:border-success/70 focus-within:ring-success/15",
+  },
+  normal: {
+    label: "Normal",
+    pill: "bg-accent text-accent-fg",
+    frame: "focus-within:border-accent/70 focus-within:ring-accent/15",
+  },
+  visual: {
+    label: "Visual",
+    pill: "bg-warning-soft text-warning",
+    frame: "focus-within:border-warning/70 focus-within:ring-warning/15",
+  },
+  "visual-line": {
+    label: "V-Line",
+    pill: "bg-warning-soft text-warning",
+    frame: "focus-within:border-warning/70 focus-within:ring-warning/15",
+  },
 } as const;
 
 /**
@@ -977,7 +994,12 @@ export function Composer({
 
           <div
             data-testid="composer-card"
-            className="flex min-w-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:border-accent/70 focus-within:ring-2 focus-within:ring-accent/15"
+            className={cn(
+              "flex min-w-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:ring-2",
+              vim.mode
+                ? VIM_MODE[vim.mode].frame
+                : "focus-within:border-accent/70 focus-within:ring-accent/15",
+            )}
           >
             {attachments.map((a) =>
               a.id === editing ? (
@@ -1160,6 +1182,8 @@ export function Composer({
                 bare
                 className={cn(
                   "px-3 pt-2.5 pb-1",
+                  // A fixed-width font keeps Vim's block cursor one character wide.
+                  vimOn && "font-mono",
                   vim.mode && vim.mode !== "insert" && "caret-transparent",
                 )}
                 value={shownDraft}
@@ -1305,11 +1329,15 @@ export function Composer({
               <div className="flex min-w-0 items-center gap-1">
                 {vim.mode && focused && (
                   <span
-                    className="px-1 font-mono text-xs text-muted"
+                    className={cn(
+                      "rounded-md px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-wide uppercase",
+                      VIM_MODE[vim.mode].pill,
+                    )}
                     aria-live="polite"
                     data-testid="vim-mode"
                   >
-                    {VIM_LABEL[vim.mode]}
+                    <span className="sr-only">Vim mode: </span>
+                    {VIM_MODE[vim.mode].label}
                   </span>
                 )}
                 <Menu
