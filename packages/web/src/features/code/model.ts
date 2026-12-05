@@ -19,6 +19,7 @@ import type {
 } from "@pifi/protocol";
 import {
   DEFAULT_WORKTREE_DIR,
+  isInputAttentionReason,
   issueBranchSet,
   issueLookup,
   sessionScopeReason,
@@ -26,7 +27,13 @@ import {
 } from "@pifi/protocol";
 import { formatDuration } from "../../lib/time";
 import { PANE_LIMITS } from "../../prefs";
-import { isBusyRuntime, isLiveRuntime, sessionsNeedingAttention } from "../../sync/selectors";
+import {
+  isBusyRuntime,
+  isLiveRuntime,
+  isOpenAttention,
+  isPendingInteraction,
+  sessionsNeedingAttention,
+} from "../../sync/selectors";
 import type { StreamBuffer } from "../../sync/store";
 import {
   liveHostIds,
@@ -222,9 +229,14 @@ export const NAV_GROUPINGS: { value: NavGrouping; label: string; hint: string }[
   { value: "status", label: "Status", hint: "Sessions by status" },
 ];
 
-export type NavSort = "activity" | "created" | "name" | "status";
+export type NavSort = "queue" | "activity" | "created" | "name" | "status";
 
 export const NAV_SORTS: { value: NavSort; label: string; hint: string }[] = [
+  {
+    value: "queue",
+    label: "Queue",
+    hint: "Like herdr: this session on top, then what needs you; one list",
+  },
   { value: "activity", label: "Recent activity", hint: "Latest activity first" },
   { value: "created", label: "Newest", hint: "Most recently started first" },
   { value: "name", label: "Name", hint: "A to Z" },
@@ -360,6 +372,8 @@ export interface NavOptions {
   scope?: Scope | null;
   where?: Where | null;
   keepId?: string | null;
+  /** `queue` sort: when each session was last shown (epoch ms); the open one is `keepId`. */
+  visits?: Record<string, number>;
 }
 
 export interface NavInput {
@@ -481,21 +495,33 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
       outside,
     });
   }
-  entries.sort((a, b) => {
-    if (needsFirst && a.attention !== b.attention) return Number(b.attention) - Number(a.attention);
-    const comparison =
-      sort === "created"
-        ? b.session.createdAt.localeCompare(a.session.createdAt)
-        : sort === "name"
-          ? a.session.title.localeCompare(b.session.title, undefined, {
-              numeric: true,
-              sensitivity: "base",
-            })
-          : sort === "status"
-            ? BUCKET_RANK[a.bucket] - BUCKET_RANK[b.bucket]
-            : b.session.lastActivityAt.localeCompare(a.session.lastActivityAt);
-    return comparison || a.session.id.localeCompare(b.session.id);
-  });
+  if (sort === "queue") {
+    const rank = new Map(
+      queueOrder(
+        entries.map((e) => e.session.id),
+        input,
+        opts.visits ?? {},
+        opts.keepId ?? null,
+      ).map((id, i) => [id, i]),
+    );
+    entries.sort((a, b) => (rank.get(a.session.id) ?? 0) - (rank.get(b.session.id) ?? 0));
+  } else
+    entries.sort((a, b) => {
+      if (needsFirst && a.attention !== b.attention)
+        return Number(b.attention) - Number(a.attention);
+      const comparison =
+        sort === "created"
+          ? b.session.createdAt.localeCompare(a.session.createdAt)
+          : sort === "name"
+            ? a.session.title.localeCompare(b.session.title, undefined, {
+                numeric: true,
+                sensitivity: "base",
+              })
+            : sort === "status"
+              ? BUCKET_RANK[a.bucket] - BUCKET_RANK[b.bucket]
+              : b.session.lastActivityAt.localeCompare(a.session.lastActivityAt);
+      return comparison || a.session.id.localeCompare(b.session.id);
+    });
   const row = (e: NavEntry): NavRow => ({
     session: e.session,
     attention: e.attention,
@@ -507,7 +533,8 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
     leaves: e.leaves,
     outside: e.outside,
   });
-  if (groupBy === "none") return { rows: entries.map(row), sections: [] };
+  // The queue is one list, like herdr's agent panel: grouping would split it.
+  if (groupBy === "none" || sort === "queue") return { rows: entries.map(row), sections: [] };
   const sections = new Map<string, NavSection>();
   for (const e of entries) {
     const key =
@@ -561,6 +588,59 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
     return missing(a) - missing(b) || a.label.localeCompare(b.label) || a.key.localeCompare(b.key);
   });
   return { rows: [], sections: ordered };
+}
+
+/**
+ * herdr's agent-cycle order over `ids`: the open session first, then sessions that need input and
+ * were not shown since they asked, then unread finished or failed ones, then the ones that need
+ * input and were seen, then the rest, the one shown longest ago first. Ties keep `ids`' order.
+ */
+export function queueOrder(
+  ids: string[],
+  data: Pick<NavInput, "sessions" | "attention" | "interactions">,
+  visits: Record<string, number>,
+  current: string | null,
+): string[] {
+  const needing = sessionsNeedingAttention(data.attention, data.interactions);
+  const needsSince = new Map<string, number>();
+  const note = (id: string, at: string) => {
+    const t = Date.parse(at);
+    if (Number.isFinite(t)) needsSince.set(id, Math.min(needsSince.get(id) ?? t, t));
+  };
+  for (const a of Object.values(data.attention)) {
+    if (a.sessionId && isOpenAttention(a) && isInputAttentionReason(a.reason))
+      note(a.sessionId, a.createdAt);
+  }
+  for (const i of Object.values(data.interactions)) {
+    if (isPendingInteraction(i)) note(i.sessionId, i.createdAt);
+  }
+  const ranked = ids.map((id, at) => {
+    const s = data.sessions[id];
+    const needs = needing.has(id);
+    const since = needsSince.get(id) ?? (s ? Date.parse(s.lastActivityAt) : 0);
+    const visited = visits[id] ?? 0;
+    let tier: number;
+    let key: number;
+    if (id === current) {
+      tier = -1;
+      key = 0;
+    } else if (needs && visited < since) {
+      tier = 0;
+      key = since;
+    } else if (s?.unreadSince) {
+      tier = 1;
+      key = Date.parse(s.unreadSince);
+    } else if (needs) {
+      tier = 2;
+      key = since;
+    } else {
+      tier = 3;
+      key = visited;
+    }
+    return { id, tier, key: Number.isFinite(key) ? key : 0, at };
+  });
+  ranked.sort((a, b) => a.tier - b.tier || a.key - b.key || a.at - b.at);
+  return ranked.map((r) => r.id);
 }
 
 function listRows(list: SessionList): NavRow[] {

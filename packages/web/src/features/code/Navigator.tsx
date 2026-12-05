@@ -118,6 +118,8 @@ interface NavPrefs {
 
 const FILTER_VALUES = ["active", "attention", "current", "archived"] as const;
 
+const NO_VISITS: Record<string, number> = {};
+
 function defaultPrefs(): NavPrefs {
   return {
     filter: "active",
@@ -161,7 +163,9 @@ export function Navigator({
     needsInputFirst: stored.needsInputFirst ?? defaults.needsInputFirst,
     ...readNavPresentation(stored),
   };
-  const { groupBy, sort } = prefs;
+  const { sort } = prefs;
+  // The queue is one list, like herdr's agent panel.
+  const groupBy = sort === "queue" ? "none" : prefs.groupBy;
   const hydrated = useSyncStore((s) => s.hydrated);
   // Rows glide to their new place when the order changes, so the eye can follow them.
   const listRef = useRef<HTMLDivElement>(null);
@@ -200,7 +204,11 @@ export function Navigator({
     }),
     [projects, workspaces, shownSessions, hostsMap, attention, interactions, issues],
   );
+  const queue = sort === "queue";
+  // The queue reorders as sessions are shown, so it follows when each was last shown.
+  const visits = useNavState((s) => (queue ? s.visits : NO_VISITS));
   const navOpts = {
+    visits,
     query: prefs.query,
     groupBy,
     showSubagents: prefs.showSubagents,
@@ -225,6 +233,7 @@ export function Navigator({
       where?.kind,
       where?.id,
       where?.kind === "client" ? where.hostId : undefined,
+      visits,
     ],
   );
   // Rows keep their place while two of them trade it back and forth; see useSettledOrder.
@@ -241,6 +250,8 @@ export function Navigator({
       where?.kind ?? null,
       where?.id ?? null,
       where?.kind === "client" ? where.hostId : null,
+      // The queue puts the open session on top at once, as herdr does.
+      queue ? selectedId : null,
     ]),
   );
   // Count matching session IDs, excluding an open row kept only for context.
@@ -271,7 +282,9 @@ export function Navigator({
         label: g.label,
         hint: g.hint,
         kind: "radio",
-        checked: groupBy === g.value,
+        checked: !queue && groupBy === g.value,
+        disabled: queue,
+        ...(queue ? { hint: "The queue is one list" } : {}),
         onSelect: () => setPrefs({ ...prefs, groupBy: g.value }),
       }),
     ),
@@ -292,6 +305,7 @@ export function Navigator({
       label: "Needs input first",
       kind: "checkbox",
       checked: prefs.needsInputFirst,
+      disabled: queue,
       onSelect: () => setPrefs({ ...prefs, needsInputFirst: !prefs.needsInputFirst }),
     },
     "separator",

@@ -25,7 +25,7 @@ Off a Mac `Ctrl+K` opens the palette, so "previous session" stays on `Alt+K` the
 
 ### Which session is next
 
-`Ctrl+Enter` and `Alt+J` follow herdr's agent cycle: sessions that need input and that you have not opened since they asked come first, then finished or failed sessions you have not read, then sessions that need input and you have seen, then everything else, the one you visited longest ago first. With nothing waiting it simply goes round, so repeated presses visit every session. The session you are on is skipped, and so are archived sessions and subagents.
+`Ctrl+Enter` and `Alt+J` follow herdr's agent cycle: sessions that need input and that you have not opened since they asked come first, then finished or failed sessions you have not read, then sessions that need input and you have seen, then everything else, the one you visited longest ago first. With nothing waiting it simply goes round, so repeated presses visit every session. It only visits the sessions the sidebar shows, with its current filter, scope and search; archived sessions and subagents are skipped. Choose **Sort by › Queue** in the sidebar's View options to see that order the way herdr's agent panel shows it: the open session on top, then the one `Ctrl+Enter` goes to next, and so on, in one list. With it, `Alt+2` is the next session too.
 
 ## Prompt box
 

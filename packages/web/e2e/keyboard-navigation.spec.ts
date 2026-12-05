@@ -242,4 +242,25 @@ test.describe("Vim-style app navigation", () => {
     await page.keyboard.press("y");
     await expect(page.getByText("Message copied")).toBeVisible();
   });
+
+  test("the Queue sort keeps the open session on top as Ctrl+Enter cycles", async ({
+    page,
+    signIn,
+    state,
+  }, info) => {
+    test.skip(isMobile(info), "The phone list has no sidebar");
+    await signIn();
+    await page.goto(`/code/${state.sessions.long}`);
+    await page.getByRole("button", { name: "View options" }).first().click();
+    await page.getByRole("menuitemradio", { name: /Queue/ }).click();
+    const rows = page.locator("[data-keyboard-opens-composer]");
+    await expect(rows.first()).toHaveAttribute("data-keyboard-opens-composer", state.sessions.long);
+    await page.locator("[data-keyboard-composer]:visible").first().focus();
+    await page.keyboard.press("Control+Enter");
+    await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.question}`));
+    await expect(rows.first()).toHaveAttribute(
+      "data-keyboard-opens-composer",
+      state.sessions.question,
+    );
+  });
 });

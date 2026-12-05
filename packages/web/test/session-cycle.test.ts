@@ -1,5 +1,6 @@
 import type { AttentionItem, Interaction, Session } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
+import { queueOrder } from "../src/features/code/model";
 import { attentionCycle, nextInList } from "../src/features/keymap/sessionOrder";
 
 const at = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
@@ -98,6 +99,32 @@ describe("attentionCycle", () => {
       }),
     );
     expect(out).toEqual(["x", "y", "z"]);
+  });
+});
+
+describe("only the shown sessions", () => {
+  it("never cycles to a session the sidebar filters out, even one that needs input", () => {
+    const out = attentionCycle(
+      input({
+        order: ["a", "b"],
+        sessions: {
+          a: session("a"),
+          b: session("b"),
+          hidden: session("hidden", { unreadSince: at(1) }),
+        },
+        interactions: { q: question("q", "hidden", at(2)) },
+      }),
+    );
+    expect(out).toEqual(["a", "b"]);
+  });
+});
+
+describe("queueOrder", () => {
+  it("keeps the open session on top", () => {
+    const sessions = { a: session("a"), b: session("b", { unreadSince: at(3) }), c: session("c") };
+    expect(
+      queueOrder(["a", "b", "c"], { sessions, attention: {}, interactions: {} }, {}, "c"),
+    ).toEqual(["c", "b", "a"]);
   });
 });
 
