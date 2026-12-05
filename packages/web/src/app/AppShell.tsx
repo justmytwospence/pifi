@@ -1,5 +1,5 @@
 import { Ellipsis, Keyboard, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { CountBadge } from "../components/ui/Badge";
 import { Menu } from "../components/ui/Menu";
@@ -14,6 +14,7 @@ import { useKeymapRuntime } from "../features/keymap/useKeymapRuntime";
 import { CommandPalette } from "../features/palette/CommandPalette";
 import { usePalette } from "../features/palette/registry";
 import { cn } from "../lib/cn";
+import { lockAxis } from "../lib/gestures";
 import { usePrefs } from "../prefs";
 import { isIos, isStandalone } from "../push";
 import { syncClient } from "../sync/client";
@@ -380,6 +381,19 @@ function BottomNav() {
     ro.observe(root);
     return () => ro.disconnect();
   }, [pathname, hidden, nav.bar.length, count]);
+  const items = [
+    ...nav.bar,
+    {
+      ...MORE,
+      id: "more",
+      // Attention moved under More still shows its count here.
+      badge: nav.more.some((m) => m.badge === "attention") ? ("attention" as const) : undefined,
+      match: ["/more", ...nav.more.flatMap((m) => m.match)],
+    },
+  ];
+  const targets = useRef<string[]>([]);
+  targets.current = items.map((d) => d.to);
+  useTabBarScrub(list, thumb, targets, hidden);
   if (hidden) return null;
   return (
     <nav
@@ -388,25 +402,15 @@ function BottomNav() {
     >
       <ul
         ref={list}
-        className="pointer-events-auto relative flex items-center gap-0.5 rounded-full border border-border-strong bg-surface-2/90 p-1 shadow-pop backdrop-blur-md"
+        data-testid="tab-bar"
+        className="pointer-events-auto relative flex touch-none items-center gap-0.5 rounded-full border border-border-strong bg-surface-2/90 p-1 shadow-pop backdrop-blur-md"
       >
         <span
           ref={thumb}
           aria-hidden
           className="pifi-motion pointer-events-none absolute top-1 bottom-1 left-0 rounded-full bg-text opacity-0"
         />
-        {[
-          ...nav.bar,
-          {
-            ...MORE,
-            id: "more",
-            // Attention moved under More still shows its count here.
-            badge: nav.more.some((m) => m.badge === "attention")
-              ? ("attention" as const)
-              : undefined,
-            match: ["/more", ...nav.more.flatMap((m) => m.match)],
-          },
-        ].map((d) => {
+        {items.map((d) => {
           const active = isActive(d, pathname);
           const Icon = d.icon;
           return (
@@ -441,4 +445,106 @@ function BottomNav() {
       </ul>
     </nav>
   );
+}
+
+/**
+ * Slide a finger along the tab bar to pick a tab, as in the iOS tab bar: the pill follows the
+ * tab under the finger and lifting it opens that tab. A tap still works as a plain link.
+ */
+function useTabBarScrub(
+  list: RefObject<HTMLUListElement | null>,
+  thumb: RefObject<HTMLSpanElement | null>,
+  targets: RefObject<string[]>,
+  hidden: boolean,
+): void {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const root = list.current;
+    if (hidden || !root) return;
+    let track: { x: number; y: number; scrubbing: boolean; index: number } | null = null;
+    const tabs = () =>
+      Array.from(root.children).filter((c): c is HTMLLIElement => c.tagName === "LI");
+    const indexAt = (x: number) => {
+      const lis = tabs();
+      let best = -1;
+      let dist = Number.POSITIVE_INFINITY;
+      lis.forEach((li, i) => {
+        const r = li.getBoundingClientRect();
+        const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+        if (d < dist) {
+          dist = d;
+          best = i;
+        }
+      });
+      return best;
+    };
+    const moveThumb = (i: number) => {
+      const el = thumb.current;
+      const li = tabs()[i];
+      if (!el || !li) return;
+      el.style.transition =
+        "transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), width 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 160ms";
+      el.style.opacity = "1";
+      el.style.transform = `translateX(${li.offsetLeft}px)`;
+      el.style.width = `${li.offsetWidth}px`;
+    };
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      track =
+        e.touches.length === 1 && t
+          ? { x: t.clientX, y: t.clientY, scrubbing: false, index: -1 }
+          : null;
+    };
+    const onMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!track || !t) return;
+      if (!track.scrubbing) {
+        const axis = lockAxis(t.clientX - track.x, t.clientY - track.y);
+        if (axis === null) return;
+        if (axis === "y") {
+          track = null;
+          return;
+        }
+        track.scrubbing = true;
+      }
+      e.preventDefault();
+      const i = indexAt(t.clientX);
+      if (i !== track.index) {
+        track.index = i;
+        moveThumb(i);
+      }
+    };
+    const onEnd = (e: TouchEvent) => {
+      const done = track;
+      track = null;
+      if (!done?.scrubbing) return;
+      // No click after a scrub: the finger may have lifted on a tab it did not start on.
+      e.preventDefault();
+      const to = targets.current?.[done.index];
+      if (to && to !== window.location.pathname) navigate(to);
+      else if (to) {
+        // Back on the current tab: put the pill where it belongs (its label is showing).
+        const cur = root.querySelector<HTMLElement>('[aria-current="page"]');
+        const li = cur?.closest("li");
+        if (li) moveThumb(tabs().indexOf(li as HTMLLIElement));
+      }
+    };
+    const onCancel = () => {
+      const done = track;
+      track = null;
+      if (!done?.scrubbing) return;
+      const li = root.querySelector<HTMLElement>('[aria-current="page"]')?.closest("li");
+      if (li) moveThumb(tabs().indexOf(li as HTMLLIElement));
+    };
+    root.addEventListener("touchstart", onStart, { passive: true });
+    root.addEventListener("touchmove", onMove, { passive: false });
+    root.addEventListener("touchend", onEnd, { passive: false });
+    root.addEventListener("touchcancel", onCancel);
+    return () => {
+      root.removeEventListener("touchstart", onStart);
+      root.removeEventListener("touchmove", onMove);
+      root.removeEventListener("touchend", onEnd);
+      root.removeEventListener("touchcancel", onCancel);
+    };
+  }, [list, thumb, targets, hidden, navigate]);
 }

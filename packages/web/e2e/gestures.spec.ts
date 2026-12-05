@@ -148,6 +148,19 @@ test.describe("phone gestures", () => {
     await expect.poll(async () => (await next.boundingBox())?.x).toBe(0);
   });
 
+  test("sliding a finger along the bottom bar opens the tab it lifts on", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn();
+    await page.goto("/code");
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    const from = await centerOf(nav.getByRole("link").first());
+    const to = await centerOf(nav.getByRole("link", { name: "More" }));
+    await touchDrag(page, from, { x: to.x, y: from.y });
+    await expect(page).toHaveURL(/\/more$/);
+  });
+
   test("More > Edit moves a page into the bottom bar", async ({ page, signIn }) => {
     await signIn();
     await page.goto("/more");
