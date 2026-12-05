@@ -50,6 +50,21 @@ describe("treeRows", () => {
     expect(rows.find((r) => r.entryId === "u2")!.text).toHaveLength(160);
     expect(rows.find((r) => r.entryId === "u3")!.label).toBe("tag");
   });
+
+  it("walks a chain deeper than the call stack", () => {
+    // Tool results and other hidden entries make a long session a very deep chain.
+    const depth = 50_000;
+    let tree: any[] = [];
+    for (let i = depth - 1; i >= 0; i--) {
+      const e =
+        i === 0
+          ? msg("e0", null, "user", "start")
+          : { id: `e${i}`, parentId: `e${i - 1}`, type: "custom", timestamp: "t" };
+      tree = [node(e, tree)];
+    }
+    const sm = { getTree: () => tree, getBranch: () => [], getLeafId: () => null };
+    expect(treeRows(sm).map((r) => r.entryId)).toEqual(["e0"]);
+  });
 });
 
 describe("live leaf", () => {

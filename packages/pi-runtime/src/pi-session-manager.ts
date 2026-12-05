@@ -40,33 +40,38 @@ export function treeRows(sm: any, liveLeaf: string | null = null): TreeRow[] {
   const active = new Set<string>((sm.getBranch() ?? []).map((e: any) => e.id));
   const leafId: string | null = sm.getLeafId?.() ?? null;
   const rows: TreeRow[] = [];
-  const walk = (nodes: any[], depth: number, parentId: string | null): void => {
-    for (const node of nodes) {
-      if (rows.length >= MAX_ROWS) return;
-      const entry = node.entry;
-      const role = entry?.message?.role;
-      const shown = entry?.type === "message" && (role === "user" || role === "assistant");
-      if (shown) {
-        const raw = messageText(entry.message).replace(/\s+/g, " ").trim();
-        const text = raw ? raw.slice(0, 160) : role === "assistant" ? "(tool calls)" : "";
-        rows.push({
-          entryId: entry.id,
-          parentId,
-          depth,
-          role,
-          text,
-          activeBranch: active.has(entry.id),
-          leaf: entry.id === leafId,
-          label: node.label ?? null,
-          at: typeof entry.timestamp === "string" ? entry.timestamp : null,
-        });
-        walk(node.children ?? [], depth + 1, entry.id);
-      } else {
-        walk(node.children ?? [], depth, parentId);
-      }
-    }
+  // Depth-first in document order, with an explicit stack: a long session is a chain thousands
+  // of entries deep, which overflowed the call stack when this recursed.
+  type Item = { node: any; depth: number; parentId: string | null };
+  const stack: Item[] = [];
+  const push = (nodes: any[], depth: number, parentId: string | null) => {
+    for (let i = nodes.length - 1; i >= 0; i--) stack.push({ node: nodes[i], depth, parentId });
   };
-  walk(sm.getTree() ?? [], 0, null);
+  push(sm.getTree() ?? [], 0, null);
+  for (let item = stack.pop(); item && rows.length < MAX_ROWS; item = stack.pop()) {
+    const { node, depth, parentId } = item;
+    const entry = node.entry;
+    const role = entry?.message?.role;
+    const shown = entry?.type === "message" && (role === "user" || role === "assistant");
+    if (shown) {
+      const raw = messageText(entry.message).replace(/\s+/g, " ").trim();
+      const text = raw ? raw.slice(0, 160) : role === "assistant" ? "(tool calls)" : "";
+      rows.push({
+        entryId: entry.id,
+        parentId,
+        depth,
+        role,
+        text,
+        activeBranch: active.has(entry.id),
+        leaf: entry.id === leafId,
+        label: node.label ?? null,
+        at: typeof entry.timestamp === "string" ? entry.timestamp : null,
+      });
+      push(node.children ?? [], depth + 1, entry.id);
+    } else {
+      push(node.children ?? [], depth, parentId);
+    }
+  }
   if (!rows.some((r) => r.leaf)) {
     const last = [...rows].reverse().find((r) => r.activeBranch);
     if (last) last.leaf = true;
