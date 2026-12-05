@@ -903,7 +903,7 @@ export function Composer({
         {dock?.({ collapsed: mobile && focused })}
 
         {compact && (
-          <div data-testid="composer-compact" className="flex min-w-0 items-center gap-2">
+          <div data-testid="composer-compact" className="flex min-w-0 shrink-0 items-center gap-2">
             <button
               type="button"
               aria-label="Message Pi"
@@ -944,7 +944,7 @@ export function Composer({
             <div
               data-testid="tracker-bar"
               className={cn(
-                "flex min-w-0 items-center gap-1.5",
+                "flex min-w-0 shrink-0 items-center gap-1.5",
                 mobile
                   ? "pifi-scroll-x [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] pr-4"
                   : "flex-wrap",
@@ -958,7 +958,7 @@ export function Composer({
           )}
 
           {queue.length > 0 && (
-            <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex min-w-0 shrink-0 flex-col gap-1">
               <ul
                 aria-label="Queued messages"
                 data-testid="queued-messages"
@@ -995,7 +995,8 @@ export function Composer({
           <div
             data-testid="composer-card"
             className={cn(
-              "flex min-w-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:ring-2",
+              // Never squeezed by a full-height dock above it (shrink-0).
+              "flex min-w-0 shrink-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:ring-2",
               vim.mode
                 ? VIM_MODE[vim.mode].frame
                 : "focus-within:border-accent/70 focus-within:ring-accent/15",
@@ -1493,7 +1494,7 @@ export function Composer({
             (mobile ? (
               <div
                 data-testid="status-footer"
-                className="pifi-scroll-x flex min-w-0 items-center gap-1.5 px-0.5 [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
+                className="pifi-scroll-x flex min-w-0 shrink-0 items-center gap-1.5 px-0.5 [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
               >
                 {pills ? (
                   <div
@@ -1522,7 +1523,10 @@ export function Composer({
                 <span aria-hidden className="w-4 shrink-0" />
               </div>
             ) : (
-              <div data-testid="status-footer" className="flex min-w-0 flex-col gap-0.5 px-0.5">
+              <div
+                data-testid="status-footer"
+                className="flex min-w-0 shrink-0 flex-col gap-0.5 px-0.5"
+              >
                 {
                   <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                     {pills ? (

@@ -322,6 +322,17 @@ test.describe("mobile coding view", () => {
     await page.getByTestId("composer-compact").getByRole("button", { name: "Message Pi" }).tap();
     await expect(page.getByLabel("Message to Pi")).toBeFocused();
     await expect(page.getByTestId("composer-card")).toBeVisible();
+
+    // A full dock above an open composer never squeezes the composer.
+    await page.getByLabel("Message to Pi").fill("Test");
+    await page.getByLabel("Message to Pi").blur();
+    await dock.getByRole("button", { name: "Full screen" }).tap();
+    await expect(dock).toHaveAttribute("data-size", "full");
+    const card = page.getByTestId("composer-card");
+    await expect(card).toBeVisible();
+    expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    const box = (await page.getByLabel("Message to Pi").boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(20);
   });
 
   test("A tool call opens its detail in a sheet", async ({ page, state, api }, info) => {

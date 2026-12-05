@@ -128,7 +128,12 @@ export function RequestDock({
       <div
         className={cn(
           "min-w-0 overflow-y-auto overscroll-contain",
-          full ? "min-h-0 flex-1 p-3" : "max-h-[45dvh] px-3 pb-3",
+          // A plan fills a full dock edge to edge, with its own header and answer bar.
+          full
+            ? current && isDocumentPresentation(current.presentation)
+              ? "min-h-0 flex-1"
+              : "min-h-0 flex-1 p-3"
+            : "max-h-[45dvh] px-3 pb-3",
           folded && "hidden",
         )}
       >
@@ -150,6 +155,7 @@ export function RequestDock({
                   interaction={i}
                   readOnlyReason={readOnlyReason}
                   dense={!full}
+                  flush
                 />
               ) : (
                 <InteractionCard

@@ -566,7 +566,7 @@ function DocumentInteraction({
         <IconButton
           label="Plan start"
           icon={<ArrowUp className="size-4" />}
-          variant="secondary"
+          className="shrink-0"
           onClick={() => jump(anchor())}
         />
       )}
@@ -580,7 +580,7 @@ function DocumentInteraction({
           >
             {options[0]!.label}
           </Button>
-          <Button variant="secondary" onClick={() => setSheet(true)}>
+          <Button variant="secondary" className="shrink-0" onClick={() => setSheet(true)}>
             More ({options.length - 1})
           </Button>
         </>
@@ -708,23 +708,8 @@ function DocumentInteraction({
         <h3 className="min-w-0 flex-1 truncate text-[15px] leading-snug font-semibold md:text-sm">
           {title}
         </h3>
-        {mobile && !reader && (
-          <StatusChip
-            kind="interaction"
-            value={interaction.state}
-            size="sm"
-            className="[&>span]:sr-only"
-          />
-        )}
-        {!reader && !disabled && !optionsVisible && (
-          <TextLink
-            size="xs"
-            className="shrink-0"
-            onClick={() => scrollTo(optionsRef.current, "center")}
-          >
-            Jump to options ↓
-          </TextLink>
-        )}
+        {/* A plan shows here only while it waits, which the dock's own header says; while its
+            options are off screen the answer bar below stands in for them. */}
       </header>
       {changes && (
         <aside className="mx-4 mt-3 rounded-md bg-warning-soft px-3 py-2 text-sm md:mx-6">
