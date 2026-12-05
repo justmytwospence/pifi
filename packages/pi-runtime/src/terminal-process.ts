@@ -15,6 +15,7 @@ import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tryBridgeFingerprint } from "./bridge/fingerprint.js";
 import {
   type BridgeAgentResult,
   type BridgeFeatures,
@@ -54,6 +55,23 @@ export function holderScriptPath(): string {
 /** Absolute path of the compiled PiFi terminal extension loaded into interactive Pi. */
 export function terminalExtensionPath(): string {
   return resolveDist("bridge/pifi-terminal.js");
+}
+
+/**
+ * Fingerprint of the terminal extension this build would load into a new Pi, or null when it
+ * cannot be read. Read each time: a deploy may rebuild it while the agent runs.
+ */
+export function currentTerminalFingerprint(): string | null {
+  return tryBridgeFingerprint(terminalExtensionPath());
+}
+
+/**
+ * Whether a terminal Pi runs an older PiFi extension than this build: its reported fingerprint
+ * differs (an extension too old to report one counts as older). Unknown when this build's own
+ * fingerprint cannot be read, which counts as current.
+ */
+export function isStaleConnector(reported: string | null, current: string | null): boolean {
+  return current !== null && reported !== current;
 }
 
 let terminalProbed = false;
@@ -158,13 +176,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref());
  * so `detach()` lets a host agent go away and `attach()` come back.
  *
  * Extra events: `ui_closed` ({id, by}), `gap` (holder dropped buffered records), `capabilities`
- * ({remoteDialogs}).
+ * ({remoteDialogs, fingerprint}).
  */
 export class PiTerminalProcess extends EventEmitter implements PiTransport {
   readonly socketPath: string;
   pid: number | undefined = undefined;
   bridgeConnected = false;
   remoteDialogs = false;
+  /** Fingerprint of the extension code Pi loaded (bridge/fingerprint.ts); null from older ones. */
+  fingerprint: string | null = null;
   readonly stderr = "";
   private socket: Socket;
   private readonly pending = new Map<string, PendingRequest>();
@@ -578,6 +598,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         this.shutdown = null;
         this.bridgeConnected = true;
         this.remoteDialogs = rec.remoteDialogs === true;
+        this.fingerprint = typeof rec.fingerprint === "string" ? rec.fingerprint : null;
         this.emit("bridge", {
           type: "hello",
           title: null,
@@ -585,7 +606,10 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           at: new Date().toISOString(),
           pid: typeof rec.pid === "number" ? rec.pid : (this.pid ?? 0),
         } as BridgeEvent);
-        this.emit("capabilities", { remoteDialogs: this.remoteDialogs });
+        this.emit("capabilities", {
+          remoteDialogs: this.remoteDialogs,
+          fingerprint: this.fingerprint,
+        });
         return;
       }
       case "holder_status":

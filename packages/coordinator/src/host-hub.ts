@@ -125,6 +125,7 @@ const HOST_SESSION_FIELDS = [
   "compacting",
   "promptCache",
   "mcp",
+  "connectorStale",
   "lastAssistantText",
   "adapterGeneration",
   "lastActivityAt",

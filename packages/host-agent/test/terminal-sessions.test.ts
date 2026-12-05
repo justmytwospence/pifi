@@ -61,6 +61,8 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the h
       .map((e) => e.data as any)
       .at(-1);
     expect(updated).toMatchObject({ runtime: "idle", terminal: true });
+    // Pi loaded this build's extension: nothing to restart for.
+    expect(h.agent.supervisor.managedSession(id)?.connectorStale).toBe(false);
 
     // Slash commands from a client run in the terminal session.
     const hi = await h.coord.ok<{ disposition: string }>({
@@ -115,6 +117,7 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the h
     expect(agent2.supervisor.record(id)?.runtime).toBe("idle");
     // The reattached extension announced itself again: dialogs stay answerable remotely.
     expect(agent2.supervisor.managedSession(id)?.remoteDialogs).toBe(true);
+    expect(agent2.supervisor.managedSession(id)?.connectorStale).toBe(false);
     await waitFor(() => h.coord.hellos.length > hellos, 10000, "second hello");
     const t0 = Date.now();
     await h.coord.ok({

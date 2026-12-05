@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
 import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from "./enroll.js";
+import { tryBridgeFingerprint } from "./fingerprint.js";
 import { LineSplitter } from "./lines.js";
 import { mcpStateReporter } from "./mcp-state.js";
 import { createMessageDelivery } from "./message-delivery.js";
@@ -123,6 +124,15 @@ function isCopy(path: string | undefined): boolean {
     return true;
   }
 }
+
+/** Fingerprint of the code this Pi loaded (fingerprint.ts), read once as it loads. */
+const FINGERPRINT = (() => {
+  try {
+    return tryBridgeFingerprint(fileURLToPath(import.meta.url));
+  } catch {
+    return null;
+  }
+})();
 
 /** The terminal draft across a PiFi-requested reload (the bridge itself is reloaded). */
 const RELOAD_DRAFT = Symbol.for("pifi.terminal.reloadDraft");
@@ -308,6 +318,7 @@ export default function pifiTerminal(pi: any): void {
         type: "extension_hello",
         pid: process.pid,
         remoteDialogs,
+        fingerprint: FINGERPRINT,
         sessionId: ctx.sessionManager.getSessionId(),
         sessionFile: ctx.sessionManager.getSessionFile() ?? null,
       });

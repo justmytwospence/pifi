@@ -489,6 +489,11 @@ export const Session = z.object({
   promptCache: PromptCacheInfo.nullable().optional(),
   /** Pi's built-in MCP (host-owned); null when it has none or Pi is not live. Older hosts omit it. */
   mcp: SessionMcp.nullable().optional(),
+  /**
+   * A terminal Pi runs an older PiFi extension than its host's build, loaded when it started:
+   * restarting Pi picks up PiFi updates (host-owned). Older hosts omit it.
+   */
+  connectorStale: z.boolean().optional(),
   /** Warn before the prompt cache expires; non-null means on (coordinator-owned). */
   cacheAlert: z
     .object({ ttlSec: z.number().int().min(60).max(86400).nullable(), warnedFor: Iso.nullable() })

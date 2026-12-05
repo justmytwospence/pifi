@@ -42,7 +42,11 @@ import {
   type PiShutdown,
   screenTail,
 } from "./rpc-process.js";
-import { PiTerminalProcess } from "./terminal-process.js";
+import {
+  currentTerminalFingerprint,
+  isStaleConnector,
+  PiTerminalProcess,
+} from "./terminal-process.js";
 import {
   contentText,
   genericToolSummary,
@@ -241,6 +245,8 @@ export interface ManagedSessionEventMap {
   /** The live model or effort changed. */
   model: [ModelState];
   compacting: [boolean];
+  /** Whether a terminal Pi runs an older PiFi extension than this build (`connectorStale`). */
+  connector: [{ stale: boolean }];
   /** Cache usage of the last assistant message. */
   prompt_cache: [PromptCacheInfo];
   exit: [PiExit];
@@ -316,6 +322,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private readonly pending = new Map<string, PiDialogRequest>();
   private readonly policyWaiting = new Set<string>();
   private _bridgeFeatures: BridgeFeatures | null = null;
+  private _connectorStale = false;
   private _bridge: SessionBridgeState | null = null;
   private resourceBinding: BridgeConfiguration | null = null;
   private reloading = false;
@@ -391,6 +398,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   /** The terminal holder's socket (terminal transport while attached). */
   get terminalSocket(): string | null {
     return this.proc instanceof PiTerminalProcess ? this.proc.socketPath : null;
+  }
+  /**
+   * A terminal Pi still runs the PiFi extension it loaded at start, older than this build's:
+   * restarting Pi picks up the update. Always false for RPC (Pi restarts with the host agent).
+   */
+  get connectorStale(): boolean {
+    return this._connectorStale;
   }
   /** Whether remote clients can answer extension dialogs (always for RPC). */
   get remoteDialogs(): boolean {
@@ -1189,6 +1203,12 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         return;
       this.emit("agent_request", frame);
     });
+    proc.on("capabilities", (c: { fingerprint?: string | null }) => {
+      const stale = isStaleConnector(c.fingerprint ?? null, currentTerminalFingerprint());
+      if (stale === this._connectorStale) return;
+      this._connectorStale = stale;
+      this.emit("connector", { stale });
+    });
     proc.on("bridge_features", (features: BridgeFeatures) => {
       this.policyWaiting.clear();
       this.resourceBinding = null;
@@ -1286,6 +1306,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
 
   private onExit(info: PiExit): void {
     this.loseBridge();
+    if (this._connectorStale) {
+      this._connectorStale = false;
+      this.emit("connector", { stale: false });
+    }
     for (const [id, req] of this.pending)
       this.emit("ui_resolved", { id, by: "exit", request: req });
     this.pending.clear();

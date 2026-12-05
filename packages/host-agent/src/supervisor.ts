@@ -1344,6 +1344,7 @@ export class SessionSupervisor {
       compacting: rec.compacting ?? false,
       promptCache: rec.promptCache ?? null,
       mcp: this.mcpOf(rec.id),
+      connectorStale: this.live.get(rec.id)?.ms?.connectorStale === true,
       lastAssistantText: rec.lastAssistantText,
       createdAt: rec.createdAt,
       terminal: rec.terminal != null && !rec.external,
@@ -2664,6 +2665,7 @@ export class SessionSupervisor {
     ms.on("stderr", (text) =>
       this.opts.log.debug({ sessionId: rec.id, stderr: text.slice(0, 2000) }, "pi stderr"),
     );
+    ms.on("connector", () => this.db.tx(() => this.saveAndEmit(rec)));
     ms.on("mcp_state", (state) => {
       l.mcp = state;
       for (const server of state.servers) {

@@ -99,8 +99,10 @@ export {
   type UiResolved,
 } from "./session-runtime.js";
 export {
+  currentTerminalFingerprint,
   type HolderSweep,
   holderScriptPath,
+  isStaleConnector,
   PiTerminalProcess,
   type PiTerminalStartOptions,
   sweepHolders,

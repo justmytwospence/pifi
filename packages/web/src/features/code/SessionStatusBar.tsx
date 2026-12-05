@@ -65,7 +65,21 @@ export function SessionStatusBar({
     canResume: actions.canResume,
     now,
   });
-  if (!status) return null;
+  const live = !["stopped", "failed", "interrupted"].includes(ctx.session.runtime);
+  const policies = live && protectionLabel(ctx.session).startsWith("Not enforced");
+  const stale = live && ctx.session.connectorStale === true;
+  const notices = (
+    <>
+      {policies && <Notice>Policies: {protectionLabel(ctx.session)}</Notice>}
+      {stale && (
+        <Notice testId="connector-stale">
+          This Pi started before the latest PiFi update. Quit Pi and resume the session to pick it
+          up.
+        </Notice>
+      )}
+    </>
+  );
+  if (!status) return policies || stale ? <div className="shrink-0 pt-2">{notices}</div> : null;
   const Icon = ICON[status.kind];
   const tone = TONE[status.tone];
   const act = status.action;
@@ -89,15 +103,7 @@ export function SessionStatusBar({
   const ActIcon = act ? ACTION_ICON[act.kind] : null;
   return (
     <div className="shrink-0 pt-2">
-      {!["stopped", "failed", "interrupted"].includes(ctx.session.runtime) &&
-        protectionLabel(ctx.session).startsWith("Not enforced") && (
-          <p
-            role="status"
-            className="mx-auto mb-2 w-full max-w-[80ch] rounded-md border-l-2 border-warning bg-warning-soft px-3 py-1.5 text-sm"
-          >
-            Policies: {protectionLabel(ctx.session)}
-          </p>
-        )}
+      {notices}
       {/* The conversation ends in this marker: a rule on each side, the state between them. */}
       <div className="mx-auto flex w-full max-w-[80ch] min-w-0 items-center gap-3">
         <span aria-hidden className="h-px min-w-3 flex-1 bg-border" />
@@ -152,5 +158,18 @@ export function SessionStatusBar({
         <span aria-hidden className="h-px min-w-3 flex-1 bg-border" />
       </div>
     </div>
+  );
+}
+
+/** A warning line above the status marker. */
+function Notice({ children, testId }: { children: React.ReactNode; testId?: string }) {
+  return (
+    <p
+      role="status"
+      data-testid={testId}
+      className="mx-auto mb-2 w-full max-w-[80ch] rounded-md border-l-2 border-warning bg-warning-soft px-3 py-1.5 text-sm"
+    >
+      {children}
+    </p>
   );
 }
