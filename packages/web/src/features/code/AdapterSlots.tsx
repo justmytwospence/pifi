@@ -195,88 +195,58 @@ function priorityOf(panel: Panel): number {
   return status ? (TRACKER_PRIORITY[status] ?? 5) : 5;
 }
 
-/** Active work trackers (`role: "activity"` or default) above the composer card. */
-export function TrackerSlot({ sessionId }: { sessionId: string }) {
-  const { activity } = useFooterTrackers(sessionId);
+/** What a row item above the composer is, which picks how it is drawn. */
+export type ComposerRowKind = "control" | "activity" | "metric" | "pill";
+const KIND_RANK: Record<ComposerRowKind, number> = { control: 0, activity: 1, metric: 2, pill: 3 };
+
+/**
+ * The row above the composer, in display order: each contribution's `order` (its priority, like a
+ * nice value: lower first, default 0), so a plugin can put what matters most where a phone's
+ * scrolling row shows it without a swipe; then controls, work trackers (the most urgent status
+ * first), metrics and pills; then the adapter and contribution IDs.
+ */
+export function composerRow(
+  trackers: Panel[],
+  pills: Panel[],
+): { kind: ComposerRowKind; panel: Panel }[] {
+  const role = (p: Panel): ComposerRowKind => {
+    const r = trackerRole(p);
+    return r === "control" ? "control" : r === "metric" ? "metric" : "activity";
+  };
+  const items = [
+    ...trackers.map((panel) => ({ kind: role(panel), panel })),
+    ...pills.map((panel) => ({ kind: "pill" as const, panel })),
+  ];
+  const urgency = (x: { kind: ComposerRowKind; panel: Panel }) =>
+    x.kind === "activity" ? priorityOf(x.panel) : 0;
+  return items
+    .map((item, i) => ({ item, i }))
+    .sort(
+      (a, b) =>
+        (a.item.panel.contribution?.order ?? 0) - (b.item.panel.contribution?.order ?? 0) ||
+        KIND_RANK[a.item.kind] - KIND_RANK[b.item.kind] ||
+        urgency(a.item) - urgency(b.item) ||
+        a.i - b.i,
+    )
+    .map((x) => x.item);
+}
+
+/** Every tracker, control, metric and pill above the composer, in one ordered row. */
+export function ComposerTrackerRow({ sessionId }: { sessionId: string }) {
+  const trackers = useAdapterSlot(sessionId, "composer.tracker");
+  const pills = useAdapterSlot(sessionId, "composer.pill");
   const session = useSyncStore((s) => s.sessions[sessionId]);
   const ctx = useSessionContext(session);
-  if (!ctx || !activity.length) return null;
-  const sorted = activity
-    .map((p, i) => ({ p, i, prio: priorityOf(p) }))
-    .sort((a, b) => a.prio - b.prio || a.i - b.i)
-    .map((x) => x.p);
-  // Every tracker shows: the row wraps on a wide screen and scrolls sideways on a phone.
+  if (!ctx) return null;
   return (
     <section aria-label="Trackers" className="contents">
-      {sorted.map((p) => (
-        <TrackerPill key={JSON.stringify([p.adapterId, p.contribution?.id])} ctx={ctx} panel={p} />
-      ))}
-    </section>
-  );
-}
-
-/** Interactive plugin controls (`role: "control"`) in the Status Footer beside Model & Context. */
-export function FooterControlSlot({
-  sessionId,
-  nowrap,
-}: {
-  sessionId: string;
-  /** One line (the phone's scrolling footer). */
-  nowrap?: boolean;
-}) {
-  const { controls } = useFooterTrackers(sessionId);
-  const session = useSyncStore((s) => s.sessions[sessionId]);
-  const ctx = useSessionContext(session);
-  if (!ctx || !controls.length) return null;
-  return (
-    <section
-      aria-label="Plugin controls"
-      className={nowrap ? "contents" : "inline-flex min-w-0 flex-wrap items-center gap-1"}
-    >
-      {controls.map((p) => (
-        <FooterControlChip
-          key={JSON.stringify([p.adapterId, p.contribution?.id])}
-          ctx={ctx}
-          panel={p}
-        />
-      ))}
-    </section>
-  );
-}
-
-/** Quiet, borderless tappable telemetry items (`role: "metric"`) in the Status Footer. */
-export function FooterMetricSlot({
-  sessionId,
-  nowrap,
-  chip,
-}: {
-  sessionId: string;
-  /** One line, no separators (the phone's scrolling footer). */
-  nowrap?: boolean;
-  /** Draw each item as a filled chip. */
-  chip?: boolean;
-}) {
-  const { metrics } = useFooterTrackers(sessionId);
-  const session = useSyncStore((s) => s.sessions[sessionId]);
-  const ctx = useSessionContext(session);
-  if (!ctx || !metrics.length) return null;
-  return (
-    <section
-      aria-label="Session telemetry"
-      className={
-        nowrap ? "contents" : "inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
-      }
-    >
-      {metrics.map((p, i) => (
-        <Fragment key={JSON.stringify([p.adapterId, p.contribution?.id])}>
-          {i > 0 && !nowrap && (
-            <span aria-hidden className="text-xs text-subtle/60 select-none">
-              ·
-            </span>
-          )}
-          <FooterMetricItem ctx={ctx} panel={p} chip={chip} />
-        </Fragment>
-      ))}
+      {composerRow(trackers, pills).map(({ kind, panel }) => {
+        const key = JSON.stringify([panel.adapterId, panel.contribution?.id]);
+        if (kind === "control") return <FooterControlChip key={key} ctx={ctx} panel={panel} />;
+        if (kind === "metric") return <FooterMetricItem key={key} ctx={ctx} panel={panel} chip />;
+        if (kind === "pill") return <AdapterPill key={key} ctx={ctx} panel={panel} chip />;
+        return <TrackerPill key={key} ctx={ctx} panel={panel} />;
+      })}
     </section>
   );
 }

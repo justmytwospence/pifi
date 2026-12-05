@@ -43,14 +43,7 @@ import { isMac } from "../keymap/platform";
 import { runAction } from "../keymap/runAction";
 import { paletteNavigationDelta } from "../palette/shortcuts";
 import { AdapterCommandDialog, type AdapterCommandRequest } from "./AdapterCommandDialog";
-import {
-  AdapterSlot,
-  FooterControlSlot,
-  FooterMetricSlot,
-  TrackerSlot,
-  useAdapterSlot,
-  useFooterTrackers,
-} from "./AdapterSlots";
+import { ComposerTrackerRow, useAdapterSlot, useFooterTrackers } from "./AdapterSlots";
 import { useAdapterActionRunner } from "./adapterActions";
 import { adapterCommandError, adapterCommandName } from "./adapterIdentity";
 import { codeApi, type PromptMode } from "./api";
@@ -950,10 +943,7 @@ export function Composer({
                   : "flex-wrap",
               )}
             >
-              <FooterControlSlot sessionId={session.id} nowrap />
-              <TrackerSlot sessionId={session.id} />
-              <FooterMetricSlot sessionId={session.id} nowrap chip />
-              <AdapterSlot sessionId={session.id} placement="composer.pill" nowrap chip />
+              <ComposerTrackerRow sessionId={session.id} />
             </div>
           )}
 

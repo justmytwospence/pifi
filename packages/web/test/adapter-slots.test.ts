@@ -1,5 +1,6 @@
 import type { Panel } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
+import { composerRow } from "../src/features/code/AdapterSlots";
 import {
   adapterCommandError,
   adapterCommandFingerprint,
@@ -61,5 +62,56 @@ describe("session-scoped adapter contributions", () => {
     expect(adapterCommandError("/adapter:my-adapter:note", "adapter:my-adapter:note", 1)).toContain(
       "Remove attachments",
     );
+  });
+});
+
+describe("the row above the composer", () => {
+  const tracker = (
+    id: string,
+    role: "activity" | "control" | "metric",
+    order?: number,
+    status?: "running" | "error" | "idle",
+  ): Panel => ({
+    ...panel("one", "a", id),
+    contribution: {
+      id,
+      placement: "composer.tracker",
+      ...(order !== undefined ? { order } : {}),
+      tracker: { role, ...(status ? { status } : {}) },
+    },
+  });
+  const pill = (id: string, order?: number): Panel => ({
+    ...panel("one", "a", id),
+    contribution: { id, placement: "composer.pill", ...(order !== undefined ? { order } : {}) },
+  });
+  const ids = (trackers: Panel[], pills: Panel[]) =>
+    composerRow(trackers, pills).map((x) => x.panel.contribution?.id);
+
+  it("keeps controls, work, metrics and pills, the most urgent work first, without an order", () => {
+    expect(
+      ids(
+        [
+          tracker("metric", "metric"),
+          tracker("idle", "activity", undefined, "idle"),
+          tracker("failed", "activity", undefined, "error"),
+          tracker("mode", "control"),
+        ],
+        [pill("pill")],
+      ),
+    ).toEqual(["mode", "failed", "idle", "metric", "pill"]);
+  });
+
+  it("puts each item by its own order across kinds, even within one plugin", () => {
+    expect(
+      ids(
+        [
+          tracker("mode", "control", 5),
+          tracker("jobs", "activity", -10, "idle"),
+          tracker("cost", "metric", 0),
+          tracker("failed", "activity", 0, "error"),
+        ],
+        [pill("note", -20)],
+      ),
+    ).toEqual(["note", "jobs", "failed", "cost", "mode"]);
   });
 });

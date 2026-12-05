@@ -52,7 +52,7 @@ test("session-scoped slots, palette and namespaced form", async ({
     await expect(mobilePanels.locator("iframe")).toHaveCount(0);
     await backToChat(page);
   }
-  await expect(page.getByLabel("Adapter pills")).toContainText("Slots ready");
+  await expect(page.getByLabel("Trackers")).toContainText("Slots ready");
   // Contract v2: a tracker with its count and step, opening a checklist.
   const tracker = page.getByLabel("Trackers").getByRole("button", { name: /Slots tracker/ });
   await expect(tracker).toContainText("1/2");
@@ -64,7 +64,8 @@ test("session-scoped slots, palette and namespaced form", async ({
   await expect(detail.getByText("First step")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
-  await expect(page.getByTestId("notice-card")).toContainText("Slots custom card");
+  // Desktop ran /fixture-slots twice above, so there is a card per run: check the latest.
+  await expect(page.getByTestId("notice-card").last()).toContainText("Slots custom card");
   await expect(page.getByTestId("inspector").getByText("Hidden slots fixture")).toHaveCount(0);
   const composer = page.getByTestId("composer");
   const draft = composer.getByRole("textbox", { name: "Message to Pi" });
@@ -110,7 +111,7 @@ test("session-scoped slots, palette and namespaced form", async ({
   if (!mobile)
     await expect(page.getByLabel("Adapter footer")).not.toContainText("Recorded fixture action");
   await api("POST", `/api/sessions/${id}/prompt`, { text: "/fixture-slots-clear" });
-  await expect(page.getByLabel("Adapter pills")).toHaveCount(0);
+  await expect(page.getByLabel("Trackers").getByText("Slots ready")).toHaveCount(0);
   await expect(
     page.getByLabel("Trackers").getByRole("button", { name: /Slots tracker/ }),
   ).toHaveCount(0);

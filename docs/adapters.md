@@ -273,6 +273,8 @@ Statuses that no adapter presented (`onStatus` returning `true`) show as one tra
 
 The Status Footer colours items from these fields, with no extra contract (an explicit static colour and icon need `adapter.ui.v5`, below): a metric tracker (`role: "metric"`) gets a dot and text in the colour of its `status` (`ok` green, `attention` amber, `error` red), a `composer.pill` whose `node` is `text` takes the node's `tone`, and a `progress` node draws its `value` as a small bar (red when `status` is `error`). On the phone the footer is one line that scrolls sideways; on wider screens it wraps.
 
+**Priority.** Trackers of every role and `composer.pill`s share that row, ordered by each contribution's `order` first, like a nice value: lower comes first, the default is `0`, and the range is -1000 to 1000. On a phone the row scrolls, so what comes first is what shows without a swipe. Each contribution carries its own `order`, so one adapter can put its main state up front and its detail at the end. Items with the same `order` keep the default arrangement: controls, then work trackers with the most urgent `status` first (`error`, `running`, `attention`, `idle`, `ok`), then metrics, then pills, then by adapter and contribution ID. `order` is not new to the contract and needs no feature check: an older web app groups the row by kind and applies it within each kind.
+
 ### Logs, action effects and quiet chips (`adapter.ui.v3`)
 
 Check `supports(ctx, "adapter.ui.v3")` first; a host or client without it never sees these.
