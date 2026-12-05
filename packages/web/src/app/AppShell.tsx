@@ -14,7 +14,7 @@ import { useKeymapRuntime } from "../features/keymap/useKeymapRuntime";
 import { CommandPalette } from "../features/palette/CommandPalette";
 import { usePalette } from "../features/palette/registry";
 import { cn } from "../lib/cn";
-import { lockAxis } from "../lib/gestures";
+import { lockAxis, SLOP } from "../lib/gestures";
 import { usePrefs } from "../prefs";
 import { isIos, isStandalone } from "../push";
 import { syncClient } from "../sync/client";
@@ -448,8 +448,9 @@ function BottomNav() {
 }
 
 /**
- * Slide a finger along the tab bar to pick a tab, as in the iOS tab bar: the pill follows the
- * tab under the finger and lifting it opens that tab. A tap still works as a plain link.
+ * Swipe along the tab bar to move between tabs: the pill starts on the current tab and steps one
+ * tab in the swipe's direction per tab width travelled (at least one), wherever the finger is,
+ * and lifting it opens that tab. A tap still works as a plain link.
  */
 function useTabBarScrub(
   list: RefObject<HTMLUListElement | null>,
@@ -461,9 +462,19 @@ function useTabBarScrub(
   useEffect(() => {
     const root = list.current;
     if (hidden || !root) return;
-    let track: { x: number; y: number; scrubbing: boolean; index: number } | null = null;
+    let track: {
+      x: number;
+      y: number;
+      scrubbing: boolean;
+      origin: number;
+      index: number;
+    } | null = null;
     const tabs = () =>
       Array.from(root.children).filter((c): c is HTMLLIElement => c.tagName === "LI");
+    const activeIndex = () => {
+      const li = root.querySelector<HTMLElement>('[aria-current="page"]')?.closest("li");
+      return li ? tabs().indexOf(li as HTMLLIElement) : -1;
+    };
     const indexAt = (x: number) => {
       const lis = tabs();
       let best = -1;
@@ -490,10 +501,13 @@ function useTabBarScrub(
     };
     const onStart = (e: TouchEvent) => {
       const t = e.touches[0];
-      track =
-        e.touches.length === 1 && t
-          ? { x: t.clientX, y: t.clientY, scrubbing: false, index: -1 }
-          : null;
+      if (e.touches.length !== 1 || !t) {
+        track = null;
+        return;
+      }
+      const active = activeIndex();
+      const origin = active >= 0 ? active : indexAt(t.clientX);
+      track = { x: t.clientX, y: t.clientY, scrubbing: false, origin, index: origin };
     };
     const onMove = (e: TouchEvent) => {
       const t = e.touches[0];
@@ -508,7 +522,12 @@ function useTabBarScrub(
         track.scrubbing = true;
       }
       e.preventDefault();
-      const i = indexAt(t.clientX);
+      const lis = tabs();
+      const dx = t.clientX - track.x;
+      const step = lis.length > 0 ? root.clientWidth / lis.length : 1;
+      const travel = Math.max(0, Math.abs(dx) - SLOP);
+      const steps = Math.sign(dx) * Math.ceil(travel / step);
+      const i = Math.max(0, Math.min(lis.length - 1, track.origin + steps));
       if (i !== track.index) {
         track.index = i;
         moveThumb(i);
