@@ -41,9 +41,11 @@ export interface SwipeTabs {
   pane: (id: string) => { inert?: boolean; "data-pane-hidden"?: "" };
 }
 
-/** How a pager glides between panes, or back to rest. */
-const GLIDE = "transform 320ms cubic-bezier(0.22, 0.9, 0.3, 1)";
-const GLIDE_MS = 320;
+/** How a pager glides between panes, or back to rest: quick off the finger, soft landing. */
+const GLIDE_EASING = "cubic-bezier(0.2, 0.85, 0.3, 1)";
+const GLIDE_MS = 260;
+
+const shift = (dx: number) => `translate3d(${dx}px, 0, 0)`;
 
 function reducedMotion(): boolean {
   return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -76,48 +78,75 @@ export function useSwipeTabs(
     dx: number;
     axis: "x" | "y" | null;
     samples: { t: number; v: number }[];
+    /** Width of the swipe area, read once when the drag locks sideways. */
+    width: number;
+    /** Pager: where the track was when the finger caught it mid-glide (px). */
+    base: number;
   } | null>(null);
   const swallow = useRef(false);
   const prev = useRef(value);
   const idx = ids.indexOf(value);
   const on = enabled && ids.length >= 2 && idx >= 0;
 
-  const idleTimer = useRef(0);
-  /** Pager: how far (px) the track sits off its pane, while dragged or gliding. */
+  /** Pager: how far (px) the track sits off its pane, while dragged. */
   const offset = useRef(0);
+  const glide = useRef<Animation | null>(null);
   /**
-   * Pager: put the track `dx` px off the current pane, and glide from there to rest or hold it.
-   * At rest the track is placed by `left` with no transform: a transform would make it the
-   * containing block of the panes' fixed overlays (sheets, the full-screen diff).
+   * Pager: put the track `dx` px off the current pane, and hold it there or glide to rest.
+   * While it moves the track is its own compositor layer (`[data-paging]` sets will-change), so
+   * a move repaints nothing, and the glide is a Web Animation that runs off the main thread. At
+   * rest it is placed by `left` with no transform: a transform would make it the containing
+   * block of the panes' fixed overlays (sheets, the full-screen diff).
    */
   const place = (dx: number, motion: "hold" | "glide" | "jump") => {
     const el = innerRef.current;
     if (!el || idx < 0) return;
-    window.clearTimeout(idleTimer.current);
-    el.style.left = `${-idx * 100}%`;
-    // Every pane shows while the track moves; at rest only the current one does.
-    el.dataset.paging = "";
+    const left = `${-idx * 100}%`;
+    if (el.style.left !== left) el.style.left = left;
+    glide.current?.cancel();
+    glide.current = null;
     const rest = () => {
       offset.current = 0;
-      el.style.transition = "";
       el.style.transform = "";
+      // Every pane shows while the track moves; at rest only the current one does.
       delete el.dataset.paging;
     };
+    if (motion === "jump" || (motion === "glide" && (dx === 0 || reducedMotion()))) {
+      rest();
+      return;
+    }
+    if (!("paging" in el.dataset)) el.dataset.paging = "";
     if (motion === "hold") {
       offset.current = dx;
-      el.style.transition = "none";
-      el.style.transform = `translateX(${dx}px)`;
-    } else if (motion === "glide" && dx !== 0 && !reducedMotion()) {
-      el.style.transition = "none";
-      el.style.transform = `translateX(${dx}px)`;
-      el.getBoundingClientRect(); // start from there
-      offset.current = 0;
-      el.style.transition = GLIDE;
-      el.style.transform = "translateX(0px)";
-      idleTimer.current = window.setTimeout(rest, GLIDE_MS + 30);
-    } else rest();
+      el.style.transform = shift(dx);
+      return;
+    }
+    offset.current = 0;
+    el.style.transform = shift(0);
+    if (typeof el.animate !== "function") return rest();
+    const a = el.animate([{ transform: shift(dx) }, { transform: shift(0) }], {
+      duration: GLIDE_MS,
+      easing: GLIDE_EASING,
+    });
+    glide.current = a;
+    a.onfinish = () => {
+      if (glide.current === a) {
+        glide.current = null;
+        rest();
+      }
+    };
   };
-  useLayoutEffect(() => () => window.clearTimeout(idleTimer.current), []);
+  /** Pager: where a running glide has the track now (px off its pane), to pick it up there. */
+  const gliding = (): number => {
+    const el = innerRef.current;
+    if (!el || !glide.current) return 0;
+    try {
+      return new DOMMatrixReadOnly(getComputedStyle(el).transform).m41;
+    } catch {
+      return 0;
+    }
+  };
+  useLayoutEffect(() => () => glide.current?.cancel(), []);
 
   // Pager: glide to the new pane from wherever the track was (the finger's release point, or
   // the old pane after a tap on a tab); a change of panes alone (one added) just moves it.
@@ -170,7 +199,7 @@ export function useSwipeTabs(
     window.setTimeout(() => {
       swallow.current = false;
     }, 50);
-    const width = (e.currentTarget as HTMLElement).offsetWidth || 320;
+    const width = d.width;
     const step = e.type === "pointercancel" ? 0 : pageResult(d.dx, velocity(d.samples), width);
     const next = ids[idx + step];
     if (step === -1 && idx === 0 && onBeforeFirst) {
@@ -178,12 +207,14 @@ export function useSwipeTabs(
       haptic();
       if (el) {
         el.style.transition = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
-        el.style.transform = `translateX(${width}px)`;
+        el.style.transform = pager ? shift(width) : `translateX(${width}px)`;
       }
       window.setTimeout(() => {
         onBeforeFirst();
-        if (pager) place(0, "jump");
-        else if (el) {
+        if (pager) {
+          if (el) el.style.transition = "";
+          place(0, "jump");
+        } else if (el) {
           el.style.transition = "none";
           el.style.transform = "";
         }
@@ -222,6 +253,8 @@ export function useSwipeTabs(
           dx: 0,
           axis: null,
           samples: [],
+          width: 320,
+          base: 0,
         };
       },
       onPointerMove(e) {
@@ -236,16 +269,19 @@ export function useSwipeTabs(
             return;
           }
           (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+          // Read layout once here, not on every move (a read after a write forces a layout).
+          d.width = (e.currentTarget as HTMLElement).offsetWidth || 320;
+          if (pager) d.base = gliding();
         }
         d.dx = dx;
         d.samples.push({ t: e.timeStamp, v: dx });
         d.samples = d.samples.slice(-12);
         const el = innerRef.current;
         if (!el) return;
-        const width = (e.currentTarget as HTMLElement).offsetWidth || 320;
+        const width = d.width;
         const hasNeighbor = dx < 0 ? idx < ids.length - 1 : idx > 0 || !!onBeforeFirst;
         const shown = hasNeighbor ? dx : rubberBand(dx, width) * 0.4;
-        if (pager) place(shown, "hold");
+        if (pager) place(d.base + shown, "hold");
         else {
           el.style.transition = "none";
           el.style.transform = `translateX(${shown}px)`;

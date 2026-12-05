@@ -433,6 +433,11 @@ html[data-density="comfortable"] {
     width: 100%;
     min-width: 0;
   }
+  /* Its own compositor layer only while it moves: at rest a layer (like a transform) would
+     make it the containing block of the panes' fixed overlays. */
+  .pifi-pager[data-paging] {
+    will-change: transform;
+  }
   .pifi-pager:not([data-paging]) > [data-pane-hidden] {
     visibility: hidden;
   }

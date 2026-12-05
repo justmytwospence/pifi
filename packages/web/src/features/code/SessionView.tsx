@@ -8,7 +8,7 @@ import {
   SquareKanban,
   SquareTerminal,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
 import { backLinkClick, useBackTo } from "../../app/useBackTo";
@@ -412,7 +412,9 @@ export function MobileSession({
   );
   // A pane shows once visited and stays mounted; its neighbours mount too, so a swipe reveals
   // them as the finger moves.
-  const at = swipeIds.indexOf(tab);
+  // Neighbours of a deferred tab: mounting one waits for an idle moment, not the swipe's frame.
+  const settledTab = useDeferredValue(tab);
+  const at = swipeIds.indexOf(settledTab);
   const mounted = (t: MobileTab) =>
     tab === t || visited.has(t) || Math.abs(swipeIds.indexOf(t) - at) === 1;
   const scopes = useSyncStore((st) => st.scopes);
