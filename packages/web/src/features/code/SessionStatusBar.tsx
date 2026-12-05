@@ -106,17 +106,21 @@ export function SessionStatusBar({
           data-kind={status.kind}
           role={status.tone === "danger" ? "alert" : "status"}
           className={cn(
-            "flex max-w-full min-w-0 items-center gap-2 rounded-2xl border py-1 pr-1 pl-3 text-xs",
+            // A long message takes its own line and its link and buttons wrap below it, so the
+            // text never shrinks to a one-letter column on a phone.
+            "flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-2xl border py-1 pr-1 pl-3 text-xs",
             !(act && run) && "pr-3",
             tone.row,
           )}
         >
-          {status.pending ? (
-            <Spinner className={cn("size-4 shrink-0", tone.icon)} />
-          ) : (
-            <Icon aria-hidden className={cn("size-3.5 shrink-0", tone.icon)} />
-          )}
-          <span className="min-w-0 break-words">{status.text}</span>
+          <span className="flex min-w-0 flex-1 items-start gap-2 py-0.5">
+            {status.pending ? (
+              <Spinner className={cn("size-4 shrink-0", tone.icon)} />
+            ) : (
+              <Icon aria-hidden className={cn("mt-px size-3.5 shrink-0", tone.icon)} />
+            )}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{status.text}</span>
+          </span>
           {status.link && (
             <TextLink to={status.link.to} size="xs" className="shrink-0">
               {status.link.label}
