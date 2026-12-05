@@ -417,6 +417,25 @@ html[data-density="comfortable"] {
   .pifi-slide-from-left {
     animation: pifi-slide-from-left 180ms ease-out;
   }
+  /* Panes side by side in a track that useSwipeTabs (pager mode) slides: each is one full
+     width, and only the current one shows at rest (while the track moves, all do). */
+  .pifi-pager {
+    display: flex;
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    position: relative;
+    /* Sideways drags are the swipe's, also where a touch falls through an inert pane mid-glide. */
+    touch-action: pan-y;
+  }
+  .pifi-pager > * {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .pifi-pager:not([data-paging]) > [data-pane-hidden] {
+    visibility: hidden;
+  }
   /* A row that scrolls sideways without a visible scrollbar (chips, the phone footer). */
   .pifi-scroll-x {
     overflow-x: auto;

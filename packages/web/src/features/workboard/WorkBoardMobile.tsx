@@ -6,7 +6,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Sheet } from "../../components/ui/Overlay";
 import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { CardsLoading } from "../../components/ui/states";
-import { Tabs } from "../../components/ui/Tabs";
+import { panelId, Tabs, tabId } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { useFilter } from "../../prefs";
@@ -43,6 +43,9 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
     board.columns.map((c) => c.id),
     column?.id ?? "",
     (tab) => setPrefs({ tab }),
+    true,
+    undefined,
+    true,
   );
   const n =
     (board.scope ? 1 : 0) +
@@ -139,32 +142,54 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
         <section
           aria-label="Board cards"
           data-board-column-root
-          data-scroll-root
           tabIndex={-1}
           {...swipe.bind}
-          // The cards scroll on their own, under a header that stays put (as the session list does).
-          className="flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col overflow-x-clip overflow-y-auto overscroll-contain px-3 pt-3 pb-[calc(var(--shell-bottom,0px)+0.75rem)]"
+          // The columns sit side by side and slide with the finger; each scrolls on its own,
+          // under a header that stays put (as the session list does).
+          className="flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col overflow-clip"
         >
-          <div ref={swipe.innerRef} className="min-h-full flex-1">
-            <BoardStartNotice board={board} className="mb-2" />
-            {!board.hydrated ? (
-              <CardsLoading label="Loading the board…" />
-            ) : board.total === 0 ? (
-              <BoardEmpty board={board} />
-            ) : !column || column.cards.length === 0 ? (
-              <div className="flex flex-col items-center gap-1 px-6 pt-16 text-center">
-                <p className="text-sm font-medium">Nothing in {column?.label ?? "this column"}</p>
-                <p className="text-xs text-muted">Swipe sideways for the other columns.</p>
+          <BoardStartNotice board={board} className="mx-3 mt-3 -mb-1" />
+          <div ref={swipe.innerRef} className="pifi-pager min-h-0 flex-1">
+            {board.columns.length === 0 && (
+              <div className="min-h-0 overflow-y-auto px-3 pt-3">
+                {board.hydrated ? (
+                  <BoardEmpty board={board} />
+                ) : (
+                  <CardsLoading label="Loading the board…" />
+                )}
               </div>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {column.cards.map((card) => (
-                  <li key={card.key}>
-                    <WorkCard card={card} board={board} column={column} phone />
-                  </li>
-                ))}
-              </ul>
             )}
+            {board.columns.map((c) => (
+              <div
+                key={c.id}
+                role="tabpanel"
+                id={panelId("work-tab", c.id)}
+                aria-labelledby={tabId("work-tab", c.id)}
+                data-board-lane={c.id}
+                data-scroll-root
+                {...swipe.pane(c.id)}
+                className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain px-3 pt-3 pb-[calc(var(--shell-bottom,0px)+0.75rem)]"
+              >
+                {!board.hydrated ? (
+                  c.id === column?.id && <CardsLoading label="Loading the board…" />
+                ) : board.total === 0 ? (
+                  c.id === column?.id && <BoardEmpty board={board} />
+                ) : c.cards.length === 0 ? (
+                  <div className="flex flex-col items-center gap-1 px-6 pt-16 text-center">
+                    <p className="text-sm font-medium">Nothing in {c.label}</p>
+                    <p className="text-xs text-muted">Swipe sideways for the other columns.</p>
+                  </div>
+                ) : (
+                  <ul className="flex flex-col gap-2">
+                    {c.cards.map((card) => (
+                      <li key={card.key}>
+                        <WorkCard card={card} board={board} column={c} phone />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
           </div>
         </section>
       )}

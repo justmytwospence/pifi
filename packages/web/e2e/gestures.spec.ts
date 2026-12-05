@@ -125,6 +125,29 @@ test.describe("phone gestures", () => {
     await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
   });
 
+  test("the next Board column slides in beside the current one", async ({ page, signIn }) => {
+    await signIn();
+    await page.goto("/board");
+    await page.getByRole("tab").first().tap();
+    const next = page.locator("[data-board-lane]").nth(1);
+    await expect(next).toBeHidden();
+    const cdp = await page.context().newCDPSession(page);
+    const at = (x: number) => [{ x, y: 650, id: 0 }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(330) });
+    for (let x = 320; x >= 180; x -= 10) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(x) });
+    }
+    // Mid-swipe the next column is on screen, its left edge 150 px in from the right.
+    await expect(next).toBeVisible();
+    const width = page.viewportSize()!.width;
+    const x = (await next.boundingBox())!.x;
+    expect(x).toBeGreaterThan(width - 200);
+    expect(x).toBeLessThan(width - 100);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect.poll(async () => (await next.boundingBox())?.x).toBe(0);
+  });
+
   test("More > Edit moves a page into the bottom bar", async ({ page, signIn }) => {
     await signIn();
     await page.goto("/more");

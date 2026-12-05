@@ -37,12 +37,26 @@ export interface SwipeTabs {
   innerRef: RefObject<HTMLDivElement | null>;
   /** Pass to the tab strip so its indicator follows the finger. */
   progress: SwipeProgress;
+  /** Pager mode: spread on each pane of the track (inert and hidden unless shown). */
+  pane: (id: string) => { inert?: boolean; "data-pane-hidden"?: "" };
+}
+
+/** How a pager glides between panes, or back to rest. */
+const GLIDE = "transform 320ms cubic-bezier(0.22, 0.9, 0.3, 1)";
+const GLIDE_MS = 320;
+
+function reducedMotion(): boolean {
+  return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
 /**
  * Swipe sideways to move to the neighbouring tab (touch and pen only). The content follows the
  * finger, resists at the first and last tab, and slides in from the side it came from; a tap on
  * a tab slides the same way.
+ *
+ * With `pager`, `innerRef` is a track holding one full-width pane per id, in order (give it the
+ * `pifi-pager` class, and spread `pane(id)` on each pane): the panes sit side by side, the
+ * neighbour comes into view with the finger, and a change of tab glides the track across.
  */
 export function useSwipeTabs(
   ids: string[],
@@ -51,6 +65,7 @@ export function useSwipeTabs(
   enabled = true,
   /** Swiping right on the first tab runs this (e.g. back to the list), instead of resisting. */
   onBeforeFirst?: () => void,
+  pager = false,
 ): SwipeTabs {
   const innerRef = useRef<HTMLDivElement>(null);
   const [progress] = useState(createSwipeProgress);
@@ -67,16 +82,67 @@ export function useSwipeTabs(
   const idx = ids.indexOf(value);
   const on = enabled && ids.length >= 2 && idx >= 0;
 
+  const idleTimer = useRef(0);
+  /** Pager: how far (px) the track sits off its pane, while dragged or gliding. */
+  const offset = useRef(0);
+  /**
+   * Pager: put the track `dx` px off the current pane, and glide from there to rest or hold it.
+   * At rest the track is placed by `left` with no transform: a transform would make it the
+   * containing block of the panes' fixed overlays (sheets, the full-screen diff).
+   */
+  const place = (dx: number, motion: "hold" | "glide" | "jump") => {
+    const el = innerRef.current;
+    if (!el || idx < 0) return;
+    window.clearTimeout(idleTimer.current);
+    el.style.left = `${-idx * 100}%`;
+    // Every pane shows while the track moves; at rest only the current one does.
+    el.dataset.paging = "";
+    const rest = () => {
+      offset.current = 0;
+      el.style.transition = "";
+      el.style.transform = "";
+      delete el.dataset.paging;
+    };
+    if (motion === "hold") {
+      offset.current = dx;
+      el.style.transition = "none";
+      el.style.transform = `translateX(${dx}px)`;
+    } else if (motion === "glide" && dx !== 0 && !reducedMotion()) {
+      el.style.transition = "none";
+      el.style.transform = `translateX(${dx}px)`;
+      el.getBoundingClientRect(); // start from there
+      offset.current = 0;
+      el.style.transition = GLIDE;
+      el.style.transform = "translateX(0px)";
+      idleTimer.current = window.setTimeout(rest, GLIDE_MS + 30);
+    } else rest();
+  };
+  useLayoutEffect(() => () => window.clearTimeout(idleTimer.current), []);
+
+  // Pager: glide to the new pane from wherever the track was (the finger's release point, or
+  // the old pane after a tap on a tab); a change of panes alone (one added) just moves it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: place reads the current idx
+  useLayoutEffect(() => {
+    if (!pager) return;
+    const from = ids.indexOf(prev.current);
+    const changed = prev.current !== value;
+    prev.current = value;
+    const width = innerRef.current?.parentElement?.offsetWidth ?? 0;
+    if (changed && from >= 0 && idx >= 0) place(offset.current + (idx - from) * width, "glide");
+    else place(0, "jump");
+  }, [pager, value, idx]);
+
   // Slide the new tab in from the side it came from.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of tab animates
   useLayoutEffect(() => {
+    if (pager) return;
     const from = ids.indexOf(prev.current);
     prev.current = value;
     const el = innerRef.current;
     if (!el || from < 0 || idx < 0 || from === idx) return;
     el.style.transition = "";
     el.style.transform = "";
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (reducedMotion()) return;
     const dir = idx > from ? 1 : -1;
     el.animate?.(
       [
@@ -88,6 +154,7 @@ export function useSwipeTabs(
   }, [value]);
 
   const settle = () => {
+    if (pager) return place(offset.current, "glide");
     const el = innerRef.current;
     if (!el) return;
     el.style.transition = "transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1)";
@@ -115,14 +182,16 @@ export function useSwipeTabs(
       }
       window.setTimeout(() => {
         onBeforeFirst();
-        if (el) {
+        if (pager) place(0, "jump");
+        else if (el) {
           el.style.transition = "none";
           el.style.transform = "";
         }
       }, 180);
     } else if (step !== 0 && next !== undefined) {
       const el = innerRef.current;
-      if (el) {
+      // A pager glides on from where the finger left it (the effect on the new value).
+      if (el && !pager) {
         el.style.transition = "none";
         el.style.transform = "";
       }
@@ -134,6 +203,7 @@ export function useSwipeTabs(
   return {
     innerRef,
     progress,
+    pane: (id) => (id === value ? {} : { inert: true, "data-pane-hidden": "" }),
     bind: {
       onPointerUp: up,
       onPointerCancel: up,
@@ -172,11 +242,15 @@ export function useSwipeTabs(
         d.samples = d.samples.slice(-12);
         const el = innerRef.current;
         if (!el) return;
+        const width = (e.currentTarget as HTMLElement).offsetWidth || 320;
         const hasNeighbor = dx < 0 ? idx < ids.length - 1 : idx > 0 || !!onBeforeFirst;
-        const shown = hasNeighbor ? dx : rubberBand(dx, el.offsetWidth || 320) * 0.4;
-        el.style.transition = "none";
-        el.style.transform = `translateX(${shown}px)`;
-        if (hasNeighbor) progress.emit(-dx / (el.offsetWidth || 320));
+        const shown = hasNeighbor ? dx : rubberBand(dx, width) * 0.4;
+        if (pager) place(shown, "hold");
+        else {
+          el.style.transition = "none";
+          el.style.transform = `translateX(${shown}px)`;
+        }
+        if (hasNeighbor) progress.emit(-dx / width);
       },
       onClickCapture(e) {
         if (swallow.current) {

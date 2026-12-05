@@ -408,7 +408,13 @@ export function MobileSession({
     (t) => setTab(t as MobileTab),
     tab !== "terminal",
     back,
+    true,
   );
+  // A pane shows once visited and stays mounted; its neighbours mount too, so a swipe reveals
+  // them as the finger moves.
+  const at = swipeIds.indexOf(tab);
+  const mounted = (t: MobileTab) =>
+    tab === t || visited.has(t) || Math.abs(swipeIds.indexOf(t) - at) === 1;
   const scopes = useSyncStore((st) => st.scopes);
   const menuItems: MenuItem[] = [
     ...(github.snapshot?.pullRequest
@@ -568,92 +574,93 @@ export function MobileSession({
             </header>
           )}
         </div>
-        <div ref={swipe.innerRef} {...swipe.bind} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <section
-            data-testid="conversation"
-            aria-label="Chat"
-            hidden={tab !== "chat"}
-            className="relative flex min-h-0 min-w-0 flex-1 flex-col"
-          >
-            <Transcript
-              sessionId={session.id}
-              onQuote={d.onQuote}
-              onComment={d.onComment}
-              interactionReadOnly={interactionReadOnly(ctx)}
-              focusInteractionId={focusInteractionId}
-              active={tab === "chat" && !full}
-              hidden={full}
-              jumpToEntry={tree.jumpToEntry}
-              bottomInset={composerHeight}
-              footer={<SessionStatusBar ctx={ctx} actions={actions} />}
-            />
-            <div
-              data-no-swipe
-              ref={composerRef}
-              className={cn("absolute inset-x-0 bottom-0 z-10 flex flex-col", full && "top-0")}
+        {/* Chat and the panel's tabs sit side by side, in swipe order; the track slides. */}
+        <div
+          {...swipe.bind}
+          hidden={tab === "terminal"}
+          className="relative flex min-h-0 min-w-0 flex-1 touch-pan-y overflow-clip"
+        >
+          <div ref={swipe.innerRef} className="pifi-pager min-h-0">
+            <section
+              data-testid="conversation"
+              aria-label="Chat"
+              {...swipe.pane("chat")}
+              className="relative flex min-h-0 flex-col"
             >
-              <Composer
-                ctx={ctx}
-                draft={d.draft}
-                setDraft={d.setDraft}
-                clearDraft={d.clearDraft}
-                replyNotes={d.replyNotes}
-                mobile
-                suggestion={d.suggestion}
-                stop={{
-                  can: actions.canStop,
-                  busy: actions.busy.stop,
-                  request: actions.requestStop,
-                }}
-                dockSize={dock.size}
-                answering={answering}
-                onOpenComposer={openComposer}
-                dock={({ collapsed }) => (
-                  <RequestDock
-                    dock={dock}
-                    readOnlyReason={interactionReadOnly(ctx)}
-                    collapsed={collapsed}
-                    mobile
-                  />
-                )}
+              <Transcript
+                sessionId={session.id}
+                onQuote={d.onQuote}
+                onComment={d.onComment}
+                interactionReadOnly={interactionReadOnly(ctx)}
+                focusInteractionId={focusInteractionId}
+                active={tab === "chat" && !full}
+                hidden={full}
+                jumpToEntry={tree.jumpToEntry}
+                bottomInset={composerHeight}
+                footer={<SessionStatusBar ctx={ctx} actions={actions} />}
               />
-            </div>
-          </section>
-          <section
-            aria-label="Changes"
-            hidden={tab !== "changes"}
-            className="relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
-          >
-            {(tab === "changes" || visited.has("changes")) && <MobileChanges ctx={ctx} />}
-          </section>
-          <section
-            aria-label="PR"
-            hidden={tab !== "pr"}
-            className="relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-3"
-          >
-            {(tab === "pr" || visited.has("pr")) && (
-              <PullRequest ctx={ctx} state={github} active={tab === "pr"} />
+              <div
+                data-no-swipe
+                ref={composerRef}
+                className={cn("absolute inset-x-0 bottom-0 z-10 flex flex-col", full && "top-0")}
+              >
+                <Composer
+                  ctx={ctx}
+                  draft={d.draft}
+                  setDraft={d.setDraft}
+                  clearDraft={d.clearDraft}
+                  replyNotes={d.replyNotes}
+                  mobile
+                  suggestion={d.suggestion}
+                  stop={{
+                    can: actions.canStop,
+                    busy: actions.busy.stop,
+                    request: actions.requestStop,
+                  }}
+                  dockSize={dock.size}
+                  answering={answering}
+                  onOpenComposer={openComposer}
+                  dock={({ collapsed }) => (
+                    <RequestDock
+                      dock={dock}
+                      readOnlyReason={interactionReadOnly(ctx)}
+                      collapsed={collapsed}
+                      mobile
+                    />
+                  )}
+                />
+              </div>
+            </section>
+            <section
+              aria-label="Changes"
+              {...swipe.pane("changes")}
+              className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain"
+            >
+              {mounted("changes") && <MobileChanges ctx={ctx} />}
+            </section>
+            {swipeIds.includes("pr") && (
+              <section
+                aria-label="PR"
+                {...swipe.pane("pr")}
+                className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3"
+              >
+                {mounted("pr") && <PullRequest ctx={ctx} state={github} active={tab === "pr"} />}
+              </section>
             )}
-          </section>
-          <section
-            aria-label="Terminal"
-            hidden={tab !== "terminal"}
-            className="relative min-h-0 min-w-0 flex-1"
-          >
-            {(tab === "terminal" || visited.has("terminal")) && tab === "terminal" && (
-              <TerminalView session={session} />
-            )}
-          </section>
-          <section
-            aria-label="Details"
-            hidden={tab !== "details"}
-            className="relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
-          >
-            {(tab === "details" || visited.has("details")) && (
-              <MobileDetails ctx={ctx} actions={actions} github={github} />
-            )}
-          </section>
+            <section
+              aria-label="Details"
+              {...swipe.pane("details")}
+              className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain"
+            >
+              {mounted("details") && <MobileDetails ctx={ctx} actions={actions} github={github} />}
+            </section>
+          </div>
         </div>
+        {tab === "terminal" && (
+          <section aria-label="Terminal" className="relative min-h-0 min-w-0 flex-1">
+            <TerminalView session={session} />
+          </section>
+        )}
         <Sheet open={infoOpen} onClose={() => setInfoOpen(false)} title="Session details">
           <p className="mb-3 text-sm font-medium break-words">{session.title}</p>
           <SessionFacts ctx={ctx} />
