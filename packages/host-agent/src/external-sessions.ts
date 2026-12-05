@@ -1,4 +1,5 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 import { type EnrollMeta, metaPath, readEnrollMeta, socketDirs } from "@pifi/pi-runtime";
 import type { Logger } from "./logger.js";
@@ -7,6 +8,26 @@ import type { SessionSupervisor } from "./supervisor.js";
 const SOCKET = /^ext-[0-9a-f]{8}\.sock$/;
 /** A socket without readable meta this long is a leftover. */
 const STALE_MS = 60_000;
+
+/**
+ * Whether anything listens on `path`. Only a refused or missing socket counts as dead: a live Pi
+ * that is slow to accept is never removed.
+ */
+export function listening(path: string, timeoutMs = 1000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = createConnection(path);
+    const done = (alive: boolean) => {
+      clearTimeout(timer);
+      s.destroy();
+      resolve(alive);
+    };
+    const timer = setTimeout(() => done(true), timeoutMs);
+    s.once("connect", () => done(true));
+    s.once("error", (err: NodeJS.ErrnoException) =>
+      done(!["ECONNREFUSED", "ENOENT", "ENOTSOCK"].includes(err.code ?? "")),
+    );
+  });
+}
 
 /**
  * Finds Pi processes the user started that enrolled through an `ext-*.sock` in this agent's
@@ -23,6 +44,8 @@ export class ExternalSessionWatcher {
       runtimeDir: string;
       log: Logger;
       intervalMs?: number;
+      /** Whether something listens on an enrolment socket (tests replace the real probe). */
+      listening?: (path: string) => Promise<boolean>;
     },
   ) {}
 
@@ -83,6 +106,13 @@ export class ExternalSessionWatcher {
         this.remove(path);
         return;
       }
+    }
+    // A live Pi can leave an old socket behind (one that predates a reload or a session switch):
+    // nothing listens on it, so adopting it would only fail again on every scan.
+    if (!(await (this.opts.listening ?? listening)(path))) {
+      this.opts.log.info({ socketPath: path, pid: meta.pid }, "removed a dead enrolment socket");
+      this.remove(path);
+      return;
     }
     try {
       const result = await this.opts.supervisor.adoptExternal(path, meta);

@@ -7,15 +7,20 @@ import { ExternalSessionWatcher } from "../src/external-sessions.js";
 import { silentLogger } from "../src/logger.js";
 
 let dir: string;
+/** Sockets something listens on (the watcher's probe is replaced). */
+let live: Set<string>;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "sy-ext-w-"));
   mkdirSync(join(dir, "runtime"));
+  live = new Set();
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function enrol(name: string, meta: Partial<EnrollMeta> | null) {
+/** An enrolment socket; `listen` makes it a live one, else nothing listens on it. */
+async function enrol(name: string, meta: Partial<EnrollMeta> | null, listen = true) {
   const sock = join(dir, "runtime", name);
   writeFileSync(sock, "");
+  if (listen) live.add(sock);
   if (meta)
     writeFileSync(
       `${sock}.json`,
@@ -44,13 +49,14 @@ function watcher(inUse = new Set<string>()) {
     supervisor,
     runtimeDir: join(dir, "runtime"),
     log: silentLogger(),
+    listening: async (p) => live.has(p),
   });
   return { w, supervisor };
 }
 
 describe("ExternalSessionWatcher", () => {
   it("adopts an enrolled Pi once", async () => {
-    const sock = enrol("ext-0000abcd.sock", {});
+    const sock = await enrol("ext-0000abcd.sock", {});
     const { w, supervisor } = watcher();
     await w.scan();
     await w.scan();
@@ -61,17 +67,17 @@ describe("ExternalSessionWatcher", () => {
   });
 
   it("ignores holder sockets and other files", async () => {
-    enrol("term-0000abcd.sock", {});
-    enrol("ext-nothex!.sock", {});
+    await enrol("term-0000abcd.sock", {});
+    await enrol("ext-nothex!.sock", {});
     const { w, supervisor } = watcher();
     await w.scan();
     expect(supervisor.adoptExternal).not.toHaveBeenCalled();
   });
 
   it("removes the socket of a Pi that is gone, and stale sockets without meta", async () => {
-    const dead = enrol("ext-0000dead.sock", { pid: 2 ** 22 + 12345 });
-    const bare = enrol("ext-0000beef.sock", null);
-    const fresh = enrol("ext-0000f00d.sock", null);
+    const dead = await enrol("ext-0000dead.sock", { pid: 2 ** 22 + 12345 });
+    const bare = await enrol("ext-0000beef.sock", null, false);
+    const fresh = await enrol("ext-0000f00d.sock", null, false);
     const old = new Date(Date.now() - 120_000);
     utimesSync(bare, old, old);
     const { w, supervisor } = watcher();
@@ -80,6 +86,17 @@ describe("ExternalSessionWatcher", () => {
     expect(existsSync(`${dead}.json`)).toBe(false);
     expect(existsSync(bare)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
+    expect(supervisor.adoptExternal).not.toHaveBeenCalled();
+  });
+
+  it("removes a socket nothing listens on, even while its Pi still runs", async () => {
+    // A socket left behind: its Pi still runs, but nothing listens on it.
+    const stale = await enrol("ext-0000c0de.sock", {}, false);
+    const { w, supervisor } = watcher();
+    await w.scan();
+    await w.scan();
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(`${stale}.json`)).toBe(false);
     expect(supervisor.adoptExternal).not.toHaveBeenCalled();
   });
 });
