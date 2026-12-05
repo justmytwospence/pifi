@@ -17,9 +17,9 @@
  *
  * Enrolled mode: loaded into a Pi the user started themselves (no `PIFI_CONTROL_SOCKET`),
  * the extension plays the holder's part instead. It listens on an `ext-*.sock` in the host
- * agent's runtime directory, and the host attaches to it like to a holder. The terminal stays the
- * user's: no agent tools or policy hooks, no remote answers to the editor, and `shutdown` never
- * quits Pi. See `enroll.ts`.
+ * agent's runtime directory, and the host attaches to it like to a holder. It gets PiFi's agent
+ * tools and message delivery. The terminal stays the user's: no policy hooks, no remote answers to the editor, and
+ * `shutdown` never quits Pi. See `enroll.ts`.
  */
 import { randomUUID } from "node:crypto";
 import { chmodSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -224,8 +224,8 @@ export default function pifiTerminal(pi: any): void {
     appendEntry: (customType, data) => pi.appendEntry(customType, data),
     mode: "terminal",
     getCapabilities: () => ({
-      agentTools: !enrolled,
-      messageDelivery: !enrolled,
+      agentTools: true,
+      messageDelivery: true,
       editorDraftGuard: (() => {
         try {
           return typeof ctx?.ui?.getEditorText?.() === "string";
@@ -243,17 +243,16 @@ export default function pifiTerminal(pi: any): void {
     return resourceSnapshot(pi, ctx, nativeDialogs + pending.size);
   });
   snapshotRegistered = true;
-  // A Pi the user started is theirs: no PiFi tools, policy hooks or message delivery.
+  // A Pi the user started gets the agent tools and messages, but no policy hooks: they would
+  // block its tools whenever the coordinator is unreachable (docs/policies.md).
   toolPolicy = enrolled ? false : installPolicyHooks(pi, channel);
-  if (!enrolled) registerAgentTools(pi, channel);
-  const delivery = enrolled
-    ? null
-    : createMessageDelivery(pi, {
-        channel,
-        getContext: () => ctx,
-        isDialogOpen: () => nativeDialogs > 0 || pending.size > 0,
-        mode: "terminal",
-      });
+  registerAgentTools(pi, channel);
+  const delivery = createMessageDelivery(pi, {
+    channel,
+    getContext: () => ctx,
+    isDialogOpen: () => nativeDialogs > 0 || pending.size > 0,
+    mode: "terminal",
+  });
   const backlog: string[] = [];
   let gap = false;
 
@@ -1290,7 +1289,7 @@ export default function pifiTerminal(pi: any): void {
     });
     snapshotRegistered = false;
     removeSnapshot();
-    delivery?.close();
+    delivery.close();
     channel.close();
     delete g[LOADED];
     if (enrolled && event?.reason === "reload" && enrolledServer) {

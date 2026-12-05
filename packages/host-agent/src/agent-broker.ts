@@ -98,8 +98,8 @@ export interface AgentBrokerSession {
   /** Authoritative launch record, never a tool argument. A true value is latched until close. */
   readonly policyRequired: boolean;
   /**
-   * A Pi the user started and enrolled: it binds locally (no agent tools, no policy), like a
-   * session on a coordinator without agent requests, and shows as unprotected.
+   * A Pi the user started and enrolled: it binds with the coordinator for agent tools and message
+   * delivery, but never for policies, and shows as unprotected.
    */
   readonly external?: boolean;
   /** Resolve/verify the original host launch cwd and workspace root, never hello/tool fields. */
@@ -560,9 +560,10 @@ export class AgentBrokerHandle {
     this.check(generation, signal);
     const link = this.broker.link;
     let bind: z.infer<typeof BindResult>;
-    if (!link.negotiatedFeatures.has("agentRequests.v1") || this.session.external) {
-      // Old coordinator, or a Pi the user started: disable the agent features explicitly; do
-      // not emit an unknown global frame or bind it to coordinator policy.
+    const enrolled = this.session.external === true;
+    if (!link.negotiatedFeatures.has("agentRequests.v1")) {
+      // Old coordinator: disable the agent features explicitly; do not emit an unknown global
+      // frame or bind it to coordinator policy.
       bind = {
         version: 1,
         sessionId: this.sessionId,
@@ -574,7 +575,12 @@ export class AgentBrokerHandle {
       };
     } else {
       let policyBoundary: HostPolicyBoundary | undefined;
-      if (link.negotiatedFeatures.has("policies.v1") && hello.capabilities.toolPolicy) {
+      // A Pi the user started is never bound to policy, but pins its boundary too: the
+      // coordinator checks its agent tool calls against `request`-phase rules.
+      if (
+        link.negotiatedFeatures.has("policies.v1") &&
+        (enrolled || hello.capabilities.toolPolicy)
+      ) {
         this.check(generation, signal);
         try {
           const boundary = await this.withSignal(this.session.getPolicyBoundary(), signal);
@@ -584,10 +590,12 @@ export class AgentBrokerHandle {
           policyBoundary = parsed.data;
         } catch {
           this.check(generation, signal);
-          throw new PiFiError(
-            "forbidden",
-            "Cannot verify workspace boundary for policy enforcement.",
-          );
+          // Without a boundary an enrolled Pi still binds; its tool calls then report it.
+          if (!enrolled)
+            throw new PiFiError(
+              "forbidden",
+              "Cannot verify workspace boundary for policy enforcement.",
+            );
         }
       }
       this.check(generation, signal);
@@ -604,6 +612,7 @@ export class AgentBrokerHandle {
           capabilities: { ...hello.capabilities },
           policyRequired: this.required,
           ...(policyBoundary === undefined ? {} : { policyBoundary }),
+          ...(enrolled ? { enrolled: true } : {}),
         },
         { context: { ...hello.context }, signal, timeoutMs: this.remaining(deadline) },
       );
@@ -616,7 +625,8 @@ export class AgentBrokerHandle {
         bind.sessionId !== this.sessionId ||
         bind.runtimeId !== hello.runtimeId ||
         bind.nativeSessionId !== hello.nativeSessionId ||
-        (this.required && !bind.policyRequired)
+        (this.required && !bind.policyRequired) ||
+        (enrolled && (bind.policyRequired || bind.features.includes("policies.v1")))
       )
         throw new PiFiError(
           "stale_control",

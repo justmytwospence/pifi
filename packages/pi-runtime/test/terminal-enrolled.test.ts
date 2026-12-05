@@ -29,9 +29,9 @@ async function until(pred: () => boolean, ms = 3000) {
 function fakePi() {
   const handlers = new Map<string, ((e: any, c: any) => void)[]>();
   return {
-    on: (name: string, fn: (e: any, c: any) => void) => {
+    on: vi.fn((name: string, fn: (e: any, c: any) => void) => {
       handlers.set(name, [...(handlers.get(name) ?? []), fn]);
-    },
+    }),
     emit(name: string, event: any, ctx: any) {
       for (const fn of handlers.get(name) ?? []) fn({ type: name, ...event }, ctx);
     },
@@ -48,7 +48,14 @@ function fakePi() {
 function fakeCtx() {
   return {
     cwd: "/tmp/project",
-    ui: { select: vi.fn(), confirm: vi.fn(), input: vi.fn(), editor: vi.fn(), notify: vi.fn() },
+    ui: {
+      select: vi.fn(),
+      confirm: vi.fn(),
+      input: vi.fn(),
+      editor: vi.fn(),
+      notify: vi.fn(),
+      getEditorText: () => "",
+    },
     isIdle: () => true,
     hasPendingMessages: () => false,
     abort: vi.fn(),
@@ -105,8 +112,13 @@ describe("enrolled terminal extension", () => {
   it("listens like a holder, never quits Pi, and cleans up on shutdown", async () => {
     const pi = fakePi();
     pifiTerminal(pi);
-    // No PiFi tools or policy hooks in a Pi the user started.
-    expect(pi.registerTool).not.toHaveBeenCalled();
+    // PiFi's agent tools, but no policy hooks, in a Pi the user started.
+    expect(pi.registerTool.mock.calls.map(([tool]) => tool.name)).toEqual([
+      "pifi_create_task",
+      "pifi_send",
+      "pifi_inbox",
+    ]);
+    expect(pi.on.mock.calls.some(([name]) => name === "tool_call")).toBe(false);
     const ctx = fakeCtx();
     pi.emit("session_start", { reason: "startup" }, ctx);
     await until(() => sockets().length === 1);
@@ -130,8 +142,8 @@ describe("enrolled terminal extension", () => {
     expect(c.lines[0]).toEqual({ type: "holder_status", piPid: process.pid });
     await until(() => c.lines.some((l) => l.type === "agent.hello"));
     expect(c.lines.find((l) => l.type === "agent.hello").capabilities).toMatchObject({
-      agentTools: false,
-      messageDelivery: false,
+      agentTools: true,
+      messageDelivery: true,
       toolPolicy: false,
     });
     c.send({ type: "get_state", id: "1" });
@@ -165,6 +177,73 @@ describe("enrolled terminal extension", () => {
     });
     expect(sockets()).toHaveLength(0);
     expect(existsSync(`${path}.json`)).toBe(false);
+    c.s.destroy();
+  });
+
+  it("runs agent tools through the host once it binds them", async () => {
+    const pi = fakePi();
+    pifiTerminal(pi);
+    const ctx = fakeCtx();
+    pi.emit("session_start", { reason: "startup" }, ctx);
+    await until(() => sockets().length === 1);
+    const c = control(join(runtime, sockets()[0]!));
+    await until(() => c.lines.some((l) => l.type === "agent.hello"));
+    const { runtimeId } = c.lines.find((l) => l.type === "agent.hello");
+    const configure = (bindingId: string, features: string[]) => {
+      c.send({
+        type: "bridge.command",
+        requestId: `configure-${bindingId}`,
+        runtimeId,
+        nativeSessionId: "nat-1",
+        bindingId,
+        method: "configure",
+        args: {
+          version: 1,
+          sessionId: "ses_mine",
+          runtimeId,
+          nativeSessionId: "nat-1",
+          bindingId,
+          features,
+          coordinatorConnected: true,
+          policyRequired: false,
+          sessionUrl: null,
+        },
+      });
+      return until(() => c.lines.some((l) => l.requestId === `configure-${bindingId}`));
+    };
+    const inbox = pi.registerTool.mock.calls.find(([t]) => t.name === "pifi_inbox")![0];
+
+    await configure("binding-1", ["agentRequests.v1"]);
+    expect(c.lines.find((l) => l.requestId === "configure-binding-1")).toMatchObject({
+      ok: true,
+      result: { agentTools: true, messageDelivery: true, policyState: "unsupported" },
+    });
+    const result = inbox.execute("call-1", { limit: 5 }, undefined, undefined, ctx);
+    await until(() => c.lines.some((l) => l.type === "agent.request"));
+    const request = c.lines.find((l) => l.type === "agent.request");
+    expect(request).toMatchObject({
+      sessionId: "ses_mine",
+      bindingId: "binding-1",
+      toolCallId: "call-1",
+      method: "inbox.read",
+      args: { limit: 5 },
+    });
+    c.send({
+      type: "agent.result",
+      requestId: request.requestId,
+      runtimeId,
+      bindingId: "binding-1",
+      ok: true,
+      result: { messages: [] },
+    });
+    expect(await result).toMatchObject({ details: { messages: [] } });
+
+    // Bound without agent requests (agents disabled on the coordinator): the tool fails at once.
+    await configure("binding-2", []);
+    await expect(inbox.execute("call-2", {}, undefined, undefined, ctx)).rejects.toMatchObject({
+      code: "unsupported_capability",
+    });
+    pi.emit("session_shutdown", {}, ctx);
     c.s.destroy();
   });
 

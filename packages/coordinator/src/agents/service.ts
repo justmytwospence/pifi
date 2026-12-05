@@ -57,6 +57,8 @@ const BindingArgs = z
     // Legacy unprotected hosts remain readable; protected bindings must supply this proof.
     controllerEpoch: z.string().min(1).max(200).optional(),
     policyBoundary: HostPolicyBoundary.optional(),
+    /** A Pi the user started and enrolled: agent tools, never policies. */
+    enrolled: z.literal(true).optional(),
   })
   .strict();
 
@@ -322,10 +324,16 @@ export class AgentService {
       throw new PiFiError("unsupported_capability", "Agent requests were not negotiated");
     }
     const capabilities = args.capabilities;
+    const enrolled = args.enrolled === true;
+    if (enrolled && args.policyRequired) {
+      throw new PiFiError("invalid_request", "An enrolled binding cannot carry policy enforcement");
+    }
     const host = this.store.hosts.require(caller.hostId);
-    const currentRequirement = this.options.launchRequirement?.(caller);
+    // A Pi the user started is theirs: policies never apply to it, so rules never require them.
+    const currentRequirement = enrolled ? undefined : this.options.launchRequirement?.(caller);
     const policyRequired = args.policyRequired || (currentRequirement?.required ?? false);
     const policyEnabled =
+      !enrolled &&
       negotiated.has("policies.v1") &&
       host.capabilities?.agentRequests === true &&
       host.capabilities.policies === true &&
@@ -342,16 +350,22 @@ export class AgentService {
         "invalid_request",
         "Protected session binding requires a host controller epoch.",
       );
+    const owner = {
+      authenticatedHostId: caller.hostId,
+      sessionId: caller.id,
+      nativeSessionId: frame.nativeSessionId,
+      runtimeId: frame.runtimeId,
+    };
     if (policyEnabled) {
-      this.options.bindPolicyBoundary!(
-        {
-          authenticatedHostId: caller.hostId,
-          sessionId: caller.id,
-          nativeSessionId: frame.nativeSessionId,
-          runtimeId: frame.runtimeId,
-        },
-        args.policyBoundary!,
-      );
+      this.options.bindPolicyBoundary!(owner, args.policyBoundary!);
+    } else if (enrolled && args.policyBoundary && this.options.bindPolicyBoundary) {
+      // An enrolled Pi pins its boundary only for `request`-phase checks of its agent tools. One
+      // that cannot be verified still binds; its tool calls then report the boundary.
+      try {
+        this.options.bindPolicyBoundary(owner, args.policyBoundary);
+      } catch {
+        // unverified: no pinned boundary
+      }
     }
     const features =
       policyEnabled ||

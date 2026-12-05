@@ -50,8 +50,8 @@ The terminal stays yours:
 
 - Web and phone can prompt, steer, queue, stop the current turn, change model and effort, and answer `select`, `confirm` and `input` questions (first answer wins). Pi's editor dialog is answered in the terminal only.
 - Stop and archive never quit your Pi. Quitting it (or starting a new session in its pane) archives the session, except a worktree branch's primary; closing its herdr pane counts as closing it. A terminal that goes away, a reboot or a crash keeps it Current. Sending to a stopped session from PiFi resumes it as an ordinary PiFi session.
-- There is no TUI relay: `pifi tui`, the web terminal and mirror tabs do not show it. Running it in PiFi's holder instead (held mode) is planned in [#25](https://github.com/justmytwospence/pifi/issues/25).
-- No `pifi_*` agent tools and no policy hooks: the session shows as unprotected ([policies.md](policies.md#enrolled-sessions)).
+- There is no TUI relay yet: `pifi tui`, the web terminal and mirror tabs do not show it. Showing it through its herdr or tmux client is planned in [#25](https://github.com/justmytwospence/pifi/issues/25).
+- It has the `pifi_*` agent tools and receives messages and finish notifications like a session PiFi started. It has no policy hooks: the session shows as unprotected ([policies.md](policies.md#enrolled-sessions)).
 - Pi loads PiFi's extension once, when it starts, so an update to PiFi reaches it only after you quit and resume it. The extension reports a fingerprint of the code it loaded; when that differs from the host agent's build (or an older extension reports none), the session says so above its status line. This applies to terminal sessions PiFi started too, which outlive a host agent restart.
 
 ## Limits

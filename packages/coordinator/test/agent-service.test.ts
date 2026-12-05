@@ -434,6 +434,65 @@ describe("authenticated agent binding", () => {
     },
   );
 
+  it("binds an enrolled Pi for agent tools only, even where rules would require policies", async () => {
+    options.launchRequirement = vi.fn(() => ({
+      required: true,
+      budgetAccountingRequired: false,
+      ruleIds: ["destructive"],
+      policyStamp: "stamp",
+    }));
+    options.bindPolicyBoundary = vi.fn();
+    const args = (extra: Record<string, unknown> = {}) => ({
+      method: "session.bind" as const,
+      args: {
+        version: 1,
+        sessionFile: "/sessions/caller.jsonl",
+        mode: "terminal",
+        capabilities: {
+          agentTools: true,
+          messageDelivery: true,
+          editorDraftGuard: true,
+          toolPolicy: false,
+        },
+        policyRequired: false,
+        controllerEpoch: "epoch-enrolled",
+        enrolled: true,
+        ...extra,
+      },
+    });
+    // Without `enrolled`, the same rules make policies required, which this bridge cannot do.
+    expect(await bind({ args: { ...args().args, enrolled: undefined } })).toMatchObject({
+      ok: false,
+      error: { code: "unsupported_capability" },
+    });
+    expect(await bind(args())).toMatchObject({
+      ok: true,
+      result: { features: ["agentRequests.v1"], policyRequired: false, sessionUrl: null },
+    });
+    expect(options.launchRequirement).toHaveBeenCalledOnce();
+    expect(options.bindPolicyBoundary).not.toHaveBeenCalled();
+    // Its boundary is pinned for request-phase checks, without enabling policies.
+    const boundary = {
+      cwd: "/repos/app",
+      workspaceRoot: "/repos/app",
+      cwdReal: "/repos/app",
+      workspaceRootReal: "/repos/app",
+    };
+    expect(await bind(args({ policyBoundary: boundary }))).toMatchObject({
+      ok: true,
+      result: { features: ["agentRequests.v1"], policyRequired: false },
+    });
+    expect(options.bindPolicyBoundary).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "ses_caller" }),
+      boundary,
+    );
+    // An enrolled binding never carries policy enforcement.
+    expect(await bind(args({ policyRequired: true }))).toMatchObject({
+      ok: false,
+      error: { code: "invalid_request" },
+    });
+  });
+
   it("requires negotiated support and rejects tool-origin binding", async () => {
     expect(await bind({ toolCallId: "forged-tool" })).toMatchObject({
       ok: false,

@@ -378,21 +378,52 @@ describe("AgentBroker binding and configuration", () => {
     expect(f.handle.snapshot().configuration).toBeNull();
   });
 
-  it("binds a Pi the user started locally: no session.bind, no agent features, unprotected", async () => {
+  it("binds a Pi the user started with the coordinator for agent tools, never for policies", async () => {
     const f = fixture({ external: true });
-    await f.announce();
-    expect(f.link.requestAgent).not.toHaveBeenCalled();
+    f.link.requestAgent.mockResolvedValueOnce(
+      bindResult("ses_one", "native1", "runtime1", false, ["agentRequests.v1"]),
+    );
+    // Never bound to policy, but its boundary is pinned for `request`-phase checks.
+    await f.announce(hello({ capabilities: { ...hello().capabilities, toolPolicy: false } }));
+    expect(f.link.requestAgent).toHaveBeenCalledExactlyOnceWith(
+      "ses_one",
+      "native1",
+      "runtime1",
+      "session.bind",
+      expect.objectContaining({ enrolled: true, policyRequired: false, policyBoundary: BOUNDARY }),
+      expect.any(Object),
+    );
     expect(f.session.configureAgent.mock.calls[0][0]).toMatchObject({
-      features: [],
+      features: ["agentRequests.v1"],
       policyRequired: false,
-      sessionUrl: null,
     });
     expect(f.handle.snapshot().bridge).toMatchObject({
-      agentTools: false,
+      agentTools: true,
+      messageDelivery: true,
       policyState: "unsupported",
+      policyPhases: [],
     });
-    await f.handle.humanInput();
-    expect(f.session.bridgeRequest).toHaveBeenCalled();
+  });
+
+  it("binds a Pi the user started even when its boundary cannot be verified", async () => {
+    const f = fixture({ external: true });
+    f.session.getPolicyBoundary.mockRejectedValueOnce(new Error("no workspace"));
+    f.link.requestAgent.mockResolvedValueOnce(
+      bindResult("ses_one", "native1", "runtime1", false, ["agentRequests.v1"]),
+    );
+    await f.announce();
+    expect(f.link.requestAgent.mock.calls[0][4]).not.toHaveProperty("policyBoundary");
+    expect(f.handle.snapshot().bridge).toMatchObject({ agentTools: true });
+  });
+
+  it.each([
+    bindResult("ses_one", "native1", "runtime1", true, ["agentRequests.v1"]),
+    bindResult("ses_one", "native1", "runtime1", false, FEATURES),
+  ])("refuses a protected binding for a Pi the user started: %j", async (result) => {
+    const f = fixture({ external: true });
+    f.link.requestAgent.mockResolvedValueOnce(result);
+    await expect(f.announce()).rejects.toMatchObject({ code: "stale_control" });
+    expect(f.session.configureAgent).not.toHaveBeenCalled();
   });
 
   it("explicitly configures an old coordinator disabled without emitting session.bind or agent frames", async () => {
