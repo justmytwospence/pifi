@@ -24,6 +24,8 @@ export type Field =
       name: string;
       label: string;
       options: FieldOption[];
+      /** The option chosen when the form opens (its `value`); the order of `options` stays as given. */
+      initial?: string;
       allowOther?: { label: string; placeholder?: string };
       showIf?: ShowIf;
     }
@@ -162,6 +164,7 @@ export const FieldSchema: z.ZodType<Field> = z.discriminatedUnion("kind", [
     name: z.string(),
     label: z.string(),
     options: z.array(OptionSchema),
+    initial: z.string().optional(),
     allowOther: AllowOther.optional(),
     showIf: ShowIfSchema.optional(),
   }),

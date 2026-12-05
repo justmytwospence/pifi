@@ -33,6 +33,22 @@ describe("genericClaim", () => {
     );
   });
 
+  it("preselects the extension's initial option without reordering", () => {
+    const c = genericClaim({ ...select, options: ["low", "medium", "high"], initial: "medium" });
+    expect(validateUINode(c.presentation)).toMatchObject({
+      t: "form",
+      fields: [
+        {
+          kind: "select",
+          initial: "medium",
+          options: [{ value: "low" }, { value: "medium" }, { value: "high" }],
+        },
+      ],
+    });
+    const stray = genericClaim({ ...select, initial: "Cherry" });
+    expect((stray.presentation as { fields: object[] }).fields[0]).not.toHaveProperty("initial");
+  });
+
   it("keeps a multi-line title visible above the form", () => {
     const c = genericClaim({ ...select, title: "Allow this call?\nAction: bash" });
     expect(c.title).toBe("Allow this call?");

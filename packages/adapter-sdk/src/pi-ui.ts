@@ -10,7 +10,15 @@ import { z } from "zod";
 export type PiUiMethod = "select" | "confirm" | "input" | "editor";
 
 export type PiUiRequest =
-  | { id: string; method: "select"; title: string; options: string[]; timeout?: number }
+  | {
+      id: string;
+      method: "select";
+      title: string;
+      options: string[];
+      /** The option to preselect, when the extension named one (PiFi's `initial` dialog option). */
+      initial?: string;
+      timeout?: number;
+    }
   | { id: string; method: "confirm"; title: string; message: string; timeout?: number }
   | { id: string; method: "input"; title: string; placeholder?: string; timeout?: number }
   | { id: string; method: "editor"; title: string; prefill?: string };

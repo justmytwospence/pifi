@@ -49,6 +49,24 @@ describe("FormRenderer logic", () => {
     expect(buildValues(fields, st)).toEqual({ q1: "Apple", q2: ["A", "C"] });
   });
 
+  it("starts a select on its initial option", () => {
+    const pick: Field[] = [
+      {
+        kind: "select",
+        name: "effort",
+        label: "Effort",
+        options: [
+          { value: "low", label: "low" },
+          { value: "medium", label: "medium" },
+        ],
+        initial: "medium",
+      },
+    ];
+    expect(buildValues(pick, initialFormState(pick))).toEqual({ effort: "medium" });
+    const stray: Field[] = [{ ...pick[0]!, initial: "max" } as Field];
+    expect(initialFormState(stray).effort!.selected).toEqual([]);
+  });
+
   it("enforces multiselect max and min", () => {
     let st = initialFormState(fields);
     st = { ...st, q1: chooseSelect(st.q1!, "Apple") };

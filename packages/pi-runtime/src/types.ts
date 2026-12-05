@@ -35,6 +35,8 @@ export type PiUiRequest =
       method: "select";
       title: string;
       options: string[];
+      /** PiFi extension: the option to preselect (`opts.initial` of `ctx.ui.select`). */
+      initial?: string;
       timeout?: number;
     }
   | {

@@ -576,6 +576,14 @@ describe("pifi terminal extension", () => {
     const id = holder.lines.find((l) => l.type === "extension_ui_request").id;
     holder.send({ type: "extension_ui_response", id, value: "B" });
     expect(await result).toBe("B");
+    const initial = req.ui.select("Q1", ["A", "B"], { initial: "B" });
+    await until(() =>
+      holder.lines.some((l) => l.type === "extension_ui_request" && l.title === "Q1"),
+    );
+    const q1 = holder.lines.find((l) => l.type === "extension_ui_request" && l.title === "Q1");
+    expect(q1).toMatchObject({ options: ["A", "B"], initial: "B" });
+    holder.send({ type: "extension_ui_response", id: q1.id, value: "B" });
+    expect(await initial).toBe("B");
     const ac = new AbortController();
     const second = req.ui.select("Q2", ["A"], { signal: ac.signal });
     ac.abort("terminal");

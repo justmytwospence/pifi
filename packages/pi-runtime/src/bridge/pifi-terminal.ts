@@ -333,6 +333,17 @@ export default function pifiTerminal(pi: any): void {
     return body.cancelled ? undefined : body.value;
   };
 
+  /**
+   * `opts.initial` of a select (a PiFi extension of Pi's dialog options): the option the web app
+   * preselects, so an extension can keep its options in their natural order.
+   */
+  const initialOf = (options: unknown, opts: any): Json => {
+    const initial = opts?.initial;
+    return typeof initial === "string" && Array.isArray(options) && options.includes(initial)
+      ? { initial }
+      : {};
+  };
+
   const race = (
     ui: any,
     method: "select" | "confirm" | "input",
@@ -348,7 +359,7 @@ export default function pifiTerminal(pi: any): void {
     const signal = signals.length > 1 ? AbortSignal.any(signals) : ac.signal;
     const extra =
       method === "select"
-        ? { options: second }
+        ? { options: second, ...initialOf(second, opts) }
         : method === "confirm"
           ? { message: second }
           : { placeholder: second };
@@ -487,8 +498,8 @@ export default function pifiTerminal(pi: any): void {
   };
 
   const remoteUi = {
-    select: (title: string, options: string[], opts?: { signal?: AbortSignal }) =>
-      remoteOnly("select", title, { options }, opts?.signal),
+    select: (title: string, options: string[], opts?: { signal?: AbortSignal; initial?: string }) =>
+      remoteOnly("select", title, { options, ...initialOf(options, opts) }, opts?.signal),
     confirm: (title: string, message: string, opts?: { signal?: AbortSignal }) =>
       remoteOnly("confirm", title, { message }, opts?.signal),
     input: (title: string, placeholder?: string, opts?: { signal?: AbortSignal }) =>

@@ -51,6 +51,9 @@ export function genericClaim(req: PiUiRequest): Claim {
               name: GENERIC_FIELD,
               label: head,
               options: req.options.map((o) => ({ value: o, label: o })),
+              ...(req.initial !== undefined && req.options.includes(req.initial)
+                ? { initial: req.initial }
+                : {}),
             },
           ],
           submitLabel: "Submit",

@@ -23,7 +23,12 @@ export function initialFormState(fields: Field[]): FormState {
   const out: FormState = {};
   for (const f of fields) {
     out[f.name] = {
-      selected: [],
+      selected:
+        f.kind === "select" &&
+        f.initial !== undefined &&
+        f.options.some((o) => o.value === f.initial)
+          ? [f.initial]
+          : [],
       otherChosen: false,
       otherText: "",
       text: f.kind === "text" ? (f.prefill ?? "") : "",
