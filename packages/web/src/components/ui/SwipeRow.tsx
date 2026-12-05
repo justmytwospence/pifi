@@ -214,7 +214,10 @@ export function SwipeRow({
   // Outermost first: on the right the first action is rightmost, so lay them out reversed.
   const shown = side === "trailing" ? [...list].reverse() : list;
   return (
-    <div className={cn("relative overflow-hidden", className)} data-swipe-row>
+    // `isolate` keeps WebKit clipping to the rounded corners while the row is animated (a
+    // reorder in the list), and the content takes the same radius, so its square background
+    // never shows past them.
+    <div className={cn("relative isolate overflow-hidden", className)} data-swipe-row>
       {offset !== 0 && list.length > 0 && (
         <div
           aria-hidden
@@ -246,7 +249,7 @@ export function SwipeRow({
       )}
       <div
         ref={fg}
-        className={cn("relative touch-pan-y bg-surface", contentClassName)}
+        className={cn("relative touch-pan-y rounded-[inherit] bg-surface", contentClassName)}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
