@@ -470,7 +470,7 @@ Single click on a file or changed file opens it in a preview tab (italic) that t
 
 A file shows highlighted source with line numbers and gutter marks for lines changed against the base, rendered markdown and SVG (with a Source switch), images, a Changes button and the commits that touch the file (each opens that commit's diff).
 
-An image opens in a viewer tab with a fine pointer: the wheel zooms at the pointer, drag pans, double-click switches between fit and zoomed, `+`, `-`, `0` (fit), `1` (100%) and the arrow keys work, with Download and, for PNGs, Copy.
+An image opens in a kept viewer tab beside the others (never in the preview tab) with a fine pointer: the wheel zooms at the pointer, drag pans, double-click switches between fit and zoomed, `+`, `-`, `0` (fit), `1` (100%) and the arrow keys work, with Download and, for PNGs, Copy.
 
 A diff shows syntax highlighting, the changed words of a changed line emphasized, and unified or side-by-side layout (side by side from 900 px of viewer width, remembered per device). For all changes and uncommitted work, the unchanged lines between hunks open on request from the file as it is now, and a line is clicked to add a review comment, shown under the line; a commit's diff is read-only. `]` and `[` (or Next file and Previous file) step through the scope's files. Collected comments are sent together from the bar under the diff, never one at a time.
 

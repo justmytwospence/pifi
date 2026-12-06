@@ -266,7 +266,9 @@ function SessionPanes({
       openInspector,
       openDocument,
       openFile: (path) => openDocument({ kind: "file", path: workspaceRelative(path, wsPath) }),
-      openImage: coarse ? (m) => openImageRoute.current(m) : (m) => openDocument(mediaDocRef(m)),
+      openImage: coarse
+        ? (m) => openImageRoute.current(m)
+        : (m) => openDocument(mediaDocRef(m), { pin: true }),
       revealInFiles: (dir) => {
         setReveal({ dir, nonce: Date.now() });
         openInspector("files");
