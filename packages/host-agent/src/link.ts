@@ -21,6 +21,7 @@ import {
   type HostToolPolicyContext,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
+  MEDIA_FEATURE,
   newId,
   PI_KEYMAP_FEATURE,
   PiFiError,
@@ -55,6 +56,7 @@ const HOST_FEATURES: readonly string[] = [
   GIT_GRAPH_FEATURE,
   FILE_INDEX_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
+  MEDIA_FEATURE,
 ];
 
 export interface AgentRequestOptions {

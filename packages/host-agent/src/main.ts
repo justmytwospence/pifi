@@ -9,6 +9,7 @@ import {
   HOST_ACTIVITY_FEATURE,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
+  MEDIA_FEATURE,
   PI_KEYMAP_FEATURE,
   PROTOCOL_VERSION,
   QUEUE_CLEAR_FEATURE,
@@ -34,6 +35,7 @@ import { ExternalSessionWatcher } from "./external-sessions.js";
 import { startActivityReports } from "./idle.js";
 import { CoordinatorLink } from "./link.js";
 import { createLogger, type Logger } from "./logger.js";
+import { HostMediaStore } from "./media.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
 import { startPiKeymapReports } from "./piKeymap.js";
 import { SessionSupervisor, supportsAgentBridge } from "./supervisor.js";
@@ -169,6 +171,12 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
 
   const db = openHostDb(paths.db);
   pruneHostDb(db);
+  const media = new HostMediaStore(paths.media);
+  try {
+    media.prune();
+  } catch (err) {
+    log.warn({ err: (err as Error).message }, "image cache prune failed");
+  }
   const pi = await detectPi(piBin, env);
   if (!pi.compatible) log.warn({ reason: pi.reason }, "Pi is not usable; sessions will be refused");
   else log.info({ version: pi.version }, "Pi detected");
@@ -227,6 +235,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         GIT_GRAPH_FEATURE,
         FILE_INDEX_FEATURE,
         CHECKOUT_PROVISION_FEATURE,
+        MEDIA_FEATURE,
       ],
       protocolVersion: PROTOCOL_VERSION,
     }),
@@ -287,6 +296,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     pi: () => ({ compatible: pi.compatible, reason: pi.reason, version: pi.version }),
     terminalSessions: terminalEnabled,
     broker,
+    media,
     onDeliveryWake: wakeDelivery,
   });
   relay = new TerminalRelay({
@@ -338,6 +348,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     testHooks: opts.testHooks,
     checkTimeoutMs: opts.checkTimeoutMs,
     delivery,
+    media,
     sendReceipt: (r: Receipt) => {
       link.sendReceipt(r);
     },
@@ -370,8 +381,9 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     try {
       const counts = pruneHostDb(db);
       const receipts = router.pruneReceipts();
-      if (receipts > 0 || Object.values(counts).some((n) => n > 0)) {
-        log.info({ ...counts, receipts }, "pruned host database");
+      const images = media.prune();
+      if (receipts > 0 || images > 0 || Object.values(counts).some((n) => n > 0)) {
+        log.info({ ...counts, receipts, images }, "pruned host database");
       }
     } catch (err) {
       log.warn({ err: (err as Error).message }, "host database prune failed");

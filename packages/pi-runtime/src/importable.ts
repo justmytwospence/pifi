@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { TranscriptItem } from "@pifi/protocol";
+import type { MediaSink } from "./media.js";
 import { messagesToItems } from "./transcript.js";
 
 /** A session is importable when its file has not changed for this long. */
@@ -393,6 +394,8 @@ export interface ReadNativeOptions {
   sessionId?: string;
   startOrder?: number;
   newItemId?: () => string;
+  /** Stores image bytes for items that carry images. */
+  media?: MediaSink;
   piBin?: string;
   /** Try Pi's own `parseSessionEntries` first (default true). */
   usePiParser?: boolean;
@@ -422,6 +425,7 @@ export async function readNativeTranscript(
     sessionId: opts.sessionId ?? nativeId,
     startOrder: opts.startOrder,
     newItemId: opts.newItemId,
+    media: opts.media,
     fallbackAt: typeof header.timestamp === "string" ? header.timestamp : undefined,
   });
   return {

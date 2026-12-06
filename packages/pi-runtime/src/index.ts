@@ -63,6 +63,7 @@ export {
   resolvePiPackageRoot,
 } from "./importable.js";
 export { JsonlReader, serializeJsonl, writeJsonl } from "./jsonl.js";
+export { imageRefs, type MediaSink } from "./media.js";
 export { branchSession, loadPiSessionManager, treeRows } from "./pi-session-manager.js";
 export { type PiResourceInventory, resolveInstalledPiResources } from "./resources.js";
 export {

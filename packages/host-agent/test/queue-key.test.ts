@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { queueKey, READ_ONLY_COMMANDS } from "../src/commands.js";
 
 describe("queueKey", () => {
+  it("runs image reads without a queue", () => {
+    expect(queueKey({ type: "media.read", sha256: "a".repeat(64) })).toBeNull();
+  });
+
   it("keeps answers and stop out of the prompt lane", () => {
     const prompt = queueKey({
       type: "session.prompt",
@@ -87,6 +91,7 @@ describe("read-only and checkout lanes", () => {
       { type: "workspace.files", path: "/r", dir: "" },
       { type: "workspace.readFile", path: "/r", file: "a" },
       { type: "dispatch.reconcile", dispatchKey: "k" },
+      { type: "media.read", sha256: "a".repeat(64) },
     ];
     expect(new Set(reads.map((c) => c.type))).toEqual(READ_ONLY_COMMANDS);
     for (const c of reads) expect(queueKey(c)).toBeNull();

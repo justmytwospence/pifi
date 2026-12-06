@@ -25,6 +25,7 @@ import {
   loadPiSessionManager,
   ManagedSession,
   type McpState,
+  type MediaSink,
   messagesToItems,
   type PiDialogRequest,
   type PiEvent,
@@ -276,6 +277,8 @@ export interface SupervisorOptions {
   onDeliveryWake?: (sessionId: string) => void;
   /** Run new sessions as interactive Pi in a terminal holder. */
   terminalSessions?: boolean;
+  /** Where transcript images are kept. */
+  media?: MediaSink;
 }
 
 interface Live {
@@ -667,6 +670,7 @@ export class SessionSupervisor {
       runtimeDir: this.opts.runtimeDir,
       nextOrder: rec.nextOrder,
       transport: "terminal",
+      media: this.opts.media,
       terminalSocket: socketPath,
       reattachStarting: was.runtime === "starting",
     });
@@ -1561,6 +1565,7 @@ export class SessionSupervisor {
       runtimeDir: this.opts.runtimeDir,
       nextOrder,
       transport: this.opts.terminalSessions ? "terminal" : "rpc",
+      media: this.opts.media,
     });
     l.ms = ms;
     this.wire(l, ms);
@@ -1887,6 +1892,7 @@ export class SessionSupervisor {
       sessionId,
       startOrder: start,
       fallbackAt: nowIso(),
+      media: this.opts.media,
     });
     ms.reserveOrders(items.length);
     l.rec.nextOrder = ms.snapshot().nextOrder;
@@ -2208,7 +2214,7 @@ export class SessionSupervisor {
         `Native session file not found: ${sessionFile}`,
       );
     }
-    return readNativeTranscript(sessionFile, { piBin: this.opts.piBin });
+    return readNativeTranscript(sessionFile, { piBin: this.opts.piBin, media: this.opts.media });
   }
 
   /** Stop every live session gracefully (SIGTERM path); each becomes `stopped`. */

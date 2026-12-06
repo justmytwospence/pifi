@@ -1,4 +1,5 @@
 import { newId, type ToolItemData, type TranscriptItem } from "@pifi/protocol";
+import { imageRefs, type MediaSink } from "./media.js";
 
 /** Maximum characters of tool output kept on a tool item. */
 export const TOOL_OUTPUT_LIMIT = 32 * 1024;
@@ -91,6 +92,8 @@ export interface MessagesToItemsOptions {
   newItemId?: () => string;
   /** Timestamp for items whose message has none. */
   fallbackAt?: string;
+  /** Stores image bytes; without it items carry no `media`. */
+  media?: MediaSink;
 }
 
 function isoFrom(ts: unknown, fallback: string): string {
@@ -131,7 +134,17 @@ export function messagesToItems(
       case "user": {
         const { text, images } = contentText(m.content);
         const entryId = typeof m.entryId === "string" ? { entryId: m.entryId } : {};
-        push("user", images > 0 ? { text, images, ...entryId } : { text, ...entryId }, at);
+        const media = imageRefs(m.content, opts.media);
+        push(
+          "user",
+          {
+            text,
+            ...(images > 0 ? { images } : {}),
+            ...(media.length > 0 ? { media } : {}),
+            ...entryId,
+          },
+          at,
+        );
         break;
       }
       case "assistant": {
@@ -165,14 +178,17 @@ export function messagesToItems(
       case "toolResult": {
         const item = tools.get(String(m.toolCallId));
         const output = toolOutputText(m);
+        const media = imageRefs(m.content, opts.media);
         if (item) {
           item.data.status = m.isError ? "error" : "ok";
           item.data.output = output;
+          if (media.length > 0) item.data.media = media;
           item.data.durationMs = typeof m.durationMs === "number" ? m.durationMs : null;
         } else {
           const data = initialToolData(String(m.toolCallId), String(m.toolName ?? "tool"), {}, at);
           data.status = m.isError ? "error" : "ok";
           data.output = output;
+          if (media.length > 0) data.media = media;
           push("tool", data, at);
         }
         break;

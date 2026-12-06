@@ -27,6 +27,7 @@ import {
   worktreeStatus,
 } from "./git.js";
 import type { Logger } from "./logger.js";
+import type { HostMediaStore } from "./media.js";
 import type { MessageDeliveryWorker } from "./message-delivery.js";
 import type { SessionSupervisor } from "./supervisor.js";
 import type { WorkspaceService } from "./workspaces.js";
@@ -58,6 +59,8 @@ export interface CommandRouterOptions {
   sendReceipt: (receipt: Receipt) => void;
   testHooks?: HostTestHooks;
   delivery?: Pick<MessageDeliveryWorker, "accept" | "getStatus">;
+  /** Transcript image cache; without it `media.read` is unsupported. */
+  media?: Pick<HostMediaStore, "read">;
   /** Environment for checks. */
   env?: Record<string, string | undefined>;
   /** Timeout per check command (default 30 min). */
@@ -84,6 +87,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "workspace.paths",
   "workspace.files",
   "workspace.readFile",
+  "media.read",
   "dispatch.reconcile",
 ]);
 /** Read-only commands in flight at once. */
@@ -123,7 +127,11 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "workspace.paths",
   "workspace.files",
   "workspace.readFile",
+  "media.read",
 ]);
+
+/** Reads whose receipts are not stored: large, and answered again when asked again. */
+const UNSTORED_RECEIPTS = new Set<HostCommandType>(["media.read"]);
 
 /** Map any thrown value to a protocol error body. */
 export function toErrorBody(err: unknown): ErrorBody {
@@ -336,12 +344,14 @@ export class CommandRouter {
         }
       }
       entry.outcome = receipt.ok ? "ok" : receipt.error.code;
-      this.opts.db.tx(() =>
-        this.opts.db.run(
-          "INSERT OR REPLACE INTO receipts (command_id, json, created_at) VALUES (?, ?, ?)",
-          [commandId, JSON.stringify(receipt), new Date().toISOString()],
-        ),
-      );
+      if (!(command && UNSTORED_RECEIPTS.has(command.type))) {
+        this.opts.db.tx(() =>
+          this.opts.db.run(
+            "INSERT OR REPLACE INTO receipts (command_id, json, created_at) VALUES (?, ?, ?)",
+            [commandId, JSON.stringify(receipt), new Date().toISOString()],
+          ),
+        );
+      }
       this.deliver(receipt, observed);
       return receipt;
     };
@@ -542,6 +552,10 @@ export class CommandRouter {
         return listDir(c.path, c.dir);
       case "workspace.readFile":
         return readWorkspaceFile(c.path, c.file);
+      case "media.read":
+        if (!this.opts.media)
+          throw new PiFiError("unsupported_capability", "This host keeps no images");
+        return this.opts.media.read(c.sha256);
       case "dispatch.start":
         return dispatcher.start(c);
       case "dispatch.reconcile":

@@ -35,6 +35,7 @@ import type {
 import { type ResourceSnapshot, ResourceSnapshotData } from "./bridge-wire.js";
 import { readArgumentHint } from "./command-hints.js";
 import { readSessionNameSync } from "./importable.js";
+import { imageRefs, type MediaSink } from "./media.js";
 import {
   type PiExit,
   PiRpcError,
@@ -112,6 +113,8 @@ export interface ManagedSessionOptions {
    * Hosts return false for messages an adapter renders instead.
    */
   customMessageNotice?: (message: any) => boolean;
+  /** Stores transcript image bytes (the host's media cache). */
+  media?: MediaSink;
   /** `rpc` (default): `pi --mode rpc`. `terminal`: interactive Pi in a pty holder. */
   transport?: "rpc" | "terminal";
   /** Terminal transport: attach to this running holder instead of starting Pi. */
@@ -1068,6 +1071,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       startOrder,
       newItemId: this.newItemId,
       fallbackAt: this.now(),
+      media: this.opts.media,
     });
   }
 
@@ -1530,6 +1534,12 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         this.partialToolOutput.delete(tool.data.toolCallId);
         tool.data.status = ev.isError ? "error" : "ok";
         tool.data.output = toolOutputText(ev.result);
+        const media = imageRefs(
+          (ev.result as { content?: unknown } | undefined)?.content,
+          this.opts.media,
+        );
+        if (media.length) tool.data.media = media;
+        else delete tool.data.media;
         tool.data.durationMs =
           typeof ev.durationMs === "number"
             ? ev.durationMs
@@ -1673,7 +1683,12 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     switch (message.role) {
       case "user": {
         const { text, images } = contentText(message.content);
-        const item = this.newItem("user", images > 0 ? { text, images } : { text });
+        const media = imageRefs(message.content, this.opts.media);
+        const item = this.newItem("user", {
+          text,
+          ...(images > 0 ? { images } : {}),
+          ...(media.length ? { media } : {}),
+        });
         this.emitItem(item);
         this.pendingUserItemId = item.id;
         break;

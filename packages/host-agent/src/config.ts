@@ -32,6 +32,8 @@ export interface StatePaths {
   /** Bridge sockets. */
   runtime: string;
   logs: string;
+  /** Transcript images (a cache). */
+  media: string;
 }
 
 /** Paths inside the state dir (created with mode 0700). */
@@ -41,8 +43,10 @@ export function statePaths(stateDir: string): StatePaths {
     db: join(stateDir, "host.db"),
     runtime: join(stateDir, "runtime"),
     logs: join(stateDir, "logs"),
+    media: join(stateDir, "media"),
   };
-  for (const d of [p.root, p.runtime, p.logs]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  for (const d of [p.root, p.runtime, p.logs, p.media])
+    mkdirSync(d, { recursive: true, mode: 0o700 });
   return p;
 }
 

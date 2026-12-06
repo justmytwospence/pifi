@@ -7,6 +7,7 @@ import {
   CHECKOUT_PROVISION_FEATURE,
   HOST_ACTIVITY_FEATURE,
   type HostToCoordinator,
+  MEDIA_FEATURE,
   PI_KEYMAP_FEATURE,
 } from "@pifi/protocol";
 import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
@@ -65,6 +66,7 @@ describe("coordinator link", () => {
     expect(typeof hello.agentVersion).toBe("string");
     expect(typeof hello.piCompatible).toBe("boolean");
     expect(hello.features).toContain(CHECKOUT_PROVISION_FEATURE);
+    expect(hello.features).toContain(MEDIA_FEATURE);
     await h.coord.waitEvent((e) => e.type === "adapters.updated", 5000, "adapters.updated");
     const adapters = h.coord.eventsOf("adapters.updated").at(-1)!.data as {
       adapters: { id: string; tier: string; status: string }[];
