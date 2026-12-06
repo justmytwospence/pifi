@@ -33,6 +33,37 @@ test.describe("branch board", () => {
     await expect(page).toHaveURL(new RegExp(`/code/${r.session.id}`));
   });
 
+  test("the list layout groups branches, folds a group and selects rows", async ({
+    page,
+    api,
+    signIn,
+    state,
+  }, info) => {
+    test.skip(isMobile(info), "selection and the bulk bar are desktop features");
+    await signIn();
+    const branch = `list-${uid(info)}`;
+    const title = `Card ${branch}`;
+    await api("POST", "/api/branches/open", { projectId: state.projectId, branch, title });
+    await page.goto("/board");
+    await page.getByRole("radio", { name: "List", exact: true }).click();
+    const row = page
+      .getByTestId("work-group-working")
+      .getByTestId("work-row")
+      .filter({ hasText: title });
+    await expect(row).toBeVisible();
+    await page.getByRole("button", { name: "Collapse Working" }).click();
+    await expect(row).toBeHidden();
+    await page.getByRole("button", { name: "Expand Working" }).click();
+    await expect(row).toBeVisible();
+    await row.getByRole("checkbox", { name: `Select ${title}` }).check();
+    const bar = page.getByRole("toolbar", { name: "Selected branches" });
+    await expect(bar).toContainText("1 selected");
+    await bar.getByRole("button", { name: "Clear selection" }).click();
+    await expect(bar).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("radio", { name: "List", exact: true })).toBeChecked();
+  });
+
   test("browsing tracked issues compares descriptions without starting work", async ({
     page,
     signIn,

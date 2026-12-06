@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
+import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import {
   REVIEW_STATUS,
   RUNTIME_STATUS,
@@ -23,7 +24,7 @@ import { saveBoardAnchor } from "./BoardIssues";
 import type { BoardCard, BoardColumn } from "./model";
 import type { WorkBoard } from "./useWorkBoard";
 
-function statusOf(card: BoardCard): StatusInfo | null {
+export function statusOf(card: BoardCard): StatusInfo | null {
   const s = card.branch?.primary;
   if (card.attention) return RUNTIME_STATUS.waiting_input;
   if (!s) return null;
@@ -33,29 +34,8 @@ function statusOf(card: BoardCard): StatusInfo | null {
   return s.runtime === "interrupted" ? { ...st, tone: "neutral" } : st;
 }
 
-/** One branch or not-started issue on the Board. */
-export function WorkCard({
-  card,
-  board,
-  column,
-  dragRef,
-  dragProps,
-  style,
-  dragging,
-  phone,
-}: {
-  card: BoardCard;
-  board: WorkBoard;
-  column: BoardColumn;
-  dragRef?: Ref<HTMLDivElement>;
-  dragProps?: HTMLAttributes<HTMLDivElement>;
-  style?: CSSProperties;
-  dragging?: boolean;
-  /** Phone layout: the actions menu opens with a long-press. */
-  phone?: boolean;
-}) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const press = useLongPress(() => setMenuOpen(true), { enabled: !!phone });
+/** What a Board card or row shows and does; shared by the card and the List row. */
+export function useCardActions(card: BoardCard, board: WorkBoard, column: BoardColumn) {
   const status = statusOf(card);
   const inspectable = !!card.issue && card.issueInspectable !== false;
   const startProblem =
@@ -175,6 +155,58 @@ export function WorkCard({
     (!!card.branch && !card.sessionId && (!inspectable || !merged));
   const detail =
     inspectable && card.issue && !card.sessionId ? board.cardActionDetail(card.issue.id) : "";
+  const titleIsButton = inspectable || !!card.sessionId;
+  const onTitle = () => (inspectable && card.issue ? board.inspect(card.issue.id) : openWork());
+  return {
+    status,
+    inspectable,
+    startProblem,
+    actionLabel,
+    openWork,
+    pr,
+    menuItems,
+    facts,
+    showAction,
+    detail,
+    titleIsButton,
+    onTitle,
+  };
+}
+
+/** One branch or not-started issue on the Board. */
+export function WorkCard({
+  card,
+  board,
+  column,
+  dragRef,
+  dragProps,
+  style,
+  dragging,
+  phone,
+}: {
+  card: BoardCard;
+  board: WorkBoard;
+  column: BoardColumn;
+  dragRef?: Ref<HTMLDivElement>;
+  dragProps?: HTMLAttributes<HTMLDivElement>;
+  style?: CSSProperties;
+  dragging?: boolean;
+  /** Phone layout: the actions menu opens with a long-press. */
+  phone?: boolean;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const press = useLongPress(() => setMenuOpen(true), { enabled: !!phone });
+  const {
+    status,
+    inspectable,
+    startProblem,
+    actionLabel,
+    openWork,
+    menuItems,
+    facts,
+    showAction,
+    detail,
+  } = useCardActions(card, board, column);
   return (
     <div
       ref={dragRef}
@@ -184,7 +216,7 @@ export function WorkCard({
       data-testid="work-card"
       data-board-card-id={card.issue?.id ?? card.key}
       className={cn(
-        "group/card flex min-w-0 items-stretch gap-2 rounded-xl border border-border bg-surface p-3 shadow-xs transition-colors pointer-fine:hover:border-border-strong pointer-fine:hover:bg-surface-2",
+        "group/card flex min-w-0 items-stretch gap-2 rounded-xl border border-border bg-surface px-3 py-2.5 shadow-xs transition-colors pointer-fine:hover:border-border-strong pointer-fine:hover:bg-surface-2",
         phone && LONG_PRESS_CLASS,
         dragging && "opacity-40",
       )}
@@ -208,6 +240,7 @@ export function WorkCard({
         )}
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
           {status && <StatusGlyph status={status} size="sm" />}
+          {card.project && <ProjectAvatar name={card.project} />}
           <span className="min-w-0 flex-1 truncate">
             {facts.map((f, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of facts
@@ -227,7 +260,7 @@ export function WorkCard({
           </p>
         )}
       </div>
-      <div className="flex shrink-0 flex-col items-center justify-center gap-1">
+      <div className="flex shrink-0 items-start gap-0.5">
         {showAction && (
           <button
             type="button"
@@ -238,7 +271,9 @@ export function WorkCard({
             disabled={board.pending}
             onClick={() => (startProblem ? toast.info(startProblem) : openWork())}
             className={cn(
-              "tap inline-flex size-9 items-center justify-center rounded-full transition-colors disabled:opacity-55",
+              "tap inline-flex size-8 items-center justify-center rounded-full transition-colors disabled:opacity-55",
+              !phone &&
+                "pointer-fine:opacity-0 pointer-fine:group-focus-within/card:opacity-100 pointer-fine:group-hover/card:opacity-100",
               startProblem
                 ? "bg-surface-2 text-subtle"
                 : "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg",

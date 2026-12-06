@@ -24,6 +24,7 @@ import {
 import { BoardSearch } from "./BoardSearch";
 import type { WorkBoard } from "./useWorkBoard";
 import { BoardEmpty, ColumnsControl, EmptyWorktreesToggle } from "./WorkBoardDesktop";
+import { WorkBoardList } from "./WorkBoardList";
 import { WorkCard } from "./WorkCard";
 
 /** Mobile Board: one column at a time (tabs or a sideways swipe); cards move from their actions menu. */
@@ -119,7 +120,7 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
             Repository: {board.projectId ? board.projects[board.projectId]?.name : fixedLabel}
           </p>
         )}
-        {board.prefs.layout !== "issues" && (
+        {board.prefs.layout === "columns" && (
           <Tabs
             label="Board columns"
             idPrefix="work-tab"
@@ -138,6 +139,18 @@ export function WorkBoardMobile({ board }: { board: WorkBoard }) {
       </header>
       {board.prefs.layout === "issues" ? (
         <BoardIssueList board={board} />
+      ) : board.prefs.layout === "list" ? (
+        board.total === 0 ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-3">
+            {board.hydrated ? (
+              <BoardEmpty board={board} />
+            ) : (
+              <CardsLoading label="Loading the board…" />
+            )}
+          </div>
+        ) : (
+          <WorkBoardList board={board} phone />
+        )
       ) : (
         <section
           aria-label="Board cards"

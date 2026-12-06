@@ -10,10 +10,12 @@ import type {
 } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
+  type BoardCard,
   type BoardInput,
   boardMode,
   buildBoard,
   buildBoardWithEmpty,
+  bulkTargets,
   canDrop,
   githubBoardOf,
 } from "../src/features/workboard/model";
@@ -399,5 +401,43 @@ describe("work board", () => {
       ok: false,
       reason: "This branch has no issue on the board",
     });
+  });
+});
+
+describe("bulkTargets", () => {
+  const card = (patch: Partial<BoardCard["branch"] & object> | null): BoardCard =>
+    ({
+      key: "k",
+      issue: null,
+      branch: patch === null ? null : { primary: null, extras: [], placements: [], ...patch },
+    }) as unknown as BoardCard;
+  const place = (id: string, provenance: Workspace["provenance"]) => ({
+    workspace: ws(id, { provenance }),
+  });
+
+  it("collects primary and extra sessions once", () => {
+    const a = session("s1");
+    const b = session("s2");
+    const c = session("s3");
+    const out = bulkTargets([card({ primary: a, extras: [b] }), card({ primary: c, extras: [b] })]);
+    expect(out.sessionIds).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("skips main checkouts and missing workspaces", () => {
+    const out = bulkTargets([
+      card({
+        placements: [
+          place("w1", "managed"),
+          place("m1", "main"),
+          { workspace: null },
+          place("w1", "managed"),
+        ] as never,
+      }),
+    ]);
+    expect(out.workspaceIds).toEqual(["w1"]);
+  });
+
+  it("gives nothing for issue-only cards", () => {
+    expect(bulkTargets([card(null)])).toEqual({ sessionIds: [], workspaceIds: [] });
   });
 });

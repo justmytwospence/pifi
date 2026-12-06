@@ -32,7 +32,9 @@ export interface WorkBoardPrefs {
   query: string;
   /** Show worktrees with no session, issue or pull request. */
   empty?: boolean;
-  layout?: "columns" | "issues";
+  layout?: "columns" | "list" | "issues";
+  /** Folded columns (Columns and List share them), by column id. */
+  collapsed?: string[];
 }
 
 export interface WorkBoard {
@@ -40,8 +42,10 @@ export interface WorkBoard {
   scope: Scope | null;
   describe: (v: Scope) => string;
   clearScope: () => void;
-  prefs: WorkBoardPrefs;
+  prefs: WorkBoardPrefs & { collapsed: string[] };
   setPrefs: (p: WorkBoardPrefs) => void;
+  /** Fold or unfold a column. */
+  toggleCollapsed: (columnId: string) => void;
   mode: BoardMode;
   githubBoard: { scope: GitHubScope; options: BoardStatusOption[] } | null;
   columns: BoardColumn[];
@@ -98,6 +102,7 @@ export function useWorkBoard(): WorkBoard {
     query: stored.query ?? "",
     empty: stored.empty ?? false,
     layout: stored.layout ?? "columns",
+    collapsed: stored.collapsed ?? [],
   };
   const [local, setLocal] = useFilter<{ projectId: string | null; subset: "notStarted" | "all" }>(
     `workboard-scope:${scopeId ?? "all"}`,
@@ -275,6 +280,13 @@ export function useWorkBoard(): WorkBoard {
     clearScope: () => setScopeId(null),
     prefs,
     setPrefs,
+    toggleCollapsed: (id) =>
+      setPrefs({
+        ...prefs,
+        collapsed: prefs.collapsed.includes(id)
+          ? prefs.collapsed.filter((c) => c !== id)
+          : [...prefs.collapsed, id],
+      }),
     mode,
     githubBoard,
     columns,

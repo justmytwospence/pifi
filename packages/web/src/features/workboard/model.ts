@@ -49,6 +49,21 @@ export interface BoardCard {
   issueInspectable?: boolean;
 }
 
+/** The sessions to archive and the worktrees to remove for a set of cards, each once. */
+export function bulkTargets(cards: BoardCard[]): { sessionIds: string[]; workspaceIds: string[] } {
+  const sessionIds = new Set<string>();
+  const workspaceIds = new Set<string>();
+  for (const card of cards) {
+    const b = card.branch;
+    if (!b) continue;
+    for (const s of [b.primary, ...b.extras]) if (s) sessionIds.add(s.id);
+    for (const p of b.placements) {
+      if (p.workspace && p.workspace.provenance !== "main") workspaceIds.add(p.workspace.id);
+    }
+  }
+  return { sessionIds: [...sessionIds], workspaceIds: [...workspaceIds] };
+}
+
 export interface BoardColumn {
   id: string;
   label: string;

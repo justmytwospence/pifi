@@ -1,4 +1,4 @@
-import { Info, TriangleAlert } from "lucide-react";
+import { Info, ListFilter, Rows3, SquareKanban, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { Link, useNavigationType } from "react-router";
 import { ROUTES } from "../../app/routes";
@@ -22,8 +22,17 @@ export function LayoutControl({ board, block }: { board: WorkBoard; block?: bool
       value={board.prefs.layout ?? "columns"}
       onChange={(layout) => board.setPrefs({ ...board.prefs, layout })}
       options={[
-        { value: "columns", label: "Columns" },
-        { value: "issues", label: "Issue list" },
+        {
+          value: "columns",
+          label: "Columns",
+          icon: <SquareKanban aria-hidden className="size-3.5" />,
+        },
+        { value: "list", label: "List", icon: <Rows3 aria-hidden className="size-3.5" /> },
+        {
+          value: "issues",
+          label: "Issue list",
+          icon: <ListFilter aria-hidden className="size-3.5" />,
+        },
       ]}
     />
   );

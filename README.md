@@ -82,7 +82,7 @@ sequenceDiagram
 | Area | What you get |
 |---|---|
 | **Branches** | One row per branch with its primary session; extra sessions and subagents nested under it; open a new or existing branch in one step; the same branch on two hosts is one row |
-| **Board** | Branch columns by stage or GitHub Projects status, plus a scoped Issue list for comparing, reading and starting tracked work |
+| **Board** | Branch columns by stage or GitHub Projects status, a grouped list with bulk archive and worktree cleanup, plus a scoped Issue list for comparing, reading and starting tracked work |
 | **Scopes** | Named parts of your work: projects you choose and sessions you pin, or the GitHub issues assigned to you (or every open issue on a Projects board), with worktrees for their branches and card moves on your board ([scopes.md](docs/scopes.md)) |
 | **Clients** | The web app, the phone and the CLI, and herdr and tmux sessions that mirror a scope as a tab per active branch ([clients.md](docs/clients.md)) |
 | **Sessions** | Persistent Pi conversations on any host; the same live session in every client; steer or queue follow-ups; take over and return to automation; resume after crashes with the same conversation (never a silent new one); import existing Pi sessions; switch model and effort, see context use and compact, a slash-command picker |
