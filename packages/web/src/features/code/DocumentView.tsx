@@ -1,6 +1,8 @@
+import type { MediaRef } from "@pifi/protocol";
 import { FileDiff, Maximize2, MessageSquare, Minimize2, SquareTerminal, X } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { IconButton } from "../../components/ui/IconButton";
+import { ImageViewer } from "../../components/ui/ImageViewer";
 import { hasKeyboardLayer } from "../../components/ui/keyboardLayers";
 import { sessionRuntimeStatus } from "../../components/ui/StatusChip";
 import { StatusDot } from "../../components/ui/StatusGlyph";
@@ -15,6 +17,7 @@ import { docLabels, scopeHint, useDocuments, useSessionDocuments } from "./docum
 import { FileDocument } from "./FileDocument";
 import { iconFor } from "./fileMeta";
 import type { SessionContext } from "./hooks";
+import { mediaUrl } from "./media";
 
 function editable(target: EventTarget | null): boolean {
   return (
@@ -204,36 +207,36 @@ export function DocumentView({
   const { docs, active } = useSessionDocuments(ctx.session.id);
   const activate = useDocuments((s) => s.activate);
 
-  let content: React.ReactNode;
-  if (!ctx.workspace) {
-    content = (
-      <div className="p-4">
-        <UnsupportedCapability
-          capability="Files and changes"
-          reason={`This session is not linked to a PiFi workspace (it runs in ${ctx.session.cwd}).`}
-        />
-      </div>
-    );
-  } else if (ctx.link !== "connected") {
-    content = (
-      <div className="p-4">
-        <HostUnavailable
-          compact
-          hostName={ctx.hostName}
-          connectivity={ctx.link === "reconnecting" ? "reconnecting" : "unreachable"}
-          lastSeenAt={ctx.host?.lastSeenAt}
-          detail="Files and changes are read from the host; they load when it reconnects."
-        />
-      </div>
-    );
-  } else {
-    content = docs.map((d) => (
-      <div
-        key={d.id}
-        hidden={d.id !== active}
-        className={cn("min-h-0 min-w-0 flex-1 flex-col", d.id === active ? "flex" : "hidden")}
-      >
-        {d.ref.kind === "file" ? (
+  const gate: React.ReactNode = !ctx.workspace ? (
+    <div className="p-4">
+      <UnsupportedCapability
+        capability="Files and changes"
+        reason={`This session is not linked to a PiFi workspace (it runs in ${ctx.session.cwd}).`}
+      />
+    </div>
+  ) : ctx.link !== "connected" ? (
+    <div className="p-4">
+      <HostUnavailable
+        compact
+        hostName={ctx.hostName}
+        connectivity={ctx.link === "reconnecting" ? "reconnecting" : "unreachable"}
+        lastSeenAt={ctx.host?.lastSeenAt}
+        detail="Files and changes are read from the host; they load when it reconnects."
+      />
+    </div>
+  ) : null;
+  // Images come from the coordinator, so they show whatever the workspace or host is doing.
+  const content = docs.map((d) => (
+    <div
+      key={d.id}
+      hidden={d.id !== active}
+      className={cn("min-h-0 min-w-0 flex-1 flex-col", d.id === active ? "flex" : "hidden")}
+    >
+      {d.ref.kind === "media" ? (
+        <MediaDocument sessionId={ctx.session.id} media={d.ref.media} name={d.ref.path} />
+      ) : (
+        (gate ??
+        (d.ref.kind === "file" ? (
           <FileDocument ctx={ctx} diff={diff} path={d.ref.path} />
         ) : (
           <DiffDocument
@@ -243,10 +246,10 @@ export function DocumentView({
             path={d.ref.path}
             scope={d.ref.scope}
           />
-        )}
-      </div>
-    ));
-  }
+        )))
+      )}
+    </div>
+  ));
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled region around the open document
@@ -277,5 +280,29 @@ export function DocumentView({
     >
       {content}
     </div>
+  );
+}
+
+function MediaDocument({
+  sessionId,
+  media,
+  name,
+}: {
+  sessionId: string;
+  media: MediaRef;
+  name: string;
+}) {
+  const [retry, setRetry] = useState(0);
+  return (
+    <ImageViewer
+      className="min-h-0 flex-1"
+      src={mediaUrl(sessionId, media.sha256, retry)}
+      alt={name}
+      width={media.width}
+      height={media.height}
+      mimeType={media.mimeType}
+      downloadName={name}
+      onRetry={() => setRetry((n) => n + 1)}
+    />
   );
 }

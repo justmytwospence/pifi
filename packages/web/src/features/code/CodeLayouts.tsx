@@ -1,8 +1,9 @@
 import type { Session } from "@pifi/protocol";
 import { MousePointerClick, SearchX } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
+import { useCoarsePointer } from "../../app/useBreakpoint";
 import { Drawer } from "../../components/ui/Overlay";
 import { Splitter } from "../../components/ui/Splitter";
 import { EmptyState, PageLoading } from "../../components/ui/states";
@@ -16,7 +17,9 @@ import { type DocRef, useDocuments, useSessionDocuments, workspaceRelative } fro
 import { type SessionContext, useElementWidth, useSessionContext } from "./hooks";
 import { Inspector } from "./Inspector";
 import { InspectorRail } from "./InspectorRail";
+import { useImageRoute } from "./imageRoute";
 import { useInspectorTabs } from "./inspectorTabs";
+import { mediaDocRef } from "./media";
 import { COMPACT_NAVIGATOR_MAX, CONVERSATION_MIN, fitPanes } from "./model";
 import { Navigator } from "./Navigator";
 import { NewSessionFlow } from "./NewSession";
@@ -248,6 +251,11 @@ function SessionPanes({
   });
   const sessionId = ctx.session.id;
   const wsPath = ctx.workspace?.path ?? null;
+  // Touch screens open images full screen, in the route (it survives a turn to landscape).
+  const coarse = useCoarsePointer();
+  const imageRoute = useImageRoute();
+  const openImageRoute = useRef(imageRoute.openImage);
+  openImageRoute.current = imageRoute.openImage;
   const codeCtx = useMemo<CodeViewContext>(() => {
     const openDocument = (ref: DocRef, opts?: { pin?: boolean }) => {
       useDocuments.getState().open(sessionId, ref, opts?.pin ?? false);
@@ -258,12 +266,13 @@ function SessionPanes({
       openInspector,
       openDocument,
       openFile: (path) => openDocument({ kind: "file", path: workspaceRelative(path, wsPath) }),
+      openImage: coarse ? (m) => openImageRoute.current(m) : (m) => openDocument(mediaDocRef(m)),
       revealInFiles: (dir) => {
         setReveal({ dir, nonce: Date.now() });
         openInspector("files");
       },
     };
-  }, [openInspector, sessionId, wsPath, compact, setDrawerOpen]);
+  }, [openInspector, sessionId, wsPath, compact, setDrawerOpen, coarse]);
 
   // `?tab=changes` (Board "Review changes", attention links) opens that inspector tab.
   const tabKey = tabRequest ? `${tabRequest.tab}:${tabRequest.key}` : null;

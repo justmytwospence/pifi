@@ -1,3 +1,4 @@
+import type { MediaRef } from "@pifi/protocol";
 import { createContext, useContext } from "react";
 import type { DocRef } from "./documents";
 
@@ -19,6 +20,8 @@ export interface CodeViewContext {
   openFile?: (path: string) => void;
   /** Open a file or a diff in the viewer; `pin` keeps its tab instead of letting the next one replace it. */
   openDocument?: (ref: DocRef, opts?: { pin?: boolean }) => void;
+  /** Open a transcript image: a viewer tab with a fine pointer, the full-screen lightbox on touch. */
+  openImage?: (media: MediaRef) => void;
   /** Show a folder in the inspector's Files tree. */
   revealInFiles?: (dir: string) => void;
   /** Show an inspector tab (opening the drawer on compact). */

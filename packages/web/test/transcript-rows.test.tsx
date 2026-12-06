@@ -186,4 +186,41 @@ describe("transcript rows", () => {
     );
     expect(live).toContain("Working… · ran 1 command");
   });
+
+  const ref = (n: string, w: number | null = 400, h: number | null = 300) => ({
+    sha256: n.repeat(64),
+    mimeType: "image/png" as const,
+    bytes: 10,
+    width: w,
+    height: h,
+  });
+  it("shows a tool's images under its line", () => {
+    const html = renderToStaticMarkup(
+      <ToolRow data={tool({ name: "read", media: [ref("a")] })} stream={null} sessionId="s" />,
+    );
+    expect(html).toContain(`src="/api/sessions/s/media/${"a".repeat(64)}"`);
+    expect(html).toContain('alt="Image from read"');
+    expect(html).toContain("aspect-ratio");
+    expect(html).toContain("70svh");
+  });
+  it("shows a message's images as thumbnails and counts the rest", () => {
+    const user = (data: object): TranscriptItem => ({
+      id: "u",
+      sessionId: "s",
+      order: 1,
+      at,
+      kind: "user",
+      data: { text: "look", ...data },
+    });
+    const render = (item: TranscriptItem) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <TimelineRow entry={entry(item)} {...rest} />
+        </MemoryRouter>,
+      );
+    const two = render(user({ images: 2, media: [ref("b")] }));
+    expect(two).toContain(`/media/${"b".repeat(64)}`);
+    expect(two).toContain("1 more image not shown");
+    expect(render(user({ images: 1 }))).toContain("1 image attached");
+  });
 });

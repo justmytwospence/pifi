@@ -1351,6 +1351,26 @@ describe("foldTimeline", () => {
     foldTimeline(buildTimeline(items, [], []), busy, level);
   const keys = (out: FoldedEntry[]) => out.map((e) => (e.type === "work" ? "work" : e.key));
 
+  it("keeps a tool call with images out of the fold", () => {
+    const ref = {
+      sha256: "a".repeat(64),
+      mimeType: "image/png" as const,
+      bytes: 10,
+      width: 4,
+      height: 3,
+    };
+    const shot = tool("shot", 4, "screenshot") as TranscriptItem & { kind: "tool" };
+    shot.data.media = [ref];
+    const out = fold([
+      user("u1", 1),
+      tool("a", 2, "edit"),
+      tool("b", 3, "read"),
+      shot,
+      assistant("r1", 5, "done"),
+    ]);
+    expect(keys(out)).toEqual(["u1", "work", "shot", "r1"]);
+  });
+
   it("folds a closed turn into one work entry where the first tool was", () => {
     const out = fold([
       user("u1", 1),

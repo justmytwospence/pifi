@@ -42,6 +42,7 @@ import {
   sessionWhereToken,
   type Where,
 } from "../scopes/where";
+import { hasMedia } from "./media";
 import { plainNoticeGroupKey } from "./noticeGrouping";
 import { toolViewOf } from "./toolView";
 
@@ -1251,7 +1252,8 @@ function turnIsOpen(turn: TimelineEntry[], busy: boolean): boolean {
 
 /**
  * Collapse the tool calls and thinking of each finished turn into one "work" entry. Interactions,
- * subagents, notices, system and user items and the turn's final reply never fold.
+ * subagents, notices, system and user items, tool calls with images and the turn's final reply
+ * never fold.
  *
  * The last turn stays open while the session is busy or anything in it is still streaming:
  * "normal" shows it unfolded, "summary" folds what it has done so far into one live entry (its
@@ -1290,7 +1292,8 @@ export function foldTimeline(
       const k = e.item.kind;
       // A finished turn keeps its last reply; a running one keeps whatever follows its last tool.
       const interim = k === "assistant" && (live ? i < lastTool : i !== lastAssistant);
-      if (k === "tool" || k === "thinking" || interim) foldable.add(i);
+      // A tool call with images stays out of the fold: the images are the point.
+      if ((k === "tool" && !hasMedia(e.item)) || k === "thinking" || interim) foldable.add(i);
     });
     const folded = turn.filter((_, i) => foldable.has(i));
     if (!folded.some(isToolEntry)) {

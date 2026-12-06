@@ -18,6 +18,25 @@ const file = (path: string): DocRef => ({ kind: "file", path });
 const diff = (path: string, scope = "all"): DocRef => ({ kind: "diff", path, scope });
 const ids = (s: { docs: { id: string }[] }) => s.docs.map((d) => d.id);
 
+const media = (sha: string): DocRef => ({
+  kind: "media",
+  path: `image-${sha.slice(0, 7)}.png`,
+  media: { sha256: sha, mimeType: "image/png", bytes: 1, width: 1, height: 1 },
+});
+
+describe("media documents", () => {
+  it("are keyed by their hash and replace a preview tab like a file", () => {
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    expect(docId(media(a))).toBe(`media:${a}`);
+    let s = openDoc(NO_DOCS, file("x.ts"), false);
+    s = openDoc(s, media(a), false);
+    expect(ids(s)).toEqual([`media:${a}`]);
+    s = openDoc(s, media(b), true);
+    expect(ids(s)).toEqual([`media:${a}`, `media:${b}`]);
+  });
+});
+
 describe("openDoc", () => {
   it("replaces the preview tab in place", () => {
     let s = openDoc(NO_DOCS, file("a.ts"), false);

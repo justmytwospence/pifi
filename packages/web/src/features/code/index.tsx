@@ -9,6 +9,8 @@ import { AdapterCommandDialog } from "./AdapterCommandDialog";
 import { CodeDesktop, CodeMobile } from "./CodeLayouts";
 import type { InspectorTab } from "./context";
 import { useSessionLookup } from "./hooks";
+import { useImageRoute } from "./imageRoute";
+import { ImageLightbox } from "./TranscriptImages";
 import { useAdapterCommands } from "./useAdapterCommands";
 
 const INSPECTOR_TABS: readonly string[] = [
@@ -45,6 +47,7 @@ export default function CodeView() {
   const lastSession = useSession(lastSessionId);
   const setPref = usePrefs((s) => s.set);
 
+  const imageRoute = useImageRoute();
   useViewingSession(session ? session.id : null);
   const adapterCommands = useAdapterCommands(session?.id ?? null);
 
@@ -83,6 +86,13 @@ export default function CodeView() {
         <CodeMobile {...props} />
       ) : (
         <CodeDesktop {...props} compact={bp === "compact"} />
+      )}
+      {session && (
+        <ImageLightbox
+          sessionId={session.id}
+          media={imageRoute.image}
+          onClose={imageRoute.closeImage}
+        />
       )}
       <AdapterCommandDialog
         activeSessionId={session?.id ?? null}

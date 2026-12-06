@@ -1,10 +1,13 @@
 /** The files and diffs open in a session's viewer: editor-style tabs with one preview tab. */
+import type { MediaRef } from "@pifi/protocol";
 import { create } from "zustand";
 import type { DiffScope } from "./commits";
 
 export type DocRef =
   | { kind: "file"; path: string }
-  | { kind: "diff"; path: string; scope: DiffScope };
+  | { kind: "diff"; path: string; scope: DiffScope }
+  /** A transcript image; `path` is its file name. */
+  | { kind: "media"; path: string; media: MediaRef };
 
 export interface OpenDoc {
   id: string;
@@ -23,6 +26,7 @@ export interface SessionDocs {
 export const NO_DOCS: SessionDocs = { docs: [], active: null };
 
 export function docId(ref: DocRef): string {
+  if (ref.kind === "media") return `media:${ref.media.sha256}`;
   return ref.kind === "file" ? `file:${ref.path}` : `diff:${ref.scope}:${ref.path}`;
 }
 

@@ -60,6 +60,7 @@ import {
   type WorkSummary,
 } from "./model";
 import { initialPromptFor } from "./startingPrompts";
+import { TranscriptImages } from "./TranscriptImages";
 import { type ToolPayloadPart, toolPayloadParts } from "./toolPayload";
 import { type ToolView, toolLabel, toolViewOf } from "./toolView";
 
@@ -231,6 +232,7 @@ function UserMessage({
   const phone = useBreakpoint() === "mobile";
   const press = useLongPress(() => setMenuOpen(true), { enabled: phone });
   const text = item.data.text;
+  const extraImages = (item.data.images ?? 0) - (item.data.media?.length ?? 0);
   const long = text.length > LONG_MESSAGE_CHARS || text.split("\n").length > LONG_MESSAGE_LINES;
   return (
     <article
@@ -257,9 +259,21 @@ function UserMessage({
             {full ? "Show less" : "Show full message"}
           </TextLink>
         )}
-        {item.data.images ? (
+        {item.data.media?.length ? (
+          <div className="mt-2">
+            <TranscriptImages
+              sessionId={sessionId}
+              media={item.data.media}
+              alt="Attached image"
+              variant="thumb"
+            />
+          </div>
+        ) : null}
+        {extraImages > 0 ? (
           <p className="mt-1 text-xs text-muted">
-            {item.data.images} image{item.data.images === 1 ? "" : "s"} attached
+            {item.data.media?.length
+              ? `${extraImages} more image${extraImages === 1 ? "" : "s"} not shown`
+              : `${extraImages} image${extraImages === 1 ? "" : "s"} attached`}
           </p>
         ) : null}
       </div>
@@ -506,6 +520,16 @@ export function ToolRow({
           </span>
         )}
       </button>
+      {data.media?.length ? (
+        <div className="mt-1.5 mb-1">
+          <TranscriptImages
+            sessionId={sessionId}
+            media={data.media}
+            alt={`Image from ${data.name}`}
+            variant="full"
+          />
+        </div>
+      ) : null}
       {inSheet ? (
         <Sheet
           open={open}

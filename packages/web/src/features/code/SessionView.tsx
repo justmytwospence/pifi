@@ -40,6 +40,7 @@ import { DocumentTabs, DocumentView } from "./DocumentView";
 import { useRequestDock } from "./dockState";
 import { useDocuments, useSessionDocuments } from "./documents";
 import { type SessionContext, useElementHeight } from "./hooks";
+import { useImageRoute } from "./imageRoute";
 import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
 import { RequestDock } from "./RequestDock";
@@ -351,6 +352,8 @@ export function MobileSession({
     const {
       syPanel: _panel,
       syPanelPushed,
+      syImage: _image,
+      syImagePushed: _imagePushed,
       ...rest
     } = (location.state ?? {}) as Record<string, unknown>;
     if (next === "chat") {
@@ -382,7 +385,10 @@ export function MobileSession({
   const tree = useTreeControls(ctx);
   useSubagentRefresh(session);
   useHideBottomNav(true); // Back replaces the bottom navigation here.
-  useSwipeBack(tab === "chat" ? back : () => setTab("chat"));
+  const { image, openImage, closeImage } = useImageRoute();
+  const latestImage = useRef(openImage);
+  latestImage.current = openImage;
+  useSwipeBack(image ? closeImage : tab === "chat" ? back : () => setTab("chat"));
 
   // Changes and Details mount on first visit, then stay mounted.
   useEffect(() => setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))), [tab]);
@@ -390,7 +396,11 @@ export function MobileSession({
   const latest = useRef(setTab);
   latest.current = setTab;
   const codeCtx = useMemo<CodeViewContext>(
-    () => ({ mobile: true, openInspector: (t) => latest.current(mobileTabFor(t)) }),
+    () => ({
+      mobile: true,
+      openInspector: (t) => latest.current(mobileTabFor(t)),
+      openImage: (m) => latestImage.current(m),
+    }),
     [],
   );
 
