@@ -225,8 +225,6 @@ export function Transcript({
   // Keep the bottom in view when the scroller changes height (the dock appears, the phone keyboard
   // opens). A plan awaiting approval shows its start, not its end.
   const planLast = useRef(false);
-  const insetRef = useRef(bottomInset);
-  insetRef.current = bottomInset;
   const lastEntry = entries[entries.length - 1];
   const lastAskedId =
     lastEntry?.type === "interaction"
@@ -240,7 +238,7 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      setCramped(el.clientHeight > 0 && el.clientHeight - insetRef.current < CRAMPED_PX);
+      setCramped(el.clientHeight > 0 && el.clientHeight < CRAMPED_PX);
       if (atBottomRef.current && !planLast.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);
@@ -473,10 +471,12 @@ export function Transcript({
           aria-live="off"
           aria-label="Transcript"
           onScroll={onScroll}
-          style={{ paddingBottom: bottomInset + 12, scrollPaddingBottom: bottomInset }}
-          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-3 max-md:touch-pan-y md:px-6 [overflow-anchor:none] focus-visible:outline-offset-[-2px]"
+          // The scroller stops at the composer's top, so its scrollbar never runs under it; a sticky
+          // fade at the end keeps text dissolving into the composer's edge.
+          style={{ marginBottom: bottomInset, scrollPaddingBottom: 16 }}
+          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-3 max-md:touch-pan-y md:px-6 [overflow-anchor:none] focus-visible:outline-offset-[-2px]"
         >
-          <div className="flex w-full min-w-0 flex-col gap-3">
+          <div className="flex w-full min-w-0 flex-col gap-3 pb-4">
             {t.loaded && t.hasMore && (
               <div className="flex justify-center">
                 <Button size="sm" variant="ghost" busy={t.loading} onClick={requestOlder}>
@@ -566,6 +566,10 @@ export function Transcript({
               </p>
             )}
           </div>
+          <div
+            aria-hidden
+            className="pointer-events-none sticky bottom-0 -mt-4 h-4 bg-linear-to-b from-transparent to-bg"
+          />
         </div>
         {!cramped && (
           <div
