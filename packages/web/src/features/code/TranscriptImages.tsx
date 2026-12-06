@@ -1,10 +1,20 @@
 import type { MediaRef } from "@pifi/protocol";
+import { RotateCw, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { IconButton } from "../../components/ui/IconButton";
 import { ImageViewer } from "../../components/ui/ImageViewer";
 import { TextLink } from "../../components/ui/TextLink";
 import { useFocusTrap, useScrollLock } from "../../components/ui/useFocusTrap";
+import {
+  type OrientationAccess,
+  orientationAccess,
+  primeOrientationAccess,
+  requestOrientationAccess,
+  useHeldRotation,
+} from "../../components/ui/useHeldRotation";
 import { cn } from "../../lib/cn";
+import { nextQuarter, type Quarter } from "../../lib/screenRotation";
 import { useCodeContext } from "./context";
 import { mediaFileName, mediaUrl } from "./media";
 
@@ -22,7 +32,12 @@ export function TranscriptImages({
 }) {
   const { openImage } = useCodeContext();
   const [local, setLocal] = useState<MediaRef | null>(null);
-  const open = (m: MediaRef) => (openImage ? openImage(m) : setLocal(m));
+  const open = (m: MediaRef) => {
+    // Still inside the tap: iOS only lets the motion sensor be renewed from one.
+    primeOrientationAccess();
+    if (openImage) openImage(m);
+    else setLocal(m);
+  };
   return (
     <>
       <div
@@ -166,8 +181,67 @@ function Lightbox({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, true, onClose);
   useScrollLock(true);
+  const [access, setAccess] = useState<OrientationAccess>(orientationAccess);
+  const held = useHeldRotation(access === "granted");
+  // A turn by hand wins over the sensor until the image closes.
+  const [manual, setManual] = useState<Quarter | null>(null);
+  const rotation: Quarter = manual ?? held ?? 0;
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry) setBox({ w: entry.contentRect.width, h: entry.contentRect.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const sideways = rotation === 90 || rotation === -90;
+  const inner = sideways
+    ? {
+        width: box.h,
+        height: box.w,
+        left: (box.w - box.h) / 2,
+        top: (box.h - box.w) / 2,
+        transform: `rotate(${rotation}deg)`,
+      }
+    : {
+        width: box.w,
+        height: box.h,
+        left: 0,
+        top: 0,
+        transform: rotation ? `rotate(${rotation}deg)` : undefined,
+      };
+  const onTone = "text-white hover:bg-white/15 hover:text-white";
+  const actions = (
+    <>
+      {access === "prompt" && (
+        <button
+          type="button"
+          onClick={() => {
+            void requestOrientationAccess().then((ok) => {
+              setAccess(ok ? "granted" : "denied");
+              if (ok) setManual(null);
+            });
+          }}
+          className="tap inline-flex items-center gap-1.5 rounded-md px-2 text-sm text-white hover:bg-white/15"
+        >
+          <Smartphone aria-hidden className="size-4" />
+          Turn with phone
+        </button>
+      )}
+      <IconButton
+        size="sm"
+        label="Rotate"
+        className={onTone}
+        icon={<RotateCw className="size-4" />}
+        onClick={() => setManual(nextQuarter(rotation))}
+      />
+    </>
+  );
   return createPortal(
     <div
       ref={ref}
@@ -175,20 +249,28 @@ function Lightbox({
       aria-modal="true"
       aria-label="Image"
       tabIndex={-1}
-      className="pifi-fade-in fixed inset-0 z-50 flex bg-black outline-none"
+      className="pifi-fade-in fixed inset-0 z-50 flex bg-black outline-none safe-px safe-pt safe-pb"
     >
-      <ImageViewer
-        chrome="overlay"
-        onClose={onClose}
-        className="size-full"
-        src={mediaUrl(sessionId, media.sha256, retry)}
-        alt="Image"
-        width={media.width}
-        height={media.height}
-        mimeType={media.mimeType}
-        downloadName={mediaFileName(media)}
-        onRetry={onRetry}
-      />
+      <div ref={boxRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+        {box.w > 0 && (
+          <div className="absolute flex" style={inner}>
+            <ImageViewer
+              chrome="overlay"
+              onClose={onClose}
+              rotation={rotation}
+              actions={actions}
+              className="size-full"
+              src={mediaUrl(sessionId, media.sha256, retry)}
+              alt="Image"
+              width={media.width}
+              height={media.height}
+              mimeType={media.mimeType}
+              downloadName={mediaFileName(media)}
+              onRetry={onRetry}
+            />
+          </div>
+        )}
+      </div>
     </div>,
     document.body,
   );

@@ -500,7 +500,7 @@ Same authoritative transcript and interactions as desktop.
 
 A tool line opens its detail in a sheet, with the full output.
 
-On a touch screen an image opens full screen, in portrait or landscape: pinch or double-tap to zoom, a tap hides or shows its controls, and Back closes it. Turning the phone keeps it open: a fitted image fits again, a zoomed one keeps the same spot in the middle.
+On a touch screen an image opens full screen, in portrait or landscape: pinch or double-tap to zoom, a tap hides or shows its controls, and Back closes it. Turning the phone keeps it open: a fitted image fits again, a zoomed one keeps the same spot in the middle. The image turns with the phone even when the system's rotation lock is on, through the motion sensor (on iOS after a one-time Turn with phone), and Rotate turns it a quarter at a time by hand.
 
 Composer remains above the keyboard, grows to approximately one-third of viewport height, then scrolls internally.
 

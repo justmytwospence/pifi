@@ -2,6 +2,7 @@ import { Copy, Download, X, ZoomIn, ZoomOut } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useRef,
@@ -19,6 +20,7 @@ import {
   wheelFactor,
   zoomAt,
 } from "../../lib/imageViewport";
+import { unrotatePoint } from "../../lib/screenRotation";
 import { IconButton } from "./IconButton";
 import { TextLink } from "./TextLink";
 import { toast } from "./Toast";
@@ -34,6 +36,10 @@ export interface ImageViewerProps {
   onRetry?: () => void;
   /** `bar`: the controls are a row above the image. `overlay`: they float over it and a tap hides them. */
   chrome?: "bar" | "overlay";
+  /** Degrees the viewer is drawn turned (clockwise), so pointers map into its own frame. */
+  rotation?: number;
+  /** More controls, before Copy and Download. */
+  actions?: ReactNode;
   onClose?: () => void;
   className?: string;
 }
@@ -58,6 +64,8 @@ export function ImageViewer({
   mimeType,
   onRetry,
   chrome = "bar",
+  rotation = 0,
+  actions,
   onClose,
   className,
 }: ImageViewerProps) {
@@ -76,6 +84,8 @@ export function ImageViewer({
   const vpRef = useRef(vp);
   imgRef.current = natural;
   vpRef.current = vp;
+  const rotationRef = useRef(rotation);
+  rotationRef.current = rotation;
   const fitted = useRef(true);
   const pointers = useRef(new Map<number, Point>());
   const pinch = useRef<{ dist: number; mid: Point } | null>(null);
@@ -136,8 +146,7 @@ export function ImageViewer({
       const img = imgRef.current;
       if (!img) return;
       e.preventDefault();
-      const r = el.getBoundingClientRect();
-      const p = { x: e.clientX - r.left, y: e.clientY - r.top };
+      const p = toStage(el, e, rotationRef.current);
       set(zoomAt(vpRef.current, wheelFactor(e.deltaY, e.deltaMode), p, img, boxRef.current));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -151,10 +160,8 @@ export function ImageViewer({
     [],
   );
 
-  const local = (e: PointerEvent): Point => {
-    const r = stageRef.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
+  const local = (e: { clientX: number; clientY: number }): Point =>
+    toStage(stageRef.current!, e, rotationRef.current);
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -305,7 +312,7 @@ export function ImageViewer({
         "flex items-center gap-1",
         overlay
           ? cn(
-              "absolute inset-x-0 top-0 z-10 bg-black/60 pb-1 text-white transition-opacity safe-pt-1 safe-px-2",
+              "absolute inset-x-0 top-0 z-10 bg-black/60 px-2 py-1 text-white transition-opacity",
               !barShown && "pointer-events-none opacity-0",
             )
           : "border-b border-border px-2 py-1",
@@ -340,6 +347,7 @@ export function ImageViewer({
         onClick={() => zoomBy(STEP)}
       />
       <div className="min-w-0 flex-1" />
+      {actions}
       {canCopy && (
         <IconButton
           size="sm"
@@ -370,13 +378,7 @@ export function ImageViewer({
 
   const ready = natural !== null && box.w > 0 && box.h > 0;
   return (
-    <div
-      className={cn(
-        "relative flex min-h-0 min-w-0 flex-col",
-        overlay && "bg-black safe-px safe-pt safe-pb",
-        className,
-      )}
-    >
+    <div className={cn("relative flex min-h-0 min-w-0 flex-col", overlay && "bg-black", className)}>
       {toolbar}
       <div
         ref={stageRef}
@@ -435,5 +437,20 @@ export function ImageViewer({
         )}
       </div>
     </div>
+  );
+}
+
+/** A client point in the stage's own coordinates, when the stage may be drawn turned. */
+function toStage(
+  el: HTMLElement,
+  e: { clientX: number; clientY: number },
+  rotation: number,
+): Point {
+  const r = el.getBoundingClientRect();
+  if (!rotation) return { x: e.clientX - r.left, y: e.clientY - r.top };
+  return unrotatePoint(
+    { x: e.clientX - (r.left + r.width / 2), y: e.clientY - (r.top + r.height / 2) },
+    rotation,
+    { w: el.offsetWidth, h: el.offsetHeight },
   );
 }
