@@ -422,6 +422,8 @@ Your message is a right-aligned card with its time and actions under it; a long 
 
 A tool call is one line: a verb and what it acted on (`Read src/a.ts`, `Edited src/b.ts +12 −3`, `Ran pnpm test`), the tool's own name when PiFi has no verb for it, and `failed` when it failed. Opening the line shows the detail for its kind (a command and its output, an edit as a diff, a written or read file, a search and its results, or any other tool's arguments and output) with the tool's name, status and elapsed time. Pi's built-in tools get verbs too: a codemode script reads `Ran script <first line>` and opens to the script and the tool and model calls it made, with their status, time and cost (live while it runs), then its output; an MCP tool reads as its server and tool (`obsidian search notes`), and `tool_search` and the MCP resource tools as searches and reads. An adapter's tool card shows under its line, open. The host and the tool's adapter can describe the line (contract v2 tool views): an edit shows its real diff with line numbers, a failed command its exit code, and a plugin's tool its own verb, counts and detail; an adapter can also hide a line that something else on screen stands for.
 
+Images Pi sees or is sent show in the transcript. A tool's images (a read image file, a screenshot, a chart a tool returned) fill the column under its line, at most 70% of the screen tall, and a tool call with images stays out of the turn's fold. Images you attached show as thumbnails in your message. Clicking an image opens it in the viewer.
+
 A finished turn folds its tool calls, thinking and interim text into one line (`Worked for 2m 14s · edited 2 files · ran 3 commands · 1 failed`); the final reply stays outside the fold. While Pi runs, a `Working…` line with the elapsed time ends the transcript. Settings > This device > Tool activity chooses Detailed (nothing folds), Normal, or Summary (a running turn folds too).
 
 Maintain scroll position when the user reads history. Show "Jump to latest" with unseen-event count; do not pull the viewport downward.
@@ -468,6 +470,8 @@ Single click on a file or changed file opens it in a preview tab (italic) that t
 
 A file shows highlighted source with line numbers and gutter marks for lines changed against the base, rendered markdown and SVG (with a Source switch), images, a Changes button and the commits that touch the file (each opens that commit's diff).
 
+An image opens in a viewer tab with a fine pointer: the wheel zooms at the pointer, drag pans, double-click switches between fit and zoomed, `+`, `-`, `0` (fit), `1` (100%) and the arrow keys work, with Download and, for PNGs, Copy.
+
 A diff shows syntax highlighting, the changed words of a changed line emphasized, and unified or side-by-side layout (side by side from 900 px of viewer width, remembered per device). For all changes and uncommitted work, the unchanged lines between hunks open on request from the file as it is now, and a line is clicked to add a review comment, shown under the line; a commit's diff is read-only. `]` and `[` (or Next file and Previous file) step through the scope's files. Collected comments are sent together from the bar under the diff, never one at a time.
 
 Details: objective, criteria, dependencies, limits, run history, takeover controls; then the extensions' own panels, and an Extensions line that opens the adapter compatibility diagnostics (loaded when opened; `?tab=extensions` opens it).
@@ -495,6 +499,8 @@ The panel covers the chat and holds Changes, PR (when the branch has one) and De
 Same authoritative transcript and interactions as desktop.
 
 A tool line opens its detail in a sheet, with the full output.
+
+On a touch screen an image opens full screen, in portrait or landscape: pinch or double-tap to zoom, a tap hides or shows its controls, and Back closes it. Turning the phone keeps it open: a fitted image fits again, a zoomed one keeps the same spot in the middle.
 
 Composer remains above the keyboard, grows to approximately one-third of viewport height, then scrolls internally.
 

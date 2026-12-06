@@ -78,7 +78,7 @@ The coordinator container needs neither a home directory nor the Docker socket, 
 | `PIFI_TRUSTED_ORIGINS` | coordinator, `up` | the public URL's origin | Comma-separated browser origins allowed to call the API and open sockets. Set it only when browsers also use other origins (for example a LAN name next to a public name). Passkeys are verified against these origins. An entry may use `*` as its whole first label (`https://*.example.com`) to trust every single-label subdomain. |
 | `PIFI_SHARED_DOMAIN` | coordinator, `up` | unset | A domain that is the public URL's host or a parent of it. Web apps on it and its subdomains share sign-in: the device cookie is set for that domain and passkeys use it as their RP ID. Changing it later invalidates passkeys registered under another RP ID. |
 | `PIFI_TRUSTED_PROXIES` | coordinator, `up` | none | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-For` is trusted for the client IP (rate limits). Set it when a proxy is in front. See [auth.md](auth.md#trusted-proxies). |
-| `PIFI_DATA_DIR` | coordinator, CLI | platform default; `/data` in the image | Data directory: `coordinator.db`, `admin.token`, `coordinator.lock`. |
+| `PIFI_DATA_DIR` | coordinator, CLI | platform default; `/data` in the image | Data directory: `coordinator.db`, `admin.token`, `coordinator.lock`, `media/` (a cache of transcript images, up to 2 GiB, safe to delete). |
 | `PIFI_LISTEN` | `coordinator start` | `0.0.0.0:7400` | `host:port` to listen on. |
 | `PIFI_WEB_DIST` | coordinator, `up` | `packages/web/dist` when found; `/app/packages/web/dist` in the image | Directory of the built web app. Without it the server is API only. |
 | `PIFI_LOG_LEVEL` | all | `info` | pino level: trace, debug, info, warn, error, fatal, silent. |

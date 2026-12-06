@@ -54,6 +54,7 @@ For the core, module, plugin and adapter boundary and feature checklist, see [th
 | Native conversation history (Pi's session files) | Pi |
 | Issues, assignees, board columns | GitHub (a tracked-issue snapshot in the coordinator; see [scopes.md](scopes.md)) |
 | Transcript items for display | Coordinator (a cache built from host events) |
+| Transcript images | Pi (its session file); the host and the coordinator each keep a cache |
 
 ## Reliability rules
 
