@@ -101,7 +101,9 @@ export function ChipTabs<T extends string>({
             <span
               className={cn(
                 "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-colors pointer-fine:h-7",
-                selected ? "bg-text text-bg" : "bg-surface text-muted group-hover/chip:text-text",
+                selected
+                  ? "bg-text text-bg"
+                  : "bg-surface text-muted ring-1 ring-border ring-inset group-hover/chip:text-text",
               )}
             >
               {o.label}

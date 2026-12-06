@@ -55,6 +55,9 @@ export function AppShell() {
   const apiMismatch = useApiMismatch();
   const staleSince = useStaleSince();
   const mobile = bp === "mobile";
+  const { pathname } = useLocation();
+  // Pages sit on an inset sheet; the session view draws its own (CodeDesktop).
+  const canvas = !mobile && !pathname.startsWith("/code");
   useKeymapRuntime();
   useAppBadge();
   useEdgeSwipeBack(mobile && isIos() && isStandalone());
@@ -82,7 +85,10 @@ export function AppShell() {
         <main
           id="main"
           tabIndex={-1}
-          className="relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
+          className={cn(
+            "relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none",
+            canvas && "pifi-canvas my-2 mr-2 rounded-xl border border-border shadow-xs",
+          )}
           style={{ paddingBottom: mobile ? "var(--shell-bottom, 0px)" : undefined }}
         >
           <ScrollReset />
@@ -205,7 +211,7 @@ function Rail() {
         aria-label="Primary"
         data-keyboard-scope
         tabIndex={-1}
-        className="flex h-full w-full flex-col overflow-hidden border-r border-border bg-bg safe-pt safe-pb"
+        className="flex h-full w-full flex-col overflow-hidden bg-bg safe-pt safe-pb"
       >
         <div className="flex h-14 items-center gap-2 px-3.5" aria-hidden={!expanded}>
           <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-lg" />
@@ -232,7 +238,7 @@ function Rail() {
                   className={cn(
                     "tap relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium",
                     active
-                      ? "bg-surface-2 text-text"
+                      ? "bg-surface text-text shadow-xs ring-1 ring-border"
                       : "text-muted hover:bg-surface-2 hover:text-text",
                   )}
                 >

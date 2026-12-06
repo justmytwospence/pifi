@@ -105,7 +105,7 @@ export function ControlButtons({ ctx, actions }: { ctx: SessionContext; actions:
 
 function RunRow({ run }: { run: Run }) {
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface px-3 py-2">
+    <li className="flex min-w-0 flex-col gap-0.5 rounded-xl border border-border bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">Attempt {run.attempt}</span>
         <StatusChip kind="run" value={run.state} size="sm" />
@@ -132,7 +132,7 @@ function RunRow({ run }: { run: Run }) {
 function Limits({ task, run }: { task: Task; run: Run | null }) {
   const c = run?.limits ?? task.policy.continuation;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl bg-surface p-3 text-[13px]">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl border border-border bg-surface p-3 text-[13px]">
       <dt className="text-muted">Continuation</dt>
       <dd>{c.enabled ? "Enabled" : "Off: stops after one turn"}</dd>
       {c.enabled && (
@@ -269,7 +269,7 @@ const ADAPTER_STATUS = {
 function AdapterRow({ a }: { a: AdapterInfo }) {
   const s = ADAPTER_STATUS[a.status];
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 rounded-xl bg-surface px-3 py-2">
+    <li className="flex min-w-0 flex-col gap-0.5 rounded-xl border border-border bg-surface px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="min-w-0 truncate font-mono text-sm">{a.id}</span>
         <span className="text-xs text-muted">v{a.version}</span>
@@ -474,7 +474,7 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
   const place = useSessionPlace(session);
   const note = scopeNote(place, session);
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl bg-surface p-3 text-[13px]">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl border border-border bg-surface p-3 text-[13px]">
       <dt className="text-muted">Project</dt>
       <dd className="min-w-0 break-words">{ctx.project?.name ?? "None"}</dd>
       <dt className="text-muted">Host</dt>
@@ -605,7 +605,7 @@ export function MobileDetails({
       )}
       {subagents.length > 0 && (
         <Section title="Subagents">
-          <ul className="flex flex-col gap-1 rounded-xl bg-surface p-3">
+          <ul className="flex flex-col gap-1 rounded-xl border border-border bg-surface p-3">
             {subagents.map((s) =>
               s.kind === "subagent" ? (
                 <li key={s.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">

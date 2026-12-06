@@ -327,6 +327,8 @@ Settings > This device > Display > Density offers Compact, Standard and Comforta
 
 Use text plus icons for status. Never rely on color alone.
 
+On desktop and compact widths, pages sit on an inset canvas: the rail and the session navigator are on the background, and the page is a rounded, bordered surface sheet.
+
 Toolbar selects are chips that read `Label: value`; the picker stays the native one.
 
 Touch targets: at least 44×44 CSS pixels. Respect safe areas and on-screen keyboards.

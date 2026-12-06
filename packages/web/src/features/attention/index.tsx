@@ -349,7 +349,7 @@ function AttentionListRow({
       onClick={onOpen}
       className={cn(
         "flex h-[60px] w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left outline-offset-[-2px] pointer-fine:h-[52px]",
-        selected ? "bg-surface-2" : "hover:bg-surface",
+        selected ? "bg-surface-2" : "hover:bg-surface-2",
       )}
     >
       <StatusGlyph status={ATTENTION_STATUS[item.reason]} />
@@ -723,7 +723,7 @@ function HistoryRow({ item }: { item: AttentionItem }) {
       aria-label={`${ATTENTION_STATUS[item.reason].label}: ${task?.title ?? session?.title ?? item.summary}`}
       tabIndex={-1}
       data-keyboard-item
-      className="flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <StatusChip kind="attention" value={item.reason} size="sm" />

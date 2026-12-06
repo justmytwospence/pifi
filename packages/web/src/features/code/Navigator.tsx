@@ -1209,7 +1209,7 @@ function SessionRow({
         aria-current={selected ? "page" : undefined}
         className={cn(
           "flex h-[60px] min-w-0 items-center gap-3 rounded-lg px-2 outline-offset-[-2px] pointer-fine:h-[52px]",
-          selected ? "bg-surface-2" : "hover:bg-surface",
+          selected ? "bg-surface shadow-xs ring-1 ring-border" : "hover:bg-surface-2/70",
           swipeable && cn(LONG_PRESS_CLASS, "pifi-press-row"),
         )}
       >

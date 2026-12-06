@@ -120,6 +120,12 @@ html[data-density="comfortable"] {
   --pifi-diff-del-strong: color-mix(in oklab, var(--pifi-danger) 30%, var(--pifi-diff-del));
 }
 
+/* The desktop page sheet (AppShell, CodeDesktop). Inside it the page background is the surface. */
+.pifi-canvas {
+  --pifi-bg: var(--pifi-surface);
+  background-color: var(--pifi-surface);
+}
+
 @theme inline {
   /* Status pills: tone ink on tone tint, AA in every theme (test/themes.test.ts). */
   --color-accent-ink: color-mix(in srgb, var(--pifi-accent) 70%, var(--pifi-text));

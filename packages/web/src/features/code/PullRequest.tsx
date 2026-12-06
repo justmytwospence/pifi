@@ -112,7 +112,7 @@ export function GitHubStatus({
   return (
     <section aria-label="GitHub" className="flex flex-col gap-2 text-sm">
       <h3 className="text-xs font-semibold text-subtle">GitHub</h3>
-      <div className="flex flex-col gap-2 rounded-xl bg-surface p-3">
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-3">
         <p>
           {ctx.workspace
             ? githubStatus(state.snapshot, state.github?.available ?? null)
@@ -359,7 +359,7 @@ export function PullRequest({
       )}
       {pr && snapshot && (
         <>
-          <header className="flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3">
+          <header className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-3">
             <h3 className="text-sm font-semibold">
               <ExternalLink url={pr.url}>
                 #{pr.number} {cleanGitHubText(pr.title)}
@@ -484,7 +484,10 @@ export function PullRequest({
                 </summary>
                 <div className="mt-1 flex flex-col gap-2">
                   {g.threads.map((t) => (
-                    <article key={t.id} className="rounded-xl bg-surface p-3 text-sm">
+                    <article
+                      key={t.id}
+                      className="rounded-xl border border-border bg-surface p-3 text-sm"
+                    >
                       <p className="break-words font-mono text-xs">
                         {cleanGitHubText(t.path ?? "Unknown file")}
                         {t.line ? `:${t.startLine ? `${t.startLine}–` : ""}${t.line}` : ""}

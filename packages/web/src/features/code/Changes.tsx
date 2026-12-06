@@ -556,7 +556,7 @@ function ReviewPanel({ ctx, review }: { ctx: SessionContext; review: ReviewComme
           {review.comments.map((c) => (
             <li
               key={c.id}
-              className="flex min-w-0 items-start gap-2 rounded-xl bg-surface px-3 py-2"
+              className="flex min-w-0 items-start gap-2 rounded-xl border border-border bg-surface px-3 py-2"
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate font-mono text-xs text-muted">
@@ -606,7 +606,7 @@ function ReviewPanel({ ctx, review }: { ctx: SessionContext; review: ReviewComme
       )}
 
       {task && inReview && (
-        <div className="mt-2 flex flex-col gap-2 rounded-xl bg-surface p-3">
+        <div className="mt-2 flex flex-col gap-2 rounded-xl border border-border bg-surface p-3">
           <h3 className="text-sm font-semibold">Task review: {task.title}</h3>
           <label htmlFor="pifi-overall-feedback" className="text-xs font-medium text-muted">
             Overall feedback (optional, sent with the comments above)

@@ -120,7 +120,10 @@ export function AdapterDiagnosticsList({ result }: { result: SessionAdaptersResu
       )}
       <ul className="flex min-w-0 flex-col gap-3">
         {result.adapters.map((a) => (
-          <li key={`${a.tier}:${a.id}`} className="min-w-0 rounded-xl bg-surface p-3 text-[13px]">
+          <li
+            key={`${a.tier}:${a.id}`}
+            className="min-w-0 rounded-xl border border-border bg-surface p-3 text-[13px]"
+          >
             <p className="font-medium break-words">{a.target.extension}</p>
             <p>
               Adapter {a.version} · Target {a.provenance.targetVersion ?? "version unknown"} ·{" "}
@@ -178,7 +181,7 @@ export function AdapterDiagnosticsList({ result }: { result: SessionAdaptersResu
         <h4 className="text-xs font-semibold text-subtle">Latest session diagnostics</h4>
       )}
       {result.diagnostics.length === 0 ? null : (
-        <ul className="flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3 text-[13px]">
+        <ul className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-3 text-[13px]">
           {[...result.diagnostics]
             .sort((a, b) => b.at.localeCompare(a.at))
             .map((d, index) => (

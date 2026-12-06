@@ -135,7 +135,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         onBrowseRepository={(pid) =>
           setNewFor({ projectId: pid, mode: "issue", browseRepository: true })
         }
-        className={cn("shrink-0 border-r border-border", maximized && "hidden")}
+        className={cn("shrink-0", maximized && "hidden")}
         style={{ width: fit.nav }}
       />
       <Splitter
@@ -147,7 +147,10 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         onReset={() => setPaneSize("navigator", PANE_LIMITS.navigator.default)}
         className={cn("-ml-1.5", maximized && "hidden")}
       />
-      <div className="relative min-h-0 min-w-0 flex-1" style={{ minWidth: CONVERSATION_MIN }}>
+      <div
+        className="pifi-canvas relative my-2 mr-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border shadow-xs"
+        style={{ minWidth: CONVERSATION_MIN }}
+      >
         {!props.hydrated && props.sessionId ? (
           <PageLoading label="Loading session…" />
         ) : ctx ? (

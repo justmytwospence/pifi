@@ -159,7 +159,7 @@ export function CardsLoading({ label, cards = 4 }: { label: string; cards?: numb
           // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity
           key={i}
           aria-hidden
-          className="flex min-w-0 items-center gap-3 rounded-xl bg-surface p-3"
+          className="flex min-w-0 items-center gap-3 rounded-xl border border-border bg-surface p-3"
           style={{ opacity: 1 - i / (cards + 1) }}
         >
           <span className="flex min-w-0 flex-1 flex-col gap-2.5 py-0.5">
@@ -462,7 +462,7 @@ export function UnsupportedCapability({
       role="note"
       className={cn(
         "flex items-start gap-2 text-sm",
-        !flat && "rounded-xl bg-surface px-3 py-2",
+        !flat && "rounded-xl border border-border bg-surface px-3 py-2",
         className,
       )}
     >
