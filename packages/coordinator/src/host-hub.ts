@@ -31,6 +31,7 @@ import {
   Panel,
   PI_KEYMAP_FEATURE,
   PiFiError,
+  PROJECT_SETTINGS_FEATURE,
   PROTOCOL_VERSION,
   type Profile,
   QUEUE_CLEAR_FEATURE,
@@ -98,6 +99,8 @@ interface Conn {
   mcp: boolean;
   /** The host answers `session.mcpSignIn`. */
   mcpSignIn: boolean;
+  /** The host answers `projectSettings.*` and reports watched checkouts' settings. */
+  projectSettings?: boolean;
   /** The host answers `media.read`. */
   media: boolean;
 }
@@ -255,6 +258,11 @@ export class HostHub {
 
   isConnected(hostId: string): boolean {
     return this.conns.get(hostId)?.socket.readyState === WsOpen;
+  }
+
+  /** The host is connected and answers the `projectSettings.*` commands. */
+  supportsProjectSettings(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.projectSettings === true;
   }
 
   /** The host is connected and answers `media.read`. */
@@ -470,6 +478,7 @@ export class HostHub {
     if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
     if (command.type === "media.read") return conn.media;
+    if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
       (command.type === "session.start" || command.type === "dispatch.start") &&
@@ -647,6 +656,7 @@ export class HostHub {
       mcp: hello.features?.includes(MCP_FEATURE) === true,
       mcpSignIn: hello.features?.includes(MCP_SIGN_IN_FEATURE) === true,
       media: hello.features?.includes(MEDIA_FEATURE) === true,
+      projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");
     const t = this.unreachableTimers.get(hostId);
@@ -762,6 +772,14 @@ export class HostHub {
         this.store.putHost({ ...host, piKeybindings: frame.keybindings });
         return;
       }
+      case "projectSettings":
+        if (!this.conns.get(hostId)?.projectSettings) return;
+        this.hub.emit("projectSettings.reported", {
+          hostId,
+          commonDir: frame.commonDir,
+          settings: frame.settings,
+        });
+        return;
       case "usage":
         // Legacy hosts (<=0.24) may still emit usage frames; subscription usage is adapter-owned.
         return;

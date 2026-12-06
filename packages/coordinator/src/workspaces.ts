@@ -73,6 +73,10 @@ export function recordInspectedCheckout(
       commonDir: info.commonDir,
       defaultBranch: info.defaultBranch,
       createdAt: existing?.createdAt ?? ctx.store.nowIso(),
+      // The host's settings report is keyed by commonDir: keep it while that holds.
+      ...(existing?.piSettings && existing.commonDir === info.commonDir
+        ? { piSettings: existing.piSettings }
+        : {}),
     });
   });
 }

@@ -22,6 +22,13 @@ import { HostGitHub } from "./github.js";
 import { IssueHostPrepareBranchRequest } from "./issues.js";
 import { Sha256 } from "./media.js";
 import { HostPolicySampleRequest, HostToolPolicyContext } from "./policies.js";
+import {
+  PROJECT_SETTINGS_COPY_MAX_BYTES,
+  PROJECT_SETTINGS_MAX_WATCH,
+  ProjectSettingsFileName,
+  ProjectSettingsManifest,
+  ProjectSettingsTarget,
+} from "./project-settings.js";
 import { TermCoordinatorMsg, TermServerToViewer } from "./terminal-wire.js";
 import { InteractionResponseSchema } from "./ui.js";
 
@@ -288,6 +295,28 @@ export const HostCommand = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("dispatch.reconcile"), dispatchKey: z.string() }),
   z.object({ type: z.literal("media.read"), sha256: Sha256 }),
+  /** Report these checkouts' project settings now (the result) and on every change (frames). */
+  z.strictObject({
+    type: z.literal("projectSettings.watch"),
+    checkouts: z.array(ProjectSettingsTarget).max(PROJECT_SETTINGS_MAX_WATCH),
+  }),
+  z.strictObject({
+    type: z.literal("projectSettings.read"),
+    checkout: ProjectSettingsTarget,
+    file: ProjectSettingsFileName,
+  }),
+  /** Replace one file, only when the host's current copy still has `expectedSha256` (null: absent). */
+  z.strictObject({
+    type: z.literal("projectSettings.write"),
+    checkout: ProjectSettingsTarget,
+    file: ProjectSettingsFileName,
+    contentBase64: z
+      .string()
+      .max(Math.ceil(PROJECT_SETTINGS_COPY_MAX_BYTES / 3) * 4)
+      .regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    sha256: Sha256,
+    expectedSha256: Sha256.nullable(),
+  }),
   z.object({
     type: z.literal("checks.run"),
     sessionId: z.string(),
@@ -535,6 +564,12 @@ export const HostToCoordinator = z.discriminatedUnion("type", [
   z.object({ type: z.literal("activity"), idleMs: z.number().int().nonnegative() }),
   z.object({ type: z.literal("usage"), usage: z.array(ProviderUsage) }),
   z.object({ type: z.literal("piKeymap"), keybindings: PiKeybindings.nullable() }),
+  /** A watched checkout's project settings changed (only after `projectSettings.watch`). */
+  z.object({
+    type: z.literal("projectSettings"),
+    commonDir: z.string(),
+    settings: ProjectSettingsManifest,
+  }),
   z.object({ type: z.literal("term"), streamId: z.string(), msg: TermServerToViewer }),
 ]);
 export type HostToCoordinator = z.infer<typeof HostToCoordinator>;

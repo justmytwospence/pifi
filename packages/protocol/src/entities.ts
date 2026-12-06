@@ -4,6 +4,7 @@ import { GitHubIssue, HostGitHub, WorkspaceGitHub } from "./github.js";
 import { GitHubSource } from "./issues.js";
 import { MediaRefList } from "./media.js";
 import { CompletedUsageWatermark, PolicyPermission, PolicyPhase } from "./policies.js";
+import { ProjectSettingsManifest } from "./project-settings.js";
 import { ToolViewData } from "./tool-view.js";
 import { UINodeSchema } from "./ui.js";
 
@@ -175,6 +176,8 @@ export const Checkout = z.object({
   commonDir: z.string(),
   defaultBranch: z.string(),
   createdAt: Iso,
+  /** The host's per-project Pi settings directory for this checkout. Absent: not reported. */
+  piSettings: ProjectSettingsManifest.optional(),
 });
 export type Checkout = z.infer<typeof Checkout>;
 

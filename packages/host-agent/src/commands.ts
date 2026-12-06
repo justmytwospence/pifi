@@ -29,6 +29,7 @@ import {
 import type { Logger } from "./logger.js";
 import type { HostMediaStore } from "./media.js";
 import type { MessageDeliveryWorker } from "./message-delivery.js";
+import type { ProjectSettingsWatcher } from "./projectSettings.js";
 import type { SessionSupervisor } from "./supervisor.js";
 import type { WorkspaceService } from "./workspaces.js";
 
@@ -59,6 +60,8 @@ export interface CommandRouterOptions {
   sendReceipt: (receipt: Receipt) => void;
   testHooks?: HostTestHooks;
   delivery?: Pick<MessageDeliveryWorker, "accept" | "getStatus">;
+  /** Per-project Pi settings; without it the `projectSettings.*` commands are unsupported. */
+  projectSettings?: Pick<ProjectSettingsWatcher, "watch" | "read" | "write">;
   /** Transcript image cache; without it `media.read` is unsupported. */
   media?: Pick<HostMediaStore, "read">;
   /** Environment for checks. */
@@ -88,6 +91,8 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "workspace.files",
   "workspace.readFile",
   "media.read",
+  "projectSettings.watch",
+  "projectSettings.read",
   "dispatch.reconcile",
 ]);
 /** Read-only commands in flight at once. */
@@ -128,10 +133,16 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "workspace.files",
   "workspace.readFile",
   "media.read",
+  "projectSettings.watch",
+  "projectSettings.read",
 ]);
 
 /** Reads whose receipts are not stored: large, and answered again when asked again. */
-const UNSTORED_RECEIPTS = new Set<HostCommandType>(["media.read"]);
+const UNSTORED_RECEIPTS = new Set<HostCommandType>([
+  "media.read",
+  "projectSettings.watch",
+  "projectSettings.read",
+]);
 
 /** Map any thrown value to a protocol error body. */
 export function toErrorBody(err: unknown): ErrorBody {
@@ -154,6 +165,8 @@ export function queueKey(command: HostCommand): string | null {
   if (command.type === "checkout.provision") return `checkout:${command.expectedPath}`;
   if (command.type === "session.deliverMessage") return `message:${command.sessionId}`;
   if (command.type === "checks.run") return `checks:${command.sessionId}`;
+  if (command.type === "projectSettings.write")
+    return `projectSettings:${command.checkout.commonDir}`;
   // Control commands get their own per-session lane. A prompt that runs a slash command which
   // opens a dialog does not return until that dialog is answered, so the answer (and Stop) must
   // not queue behind it. They are still serialized among themselves, and answers stay atomic
@@ -402,6 +415,12 @@ export class CommandRouter {
     this.opts.sendReceipt(receipt);
   }
 
+  private requireProjectSettings(): Pick<ProjectSettingsWatcher, "watch" | "read" | "write"> {
+    if (!this.opts.projectSettings)
+      throw new PiFiError("unsupported_capability", "This host does not report project settings");
+    return this.opts.projectSettings;
+  }
+
   private async execute(c: HostCommand): Promise<unknown> {
     const { supervisor: sup, dispatcher, workspaces } = this.opts;
     switch (c.type) {
@@ -556,6 +575,17 @@ export class CommandRouter {
         if (!this.opts.media)
           throw new PiFiError("unsupported_capability", "This host keeps no images");
         return this.opts.media.read(c.sha256);
+      case "projectSettings.watch":
+        return this.requireProjectSettings().watch(c.checkouts);
+      case "projectSettings.read":
+        return this.requireProjectSettings().read(c.checkout, c.file);
+      case "projectSettings.write":
+        return this.requireProjectSettings().write(c.checkout, {
+          file: c.file,
+          contentBase64: c.contentBase64,
+          sha256: c.sha256,
+          expectedSha256: c.expectedSha256,
+        });
       case "dispatch.start":
         return dispatcher.start(c);
       case "dispatch.reconcile":

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { detectPi, type PiDetection, terminalSupport } from "@pifi/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
@@ -11,6 +12,7 @@ import {
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
   PI_KEYMAP_FEATURE,
+  PROJECT_SETTINGS_FEATURE,
   PROTOCOL_VERSION,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
@@ -38,6 +40,7 @@ import { createLogger, type Logger } from "./logger.js";
 import { HostMediaStore } from "./media.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
 import { startPiKeymapReports } from "./piKeymap.js";
+import { defaultProjectSettingsPaths, ProjectSettingsWatcher } from "./projectSettings.js";
 import { SessionSupervisor, supportsAgentBridge } from "./supervisor.js";
 import { TerminalRelay } from "./terminal-relay.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -236,6 +239,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         FILE_INDEX_FEATURE,
         CHECKOUT_PROVISION_FEATURE,
         MEDIA_FEATURE,
+        PROJECT_SETTINGS_FEATURE,
       ],
       protocolVersion: PROTOCOL_VERSION,
     }),
@@ -338,8 +342,15 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     hasActiveSession: (p) => supervisor.hasActiveSession(p),
   });
   const dispatcher = new Dispatcher({ db, supervisor, workspaces, log });
+  const projectSettings = new ProjectSettingsWatcher({
+    link,
+    paths: defaultProjectSettingsPaths(mergedEnv),
+    backupDir: join(paths.root, "project-settings-backup"),
+    log,
+  });
   router = new CommandRouter({
     db,
+    projectSettings,
     supervisor,
     dispatcher,
     workspaces,
@@ -493,6 +504,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         await new Promise((r) => setTimeout(r, 50));
         activity?.stop();
         piKeymap.stop();
+        projectSettings.stop();
         await link.stop();
         clearInterval(pruneTimer);
         db.close();

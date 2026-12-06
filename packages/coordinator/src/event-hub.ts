@@ -3,6 +3,7 @@ import type {
   AttentionItem,
   CompletedUsageWatermark,
   EventEnvelope,
+  ProjectSettingsManifest,
   Run,
   RuntimeState,
   Session,
@@ -33,6 +34,10 @@ export interface CoordinatorEventMap {
   /** A host completed `hello`. `reconnect` is false only for its first connection since start. */
   "host.connected": [{ hostId: string; reconnect: boolean }];
   "host.disconnected": [{ hostId: string }];
+  /** A host reported a watched checkout's per-project Pi settings (`projectSettings` frame). */
+  "projectSettings.reported": [
+    { hostId: string; commonDir: string; settings: ProjectSettingsManifest },
+  ];
   /** A task was upserted (`task` set) or deleted (`task` null). */
   "task.changed": [{ id: string; task: Task | null }];
   "run.changed": [Run];

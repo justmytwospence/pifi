@@ -92,6 +92,12 @@ describe("read-only and checkout lanes", () => {
       { type: "workspace.readFile", path: "/r", file: "a" },
       { type: "dispatch.reconcile", dispatchKey: "k" },
       { type: "media.read", sha256: "a".repeat(64) },
+      { type: "projectSettings.watch", checkouts: [{ commonDir: "/r/.git", root: "/r" }] },
+      {
+        type: "projectSettings.read",
+        checkout: { commonDir: "/r/.git", root: "/r" },
+        file: "tool-gate.json",
+      },
     ];
     expect(new Set(reads.map((c) => c.type))).toEqual(READ_ONLY_COMMANDS);
     for (const c of reads) expect(queueKey(c)).toBeNull();
@@ -105,6 +111,16 @@ describe("read-only and checkout lanes", () => {
         grant: { token: "fixture", expiresAt: "2100-01-01T00:00:00Z" },
       }),
     ).toBe("checkout:/r/repo");
+    expect(
+      queueKey({
+        type: "projectSettings.write",
+        checkout: { commonDir: "/r/.git", root: "/r" },
+        file: "tool-gate.json",
+        contentBase64: "",
+        sha256: "a".repeat(64),
+        expectedSha256: null,
+      }),
+    ).toBe("projectSettings:/r/.git");
     expect(
       queueKey({
         type: "workspace.create",

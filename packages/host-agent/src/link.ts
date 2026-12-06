@@ -26,6 +26,8 @@ import {
   PI_KEYMAP_FEATURE,
   PiFiError,
   type PiKeybindings,
+  PROJECT_SETTINGS_FEATURE,
+  type ProjectSettingsManifest,
   projectHostEvent,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
@@ -57,6 +59,7 @@ const HOST_FEATURES: readonly string[] = [
   FILE_INDEX_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
   MEDIA_FEATURE,
+  PROJECT_SETTINGS_FEATURE,
 ];
 
 export interface AgentRequestOptions {
@@ -694,6 +697,12 @@ export class CoordinatorLink {
   sendPiKeymap(keybindings: PiKeybindings | null): boolean {
     if (!this.ready || !this.features.has(PI_KEYMAP_FEATURE)) return false;
     return this.send({ type: "piKeymap", keybindings });
+  }
+
+  /** Report a watched checkout's project settings (only the coordinator's own watch asks). */
+  sendProjectSettings(commonDir: string, settings: ProjectSettingsManifest): boolean {
+    if (!this.ready) return false;
+    return this.send({ type: "projectSettings", commonDir, settings });
   }
 
   private send(frame: HostToCoordinator, encoded?: string): boolean {

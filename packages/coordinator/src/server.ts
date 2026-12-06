@@ -22,6 +22,7 @@ import { acquireLock, dbPath, releaseLock } from "./ops.js";
 import { isLoopbackUrl, Owner } from "./owner.js";
 import { Passkeys } from "./passkeys.js";
 import { PresenceService } from "./presence.js";
+import { ProjectSettingsService } from "./project-settings.js";
 import { AUTH_RATE_LIMIT, HOSTS_RATE_LIMIT, RateLimiter } from "./rate-limit.js";
 import { registerAttentionRoutes } from "./routes/attention.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -36,7 +37,7 @@ import { registerLegacyRoutes } from "./routes/legacy.js";
 import { registerMediaRoutes } from "./routes/media.js";
 import { registerOpsRoutes } from "./routes/ops.js";
 import { registerProfileRoutes, seedDefaultProfiles } from "./routes/profiles.js";
-import { registerProjectRoutes } from "./routes/projects.js";
+import { registerProjectRoutes, registerProjectSettingsRoutes } from "./routes/projects.js";
 import { registerScopeRoutes } from "./routes/scopes.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
 import { registerStaticRoutes } from "./routes/static.js";
@@ -304,6 +305,13 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     new MediaCache({ dir: join(dataDir, "media") }),
   );
   ctx.services.set("media", media);
+  const projectSettings = new ProjectSettingsService({
+    store,
+    hub,
+    hostHub,
+    log: log.child({ mod: "project-settings" }),
+  });
+  ctx.services.set("projectSettings", projectSettings);
 
   const app = Fastify({
     loggerInstance: log,
@@ -358,6 +366,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
   registerDeviceRoutes(app, ctx);
   registerHostRoutes(app, ctx);
   registerProjectRoutes(app, ctx);
+  registerProjectSettingsRoutes(app, projectSettings);
   registerCatalogRoutes(app, ctx);
   registerWorkspaceRoutes(app, ctx);
   registerBranchRoutes(app, ctx);
@@ -404,6 +413,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
       // Before anything schedules work: an await later in start would let a startup tick run early.
       await Promise.all([staticReady, media.start()]);
       presence.start();
+      projectSettings.start();
       await builtins.start();
       for (const plugin of opts.plugins ?? []) await plugin(coordinator);
       hostHub.start();
@@ -451,6 +461,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
       const builtinsStopped = builtins.stop();
       hostHub.stop();
       media.stop();
+      projectSettings.stop();
       await builtinsStopped;
       clientHub.stop();
       presence.stop();

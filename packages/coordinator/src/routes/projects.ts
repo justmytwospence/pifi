@@ -2,6 +2,7 @@ import {
   AddCheckoutRequest,
   CheckoutPreviewRequest,
   CheckoutProvisionRequest,
+  CopyProjectSettingRequest,
   CreateProjectRequest,
   isListedProject,
   PiFiError,
@@ -11,6 +12,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
+import type { ProjectSettingsService } from "../project-settings.js";
 import { requireService } from "../services.js";
 import { refreshCheckoutWorkspaces, worktreeDirOf } from "../workspaces.js";
 
@@ -116,5 +118,17 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: CoordinatorCont
   app.post("/api/checkouts/:id/refresh", async (req) => {
     const checkout = ctx.store.checkouts.require((req.params as { id: string }).id);
     return refreshCheckoutWorkspaces(ctx, checkout);
+  });
+}
+
+/** Copy one per-project Pi settings file between two hosts' checkouts (confirmed in the web app). */
+export function registerProjectSettingsRoutes(
+  app: FastifyInstance,
+  settings: ProjectSettingsService,
+): void {
+  app.post("/api/projects/:id/pi-settings/copy", async (req) => {
+    const { id } = req.params as { id: string };
+    const body = parse(CopyProjectSettingRequest, req.body);
+    return settings.copy(deviceOf(req), id, body);
   });
 }
