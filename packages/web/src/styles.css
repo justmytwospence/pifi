@@ -181,6 +181,12 @@ html[data-density="comfortable"] {
 }
 
 @layer base {
+  /* Scrollbars that are always shown (a mouse, or the system setting) stay thin and quiet: the
+     theme's strong border on no track, instead of the browser's grey gutter. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
   /* No color animation for the frame a theme switches (see app/theme.ts). */
   .pifi-theme-switching *,
   .pifi-theme-switching *::before,
