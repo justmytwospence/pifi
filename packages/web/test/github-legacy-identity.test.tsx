@@ -62,7 +62,7 @@ describe("legacy PR identity", () => {
       expect(html).toContain("A useful change");
       expect(html).toContain("Fix this edge case.");
       expect(html).toContain("Refresh before merging");
-      expect(html).toContain(">Refresh</button>");
+      expect(html).toContain('aria-label="Refresh"');
       expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Squash merge<\/button>/);
     } finally {
       vi.restoreAllMocks();

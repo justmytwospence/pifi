@@ -109,7 +109,8 @@ test.describe("GitHub PR inspector", () => {
     await expect(dialog).toHaveCount(0);
     expect(merges).toEqual([{ expectedHeadOid: SHA }]);
     expect(accepts).toEqual([]);
-    await expect(panel.getByRole("button", { name: "Squash merge", exact: true })).toBeDisabled();
+    await expect(panel).toContainText("Merged");
+    await expect(panel.getByRole("button", { name: "Squash merge", exact: true })).toHaveCount(0);
   });
 
   test("invalidates a frozen confirmation on head change and refreshes after stale-head conflicts", async ({

@@ -144,8 +144,10 @@ describe("PR inspector rendering", () => {
     expect(offlineHtml).not.toContain("· Host offline");
     expect(offlineHtml).not.toContain("Host is offline.");
     expect(offlineHtml).not.toContain("· Stale");
-    expect(offlineHtml).toContain("Agent prompts: Host offline: host is unreachable");
-    expect(offlineHtml).not.toMatch(/<button[^>]*disabled=""[^>]*>Refresh<\/button>/);
+    expect(offlineHtml).toContain(
+      "Can&#x27;t send to the agent: Host offline: host is unreachable",
+    );
+    expect(offlineHtml).not.toMatch(/<button[^>]*aria-label="Refresh"[^>]*disabled=""/);
     expect(mergeDisabled(offlineHtml)).toBe(false);
     expect(offlineHtml).toMatch(/<button[^>]*disabled=""[^>]*>Resolve review comments<\/button>/);
   });
@@ -189,6 +191,29 @@ describe("PR inspector rendering", () => {
       expect(mergeDisabled(html)).toBe(true);
       expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Resolve review comments<\/button>/);
     }
+  });
+});
+
+describe("PR tab states", () => {
+  it("shows one state pill and no actions for a merged PR", () => {
+    const s = state();
+    s.snapshot!.pullRequest!.state = "MERGED";
+    const html = render(s);
+    expect(html.match(/>Merged</g)).toHaveLength(1);
+    expect(html).not.toContain("Squash merge");
+    expect(html).not.toContain("Send failing CI");
+  });
+  it("offers only the actions that apply to an open PR", () => {
+    const s = state();
+    s.snapshot!.checks = [check()];
+    s.snapshot!.threads = [];
+    const html = render(s);
+    expect(html).toContain(">Squash merge<");
+    expect(html).not.toContain("Send failing CI to the agent");
+    expect(html).not.toContain("Resolve review comments");
+  });
+  it("does not explain a refresh in progress", () => {
+    expect(render(state({ loading: true }))).not.toContain("Can&#x27;t merge:");
   });
 });
 

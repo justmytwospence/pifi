@@ -1,19 +1,28 @@
-import type { GitHubLogs } from "@pifi/protocol";
+import type { GitHubCheck, GitHubLogs } from "@pifi/protocol";
 import {
   ArrowRight,
+  ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleMinus,
   CircleSlash,
   CircleX,
+  Copy,
+  ExternalLink as ExternalLinkIcon,
   GitBranch,
+  GitMerge,
   Loader,
+  MessageSquare,
+  RefreshCw,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/intent/Markdown";
-import { Badge } from "../../components/ui/Badge";
+import { Badge, TONE_TEXT } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { copyText } from "../../components/ui/Copy";
+import { IconButton } from "../../components/ui/IconButton";
 import { ConfirmDialog } from "../../components/ui/Overlay";
+import { PaneSection, PropRow } from "../../components/ui/PropertyGrid";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
@@ -72,28 +81,25 @@ function ExternalLink({ url, children }: { url: string; children: React.ReactNod
   );
 }
 
-/** The PR at a glance: title, state, review and merge chips, and the checks rollup. */
-function PrSummary({
-  pr,
-  checks,
+const REFRESHING = "Refreshing PR data.";
+
+function RefreshButton({
+  loading,
+  disabled,
+  onClick,
 }: {
-  pr: NonNullable<PullRequestState["snapshot"]>["pullRequest"] & {};
-  checks: NonNullable<PullRequestState["snapshot"]>["checks"];
+  loading: boolean;
+  disabled: boolean;
+  onClick: () => void;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <p className="font-medium break-words">
-        #{pr.number} {cleanGitHubText(pr.title)}
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        {[prStateChip(pr), reviewChip(pr), mergeChip(pr)].map((c) => (
-          <Badge key={c.label} tone={c.tone}>
-            {c.label}
-          </Badge>
-        ))}
-      </div>
-      {checks.length > 0 && <p className="text-xs text-muted">Checks: {checkSummary(checks)}</p>}
-    </div>
+    <IconButton
+      size="sm"
+      label="Refresh"
+      disabled={loading || disabled}
+      onClick={onClick}
+      icon={<RefreshCw className={cn("size-4", loading && "animate-spin")} />}
+    />
   );
 }
 
@@ -109,50 +115,82 @@ export function GitHubStatus({
   onOpen?: () => void;
   onRefresh?: () => Promise<void>;
 }) {
+  const pr = state.snapshot?.pullRequest;
+  const checks = state.snapshot?.checks ?? [];
+  const second = [
+    checks.length > 0 ? checkSummary(checks) : null,
+    pr?.state === "OPEN" ? reviewChip(pr).label : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <section aria-label="GitHub" className="flex flex-col gap-2 text-sm">
-      <h3 className="text-xs font-semibold text-subtle">GitHub</h3>
-      <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-3">
-        <p>
+    <PaneSection
+      title="GitHub"
+      action={
+        <RefreshButton
+          loading={state.loading}
+          disabled={!ctx.workspace || !!ctx.workspace.archivedAt}
+          onClick={() => void (onRefresh ? onRefresh() : state.refresh())}
+        />
+      }
+    >
+      {pr && onOpen ? (
+        <div className="flex min-w-0 items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              <Badge tone={prStateChip(pr).tone}>{prStateChip(pr).label}</Badge>
+              <span className="shrink-0 text-muted tabular-nums">#{pr.number}</span>
+              <span className="min-w-0 truncate font-medium" title={cleanGitHubText(pr.title)}>
+                {cleanGitHubText(pr.title)}
+              </span>
+            </div>
+            {second && <p className="text-xs text-muted">{second}</p>}
+          </div>
+          <Button size="sm" variant="secondary" onClick={onOpen}>
+            Open PR
+          </Button>
+        </div>
+      ) : (
+        <p className="text-sm text-muted">
           {ctx.workspace
             ? githubStatus(state.snapshot, state.github?.available ?? null)
             : "No workspace linked to this session."}
         </p>
-        {state.github?.reason && <p className="text-warning">{state.github.reason}</p>}
-        {onOpen && state.snapshot?.pullRequest && (
-          <PrSummary pr={state.snapshot.pullRequest} checks={state.snapshot.checks} />
-        )}
-        {state.snapshot && (
-          <p className="text-xs text-muted">
-            {state.snapshot.fetchedAt
-              ? `Fetched ${formatRelative(state.snapshot.fetchedAt)}`
-              : "Never successfully fetched"}
-            {state.error || !githubFresh(state.snapshot, Date.now()) ? " · Stale" : ""}
-            {` · Attempted ${formatRelative(state.snapshot.attemptedAt)}`}
-          </p>
-        )}
-        {state.error && (
-          <p role="alert" className="text-danger">
-            {state.error} Showing cached data, if available.
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            busy={state.loading}
-            disabled={!ctx.workspace || !!ctx.workspace.archivedAt}
-            onClick={() => void (onRefresh ? onRefresh() : state.refresh())}
-          >
-            Refresh
-          </Button>
-          {state.snapshot?.pullRequest && onOpen && (
-            <Button size="sm" onClick={onOpen}>
-              Open PR
-            </Button>
-          )}
-        </div>
-      </div>
-    </section>
+      )}
+      {state.github?.reason && <p className="text-sm text-warning">{state.github.reason}</p>}
+      {state.error && (
+        <p role="alert" className="text-sm text-danger">
+          {state.error} Showing cached data, if available.
+        </p>
+      )}
+    </PaneSection>
+  );
+}
+
+const SUMMARY =
+  "tap flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted [&::-webkit-details-marker]:hidden";
+const CHEVRON = "size-3.5 shrink-0 text-subtle transition-transform group-open:rotate-90";
+const BAR_TONE = {
+  fail: "bg-danger",
+  cancel: "bg-subtle",
+  pending: "bg-warning",
+  pass: "bg-success",
+  skipping: "bg-subtle",
+  unknown: "bg-subtle",
+} as const;
+
+/** Checks as one bar, a segment per outcome. */
+function CheckBar({ checks }: { checks: GitHubCheck[] }) {
+  return (
+    <div
+      role="img"
+      aria-label={checkSummary(checks)}
+      className="flex h-1.5 overflow-hidden rounded-full bg-surface-3"
+    >
+      {groupChecks(checks).map((g) => (
+        <div key={g.bucket} className={BAR_TONE[g.bucket]} style={{ flexGrow: g.checks.length }} />
+      ))}
+    </div>
   );
 }
 
@@ -222,7 +260,7 @@ export function PullRequest({
       : !github?.available
         ? (github?.reason ?? "GitHub integration is unavailable.")
         : state.loading
-          ? "Refreshing PR data."
+          ? REFRESHING
           : state.error
             ? "Refresh required after the last request failed."
             : !githubFresh(snapshot, now)
@@ -349,30 +387,55 @@ export function PullRequest({
     }
   };
 
+  const open = pr?.state === "OPEN";
+  const mergeShown = !!mergeBlock && mergeBlock !== REFRESHING;
+  const sendShown = !!sendBlock && sendBlock !== REFRESHING;
+  const canRefresh = !!ctx.workspace && !ctx.workspace.archivedAt;
   return (
-    <section className="flex min-w-0 flex-col gap-4" aria-label="Pull request">
-      <GitHubStatus ctx={ctx} state={state} onRefresh={refresh} />
-      {error && (
-        <p role="alert" className="text-danger text-sm">
-          {error}
-        </p>
-      )}
-      {pr && snapshot && (
-        <>
-          <header className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-3">
-            <h3 className="text-sm font-semibold">
-              <ExternalLink url={pr.url}>
-                #{pr.number} {cleanGitHubText(pr.title)}
-              </ExternalLink>
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {[prStateChip(pr), reviewChip(pr), mergeChip(pr)].map((c) => (
-                <Badge key={c.label} tone={c.tone}>
-                  {c.label}
-                </Badge>
-              ))}
+    <section
+      className="flex min-w-0 flex-col [&>section:first-child]:pt-1"
+      aria-label="Pull request"
+    >
+      <header className="flex min-w-0 flex-col gap-1.5 border-b border-border pb-4">
+        <div className="flex min-w-0 items-center gap-2">
+          {pr && (
+            <>
+              <Badge tone={prStateChip(pr).tone}>{prStateChip(pr).label}</Badge>
+              <span className="text-sm text-muted tabular-nums">#{pr.number}</span>
               {pr.autoMergeEnabled && <Badge tone="info">Auto-merge on</Badge>}
-            </div>
+            </>
+          )}
+          <span className="flex-1" />
+          <RefreshButton
+            loading={state.loading}
+            disabled={!canRefresh}
+            onClick={() => void refresh()}
+          />
+          {pr && (
+            <a
+              href={pr.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open on GitHub"
+              title="Open on GitHub"
+              className="tap inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-text"
+            >
+              <ExternalLinkIcon aria-hidden className="size-4" />
+            </a>
+          )}
+        </div>
+        {pr && snapshot ? (
+          <>
+            <h3 className="text-base leading-snug font-semibold break-words">
+              <a
+                href={pr.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:underline"
+              >
+                {cleanGitHubText(pr.title)}
+              </a>
+            </h3>
             <p className="flex min-w-0 flex-wrap items-center gap-1 font-mono text-xs text-muted">
               <GitBranch aria-hidden className="size-3.5" />
               <span className="break-all">{pr.headRefName}</span>
@@ -382,26 +445,75 @@ export function PullRequest({
                 <span className="break-all">({pr.headRepository})</span>
               )}
             </p>
-            <p className="text-xs break-all text-muted">
-              Head <code className="select-all">{pr.headRefOid}</code>
+            <p className="flex min-w-0 items-center gap-1 text-xs text-muted">
+              <span className="shrink-0">Head</span>
+              <code className="min-w-0 truncate select-all">{pr.headRefOid}</code>
+              <IconButton
+                size="sm"
+                label="Copy head SHA"
+                className="-my-1 shrink-0"
+                icon={<Copy className="size-3.5" />}
+                onClick={() => void copyText(pr.headRefOid, "Copied")}
+              />
             </p>
-          </header>
+          </>
+        ) : (
+          <p className="text-sm">
+            {ctx.workspace
+              ? githubStatus(snapshot, github?.available ?? null)
+              : "No workspace linked to this session."}
+          </p>
+        )}
+        {snapshot && (
+          <p
+            className="text-xs text-muted"
+            title={`Attempted ${formatRelative(snapshot.attemptedAt)}`}
+          >
+            {snapshot.fetchedAt
+              ? `Fetched ${formatRelative(snapshot.fetchedAt)}`
+              : "Never successfully fetched"}
+            {state.error || !githubFresh(snapshot, Date.now()) ? " · Stale" : ""}
+            {` · Attempted ${formatRelative(snapshot.attemptedAt)}`}
+          </p>
+        )}
+        {github?.reason && <p className="text-sm text-warning">{github.reason}</p>}
+        {state.error && (
+          <p role="alert" className="text-sm text-danger">
+            {state.error} Showing cached data, if available.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+      </header>
+      {pr && snapshot && (
+        <>
           {(!snapshot.checksComplete || !snapshot.threadsComplete || snapshot.truncated) && (
-            <p className="text-sm text-warning">
+            <p className="border-b border-border py-3 text-sm text-warning">
               Partial data: {!snapshot.checksComplete ? "checks incomplete. " : ""}
               {!snapshot.threadsComplete ? "review threads incomplete. " : ""}
               {snapshot.truncated ? "Results truncated." : ""}
             </p>
           )}
-          <section aria-label="Checks" className="flex flex-col gap-2">
-            <h4 className="flex items-baseline gap-2 text-sm font-semibold">
-              Checks
-              {snapshot.checks.length > 0 && (
-                <span className="text-xs font-normal text-muted">
-                  {checkSummary(snapshot.checks)}
-                </span>
-              )}
-            </h4>
+          {open && (
+            <PaneSection title="Status">
+              <dl className="flex flex-col">
+                <PropRow compact icon={MessageSquare} label="Review">
+                  <span className={TONE_TEXT[reviewChip(pr).tone]}>{reviewChip(pr).label}</span>
+                </PropRow>
+                <PropRow compact icon={GitMerge} label="Merge">
+                  <span className={TONE_TEXT[mergeChip(pr).tone]}>{mergeChip(pr).label}</span>
+                </PropRow>
+              </dl>
+            </PaneSection>
+          )}
+          <PaneSection
+            title="Checks"
+            meta={snapshot.checks.length > 0 ? checkSummary(snapshot.checks) : undefined}
+          >
+            {snapshot.checks.length > 0 && <CheckBar checks={snapshot.checks} />}
             {!snapshot.checks.length && (
               <p className="text-sm text-muted">
                 {snapshot.checksComplete
@@ -413,9 +525,10 @@ export function PullRequest({
               <details
                 key={g.bucket}
                 open={g.bucket !== "pass" && g.bucket !== "skipping"}
-                className="min-w-0"
+                className="group min-w-0"
               >
-                <summary className="cursor-pointer text-xs font-medium text-muted">
+                <summary className={SUMMARY}>
+                  <ChevronRight aria-hidden className={CHEVRON} />
                   {CHECK_LABEL[g.bucket]} ({g.checks.length})
                 </summary>
                 <ul className="mt-1 flex flex-col">
@@ -462,14 +575,11 @@ export function PullRequest({
                 </ul>
               </details>
             ))}
-          </section>
-          <section aria-label="Open review threads" className="flex flex-col gap-2">
-            <h4 className="flex items-baseline gap-2 text-sm font-semibold">
-              Open review threads
-              {snapshot.threads.length > 0 && (
-                <span className="text-xs font-normal text-muted">{snapshot.threads.length}</span>
-              )}
-            </h4>
+          </PaneSection>
+          <PaneSection
+            title="Review threads"
+            meta={snapshot.threads.length > 0 ? snapshot.threads.length : undefined}
+          >
             {!snapshot.threads.length && (
               <p className="text-sm text-muted">
                 {snapshot.threadsComplete
@@ -478,9 +588,12 @@ export function PullRequest({
               </p>
             )}
             {threadsByFile(snapshot.threads).map((g) => (
-              <details key={g.path || "unknown"} open className="min-w-0">
-                <summary className="cursor-pointer truncate font-mono text-xs text-muted">
-                  {cleanGitHubText(g.path || "Unknown file")} ({g.threads.length})
+              <details key={g.path || "unknown"} open className="group min-w-0">
+                <summary className={cn(SUMMARY, "font-mono")}>
+                  <ChevronRight aria-hidden className={CHEVRON} />
+                  <span className="min-w-0 truncate">
+                    {cleanGitHubText(g.path || "Unknown file")} ({g.threads.length})
+                  </span>
                 </summary>
                 <div className="mt-1 flex flex-col gap-2">
                   {g.threads.map((t) => (
@@ -518,58 +631,68 @@ export function PullRequest({
                 </div>
               </details>
             ))}
-          </section>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={!!sendBlock || !failed || !!busy}
-              title={sendBlock ?? undefined}
-              busy={busy === "ci"}
-              onClick={() => void send("ci")}
-            >
-              Send failing CI to the agent
-            </Button>
-            <Button
-              disabled={!!sendBlock || !snapshot.threads.length || !!busy}
-              title={sendBlock ?? undefined}
-              busy={busy === "review"}
-              onClick={() => void send("review")}
-            >
-              Resolve review comments
-            </Button>
-            <Button
-              disabled={!!mergeBlock || !!busy}
-              title={mergeBlock ?? undefined}
-              onClick={() =>
-                setConfirmation({
-                  workspaceId: ctx.workspace!.id,
-                  repository: snapshot.repository!,
-                  number: pr.number,
-                  sha: pr.headRefOid,
-                  nodeId: nodeId!,
-                })
-              }
-            >
-              Squash merge
-            </Button>
-          </div>
-          {sendBlock && <p className="text-xs text-muted">Agent prompts: {sendBlock}</p>}
-          {mergeBlock && <p className="text-xs text-muted">Merge: {mergeBlock}</p>}
-          <p className="text-xs text-muted">
-            Sending comments asks the agent to change code, not resolve GitHub threads or commit.
-            Merging never accepts the task or deletes the branch.
-          </p>
+          </PaneSection>
+          {open && (
+            <PaneSection title="Actions">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant={mergeBlock ? "secondary" : "primary"}
+                  disabled={!!mergeBlock || !!busy}
+                  title={mergeBlock ?? undefined}
+                  onClick={() =>
+                    setConfirmation({
+                      workspaceId: ctx.workspace!.id,
+                      repository: snapshot.repository!,
+                      number: pr.number,
+                      sha: pr.headRefOid,
+                      nodeId: nodeId!,
+                    })
+                  }
+                >
+                  Squash merge
+                </Button>
+                {failed && (
+                  <Button
+                    disabled={!!sendBlock || !!busy}
+                    title={sendBlock ?? undefined}
+                    busy={busy === "ci"}
+                    onClick={() => void send("ci")}
+                  >
+                    Send failing CI to the agent
+                  </Button>
+                )}
+                {snapshot.threads.length > 0 && (
+                  <Button
+                    disabled={!!sendBlock || !!busy}
+                    title={sendBlock ?? undefined}
+                    busy={busy === "review"}
+                    onClick={() => void send("review")}
+                  >
+                    Resolve review comments
+                  </Button>
+                )}
+              </div>
+              {mergeShown && <p className="text-xs text-muted">Can't merge: {mergeBlock}</p>}
+              {sendShown && (failed || snapshot.threads.length > 0) && (
+                <p className="text-xs text-muted">Can't send to the agent: {sendBlock}</p>
+              )}
+              <p className="text-xs text-muted">
+                Merging never accepts the task or deletes the branch. Sending review comments asks
+                the agent to change code; it does not resolve threads.
+              </p>
+            </PaneSection>
+          )}
         </>
       )}
       {logs && (
-        <section aria-label="Failed CI logs" className="flex flex-col gap-2 text-sm">
-          <h4 className="font-semibold">Failed CI logs</h4>
-          <p>
+        <PaneSection title="Failed CI logs">
+          <p className="text-sm">
             {logs.complete ? "All selected failed jobs retrieved." : "Incomplete job coverage."}
             {logs.truncated ? " Truncated log tails." : ""} Omitted jobs:{" "}
             {logs.omittedJobs ?? "unknown"}.
           </p>
           {logs.jobs.map((j) => (
-            <details key={j.checkId}>
+            <details key={j.checkId} className="text-sm">
               <summary>
                 {cleanGitHubText(j.name)} · {j.status}
                 {j.truncated ? " · truncated" : ""}
@@ -583,7 +706,7 @@ export function PullRequest({
               )}
             </details>
           ))}
-        </section>
+        </PaneSection>
       )}
       <ConfirmDialog
         open={!!confirmation && active}
