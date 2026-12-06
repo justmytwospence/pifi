@@ -27,6 +27,8 @@ export {
 export { PageHeader, TITLE } from "./PageHeader";
 export { Popover, type PopoverProps } from "./Popover";
 export { PRIORITY_INFO, PriorityIcon, PriorityLabel, PrioritySelect } from "./Priority";
+export { ProgressBar } from "./ProgressBar";
+export { ProjectAvatar, projectHue } from "./ProjectAvatar";
 export { type RadioCardOption, RadioCards } from "./RadioCards";
 export { SegmentedControl, type SegmentOption } from "./SegmentedControl";
 export { Select, type SelectProps } from "./Select";
@@ -48,6 +50,7 @@ export {
   TASK_STATUS,
 } from "./StatusChip";
 export { type GlyphKind, StatusDot, StatusGlyph } from "./StatusGlyph";
+export { PILL_CLASSES, StatusPill } from "./StatusPill";
 export { Switch, SwitchRow } from "./Switch";
 export {
   CardsLoading,

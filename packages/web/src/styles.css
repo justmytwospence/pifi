@@ -121,6 +121,17 @@ html[data-density="comfortable"] {
 }
 
 @theme inline {
+  /* Status pills: tone ink on tone tint, AA in every theme (test/themes.test.ts). */
+  --color-accent-ink: color-mix(in srgb, var(--pifi-accent) 70%, var(--pifi-text));
+  --color-accent-tint: color-mix(in srgb, var(--pifi-accent) 8%, var(--pifi-surface));
+  --color-success-ink: color-mix(in srgb, var(--pifi-success) 70%, var(--pifi-text));
+  --color-success-tint: color-mix(in srgb, var(--pifi-success) 8%, var(--pifi-surface));
+  --color-warning-ink: color-mix(in srgb, var(--pifi-warning) 70%, var(--pifi-text));
+  --color-warning-tint: color-mix(in srgb, var(--pifi-warning) 8%, var(--pifi-surface));
+  --color-danger-ink: color-mix(in srgb, var(--pifi-danger) 70%, var(--pifi-text));
+  --color-danger-tint: color-mix(in srgb, var(--pifi-danger) 8%, var(--pifi-surface));
+  --color-info-ink: color-mix(in srgb, var(--pifi-info) 70%, var(--pifi-text));
+  --color-info-tint: color-mix(in srgb, var(--pifi-info) 8%, var(--pifi-surface));
   --color-bg: var(--pifi-bg);
   --color-surface: var(--pifi-surface);
   --color-surface-2: var(--pifi-surface-2);

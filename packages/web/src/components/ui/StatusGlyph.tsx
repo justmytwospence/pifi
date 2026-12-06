@@ -82,19 +82,25 @@ export function StatusGlyph({
   status,
   size = "md",
   className,
+  decorative,
+  still,
   ...rest
 }: {
   status: StatusInfo;
   size?: "sm" | "md";
   className?: string;
+  /** Next to its own words (a pill): hidden from assistive technology. */
+  decorative?: boolean;
+  /** Never spin, for headings. */
+  still?: boolean;
 } & Pick<HTMLAttributes<HTMLSpanElement>, "id"> & { "data-testid"?: string }) {
   const Icon = status.icon;
   return (
     <span
       {...rest}
-      role="img"
-      aria-label={status.label}
-      title={status.label}
+      {...(decorative
+        ? { "aria-hidden": true }
+        : { role: "img", "aria-label": status.label, title: status.label })}
       className={cn(
         "inline-flex shrink-0",
         size === "sm" ? "size-3" : "size-3.5",
@@ -106,12 +112,12 @@ export function StatusGlyph({
         <svg
           viewBox="0 0 16 16"
           aria-hidden
-          className={cn("size-full", status.glyph === "running" && "animate-spin")}
+          className={cn("size-full", status.glyph === "running" && !still && "animate-spin")}
         >
           {shape(status.glyph)}
         </svg>
       ) : (
-        <Icon aria-hidden className={cn("size-full", status.spin && "animate-spin")} />
+        <Icon aria-hidden className={cn("size-full", status.spin && !still && "animate-spin")} />
       )}
     </span>
   );

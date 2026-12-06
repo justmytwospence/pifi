@@ -40,6 +40,33 @@ const contrast = (a: string, b: string) => {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
 
+/** sRGB mix of two hex colours: `p` is the share of `a`. */
+const mix = (a: string, b: string, p: number) =>
+  `#${[1, 3, 5]
+    .map((i) => {
+      const x = Number.parseInt(a.slice(i, i + 2), 16);
+      const y = Number.parseInt(b.slice(i, i + 2), 16);
+      return Math.round(x * p + y * (1 - p))
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
+
+// Keep in step with --color-*-ink and --color-*-tint in styles.css.
+const INK = 0.7;
+const TINT = 0.08;
+const base = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+const pifi = new Map<string, Record<string, string>>();
+for (const [id, re] of [
+  ["pifi-light", /^:root,\n\[data-scheme="light"\] \{([^}]*)\}/m],
+  ["pifi-dark", /^\[data-scheme="dark"\] \{([^}]*)\}/m],
+] as const) {
+  const vars: Record<string, string> = {};
+  for (const v of base.match(re)![1]!.matchAll(/--pifi-([a-z0-9-]+):\s*(#[0-9a-f]{6});/g))
+    vars[v[1]!] = v[2]!;
+  pifi.set(id, vars);
+}
+
 const custom = THEMES.filter((t) => !t.id.startsWith("pifi-"));
 
 describe("themes.css", () => {
@@ -72,6 +99,19 @@ describe("themes.css", () => {
         expect(contrast(v["danger-fg"]!, v.danger!)).toBeGreaterThanOrEqual(4.5);
       });
     });
+  }
+});
+
+describe("status pills", () => {
+  const all = new Map([...blocks, ...pifi]);
+  for (const [id, v] of all) {
+    for (const tone of ["accent", "success", "warning", "danger", "info"]) {
+      it(`${id} ${tone} ink on tint meets AA`, () => {
+        expect(
+          contrast(mix(v[tone]!, v.text!, INK), mix(v[tone]!, v.surface!, TINT)),
+        ).toBeGreaterThanOrEqual(4.5);
+      });
+    }
   }
 });
 
