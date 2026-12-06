@@ -97,6 +97,31 @@ test.describe("Sessions navigator header", () => {
     await signIn();
   });
 
+  test("status groups fold and keep the open session", async ({ page, state }, info) => {
+    test.skip(viewportOf(info) === "mobile", "the phone list has no pane to fold");
+    await page.goto(`/code/${state.sessions.long}`);
+    const nav = page.getByTestId("navigator");
+    const open = nav.locator('[data-testid="session-row"][aria-current="page"]');
+    await expect(open).toBeVisible();
+    const group = nav
+      .getByTestId("session-group")
+      .filter({ has: page.locator('[data-testid="session-row"][aria-current="page"]') });
+    const rows = group.getByTestId("session-row");
+    await group.getByRole("button", { name: /^Collapse / }).click();
+    await expect(group.getByRole("button", { name: /^Expand / })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    // The open session stays; the rest of the group is folded away.
+    await expect(open).toBeVisible();
+    await expect(rows).toHaveCount(1);
+    await group.getByRole("button", { name: /^Expand / }).click();
+    await expect(group.getByRole("button", { name: /^Collapse / })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
   test("quiet filter rows above the first session; one action clears every filter", async ({
     page,
     api,

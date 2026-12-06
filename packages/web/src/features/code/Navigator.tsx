@@ -4,6 +4,7 @@ import {
   BellOff,
   BookOpen,
   ChevronDown,
+  ChevronRight,
   Ellipsis,
   FolderGit2,
   MessageCircleQuestion,
@@ -34,6 +35,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
 import { PageHeader, TITLE } from "../../components/ui/PageHeader";
+import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import {
   REVIEW_STATUS,
   RUNTIME_STATUS,
@@ -42,6 +44,7 @@ import {
   sessionRuntimeStatus,
 } from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
+import { StatusPill } from "../../components/ui/StatusPill";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
 import { EmptyState, ErrorState, ListLoading } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
@@ -96,6 +99,7 @@ import {
   readNavFilter,
   readNavPresentation,
   rowPreview,
+  type StatusBucket,
 } from "./model";
 import { archiveWithUndo, clearNeedsInput } from "./rowActions";
 import { useSessionActions } from "./SessionActions";
@@ -394,6 +398,7 @@ export function Navigator({
           : "Not active";
   const badges = useSessionBadges();
   const pending = useMemo(() => pendingTitles(interactions), [interactions]);
+  const [collapsed, setCollapsed] = useFilter<string[]>("navigator-collapsed", []);
   const [rowActions, setRowActions] = useState<{
     id: string;
     open: boolean;
@@ -545,6 +550,14 @@ export function Navigator({
               }
               onOnly={
                 location && !sameWhere(location, where) ? () => setWhere(location) : undefined
+              }
+              collapsed={collapsed.includes(section.key)}
+              onToggle={() =>
+                setCollapsed(
+                  collapsed.includes(section.key)
+                    ? collapsed.filter((k) => k !== section.key)
+                    : [...collapsed, section.key],
+                )
               }
               {...rowProps}
             />
@@ -917,6 +930,15 @@ const BADGE_TONE = {
   danger: "text-danger",
 } as const;
 
+/** The status each status-group heading draws as a pill. */
+const BUCKET_STATUS: Record<StatusBucket, StatusInfo> = {
+  needs_input: RUNTIME_STATUS.waiting_input,
+  failed: RUNTIME_STATUS.failed,
+  review: REVIEW_STATUS,
+  running: RUNTIME_STATUS.running,
+  idle: RUNTIME_STATUS.idle,
+};
+
 const NO_BADGES: ReturnType<typeof useSessionBadges>[string] = [];
 
 function SessionGroup({
@@ -925,15 +947,20 @@ function SessionGroup({
   onNew,
   onBrowse,
   onOnly,
+  collapsed,
+  onToggle,
   ...rowProps
 }: RowProps & {
   section: NavSection;
   groupBy: NavGrouping;
+  collapsed: boolean;
+  onToggle: () => void;
   onNew?: () => void;
   onBrowse?: () => void;
   onOnly?: () => void;
 }) {
   const headingId = useId();
+  const listId = useId();
   const count = section.rows.filter((row) => !row.outside).length;
   return (
     <section data-testid="session-group" aria-labelledby={headingId} className="min-w-0">
@@ -941,13 +968,41 @@ function SessionGroup({
         data-flip-id={`group:${section.key}`}
         className="flex min-w-0 items-center gap-1.5 px-2 pt-2 pb-0.5"
       >
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-controls={listId}
+          aria-label={`${collapsed ? "Expand" : "Collapse"} ${section.label}`}
+          onClick={onToggle}
+          className="tap -ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-text"
+        >
+          <ChevronRight
+            aria-hidden
+            className={cn("size-3.5 transition-transform", !collapsed && "rotate-90")}
+          />
+        </button>
         <h3
           id={headingId}
           title={section.label}
-          className={cn(SECTION_HEADING, "min-w-0 flex-1 truncate")}
+          className={cn(
+            SECTION_HEADING,
+            "flex min-w-0 items-center gap-1.5 truncate",
+            groupBy === "status" && "text-text",
+          )}
         >
-          {section.label}
+          {groupBy === "status" ? (
+            <StatusPill
+              status={BUCKET_STATUS[section.key.slice(2) as StatusBucket]}
+              label={section.label}
+            />
+          ) : (
+            <>
+              {groupBy === "project" && <ProjectAvatar name={section.label} />}
+              <span className="truncate">{section.label}</span>
+            </>
+          )}
         </h3>
+        <span className="flex-1" />
         {section.hostState && section.hostState !== "connected" && (
           <StatusChip kind="host" value={section.hostState} size="sm" />
         )}
@@ -986,8 +1041,11 @@ function SessionGroup({
           />
         )}
       </div>
-      <ul aria-labelledby={headingId} className="mt-1 flex min-w-0 flex-col gap-0.5">
-        {section.rows.map((row) => (
+      <ul id={listId} aria-labelledby={headingId} className="mt-1 flex min-w-0 flex-col gap-0.5">
+        {(collapsed
+          ? section.rows.filter((r) => r.session.id === rowProps.selectedId)
+          : section.rows
+        ).map((row) => (
           <SessionRow key={row.session.id} row={row} groupBy={groupBy} {...rowProps} />
         ))}
       </ul>
@@ -1071,9 +1129,12 @@ function SessionRowContent({
                 {preview}
               </span>
             ) : (
-              <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
-                {meta}
-              </span>
+              <>
+                {row.project && groupBy !== "project" && <ProjectAvatar name={row.project} />}
+                <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
+                  {meta}
+                </span>
+              </>
             )}
             {row.leaves && (
               <span
