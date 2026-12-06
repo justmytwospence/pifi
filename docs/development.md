@@ -92,7 +92,7 @@ Coordinators and hosts are upgraded independently, so the coordinator must keep 
 
 ## Releases
 
-Pushing a `v*` tag publishes a public release and deploys nothing at home (only after promotion and explicit release approval). It runs `.github/workflows/release.yml`:
+Pushing a `v*` tag publishes a public release and deploys nothing at home. Every promotion to `main` is released: bump the version on `dev`, promote, then tag `main`. It runs `.github/workflows/release.yml`:
 
 - **image:** builds the container on native linux/amd64 and linux/arm64 runners and publishes one multi-platform tag to GHCR;
 - **npm:** builds and smoke-tests both the CLI and `@spencerboucher/pifi-client` SDK, then publishes each with npm trusted publishing (GitHub OIDC, with provenance), skipping an exact version that is already on npm. First publication of the SDK may require configuring its trusted publisher in npm; do not substitute a long-lived npm token. See [client-sdk.md](client-sdk.md).
