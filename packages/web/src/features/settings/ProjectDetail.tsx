@@ -15,6 +15,7 @@ import { repoLabel } from "../../lib/repo";
 import { apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { isActiveProject, useHosts, useSyncStore } from "../../sync/store";
 import { CheckoutPrepare } from "./CheckoutPrepare";
+import { PiSettingsCard } from "./PiSettingsCard";
 import { SectionPage, settingsPath, splitLines, useHydrated, validateAbsolutePath } from "./shared";
 import { WorkspacesCard } from "./WorkspacesCard";
 import { WORKTREE_DIR_HINT, worktreeDirProblem } from "./worktreeDir";
@@ -113,6 +114,7 @@ export function ProjectDetail() {
       )}
       <ProjectForm key={project.id} project={project} hosts={hosts} profiles={profiles} />
       <CheckoutsCard project={project} hosts={hosts} hostsById={hostsById} />
+      <PiSettingsCard project={project} hostsById={hostsById} />
       <WorkspacesCard project={project} />
     </SectionPage>
   );
