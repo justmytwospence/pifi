@@ -103,7 +103,8 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
+          # No registry-url: it writes an .npmrc with a placeholder NODE_AUTH_TOKEN, which npm sends
+          # instead of using trusted publishing (OIDC), and the registry answers 404 to the PUT.
       # Trusted publishing (GitHub OIDC) needs npm >= 11.5.
       - run: npm install -g npm@latest
       # The smoke test starts a standalone coordinator and host; the host needs Pi.
