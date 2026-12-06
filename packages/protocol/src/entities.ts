@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ContributionDescriptor } from "./contributions.js";
 import { GitHubIssue, HostGitHub, WorkspaceGitHub } from "./github.js";
 import { GitHubSource } from "./issues.js";
+import { MediaRefList } from "./media.js";
 import { CompletedUsageWatermark, PolicyPermission, PolicyPhase } from "./policies.js";
 import { ToolViewData } from "./tool-view.js";
 import { UINodeSchema } from "./ui.js";
@@ -829,6 +830,8 @@ export const ToolItemData = z.object({
   adapterGeneration: z.string().uuid().optional(),
   /** `tool.views.v1`: what the host and an adapter say about the call (see tool-view.ts). */
   view: ToolViewData.optional(),
+  /** Images in the tool's result (bytes are served by the coordinator). */
+  media: MediaRefList.optional(),
 });
 export type ToolItemData = z.infer<typeof ToolItemData>;
 
@@ -842,6 +845,8 @@ export const TranscriptItem = z.discriminatedUnion("kind", [
     data: z.object({
       text: z.string(),
       images: z.number().int().optional(),
+      /** The images of `images` PiFi can show, in order. */
+      media: MediaRefList.optional(),
       /** Pi session entry id, for rewind and fork from this message. */
       entryId: z.string().optional(),
     }),

@@ -20,6 +20,7 @@ import { ErrorBody } from "./errors.js";
 import { HostEvent, StreamDelta } from "./events.js";
 import { HostGitHub } from "./github.js";
 import { IssueHostPrepareBranchRequest } from "./issues.js";
+import { Sha256 } from "./media.js";
 import { HostPolicySampleRequest, HostToolPolicyContext } from "./policies.js";
 import { TermCoordinatorMsg, TermServerToViewer } from "./terminal-wire.js";
 import { InteractionResponseSchema } from "./ui.js";
@@ -40,6 +41,8 @@ export const GraphScope = z.enum(["branch", "all"]);
 export type GraphScope = z.infer<typeof GraphScope>;
 /** Host feature: safe checkout preview, confirmed clone, and targeted checkout location. */
 export const CHECKOUT_PROVISION_FEATURE = "checkout.provision.v1";
+/** Host feature: the host answers `media.read` with a cached transcript image. */
+export const MEDIA_FEATURE = "media.v1";
 /** A narrower diff: only uncommitted work, or one commit (full SHA) against its first parent. */
 export const DiffRev = z.string().regex(/^(uncommitted|[0-9a-f]{40})$/);
 export type DiffRev = z.infer<typeof DiffRev>;
@@ -284,6 +287,7 @@ export const HostCommand = z.discriminatedUnion("type", [
     policyRequired: z.boolean().optional(),
   }),
   z.object({ type: z.literal("dispatch.reconcile"), dispatchKey: z.string() }),
+  z.object({ type: z.literal("media.read"), sha256: Sha256 }),
   z.object({
     type: z.literal("checks.run"),
     sessionId: z.string(),

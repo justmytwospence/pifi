@@ -14,6 +14,7 @@ export * from "./github.js";
 export * from "./host-wire.js";
 export * from "./ids.js";
 export * from "./issues.js";
+export * from "./media.js";
 export * from "./notifications.js";
 export * from "./policies.js";
 export * from "./projection.js";
@@ -27,7 +28,7 @@ export * from "./web-bridge.js";
 
 export const PROTOCOL_VERSION = 1;
 /** Web/coordinator API level. Bump when the coordinator gains REST or WebSocket behavior a newer web app depends on. */
-export const WEB_API_LEVEL = 7;
+export const WEB_API_LEVEL = 8;
 /** Oldest web app API level the coordinator still serves. Raise it when the coordinator drops or changes what older web apps use. */
 export const MIN_WEB_API_LEVEL = 2;
 export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.9.0";
