@@ -48,7 +48,8 @@ export function ProjectSelect({
       </label>
       <Select
         id={id}
-        className={labelVisible ? "w-full" : "max-w-56"}
+        chip={labelVisible ? undefined : "Project"}
+        className={labelVisible ? "w-full" : "max-w-64"}
         value={board.projectId ?? ""}
         onChange={(e) => board.setProjectId(e.target.value || null)}
       >
@@ -102,12 +103,12 @@ export function SortSelect({ board }: { board: BoardState }) {
   const id = useId();
   return (
     <div className="flex items-center gap-1.5 text-sm">
-      <label htmlFor={id} className="text-muted">
+      <label htmlFor={id} className="sr-only">
         Sort
       </label>
       <Select
         id={id}
-        width="auto"
+        chip="Sort"
         value={board.filters.sort}
         onChange={(e) => board.setFilters({ ...board.filters, sort: e.target.value as BoardSort })}
       >

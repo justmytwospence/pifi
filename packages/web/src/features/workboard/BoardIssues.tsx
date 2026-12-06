@@ -29,7 +29,7 @@ export function LayoutControl({ board, block }: { board: WorkBoard; block?: bool
   );
 }
 
-export function RepositoryControl({ board }: { board: WorkBoard }) {
+export function RepositoryControl({ board, chip }: { board: WorkBoard; chip?: boolean }) {
   return (
     <ScopeRepository
       scope={board.scope}
@@ -37,6 +37,7 @@ export function RepositoryControl({ board }: { board: WorkBoard }) {
       projectId={board.projectId}
       onProjectChange={board.setProjectId}
       scopeLabelVisible
+      chip={chip}
     />
   );
 }

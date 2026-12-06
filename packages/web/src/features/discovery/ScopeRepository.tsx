@@ -13,6 +13,8 @@ export interface ScopeRepositoryProps {
   scopeLabelVisible?: boolean;
   /** Render a bare select in this class with a screen-reader-only label (a chip row). */
   selectClassName?: string;
+  /** Show the select as a `Repository: value` chip (a toolbar). */
+  chip?: boolean;
   className?: string;
 }
 
@@ -24,6 +26,7 @@ export function ScopeRepository({
   onProjectChange,
   scopeLabelVisible = false,
   selectClassName,
+  chip,
   className,
 }: ScopeRepositoryProps) {
   const id = useId();
@@ -64,11 +67,12 @@ export function ScopeRepository({
     );
   return (
     <div className={cn("flex min-w-0 items-center gap-2", className)}>
-      <label htmlFor={id} className="text-sm font-medium">
+      <label htmlFor={id} className={chip ? "sr-only" : "text-sm font-medium"}>
         Repository
       </label>
       <Select
         id={id}
+        chip={chip ? "Repository" : undefined}
         value={selected ?? ""}
         onChange={(e) => onProjectChange(e.target.value || null)}
       >

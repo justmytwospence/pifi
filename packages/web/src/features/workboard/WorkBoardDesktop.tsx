@@ -60,7 +60,7 @@ export function WorkBoardDesktop({ board }: { board: WorkBoard }) {
       <header className="flex min-w-0 flex-wrap items-center gap-2 px-4 py-2.5">
         <h1 className="mr-2 text-lg font-semibold">Board</h1>
         <ScopeSelect allLabel="All work" />
-        <RepositoryControl board={board} />
+        <RepositoryControl board={board} chip />
         <LayoutControl board={board} />
         <BoardSearch board={board} className="w-56 max-w-full" />
         {board.prefs.layout !== "issues" && board.githubBoard && <ColumnsControl board={board} />}

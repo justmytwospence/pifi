@@ -49,7 +49,8 @@ export function ScopeSelect({
       </label>
       <Select
         id={id}
-        className={labelVisible ? "w-full" : "max-w-56"}
+        chip={labelVisible ? undefined : "Scope"}
+        className={labelVisible ? "w-full" : "max-w-64"}
         value={scope?.id ?? ""}
         title={scope ? describe(scope, subject) : undefined}
         onChange={(e) => setSelectedId(e.target.value || null)}
