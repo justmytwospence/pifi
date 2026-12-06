@@ -2,6 +2,7 @@ import { PanelRightClose } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { CountBadge } from "../../components/ui/Badge";
 import { IconButton } from "../../components/ui/IconButton";
+import { PaneSection } from "../../components/ui/PropertyGrid";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
 import { INSPECTOR_TAB_EVENT } from "../keymap/events";
@@ -9,7 +10,7 @@ import { AdapterPanel } from "./AdapterPanel";
 import { adapterTabId } from "./adapterIdentity";
 import { ChangesTab, type WorkspaceDiff } from "./Changes";
 import type { InspectorTab } from "./context";
-import { ExtensionsDisclosure, Section, SessionFacts, TaskSection } from "./Details";
+import { ExtensionsDisclosure, SessionFacts, TaskSection } from "./Details";
 import { FilesTab } from "./Files";
 import { HistoryTab } from "./History";
 import type { SessionContext } from "./hooks";
@@ -92,13 +93,19 @@ export function Inspector({
     {
       id: "task",
       body: (
-        <div className="flex flex-col gap-4">
-          <Section title="Session">
+        <div className="flex min-w-0 flex-col [&>section:first-child]:pt-1">
+          <PaneSection title="Session">
             <SessionFacts ctx={ctx} />
-          </Section>
+          </PaneSection>
           <GitHubStatus ctx={ctx} state={github} onOpen={() => onTab("pr")} />
-          <TaskSection ctx={ctx} actions={actions} />
-          <ExtensionsDisclosure ctx={ctx} open={tab === "extensions"} />
+          {ctx.task && (
+            <PaneSection title="Task">
+              <TaskSection ctx={ctx} actions={actions} />
+            </PaneSection>
+          )}
+          <div className="pt-4">
+            <ExtensionsDisclosure ctx={ctx} open={tab === "extensions"} />
+          </div>
         </div>
       ),
     },
@@ -106,7 +113,7 @@ export function Inspector({
     ...(mcp ? [{ id: "mcp" as const, body: <McpView ctx={ctx} /> }] : []),
     ...contributions.map((panel) => ({
       id: adapterTabId(panel),
-      body: <AdapterPanel ctx={ctx} panel={panel} allowFrame />,
+      body: <AdapterPanel ctx={ctx} panel={panel} allowFrame bare hideTitle />,
     })),
   ];
   return (

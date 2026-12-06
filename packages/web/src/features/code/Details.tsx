@@ -1,5 +1,25 @@
 import type { AdapterInfo, Run, Task } from "@pifi/protocol";
-import { Bot, ChevronRight, CircleCheck, Copy, Hand, Square, SquareKanban } from "lucide-react";
+import {
+  Bot,
+  ChevronRight,
+  CircleCheck,
+  CircleDot,
+  Copy,
+  Crosshair,
+  Folder,
+  FolderOpen,
+  Gauge,
+  GitBranch,
+  GitCommitHorizontal,
+  Hand,
+  Server,
+  Shield,
+  Sparkles,
+  Square,
+  SquareKanban,
+  SquareTerminal,
+  UserRound,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Markdown } from "../../components/intent/Markdown";
@@ -7,6 +27,7 @@ import { Button, buttonClasses } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
 import { Dialog } from "../../components/ui/Overlay";
+import { Meter, PaneSection, PropRow } from "../../components/ui/PropertyGrid";
 import { StatusChip } from "../../components/ui/StatusChip";
 import { UnsupportedCapability } from "../../components/ui/states";
 import { TextLink } from "../../components/ui/TextLink";
@@ -35,6 +56,11 @@ import { GitHubStatus } from "./PullRequest";
 import { useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
+
+/** A path with the home directory as `~`. */
+export function tildePath(path: string): string {
+  return path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+}
 
 export function Section({
   title,
@@ -416,30 +442,26 @@ function SessionIssueFact({
     : work
       ? { kind: "repository", projectId: work.projectId, number: work.number, nodeId: work.itemId }
       : null;
-  const fact = (
-    <>
-      <dt className="text-muted">Issue</dt>
-      <dd className="min-w-0 break-words">
-        <a href={issue.url} target="_blank" rel="noreferrer" className="hover:underline">
-          #{issue.number} {issue.title}
-        </a>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setReading(true)}>
-          Read issue
-        </Button>
-        {reading && locator && (
-          <Dialog open onClose={() => setReading(false)} title="Read issue">
-            <IssuePreview
-              locator={locator}
-              issue={issue}
-              branchName={workspace?.branch ?? issue.branch}
-              sessionId={session.id}
-            />
-          </Dialog>
-        )}
-      </dd>
-    </>
+  return (
+    <PropRow compact icon={CircleDot} label="Issue">
+      <a href={issue.url} target="_blank" rel="noreferrer" className="hover:underline">
+        #{issue.number} {issue.title}
+      </a>
+      <Button type="button" variant="ghost" size="sm" onClick={() => setReading(true)}>
+        Read issue
+      </Button>
+      {reading && locator && (
+        <Dialog open onClose={() => setReading(false)} title="Read issue">
+          <IssuePreview
+            locator={locator}
+            issue={issue}
+            branchName={workspace?.branch ?? issue.branch}
+            sessionId={session.id}
+          />
+        </Dialog>
+      )}
+    </PropRow>
   );
-  return fact;
 }
 
 function sessionIssueKey(ctx: SessionContext, trackedId: string | undefined) {
@@ -473,56 +495,35 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
   const meter = contextMeter(session);
   const place = useSessionPlace(session);
   const note = scopeNote(place, session);
+  const fullPath = workspace?.path ?? session.cwd;
+  const runs = runsIn(session, ctx.hostName);
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl border border-border bg-surface p-3 text-[13px]">
-      <dt className="text-muted">Project</dt>
-      <dd className="min-w-0 break-words">{ctx.project?.name ?? "None"}</dd>
-      <dt className="text-muted">Host</dt>
-      <dd className="min-w-0 break-words">
-        {ctx.hostName}
-        {ctx.link !== "connected" && ` (${ctx.link})`}
-        {host?.piVersion && ` · Pi ${host.piVersion}`}
-      </dd>
-      {runsIn(session, ctx.hostName) && (
-        <>
-          <dt className="text-muted">Runs in</dt>
-          <dd className="min-w-0 break-words">{runsIn(session, ctx.hostName)}</dd>
-        </>
-      )}
-      <dt className="text-muted">Control</dt>
-      <dd>{ctx.control === "none" ? "Manual session" : <ControlChip ctx={ctx} />}</dd>
-      <dt className="text-muted">Policies</dt>
-      <dd>{protectionLabel(session)}</dd>
-      <SessionIssueFact
-        key={sessionIssueKey(ctx, place.issue?.id)}
-        tracked={place.issue}
-        ctx={ctx}
-      />
-      {note && (
-        <>
-          <dt className="text-muted">Scope</dt>
-          <dd className="min-w-0 break-words">
-            {note.label}. {note.title}
-          </dd>
-        </>
-      )}
-      <dt className="text-muted">Branch</dt>
-      <dd className="flex min-w-0 items-start gap-1 font-mono text-xs">
-        <span className="min-w-0 break-all">
-          {workspaceLabel(workspace, session.cwd)}
-          {workspace?.baseBranch && ` (from ${workspace.baseBranch})`}
+    <dl className="flex min-w-0 flex-col">
+      <PropRow compact icon={Folder} label="Project">
+        {ctx.project?.name ?? "None"}
+      </PropRow>
+      <PropRow compact icon={GitBranch} label="Branch">
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="min-w-0 truncate font-mono text-xs">
+            {workspaceLabel(workspace, session.cwd)}
+            {workspace?.baseBranch && (
+              <span className="font-sans text-muted"> from {workspace.baseBranch}</span>
+            )}
+          </span>
+          {workspace?.branch && <CopyFact text={workspace.branch} label="Copy branch name" />}
         </span>
-        {workspace?.branch && <CopyFact text={workspace.branch} label="Copy branch name" />}
-      </dd>
-      <dt className="text-muted">Path</dt>
-      <dd className="flex min-w-0 items-start gap-1 font-mono text-xs">
-        <span className="min-w-0 break-all">{workspace?.path ?? session.cwd}</span>
-        <CopyFact text={workspace?.path ?? session.cwd} label="Copy path" />
-      </dd>
+      </PropRow>
+      <PropRow compact icon={FolderOpen} label="Path">
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="min-w-0 truncate font-mono text-xs" title={fullPath}>
+            {tildePath(fullPath)}
+          </span>
+          <CopyFact text={fullPath} label="Copy path" />
+        </span>
+      </PropRow>
       {workspace && (
-        <>
-          <dt className="text-muted">Git</dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <PropRow compact icon={GitCommitHorizontal} label="Git">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span>
               {workspace.git.dirty ? `${workspace.git.changedFiles} changed files` : "Clean"}
               {workspace.git.ahead > 0 && ` · ${workspace.git.ahead} ahead`}
@@ -546,26 +547,54 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
                 </button>
               </span>
             )}
-          </dd>
-        </>
+          </span>
+        </PropRow>
       )}
-      <dt className="text-muted">Profile</dt>
-      <dd className="min-w-0 break-words">{session.profileSnapshot.name}</dd>
+      <SessionIssueFact
+        key={sessionIssueKey(ctx, place.issue?.id)}
+        tracked={place.issue}
+        ctx={ctx}
+      />
+      {note && (
+        <PropRow compact icon={Crosshair} label="Scope">
+          {note.label}. {note.title}
+        </PropRow>
+      )}
+      <PropRow compact icon={Server} label="Host">
+        {ctx.hostName}
+        {ctx.link !== "connected" && ` (${ctx.link})`}
+        {host?.piVersion && ` · Pi ${host.piVersion}`}
+      </PropRow>
+      {runs && (
+        <PropRow compact icon={SquareTerminal} label="Runs in">
+          {runs}
+        </PropRow>
+      )}
       {session.model && (
-        <>
-          <dt className="text-muted">Model</dt>
-          <dd className="min-w-0 break-words">
-            {`${modelLabel(session.model)} (${session.model.provider}/${session.model.id})`}
-            {session.thinking && ` · effort ${session.thinking}`}
-          </dd>
-        </>
+        <PropRow compact icon={Sparkles} label="Model">
+          <span title={`${session.model.provider}/${session.model.id}`}>
+            {modelLabel(session.model)}
+            {session.thinking && ` · ${session.thinking}`}
+          </span>
+        </PropRow>
       )}
       {meter && (
-        <>
-          <dt className="text-muted">Context</dt>
-          <dd className="min-w-0 break-words">{`${meter.label} · ${meter.detail}`}</dd>
-        </>
+        <PropRow compact icon={Gauge} label="Context">
+          <span className="flex min-w-0 flex-col gap-1">
+            <Meter percent={meter.percent ?? 0} tone={meter.tone} label="Context used" />
+            <span className="text-xs text-muted">{`${meter.label} · ${meter.detail}`}</span>
+          </span>
+        </PropRow>
       )}
+      <PropRow compact icon={UserRound} label="Profile">
+        {session.profileSnapshot.name}
+      </PropRow>
+      <PropRow compact icon={ctx.control === "none" ? Hand : Bot} label="Control">
+        {ctx.control === "none" ? "Manual session" : <ControlChip ctx={ctx} />}
+      </PropRow>
+      <PropRow compact icon={Shield} label="Policies">
+        {protectionLabel(session)}
+      </PropRow>
     </dl>
   );
 }
@@ -587,28 +616,28 @@ export function MobileDetails({
     (panel) => panel.contribution?.placement === "session.panel",
   );
   return (
-    <div className="flex min-w-0 flex-col gap-5 px-3 py-3">
-      <Section title="Session">
+    <div className="flex min-w-0 flex-col px-3 pb-3 [&>section:first-child]:pt-1">
+      <PaneSection title="Session">
         <SessionFacts ctx={ctx} />
-      </Section>
+      </PaneSection>
       <GitHubStatus ctx={ctx} state={github} onOpen={() => openInspector?.("pr")} />
       {/* A section with nothing in it is left out, not announced as empty. */}
       {(actions.canTakeover || actions.canReturn || actions.canStop) && (
-        <Section title="Automation and control">
+        <PaneSection title="Automation and control">
           <ControlButtons ctx={ctx} actions={actions} />
-        </Section>
+        </PaneSection>
       )}
       {ctx.task && (
-        <Section title="Task">
+        <PaneSection title="Task">
           <TaskSection ctx={ctx} actions={actions} showControls={false} />
-        </Section>
+        </PaneSection>
       )}
       {subagents.length > 0 && (
-        <Section title="Subagents">
-          <ul className="flex flex-col gap-1 rounded-xl border border-border bg-surface p-3">
+        <PaneSection title="Subagents">
+          <ul className="flex flex-col divide-y divide-border">
             {subagents.map((s) =>
               s.kind === "subagent" ? (
-                <li key={s.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                <li key={s.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-sm">
                   <span className="min-w-0 truncate">{s.data.label}</span>
                   <span className="text-xs text-muted">{s.data.status}</span>
                   {s.data.linkedSessionId && (
@@ -620,10 +649,10 @@ export function MobileDetails({
               ) : null,
             )}
           </ul>
-        </Section>
+        </PaneSection>
       )}
       {sessionPanels.length > 0 && (
-        <Section title="Session panels">
+        <PaneSection title="Session panels">
           <div className="flex flex-col gap-3">
             {sessionPanels.map((panel) => (
               <AdapterPanel
@@ -634,9 +663,11 @@ export function MobileDetails({
               />
             ))}
           </div>
-        </Section>
+        </PaneSection>
       )}
-      <ExtensionsDisclosure ctx={ctx} />
+      <div className="pt-4">
+        <ExtensionsDisclosure ctx={ctx} />
+      </div>
     </div>
   );
 }
