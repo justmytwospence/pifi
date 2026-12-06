@@ -491,7 +491,7 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
         {node.label && <span className="text-xs font-medium text-muted">{node.label}</span>}
         <fieldset
           aria-label={node.label}
-          className="m-0 inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border-0 bg-surface-2 p-0.5"
+          className="m-0 flex max-w-full items-stretch gap-0.5 rounded-lg border-0 bg-surface-2 p-0.5"
         >
           {node.actions.map((a) => (
             <button
@@ -501,7 +501,7 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
               disabled={busy || a.disabled === true || noHandler}
               onClick={() => trigger(a)}
               className={cn(
-                "tap inline-flex min-h-7 items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
+                "tap inline-flex min-h-7 min-w-0 flex-1 items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
                 a.active
                   ? "bg-surface text-text shadow-xs"
                   : a.tone === "danger"
