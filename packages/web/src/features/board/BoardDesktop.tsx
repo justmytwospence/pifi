@@ -314,7 +314,7 @@ export function BoardDesktop({ taskId }: { taskId?: string }) {
       <Drawer
         open={!!taskId}
         onClose={close}
-        width={520}
+        width={720}
         title={drawerTask?.title ?? (hydrated ? "Task not found" : "Loading task…")}
         description={drawerTask ? STATE_LABELS[drawerTask.state] : undefined}
         footer={drawerTask ? <DrawerFooter task={drawerTask} /> : undefined}

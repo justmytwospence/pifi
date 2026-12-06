@@ -1,15 +1,28 @@
 import type { Eligibility, Priority, Run, Task } from "@pifi/protocol";
 import {
+  Activity,
+  CalendarClock,
   CircleAlert,
   CircleCheck,
   Clock,
+  Coins,
   ExternalLink,
   Eye,
+  Flag,
+  Folder,
+  GitBranch,
+  Hand,
+  type LucideIcon,
   MessageSquareWarning,
   Pencil,
   Play,
+  Repeat,
   RotateCcw,
+  Server,
+  ShieldCheck,
   Trash2,
+  UserRound,
+  Users,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -20,8 +33,11 @@ import { Checkbox } from "../../components/ui/Checkbox";
 import { Field } from "../../components/ui/Field";
 import { ConfirmDialog } from "../../components/ui/Overlay";
 import { PriorityLabel, PrioritySelect } from "../../components/ui/Priority";
+import { ProgressBar } from "../../components/ui/ProgressBar";
+import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import { Select } from "../../components/ui/Select";
-import { StatusChip } from "../../components/ui/StatusChip";
+import { StatusChip, TASK_STATUS } from "../../components/ui/StatusChip";
+import { StatusPill } from "../../components/ui/StatusPill";
 import {
   ErrorState,
   HostUnavailable,
@@ -121,6 +137,26 @@ function Section({
       </div>
       {children}
     </section>
+  );
+}
+
+function PropRow({
+  icon: Icon,
+  label,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid min-w-0 grid-cols-[8.5rem_minmax(0,1fr)] items-baseline gap-x-2 py-1 text-sm">
+      <dt className="flex items-center gap-2 text-muted">
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+        {label}
+      </dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </div>
   );
 }
 
@@ -298,6 +334,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
     .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title));
   const project = projects[task.projectId];
   const run = info.run;
+  const doneChildren = children.filter((c) => c.state === "done").length;
   const exec = executionLine(task, run, eligibility);
   const hostId = task.policy.hostId ?? project?.defaultHostId ?? null;
   const host = hostId ? hosts[hostId] : undefined;
@@ -309,7 +346,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
   );
 
   return (
-    <div className="flex min-w-0 flex-col" data-testid="task-detail">
+    <div className="@container flex min-w-0 flex-col" data-testid="task-detail">
       {pendingCount > 0 && task.sessionId && info.pendingInteraction && (
         <InteractionPending
           count={pendingCount}
@@ -329,6 +366,171 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
           detail="The run keeps its last known state. PiFi does not restart it on another host."
         />
       )}
+
+      <div className="flex min-w-0 flex-col gap-2 pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusPill status={TASK_STATUS[task.state]} />
+          <PriorityLabel priority={task.priority} suffix=" priority" muted className="text-sm" />
+        </div>
+        {task.blocked && (
+          <p className="flex items-start gap-1.5 rounded-md bg-danger-soft px-3 py-2 text-sm">
+            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+            <span className="min-w-0 break-words">
+              <span className="font-medium">Blocked:</span> {task.blocked.reason}
+            </span>
+          </p>
+        )}
+        {exec && !task.blocked && !(task.state === "ready" && eligibility) && (
+          <p className="text-sm text-muted">{exec.text}</p>
+        )}
+        {(task.state === "ready" || task.state === "backlog") && eligibility && (
+          <EligibilityNote
+            e={eligibility}
+            prefix={task.state === "backlog" ? "If made ready: " : ""}
+          />
+        )}
+        {eligibilityError !== null &&
+          isApiError(eligibilityError) &&
+          eligibilityError.status === 404 && (
+            <p className="text-xs text-muted">
+              Eligibility is estimated on this device; the coordinator did not report it.
+            </p>
+          )}
+      </div>
+
+      <Section title="Details">
+        <dl className="grid grid-cols-1 gap-x-8 @[40rem]:grid-cols-2">
+          <PropRow icon={Flag} label="Priority">
+            <PriorityLabel priority={task.priority} />
+          </PropRow>
+          <PropRow icon={Folder} label="Project">
+            <span className="inline-flex items-center gap-1.5">
+              {project && <ProjectAvatar name={project.name} />}
+              {project?.name ?? "Unknown project"}
+            </span>
+          </PropRow>
+          <PropRow icon={Server} label="Host">
+            {task.policy.hostId
+              ? (host?.name ?? "Unknown host")
+              : `Project default${host ? ` (${host.name})` : ""}`}
+          </PropRow>
+          <PropRow icon={UserRound} label="Profile">
+            {task.policy.profileId
+              ? (profiles[task.policy.profileId]?.name ?? "Unknown profile")
+              : `Project default${profileId && profiles[profileId] ? ` (${profiles[profileId].name})` : ""}`}
+          </PropRow>
+          <PropRow icon={GitBranch} label="Workspace">
+            {task.policy.workspace.mode === "existing"
+              ? `Existing: ${workspaces[task.policy.workspace.workspaceId]?.branch ?? workspaces[task.policy.workspace.workspaceId]?.path ?? "unknown workspace"}`
+              : `New worktree${task.policy.workspace.branch ? ` on ${task.policy.workspace.branch}` : ""}${task.policy.workspace.base ? ` from ${task.policy.workspace.base}` : ""}`}
+          </PropRow>
+          {project && (
+            <PropRow icon={Users} label="Sharing">
+              {project.workspaceSharing === "single_writer" ? "Single writer" : "Shared"}
+            </PropRow>
+          )}
+          <PropRow icon={Repeat} label="Continuation">
+            {task.policy.continuation.enabled
+              ? `Up to ${task.policy.continuation.maxContinuations} continuations within ${task.policy.continuation.maxElapsedMinutes} min${
+                  task.policy.continuation.maxTokens
+                    ? `, continuation budget ${task.policy.continuation.maxTokens} tokens`
+                    : ""
+                }${task.policy.continuation.maxCostUsd ? `, $${task.policy.continuation.maxCostUsd}` : ""}`
+              : "Off"}
+          </PropRow>
+          <PropRow icon={ShieldCheck} label="Checks">
+            {task.policy.completion.checks === null
+              ? `Project default${project?.checks.length ? ` (${project.checks.join(", ")})` : " (none)"}`
+              : task.policy.completion.checks.length > 0
+                ? task.policy.completion.checks.join(", ")
+                : "None"}
+          </PropRow>
+          <PropRow icon={Eye} label="Human review">
+            {task.policy.completion.requireHumanReview ? "Required" : "Not required"}
+          </PropRow>
+          <PropRow icon={Activity} label="Run">
+            {run ? (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <StatusChip kind="run" value={run.state} size="sm" />
+                Attempt {run.attempt}
+              </span>
+            ) : (
+              "No run yet."
+            )}
+          </PropRow>
+          {run && (
+            <>
+              <PropRow icon={Hand} label="Control">
+                {run.controlMode === "human" ? "You (taken over from automation)" : "Automation"}
+              </PropRow>
+              {runHost && runHost.id !== hostId && (
+                <PropRow icon={Server} label="Run host">
+                  {runHost.name}
+                </PropRow>
+              )}
+              {run.startedAt && (
+                <PropRow icon={Clock} label="Started">
+                  {formatRelative(run.startedAt)}
+                </PropRow>
+              )}
+              <PropRow icon={Repeat} label="Continuations used">
+                {run.continuationsUsed}
+              </PropRow>
+              <PropRow icon={Coins} label="Usage">
+                {run.usage.accounting === "available"
+                  ? `${run.usage.tokens ?? 0} tokens${run.usage.costUsd !== null ? ` · $${run.usage.costUsd.toFixed(2)}` : ""}`
+                  : (run.usage.note ?? "Token/cost accounting not reported")}
+              </PropRow>
+            </>
+          )}
+          {task.notBefore && (
+            <PropRow icon={CalendarClock} label="Not before">
+              {formatTime(task.notBefore)}
+            </PropRow>
+          )}
+        </dl>
+        {run?.outcome && (
+          <p className="rounded-lg border border-border px-3 py-2 text-sm">
+            <span className="font-medium">Latest outcome:</span> {run.outcome.summary}
+          </p>
+        )}
+        {task.policy.continuation.enabled && (
+          <p className="text-xs text-muted">{CONTINUATION_BUDGET_HELP}</p>
+        )}
+        {run && run.checks.length > 0 && (
+          <ul className="flex flex-col gap-1 text-sm">
+            {run.checks.map((c) => (
+              <li key={c.command} className="flex min-w-0 items-start gap-1.5">
+                {c.exitCode === 0 ? (
+                  <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+                ) : (
+                  <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+                )}
+                <span className="min-w-0 break-all font-mono text-xs">{c.command}</span>
+                <span className="shrink-0 text-xs text-muted">
+                  {c.exitCode === 0 ? "Passed" : `Failed (${c.exitCode ?? "no exit code"})`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {host && !host.piCompatible && (
+          <UnsupportedCapability
+            capability="Running on this host"
+            reason={`Pi ${host.piVersion ?? "(unknown version)"} on ${host.name} is not compatible with PiFi.`}
+          />
+        )}
+        {task.sessionId && task.state !== "in_progress" && task.state !== "review" && (
+          <div>
+            <Link to={ROUTES.session(task.sessionId)} className={buttonClasses("secondary", "sm")}>
+              <ExternalLink aria-hidden className="size-3.5" />
+              Open session
+            </Link>
+          </div>
+        )}
+      </Section>
+
+      {task.state === "review" && <ReviewPanel task={task} />}
 
       <Section
         title="Objective and acceptance criteria"
@@ -390,78 +592,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
         )}
       </Section>
 
-      <Section title="State">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusChip kind="task" value={task.state} />
-          <PriorityLabel priority={task.priority} suffix=" priority" muted className="text-sm" />
-        </div>
-        {task.blocked && (
-          <p className="flex items-start gap-1.5 rounded-md bg-danger-soft px-3 py-2 text-sm">
-            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
-            <span className="min-w-0 break-words">
-              <span className="font-medium">Blocked:</span> {task.blocked.reason}
-            </span>
-          </p>
-        )}
-        {exec && !task.blocked && !(task.state === "ready" && eligibility) && (
-          <p className="text-sm text-muted">{exec.text}</p>
-        )}
-        {(task.state === "ready" || task.state === "backlog") && eligibility && (
-          <EligibilityNote
-            e={eligibility}
-            prefix={task.state === "backlog" ? "If made ready: " : ""}
-          />
-        )}
-        {eligibilityError !== null &&
-          isApiError(eligibilityError) &&
-          eligibilityError.status === 404 && (
-            <p className="text-xs text-muted">
-              Eligibility is estimated on this device; the coordinator did not report it.
-            </p>
-          )}
-        {task.notBefore && (
-          <p className="text-sm text-muted">Not before {formatTime(task.notBefore)}</p>
-        )}
-      </Section>
-
-      <Section title="Current run">
-        {run ? (
-          <dl className="flex flex-col gap-1">
-            <DetailRow label="Status">
-              <StatusChip kind="run" value={run.state} size="sm" />
-            </DetailRow>
-            <DetailRow label="Attempt">{run.attempt}</DetailRow>
-            <DetailRow label="Control">
-              {run.controlMode === "human" ? "You (taken over from automation)" : "Automation"}
-            </DetailRow>
-            {runHost && <DetailRow label="Host">{runHost.name}</DetailRow>}
-            {run.startedAt && (
-              <DetailRow label="Started">{formatRelative(run.startedAt)}</DetailRow>
-            )}
-            <DetailRow label="Continuations">{run.continuationsUsed}</DetailRow>
-            <DetailRow label="Usage">
-              {run.usage.accounting === "available"
-                ? `${run.usage.tokens ?? 0} tokens${run.usage.costUsd !== null ? ` · $${run.usage.costUsd.toFixed(2)}` : ""}`
-                : (run.usage.note ?? "Token/cost accounting not reported")}
-            </DetailRow>
-            {run.outcome && <DetailRow label="Outcome">{run.outcome.summary}</DetailRow>}
-          </dl>
-        ) : (
-          <p className="text-sm text-muted">No run yet.</p>
-        )}
-        {task.sessionId && task.state !== "in_progress" && task.state !== "review" && (
-          <div>
-            <Link to={ROUTES.session(task.sessionId)} className={buttonClasses("secondary", "sm")}>
-              <ExternalLink aria-hidden className="size-3.5" />
-              Open session
-            </Link>
-          </div>
-        )}
-      </Section>
-
-      {task.state === "review" && <ReviewPanel task={task} />}
-
-      <Section title="Parent and subtasks">
+      <Section title="Relationships">
         <dl className="flex flex-col gap-1">
           <DetailRow label="Parent">
             {parent ? (
@@ -486,6 +617,20 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
             </DetailRow>
           )}
         </dl>
+        {children.length > 0 && (
+          <h4 className="flex items-center gap-2 pt-1 text-xs font-semibold text-muted">
+            Subtasks
+            <span className="tabular-nums">
+              {doneChildren} of {children.length} done
+            </span>
+            <ProgressBar
+              value={doneChildren}
+              max={children.length}
+              label="Subtasks done"
+              tone="success"
+            />
+          </h4>
+        )}
         {children.length === 0 ? (
           <p className="text-sm text-muted">No subtasks.</p>
         ) : (
@@ -503,9 +648,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
         <p className="text-xs text-muted">
           Parent relationships do not add dependencies. Each task moves and runs independently.
         </p>
-      </Section>
-
-      <Section title="Dependencies">
+        <h4 className="pt-1 text-xs font-semibold text-muted">Dependencies</h4>
         {task.dependencies.length === 0 ? (
           <p className="text-sm text-muted">No dependencies.</p>
         ) : (
@@ -531,83 +674,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
         )}
       </Section>
 
-      <Section title="Host, profile and workspace">
-        <dl className="flex flex-col gap-1">
-          <DetailRow label="Project">{project?.name ?? "Unknown project"}</DetailRow>
-          <DetailRow label="Host">
-            {task.policy.hostId
-              ? (host?.name ?? "Unknown host")
-              : `Project default${host ? ` (${host.name})` : ""}`}
-          </DetailRow>
-          <DetailRow label="Profile">
-            {task.policy.profileId
-              ? (profiles[task.policy.profileId]?.name ?? "Unknown profile")
-              : `Project default${profileId && profiles[profileId] ? ` (${profiles[profileId].name})` : ""}`}
-          </DetailRow>
-          <DetailRow label="Workspace">
-            {task.policy.workspace.mode === "existing"
-              ? `Existing: ${workspaces[task.policy.workspace.workspaceId]?.branch ?? workspaces[task.policy.workspace.workspaceId]?.path ?? "unknown workspace"}`
-              : `New worktree${task.policy.workspace.branch ? ` on ${task.policy.workspace.branch}` : ""}${task.policy.workspace.base ? ` from ${task.policy.workspace.base}` : ""}`}
-          </DetailRow>
-          {project && (
-            <DetailRow label="Sharing">
-              {project.workspaceSharing === "single_writer" ? "Single writer" : "Shared"}
-            </DetailRow>
-          )}
-        </dl>
-        {host && !host.piCompatible && (
-          <UnsupportedCapability
-            capability="Running on this host"
-            reason={`Pi ${host.piVersion ?? "(unknown version)"} on ${host.name} is not compatible with PiFi.`}
-          />
-        )}
-      </Section>
-
-      <Section title="Limits and completion">
-        <dl className="flex flex-col gap-1">
-          <DetailRow label="Continuation">
-            {task.policy.continuation.enabled
-              ? `Up to ${task.policy.continuation.maxContinuations} continuations within ${task.policy.continuation.maxElapsedMinutes} min${
-                  task.policy.continuation.maxTokens
-                    ? `, continuation budget ${task.policy.continuation.maxTokens} tokens`
-                    : ""
-                }${task.policy.continuation.maxCostUsd ? `, $${task.policy.continuation.maxCostUsd}` : ""}`
-              : "Off"}
-          </DetailRow>
-          <DetailRow label="Checks">
-            {task.policy.completion.checks === null
-              ? `Project default${project?.checks.length ? ` (${project.checks.join(", ")})` : " (none)"}`
-              : task.policy.completion.checks.length > 0
-                ? task.policy.completion.checks.join(", ")
-                : "None"}
-          </DetailRow>
-          <DetailRow label="Human review">
-            {task.policy.completion.requireHumanReview ? "Required" : "Not required"}
-          </DetailRow>
-        </dl>
-        {task.policy.continuation.enabled && (
-          <p className="text-xs text-muted">{CONTINUATION_BUDGET_HELP}</p>
-        )}
-        {run && run.checks.length > 0 && (
-          <ul className="flex flex-col gap-1 text-sm">
-            {run.checks.map((c) => (
-              <li key={c.command} className="flex min-w-0 items-start gap-1.5">
-                {c.exitCode === 0 ? (
-                  <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-                ) : (
-                  <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
-                )}
-                <span className="min-w-0 break-all font-mono text-xs">{c.command}</span>
-                <span className="shrink-0 text-xs text-muted">
-                  {c.exitCode === 0 ? "Passed" : `Failed (${c.exitCode ?? "no exit code"})`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      <Section title="Run history and activity">
+      <Section title="Activity">
         {runsRes.error !== null && !runsRes.data && runs.length === 0 && (
           <ErrorState
             compact
@@ -619,12 +686,13 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
         {runs.length === 0 ? (
           <p className="text-sm text-muted">{runsRes.loading ? "Loading runs…" : "No runs yet."}</p>
         ) : (
-          <ol className="flex flex-col gap-2">
+          <ol className="relative ml-1.5 flex flex-col gap-3 border-l border-border pl-4">
             {runs.map((r) => (
-              <li
-                key={r.id}
-                className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border px-3 py-2 text-sm"
-              >
+              <li key={r.id} className="relative flex min-w-0 flex-col gap-0.5 text-sm">
+                <span
+                  aria-hidden
+                  className="absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-bg bg-border-strong"
+                />
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">Attempt {r.attempt}</span>
                   <StatusChip kind="run" value={r.state} size="sm" />

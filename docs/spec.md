@@ -610,6 +610,8 @@ Moving to Done requires acceptance confirmation when criteria/checks are unresol
 
 Reject invalid transitions with a concrete reason. Provide equivalent menus and keyboard controls; dragging is never required.
 
+The task detail is a 720 px drawer on desktop and a page on the phone. It leads with the state and priority, then Details: one grid of priority, project, host, profile, workspace, sharing, continuation, checks, human review and the current run; then the objective and acceptance criteria, Relationships (parent, subtasks with a done count and progress bar, dependencies) and Activity, a timeline of runs.
+
 ## 14. Mobile task board
 
 Default to one selected status column, with horizontally scrollable status tabs and counts.

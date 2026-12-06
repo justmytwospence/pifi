@@ -155,7 +155,7 @@ test.describe("desktop board", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("the task drawer is 520 px and keeps the board mounted", async ({ page, state }) => {
+  test("the task drawer is 720 px and keeps the board mounted", async ({ page, state }) => {
     await page.evaluate(() => {
       (window as unknown as { __board: Element | null }).__board =
         document.querySelector("[data-testid='board']");
@@ -165,7 +165,7 @@ test.describe("desktop board", () => {
     await expect(page).toHaveURL(new RegExp(`/tasks/${state.tasks.backlog}$`));
     const drawer = page.getByRole("dialog", { name: "Plan the onboarding flow" });
     await expect(drawer).toBeVisible();
-    expect(Math.round((await drawer.boundingBox())!.width)).toBe(520);
+    expect(Math.round((await drawer.boundingBox())!.width)).toBe(720);
     await expect(drawer.getByTestId("task-drawer")).toContainText("Sketch the steps.");
     const sameBoard = () =>
       page.evaluate(() => {
