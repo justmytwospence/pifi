@@ -221,12 +221,46 @@ function SectionView({ node }: { node: Extract<UINode, { t: "section" }> }) {
       </details>
     );
   }
+  // A segmented control and the muted line after it read as one group: the line is its caption.
+  const groups = captionGroups(node.children);
+  const captioned = groups.some((g) => g.length > 1);
   return (
-    <section className="flex min-w-0 flex-col gap-2">
+    <section className={cn("flex min-w-0 flex-col", captioned ? "gap-4" : "gap-2")}>
       {node.title && <h3 className="text-sm font-semibold">{node.title}</h3>}
-      <Children nodes={node.children} />
+      {groups.map((g, i) =>
+        g.length === 1 ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: UINode trees have no ids
+          <NodeView key={i} node={g[0]!} />
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: UINode trees have no ids
+          <div key={i} className="flex min-w-0 flex-col gap-1.5">
+            <NodeView node={g[0]!} />
+            <p className="px-0.5 text-[13px] leading-snug text-muted">
+              {(g[1] as Extract<UINode, { t: "text" }>).text}
+            </p>
+          </div>
+        ),
+      )}
     </section>
   );
+}
+
+/** Pairs each segmented control with a muted text node right after it. */
+export function captionGroups(nodes: UINode[]): UINode[][] {
+  const out: UINode[][] = [];
+  for (const n of nodes) {
+    const last = out.at(-1);
+    if (
+      last?.length === 1 &&
+      last[0]!.t === "actions" &&
+      last[0]!.layout === "segmented" &&
+      n.t === "text" &&
+      n.tone === "muted"
+    ) {
+      last.push(n);
+    } else out.push([n]);
+  }
+  return out;
 }
 
 function TabsView({ node }: { node: Extract<UINode, { t: "tabs" }> }) {
@@ -487,11 +521,13 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
   const noHandler = !onRespond && !onAction;
   if (node.layout === "segmented") {
     return (
-      <div className="flex min-w-0 flex-col gap-1">
-        {node.label && <span className="text-xs font-medium text-muted">{node.label}</span>}
+      <div className="flex min-w-0 flex-col gap-1.5">
+        {node.label && (
+          <span className="px-0.5 text-xs font-semibold text-muted">{node.label}</span>
+        )}
         <fieldset
           aria-label={node.label}
-          className="m-0 flex max-w-full items-stretch gap-0.5 rounded-lg border-0 bg-surface-2 p-0.5"
+          className="m-0 flex max-w-full items-stretch gap-1 rounded-xl border-0 bg-surface-2 p-1"
         >
           {node.actions.map((a) => (
             <button
@@ -501,15 +537,17 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
               disabled={busy || a.disabled === true || noHandler}
               onClick={() => trigger(a)}
               className={cn(
-                "tap inline-flex min-h-7 min-w-0 flex-1 items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
+                "tap inline-flex min-h-8 min-w-0 flex-1 items-center justify-center rounded-lg px-3 text-[13px] font-medium transition-colors disabled:opacity-50",
                 a.active
-                  ? "bg-surface text-text shadow-xs"
+                  ? a.tone === "danger"
+                    ? "bg-danger-tint font-semibold text-danger-ink shadow-xs ring-1 ring-danger/30"
+                    : "bg-surface font-semibold text-text shadow-xs ring-1 ring-border"
                   : a.tone === "danger"
                     ? "text-danger hover:bg-surface/60"
-                    : "text-muted hover:text-text",
+                    : "text-muted hover:bg-surface/60 hover:text-text",
               )}
             >
-              {a.label}
+              <span className="truncate">{a.label}</span>
             </button>
           ))}
         </fieldset>
