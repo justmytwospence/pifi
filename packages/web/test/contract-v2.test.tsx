@@ -41,6 +41,31 @@ const render = (node: UINode) =>
     </MemoryRouter>,
   );
 
+describe("choices in the web renderer", () => {
+  const seg = (labels: string[]): UINode => ({
+    t: "actions",
+    layout: "segmented",
+    label: "Task",
+    actions: labels.map((l, i) => ({ id: `a${i}`, label: l, active: i === 0 })),
+  });
+  it("lists repeated labels and tells them apart", () => {
+    const html = render(seg(["a", "a", "b"]));
+    expect(html).toContain("a (2)");
+    expect(html).toContain("<ul");
+    expect(html).toContain("aria-pressed");
+  });
+  it("keeps a short choice segmented", () => {
+    const html = render(seg(["Fast", "Slow"]));
+    expect(html).not.toContain("<ul");
+    expect(html).toContain("Fast");
+  });
+  it("draws facts as a property grid", () => {
+    const html = render({ t: "facts", items: [{ label: "State", value: "done" }] });
+    expect(html).toContain("<dt");
+    expect(html).toContain("6.5rem");
+  });
+});
+
 describe("ui.nodes.v2 in the web renderer", () => {
   it("draws a checklist with a state for each step", () => {
     const html = render({

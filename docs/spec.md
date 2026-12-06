@@ -476,6 +476,8 @@ A diff shows syntax highlighting, the changed words of a changed line emphasized
 
 Details: objective, criteria, dependencies, limits, run history, takeover controls; then the extensions' own panels, and an Extensions line that opens the adapter compatibility diagnostics (loaded when opened; `?tab=extensions` opens it).
 
+Details, PR and extension panels share the task drawer's layout: flat sections divided by rules and an icon property grid. The PR tab leads with one state pill, the title and branch, then review and merge readiness while the PR is open, checks with a bar by outcome, review threads, and actions only where they apply. An extension panel fills its tab without a frame; a long or repeated list of choices shows as a list; output has a live marker and Copy.
+
 Review comments can be collected and sent as one follow-up. Do not silently send each comment immediately.
 
 ## 12. Mobile coding view

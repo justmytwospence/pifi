@@ -20,7 +20,7 @@ describe("LogView", () => {
     );
     const pre = await findByTestId("log-output");
     expect(pre.textContent).toBe("built\nready");
-    expect(getByText("Showing the last 64 KB.")).toBeTruthy();
+    expect(getByText("Last 64 KB")).toBeTruthy();
     unmount();
 
     const none = render(

@@ -1,5 +1,6 @@
 import type { ActionEffects, UINode, UIRef } from "@pifi/protocol";
 import {
+  Check,
   ChevronRight,
   Circle,
   CircleCheck,
@@ -12,6 +13,7 @@ import {
 import { useId, useState } from "react";
 import { cn } from "../../lib/cn";
 import { Button } from "../ui/Button";
+import { PropRow } from "../ui/PropertyGrid";
 import { Spinner } from "../ui/Spinner";
 import { TabPanel, Tabs } from "../ui/Tabs";
 import { TextLink } from "../ui/TextLink";
@@ -144,20 +146,16 @@ export function NodeView({ node }: { node: UINode }) {
       return <ChecklistView node={node} />;
     case "facts":
       return (
-        <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        <dl className="flex min-w-0 flex-col">
           {node.items.map((item, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: facts are positional
-            <div key={i} className="contents">
-              <dt className="text-muted">{item.label}</dt>
-              <dd
-                className={cn(
-                  "min-w-0 break-words whitespace-pre-wrap",
-                  item.mono && "font-mono text-xs leading-5",
-                )}
+            <PropRow compact key={i} label={item.label}>
+              <span
+                className={cn("whitespace-pre-wrap", item.mono && "font-mono text-xs leading-5")}
               >
                 {item.value}
-              </dd>
-            </div>
+              </span>
+            </PropRow>
           ))}
         </dl>
       );
@@ -508,6 +506,26 @@ function RowsView({ node }: { node: Extract<UINode, { t: "rows" }> }) {
   );
 }
 
+/** Repeated labels told apart: the second "a" reads "a (2)". */
+export function choiceLabels(labels: string[]): string[] {
+  const seen = new Map<string, number>();
+  return labels.map((l) => {
+    const n = (seen.get(l) ?? 0) + 1;
+    seen.set(l, n);
+    return n === 1 ? l : `${l} (${n})`;
+  });
+}
+
+/** Too many, too long or repeated choices do not fit side by side. */
+export function actionsAsList(actions: { label: string }[]): boolean {
+  const labels = actions.map((a) => a.label);
+  return (
+    actions.length > 3 ||
+    labels.some((l) => l.length > 16) ||
+    new Set(labels).size !== labels.length
+  );
+}
+
 function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
   const { onRespond, onAction, busy, disabled } = useIntent();
   if (disabled) return null;
@@ -519,6 +537,41 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
     else onAction?.(a.id);
   };
   const noHandler = !onRespond && !onAction;
+  if (node.layout === "segmented" && actionsAsList(node.actions)) {
+    const labels = choiceLabels(node.actions.map((a) => a.label));
+    return (
+      <fieldset aria-label={node.label} className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
+        {node.label && (
+          <span className="px-0.5 text-xs font-semibold text-muted">{node.label}</span>
+        )}
+        <ul className="flex min-w-0 flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
+          {node.actions.map((a, i) => (
+            <li key={a.id}>
+              <button
+                type="button"
+                aria-pressed={a.active === true}
+                disabled={busy || a.disabled === true || noHandler}
+                onClick={() => trigger(a)}
+                className={cn(
+                  "tap flex min-h-9 w-full items-center gap-2 px-3 text-left text-[13px] disabled:opacity-50",
+                  a.active
+                    ? "bg-surface-2 font-semibold text-text"
+                    : "text-muted hover:bg-surface-2/60 hover:text-text",
+                )}
+              >
+                {a.active ? (
+                  <Check aria-hidden className="size-4 shrink-0 text-accent" />
+                ) : (
+                  <span aria-hidden className="size-4 shrink-0" />
+                )}
+                <span className="truncate">{labels[i]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+    );
+  }
   if (node.layout === "segmented") {
     return (
       <div className="flex min-w-0 flex-col gap-1.5">

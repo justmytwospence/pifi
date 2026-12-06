@@ -1,4 +1,7 @@
+import { Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { copyText } from "../ui/Copy";
+import { IconButton } from "../ui/IconButton";
 import { useIntent } from "./context";
 
 /** Terminal colour and cursor codes mean nothing in a web page. */
@@ -63,9 +66,30 @@ export function LogView({ path, live }: { path: string; live: boolean }) {
   if (error) return <p className="text-sm text-danger">{error}</p>;
   if (!tail) return <p className="text-xs text-muted">Loading output…</p>;
   if (tail.missing) return <p className="text-xs text-muted">No output yet.</p>;
+  const text = tail.text.replace(ANSI, "");
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      {tail.truncated && <p className="text-xs text-muted">Showing the last 64 KB.</p>}
+    <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border">
+      <div className="flex items-center gap-2 border-b border-border bg-surface px-2.5 py-1 text-xs text-muted">
+        <span>Output</span>
+        {live && (
+          <span className="flex items-center gap-1.5">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
+              <span className="relative inline-flex size-2 rounded-full bg-success" />
+            </span>
+            Live
+          </span>
+        )}
+        {tail.truncated && <span>Last 64 KB</span>}
+        <span className="flex-1" />
+        <IconButton
+          size="sm"
+          label="Copy output"
+          className="-my-1"
+          icon={<Copy className="size-3.5" />}
+          onClick={() => void copyText(text, "Copied")}
+        />
+      </div>
       <pre
         ref={pre}
         data-testid="log-output"
@@ -73,9 +97,9 @@ export function LogView({ path, live }: { path: string; live: boolean }) {
           const el = e.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
-        className="max-h-[60vh] overflow-auto overscroll-contain rounded-md bg-surface-2 p-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap"
+        className="max-h-[60vh] overflow-auto overscroll-contain bg-surface-2 p-2.5 font-mono text-xs leading-5 break-words whitespace-pre-wrap"
       >
-        {tail.text.replace(ANSI, "")}
+        {text}
       </pre>
     </div>
   );
