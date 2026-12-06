@@ -12,7 +12,6 @@ import {
   Folder,
   GitBranch,
   Hand,
-  type LucideIcon,
   MessageSquareWarning,
   Pencil,
   Play,
@@ -35,6 +34,7 @@ import { ConfirmDialog } from "../../components/ui/Overlay";
 import { PriorityLabel, PrioritySelect } from "../../components/ui/Priority";
 import { ProgressBar } from "../../components/ui/ProgressBar";
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
+import { PropRow, PaneSection as Section } from "../../components/ui/PropertyGrid";
 import { Select } from "../../components/ui/Select";
 import { StatusChip, TASK_STATUS } from "../../components/ui/StatusChip";
 import { StatusPill } from "../../components/ui/StatusPill";
@@ -113,52 +113,6 @@ export function useEligibility(task: Task | undefined) {
 }
 
 /* ------------------------------------------------------------------ */
-
-function Section({
-  title,
-  children,
-  action,
-}: {
-  title: string;
-  children: ReactNode;
-  action?: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section
-      aria-labelledby={id}
-      className="flex min-w-0 flex-col gap-2 border-b border-border py-4 last:border-b-0"
-    >
-      <div className="flex items-center gap-2">
-        <h3 id={id} className="min-w-0 flex-1 text-sm font-semibold">
-          {title}
-        </h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function PropRow({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: LucideIcon;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid min-w-0 grid-cols-[8.5rem_minmax(0,1fr)] items-baseline gap-x-2 py-1 text-sm">
-      <dt className="flex items-center gap-2 text-muted">
-        <Icon aria-hidden className="size-3.5 shrink-0" />
-        {label}
-      </dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </div>
-  );
-}
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
