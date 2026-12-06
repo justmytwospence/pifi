@@ -26,6 +26,7 @@ import {
   isLiveRuntime,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
+  MEDIA_FEATURE,
   newId,
   Panel,
   PI_KEYMAP_FEATURE,
@@ -97,6 +98,8 @@ interface Conn {
   mcp: boolean;
   /** The host answers `session.mcpSignIn`. */
   mcpSignIn: boolean;
+  /** The host answers `media.read`. */
+  media: boolean;
 }
 
 export type AgentRequestHandler = (
@@ -252,6 +255,11 @@ export class HostHub {
 
   isConnected(hostId: string): boolean {
     return this.conns.get(hostId)?.socket.readyState === WsOpen;
+  }
+
+  /** The host is connected and answers `media.read`. */
+  supportsMedia(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.media === true;
   }
 
   connectedHostIds(): string[] {
@@ -461,6 +469,7 @@ export class HostHub {
     if (command.type === "session.clearQueue") return conn.queueClear;
     if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
+    if (command.type === "media.read") return conn.media;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
       (command.type === "session.start" || command.type === "dispatch.start") &&
@@ -637,6 +646,7 @@ export class HostHub {
       queueClear: hello.features?.includes(QUEUE_CLEAR_FEATURE) === true,
       mcp: hello.features?.includes(MCP_FEATURE) === true,
       mcpSignIn: hello.features?.includes(MCP_SIGN_IN_FEATURE) === true,
+      media: hello.features?.includes(MEDIA_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");
     const t = this.unreachableTimers.get(hostId);

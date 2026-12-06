@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import type { AddressInfo } from "node:net";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import fastifyCookie from "@fastify/cookie";
 import fastifyWebsocket from "@fastify/websocket";
 import { DEFAULT_PORT, PiFiError } from "@pifi/protocol";
@@ -16,6 +16,7 @@ import { EventHub } from "./event-hub.js";
 import { HostHub } from "./host-hub.js";
 import { installErrorHandler } from "./http.js";
 import { createLogger } from "./logger.js";
+import { MediaCache, MediaService } from "./media.js";
 import { hasOwnerMatch, Oidc } from "./oidc.js";
 import { acquireLock, dbPath, releaseLock } from "./ops.js";
 import { isLoopbackUrl, Owner } from "./owner.js";
@@ -32,6 +33,7 @@ import { registerGitHubRoutes } from "./routes/github.js";
 import { registerHostRoutes } from "./routes/hosts.js";
 import { registerInteractionRoutes } from "./routes/interactions.js";
 import { registerLegacyRoutes } from "./routes/legacy.js";
+import { registerMediaRoutes } from "./routes/media.js";
 import { registerOpsRoutes } from "./routes/ops.js";
 import { registerProfileRoutes, seedDefaultProfiles } from "./routes/profiles.js";
 import { registerProjectRoutes } from "./routes/projects.js";
@@ -297,6 +299,12 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     services: new Map(),
   };
 
+  const media = new MediaService(
+    { store, hostHub, hub, log: log.child({ mod: "media" }) },
+    new MediaCache({ dir: join(dataDir, "media") }),
+  );
+  ctx.services.set("media", media);
+
   const app = Fastify({
     loggerInstance: log,
     bodyLimit: 32 * 1024 * 1024,
@@ -359,6 +367,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
   registerClientRoutes(app, ctx);
   registerLegacyRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
+  registerMediaRoutes(app, media);
   registerInteractionRoutes(app, ctx);
   registerAttentionRoutes(app, ctx);
   const builtins = installBuiltins(app, ctx, opts);
@@ -392,7 +401,8 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     async start() {
       if (started) return;
       started = true;
-      await staticReady;
+      // Before anything schedules work: an await later in start would let a startup tick run early.
+      await Promise.all([staticReady, media.start()]);
       presence.start();
       await builtins.start();
       for (const plugin of opts.plugins ?? []) await plugin(coordinator);
@@ -440,6 +450,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
       // requests here lets in-flight delivery drain without waiting for receipt timeouts.
       const builtinsStopped = builtins.stop();
       hostHub.stop();
+      media.stop();
       await builtinsStopped;
       clientHub.stop();
       presence.stop();
