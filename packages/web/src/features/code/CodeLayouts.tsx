@@ -140,6 +140,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
       />
       <Splitter
         label="Resize navigator"
+        quiet
         value={fit.nav}
         min={PANE_LIMITS.navigator.min}
         max={navMax}

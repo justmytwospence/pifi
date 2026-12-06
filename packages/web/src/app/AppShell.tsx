@@ -263,7 +263,7 @@ function Rail() {
             );
           })}
         </ul>
-        <div className="flex flex-col gap-1 border-t border-border px-2 py-2">
+        <div className="flex flex-col gap-1 px-2 py-2">
           <ThemeToggle expanded={expanded} />
           <button
             type="button"

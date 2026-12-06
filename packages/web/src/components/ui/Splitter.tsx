@@ -24,6 +24,8 @@ export interface SplitterProps {
    */
   orientation?: "vertical" | "horizontal";
   className?: string;
+  /** No resting line: the panes on either side draw their own edge; the line shows on hover and focus. */
+  quiet?: boolean;
 }
 
 /** Resize handle with clamping, pointer drag and keyboard arrows (role=separator). */
@@ -38,6 +40,7 @@ export function Splitter({
   onReset,
   orientation = "vertical",
   className,
+  quiet,
 }: SplitterProps) {
   const start = useRef<{ x: number; value: number } | null>(null);
   const clamp = (v: number) => Math.round(Math.min(max, Math.max(min, v)));
@@ -93,7 +96,8 @@ export function Splitter({
       <div
         aria-hidden
         className={cn(
-          "absolute bg-border group-hover:bg-accent group-focus-visible:bg-accent",
+          "absolute group-hover:bg-accent group-focus-visible:bg-accent",
+          quiet ? "bg-transparent" : "bg-border",
           row
             ? "inset-x-0 top-1/2 h-px -translate-y-1/2 group-hover:h-0.5 group-focus-visible:h-0.5"
             : "inset-y-0 left-1/2 w-px -translate-x-1/2 group-hover:w-0.5 group-focus-visible:w-0.5",
