@@ -10,4 +10,3 @@ data/
 dist-npm/
 dist-client-npm/
 .worktrees/
-.pi/tool-gate.json

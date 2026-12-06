@@ -43,7 +43,7 @@ describe.skipIf(skip !== null)(`tool-gate compat${skip ? ` (${skip})` : ""}`, ()
   let h: CompatHarness;
   const results: Record<string, any> = {};
   beforeAll(async () => {
-    // The harness gives Pi an empty HOME: the plugin reads user-level config from ~/.config/agents/tool-gate.json.
+    // The harness gives Pi an empty HOME: the plugin reads user-level config from <agent dir>/tool-gate.json and per-project config from <agent dir>/projects/.
     h = await startCompatHarness({ plugins: ["pi-tool-gate"], script });
   });
   afterAll(async () => {
