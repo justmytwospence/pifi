@@ -665,3 +665,17 @@ export const SessionLifecycleSettings = z.object({
 export type SessionLifecycleSettings = z.infer<typeof SessionLifecycleSettings>;
 export const UpdateSessionLifecycleSettings = SessionLifecycleSettings.partial().strict();
 export type UpdateSessionLifecycleSettings = z.infer<typeof UpdateSessionLifecycleSettings>;
+
+/** Two branches of one project that change the same files (derived by the coordinator). */
+export const Overlap = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  workspaceIds: z.tuple([z.string(), z.string()]),
+  branches: z.tuple([z.string().nullable(), z.string().nullable()]),
+  /** At most 50. */
+  files: z.array(z.string()).max(50),
+  detectedAt: z.string(),
+});
+export type Overlap = z.infer<typeof Overlap>;
+export const OverlapList = z.object({ overlaps: z.array(Overlap) });
+export type OverlapList = z.infer<typeof OverlapList>;

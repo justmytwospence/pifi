@@ -1,0 +1,171 @@
+// @module-tag slow
+import type { DiffResult, Session, Workspace } from "@pifi/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listOverlaps, overlapFiles } from "../src/overlaps.js";
+import { requireService } from "../src/services.js";
+import {
+  enrollHost,
+  FakeHost,
+  hostSession,
+  startCoordinator,
+  type TestCoordinator,
+} from "./helpers.js";
+
+let t: TestCoordinator;
+let host: FakeHost;
+let files: Record<string, string[]>;
+
+const diff = (paths: string[]): DiffResult => ({
+  base: "main",
+  files: paths.map((path) => ({ path, oldPath: null, added: 1, deleted: 0, status: "modified" })),
+  patch: null,
+});
+
+function workspace(id: string, branch: string | null, over: Partial<Workspace> = {}): Workspace {
+  return {
+    id,
+    hostId: host.hostId,
+    projectId: "project",
+    checkoutId: "checkout",
+    path: `/repo/${id}`,
+    branch,
+    baseBranch: "main",
+    provenance: "managed",
+    git: { dirty: false, changedFiles: 0, ahead: 1, behind: 0, unmerged: true },
+    setup: { state: "none", log: "" },
+    archivedAt: null,
+    updatedAt: t.c.store.nowIso(),
+    ...over,
+  };
+}
+
+async function session(id: string, workspaceId: string, over: Partial<Session> = {}) {
+  await host.event("session.updated", hostSession(id));
+  return t.c.store.putSession({
+    ...t.c.store.sessions.require(id),
+    projectId: "project",
+    workspaceId,
+    ...over,
+  });
+}
+
+const notices = () =>
+  t.c.store.db
+    .prepare(
+      "SELECT recipient_session_id AS recipient, kind, sender_session_id AS sender FROM agent_messages ORDER BY seq",
+    )
+    .all() as { recipient: string; kind: string; sender: string | null }[];
+
+beforeEach(async () => {
+  files = {};
+  t = await startCoordinator({ schedulerTickMs: 0, dispatcher: { tickMs: 0 } });
+  const creds = await enrollHost(t);
+  host = new FakeHost(t.c.localUrl.replace("http", "ws"), creds.hostId, creds.credential);
+  host.handler = (command) => {
+    if (command.type === "workspace.diff") {
+      const name = command.path.split("/").pop()!;
+      if (files[name] === undefined) return { __error: { code: "internal", message: "no diff" } };
+      return diff(files[name]);
+    }
+    return null;
+  };
+  await host.open({ features: ["agentRequests.v1", "policies.v1"] });
+  const now = t.c.store.nowIso();
+  t.c.store.putProject({
+    id: "project",
+    name: "Project",
+    repoIdentity: "https://github.com/test/project",
+    defaultProfileId: null,
+    defaultHostId: creds.hostId,
+    maxConcurrentRuns: 1,
+    automationEnabled: false,
+    setupCommand: null,
+    checks: [],
+    workspaceSharing: "single_writer",
+    worktreeDir: ".worktrees",
+    createdAt: now,
+    updatedAt: now,
+  });
+  t.c.store.putCheckout({
+    id: "checkout",
+    projectId: "project",
+    hostId: creds.hostId,
+    path: "/repo",
+    commonDir: "/repo/.git",
+    defaultBranch: "main",
+    createdAt: now,
+  });
+  t.c.store.putWorkspace(workspace("wa", "branch-a"));
+  t.c.store.putWorkspace(workspace("wb", "branch-b"));
+  t.c.store.putWorkspace(workspace("wm", "main", { provenance: "main" }));
+});
+
+afterEach(async () => {
+  await host?.close();
+  await t?.cleanup();
+});
+
+describe("overlap notices", () => {
+  it("tells both branches' sessions once about the files they share", async () => {
+    const a = await session("sa", "wa");
+    const b = await session("sb", "wb");
+    const overlaps = requireService(t.c.ctx, "overlaps");
+    files.wa = ["x.ts", "y.ts"];
+    files.wb = ["y.ts", "z.ts"];
+    await overlaps.measure(a);
+    expect(notices()).toHaveLength(0); // wb is not measured yet
+    await overlaps.measure(b);
+    expect(notices()).toEqual([
+      { recipient: "sa", kind: "completion", sender: null },
+      { recipient: "sb", kind: "completion", sender: null },
+    ]);
+    const text = t.c.store.getSetting<{ text: string } | null>(
+      `agentMessagePayload:${(t.c.store.db.prepare("SELECT id FROM agent_messages ORDER BY seq LIMIT 1").get() as { id: string }).id}`,
+      null,
+    );
+    expect(text?.text).toContain("y.ts");
+    expect(text?.text).toContain("branch-b"); // the first notice goes to sa, about wb
+
+    await overlaps.measure(b);
+    expect(notices()).toHaveLength(2); // same shared files: nothing new
+
+    files.wb = ["x.ts", "y.ts"];
+    await overlaps.measure(b);
+    expect(notices()).toHaveLength(4); // a new shared file notifies again
+    expect(listOverlaps(t.c.store, ["project"])).toMatchObject([
+      { workspaceIds: ["wa", "wb"], branches: ["branch-a", "branch-b"], files: ["x.ts", "y.ts"] },
+    ]);
+  });
+
+  it("drops a pair when a branch is archived and forgets it so a new collision notifies", async () => {
+    const a = await session("sa", "wa");
+    const b = await session("sb", "wb");
+    const overlaps = requireService(t.c.ctx, "overlaps");
+    files.wa = ["y.ts"];
+    files.wb = ["y.ts"];
+    await overlaps.measure(a);
+    await overlaps.measure(b);
+    expect(notices()).toHaveLength(2);
+    t.c.store.putWorkspace({
+      ...t.c.store.workspaces.require("wb"),
+      archivedAt: t.c.store.nowIso(),
+    });
+    expect(listOverlaps(t.c.store, ["project"])).toEqual([]);
+    overlaps.notify("project"); // the stale notified hash goes away
+    t.c.store.putWorkspace({ ...t.c.store.workspaces.require("wb"), archivedAt: null });
+    t.clock.advance(1000);
+    overlaps.notify("project");
+    expect(notices()).toHaveLength(4);
+  });
+
+  it("ignores the main checkout and stores nothing when the host fails", async () => {
+    const m = await session("sm", "wm");
+    const a = await session("sa", "wa");
+    const overlaps = requireService(t.c.ctx, "overlaps");
+    files.wm = ["y.ts"];
+    await overlaps.measure(m);
+    expect(host.commands.some(({ command }) => command.type === "workspace.diff")).toBe(false);
+    await expect(overlaps.measure(a)).rejects.toBeDefined(); // no files.wa: the host errors
+    expect(overlapFiles(t.c.store, "wa")).toBeNull();
+  });
+});

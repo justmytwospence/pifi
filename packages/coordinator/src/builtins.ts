@@ -17,6 +17,7 @@ import type { CoordinatorContext } from "./context.js";
 import { GitHubService } from "./github.js";
 import { parse } from "./http.js";
 import { IssueWorkService } from "./issue-work.js";
+import { OverlapService } from "./overlaps.js";
 import type { PolicyOwner } from "./policies/contracts.js";
 import { PolicyService, type PolicyServiceOptions } from "./policies/service.js";
 import { ProjectCatalog, type RepositoryProvider } from "./project-catalog.js";
@@ -24,6 +25,7 @@ import { type PushSender, PushService } from "./push.js";
 import { RepositoryIssuesService } from "./repository-issues.js";
 import { registerAutomationRoutes } from "./routes/automations.js";
 import { registerIssueRoutes } from "./routes/issues.js";
+import { registerOverlapRoutes } from "./routes/overlaps.js";
 import { registerPolicyRoutes } from "./routes/policies.js";
 import { registerPushRoutes } from "./routes/push.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
@@ -190,6 +192,7 @@ export function installBuiltins(
     policies,
     agents,
     messages,
+    overlaps: new OverlapService(ctx, messages),
     cacheAlerts,
     dispatcher,
     runs,
@@ -211,6 +214,7 @@ export function installBuiltins(
   registerPolicyRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
   registerIssueRoutes(app, ctx);
+  registerOverlapRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   return {
@@ -228,6 +232,7 @@ export function installBuiltins(
       catalog.start();
       cacheAlerts.start();
       messages.start();
+      services.overlaps.start();
       github.start();
       workspaceLifecycle.start();
       scopeSources.start();
@@ -239,6 +244,7 @@ export function installBuiltins(
       scopeSources.stop();
       workspaceLifecycle.stop();
       github.stop();
+      services.overlaps.stop();
       cacheAlerts.stop();
       catalog.stop();
       scheduler.stop();

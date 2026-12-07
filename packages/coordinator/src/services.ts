@@ -8,6 +8,7 @@ import type { CheckoutProvisionService } from "./checkout-provision.js";
 import type { CoordinatorContext } from "./context.js";
 import type { GitHubService } from "./github.js";
 import type { IssueWorkService } from "./issue-work.js";
+import type { OverlapService } from "./overlaps.js";
 import type { PolicyService } from "./policies/service.js";
 import type { ProjectCatalog } from "./project-catalog.js";
 import type { PushService } from "./push.js";
@@ -23,6 +24,7 @@ export interface BuiltinServices {
   policies: PolicyService;
   agents: AgentService;
   messages: MessageService;
+  overlaps: OverlapService;
   dispatcher: Dispatcher;
   runs: RunsService;
   automations: AutomationService;
