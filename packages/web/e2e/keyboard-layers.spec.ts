@@ -24,8 +24,19 @@ test.describe("keyboard layers", () => {
 
     await page.keyboard.press("ControlOrMeta+k");
     await expect(palette).toBeVisible();
+    await page.keyboard.type("Boa");
+    await expect(search).toHaveValue("Boa");
+    // Something outside the page (a browser extension's Escape) drops the search: it closes.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(palette).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible();
+    await expect(search).toHaveValue("");
     // Deliberate focus drift outside the portal must not bypass Escape arbitration.
     await opener.focus();
+    // Typing still lands in the search.
+    await page.keyboard.type("Bo");
+    await expect(search).toHaveValue("Bo");
     await page.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
     await expect(opener).toBeFocused();

@@ -7,6 +7,14 @@ export function projectHue(name: string): number {
   return h % 360;
 }
 
+/** Soft tile colours for a hue, shared by letter tiles and icon tiles. */
+export function tileStyle(hue: number, chroma = 0.15): React.CSSProperties {
+  return {
+    backgroundColor: `color-mix(in srgb, oklch(0.66 ${chroma} ${hue}) 24%, var(--pifi-surface))`,
+    color: `color-mix(in srgb, oklch(0.48 ${chroma + 0.01} ${hue}) 72%, var(--pifi-text))`,
+  };
+}
+
 /** A decorative letter tile; the project's name is always beside it. */
 export function ProjectAvatar({
   name,
@@ -14,7 +22,7 @@ export function ProjectAvatar({
   className,
 }: {
   name: string;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   className?: string;
 }) {
   const h = projectHue(name);
@@ -23,13 +31,12 @@ export function ProjectAvatar({
       aria-hidden
       className={cn(
         "inline-grid shrink-0 place-items-center rounded font-bold",
-        size === "sm" ? "size-4 text-[9.5px]" : "size-5 text-[11px]",
+        size === "sm" && "size-4 text-[9.5px]",
+        size === "md" && "size-5 text-[11px]",
+        size === "lg" && "size-8 rounded-lg text-sm",
         className,
       )}
-      style={{
-        backgroundColor: `color-mix(in srgb, oklch(0.66 0.15 ${h}) 24%, var(--pifi-surface))`,
-        color: `color-mix(in srgb, oklch(0.48 0.16 ${h}) 72%, var(--pifi-text))`,
-      }}
+      style={tileStyle(h)}
     >
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>

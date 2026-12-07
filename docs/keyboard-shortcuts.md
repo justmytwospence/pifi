@@ -116,7 +116,7 @@ Settings > This device > Keyboard has a JSON box. Each context maps action ids (
 
 ## Palette and widgets
 
-The command palette opens with **Cmd+K** on a Mac or **Ctrl+K** elsewhere. Its search always accepts plain text, including `j`, `k`, `g`, `/` and `?`. Use arrows or **Ctrl+j/n** and **Ctrl+k/p** to select a result, Enter to activate it and Escape to close it. In the prompt box, Ctrl+j/k/n/p move through an open completion list instead of switching sessions or browsing history, and the first Escape dismisses that list. Native text editing, IME composition, form controls and the Pi terminal are not intercepted by the plain-letter keys.
+The command palette opens with **Cmd+K** on a Mac or **Ctrl+K** elsewhere. Its search always accepts plain text, including `j`, `k`, `g`, `/` and `?`. Typing always goes into the search, wherever focus is, and one Escape closes the palette in any mode. Results are grouped by kind with the matched letters highlighted; use arrows or **Ctrl+j/n** and **Ctrl+k/p** to select one and Enter to activate it. When Ask PiFi is on, the last row asks it the search as a question. In the prompt box, Ctrl+j/k/n/p move through an open completion list instead of switching sessions or browsing history, and the first Escape dismisses that list. Native text editing, IME composition, form controls and the Pi terminal are not intercepted by the plain-letter keys.
 
 ## Vim editing in the prompt box
 

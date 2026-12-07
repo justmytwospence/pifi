@@ -1,5 +1,7 @@
+import type { LucideIcon } from "lucide-react";
 import { useEffect } from "react";
 import { create } from "zustand";
+import type { StatusInfo } from "../../components/ui/StatusChip";
 import type { ActionId } from "../keymap/actions";
 
 export interface PaletteItem {
@@ -18,6 +20,12 @@ export interface PaletteItem {
   keywords?: string[];
   activityAt?: string;
   shortcut?: ActionId;
+  /** Row icon; defaults to the group's icon. */
+  icon?: LucideIcon;
+  /** The project's name: the row leads with its letter tile, as in the session list. */
+  project?: string;
+  /** A session's or task's state, shown on its tile. */
+  status?: StatusInfo;
   run: () => void;
   /** Leave the palette open after running (Ask PiFi answers inside it). */
   keepOpen?: boolean;

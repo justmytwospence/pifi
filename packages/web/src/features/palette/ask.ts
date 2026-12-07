@@ -1,4 +1,5 @@
 import type { Project, Session, Task, Workspace } from "@pifi/protocol";
+import { Compass } from "lucide-react";
 import { ASK_LABEL } from "../../app/ask";
 import type { PaletteItem } from "./registry";
 
@@ -62,6 +63,7 @@ export function askItems(
       title: s,
       ...(context ? { subtitle: `about: ${context.label}` } : {}),
       group: "Actions",
+      icon: Compass,
       keepOpen: true,
       run: () => send(deskPrompt(s, context), s, context?.label ?? null),
     }));
@@ -72,6 +74,7 @@ export function askItems(
         id: "ask:hint",
         title: `${ASK_LABEL}: type your question after ?`,
         group: "Actions",
+        icon: Compass,
         keepOpen: true,
         run: () => {},
       },
@@ -84,6 +87,7 @@ export function askItems(
       title: ASK_LABEL,
       subtitle: `about: ${context.label}`,
       group: "Actions",
+      icon: Compass,
       keepOpen: true,
       run: () => send(deskPrompt(question, context), question, context.label),
     });
@@ -92,8 +96,27 @@ export function askItems(
     id: "ask:plain",
     title: context ? `${ASK_LABEL} without context` : ASK_LABEL,
     group: "Actions",
+    icon: Compass,
     keepOpen: true,
     run: () => send(question, question, null),
   });
   return items;
+}
+
+/** The row offering to ask Ask PiFi a search that is not a `?` question. */
+export function askFallbackItem(
+  query: string,
+  context: AskContext | null,
+  send: (text: string, question: string, context: string | null) => void,
+): PaletteItem {
+  const q = query.trim();
+  return {
+    id: "ask:fallback",
+    title: `${ASK_LABEL}: ${q}`,
+    ...(context ? { subtitle: `about: ${context.label}` } : {}),
+    group: "Actions",
+    icon: Compass,
+    keepOpen: true,
+    run: () => send(deskPrompt(q, context), q, context?.label ?? null),
+  };
 }

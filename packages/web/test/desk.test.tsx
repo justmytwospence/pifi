@@ -13,7 +13,7 @@ vi.mock("../src/sync/store", async (importOriginal) => ({
 
 const { EntityChip, entityOf } = await import("../src/features/desk/EntityChip");
 const { inPlay } = await import("../src/features/desk");
-const { askContext, askItems, askQuestion, deskPrompt } = await import(
+const { askContext, askFallbackItem, askItems, askQuestion, deskPrompt } = await import(
   "../src/features/palette/ask"
 );
 const { createdByDesk, startedByDesk } = await import("../src/features/desk/provenance");
@@ -110,6 +110,23 @@ describe("asking the Desk from the palette", () => {
     for (const i of items) i.run();
     expect(sent).toEqual(["About [pifi / x](/code/s1): why?", "why?"]);
     expect(askItems("", null, () => {})[0]!.id).toBe("ask:hint");
+  });
+
+  it("offers a plain search to Ask PiFi as a last row", () => {
+    const sent: string[] = [];
+    const ctx = { label: "pifi / x", href: "/code/s1" };
+    const item = askFallbackItem("  why stuck ", ctx, (t) => sent.push(t));
+    expect(item).toMatchObject({
+      id: "ask:fallback",
+      title: "Ask PiFi: why stuck",
+      subtitle: "about: pifi / x",
+      keepOpen: true,
+    });
+    item.run();
+    const bare = askFallbackItem("why stuck", null, (t) => sent.push(t));
+    expect("subtitle" in bare).toBe(false);
+    bare.run();
+    expect(sent).toEqual(["About [pifi / x](/code/s1): why stuck", "why stuck"]);
   });
 });
 

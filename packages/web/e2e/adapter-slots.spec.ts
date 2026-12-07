@@ -104,7 +104,7 @@ test("session-scoped slots, palette and namespaced form", async ({
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   await palette.getByRole("combobox", { name: "Search" }).fill("Slots palette");
-  await palette.getByText("Slots palette").click();
+  await palette.getByText("Slots palette", { exact: true }).click();
   const confirmation = page.getByRole("dialog", { name: "Slots palette" });
   await expect(confirmation).toContainText("Confirm fixture action");
   await confirmation.getByRole("button", { name: "Cancel" }).click();
