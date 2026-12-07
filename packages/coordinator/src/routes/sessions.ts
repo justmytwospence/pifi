@@ -324,10 +324,12 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
   app.post("/api/sessions/:id/prompt", async (req) => {
     let s = get(idOf(req));
     const body = parse(PromptRequest, req.body);
+    // Sending to an archived session brings it back, as resuming it in a terminal does.
+    if (s.archivedAt && !s.readOnly)
+      s = ctx.store.tx(() => ctx.store.putSession({ ...get(s.id), archivedAt: null }));
     // A stopped session resumes on its own when you send to it.
     if (
       !s.readOnly &&
-      !s.archivedAt &&
       s.nativeHandle &&
       !LIVE_RUNTIMES.includes(s.runtime) &&
       body.mode === "prompt"

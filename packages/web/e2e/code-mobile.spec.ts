@@ -396,11 +396,9 @@ test.describe("mobile coding view", () => {
     await page.goto(`/code/${id}`);
     await expect(page.getByTestId("transcript")).toBeVisible();
     await api("POST", `/api/sessions/${id}/archive`);
-    await expect(page.getByTestId("session-status")).toHaveAttribute("data-kind", "archived");
     // An archived session is not in the snapshot, but its URL still opens after a reload.
     await page.reload();
     await expect(page.getByTestId("transcript")).toBeVisible();
-    await expect(page.getByTestId("session-status")).toHaveAttribute("data-kind", "archived");
     await page.getByRole("button", { name: "More actions" }).tap();
     await page.getByRole("menuitem", { name: "Unarchive" }).tap();
     await expect(page.getByText("Session unarchived.")).toBeVisible();

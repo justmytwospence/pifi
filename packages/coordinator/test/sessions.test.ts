@@ -466,6 +466,18 @@ describe("sessions", () => {
     });
     expect(steer.status).toBe(409);
 
+    // Sending to an archived session unarchives it, then resumes and sends.
+    const before = host!.commands.filter((c) => c.command.type === "session.prompt").length;
+    expect((await t!.admin("POST", "/api/sessions/ses_p/archive")).status).toBe(200);
+    expect(t!.c.store.sessions.require("ses_p").archivedAt).not.toBeNull();
+    const back = await t!.admin("POST", "/api/sessions/ses_p/prompt", { text: "z" });
+    expect(back.status).toBe(200);
+    expect(t!.c.store.sessions.require("ses_p").archivedAt).toBeNull();
+    expect(host!.commands.filter((c) => c.command.type === "session.prompt").length).toBe(
+      before + 1,
+    );
+    await host!.event("session.updated", hostSession("ses_p", { runtime: "stopped" }));
+
     const resume = await t!.admin("POST", "/api/sessions/ses_p/resume");
     expect(resume.status).toBe(200);
     const start = (await host!.waitForCommand("session.start"))

@@ -357,7 +357,7 @@ test.describe("desktop coding view", () => {
     );
   });
 
-  test("archived session: one status bar, Unarchive, then asleep", async ({
+  test("archived session: no status bar, and the composer still sends", async ({
     page,
     state,
     api,
@@ -367,23 +367,20 @@ test.describe("desktop coding view", () => {
     const conversation = page.getByTestId("conversation");
     await expect(page.getByTestId("transcript")).toBeVisible();
     await api("POST", `/api/sessions/${id}/archive`);
-    const bar = page.getByTestId("session-status");
-    await expect(bar).toHaveAttribute("data-kind", "archived");
-    await expect(bar).toContainText("This session is archived. Unarchive it to send messages.");
     // An archived session is not in the snapshot, but its URL still opens after a reload.
     await page.reload();
     await expect(page.getByTestId("transcript")).toBeVisible();
-    await expect(bar).toHaveAttribute("data-kind", "archived");
+    await expect(page.getByTestId("session-status")).toHaveCount(0);
     await expect(conversation.getByRole("button", { name: "Resume" })).toHaveCount(0);
-    await bar.getByRole("button", { name: "Unarchive" }).click();
-    await expect(page.getByText("Session unarchived.")).toBeVisible();
-    // Unarchived, it is only asleep: no status line and no Resume, sending starts it again.
-    await expect(bar).toHaveCount(0);
-    await expect(conversation.getByRole("button", { name: "Resume" })).toHaveCount(0);
-    await expect(conversation.getByText("Asleep")).toBeVisible();
-    await expect(conversation.getByRole("button", { name: "Stop" })).toHaveCount(0);
     await page.getByRole("button", { name: "Session menu" }).click();
-    await expect(page.getByRole("menuitem", { name: /Session info/ })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /^Unarchive/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // Sending from the composer unarchives it.
+    const box = page.getByLabel("Message to Pi");
+    await box.fill("again");
+    await box.press("Enter");
+    await expect(page.getByTestId("transcript")).toContainText("again");
+    await page.getByRole("button", { name: "Session menu" }).click();
     await expect(page.getByRole("menuitem", { name: /^Archive/ })).toBeVisible();
   });
 

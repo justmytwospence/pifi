@@ -784,7 +784,6 @@ export function composerBlockReason(input: {
 }): { reason: string; action?: "resume"; pending?: boolean } | null {
   const { session, hostLink: link } = input;
   if (session.readOnly) return { reason: SUBAGENT_READ_ONLY };
-  if (session.archivedAt) return { reason: "Session archived: unarchive it to send" };
   if (link !== "connected") {
     return {
       reason:
@@ -805,7 +804,6 @@ export function composerBlockReason(input: {
 
 export type SessionStatusKind =
   | "subagent"
-  | "archived"
   | "host"
   | "failed"
   | "interrupted"
@@ -814,7 +812,7 @@ export type SessionStatusKind =
   | "compacting"
   | "automation"
   | "human";
-export type SessionStatusAction = "unarchive" | "resume" | "continue" | "takeover" | "return";
+export type SessionStatusAction = "resume" | "continue" | "takeover" | "return";
 
 export interface SessionStatus {
   kind: SessionStatusKind;
@@ -834,7 +832,7 @@ export const HOST_OFFLINE_DANGER_MS = 5 * 60_000;
 
 /**
  * The one status line above the composer: what most needs the user, in priority order
- * (subagent, archived, host, failed, interrupted, stopped, starting, compacting, automation,
+ * (subagent, host, failed, interrupted, stopped, starting, compacting, automation,
  * human control). Null when nothing needs saying. A pending question is in the request dock.
  */
 export function sessionStatus(input: {
@@ -856,14 +854,6 @@ export function sessionStatus(input: {
     : { action: null };
   if (s.readOnly)
     return { kind: "subagent", tone: "neutral", text: SUBAGENT_READ_ONLY, action: null };
-  if (s.archivedAt) {
-    return {
-      kind: "archived",
-      tone: "neutral",
-      text: "This session is archived. Unarchive it to send messages.",
-      action: { kind: "unarchive", label: "Unarchive" },
-    };
-  }
   if (link !== "connected") {
     const seen = input.hostLastSeenAt ? Date.parse(input.hostLastSeenAt) : Number.NaN;
     const long =

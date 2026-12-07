@@ -473,6 +473,8 @@ describe("composer", () => {
       }),
     });
     expect(stopped).toBeNull();
+    // Sending to an archived session unarchives it.
+    expect(composerBlockReason({ ...base, session: session("s", { archivedAt: T0 }) })).toBeNull();
     expect(
       composerBlockReason({
         ...base,
@@ -1024,9 +1026,9 @@ describe("session status bar", () => {
 
   it("orders by what most needs the user", () => {
     expect(st({ readOnly: true, archivedAt: T0, runtime: "failed" })?.kind).toBe("subagent");
-    const archived = st({ archivedAt: T0 }, { hostLink: "unreachable" });
-    expect(archived?.kind).toBe("archived");
-    expect(archived?.action?.kind).toBe("unarchive");
+    // Archived says nothing: sending unarchives it.
+    expect(st({ archivedAt: T0 })).toBeNull();
+    expect(st({ archivedAt: T0 }, { hostLink: "unreachable" })?.kind).toBe("host");
     const host = st({}, { hostLink: "reconnecting" });
     expect(host).toMatchObject({ kind: "host", tone: "warning", pending: true });
   });

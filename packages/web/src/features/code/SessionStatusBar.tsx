@@ -1,6 +1,4 @@
 import {
-  Archive,
-  ArchiveRestore,
   Bot,
   CirclePause,
   CircleX,
@@ -17,13 +15,13 @@ import { Spinner } from "../../components/ui/Spinner";
 import { TextLink } from "../../components/ui/TextLink";
 import { cn } from "../../lib/cn";
 import { protectionLabel } from "../settings/policyLogic";
-import { type SessionContext, useNow } from "./hooks";
-import { type SessionStatus, type SessionStatusAction, sessionStatus } from "./model";
+import { codeApi } from "./api";
+import { type SessionContext, useMutation, useNow } from "./hooks";
+import { isBusy, type SessionStatus, type SessionStatusAction, sessionStatus } from "./model";
 import type { SessionActions } from "./SessionActions";
 
 const ICON: Record<SessionStatus["kind"], LucideIcon> = {
   subagent: Eye,
-  archived: Archive,
   host: ServerOff,
   failed: CircleX,
   interrupted: CirclePause,
@@ -34,7 +32,6 @@ const ICON: Record<SessionStatus["kind"], LucideIcon> = {
   human: Hand,
 };
 const ACTION_ICON: Record<SessionStatusAction, LucideIcon> = {
-  unarchive: ArchiveRestore,
   resume: RotateCw,
   continue: Play,
   takeover: Hand,
@@ -67,10 +64,42 @@ export function SessionStatusBar({
   });
   const live = !["stopped", "failed", "interrupted"].includes(ctx.session.runtime);
   const policies = live && protectionLabel(ctx.session).startsWith("Not enforced");
+  // Reloading Pi reloads the PiFi bridge, which enables protection again.
+  const reload = useMutation(() => codeApi.reload(ctx.session.id), {
+    success: "Pi reloaded.",
+    errorToast: true,
+  });
+  const canReload =
+    ctx.session.bridge?.policyState !== "initializing" &&
+    ctx.link === "connected" &&
+    !!ctx.session.nativeHandle &&
+    ctx.host?.capabilities?.sessionControls === true;
   const stale = live && ctx.session.connectorStale === true;
   const notices = (
     <>
-      {policies && <Notice>Policies: {protectionLabel(ctx.session)}</Notice>}
+      {policies && (
+        <Notice testId="policies-not-enforced">
+          <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span>Policies: {protectionLabel(ctx.session)}</span>
+            {canReload && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 shrink-0 rounded-full px-3 text-xs"
+                icon={<RotateCw className="size-3.5" />}
+                busy={reload.busy}
+                disabled={isBusy(ctx.session)}
+                title={
+                  isBusy(ctx.session) ? "Wait for the run to finish before reloading" : undefined
+                }
+                onClick={() => void reload.run()}
+              >
+                Reload
+              </Button>
+            )}
+          </span>
+        </Notice>
+      )}
       {stale && (
         <Notice testId="connector-stale">
           This Pi started before the latest PiFi update. Quit Pi and resume the session to pick it
@@ -84,14 +113,12 @@ export function SessionStatusBar({
   const tone = TONE[status.tone];
   const act = status.action;
   const RUN = {
-    unarchive: actions.unarchive,
     resume: actions.resume,
     continue: actions.continueTurn,
     takeover: actions.takeover,
     return: actions.returnToAutomation,
   };
   const BUSY = {
-    unarchive: actions.busy.unarchive,
     resume: actions.busy.resume,
     continue: actions.busy.continueTurn,
     takeover: actions.busy.takeover,

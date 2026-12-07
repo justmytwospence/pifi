@@ -18,7 +18,7 @@ export function protectionLabel(session: Pick<Session, "bridge">): string {
   }
   if (bridge?.policyState === "initializing") return "Not enforced: protection initializing";
   if (bridge?.policyState === "lost") return "Not enforced: protection connection lost";
-  return "Not enforced: reload or restart this session to enable protection";
+  return "Not enforced: reload Pi to enable protection";
 }
 
 export function validateRule(input: unknown) {
