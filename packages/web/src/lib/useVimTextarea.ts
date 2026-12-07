@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { caretOffset } from "./caret";
 import { VimEngine, type VimMode } from "./vim";
 
 const SKIP_KEYS = new Set([
@@ -40,6 +41,11 @@ export function useVimTextarea(opts: {
   handleKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   onFocus: () => void;
   clearHistory: () => void;
+  /**
+   * Outside Insert, where to draw the block cursor when the selection cannot (an empty prompt or
+   * line, or the end of the text): from the textarea's offset parent. Null otherwise.
+   */
+  emptyBlock: { left: number; top: number; width: string; height: number } | null;
 } {
   const { enabled, ref, value, onChange } = opts;
   const engine = useRef<VimEngine | null>(null);
@@ -84,6 +90,46 @@ export function useVimTextarea(opts: {
     return () => el.removeEventListener("pointerup", onPointerUp);
   }, [enabled, ref]);
 
+  const [emptyBlock, setEmptyBlock] = useState<{
+    left: number;
+    top: number;
+    width: string;
+    height: number;
+  } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the value changes
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el || mode === "insert") {
+      setEmptyBlock(null);
+      return;
+    }
+    const measure = () => {
+      const collapsed = el.selectionStart === el.selectionEnd;
+      if (document.activeElement !== el || !collapsed) return setEmptyBlock(null);
+      const at = caretOffset(el, el.selectionStart);
+      const left = el.offsetLeft + at.left - el.scrollLeft;
+      const top = el.offsetTop + at.top - el.scrollTop;
+      setEmptyBlock((prev) =>
+        prev?.left === left && prev.top === top && prev.height === at.height
+          ? prev
+          : { left, top, width: "1ch", height: at.height },
+      );
+    };
+    measure();
+    document.addEventListener("selectionchange", measure);
+    el.addEventListener("scroll", measure);
+    el.addEventListener("focus", measure);
+    el.addEventListener("blur", measure);
+    window.addEventListener("resize", measure);
+    return () => {
+      document.removeEventListener("selectionchange", measure);
+      el.removeEventListener("scroll", measure);
+      el.removeEventListener("focus", measure);
+      el.removeEventListener("blur", measure);
+      window.removeEventListener("resize", measure);
+    };
+  }, [enabled, mode, ref, value]);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
       const eng = engine.current;
@@ -116,5 +162,6 @@ export function useVimTextarea(opts: {
       setMode("insert");
     },
     clearHistory: () => engine.current?.clearHistory(),
+    emptyBlock: enabled ? emptyBlock : null,
   };
 }

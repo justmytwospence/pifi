@@ -1168,6 +1168,14 @@ export function Composer({
               <label htmlFor={`${hintId}-input`} className="sr-only">
                 Message to Pi
               </label>
+              {vim.emptyBlock && (
+                <span
+                  aria-hidden
+                  data-testid="vim-block-cursor"
+                  className="pointer-events-none absolute bg-text/60 font-mono md:text-sm"
+                  style={vim.emptyBlock}
+                />
+              )}
               <TextArea
                 id={`${hintId}-input`}
                 data-keyboard-composer={session.id}

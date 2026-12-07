@@ -23,16 +23,21 @@ function Harness({ enabled, initial = "hello" }: { enabled: boolean; initial?: s
         }}
       />
       <span data-testid="mode">{vim.mode ?? "off"}</span>
+      <span data-testid="empty-block">{vim.emptyBlock ? "shown" : "none"}</span>
     </>
   );
 }
 
-const setup = (enabled: boolean, caret = 2) => {
-  const r = render(<Harness enabled={enabled} />);
+const setup = (enabled: boolean, caret = 2, initial = "hello") => {
+  const r = render(<Harness enabled={enabled} initial={initial} />);
   const ta = r.getByTestId("ta") as HTMLTextAreaElement;
   ta.focus();
   ta.setSelectionRange(caret, caret);
-  return { ta, mode: () => r.getByTestId("mode").textContent };
+  return {
+    ta,
+    mode: () => r.getByTestId("mode").textContent,
+    block: () => r.getByTestId("empty-block").textContent,
+  };
 };
 
 // fireEvent returns false when the event was default-prevented.
@@ -40,6 +45,20 @@ const press = (ta: HTMLElement, key: string, init: object = {}) =>
   !fireEvent.keyDown(ta, { key, ...init });
 
 describe("useVimTextarea", () => {
+  it("draws the block cursor itself where the selection cannot: an empty prompt", () => {
+    const empty = setup(true, 0, "");
+    expect(empty.block()).toBe("none");
+    press(empty.ta, "Escape");
+    expect(empty.mode()).toBe("normal");
+    expect(empty.block()).toBe("shown");
+    press(empty.ta, "i");
+    expect(empty.block()).toBe("none");
+    cleanup();
+    // On a character the one-character selection is the block.
+    const text = setup(true, 2);
+    press(text.ta, "Escape");
+    expect(text.block()).toBe("none");
+  });
   it("does nothing when disabled", () => {
     const { ta, mode } = setup(false);
     expect(mode()).toBe("off");
