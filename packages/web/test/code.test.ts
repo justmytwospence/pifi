@@ -50,6 +50,7 @@ import {
   pendingTitles,
   piControlsAvailable,
   pillModelLabel,
+  piNotice,
   providerAuthProblem,
   queuedMessages,
   readNavFilter,
@@ -1005,6 +1006,59 @@ describe("pendingTitles", () => {
     expect(titles.get("ses_1")).toBe("older");
     expect(titles.get("ses_2")).toBe("other");
     expect(titles.size).toBe(2);
+  });
+});
+
+describe("piNotice", () => {
+  const bridge = (policyState: "initializing" | "active" | "unsupported" | "lost", n = 1) => ({
+    version: 1 as const,
+    runtimeId: "r",
+    nativeSessionId: "n",
+    agentTools: true,
+    messageDelivery: true,
+    policyState,
+    policyPhases: n ? (["tool_call"] as const).slice(0, n) : [],
+  });
+  const n = (patch: Partial<Session>) => piNotice(session("s", { runtime: "idle", ...patch }));
+
+  it("says nothing for a stopped session or one with policies active", () => {
+    expect(n({ runtime: "stopped" })).toBeNull();
+    expect(n({ bridge: bridge("active") })).toBeNull();
+    expect(n({ bridge: bridge("active", 0) })).toBeNull();
+  });
+
+  it("offers the fix the host reports, or a fallback", () => {
+    expect(n({ terminal: true })).toMatchObject({
+      kind: "policies",
+      text: "Policies aren't enforced in this Pi",
+      action: "reload",
+    });
+    expect(n({ terminal: false })?.action).toBe("restart");
+    expect(n({ terminal: true, piRefresh: "restart" })?.action).toBe("restart");
+    const manual = n({ piRefresh: "manual" });
+    expect(manual?.action).toBeNull();
+    expect(manual?.text).toMatch(/Restart it in its terminal\.$/);
+  });
+
+  it("covers a lost and a starting bridge", () => {
+    expect(n({ bridge: bridge("lost"), piRefresh: "reload" })).toMatchObject({
+      text: "Policy enforcement disconnected",
+      action: "reload",
+    });
+    expect(n({ bridge: bridge("initializing") })).toMatchObject({ pending: true, action: null });
+  });
+
+  it("an older PiFi wins, and mentions policies only when they are off", () => {
+    expect(
+      n({ connectorStale: true, bridge: bridge("active"), piRefresh: "reload" }),
+    ).toMatchObject({
+      kind: "outdated",
+      text: "This Pi runs an older PiFi version",
+      action: "reload",
+    });
+    expect(n({ connectorStale: true })?.text).toBe(
+      "This Pi runs an older PiFi, so policies aren't enforced",
+    );
   });
 });
 

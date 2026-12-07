@@ -1,5 +1,6 @@
 import {
   Bot,
+  CircleAlert,
   CirclePause,
   CircleX,
   Eye,
@@ -8,16 +9,22 @@ import {
   Play,
   RotateCw,
   ServerOff,
+  ShieldOff,
   Square,
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Spinner } from "../../components/ui/Spinner";
 import { TextLink } from "../../components/ui/TextLink";
 import { cn } from "../../lib/cn";
-import { protectionLabel } from "../settings/policyLogic";
 import { codeApi } from "./api";
 import { type SessionContext, useMutation, useNow } from "./hooks";
-import { isBusy, type SessionStatus, type SessionStatusAction, sessionStatus } from "./model";
+import {
+  isBusy,
+  piNotice,
+  type SessionStatus,
+  type SessionStatusAction,
+  sessionStatus,
+} from "./model";
 import type { SessionActions } from "./SessionActions";
 
 const ICON: Record<SessionStatus["kind"], LucideIcon> = {
@@ -62,53 +69,47 @@ export function SessionStatusBar({
     canResume: actions.canResume,
     now,
   });
-  const live = !["stopped", "failed", "interrupted"].includes(ctx.session.runtime);
-  const policies = live && protectionLabel(ctx.session).startsWith("Not enforced");
-  // Reloading Pi reloads the PiFi bridge, which enables protection again.
+  const notice = piNotice(ctx.session);
+  // Reloading reloads PiFi's extension in a terminal Pi; restarting quits Pi and resumes it.
   const reload = useMutation(() => codeApi.reload(ctx.session.id), {
     success: "Pi reloaded.",
     errorToast: true,
   });
-  const canReload =
-    ctx.session.bridge?.policyState !== "initializing" &&
+  const restart = useMutation(() => codeApi.restart(ctx.session.id), {
+    success: "Pi restarted.",
+    errorToast: true,
+  });
+  const fix = notice?.action === "restart" ? restart : reload;
+  const canAct =
     ctx.link === "connected" &&
     !!ctx.session.nativeHandle &&
-    ctx.host?.capabilities?.sessionControls === true;
-  const stale = live && ctx.session.connectorStale === true;
-  const notices = (
-    <>
-      {policies && (
-        <Notice testId="policies-not-enforced">
-          <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span>Policies: {protectionLabel(ctx.session)}</span>
-            {canReload && (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="h-7 shrink-0 rounded-full px-3 text-xs"
-                icon={<RotateCw className="size-3.5" />}
-                busy={reload.busy}
-                disabled={isBusy(ctx.session)}
-                title={
-                  isBusy(ctx.session) ? "Wait for the run to finish before reloading" : undefined
-                }
-                onClick={() => void reload.run()}
-              >
-                Reload
-              </Button>
-            )}
-          </span>
-        </Notice>
-      )}
-      {stale && (
-        <Notice testId="connector-stale">
-          This Pi started before the latest PiFi update. Quit Pi and resume the session to pick it
-          up.
-        </Notice>
-      )}
-    </>
+    (notice?.action !== "reload" || ctx.host?.capabilities?.sessionControls === true);
+  const running = isBusy(ctx.session);
+  const verb = notice?.action === "restart" ? "Restart" : "Reload";
+  const notices = notice && (
+    <Notice
+      testId={notice.kind === "outdated" ? "pi-outdated" : "policies-not-enforced"}
+      icon={notice.kind === "outdated" ? CircleAlert : ShieldOff}
+      pending={notice.pending}
+      text={notice.text}
+      action={
+        notice.action &&
+        canAct && (
+          <button
+            type="button"
+            disabled={running || fix.busy}
+            title={running ? "Wait for the run to finish" : undefined}
+            onClick={() => void fix.run()}
+            className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 font-medium shadow-xs hover:bg-surface-2 disabled:opacity-55"
+          >
+            {fix.busy && <Spinner className="size-3" />}
+            {fix.busy ? `${verb === "Reload" ? "Reloading" : "Restarting"}…` : `${verb} Pi`}
+          </button>
+        )
+      }
+    />
   );
-  if (!status) return policies || stale ? <div className="shrink-0 pt-2">{notices}</div> : null;
+  if (!status) return notice ? <div className="shrink-0 pt-2">{notices}</div> : null;
   const Icon = ICON[status.kind];
   const tone = TONE[status.tone];
   const act = status.action;
@@ -188,15 +189,38 @@ export function SessionStatusBar({
   );
 }
 
-/** A warning line above the status marker. */
-function Notice({ children, testId }: { children: React.ReactNode; testId?: string }) {
+/** A small pill above the status marker: a note about this Pi, with at most one action. */
+function Notice({
+  text,
+  action,
+  icon: Icon,
+  pending,
+  testId,
+}: {
+  text: string;
+  action?: React.ReactNode;
+  icon: LucideIcon;
+  pending?: boolean;
+  testId?: string;
+}) {
   return (
-    <p
-      role="status"
-      data-testid={testId}
-      className="mx-auto mb-2 w-full max-w-[80ch] rounded-md border-l-2 border-warning bg-warning-soft px-3 py-1.5 text-sm"
-    >
-      {children}
-    </p>
+    <div className="mx-auto mb-2 flex w-full max-w-[80ch] justify-center">
+      <div
+        role="status"
+        data-testid={testId}
+        className={cn(
+          "flex min-w-0 items-center gap-2 rounded-full bg-warning-soft py-1 pl-3 text-xs text-text",
+          action ? "pr-1" : "pr-3",
+        )}
+      >
+        {pending ? (
+          <Spinner className="size-3.5 shrink-0 text-warning" />
+        ) : (
+          <Icon aria-hidden className="size-3.5 shrink-0 text-warning" />
+        )}
+        <span className="min-w-0">{text}</span>
+        {action}
+      </div>
+    </div>
   );
 }

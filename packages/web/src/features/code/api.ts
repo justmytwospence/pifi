@@ -153,6 +153,7 @@ export const codeApi = {
   abort: (id: string, clearQueue = false) => apiPost(`${s(id)}/abort`, { clearQueue }),
   stop: (id: string) => apiPost<Session>(`${s(id)}/stop`),
   resume: (id: string) => apiPost<Session>(`${s(id)}/resume`),
+  restart: (id: string) => apiPost<Session>(`${s(id)}/restart`),
   takeover: (id: string) => apiPost<{ session: Session; run: Run }>(`${s(id)}/takeover`),
   returnToAutomation: (id: string) =>
     apiPost<{ session: Session; run: Run }>(`${s(id)}/return-to-automation`),

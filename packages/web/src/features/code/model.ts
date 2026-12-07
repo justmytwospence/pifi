@@ -827,6 +827,41 @@ export interface SessionStatus {
   link?: { label: string; to: string };
 }
 
+export interface PiNotice {
+  kind: "outdated" | "policies";
+  text: string;
+  /** The fix PiFi can run; null when there is none (or nothing to fix yet). */
+  action: "reload" | "restart" | null;
+  pending?: boolean;
+}
+
+/** The note above the status line about this live Pi (older PiFi, policies off), or null. */
+export function piNotice(s: Session): PiNotice | null {
+  if (!isLiveRuntime(s.runtime)) return null;
+  const refresh = s.piRefresh ?? (s.external ? "manual" : s.terminal ? "reload" : "restart");
+  const state = s.bridge?.policyState;
+  const off = state === undefined || state === "unsupported";
+  const action = refresh === "manual" ? null : refresh;
+  const manual = refresh === "manual" ? ". Restart it in its terminal." : "";
+  if (s.connectorStale === true) {
+    return {
+      kind: "outdated",
+      text:
+        (off
+          ? "This Pi runs an older PiFi, so policies aren't enforced"
+          : "This Pi runs an older PiFi version") + manual,
+      action,
+    };
+  }
+  if (state === "lost")
+    return { kind: "policies", text: `Policy enforcement disconnected${manual}`, action };
+  if (state === "initializing")
+    return { kind: "policies", text: "Starting policy enforcement…", action: null, pending: true };
+  if (off)
+    return { kind: "policies", text: `Policies aren't enforced in this Pi${manual}`, action };
+  return null;
+}
+
 /** An unreachable host turns the status from warning to danger after this long. */
 export const HOST_OFFLINE_DANGER_MS = 5 * 60_000;
 
