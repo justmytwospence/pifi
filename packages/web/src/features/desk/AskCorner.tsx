@@ -1,6 +1,7 @@
 import { Compass, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
+import { create } from "zustand";
 import { ASK_LABEL } from "../../app/ask";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { EntityLinkContext } from "../../components/intent/entityLinks";
@@ -114,13 +115,28 @@ export function AskPanel({
   );
 }
 
-/** A quiet "Ask PiFi" pill in the corner of the overview pages; it opens a compact panel. */
+/**
+ * Whether the phone's bottom bar should offer Ask PiFi beside its tabs, and whether the panel is
+ * open. AskCorner owns availability; the bar only draws the button.
+ */
+export const useAskDock = create<{ offered: boolean; unread: boolean; open: boolean }>()(() => ({
+  offered: false,
+  unread: false,
+  open: false,
+}));
+
+const setOpen = (open: boolean) => useAskDock.setState({ open });
+
+/**
+ * A quiet "Ask PiFi" pill in the corner of the overview pages; it opens a compact panel. On a
+ * phone the bottom bar draws the button instead (useAskDock), as a round button beside the tabs.
+ */
 export function AskCorner() {
   const { pathname } = useLocation();
   const mobile = useBreakpoint() === "mobile";
   const onCornerPage = CORNER_PAGES.test(pathname);
   const { state } = useOverseerState(onCornerPage);
-  const [open, setOpen] = useState(false);
+  const open = useAskDock((s) => s.open);
   const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   // Leaving the page closes the panel: a trap left armed would swallow Tab and every shortcut.
@@ -130,8 +146,13 @@ export function AskCorner() {
   useFocusTrap(panel, open && !mobile && onCornerPage && available, close);
   const sessionId = state?.sessionId ?? null;
   const unread = useSyncStore((s) => (sessionId ? !!s.sessions[sessionId]?.unreadSince : false));
+  const offered = mobile && onCornerPage && available;
+  useEffect(() => {
+    useAskDock.setState({ offered, unread });
+  }, [offered, unread]);
+  useEffect(() => () => useAskDock.setState({ offered: false }), []);
   if (!onCornerPage || !available) return null;
-  const bottom = mobile ? "calc(var(--shell-bottom, 0px) + 12px)" : "16px";
+  if (mobile && !open) return null;
   if (open && mobile) {
     return (
       <Sheet open title={ASK_LABEL} onClose={close} flush>
@@ -159,9 +180,8 @@ export function AskCorner() {
       type="button"
       onClick={() => setOpen(true)}
       aria-label={unread ? `${ASK_LABEL}, has news` : ASK_LABEL}
-      style={{ bottom }}
       className={cn(
-        "fixed right-4 z-40 inline-flex h-10 items-center gap-2 rounded-full border border-border bg-surface px-3 text-sm font-medium shadow-sm hover:bg-surface-2",
+        "fixed right-4 bottom-4 z-40 inline-flex h-10 items-center gap-2 rounded-full border border-border bg-surface px-3 text-sm font-medium shadow-sm hover:bg-surface-2",
       )}
     >
       <Compass aria-hidden className="size-4 text-muted" />

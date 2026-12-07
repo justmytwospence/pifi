@@ -1,4 +1,12 @@
-import { Ellipsis, Keyboard, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
+import {
+  Compass,
+  Ellipsis,
+  Keyboard,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
+} from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { CountBadge } from "../components/ui/Badge";
@@ -7,7 +15,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
 import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
-import { AskCorner } from "../features/desk/AskCorner";
+import { AskCorner, useAskDock } from "../features/desk/AskCorner";
 import { HintsOverlay } from "../features/keymap/HintsOverlay";
 import { KeyboardHelp } from "../features/keymap/KeyboardHelp";
 import { LeaderMenu } from "../features/keymap/LeaderMenu";
@@ -26,6 +34,7 @@ import {
   useStaleSince,
   useSyncStore,
 } from "../sync/store";
+import { ASK_LABEL } from "./ask";
 import { useChrome } from "./chrome";
 import { isActive, useNavLayout } from "./navigation";
 import { useActiveScheme, useSchemeTheme, useSystemDark } from "./theme";
@@ -371,6 +380,7 @@ function BottomNav() {
   const composing = useComposingWithKeyboard();
   const hiddenByView = useChrome((s) => s.hideBottomNav > 0);
   const nav = useNavLayout();
+  const ask = useAskDock();
   const hidden = composing || hiddenByView;
   // Lists pad their end by this much so the floating bar never covers their last row.
   useLayoutEffect(() => {
@@ -395,6 +405,8 @@ function BottomNav() {
       return;
     }
     const place = () => {
+      // A scrub lights the tab under the pill; the route has caught up, so the classes take over.
+      for (const a of root.querySelectorAll<HTMLElement>("[data-lit]")) delete a.dataset.lit;
       const cur = root.querySelector<HTMLElement>('[aria-current="page"]');
       el.style.transition = placed.current
         ? "transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1), width 260ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 160ms"
@@ -428,7 +440,7 @@ function BottomNav() {
   return (
     <nav
       aria-label="Primary"
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center bg-linear-to-t from-bg/95 to-bg/0 pt-4 safe-pb-2"
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-center justify-center gap-2 bg-linear-to-t from-bg/95 to-bg/0 pt-4 safe-pb-2"
     >
       <ul
         ref={list}
@@ -455,7 +467,7 @@ function BottomNav() {
                   }
                 }}
                 className={cn(
-                  "relative flex h-11 min-w-12 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors",
+                  "relative flex h-11 min-w-12 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors data-[lit=0]:text-muted data-[lit=1]:text-bg",
                   active ? "text-bg" : "text-muted",
                 )}
               >
@@ -473,14 +485,28 @@ function BottomNav() {
           );
         })}
       </ul>
+      {ask.offered && (
+        <button
+          type="button"
+          onClick={() => useAskDock.setState({ open: true })}
+          aria-label={ask.unread ? `${ASK_LABEL}, has news` : ASK_LABEL}
+          title={ASK_LABEL}
+          data-testid="tab-bar-ask"
+          className="tap pointer-events-auto relative inline-flex size-[54px] shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-2/90 text-muted shadow-pop backdrop-blur-md transition-colors hover:text-text"
+        >
+          <Compass aria-hidden className="size-5" />
+          {ask.unread && <span className="absolute top-3 right-3 size-2 rounded-full bg-accent" />}
+        </button>
+      )}
     </nav>
   );
 }
 
 /**
  * Swipe along the tab bar to move between tabs: the pill starts on the current tab and steps one
- * tab in the swipe's direction per tab width travelled (at least one), wherever the finger is,
- * and lifting it opens that tab. A tap still works as a plain link.
+ * tab per tab width travelled (at least one), wherever the finger is, and lifting it opens that
+ * tab. Like paging, the direction is natural: swiping left moves to the next tab on the right.
+ * The tab under the pill takes the pill's text colour while it moves. A tap is a plain link.
  */
 function useTabBarScrub(
   list: RefObject<HTMLUListElement | null>,
@@ -528,6 +554,13 @@ function useTabBarScrub(
       el.style.opacity = "1";
       el.style.transform = `translateX(${li.offsetLeft}px)`;
       el.style.width = `${li.offsetWidth}px`;
+      tabs().forEach((t, j) => {
+        const a = t.querySelector<HTMLElement>("a");
+        if (a) a.dataset.lit = j === i ? "1" : "0";
+      });
+    };
+    const unlight = () => {
+      for (const a of root.querySelectorAll<HTMLElement>("[data-lit]")) delete a.dataset.lit;
     };
     const onStart = (e: TouchEvent) => {
       const t = e.touches[0];
@@ -556,7 +589,7 @@ function useTabBarScrub(
       const dx = t.clientX - track.x;
       const step = lis.length > 0 ? root.clientWidth / lis.length : 1;
       const travel = Math.max(0, Math.abs(dx) - SLOP);
-      const steps = Math.sign(dx) * Math.ceil(travel / step);
+      const steps = -Math.sign(dx) * Math.ceil(travel / step);
       const i = Math.max(0, Math.min(lis.length - 1, track.origin + steps));
       if (i !== track.index) {
         track.index = i;
@@ -576,6 +609,7 @@ function useTabBarScrub(
         const cur = root.querySelector<HTMLElement>('[aria-current="page"]');
         const li = cur?.closest("li");
         if (li) moveThumb(tabs().indexOf(li as HTMLLIElement));
+        unlight();
       }
     };
     const onCancel = () => {
@@ -584,6 +618,7 @@ function useTabBarScrub(
       if (!done?.scrubbing) return;
       const li = root.querySelector<HTMLElement>('[aria-current="page"]')?.closest("li");
       if (li) moveThumb(tabs().indexOf(li as HTMLLIElement));
+      unlight();
     };
     root.addEventListener("touchstart", onStart, { passive: true });
     root.addEventListener("touchmove", onMove, { passive: false });
