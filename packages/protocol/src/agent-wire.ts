@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RuntimeState } from "./entities.js";
 import { ErrorBody } from "./errors.js";
 import { PolicyEvaluation } from "./policies.js";
 
@@ -13,6 +14,8 @@ export const AgentMethod = z.enum([
   "task.create",
   "message.send",
   "inbox.read",
+  "peers.read",
+  "session.read",
   "receipt.peek",
   "policy.evaluate",
   "policy.status",
@@ -20,7 +23,13 @@ export const AgentMethod = z.enum([
 ]);
 export type AgentMethod = z.infer<typeof AgentMethod>;
 
-const AgentToolMethod = z.enum(["task.create", "message.send", "inbox.read"]);
+const AgentToolMethod = z.enum([
+  "task.create",
+  "message.send",
+  "inbox.read",
+  "peers.read",
+  "session.read",
+]);
 const RequestHash = z.string().regex(/^[a-f0-9]{64}$/);
 export const AgentReceiptPeekRequest = z
   .object({ method: AgentToolMethod, args: z.record(z.string(), z.json()) })
@@ -56,6 +65,47 @@ export const ReadAgentInbox = z.object({
   limit: z.number().int().min(1).max(100).default(20),
 });
 export type ReadAgentInbox = z.infer<typeof ReadAgentInbox>;
+
+/** `pifi_peers`: the other sessions in the caller's project. */
+export const ReadAgentPeers = z.object({}).strict();
+export type ReadAgentPeers = z.infer<typeof ReadAgentPeers>;
+export const AgentPeer = z.object({
+  sessionId: Id,
+  title: z.string(),
+  branch: z.string().nullable(),
+  worktreePath: z.string().nullable(),
+  runtime: RuntimeState,
+  needsInput: z.boolean(),
+  taskId: Id.nullable(),
+  taskObjective: z.string().nullable(),
+  lastActivityAt: z.string(),
+  /** Files changed against the branch's base, as of `changedFilesAt`; null until first measured. */
+  changedFiles: z.array(z.string()).nullable(),
+  changedFilesAt: z.string().nullable(),
+});
+export type AgentPeer = z.infer<typeof AgentPeer>;
+export const AgentPeers = z.object({ projectId: Id, peers: z.array(AgentPeer) });
+export type AgentPeers = z.infer<typeof AgentPeers>;
+
+/** `pifi_read_session`: a bounded, read-only look at another session's transcript. */
+export const ReadAgentSession = z
+  .object({
+    sessionId: Id,
+    limit: z.number().int().min(1).max(40).default(12),
+    query: z.string().max(200).optional(),
+  })
+  .strict();
+export type ReadAgentSession = z.infer<typeof ReadAgentSession>;
+export const AgentSessionExcerpt = z.object({
+  sessionId: Id,
+  title: z.string(),
+  runtime: RuntimeState,
+  items: z.array(
+    z.object({ kind: z.enum(["user", "assistant", "tool"]), text: z.string(), at: z.string() }),
+  ),
+  truncated: z.boolean(),
+});
+export type AgentSessionExcerpt = z.infer<typeof AgentSessionExcerpt>;
 
 export const DeliveryState = z.enum([
   "pending",

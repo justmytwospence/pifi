@@ -1,6 +1,11 @@
 import { type AgentBindingIdentity, type AgentChannel, channelError } from "./agent-channel.js";
 
-export type AgentToolMethod = "task.create" | "message.send" | "inbox.read";
+export type AgentToolMethod =
+  | "task.create"
+  | "message.send"
+  | "inbox.read"
+  | "peers.read"
+  | "session.read";
 export type AgentToolPreflight = {
   method: AgentToolMethod;
   toolCallId: string;

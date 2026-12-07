@@ -397,7 +397,9 @@ export class AgentBrokerHandle {
       if (
         frame.method === "task.create" ||
         frame.method === "message.send" ||
-        frame.method === "inbox.read"
+        frame.method === "inbox.read" ||
+        frame.method === "peers.read" ||
+        frame.method === "session.read"
       ) {
         const wait = AgentToolPolicyWait.safeParse(result);
         if (wait.success) this.beginDecision(wait.data.decisionId);

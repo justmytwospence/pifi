@@ -117,6 +117,8 @@ describe("enrolled terminal extension", () => {
       "pifi_create_task",
       "pifi_send",
       "pifi_inbox",
+      "pifi_peers",
+      "pifi_read_session",
     ]);
     expect(pi.on.mock.calls.some(([name]) => name === "tool_call")).toBe(false);
     const ctx = fakeCtx();

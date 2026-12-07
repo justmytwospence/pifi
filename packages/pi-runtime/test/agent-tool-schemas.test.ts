@@ -25,7 +25,13 @@ function registeredTools(mode: "rpc" | "terminal") {
   cleanup.push(() => channel.close());
   const tools: any[] = [];
   registerAgentTools({ registerTool: (tool: any) => tools.push(tool) }, channel);
-  expect(tools.map((tool) => tool.name)).toEqual(["pifi_create_task", "pifi_send", "pifi_inbox"]);
+  expect(tools.map((tool) => tool.name)).toEqual([
+    "pifi_create_task",
+    "pifi_send",
+    "pifi_inbox",
+    "pifi_peers",
+    "pifi_read_session",
+  ]);
   for (const tool of tools) {
     expect(tool.execute).toHaveLength(5);
     expect(JSON.parse(JSON.stringify(tool.parameters))).toEqual(tool.parameters);
@@ -82,6 +88,27 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
         after: { type: "integer", minimum: 0, default: 0 },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
       },
+      additionalProperties: false,
+    });
+  });
+});
+
+describe.each(["rpc", "terminal"] as const)("project awareness tool schemas (%s)", (mode) => {
+  it("takes no arguments to list peers and bounds a session read", () => {
+    const schemas = registeredTools(mode);
+    expect(schemas.pifi_peers).toEqual({
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    });
+    expect(schemas.pifi_read_session).toEqual({
+      type: "object",
+      properties: {
+        sessionId: boundedId,
+        limit: { type: "integer", minimum: 1, maximum: 40, default: 12 },
+        query: { type: "string", maxLength: 200 },
+      },
+      required: ["sessionId"],
       additionalProperties: false,
     });
   });

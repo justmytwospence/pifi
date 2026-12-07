@@ -29,6 +29,8 @@ import {
   type PolicyTestResult,
   type PolicyTrace,
   ReadAgentInbox,
+  ReadAgentPeers,
+  ReadAgentSession,
   type Run,
   SendAgentMessage,
   type Session,
@@ -638,6 +640,12 @@ export class PolicyService {
             break;
           case "inbox.read":
             normalized = parse(ReadAgentInbox, frame.args);
+            break;
+          case "peers.read":
+            normalized = parse(ReadAgentPeers, frame.args);
+            break;
+          case "session.read":
+            normalized = parse(ReadAgentSession, frame.args);
             break;
           default:
             throw new PiFiError("invalid_request", "Invalid request policy action.");

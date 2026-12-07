@@ -72,6 +72,8 @@ export interface AgentChannel {
       | "task.create"
       | "message.send"
       | "inbox.read"
+      | "peers.read"
+      | "session.read"
       | "receipt.peek"
       | "policy.evaluate"
       | "policy.status"
@@ -478,7 +480,13 @@ export function createAgentChannel(options: {
       return ready(o.require, deadlineFor(o.timeoutMs), o.signal, syncNative(), binding, true);
     },
     async request(method, args, opts = {}) {
-      const toolMethod = ["task.create", "message.send", "inbox.read"].includes(method);
+      const toolMethod = [
+        "task.create",
+        "message.send",
+        "inbox.read",
+        "peers.read",
+        "session.read",
+      ].includes(method);
       const receiptReplay =
         opts.receiptReplay !== undefined ? { ...opts.receiptReplay } : undefined;
       if (

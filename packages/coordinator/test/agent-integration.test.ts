@@ -178,6 +178,91 @@ describe("coordinator agent builtins", () => {
     expect(t.c.store.db.prepare("SELECT * FROM task_subscriptions").all()).toHaveLength(1);
   });
 
+  it("lists project peers and reads their transcript without touching any state", async () => {
+    await host.event("session.updated", {
+      id: "caller",
+      runtime: "idle",
+      bridge: {
+        version: 1,
+        runtimeId: "runtime-caller",
+        agentTools: true,
+        messageDelivery: true,
+        policyState: "unsupported",
+        policyPhases: [],
+      },
+    });
+    await host.event("session.updated", hostSession("elsewhere"));
+    t.c.store.putSession({ ...t.c.store.sessions.require("elsewhere"), projectId: "other" });
+    const at = t.c.store.nowIso();
+    t.c.store.replaceItems("target", [
+      {
+        id: "i1",
+        sessionId: "target",
+        order: 0,
+        at,
+        kind: "user",
+        data: { text: "Fix the sync bug" },
+      },
+      { id: "i2", sessionId: "target", order: 1, at, kind: "thinking", data: { text: "hmm" } },
+      {
+        id: "i3",
+        sessionId: "target",
+        order: 2,
+        at,
+        kind: "assistant",
+        data: { text: "Patched host-hub.ts" },
+      },
+    ]);
+    const before = JSON.stringify([t.c.store.sessions.list(), t.c.store.attention.list()]);
+
+    const peers = await request({ method: "peers.read", toolCallId: "peers", args: {} });
+    expect(peers).toMatchObject({
+      ok: true,
+      result: { projectId: "project", peers: [{ sessionId: "target", branch: null }] },
+    });
+    expect(JSON.stringify(peers)).not.toContain("elsewhere");
+
+    const read = await request({
+      method: "session.read",
+      toolCallId: "read",
+      args: { sessionId: "target", limit: 5 },
+    });
+    expect(read).toMatchObject({
+      ok: true,
+      result: {
+        sessionId: "target",
+        items: [
+          { kind: "user", text: "Fix the sync bug" },
+          { kind: "assistant", text: "Patched host-hub.ts" },
+        ],
+      },
+    });
+    const filtered = await request({
+      method: "session.read",
+      toolCallId: "read-query",
+      args: { sessionId: "target", query: "patched" },
+    });
+    expect(filtered).toMatchObject({
+      ok: true,
+      result: { items: [{ text: "Patched host-hub.ts" }] },
+    });
+    expect(
+      await request({
+        method: "session.read",
+        toolCallId: "read-elsewhere",
+        args: { sessionId: "elsewhere" },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+    expect(
+      await request({
+        method: "session.read",
+        toolCallId: "read-self",
+        args: { sessionId: "caller" },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+    expect(JSON.stringify([t.c.store.sessions.list(), t.c.store.attention.list()])).toBe(before);
+  });
+
   it("links durable send to deterministic acceptance and fresh status commands without exposing the body", async () => {
     let state = "queued";
     host.handler = (command) => {

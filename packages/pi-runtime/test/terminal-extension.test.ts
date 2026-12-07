@@ -282,7 +282,13 @@ describe("pifi terminal extension", () => {
         toolPolicy: true,
       },
     });
-    expect(pi.registerTool).toHaveBeenCalledTimes(3);
+    expect(pi.registerTool.mock.calls.map(([tool]: [{ name: string }]) => tool.name)).toEqual([
+      "pifi_create_task",
+      "pifi_send",
+      "pifi_inbox",
+      "pifi_peers",
+      "pifi_read_session",
+    ]);
     pi.emit("input", { source: "interactive", text: "hello" }, ctx);
     expect(pi.appendEntry).toHaveBeenCalledWith(
       "pifi-human-input",

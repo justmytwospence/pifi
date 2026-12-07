@@ -27,7 +27,7 @@ List commands accept `--json`. `hosts folders <host>` reads the location with mi
 
 The names these had before 0.21 still work and print a notice: `views` and `trackers` (now `scopes`; `scopes create --github-connection` replaces `--github-host` and `trackers create --host`, and `trackers delete` is `scopes edit --no-github`), `terminals` (now `clients`) and `--view` (now `--scope`). They will be removed.
 
-The three `pifi_*` agent tools are Pi tools, not shell commands. Policy approvals use the existing interaction-answer API; a terminal session shows the PiFi approval URL. See [policies.md](policies.md). GitHub operations run through the GitHub connections configured in Settings › Projects on the coordinator (no `gh` CLI is needed on hosts); see [github.md](github.md).
+The `pifi_*` agent tools are Pi tools, not shell commands. Policy approvals use the existing interaction-answer API; a terminal session shows the PiFi approval URL. See [policies.md](policies.md). GitHub operations run through the GitHub connections configured in Settings › Projects on the coordinator (no `gh` CLI is needed on hosts); see [github.md](github.md).
 
 ## Credentials
 

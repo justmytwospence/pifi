@@ -66,7 +66,13 @@ describe("agent tools and channel", () => {
       channel,
     );
     registerAgentTools({ registerTool: (t: any) => tools.push(t) }, channel);
-    expect(tools.map((t) => t.name)).toEqual(["pifi_create_task", "pifi_send", "pifi_inbox"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "pifi_create_task",
+      "pifi_send",
+      "pifi_inbox",
+      "pifi_peers",
+      "pifi_read_session",
+    ]);
     configure();
     channel.noteHumanInput("human");
     entries.push({

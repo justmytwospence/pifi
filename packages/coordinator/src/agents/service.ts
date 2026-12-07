@@ -14,6 +14,8 @@ import {
   PiFiError,
   PolicyEvaluation,
   ReadAgentInbox,
+  ReadAgentPeers,
+  ReadAgentSession,
   SendAgentMessage,
   type Session,
   titleFrom,
@@ -24,8 +26,10 @@ import type { PolicyOwner } from "../policies/contracts.js";
 import { LIVE_RUNTIMES } from "../sessions/service.js";
 import type { Store } from "../store.js";
 import { createTask } from "../tasks/service.js";
+import { peersFor } from "./peers.js";
+import { readSessionExcerpt } from "./session-read.js";
 
-type ToolMethod = "task.create" | "message.send" | "inbox.read";
+type ToolMethod = "task.create" | "message.send" | "inbox.read" | "peers.read" | "session.read";
 type StoredResult = { ok: true; result: unknown } | { ok: false; error: ErrorBody };
 
 /** All methods are synchronous and join the AgentService receipt transaction. */
@@ -98,7 +102,13 @@ export interface AgentServiceOptions {
   ) => Promise<unknown>;
 }
 
-const TOOL_METHODS = new Set<string>(["task.create", "message.send", "inbox.read"]);
+const TOOL_METHODS = new Set<string>([
+  "task.create",
+  "message.send",
+  "inbox.read",
+  "peers.read",
+  "session.read",
+]);
 const TRANSIENT_ERRORS = new Set([
   "internal",
   "timeout",
@@ -462,6 +472,10 @@ export class AgentService {
         return parse(SendAgentMessage, args);
       case "inbox.read":
         return parse(ReadAgentInbox, args);
+      case "peers.read":
+        return parse(ReadAgentPeers, args);
+      case "session.read":
+        return parse(ReadAgentSession, args);
     }
   }
 
@@ -482,6 +496,23 @@ export class AgentService {
   }
 
   private target(method: ToolMethod, caller: Session, args: unknown): Session | null {
+    if (method === "peers.read" && !caller.projectId) {
+      throw new PiFiError("invalid_request", "Start this session in a project to see its peers.");
+    }
+    if (method === "session.read") {
+      const { sessionId } = args as ReadAgentSession;
+      if (sessionId === caller.id) {
+        throw new PiFiError("invalid_request", "Your own transcript is already in your context.");
+      }
+      const target = this.store.sessions.require(sessionId);
+      if (!caller.projectId || target.projectId !== caller.projectId) {
+        throw new PiFiError(
+          "invalid_request",
+          "Sessions can read only sessions in the same project",
+        );
+      }
+      return target;
+    }
     if (method !== "message.send") return null;
     const { sessionId } = args as SendAgentMessage;
     if (sessionId === caller.id) {
@@ -620,6 +651,14 @@ export class AgentService {
   }
 
   private execute(method: ToolMethod, caller: Session, toolCallId: string, args: unknown): unknown {
+    if (method === "peers.read") return peersFor(this.store, caller);
+    if (method === "session.read") {
+      const { sessionId } = args as ReadAgentSession;
+      return readSessionExcerpt(this.store, this.store.sessions.require(sessionId), {
+        limit: (args as ReadAgentSession).limit,
+        query: (args as ReadAgentSession).query,
+      });
+    }
     if (method === "task.create") {
       if (!caller.projectId) {
         throw new PiFiError(

@@ -9,6 +9,7 @@ The managed bridge registers these Pi tools:
 - `pifi_create_task` creates a Ready task in the caller's project, with an objective, optional acceptance criteria and dependencies, parent, host/profile hints and finish notification. By default its parent is the calling session's task. Ready does not mean immediate execution: automation, dependencies, capacity and workspace gates still apply.
 - `pifi_send` sends to a session in `steer` or `queue` mode. Use `replyTo` when replying to a message. Pairwise rate and causal-depth limits constrain loops.
 - `pifi_inbox` reads the recipient's durable messages, with cursor pagination. Ordinary deliveries inject an identifying header, not the message body; read the inbox for the body.
+- `pifi_peers` lists the other sessions of the caller's project, and `pifi_read_session` reads another session's recent transcript from the same project. Both are read-only, and both pass the same `request`-phase rules (`peers.read`, `session.read`).
 
 The board nests subtasks, and parent cycles are rejected. Finish subscriptions survive restarts. A child reaching Review, Done or Failed generates a bounded notice with its title, outcome, last reply and open permission IDs; it is also in the inbox. Messages wait while the terminal has a draft or dialog; after ten minutes they are queued.
 

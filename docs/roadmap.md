@@ -18,7 +18,7 @@ Released in v0.12.0. The approved plan deferred pre-provider `model_request` enf
 
 ### 3.1 Agent tools
 
-The bridge extension registers three Pi tools, so a session can start and coordinate other work:
+The bridge extension registers five Pi tools, so a session can start and coordinate other work and see who else works in its project:
 
 - **`pifi_create_task`** creates a task from inside a session. Its arguments are:
   - `objective`
@@ -29,6 +29,10 @@ The bridge extension registers three Pi tools, so a session can start and coordi
   - `notifyOnFinish` (boolean, default true)
 - **`pifi_send`** sends a message to another session, as `steer` or `queue`.
 - **`pifi_inbox`** reads messages addressed to this session.
+- **`pifi_peers`** lists the other sessions of the caller's project: branch, worktree, state, task objective, last activity and the files each branch changes against its base (measured when a session settles).
+- **`pifi_read_session`** reads the latest entries of another session in the same project (at most 40 entries and 32 KiB, optionally filtered by a query). It reads the stored transcript only: it marks nothing read and shows no presence.
+
+When two branches of a project change the same files, the coordinator puts an overlap notice in the inbox of each branch's primary live session, once per distinct set of shared files, and the Board marks both cards.
 
 How the tools behave:
 - **Idempotency:** every call that changes something carries an idempotency key, the tool-call id. A retried call returns the first result instead of creating a second task or message.
