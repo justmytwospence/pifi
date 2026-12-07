@@ -1704,9 +1704,11 @@ function PlaceChips({
   /** Uncommitted files at the last refresh, shown beside the branch (a phone has it in its header). */
   changed: number;
 }) {
-  const { session, project, workspace } = ctx;
+  const { project, workspace } = ctx;
   const { openInspector } = useCodeContext();
-  const branch = workspaceLabel(workspace, session.cwd);
+  // Without a workspace there is no branch: the folder name is not one (Ask PiFi works in a plain
+  // directory).
+  const branch = workspace ? workspaceLabel(workspace) : null;
   return (
     <span data-testid="session-place" className={cn("inline-flex min-w-0 items-center", className)}>
       {project && (

@@ -1,11 +1,12 @@
 import type { OverseerState, Session, TranscriptItem } from "@pifi/protocol";
-import { Compass, PanelRight } from "lucide-react";
+import { Compass, PanelRight, SquarePen } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ASK_LABEL } from "../../app/ask";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { EntityLinkContext } from "../../components/intent/entityLinks";
 import { Button } from "../../components/ui/Button";
+import { IconButton } from "../../components/ui/IconButton";
 import { Sheet } from "../../components/ui/Overlay";
 import { Spinner } from "../../components/ui/Spinner";
 import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip";
@@ -285,25 +286,32 @@ export function DeskHeader({
 }) {
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-bg px-4">
-      <Compass aria-hidden className="size-4 text-muted" />
-      <span className="font-semibold">{ASK_LABEL}</span>
+      <Compass aria-hidden className="size-4 shrink-0 text-muted" />
+      <span className="shrink-0 font-semibold whitespace-nowrap">{ASK_LABEL}</span>
       {session && <StatusChip kind="custom" status={sessionRuntimeStatus(session)} size="sm" />}
       {!mobile && (
         <span className="truncate text-xs text-muted">across all projects and scopes</span>
       )}
       <span className="flex-1" />
       {unavailable && <span className="truncate text-xs text-warning">{unavailable}</span>}
-      <Button size="sm" variant="ghost" busy={starting} onClick={onRestart}>
-        New conversation
-      </Button>
-      {mobile && (
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<PanelRight className="size-4" />}
-          onClick={onDetails}
-        >
-          Details
+      {mobile ? (
+        // A phone has room for icons only: the title stays on one line.
+        <span className="-mr-2 flex shrink-0 items-center">
+          <IconButton
+            label="New conversation"
+            icon={starting ? <Spinner className="size-4" /> : <SquarePen className="size-4" />}
+            disabled={starting}
+            onClick={onRestart}
+          />
+          <IconButton
+            label="Details"
+            icon={<PanelRight className="size-4" />}
+            onClick={onDetails}
+          />
+        </span>
+      ) : (
+        <Button size="sm" variant="ghost" busy={starting} onClick={onRestart}>
+          New conversation
         </Button>
       )}
     </div>
