@@ -1,7 +1,17 @@
-import { HostEnrollRequest, PiFiError, UpdateHostRequest } from "@pifi/protocol";
+import {
+  HostEnrollRequest,
+  PiFiError,
+  ProviderList,
+  ProviderSignIn,
+  ProviderSignInAnswerRequest,
+  ProviderSignInStartRequest,
+  UpdateHostRequest,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
+import { requireConnected } from "../sessions/service.js";
 import { enrollmentResponse } from "./devices.js";
 
 export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
@@ -29,6 +39,56 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
     const { id } = req.params as { id: string };
     const host = ctx.store.hosts.require(id);
     return { ...host, adapters: ctx.store.adaptersByHost()[id] ?? [] };
+  });
+
+  // Model provider sign-in (`providerSignIn.v1`): Pi's own login, run on the host.
+  const FlowParams = z.object({
+    id: z.string().min(1).max(200),
+    flowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  });
+  const liveHost = (id: string) => {
+    const host = ctx.store.hosts.require(id);
+    if (host.revokedAt) throw new PiFiError("forbidden", "This host was revoked");
+    requireConnected(ctx, id);
+    return host;
+  };
+  const providerSignIn = async (
+    id: string,
+    cmd: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<ProviderSignIn> => {
+    liveHost(id);
+    const result = await ctx.hostHub.request(
+      id,
+      { type: "host.providerSignIn", ...cmd } as never,
+      timeoutMs === undefined ? {} : { timeoutMs },
+    );
+    return ProviderSignIn.parse(result);
+  };
+  app.get("/api/hosts/:id/providers", async (req) => {
+    const { id } = req.params as { id: string };
+    liveHost(id);
+    return ProviderList.parse(
+      await ctx.hostHub.request(id, { type: "host.providers" }, { timeoutMs: 25_000 }),
+    );
+  });
+  app.post("/api/hosts/:id/provider-signin", async (req) => {
+    const { id } = req.params as { id: string };
+    const body = parse(ProviderSignInStartRequest, req.body);
+    return providerSignIn(id, { op: "start", ...body }, 45_000);
+  });
+  app.get("/api/hosts/:id/provider-signin/:flowId", async (req) => {
+    const { id, flowId } = parse(FlowParams, req.params, "params");
+    return providerSignIn(id, { op: "status", flowId });
+  });
+  app.post("/api/hosts/:id/provider-signin/:flowId", async (req) => {
+    const { id, flowId } = parse(FlowParams, req.params, "params");
+    const body = parse(ProviderSignInAnswerRequest, req.body);
+    return providerSignIn(id, { op: "answer", flowId, ...body }, 50_000);
+  });
+  app.delete("/api/hosts/:id/provider-signin/:flowId", async (req) => {
+    const { id, flowId } = parse(FlowParams, req.params, "params");
+    return providerSignIn(id, { op: "cancel", flowId });
   });
 
   /** Change the clone destination without scanning or moving existing checkouts. */

@@ -33,6 +33,7 @@ import {
   PiFiError,
   PROJECT_SETTINGS_FEATURE,
   PROTOCOL_VERSION,
+  PROVIDER_SIGN_IN_FEATURE,
   type Profile,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
@@ -101,6 +102,8 @@ interface Conn {
   mcpSignIn: boolean;
   /** The host answers `projectSettings.*` and reports watched checkouts' settings. */
   projectSettings?: boolean;
+  /** The host answers `host.providers` and `host.providerSignIn`. */
+  providerSignIn: boolean;
   /** The host answers `media.read`. */
   media: boolean;
 }
@@ -477,6 +480,8 @@ export class HostHub {
     if (command.type === "session.clearQueue") return conn.queueClear;
     if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
+    if (command.type === "host.providers" || command.type === "host.providerSignIn")
+      return conn.providerSignIn;
     if (command.type === "media.read") return conn.media;
     if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
@@ -655,6 +660,7 @@ export class HostHub {
       queueClear: hello.features?.includes(QUEUE_CLEAR_FEATURE) === true,
       mcp: hello.features?.includes(MCP_FEATURE) === true,
       mcpSignIn: hello.features?.includes(MCP_SIGN_IN_FEATURE) === true,
+      providerSignIn: hello.features?.includes(PROVIDER_SIGN_IN_FEATURE) === true,
       media: hello.features?.includes(MEDIA_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
