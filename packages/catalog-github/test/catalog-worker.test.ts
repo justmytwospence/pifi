@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { GitHubApp } from "../src/github-app.js";
+import { GitHubApp, PERSONAL_BOARD_MESSAGE } from "../src/github-app.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -128,6 +128,40 @@ describe("GitHub catalog worker (Web OAuth + Device Flow)", () => {
     expect((await stat(join(dir, "catalog-secrets/cat_123"))).mode & 0o777).toBe(0o700);
     const saved = await readFile(file, "utf8");
     expect(saved).not.toContain("secret-device-code");
+  });
+
+  it("says a personal account's board needs a token, not new app permissions", async () => {
+    let polls = 0;
+    const { app } = await fixture((url) => {
+      if (url.pathname === "/login/device/code") return json(deviceCode);
+      if (url.pathname === "/login/oauth/access_token") {
+        polls++;
+        return polls === 1 ? json({ error: "authorization_pending" }) : json(tokenPayload);
+      }
+      if (url.pathname === "/user") return json({ id: 7, login: "alice" });
+      if (url.pathname === "/users/bob") return json({ login: "bob", type: "User" });
+      if (url.pathname === "/users/acme") return json({ login: "acme", type: "Organization" });
+      if (url.pathname === "/graphql") {
+        return json({
+          data: null,
+          errors: [{ type: "FORBIDDEN", message: "Resource not accessible by integration" }],
+        });
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    await app.beginDeviceAuth("cat_1");
+    await app.pollDeviceAuth("cat_1");
+    await app.pollDeviceAuth("cat_1");
+    const sync = (owner: string) =>
+      app.syncIssues("cat_1", {
+        owner,
+        repositories: null,
+        follow: "board",
+        board: { projectNumber: 5, statusField: "Status" },
+      });
+    await expect(sync("alice")).rejects.toThrow(PERSONAL_BOARD_MESSAGE);
+    await expect(sync("bob")).rejects.toThrow(PERSONAL_BOARD_MESSAGE);
+    await expect(sync("acme")).rejects.toThrow("Accept the updated PiFi App permissions");
   });
 
   it("requires a configured Client ID and surfaces missing credentials as reconnect", async () => {

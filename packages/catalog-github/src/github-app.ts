@@ -56,6 +56,9 @@ export { RECONNECT_MESSAGE } from "./github-client.js";
 export const DEFAULT_GITHUB_APP_CLIENT_ID = "Iv23lim0IgWf12rjO2B2";
 export const DEFAULT_GITHUB_APP_SLUG = "pifi-app";
 export const PAT_MANAGE_URL = "https://github.com/settings/tokens";
+/** GitHub Apps cannot read Projects boards that belong to a personal account, whatever their permissions. */
+export const PERSONAL_BOARD_MESSAGE =
+  "GitHub Apps cannot read Projects boards owned by a personal account. Use a personal access token connection (classic, with the project scope) for this source.";
 
 const MAX_AVAILABLE_REPOSITORIES = 10_000;
 const MAX_CATALOG_REPOSITORIES = 100_000;
@@ -1007,8 +1010,39 @@ export class GitHubApp implements RepositoryProvider {
   }
 
   async syncIssues(id: string, input: IssueHostSyncRequest): Promise<IssueSyncResult> {
-    const { client } = await this.clientFor(id);
-    return syncIssues(client, input);
+    const { client, creds } = await this.clientFor(id);
+    try {
+      return await syncIssues(client, input);
+    } catch (error) {
+      // No app permission reaches a personal account's Projects board, so the usual
+      // "accept the updated permissions" hint would send the user in circles.
+      if (
+        creds.kind !== "pat" &&
+        input.board &&
+        error instanceof GitHubApiError &&
+        error.status === 403 &&
+        (await this.isPersonalAccount(client, input.owner, creds.login))
+      ) {
+        throw new GitHubApiError(PERSONAL_BOARD_MESSAGE, 403, {
+          responseMessage: error.responseMessage,
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async isPersonalAccount(
+    client: GitHubApiClient,
+    owner: string,
+    login: string,
+  ): Promise<boolean> {
+    if (owner.toLowerCase() === login.toLowerCase()) return true;
+    try {
+      const account = await client.json<{ type?: string }>(`/users/${encodeURIComponent(owner)}`);
+      return account?.type === "User";
+    } catch {
+      return false;
+    }
   }
 
   async setIssueStatus(
