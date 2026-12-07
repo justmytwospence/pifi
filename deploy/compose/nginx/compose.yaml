@@ -10,7 +10,7 @@
 name: pifi
 services:
   pifi:
-    image: ghcr.io/justmytwospence/pifi:0.35.0
+    image: ghcr.io/justmytwospence/pifi:0.36.0
     restart: unless-stopped
     volumes:
       # coordinator.db, admin.token and catalog-secrets/. Back it up with
