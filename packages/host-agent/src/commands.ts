@@ -79,6 +79,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "session.classifyPolicySample",
   "session.importable",
   "session.readNative",
+  "host.providers",
   "checkout.inspect",
   "checkout.preview",
   "checkout.locate",
@@ -121,6 +122,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "session.export",
   "session.importable",
   "session.readNative",
+  "host.providers",
   "checkout.inspect",
   "checkout.preview",
   "checkout.locate",
@@ -172,6 +174,7 @@ export function queueKey(command: HostCommand): string | null {
   // not queue behind it. They are still serialized among themselves, and answers stay atomic
   // through the supervisor's id+revision transaction.
   if (command.type === "session.mcpSignIn") return `mcpSignIn:${command.sessionId}`;
+  if (command.type === "host.providerSignIn") return "providerSignIn";
   if (
     command.type === "session.answer" ||
     command.type === "session.abort" ||
@@ -512,6 +515,10 @@ export class CommandRouter {
         return sup.mcpAction(c.sessionId, c.server, c.verb);
       case "session.mcpSignIn":
         return sup.mcpSignIn(c);
+      case "host.providers":
+        return sup.providers();
+      case "host.providerSignIn":
+        return sup.providerSignIn(c);
       case "session.branch":
         return sup.branch(c.sessionId, c.entryId, c.fork);
       case "session.navigate":

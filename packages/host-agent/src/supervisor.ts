@@ -64,6 +64,7 @@ import {
   PolicyEvaluateRequest,
   type Profile,
   type PromptCacheInfo,
+  type ProviderSignIn,
   type RuntimeState,
   type Session,
   type SessionAdaptersResult,
@@ -100,6 +101,7 @@ import {
   resolvePolicyBoundary,
   unverifiedBoundary,
 } from "./policy-context.js";
+import { ProviderSignIns } from "./provider-signin.js";
 import { TickThrottle } from "./tick-throttle.js";
 
 export const RESTART_NOTICE = "Host agent restarted while Pi was working; resume to continue";
@@ -464,11 +466,17 @@ export class SessionSupervisor {
   private readonly pendingControl = new Map<string, ControlState>();
 
   private readonly signIns: McpSignIns;
+  private readonly providerSignIns: ProviderSignIns;
 
   constructor(opts: SupervisorOptions) {
     this.opts = opts;
     this.db = opts.db;
     this.link = opts.link;
+    this.providerSignIns = new ProviderSignIns({
+      piBin: opts.piBin,
+      env: opts.env,
+      log: opts.log,
+    });
     this.signIns = new McpSignIns({
       piBin: opts.piBin,
       env: opts.env,
@@ -2081,6 +2089,33 @@ export class SessionSupervisor {
     return this.signIns.complete(c.sessionId, c.flowId, c.redirectUrl);
   }
 
+  /** Pi's model providers on this host, and whether each has a sign-in. */
+  providers() {
+    return this.providerSignIns.providers();
+  }
+
+  /** Sign in to a model provider through Pi's own login, in a helper process. */
+  async providerSignIn(c: {
+    op: "start" | "status" | "answer" | "cancel";
+    providerId?: string;
+    method?: "oauth" | "api_key";
+    flowId?: string;
+    promptId?: string;
+    value?: string;
+  }): Promise<ProviderSignIn> {
+    if (c.op === "start") {
+      if (!c.providerId || !c.method)
+        throw new PiFiError("invalid_request", "providerId and method are required");
+      return this.providerSignIns.start({ providerId: c.providerId, method: c.method });
+    }
+    if (!c.flowId) throw new PiFiError("invalid_request", "flowId is required");
+    if (c.op === "status") return this.providerSignIns.status(c.flowId);
+    if (c.op === "cancel") return this.providerSignIns.cancel(c.flowId);
+    if (!c.promptId || c.value === undefined)
+      throw new PiFiError("invalid_request", "promptId and value are required");
+    return this.providerSignIns.answer(c.flowId, c.promptId, c.value);
+  }
+
   /** The helper saved the tokens: have the session's Pi reconnect the server. */
   private async reconnectAfterSignIn(sessionId: string, server: string): Promise<void> {
     try {
@@ -2225,6 +2260,7 @@ export class SessionSupervisor {
   async stopAll(opts: { terminals?: "detach" | "stop" } = {}): Promise<void> {
     this.closing = true;
     await this.signIns.closeAll();
+    this.providerSignIns.shutdown();
     await Promise.allSettled(
       [...this.live.values()].map(async (l) => {
         const ms = l.ms;

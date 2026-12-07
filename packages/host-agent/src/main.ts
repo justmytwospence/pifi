@@ -14,6 +14,7 @@ import {
   PI_KEYMAP_FEATURE,
   PROJECT_SETTINGS_FEATURE,
   PROTOCOL_VERSION,
+  PROVIDER_SIGN_IN_FEATURE,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
 } from "@pifi/protocol";
@@ -234,6 +235,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         QUEUE_CLEAR_FEATURE,
         MCP_FEATURE,
         MCP_SIGN_IN_FEATURE,
+        PROVIDER_SIGN_IN_FEATURE,
         GIT_LOG_FEATURE,
         GIT_GRAPH_FEATURE,
         FILE_INDEX_FEATURE,

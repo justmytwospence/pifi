@@ -233,6 +233,93 @@ export const McpSignIn = z.object({
   message: z.string().max(500).nullable(),
 });
 export type McpSignIn = z.infer<typeof McpSignIn>;
+
+const ProviderId = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/);
+const ProviderFlowId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const ProviderAuthMethod = z.enum(["oauth", "api_key"]);
+export type ProviderAuthMethod = z.infer<typeof ProviderAuthMethod>;
+/** A model provider on a host, as Pi knows it (`providerSignIn.v1`). */
+export const ProviderInfo = z.object({
+  id: ProviderId,
+  name: z.string().max(200),
+  /** Account sign-in (OAuth) is available. */
+  oauth: z.boolean(),
+  /** API key entry is available. */
+  apiKey: z.boolean(),
+  configured: z.boolean(),
+  /** Where the credential comes from: stored, environment, ... (Pi's AuthStatus.source). */
+  source: z.string().max(64).nullable(),
+});
+export type ProviderInfo = z.infer<typeof ProviderInfo>;
+export const ProviderList = z.object({ providers: z.array(ProviderInfo).max(200) });
+export type ProviderList = z.infer<typeof ProviderList>;
+export const ProviderSignInStep = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("auth_url"),
+    url: z.string().max(8192),
+    instructions: z.string().max(1000).nullable(),
+  }),
+  z.object({
+    kind: z.literal("device_code"),
+    userCode: z.string().max(64),
+    verificationUri: z.string().max(2048),
+  }),
+  z.object({
+    kind: z.literal("info"),
+    message: z.string().max(1000),
+    links: z
+      .array(z.object({ url: z.string().max(2048), label: z.string().max(200).nullable() }))
+      .max(10),
+  }),
+  z.object({ kind: z.literal("progress"), message: z.string().max(1000) }),
+]);
+export type ProviderSignInStep = z.infer<typeof ProviderSignInStep>;
+export const ProviderSignInPrompt = z.object({
+  id: z.string().regex(/^p[0-9]{1,6}$/),
+  type: z.enum(["text", "secret", "select", "manual_code"]),
+  message: z.string().max(1000),
+  placeholder: z.string().max(200).nullable(),
+  options: z
+    .array(
+      z.object({
+        id: z.string().max(200),
+        label: z.string().max(200),
+        description: z.string().max(500).nullable(),
+      }),
+    )
+    .max(50)
+    .nullable(),
+});
+export type ProviderSignInPrompt = z.infer<typeof ProviderSignInPrompt>;
+export const ProviderSignInState = z.enum([
+  "starting",
+  "waiting",
+  "signed_in",
+  "failed",
+  "cancelled",
+]);
+export type ProviderSignInState = z.infer<typeof ProviderSignInState>;
+/** One provider sign-in the host runs in a helper process (`providerSignIn.v1`). */
+export const ProviderSignIn = z.object({
+  flowId: ProviderFlowId,
+  providerId: ProviderId,
+  providerName: z.string().max(200),
+  method: ProviderAuthMethod,
+  state: ProviderSignInState,
+  /** Newest last, at most 20. */
+  steps: z.array(ProviderSignInStep).max(20),
+  prompt: ProviderSignInPrompt.nullable(),
+  message: z.string().max(1000).nullable(),
+});
+export type ProviderSignIn = z.infer<typeof ProviderSignIn>;
+export const ProviderSignInStartRequest = z.object({
+  providerId: ProviderId,
+  method: ProviderAuthMethod,
+});
+export const ProviderSignInAnswerRequest = z.object({
+  promptId: ProviderSignInPrompt.shape.id,
+  value: z.string().max(8192),
+});
 export const SessionTreeResult = z.object({ rows: z.array(TreeRow) });
 export const BranchRequest = z.object({
   entryId: z.string().nullable(),

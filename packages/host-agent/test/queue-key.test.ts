@@ -98,6 +98,7 @@ describe("read-only and checkout lanes", () => {
         checkout: { commonDir: "/r/.git", root: "/r" },
         file: "tool-gate.json",
       },
+      { type: "host.providers" },
     ];
     expect(new Set(reads.map((c) => c.type))).toEqual(READ_ONLY_COMMANDS);
     for (const c of reads) expect(queueKey(c)).toBeNull();
@@ -140,5 +141,15 @@ describe("read-only and checkout lanes", () => {
         force: { dirty: false, unmerged: false },
       }),
     ).toBe("checkout:/r");
+  });
+});
+
+describe("provider sign-in commands", () => {
+  it("reads providers without queueing and serializes sign-in steps on one lane", () => {
+    expect(READ_ONLY_COMMANDS.has("host.providers")).toBe(true);
+    expect(queueKey({ type: "host.providers" })).toBeNull();
+    expect(queueKey({ type: "host.providerSignIn", op: "status", flowId: "f1" })).toBe(
+      "providerSignIn",
+    );
   });
 });

@@ -163,6 +163,27 @@ export const HostCommand = z.discriminatedUnion("type", [
       .optional(),
     redirectUrl: z.string().max(4096).optional(),
   }),
+  /** `providerSignIn.v1`: Pi's model providers and their sign-in status on this host. */
+  z.object({ type: z.literal("host.providers") }),
+  /** `providerSignIn.v1`: Pi's provider login in a helper process, driven step by step. */
+  z.object({
+    type: z.literal("host.providerSignIn"),
+    op: z.enum(["start", "status", "answer", "cancel"]),
+    providerId: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]{1,64}$/)
+      .optional(),
+    method: z.enum(["oauth", "api_key"]).optional(),
+    flowId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
+    promptId: z
+      .string()
+      .regex(/^p[0-9]{1,6}$/)
+      .optional(),
+    value: z.string().max(8192).optional(),
+  }),
   z.object({
     type: z.literal("session.branch"),
     sessionId: z.string(),
