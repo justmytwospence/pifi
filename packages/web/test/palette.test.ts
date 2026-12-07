@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { emptyQueryItems, rankItems, scoreMatch } from "../src/features/palette/match";
+import {
+  emptyQueryItems,
+  groupResults,
+  matchRanges,
+  rankItems,
+  scoreMatch,
+} from "../src/features/palette/match";
 import type { PaletteItem } from "../src/features/palette/registry";
 import {
   horizontalNavigationDelta,
@@ -23,6 +29,42 @@ describe("scoreMatch", () => {
     expect(scoreMatch("ogi", "Fix login")).toBe(40);
     expect(scoreMatch("flg", "Fix login")).toBe(20);
     expect(scoreMatch("zzz", "Fix login")).toBe(0);
+  });
+});
+
+describe("matchRanges", () => {
+  it("marks what each tier matched", () => {
+    expect(matchRanges("fix", "Fix login")).toEqual([[0, 3]]);
+    expect(matchRanges("log fix", "Fix login")).toEqual([
+      [0, 3],
+      [4, 7],
+    ]);
+    expect(matchRanges("ogi", "Fix login")).toEqual([[5, 8]]);
+    expect(matchRanges("flg", "Fix login")).toEqual([
+      [0, 1],
+      [4, 5],
+      [6, 7],
+    ]);
+    expect(matchRanges("zzz", "Fix login")).toEqual([]);
+    expect(matchRanges("  ", "x")).toEqual([]);
+  });
+
+  it("agrees with scoreMatch about whether anything matched", () => {
+    for (const q of ["fix", "log fix", "ogi", "flg", "zzz"])
+      expect(matchRanges(q, "Fix login").length > 0).toBe(scoreMatch(q, "Fix login") > 0);
+  });
+});
+
+describe("groupResults", () => {
+  it("sections by group in order of first appearance", () => {
+    const s1 = item("s1", "a");
+    const a1 = item("a1", "b", { group: "Actions" });
+    const s2 = item("s2", "c");
+    expect(groupResults([s1, a1, s2])).toEqual([
+      { label: "Sessions", items: [s1, s2] },
+      { label: "Actions", items: [a1] },
+    ]);
+    expect(groupResults([])).toEqual([]);
   });
 });
 

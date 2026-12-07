@@ -63,3 +63,60 @@ export function emptyQueryItems(
     { label: "Extensions", items: items.filter((i) => i.group === "Extensions") },
   ].filter((s) => s.items.length > 0);
 }
+
+const WORD = /[a-z0-9]/;
+
+function mergeRanges(ranges: [number, number][]): [number, number][] {
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const [start, end] of sorted) {
+    const last = out[out.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
+}
+
+/** Character ranges [start, end) of `text` that `query` matched, by the same tiers as scoreMatch. */
+export function matchRanges(query: string, text: string): [number, number][] {
+  const q = query.trim().toLowerCase();
+  const t = text.toLowerCase();
+  if (!q) return [];
+  if (t.trim() === q || t.startsWith(q)) return [[0, q.length]];
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const found: [number, number][] = [];
+  for (const tok of tokens) {
+    let at = -1;
+    for (let i = 0; i < t.length; i++) {
+      if (WORD.test(t[i]!) && (i === 0 || !WORD.test(t[i - 1]!)) && t.startsWith(tok, i)) {
+        at = i;
+        break;
+      }
+    }
+    if (at < 0) break;
+    found.push([at, at + tok.length]);
+  }
+  if (found.length === tokens.length) return mergeRanges(found);
+  const idx = t.indexOf(q);
+  if (idx >= 0) return [[idx, idx + q.length]];
+  const chars: [number, number][] = [];
+  let k = 0;
+  for (let i = 0; i < t.length && k < q.length; i++) {
+    if (t[i] === q[k]) {
+      chars.push([i, i + 1]);
+      k++;
+    }
+  }
+  return k === q.length ? mergeRanges(chars) : [];
+}
+
+/** Ranked results split into sections by group, in the order each group first appears. */
+export function groupResults(items: PaletteItem[]): { label: string; items: PaletteItem[] }[] {
+  const sections: { label: string; items: PaletteItem[] }[] = [];
+  for (const item of items) {
+    const section = sections.find((s) => s.label === item.group);
+    if (section) section.items.push(item);
+    else sections.push({ label: item.group, items: [item] });
+  }
+  return sections;
+}

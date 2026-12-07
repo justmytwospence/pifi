@@ -1,10 +1,9 @@
 import { expect, isMobile, test } from "./support";
 
 test.describe("keyboard layers", () => {
-  test("Escape follows the top layer after focus drift and restores its opener", async ({
-    page,
-    signIn,
-  }) => {
+  test("Escape follows the top layer after focus drift and restores its opener", {
+    tag: "@smoke",
+  }, async ({ page, signIn }) => {
     await signIn();
     await page.goto("/code");
     const opener = page.getByRole("navigation", { name: "Primary" }).getByRole("link", {
@@ -24,8 +23,24 @@ test.describe("keyboard layers", () => {
 
     await page.keyboard.press("ControlOrMeta+k");
     await expect(palette).toBeVisible();
+    await page.keyboard.type("Boa");
+    await expect(search).toHaveValue("Boa");
+    // Desktop blur dismisses the palette. On touch, the onscreen keyboard can blur the field.
+    const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    if (coarse) {
+      await expect(palette).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
+    await expect(palette).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible();
+    await expect(search).toHaveValue("");
     // Deliberate focus drift outside the portal must not bypass Escape arbitration.
     await opener.focus();
+    // Typing still lands in the search.
+    await page.keyboard.type("Bo");
+    await expect(search).toHaveValue("Bo");
     await page.keyboard.press("Escape");
     await expect(palette).toHaveCount(0);
     await expect(opener).toBeFocused();
