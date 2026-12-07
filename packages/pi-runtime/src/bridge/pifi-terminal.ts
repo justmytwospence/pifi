@@ -24,11 +24,11 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
 import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from "./enroll.js";
-import { tryBridgeFingerprint } from "./fingerprint.js";
+import { freshBridgeCopy, tryBridgeFingerprint } from "./fingerprint.js";
 import { LineSplitter } from "./lines.js";
 import { mcpStateReporter } from "./mcp-state.js";
 import { createMessageDelivery } from "./message-delivery.js";
@@ -152,16 +152,47 @@ function restoreReloadDraft(c: any): void {
   }, 0);
 }
 
-export default function pifiTerminal(pi: any): void {
+/**
+ * A copy of the current build when it differs from the code this module loaded (a deploy since
+ * Pi started, then /reload), else null; a build that cannot be read counts as none.
+ */
+function freshCopy(): string | null {
+  if (FINGERPRINT === null) return null;
+  try {
+    return freshBridgeCopy(fileURLToPath(import.meta.url), FINGERPRINT);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `opts.fresh`: called by an older copy of this module that handed over to this one.
+ * `opts.stale`: the current build could not be loaded, so this older copy runs after all.
+ */
+export default function pifiTerminal(
+  pi: any,
+  opts?: { fresh?: boolean; stale?: boolean },
+): void | Promise<void> {
   const g = globalThis as any;
   if (g[LOADED]) return;
   const socketPath = process.env.PIFI_CONTROL_SOCKET;
-  // Inside a holder, only the copy the holder loaded with -e runs.
-  if (socketPath && !isCopy(process.env.PIFI_TERMINAL_EXTENSION)) return;
+  // Inside a holder, only the copy the holder loaded with -e runs (or the fresh copy it hands to).
+  if (socketPath && !opts?.fresh && !isCopy(process.env.PIFI_TERMINAL_EXTENSION)) return;
   const enrollDir = socketPath
     ? null
     : enrollRuntimeDir(process.env, process.stdin.isTTY === true && process.stdout.isTTY === true);
   if (!socketPath && !enrollDir) return;
+  // Node keeps the module Pi first loaded, so a reload hands over to the current build.
+  const fresh = opts?.fresh || opts?.stale ? null : freshCopy();
+  if (fresh) {
+    return import(pathToFileURL(fresh).href).then(
+      (mod) =>
+        typeof mod.default === "function"
+          ? mod.default(pi, { fresh: true })
+          : pifiTerminal(pi, { stale: true }),
+      () => pifiTerminal(pi, { stale: true }),
+    );
+  }
   g[LOADED] = true;
   /** A SIGHUP/SIGTERM that started Pi's shutdown: the terminal went away, not a quit. */
   let shutdownSignal: string | null = null;
@@ -235,6 +266,8 @@ export default function pifiTerminal(pi: any): void {
       })(),
       toolPolicy,
       resourceSnapshot: snapshotRegistered,
+      // A reload loads the current build (freshFactory), so it picks up PiFi updates.
+      freshReload: true,
     }),
     policyRequired: process.env.PIFI_POLICY_REQUIRED === "1",
   });

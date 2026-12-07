@@ -19,6 +19,8 @@ export const BridgeCapabilities = z.object({
   editorDraftGuard: z.boolean(),
   toolPolicy: z.boolean(),
   resourceSnapshot: z.boolean().optional(),
+  /** A reload loads the current PiFi build, not the code Pi first loaded. Older bridges omit it. */
+  freshReload: z.boolean().optional(),
 });
 export type BridgeCapabilities = z.infer<typeof BridgeCapabilities>;
 export const BridgeHello = z.object({
