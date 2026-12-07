@@ -3,7 +3,7 @@ import { Brain, Check, ChevronDown, Cpu, Shrink } from "lucide-react";
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Overlay";
-import { Popover } from "../../components/ui/Popover";
+import { Popover, type PopoverTriggerProps } from "../../components/ui/Popover";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Spinner } from "../../components/ui/Spinner";
 import { ErrorState, LoadingState } from "../../components/ui/states";
@@ -481,6 +481,21 @@ export function EffortControl({
     title: `Effort: ${draft.level}`,
     className: "shrink-0 capitalize",
   };
+  // A phone gets a half sheet, like the model picker beside it: a popover there gets clipped.
+  if (mobile)
+    return (
+      <>
+        <ControlPill
+          {...pill}
+          onClick={() => change(true)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+        />
+        <Sheet open={open} onClose={() => change(false)} title="Effort">
+          <EffortSlider levels={levels} level={draft.level} onChange={draft.setLevel} large />
+        </Sheet>
+      </>
+    );
   return (
     <Popover
       open={open}
@@ -489,10 +504,9 @@ export function EffortControl({
       align="start"
       label="Effort"
       className="w-72"
-      fitViewport={mobile}
       trigger={(p) => <ControlPill {...p} {...pill} />}
     >
-      <EffortSlider levels={levels} level={draft.level} onChange={draft.setLevel} large={mobile} />
+      <EffortSlider levels={levels} level={draft.level} onChange={draft.setLevel} large={false} />
     </Popover>
   );
 }
@@ -533,6 +547,111 @@ export function ContextRing({
     stats?.costUsd != null ? `$${stats.costUsd.toFixed(2)}` : null,
   ].filter((x): x is string => x !== null);
   const heading = "text-xs font-medium text-muted";
+  const trigger = (p: RingTriggerProps) => (
+    <button
+      type="button"
+      {...p}
+      data-testid="context-ring"
+      aria-label={
+        session.compacting
+          ? "Context compacting"
+          : meter.percent === null
+            ? "Context use not known yet"
+            : `Context ${meter.label} used`
+      }
+      title={session.compacting ? meter.detail : `Context ${meter.label} used · ${meter.detail}`}
+      className={cn(
+        "tap relative inline-flex h-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text",
+        showPercent ? "gap-1.5 px-2 text-xs font-semibold tabular-nums" : "w-8",
+      )}
+    >
+      {session.compacting ? (
+        <Spinner className="size-4" />
+      ) : (
+        <svg viewBox="0 0 20 20" aria-hidden className={cn("size-4 shrink-0 -rotate-90", tone)}>
+          <circle
+            cx="10"
+            cy="10"
+            r="7"
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity="0.25"
+            strokeWidth="2.5"
+          />
+          {/* An empty context draws no arc: a round cap alone reads as a spinner. */}
+          {pct > 0 && (
+            <circle
+              cx="10"
+              cy="10"
+              r="7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - pct / 100)}
+            />
+          )}
+        </svg>
+      )}
+      {showPercent && !session.compacting && meter.percent !== null && (
+        <span className={tone}>{meter.label}</span>
+      )}
+    </button>
+  );
+  const body = (
+    <div className="flex min-w-0 flex-col gap-3 text-sm">
+      <section>
+        <h3 className={heading}>Context</h3>
+        <p className="tabular-nums">
+          {session.compacting
+            ? "Compacting…"
+            : meter.percent === null
+              ? "Not known yet"
+              : `${meter.label} used`}
+        </p>
+        <p className="text-xs text-muted">{meter.detail}</p>
+      </section>
+      {spent.length > 0 && (
+        <section>
+          <h3 className={heading}>This session</h3>
+          <p className="text-xs text-muted tabular-nums">{spent.join(" · ")}</p>
+        </section>
+      )}
+
+      <div>
+        <Button
+          size="sm"
+          icon={<Shrink className="size-3.5" />}
+          disabled={!!hint}
+          onClick={() => {
+            setOpen(false);
+            codeApi.compact(session.id).then(
+              () => toast.success("Compacting context"),
+              (e) => toast.error(errorMessage(e)),
+            );
+          }}
+        >
+          Compact now
+        </Button>
+        {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+      </div>
+    </div>
+  );
+  // A phone gets a half sheet: a popover from the scrolling status footer gets clipped.
+  if (mobile)
+    return (
+      <>
+        {trigger({
+          onClick: () => setOpen(true),
+          "aria-haspopup": "dialog",
+          "aria-expanded": open,
+        })}
+        <Sheet open={open} onClose={() => setOpen(false)} title="Context">
+          {body}
+        </Sheet>
+      </>
+    );
   return (
     <Popover
       open={open}
@@ -541,102 +660,15 @@ export function ContextRing({
       align="end"
       label="Context"
       className="w-72"
-      fitViewport={mobile}
-      trigger={(p) => (
-        <button
-          type="button"
-          {...p}
-          data-testid="context-ring"
-          aria-label={
-            session.compacting
-              ? "Context compacting"
-              : meter.percent === null
-                ? "Context use not known yet"
-                : `Context ${meter.label} used`
-          }
-          title={
-            session.compacting ? meter.detail : `Context ${meter.label} used · ${meter.detail}`
-          }
-          className={cn(
-            "tap relative inline-flex h-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text",
-            showPercent ? "gap-1.5 px-2 text-xs font-semibold tabular-nums" : "w-8",
-          )}
-        >
-          {session.compacting ? (
-            <Spinner className="size-4" />
-          ) : (
-            <svg viewBox="0 0 20 20" aria-hidden className={cn("size-4 shrink-0 -rotate-90", tone)}>
-              <circle
-                cx="10"
-                cy="10"
-                r="7"
-                fill="none"
-                stroke="currentColor"
-                strokeOpacity="0.25"
-                strokeWidth="2.5"
-              />
-              {/* An empty context draws no arc: a round cap alone reads as a spinner. */}
-              {pct > 0 && (
-                <circle
-                  cx="10"
-                  cy="10"
-                  r="7"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={circumference * (1 - pct / 100)}
-                />
-              )}
-            </svg>
-          )}
-          {showPercent && !session.compacting && meter.percent !== null && (
-            <span className={tone}>{meter.label}</span>
-          )}
-        </button>
-      )}
+      trigger={trigger}
     >
-      <div className="flex min-w-0 flex-col gap-3 text-sm">
-        <section>
-          <h3 className={heading}>Context</h3>
-          <p className="tabular-nums">
-            {session.compacting
-              ? "Compacting…"
-              : meter.percent === null
-                ? "Not known yet"
-                : `${meter.label} used`}
-          </p>
-          <p className="text-xs text-muted">{meter.detail}</p>
-        </section>
-        {spent.length > 0 && (
-          <section>
-            <h3 className={heading}>This session</h3>
-            <p className="text-xs text-muted tabular-nums">{spent.join(" · ")}</p>
-          </section>
-        )}
-
-        <div>
-          <Button
-            size="sm"
-            icon={<Shrink className="size-3.5" />}
-            disabled={!!hint}
-            onClick={() => {
-              setOpen(false);
-              codeApi.compact(session.id).then(
-                () => toast.success("Compacting context"),
-                (e) => toast.error(errorMessage(e)),
-              );
-            }}
-          >
-            Compact now
-          </Button>
-          {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
-        </div>
-      </div>
+      {body}
     </Popover>
   );
 }
+
+type RingTriggerProps = Omit<PopoverTriggerProps, "ref" | "aria-controls"> &
+  Partial<Pick<PopoverTriggerProps, "ref" | "aria-controls">>;
 
 /** Step to the next effort level of the session's model (the keyboard's cycle key). */
 export async function cycleThinking(session: Session): Promise<void> {
