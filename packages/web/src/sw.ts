@@ -55,7 +55,7 @@ self.addEventListener("push", (event) => {
   const p = parsePushData(event.data);
   event.waitUntil(
     (async () => {
-      if (p.type === "clear") await clearTag(p.tag);
+      if (p.type === "clear") await clearTag(p.tag, p.reason);
       else {
         await self.registration.showNotification(p.title, {
           body: p.body,
@@ -93,14 +93,18 @@ async function updateBadge(count: number | undefined): Promise<void> {
  * otherwise we replace the notification with a silent "Resolved" one under the same tag, which
  * the app closes when it returns to the foreground.
  */
-async function clearTag(tag: string): Promise<void> {
+async function clearTag(tag: string, reason?: "resolved" | "seen"): Promise<void> {
   const open = await self.registration.getNotifications({ tag });
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (windows.some((c) => c.visibilityState === "visible")) {
     for (const n of open) n.close();
     return;
   }
-  const n = resolvedNotice(tag, open[0] ? { title: open[0].title, data: open[0].data } : null);
+  const n = resolvedNotice(
+    tag,
+    open[0] ? { title: open[0].title, data: open[0].data } : null,
+    reason,
+  );
   await self.registration.showNotification(n.title, {
     ...n.options,
     icon: ICON,

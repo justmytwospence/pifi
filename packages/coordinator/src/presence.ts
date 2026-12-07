@@ -135,6 +135,26 @@ export class PresenceService {
     return false;
   }
 
+  /**
+   * The latest input, within the away time, while a foreground client shows the session (for a
+   * terminal focus report, a computer's input); null when nobody is looking at it now. A wait that
+   * began at or before this has been seen.
+   */
+  seenAt(sessionId: string, now = this.store.now().getTime()): number | null {
+    const away = this.awayAfterMs();
+    const desktop = this.desktopActiveAt();
+    let best: number | null = null;
+    for (const { row } of this.rows()) {
+      if (row.viewingSessionId !== sessionId) continue;
+      if (row.foregroundUntil === null || Date.parse(row.foregroundUntil) <= now) continue;
+      const raw = row.interactedAt ? Date.parse(row.interactedAt) : desktop;
+      if (raw === null || Number.isNaN(raw) || now - raw > away) continue;
+      const at = Math.min(raw, now);
+      if (best === null || at > best) best = at;
+    }
+    return best;
+  }
+
   /** The next moment `isAtDesktop` or `isViewed` can change by the clock alone. */
   nextChangeAt(now = this.store.now().getTime()): number | null {
     const away = this.awayAfterMs();

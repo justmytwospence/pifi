@@ -11,6 +11,8 @@ import type { PushService } from "../push.js";
 
 export const RETRY_AFTER_MS = 60_000;
 const BASELINE_KEY = "notifications.baseline";
+/** Notice tag -> the notice id someone has seen on a device; persists until the notice ends. */
+const SEEN_KEY = "notifications.seen";
 
 const WATCHED_EVENTS = new Set([
   "session.updated",
@@ -32,8 +34,10 @@ function digest(n: Notice): string {
  * push subscription, updated in place and cleared when the wait ends. It compares what each
  * subscription should show with what it last received (`notification_deliveries`) and sends the
  * difference. Desktops always receive; phones and tablets only while nobody is at a desktop, and
- * nothing new for a session someone is watching. A held notice is re-evaluated by one timer, set
- * for the moment presence would change by the clock alone.
+ * nothing new for a session someone is watching. A notice seen on any device (the session open in
+ * the foreground with input after the wait began) is cleared everywhere and not sent again until a
+ * new wait replaces it. A held notice is re-evaluated by one timer, set for the moment presence
+ * would change by the clock alone.
  */
 export class NotificationReconciler {
   private unsubscribe: (() => void)[] = [];
@@ -131,6 +135,15 @@ export class NotificationReconciler {
     const viewed = (n: Notice) => n.sessionId !== null && presence.isViewed(n.sessionId, now);
     const tags = new Set(all.map((n) => n.tag));
 
+    const stored = store.getSetting<Record<string, string>>(SEEN_KEY, {});
+    const seenIds: Record<string, string> = {};
+    for (const n of all) {
+      const at = n.sessionId === null ? null : presence.seenAt(n.sessionId, now);
+      if (stored[n.tag] === n.id || (at !== null && at >= Date.parse(n.at))) seenIds[n.tag] = n.id;
+    }
+    if (JSON.stringify(seenIds) !== JSON.stringify(stored)) store.setSetting(SEEN_KEY, seenIds);
+    const seen = (n: Notice) => seenIds[n.tag] === n.id;
+
     const delivered = new Map<string, Map<string, { noticeId: string; digest: string }>>();
     for (const r of store.listDeliveries()) {
       const m = delivered.get(r.endpoint) ?? new Map();
@@ -162,6 +175,14 @@ export class NotificationReconciler {
         for (const n of all) {
           if (!ok) break;
           const row = rows.get(n.tag);
+          if (seen(n)) {
+            if (row) {
+              ok = await send({ type: "clear", tag: n.tag, badge, reason: "seen" }, () =>
+                store.deleteDelivery(sub.endpoint, n.tag),
+              );
+            }
+            continue;
+          }
           const d = digest(n);
           const base = {
             type: "show" as const,

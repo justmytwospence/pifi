@@ -33,6 +33,15 @@ describe("parsePushData timestamp and badge", () => {
       tag: "x",
       badge: 0,
     });
+    expect(parsePushData(json({ type: "clear", tag: "x", reason: "seen" }))).toEqual({
+      type: "clear",
+      tag: "x",
+      reason: "seen",
+    });
+    expect(parsePushData(json({ type: "clear", tag: "x", reason: "other" }))).toEqual({
+      type: "clear",
+      tag: "x",
+    });
     expect(
       parsePushData(
         json({
@@ -109,6 +118,13 @@ describe("resolvedNotice", () => {
       body: "Pick a fruit no longer needs you.",
       data: { url: "/code/ses_1", resolved: true },
     });
+  });
+
+  it("says the session was seen elsewhere for a seen clear", () => {
+    const n = resolvedNotice("ses_1", { title: "Pick a fruit", data: null }, "seen");
+    expect(n.title).toBe("Seen");
+    expect(n.options.body).toBe("Pick a fruit was seen on another device.");
+    expect(n.options.data).toEqual({ url: "/attention", resolved: true });
   });
 
   it("falls back to /attention without a previous notification", () => {

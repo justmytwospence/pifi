@@ -20,7 +20,8 @@ A session with several waits shows the most urgent (the order above). Task sessi
 - **Phones and tablets** receive them only once no computer has seen your input for the **away time**: Settings › Notifications › "Notify phones and tablets after" (default 5 minutes, shared by your devices).
 - Input on a computer means the web app's own keyboard, pointer and touch, and on a Mac the host agent's system-wide input idle time, so working in herdr, an editor or any other app counts. Other systems fall back to the web app's input.
 - A held notification is sent when presence changes: when you step away, or when you stop watching the session.
-- Nothing new is sent for a session you are watching (open in a visible tab or focused in herdr or tmux, with input within the away time). One already delivered stays until the wait ends, and the app closes it when you open the session.
+- Nothing new is sent for a session you are watching (open in a visible tab or focused in herdr or tmux, with input within the away time).
+- Once you have seen a session on any device (watching it, with input after the wait began), its notification clears on every device, even if the wait itself (a question, a review) is still open, and it is not sent again until a new wait replaces it. The Attention page and the badges still count it.
 
 Each device reports whether it is a phone or a desktop (from its user agent) every time it connects, so an Android browser tab is treated as a phone and an installed desktop app as a computer.
 
@@ -36,4 +37,4 @@ Quiet hours and hidden previews are the operating system's: use Focus or Do Not 
 
 ## Best effort
 
-Delivery, replacement and clearing depend on each platform. On iOS a clear cannot be silent, so a notification that ends while the app is closed turns into a quiet "Resolved" note that the app removes when it next opens. Pushes queued for an offline device collapse into the newest one per session.
+Delivery, replacement and clearing depend on each platform. On iOS a clear cannot be silent, so a notification that ends while the app is closed turns into a quiet "Resolved" (or "Seen") note that the app removes when it next opens. Pushes queued for an offline device collapse into the newest one per session.

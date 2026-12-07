@@ -252,6 +252,38 @@ describe("notification reconciler", () => {
     await h.close();
   });
 
+  it("seeing a session on one device clears its notification everywhere until a new wait", async () => {
+    const { sent, devices, router } = await setup();
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toHaveLength(4);
+    sent.length = 0;
+    // Open in the foreground but untouched since before the question: not seen yet.
+    presence(devices.laptop.deviceId, { interactedAgoMs: 60_000, viewing: "ses_n" });
+    await router.reconcile();
+    expect(sent).toHaveLength(0);
+    t!.clock.advance(1000);
+    presence(devices.laptop.deviceId, { interactedAgoMs: 0, viewing: "ses_n" });
+    await router.reconcile();
+    expect(sent.map((s) => s.payload)).toEqual(
+      Array(4).fill({ type: "clear", tag: "session-ses_n", badge: 1, reason: "seen" }),
+    );
+    expect(t!.c.store.listDeliveries()).toEqual([]);
+    // Looking away does not bring it back, nor do edits to the same wait.
+    sent.length = 0;
+    presence(devices.laptop.deviceId, { interactedAgoMs: 0 });
+    t!.clock.advance(10 * 60_000);
+    raiseQuestion("Pick a different database");
+    await router.reconcile();
+    expect(sent).toHaveLength(0);
+    // A new question notifies again.
+    t!.c.attention.resolve({ sessionId: "ses_n" });
+    raiseQuestion("Second question", "int_2");
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone", "phone"]);
+    expect(t!.c.store.getSetting("notifications.seen", null)).toEqual({});
+  });
+
   it("does not send what began before the subscription or the baseline", async () => {
     const { sent, router } = await setup();
     raiseQuestion();

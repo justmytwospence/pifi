@@ -33,7 +33,12 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
   const num = (x: unknown): number | undefined => (typeof x === "number" ? x : undefined);
   if (v?.type === "clear" && isString(v.tag)) {
     const badge = num(v.badge);
-    return { type: "clear", tag: v.tag, ...(badge === undefined ? {} : { badge }) };
+    return {
+      type: "clear",
+      tag: v.tag,
+      ...(badge === undefined ? {} : { badge }),
+      ...(v.reason === "seen" ? { reason: "seen" as const } : {}),
+    };
   }
   if (
     v?.type === "show" &&
@@ -60,12 +65,18 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
  * The silent replacement for a cleared notification when no window is visible: it updates the
  * notification in place under the same tag (no sound) so the push is still user-visible.
  */
-export function resolvedNotice(tag: string, prev: { title: string; data: unknown } | null) {
+export function resolvedNotice(
+  tag: string,
+  prev: { title: string; data: unknown } | null,
+  reason: "resolved" | "seen" = "resolved",
+) {
   const url = (prev?.data as { url?: unknown } | null)?.url;
+  const what = prev?.title ?? "A PiFi item";
   return {
-    title: "Resolved",
+    title: reason === "seen" ? "Seen" : "Resolved",
     options: {
-      body: prev?.title ? `${prev.title} no longer needs you.` : "A PiFi item no longer needs you.",
+      body:
+        reason === "seen" ? `${what} was seen on another device.` : `${what} no longer needs you.`,
       tag,
       silent: true,
       renotify: false,

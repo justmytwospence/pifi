@@ -598,6 +598,8 @@ export const PushPayload = z.union([
   z.object({
     type: z.literal("clear"),
     tag: z.string(),
+    /** Why it cleared: the wait ended (default), or the session was seen on another device. */
+    reason: z.enum(["resolved", "seen"]).optional(),
     badge: z.number().int().nonnegative().optional(),
   }),
 ]);
