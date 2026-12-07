@@ -698,6 +698,35 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     return get(s.id);
   });
 
+  /** Quit Pi and resume it, so it loads this host's PiFi (the fix for an outdated Pi). */
+  app.post("/api/sessions/:id/restart", async (req) => {
+    const s = get(idOf(req));
+    requireWritableSession(s);
+    requireConnected(ctx, s.hostId);
+    if (s.external) {
+      throw new PiFiError(
+        "invalid_request",
+        "PiFi cannot restart a Pi you started. Quit it and start it again in its terminal.",
+      );
+    }
+    if (!s.nativeHandle) {
+      throw new PiFiError(
+        "native_session_missing",
+        "This session has no native Pi session to resume",
+      );
+    }
+    if (s.runtime === "running" || s.runtime === "waiting_input")
+      throw new PiFiError("conflict", "Wait for the run to finish before restarting Pi");
+    if (LIVE_RUNTIMES.includes(s.runtime)) {
+      await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
+    }
+    const stopped = get(s.id);
+    if (LIVE_RUNTIMES.includes(stopped.runtime))
+      throw new PiFiError("conflict", "Pi did not stop; try again");
+    await resumeSession(stopped);
+    return get(s.id);
+  });
+
   app.post("/api/sessions/:id/cache-alert", async (req) => {
     const s = get(idOf(req));
     const body = parse(CacheAlertRequest, req.body);

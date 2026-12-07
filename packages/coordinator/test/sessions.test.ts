@@ -495,6 +495,40 @@ describe("sessions", () => {
     expect(creds.hostId).toBeTruthy();
   });
 
+  it("restarts a live Pi: stop, then resume", async () => {
+    await setup();
+    host!.handler = async (cmd) => {
+      if (cmd.type === "session.stop") {
+        await host!.event("session.updated", hostSession(cmd.sessionId, { runtime: "stopped" }));
+        return { runtime: "stopped" };
+      }
+      return gitHandler(cmd);
+    };
+    await host!.event("session.updated", hostSession("ses_r", { runtime: "idle" }));
+    const ok = await t!.admin("POST", "/api/sessions/ses_r/restart");
+    expect(ok.status).toBe(200);
+    const kinds = host!.commands.map((c) => c.command.type);
+    expect(kinds.lastIndexOf("session.stop")).toBeLessThan(kinds.lastIndexOf("session.start"));
+    const start = host!.commands.filter((c) => c.command.type === "session.start").at(-1)!
+      .command as HostCommandOf<"session.start">;
+    expect(start.nativeHandle).toEqual(hostSession("ses_r").nativeHandle);
+
+    await host!.event("session.updated", hostSession("ses_run", { runtime: "running" }));
+    expect((await t!.admin("POST", "/api/sessions/ses_run/restart")).status).toBe(409);
+
+    await host!.event(
+      "session.updated",
+      hostSession("ses_ext", { runtime: "idle", external: { client: "x" } }),
+    );
+    const ext = await t!.admin("POST", "/api/sessions/ses_ext/restart");
+    expect(ext.body.error.code).toBe("invalid_request");
+
+    const s = t!.c.store.sessions.require("ses_r");
+    t!.c.store.putSession({ ...s, id: "ses_nh", nativeHandle: null, runtime: "idle" });
+    const nh = await t!.admin("POST", "/api/sessions/ses_nh/restart");
+    expect(nh.body.error.code).toBe("native_session_missing");
+  });
+
   it("takeover without a run is refused; with a run it bumps controlRevision", async () => {
     await setup();
     await host!.event("session.updated", hostSession("ses_t", { runtime: "running" }));

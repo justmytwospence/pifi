@@ -63,6 +63,11 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the h
     expect(updated).toMatchObject({ runtime: "idle", terminal: true });
     // Pi loaded this build's extension: nothing to restart for.
     expect(h.agent.supervisor.managedSession(id)?.connectorStale).toBe(false);
+    await waitFor(
+      () => h.agent.supervisor.toSession(h.agent.supervisor.record(id)!).piRefresh === "reload",
+      10000,
+      "piRefresh reload",
+    );
 
     // Slash commands from a client run in the terminal session.
     const hi = await h.coord.ok<{ disposition: string }>({

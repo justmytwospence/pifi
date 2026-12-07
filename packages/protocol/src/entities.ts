@@ -500,6 +500,11 @@ export const Session = z.object({
    * restarting Pi picks up PiFi updates (host-owned). Older hosts omit it.
    */
   connectorStale: z.boolean().optional(),
+  /**
+   * How the host can bring this live Pi up to date (host-owned): reload its extensions, restart
+   * it (quit and resume), or only by hand (a Pi the user started). Null when not live. Older hosts omit it.
+   */
+  piRefresh: z.enum(["reload", "restart", "manual"]).nullable().optional().catch(null),
   /** Warn before the prompt cache expires; non-null means on (coordinator-owned). */
   cacheAlert: z
     .object({ ttlSec: z.number().int().min(60).max(86400).nullable(), warnedFor: Iso.nullable() })
@@ -511,6 +516,7 @@ export const Session = z.object({
   startedBy: z.object({ kind: z.literal("overseer"), sessionId: Id }).optional(),
 });
 export type Session = z.infer<typeof Session>;
+export type PiRefresh = NonNullable<Session["piRefresh"]>;
 
 export const ContinuationPolicy = z.discriminatedUnion("enabled", [
   z.object({ enabled: z.literal(false) }),

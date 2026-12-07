@@ -95,6 +95,7 @@ import {
   retiredMcpPanels,
 } from "./mcp-status.js";
 import type { MessageDeliveryBridge } from "./message-delivery.js";
+import { piRefreshOf } from "./pi-refresh.js";
 import {
   classifyToolSafety,
   collectToolPolicyContext,
@@ -1346,6 +1347,7 @@ export class SessionSupervisor {
 
   /** The Session entity as the host knows it (coordinator-owned fields are placeholders). */
   toSession(rec: HostSessionRecord): Session {
+    const ms = this.live.get(rec.id)?.ms;
     return {
       id: rec.id,
       title: rec.title,
@@ -1373,7 +1375,13 @@ export class SessionSupervisor {
       compacting: rec.compacting ?? false,
       promptCache: rec.promptCache ?? null,
       mcp: this.mcpOf(rec.id),
-      connectorStale: this.live.get(rec.id)?.ms?.connectorStale === true,
+      connectorStale: ms?.connectorStale === true,
+      piRefresh: piRefreshOf({
+        live: ms?.isAlive === true,
+        external: !!rec.external,
+        terminal: ms?.terminalSocket != null,
+        canReload: ms?.bridgeFeatures?.capabilities.resourceSnapshot === true,
+      }),
       lastAssistantText: rec.lastAssistantText,
       createdAt: rec.createdAt,
       terminal: rec.terminal != null && !rec.external,

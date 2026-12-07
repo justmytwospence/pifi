@@ -140,6 +140,7 @@ const HOST_SESSION_FIELDS = [
   "promptCache",
   "mcp",
   "connectorStale",
+  "piRefresh",
   "lastAssistantText",
   "adapterGeneration",
   "lastActivityAt",
