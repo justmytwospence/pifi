@@ -20,8 +20,10 @@ import { lastExchange } from "./lastExchange";
 import { askSuggestions } from "./suggestions";
 import { useAskPifi } from "./useAsk";
 
-/** The overview pages that get the corner pill. */
+/** The overview pages that get the corner pill on a wide screen. */
 const CORNER_PAGES = /^\/(board|attention|tasks|queue|automations)(\/|$)/;
+/** On a phone the bottom bar offers it everywhere but Ask PiFi's own page. */
+const ASK_PAGE = /^\/ask(\/|$)/;
 
 /** What the panel shows: the latest exchange, questions to ask, and a one-line composer. */
 export function AskPanel({
@@ -129,12 +131,12 @@ const setOpen = (open: boolean) => useAskDock.setState({ open });
 
 /**
  * A quiet "Ask PiFi" pill in the corner of the overview pages; it opens a compact panel. On a
- * phone the bottom bar draws the button instead (useAskDock), as a round button beside the tabs.
+ * phone the bottom bar draws the button instead (useAskDock), beside the tabs on every page.
  */
 export function AskCorner() {
   const { pathname } = useLocation();
   const mobile = useBreakpoint() === "mobile";
-  const onCornerPage = CORNER_PAGES.test(pathname);
+  const onCornerPage = mobile ? !ASK_PAGE.test(pathname) : CORNER_PAGES.test(pathname);
   const { state } = useOverseerState(onCornerPage);
   const open = useAskDock((s) => s.open);
   const panel = useRef<HTMLDivElement>(null);
