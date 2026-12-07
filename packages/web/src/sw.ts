@@ -12,11 +12,30 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null } | string>;
 };
 
+/**
+ * Files Caddy swaps for the dev build's under PIFI_WEB_FLAVOR=dev (deploy/web.Caddyfile). From
+ * the precache, dev.pifi and branch previews would show the main icons and name, so they always
+ * load from the network.
+ */
+const FLAVORED = new Set([
+  "icon.svg",
+  "apple-touch-icon.png",
+  "icon-192.png",
+  "icon-512.png",
+  "maskable-512.png",
+  "manifest.webmanifest",
+]);
+
+function unflavored(entry: { url: string } | string): boolean {
+  const url = typeof entry === "string" ? entry : entry.url;
+  return !FLAVORED.has(url.replace(/^\//, ""));
+}
+
 // Navigations never come from the precache: "/" would otherwise match the precached index.html
 // (directoryIndex) and every visit to the bare domain or the installed app's start URL would run
 // the previous build until a later reload. The network-first handler below serves navigations and
 // falls back to the precached shell only offline or on a server error.
-precacheAndRoute(self.__WB_MANIFEST, { directoryIndex: "", cleanURLs: false });
+precacheAndRoute(self.__WB_MANIFEST.filter(unflavored), { directoryIndex: "", cleanURLs: false });
 cleanupOutdatedCaches();
 
 self.addEventListener("install", () => {
