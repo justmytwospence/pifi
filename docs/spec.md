@@ -343,6 +343,7 @@ Desktop global rail: 64 pixels wide, labeled on expansion.
 
 Destinations:
 
+- Ask (Ask PiFi, the overseer; on desktop it sits at the top of the rail, above a divider, apart from the views of your work).
 - Sessions.
 - Board (branches).
 - Attention.
@@ -351,7 +352,7 @@ Destinations:
 - Automations.
 - Settings.
 
-Mobile bottom navigation: Sessions, Board, Attention, More by default; More contains Tasks, Queue, Automations, and Settings. The order of the destinations and which of them the bottom bar shows (one to four, beside More) are set per device, in Settings > This device > Navigation or with Edit on the More page: drag a page by its handle (or move it with the arrow keys); a page dropped into a full bar pushes the bar's last one under More. The desktop rail lists every destination in the same order. When Attention is under More, More shows its count.
+Mobile bottom navigation: Sessions, Board, Attention, Ask, More by default; More contains Tasks, Queue, Automations, and Settings. A device that stored its order before Ask PiFi existed finds it under More. The order of the destinations and which of them the bottom bar shows (one to four, beside More) are set per device, in Settings > This device > Navigation or with Edit on the More page: drag a page by its handle (or move it with the arrow keys); a page dropped into a full bar pushes the bar's last one under More. The desktop rail lists every destination in the same order. When Attention is under More, More shows its count.
 
 Hide bottom navigation while composing with the keyboard; preserve access through Back/header controls.
 
@@ -391,7 +392,7 @@ Desktop and phone share the same session list presentation (see [Session list](#
 
 View options choose one **Group by** dimension: None, Project, Host or Status. None has no headings; the others use headings with no nested groups. A heading folds its group (remembered per device); a folded group still shows the open session's row. Status headings are status pills; project headings show the project's avatar. Project headings offer New session; host headings show connectivity and offer Only this as a run-location filter shortcut. Status headings use each session's attention state; the catch-all is Other sessions. All rows share one left edge.
 
-**Sort by** is independent of grouping: Recent activity, Newest, Name or Status, with Needs input first unless turned off. Activity is the individual session's activity. Subagents are hidden unless Show subagents is on; then each is a peer row labeled Subagent. Rows show title, textual status, last activity and attention indicator. Show session details includes reported terminal information and, when not duplicated by a Host heading, host information. A row on an issue's branch shows `#N`; in a tracker's view, a session there only while live shows "No issue". The open session remains visible when excluded by scope, run location or status, marked with the reason; search and the subagent setting still apply. Retained rows do not increase counts, and the empty state appears above them when there are no matches.
+**Sort by** is independent of grouping: Recent activity, Newest, Name or Status, with Needs input first unless turned off. Activity is the individual session's activity. Subagents are hidden unless Show subagents is on; then each is a peer row labeled Subagent. Rows show title, textual status, last activity and attention indicator. Show session details includes reported terminal information and, when not duplicated by a Host heading, host information. A row on an issue's branch shows `#N`; in a tracker's view, a session there only while live shows "No issue". The open session remains visible when excluded by scope or run location, marked with the reason, but not by the Active or Needs input filters, which show only matching sessions; search and the subagent setting still apply. Retained rows do not increase counts, and the empty state appears above them when there are no matches.
 
 Both surfaces default to None / Recent activity / Active / details off, while honoring independently saved browser preferences. The header offers New session, a native Scope picker with Edit/New/reset items, search, Active / Needs input / Current / Archived with session counts (Archived shows none; it loads pages from the coordinator and searches there), and View options. Desktop keeps a directly focusable search field (including `/`); phone uses tap-to-open search and touch gestures. The command palette stays on Cmd/Ctrl+K. Controls adapt to the navigator's width without duplicating focusable elements.
 
@@ -665,6 +666,12 @@ Each item shows project/task/session, reason, age, and direct action. A pending 
 Resolving a question updates the same runtime interaction. Acknowledging a notification does not resolve the underlying task.
 
 Not filtered by the selected scope; says so while one is selected.
+
+### Ask PiFi
+
+Ask PiFi is the overseer session: one Pi session with no project that reads all of PiFi and acts only through PiFi. See [overseer.md](overseer.md).
+
+`/ask` shows its conversation with live chips: a link to a session or task renders as a chip with that entity's current state from PiFi, not the overseer's words. The side pane (a sheet behind Details on the phone) lists what is in play, its pending approvals (also in Attention), what wakes it, its standing instructions, its host, today's cost and wakes, and earlier conversations. New conversation starts a fresh Pi session. It never appears among sessions or on the Board; a session it started shows "Started from Ask PiFi", and a task it created "Created from Ask PiFi". In the command palette, `?` followed by a question asks it, with the current session or task attached as context ("Ask PiFi without context" leaves it out), and the answer shows in the palette, where it was asked: the reply streams with live chips, then offers rows to open what it mentions, review its approvals, ask a follow-up (Tab) or continue in Ask PiFi (Cmd+Enter). Reading it, on its page or in the palette, clears its dot; its replies never send push notifications. On Board, Attention, Tasks, Queue and Automations a small Ask PiFi pill sits in the bottom-right corner (above the tab bar on a phone); it opens a compact panel with the latest exchange, questions that fit the page and a composer. `?` alone in the palette suggests questions for the current page, and "New Ask PiFi conversation" starts a fresh one. Settings › Ask PiFi turns it on and chooses its host, profile, wake events and standing instructions.
 
 ### Queue
 

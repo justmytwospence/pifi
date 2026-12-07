@@ -3,7 +3,8 @@
 // They only ever touch the preview's copies, never the real files.
 //   coordinator <coordinator.db>              keep the copy from acting on its own: no push, dispatch
 //                                             paused, automations off, no session creation or
-//                                             worktree removal by projects
+//                                             worktree removal by projects, and Ask PiFi starts
+//                                             its own conversation
 //   host <host.db>                            detach copied sessions from their terminal holders, and
 //                                             record the working ones as idle
 //   identity <real host.json> <out> <url>     the real host's identity, dialing the preview at <url>
@@ -37,9 +38,13 @@ function coordinator(path) {
         "UPDATE projects SET json = json_set(json, '$.ensureSessions', json('false'), '$.removeLanded', json('false')) WHERE json_extract(json, '$.ensureSessions') = 1 OR json_extract(json, '$.removeLanded') = 1",
       )
       .run().changes;
+    // Ask PiFi's conversation is the real backend's Pi session file: the preview starts its own.
+    const ask = db
+      .prepare("DELETE FROM settings WHERE key IN ('overseer.session', 'overseer.chapters')")
+      .run().changes;
     db.exec("COMMIT");
     console.log(
-      `Removed ${push} push subscriptions; dispatch paused; ${automations} automations off; ${projects} projects stop starting sessions or removing worktrees`,
+      `Removed ${push} push subscriptions; dispatch paused; ${automations} automations off; ${projects} projects stop starting sessions or removing worktrees${ask ? "; Ask PiFi starts its own conversation" : ""}`,
     );
   } catch (err) {
     try {

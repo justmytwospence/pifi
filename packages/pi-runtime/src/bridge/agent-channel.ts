@@ -74,6 +74,8 @@ export interface AgentChannel {
       | "inbox.read"
       | "peers.read"
       | "session.read"
+      | "overview.read"
+      | "overseer.act"
       | "receipt.peek"
       | "policy.evaluate"
       | "policy.status"
@@ -486,6 +488,8 @@ export function createAgentChannel(options: {
         "inbox.read",
         "peers.read",
         "session.read",
+        "overview.read",
+        "overseer.act",
       ].includes(method);
       const receiptReplay =
         opts.receiptReplay !== undefined ? { ...opts.receiptReplay } : undefined;

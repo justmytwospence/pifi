@@ -11,11 +11,14 @@ import {
   type ErrorBody,
   HostPolicyBoundary,
   HostToolPolicyContext,
+  OverseerAction,
+  type Overview,
   PiFiError,
   PolicyEvaluation,
   ReadAgentInbox,
   ReadAgentPeers,
   ReadAgentSession,
+  ReadOverview,
   SendAgentMessage,
   type Session,
   titleFrom,
@@ -29,7 +32,36 @@ import { createTask } from "../tasks/service.js";
 import { peersFor } from "./peers.js";
 import { readSessionExcerpt } from "./session-read.js";
 
-type ToolMethod = "task.create" | "message.send" | "inbox.read" | "peers.read" | "session.read";
+type ToolMethod =
+  | "task.create"
+  | "message.send"
+  | "inbox.read"
+  | "peers.read"
+  | "session.read"
+  | "overview.read"
+  | "overseer.act";
+
+/** What each kind of session may call. The Desk acts on PiFi only; workers never on all of it. */
+const WORKER_METHODS = new Set<ToolMethod>([
+  "task.create",
+  "message.send",
+  "inbox.read",
+  "peers.read",
+  "session.read",
+]);
+const OVERSEER_METHODS = new Set<ToolMethod>([
+  "inbox.read",
+  "overview.read",
+  "session.read",
+  "overseer.act",
+]);
+
+/** The Desk's reads and actions, supplied by the coordinator (they need more than the store). */
+export interface OverseerHandlers {
+  check(args: OverseerAction): void;
+  overview(args: ReadOverview): Overview;
+  act(caller: Session, toolCallId: string, args: OverseerAction): unknown;
+}
 type StoredResult = { ok: true; result: unknown } | { ok: false; error: ErrorBody };
 
 /** All methods are synchronous and join the AgentService receipt transaction. */
@@ -95,6 +127,7 @@ export interface AgentServiceOptions {
   /** Read-only final ALLOW/freshness fence; runs synchronously in the action savepoint. */
   assertAuthorization?: (context: AgentCallContext, frame: AgentRequestFrame) => void;
   /** Must enforce decision ownership by caller/native/runtime for status and cancel. */
+  overseer?: OverseerHandlers;
   policyRequest?: (
     context: AgentCallContext,
     frame: AgentRequestFrame,
@@ -102,13 +135,7 @@ export interface AgentServiceOptions {
   ) => Promise<unknown>;
 }
 
-const TOOL_METHODS = new Set<string>([
-  "task.create",
-  "message.send",
-  "inbox.read",
-  "peers.read",
-  "session.read",
-]);
+const TOOL_METHODS = new Set<string>([...WORKER_METHODS, ...OVERSEER_METHODS]);
 const TRANSIENT_ERRORS = new Set([
   "internal",
   "timeout",
@@ -218,6 +245,12 @@ export class AgentService {
       }
       if (!frame.toolCallId) {
         throw new PiFiError("invalid_request", "Agent tools require toolCallId");
+      }
+      if (frame.method !== "receipt.peek") {
+        const allowed = caller.role === "overseer" ? OVERSEER_METHODS : WORKER_METHODS;
+        if (!allowed.has(frame.method as ToolMethod)) {
+          throw new PiFiError("forbidden", "This method is not available to this session");
+        }
       }
       if (frame.method === "receipt.peek") {
         const peek = parse(AgentReceiptPeekRequest, frame.args);
@@ -476,6 +509,10 @@ export class AgentService {
         return parse(ReadAgentPeers, args);
       case "session.read":
         return parse(ReadAgentSession, args);
+      case "overview.read":
+        return parse(ReadOverview, args);
+      case "overseer.act":
+        return parse(OverseerAction, args);
     }
   }
 
@@ -499,12 +536,23 @@ export class AgentService {
     if (method === "peers.read" && !caller.projectId) {
       throw new PiFiError("invalid_request", "Start this session in a project to see its peers.");
     }
+    if (method === "overseer.act") {
+      if (!this.options.overseer) {
+        throw new PiFiError("unsupported_capability", "Ask PiFi is not installed");
+      }
+      this.options.overseer.check(args as OverseerAction);
+      return null;
+    }
     if (method === "session.read") {
       const { sessionId } = args as ReadAgentSession;
       if (sessionId === caller.id) {
         throw new PiFiError("invalid_request", "Your own transcript is already in your context.");
       }
       const target = this.store.sessions.require(sessionId);
+      if (target.role === "overseer") {
+        throw new PiFiError("invalid_request", "Ask PiFi's own sessions cannot be read");
+      }
+      if (caller.role === "overseer") return target;
       if (!caller.projectId || target.projectId !== caller.projectId) {
         throw new PiFiError(
           "invalid_request",
@@ -652,6 +700,14 @@ export class AgentService {
 
   private execute(method: ToolMethod, caller: Session, toolCallId: string, args: unknown): unknown {
     if (method === "peers.read") return peersFor(this.store, caller);
+    if (method === "overview.read" || method === "overseer.act") {
+      if (!this.options.overseer) {
+        throw new PiFiError("unsupported_capability", "Ask PiFi is not installed");
+      }
+      return method === "overview.read"
+        ? this.options.overseer.overview(args as ReadOverview)
+        : this.options.overseer.act(caller, toolCallId, args as OverseerAction);
+    }
     if (method === "session.read") {
       const { sessionId } = args as ReadAgentSession;
       return readSessionExcerpt(this.store, this.store.sessions.require(sessionId), {

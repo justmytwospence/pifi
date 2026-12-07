@@ -174,7 +174,9 @@ export function queueKey(command: HostCommand): string | null {
   // not queue behind it. They are still serialized among themselves, and answers stay atomic
   // through the supervisor's id+revision transaction.
   if (command.type === "session.mcpSignIn") return `mcpSignIn:${command.sessionId}`;
-  if (command.type === "host.providerSignIn") return "providerSignIn";
+  // Status and cancel never wait behind a start or an answer (each can take tens of seconds).
+  if (command.type === "host.providerSignIn")
+    return command.op === "status" || command.op === "cancel" ? null : "providerSignIn";
   if (
     command.type === "session.answer" ||
     command.type === "session.abort" ||
@@ -442,6 +444,8 @@ export class CommandRouter {
           origin: c.origin,
           readOnly: c.readOnly,
           policyRequired: c.policyRequired,
+          role: c.role,
+          systemPrompt: c.systemPrompt,
         });
       case "session.prompt": {
         if (c.origin === "automation") {

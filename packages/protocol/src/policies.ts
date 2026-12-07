@@ -104,6 +104,8 @@ export const PolicyRequestAction = z.enum([
   "inbox.read",
   "peers.read",
   "session.read",
+  "overview.read",
+  "overseer.act",
   "run.continue",
 ]);
 export const PolicyScope = scopeShape.scope;

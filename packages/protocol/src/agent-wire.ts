@@ -16,6 +16,8 @@ export const AgentMethod = z.enum([
   "inbox.read",
   "peers.read",
   "session.read",
+  "overview.read",
+  "overseer.act",
   "receipt.peek",
   "policy.evaluate",
   "policy.status",
@@ -29,6 +31,8 @@ const AgentToolMethod = z.enum([
   "inbox.read",
   "peers.read",
   "session.read",
+  "overview.read",
+  "overseer.act",
 ]);
 const RequestHash = z.string().regex(/^[a-f0-9]{64}$/);
 export const AgentReceiptPeekRequest = z
@@ -106,6 +110,100 @@ export const AgentSessionExcerpt = z.object({
   truncated: z.boolean(),
 });
 export type AgentSessionExcerpt = z.infer<typeof AgentSessionExcerpt>;
+
+/** `pifi_overview` (the Desk only): PiFi's state across every project. */
+export const ReadOverview = z.object({ projectId: Id.optional() }).strict();
+export type ReadOverview = z.infer<typeof ReadOverview>;
+export const Overview = z.object({
+  projects: z.array(z.object({ id: Id, name: z.string() })),
+  hosts: z.array(z.object({ id: Id, name: z.string(), online: z.boolean() })),
+  sessions: z.array(
+    z.object({
+      id: Id,
+      title: z.string(),
+      projectId: Id.nullable(),
+      branch: z.string().nullable(),
+      runtime: RuntimeState,
+      needsInput: z.boolean(),
+      lastActivityAt: z.string(),
+      taskId: Id.nullable(),
+    }),
+  ),
+  tasks: z.array(
+    z.object({
+      id: Id,
+      projectId: Id,
+      title: z.string(),
+      state: z.string(),
+      priority: z.number(),
+      blocked: z.boolean(),
+    }),
+  ),
+  attention: z.array(
+    z.object({
+      id: Id,
+      reason: z.string(),
+      sessionId: Id.nullable(),
+      taskId: Id.nullable(),
+      summary: z.string(),
+      createdAt: z.string(),
+    }),
+  ),
+  dispatchPaused: z.boolean(),
+  automations: z.array(z.object({ id: Id, name: z.string(), enabled: z.boolean() })),
+  overlaps: z.array(
+    z.object({
+      projectId: Id,
+      branches: z.tuple([z.string().nullable(), z.string().nullable()]),
+      files: z.array(z.string()),
+    }),
+  ),
+  generatedAt: z.string(),
+});
+export type Overview = z.infer<typeof Overview>;
+
+/** `pifi_act` (the Desk only): one PiFi action. */
+export const OverseerAction = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("task.create"),
+      projectId: Id,
+      objective: z.string().min(1).max(16000),
+      acceptance: z.array(z.string().min(1).max(2000)).max(20).default([]),
+      title: z.string().min(1).max(200).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("task.move"),
+      taskId: Id,
+      to: z.enum(["backlog", "ready", "canceled"]),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("task.priority"),
+      taskId: Id,
+      priority: z.number().int().min(0).max(3),
+    })
+    .strict(),
+  z.object({ action: z.literal("dispatch.pause"), paused: z.boolean() }).strict(),
+  z.object({ action: z.literal("automation.run"), automationId: Id }).strict(),
+  z.object({ action: z.literal("scope.sync"), scopeId: Id }).strict(),
+  z.object({ action: z.literal("issue.open"), issueId: Id }).strict(),
+  z.object({ action: z.literal("session.stop"), sessionId: Id }).strict(),
+  z.object({ action: z.literal("session.archive"), sessionId: Id }).strict(),
+]);
+export type OverseerAction = z.infer<typeof OverseerAction>;
+export const OverseerActResult = z.object({
+  ok: z.literal(true),
+  action: z.string(),
+  entity: z.object({
+    kind: z.enum(["task", "session", "scope", "automation", "dispatch"]),
+    id: Id.nullable(),
+  }),
+});
+export type OverseerActResult = z.infer<typeof OverseerActResult>;
 
 export const DeliveryState = z.enum([
   "pending",

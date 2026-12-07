@@ -7,8 +7,8 @@ import {
   PiFiError,
   ProviderList,
   type ProviderSignIn,
-  type ProviderSignInPrompt,
-  type ProviderSignInStep,
+  ProviderSignInPrompt,
+  ProviderSignInStep,
 } from "@pifi/protocol";
 
 /** One running helper process: JSON lines out, JSON lines in. */
@@ -27,7 +27,7 @@ export interface ProviderSignInsOptions {
   spawnHelper?: (args: string[]) => HelperProc;
 }
 
-const START_WAIT_MS = 30_000;
+const START_WAIT_MS = 20_000;
 const ANSWER_WAIT_MS = 40_000;
 const LIST_WAIT_MS = 20_000;
 const FLOW_TTL_MS = 10 * 60_000;
@@ -54,6 +54,8 @@ function defaultSpawn(env: Record<string, string | undefined> | undefined) {
     });
     // Nothing the helper prints on stderr is relayed: it could echo what was typed.
     child.stderr?.resume();
+    // Writing to a helper that just exited must not crash the host agent (EPIPE).
+    child.stdin?.on("error", () => {});
     const exited = new Promise<number | null>((resolve) => {
       child.once("exit", (code) => resolve(code));
       child.once("error", () => resolve(null));
@@ -61,7 +63,8 @@ function defaultSpawn(env: Record<string, string | undefined> | undefined) {
     return {
       lines: createInterface({ input: child.stdout! }),
       send: (obj) => {
-        child.stdin?.write(`${JSON.stringify(obj)}\n`);
+        if (child.exitCode !== null || !child.stdin?.writable) return;
+        child.stdin.write(`${JSON.stringify(obj)}\n`);
       },
       kill: () => {
         child.kill("SIGTERM");
@@ -233,12 +236,24 @@ export class ProviderSignIns {
         }
         if (FINAL.has(flow.view.state)) continue;
         if (msg.type === "step" && msg.step) {
+          // Only what the wire allows reaches the coordinator; anything else is dropped here.
+          const step = ProviderSignInStep.safeParse(msg.step);
+          if (!step.success) continue;
           this.update(flow, {
             state: "waiting",
-            steps: [...flow.view.steps, msg.step].slice(-MAX_STEPS),
+            steps: [...flow.view.steps, step.data].slice(-MAX_STEPS),
           });
         } else if (msg.type === "prompt" && msg.prompt) {
-          this.update(flow, { state: "waiting", prompt: msg.prompt });
+          const prompt = ProviderSignInPrompt.safeParse(msg.prompt);
+          if (!prompt.success) {
+            this.finish(
+              flow,
+              "failed",
+              "Pi asked something PiFi cannot show. Sign in on the host.",
+            );
+            continue;
+          }
+          this.update(flow, { state: "waiting", prompt: prompt.data });
         } else if (msg.type === "prompt_closed") {
           if (flow.view.prompt?.id === msg.promptId) this.update(flow, { prompt: null });
         } else if (msg.type === "done") {

@@ -58,7 +58,7 @@ export function sessionArchiveDays(store: Store): number {
  */
 export function letGoArchives(store: Store, s: Session): boolean {
   if (!sessionLifecycleSettings(store).archiveWhenClosed) return false;
-  if (s.taskId !== null || s.provenance === "subagent") return false;
+  if (s.taskId !== null || s.provenance === "subagent" || s.role === "overseer") return false;
   const ws = s.workspaceId ? store.workspaces.get(s.workspaceId) : undefined;
   if (!ws || ws.archivedAt || ws.provenance === "main") return true;
   if (ws.github?.status === "ready" && ws.github.pullRequest?.state === "MERGED") return true;
@@ -92,7 +92,10 @@ export function archiveEndedSessions(
     const nowMs = Date.parse(now);
     const days = settings.archiveEndedAfterDays;
     const unreadDays = Math.max(days, settings.keepUnreadDays);
-    const sessions = store.sessions.list("archived_at IS NULL");
+    // The Desk keeps its own chapters; retention never archives them.
+    const sessions = store.sessions
+      .list("archived_at IS NULL")
+      .filter((s) => s.role !== "overseer");
     const active = store.workspaces.list("archived_at IS NULL");
     const activeIds = new Set(active.map((w) => w.id));
     const waiting = new Set(

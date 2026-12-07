@@ -189,6 +189,19 @@ describe("session navigator", () => {
   ];
   const ids = (list: ReturnType<typeof buildSessionList>) => rows(list).map((r) => r.session.id);
 
+  it("never lists the Desk among the sessions", () => {
+    const withDesk = {
+      ...input,
+      sessions: {
+        ...input.sessions,
+        desk: session("desk", { role: "overseer", projectId: null, workspaceId: null }),
+      },
+    };
+    for (const filter of ["current", "active", "archived"] as const) {
+      expect(ids(buildSessionList(withDesk, { ...base, filter }))).not.toContain("desk");
+    }
+  });
+
   it("lists archived sessions only under the archived filter", () => {
     expect(ids(buildSessionList(input, { ...base, filter: "archived" }))).toEqual(["d"]);
     expect(ids(buildSessionList(input, base))).not.toContain("d");

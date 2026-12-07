@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   CircleCheck,
   CircleDot,
+  Compass,
   DatabaseBackup,
   FolderGit2,
   Keyboard,
@@ -56,6 +57,13 @@ export const SECTIONS: SectionDef[] = [
     label: "Scopes",
     description: "Named parts of your work, and the GitHub issues that feed them",
     icon: CircleDot,
+    group: "Workspace",
+  },
+  {
+    path: "ask",
+    label: "Ask PiFi",
+    description: "Where it runs and what wakes it",
+    icon: Compass,
     group: "Workspace",
   },
   {

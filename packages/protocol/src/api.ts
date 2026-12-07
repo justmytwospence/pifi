@@ -766,3 +766,39 @@ export const Overlap = z.object({
 export type Overlap = z.infer<typeof Overlap>;
 export const OverlapList = z.object({ overlaps: z.array(Overlap) });
 export type OverlapList = z.infer<typeof OverlapList>;
+
+/** The Desk (overseer) settings, kept by the coordinator. */
+export const OverseerSettings = z.object({
+  enabled: z.boolean(),
+  hostId: z.string().nullable(),
+  profileId: z.string().nullable(),
+  instructions: z.string().max(4000),
+  /** Local time of the morning digest, "HH:MM", or null for none. */
+  digestTime: z
+    .string()
+    .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/)
+    .nullable(),
+  timezone: z.string().min(1).max(64),
+  needsInputMinutes: z.number().int().min(5).max(240),
+  wakeOn: z.object({ failed: z.boolean(), review: z.boolean(), needsInput: z.boolean() }),
+});
+export type OverseerSettings = z.infer<typeof OverseerSettings>;
+export const UpdateOverseerSettings = OverseerSettings.partial()
+  .extend({ expectedRevision: z.number().int().min(0) })
+  .strict();
+export type UpdateOverseerSettings = z.infer<typeof UpdateOverseerSettings>;
+export const OverseerState = z.object({
+  settings: OverseerSettings,
+  revision: z.number().int().min(0),
+  sessionId: z.string().nullable(),
+  /** The host used while none is picked: the coordinator's machine, or the only host. */
+  defaultHostId: z.string().nullable().optional(),
+  chapters: z.array(
+    z.object({ sessionId: z.string(), startedAt: z.string(), endedAt: z.string().nullable() }),
+  ),
+  hostOnline: z.boolean(),
+  costTodayUsd: z.number().nullable(),
+  wakesToday: z.number().int().min(0),
+  unavailableReason: z.string().nullable(),
+});
+export type OverseerState = z.infer<typeof OverseerState>;

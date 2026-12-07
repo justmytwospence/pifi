@@ -92,6 +92,7 @@ sequenceDiagram
 | **Bounded continuation** | Optional: keep the agent working toward an objective, within a maximum number of continuations, a time limit and token or cost caps, ending in your checks and your review |
 | **Automations** | Cron (time-zone aware), one-time, webhook and dependency triggers; fresh, continue or watch modes; skip, queue or append when work overlaps; skip or catch up missed runs; a preview of the resulting task |
 | **Plugins** | Pi dialogs (select, confirm, input, editor) and extension status and widgets shown in every client; adapters turn specific plugins into structured forms, cards and panels, and plugin packages can ship their own. Terminal-only plugin UI is reported honestly instead of silently dropped |
+| **Ask PiFi** | One overseer session across every project: it reads PiFi's state and any transcript, wakes on failures, reviews, long waits and a morning digest, and acts only through PiFi (tasks, dispatch, automations, scopes, opening and stopping work), asking you before it starts or stops anything ([overseer.md](docs/overseer.md)) |
 | **Attention and notifications** | One queue of what needs you (input, failures, reviews); Web Push to your computers, and to your phone once you step away; one notification per session, updated in place |
 | **Sign-in and devices** | Pair devices by QR code, sign in with passkeys or any OpenID Connect provider; every device has its own revocable credential |
 | **Operations** | One container image, SQLite with migrations, backup and restore, health checks, diagnostics, `pifi doctor` |

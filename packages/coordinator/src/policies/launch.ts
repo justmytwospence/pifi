@@ -52,7 +52,11 @@ export function policyLaunchRequirement(
       const seeded = factory.find(
         (r) =>
           r.id === rule.id &&
-          (r.id === "continuation-hard-budget" || r.id === "continuation-soft-budget"),
+          // Seeded request rules that only match a budget or the Desk's own actions do not make
+          // every session require protection; the Desk itself always launches protected.
+          (r.id === "continuation-hard-budget" ||
+            r.id === "continuation-soft-budget" ||
+            r.id === "overseer-confirm"),
       );
       return !(
         seeded &&

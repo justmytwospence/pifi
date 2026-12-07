@@ -5,7 +5,9 @@ export type AgentToolMethod =
   | "message.send"
   | "inbox.read"
   | "peers.read"
-  | "session.read";
+  | "session.read"
+  | "overview.read"
+  | "overseer.act";
 export type AgentToolPreflight = {
   method: AgentToolMethod;
   toolCallId: string;

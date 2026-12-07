@@ -72,7 +72,11 @@ export default function pifiBridge(pi: any): void {
   });
   snapshotRegistered = true;
   toolPolicy = installPolicyHooks(pi, channel);
-  registerAgentTools(pi, channel);
+  registerAgentTools(
+    pi,
+    channel,
+    process.env.PIFI_BRIDGE_TOOLSET === "overseer" ? "overseer" : "worker",
+  );
   const delivery = createMessageDelivery(pi, {
     channel,
     getContext: () => ctx,

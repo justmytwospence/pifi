@@ -113,3 +113,33 @@ describe.each(["rpc", "terminal"] as const)("project awareness tool schemas (%s)
     });
   });
 });
+
+describe("the Desk's tools", () => {
+  it("registers only the inbox, the overview, session reads and PiFi actions", () => {
+    const channel = createAgentChannel({
+      send: () => true,
+      getContext: () => null,
+      appendEntry: () => {},
+      mode: "rpc",
+      getCapabilities: () => ({
+        agentTools: true,
+        messageDelivery: true,
+        editorDraftGuard: true,
+        toolPolicy: true,
+      }),
+      policyRequired: false,
+    });
+    cleanup.push(() => channel.close());
+    const tools: any[] = [];
+    registerAgentTools({ registerTool: (tool: any) => tools.push(tool) }, channel, "overseer");
+    expect(tools.map((t) => t.name)).toEqual([
+      "pifi_inbox",
+      "pifi_overview",
+      "pifi_read_session",
+      "pifi_act",
+    ]);
+    const act = tools.find((t) => t.name === "pifi_act");
+    expect(act.parameters.required).toEqual(["action"]);
+    expect(act.parameters.properties.action.enum).not.toContain("message.send");
+  });
+});

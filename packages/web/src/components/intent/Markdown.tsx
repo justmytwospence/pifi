@@ -1,9 +1,10 @@
-import { memo } from "react";
+import { memo, useContext } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { cn } from "../../lib/cn";
 import { CodeBlock } from "./CodeBlock";
+import { EntityLinkContext } from "./entityLinks";
 
 const components: Components = {
   pre: ({ children }) => <>{children}</>,
@@ -22,16 +23,23 @@ const components: Components = {
       </table>
     </div>
   ),
-  a: ({ href, children }) => {
-    if (href?.startsWith("/") && !href.startsWith("//")) return <Link to={href}>{children}</Link>;
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    );
-  },
+  a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ alt }) => <span className="text-muted">[image{alt ? `: ${alt}` : ""}]</span>,
 };
+
+function MarkdownLink({ href, children }: { href?: string; children?: React.ReactNode }) {
+  const entity = useContext(EntityLinkContext);
+  if (href?.startsWith("/") && !href.startsWith("//")) {
+    const custom = entity?.(href, children);
+    if (custom) return <>{custom}</>;
+    return <Link to={href}>{children}</Link>;
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
 
 /** Plain text of rendered children (for heading ids). */
 function textOf(node: React.ReactNode): string {

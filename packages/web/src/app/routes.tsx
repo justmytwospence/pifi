@@ -11,6 +11,7 @@ const BoardView = lazyWithReload(() => import("../features/board"));
 const WorkBoardView = lazyWithReload(() => import("../features/workboard"));
 const AttentionView = lazyWithReload(() => import("../features/attention"));
 const QueueView = lazyWithReload(() => import("../features/queue"));
+const DeskView = lazyWithReload(() => import("../features/desk"));
 const AutomationsView = lazyWithReload(() => import("../features/automations"));
 const AutomationView = lazyWithReload(() => import("../features/automations/AutomationView"));
 const SettingsView = lazyWithReload(() => import("../features/settings"));
@@ -28,6 +29,7 @@ export const ROUTES = {
   tasks: "/tasks",
   task: (id: string) => `/tasks/${encodeURIComponent(id)}`,
   attention: "/attention",
+  ask: "/ask",
   queue: "/queue",
   automations: "/automations",
   automation: (id: string) => `/automations/${encodeURIComponent(id)}`,
@@ -54,6 +56,12 @@ function Page({ children }: { children: React.ReactNode }) {
 function LegacyEnrollRedirect() {
   const l = useLocation();
   return <Navigate to={{ pathname: "/sign-in", search: l.search, hash: l.hash }} replace />;
+}
+
+/** The Desk's old address (before it was called Ask PiFi). */
+function LegacyDeskRedirect() {
+  const l = useLocation();
+  return <Navigate to={{ pathname: "/ask", search: l.search, hash: l.hash }} replace />;
 }
 
 function NotFound() {
@@ -129,6 +137,15 @@ export function AppRoutes() {
             element={
               <Page>
                 <AttentionView />
+              </Page>
+            }
+          />
+          <Route path="desk" element={<LegacyDeskRedirect />} />
+          <Route
+            path="ask"
+            element={
+              <Page>
+                <DeskView />
               </Page>
             }
           />

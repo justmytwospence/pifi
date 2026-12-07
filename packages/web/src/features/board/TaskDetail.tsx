@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { ASK_LABEL } from "../../app/ask";
 import { ROUTES } from "../../app/routes";
 import { Markdown } from "../../components/intent/Markdown";
 import { Button, buttonClasses } from "../../components/ui/Button";
@@ -53,6 +54,7 @@ import { useResource } from "../../lib/useResource";
 import { errorMessage, isApiError } from "../../sync/api";
 import { countPendingInteractions } from "../../sync/selectors";
 import { runsForTask, useSyncStore } from "../../sync/store";
+import { createdByDesk } from "../desk/provenance";
 import { CONTINUATION_BUDGET_HELP } from "../settings/policyLogic";
 import { deleteTask, fetchEligibility, fetchRuns, requestChanges, updateTask } from "./api";
 import {
@@ -561,7 +563,7 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
           </DetailRow>
           {task.agentOrigin && (
             <DetailRow label="Created by">
-              Agent in{" "}
+              {createdByDesk(task, sessions) ? `${ASK_LABEL}, in ` : "Agent in "}
               <TextLink to={ROUTES.session(task.agentOrigin.sessionId)} variant="action">
                 {sessions[task.agentOrigin.sessionId]?.title ?? task.agentOrigin.sessionId}
               </TextLink>

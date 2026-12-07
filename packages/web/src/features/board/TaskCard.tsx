@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { type HTMLAttributes, type ReactNode, type Ref, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import { ASK_LABEL } from "../../app/ask";
 import { ROUTES } from "../../app/routes";
 import { BACK_STATE } from "../../app/useBackTo";
 import { TONE_TEXT } from "../../components/ui/Badge";
@@ -23,6 +24,7 @@ import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
 import { useSyncStore } from "../../sync/store";
+import { createdByDesk } from "../desk/provenance";
 import { type ChildProgress, dependencySummary, moveTargets, STATE_LABELS } from "./logic";
 import { useTaskMover } from "./MoveProvider";
 import { executionLine, useTaskInfo } from "./taskInfo";
@@ -70,6 +72,7 @@ export function TaskCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const press = useLongPress(() => setMenuOpen(true), { enabled: !!full });
   const tasks = useSyncStore((s) => s.tasks);
+  const byDesk = useSyncStore((s) => createdByDesk(task, s.sessions) !== null);
   const mover = useTaskMover();
   const navigate = useNavigate();
   const busy = mover.isBusy(task.id);
@@ -177,6 +180,7 @@ export function TaskCard({
         {showProject && info.projectName && (
           <span className="min-w-0 truncate">{info.projectName}</span>
         )}
+        {byDesk && <span data-testid="created-by-desk">Created from {ASK_LABEL}</span>}
       </div>
 
       {task.parentTaskId && (

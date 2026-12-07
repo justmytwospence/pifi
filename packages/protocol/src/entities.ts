@@ -125,6 +125,8 @@ export const Host = z.object({
   github: HostGitHub.optional(),
   /** The host's Pi keybindings.json (action id -> keys); null when it has none. Absent: not reported. */
   piKeybindings: PiKeybindings.nullable().optional(),
+  /** Coordinator-owned: the host runs on the coordinator's own machine (same boot ID). */
+  coordinatorMachine: z.boolean().optional(),
 });
 export type Host = z.infer<typeof Host>;
 
@@ -503,6 +505,10 @@ export const Session = z.object({
     .object({ ttlSec: z.number().int().min(60).max(86400).nullable(), warnedFor: Iso.nullable() })
     .nullable()
     .optional(),
+  /** Coordinator-owned. "overseer": the Desk session (no project, PiFi actions only). Absent = an ordinary session. */
+  role: z.enum(["overseer"]).optional(),
+  /** Coordinator-owned: the Desk started this session (opening an issue as a branch). */
+  startedBy: z.object({ kind: z.literal("overseer"), sessionId: Id }).optional(),
 });
 export type Session = z.infer<typeof Session>;
 

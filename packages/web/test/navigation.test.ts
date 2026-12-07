@@ -4,7 +4,15 @@ import { DEFAULT_NAV_ORDER, MAX_NAV_BAR, navLayout, normalizeNav } from "../src/
 
 describe("navigation layout", () => {
   it("makes a stored order whole", () => {
-    expect(normalizeNav(undefined, undefined)).toEqual({ order: DEFAULT_NAV_ORDER, bar: 3 });
+    expect(normalizeNav(undefined, undefined)).toEqual({ order: DEFAULT_NAV_ORDER, bar: 4 });
+    // The Desk is in the phone's bar by default, and appended to an order stored before it.
+    expect(DEFAULT_NAV_ORDER.slice(0, 4)).toEqual(["code", "board", "attention", "ask"]);
+    const stored = normalizeNav(["code", "board", "attention"], 3);
+    expect(stored.order.indexOf("ask")).toBeGreaterThanOrEqual(stored.bar);
+    // The Desk's old id is dropped, and its new one appended.
+    const renamed = normalizeNav(["code", "desk", "board"], 2);
+    expect(renamed.order).not.toContain("desk");
+    expect(renamed.order).toContain("ask");
     const n = normalizeNav(["queue", "nope", "queue", "code"], 9);
     expect(n.order.slice(0, 2)).toEqual(["queue", "code"]);
     expect(n.order).toHaveLength(DEFAULT_NAV_ORDER.length);
@@ -21,10 +29,10 @@ describe("navigation layout", () => {
 
   it("moves a page into the bar and back", () => {
     const e = toEntries(DEFAULT_NAV_ORDER, 3);
-    // Queue (index 5) up into the bar, after Attention.
+    // Tasks (index 5, after the bar's end and the Desk) up into the bar, after Attention.
     const up = fromEntries(moveEntry(e, 5, 3));
     expect(up.bar).toBe(4);
-    expect(up.order.slice(0, 4)).toEqual(["code", "board", "attention", "queue"]);
+    expect(up.order.slice(0, 4)).toEqual(["code", "board", "attention", "tasks"]);
     // Sessions down under More.
     const down = fromEntries(moveEntry(e, 0, 3));
     expect(down.bar).toBe(2);
@@ -36,7 +44,7 @@ describe("navigation layout", () => {
     // Into a full bar: the bar's last page goes under More.
     const pushed = fromEntries(moveEntry(full, 5, 0));
     expect(pushed.bar).toBe(MAX_NAV_BAR);
-    expect(pushed.order[0]).toBe("queue");
+    expect(pushed.order[0]).toBe("tasks");
     // The only page in the bar cannot leave it empty.
     const one = toEntries(DEFAULT_NAV_ORDER, 1);
     expect(fromEntries(moveEntry(one, 0, 3)).bar).toBe(1);

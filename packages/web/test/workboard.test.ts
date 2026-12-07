@@ -192,6 +192,46 @@ describe("work board", () => {
     expect(byKey["b:prj_1:feat/w3"]?.overlaps).toBeUndefined();
   });
 
+  it("does not report a branch as overlapping itself across hosts, nor the same branch twice", () => {
+    const opts = { scope: null, query: "", mode: "stage" as const, github: null };
+    const data = input({
+      workspaces: {
+        ...input().workspaces,
+        w1b: ws("w1b", { branch: "feat/w1", hostId: "hst_2", path: "/other/.worktrees/w1" }),
+      },
+      overlaps: [
+        {
+          id: "w1|w1b",
+          projectId: "prj_1",
+          workspaceIds: ["w1", "w1b"],
+          branches: ["feat/w1", "feat/w1"],
+          files: ["a.ts"],
+          detectedAt: T0,
+        },
+        {
+          id: "w1|w2",
+          projectId: "prj_1",
+          workspaceIds: ["w1", "w2"],
+          branches: ["feat/w1", "feat/w2"],
+          files: ["a.ts"],
+          detectedAt: T0,
+        },
+        {
+          id: "w1b|w2",
+          projectId: "prj_1",
+          workspaceIds: ["w1b", "w2"],
+          branches: ["feat/w1", "feat/w2"],
+          files: ["a.ts"],
+          detectedAt: T0,
+        },
+      ],
+    });
+    const card = buildBoard(data, opts)
+      .flatMap((c) => c.cards)
+      .find((c) => c.key === "b:prj_1:feat/w1");
+    expect(card?.overlaps).toEqual([{ branch: "feat/w2", files: ["a.ts"] }]);
+  });
+
   it("shows a main checkout only when it has a session", () => {
     const cols = buildBoard(
       input({

@@ -19,7 +19,7 @@ Chords work wherever focus is, in the prompt box and the terminal view too (a di
 | `Alt+[` / `Alt+]` | Previous / next inspector tab |
 | `Alt+W` | Close the file tab in the viewer |
 | `Alt+,` | Settings |
-| `Cmd+K` (`Ctrl+K` elsewhere) | Command palette |
+| `Cmd+K` (`Ctrl+K` elsewhere) | Command palette. Start the query with `?` (alone, it suggests questions for the page) to ask PiFi, with this page's session or task as context; the answer shows in the palette (`Tab` asks a follow-up, `Cmd+Enter` continues on the Ask page) |
 
 Off a Mac `Ctrl+K` opens the palette, so "previous session" stays on `Alt+K` there; the guide lists such clashes under "Taken by PiFi".
 

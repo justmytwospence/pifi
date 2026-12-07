@@ -269,6 +269,8 @@ beforeEach(async () => {
   };
   connection = { connected: true, features: new Set(["agentRequests.v1", "policies.v1"]) };
   hostPolicyConnection = vi.fn(() => connection);
+  // These cases count evaluations of the continuation budget rules only: leave out the Desk's rule.
+  store.setSetting("policyBuiltinSeeded:overseer-confirm", true);
   await startService();
   service.bindBoundary(owner, boundary);
 });

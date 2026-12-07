@@ -7,6 +7,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
 import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
+import { AskCorner } from "../features/desk/AskCorner";
 import { HintsOverlay } from "../features/keymap/HintsOverlay";
 import { KeyboardHelp } from "../features/keymap/KeyboardHelp";
 import { LeaderMenu } from "../features/keymap/LeaderMenu";
@@ -23,6 +24,7 @@ import {
   useAttentionCount,
   useConnectionState,
   useStaleSince,
+  useSyncStore,
 } from "../sync/store";
 import { useChrome } from "./chrome";
 import { isActive, useNavLayout } from "./navigation";
@@ -94,6 +96,7 @@ export function AppShell() {
           <ScrollReset />
           <Outlet />
         </main>
+        <AskCorner />
         {mobile && <BottomNav />}
       </div>
       <CommandPalette />
@@ -201,6 +204,57 @@ function Rail() {
   const connState = useConnectionState();
   const conn = statusInfo({ kind: "connection", value: connState });
   const ConnIcon = conn.icon;
+  const deskUnread = useSyncStore((st) =>
+    Object.values(st.sessions).some(
+      (x) => x.role === "overseer" && !x.archivedAt && !!x.unreadSince,
+    ),
+  );
+  // The Desk is an actor, not a view of your work: it sits apart, above the destinations.
+  const desk = nav.all.find((d) => d.id === "ask");
+  const railItem = (d: (typeof nav.all)[number]) => {
+    const active = isActive(d, pathname);
+    const Icon = d.icon;
+    return (
+      <li key={d.to}>
+        <Link
+          to={d.to}
+          data-keyboard-item
+          title={expanded ? undefined : d.label}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "tap relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium",
+            active
+              ? "bg-surface text-text shadow-xs ring-1 ring-border"
+              : "text-muted hover:bg-surface-2 hover:text-text",
+          )}
+        >
+          <Icon aria-hidden className="size-5 shrink-0" />
+          <span
+            className={cn(
+              "pifi-motion min-w-0 flex-1 truncate transition-opacity duration-200",
+              expanded ? "opacity-100" : "opacity-0",
+            )}
+          >
+            {d.label}
+          </span>
+          {d.badge === "attention" && (
+            <CountBadge
+              count={count}
+              label="need attention"
+              className={expanded ? "" : "absolute -top-0.5 right-0"}
+            />
+          )}
+          {d.id === "ask" && deskUnread && (
+            <span
+              role="img"
+              aria-label="Ask PiFi has news"
+              className="absolute top-2 right-2 size-2 rounded-full bg-accent"
+            />
+          )}
+        </Link>
+      </li>
+    );
+  };
 
   return (
     <div
@@ -224,44 +278,14 @@ function Rail() {
             PiFi
           </span>
         </div>
+        {desk && (
+          <>
+            <ul className="flex flex-col gap-1 px-2 pt-2">{railItem(desk)}</ul>
+            <hr className="mx-3 my-1 border-border" />
+          </>
+        )}
         <ul className="flex flex-1 flex-col gap-1 px-2 py-2">
-          {nav.all.map((d) => {
-            const active = isActive(d, pathname);
-            const Icon = d.icon;
-            return (
-              <li key={d.to}>
-                <Link
-                  to={d.to}
-                  data-keyboard-item
-                  title={expanded ? undefined : d.label}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "tap relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium",
-                    active
-                      ? "bg-surface text-text shadow-xs ring-1 ring-border"
-                      : "text-muted hover:bg-surface-2 hover:text-text",
-                  )}
-                >
-                  <Icon aria-hidden className="size-5 shrink-0" />
-                  <span
-                    className={cn(
-                      "pifi-motion min-w-0 flex-1 truncate transition-opacity duration-200",
-                      expanded ? "opacity-100" : "opacity-0",
-                    )}
-                  >
-                    {d.label}
-                  </span>
-                  {d.badge === "attention" && (
-                    <CountBadge
-                      count={count}
-                      label="need attention"
-                      className={expanded ? "" : "absolute -top-0.5 right-0"}
-                    />
-                  )}
-                </Link>
-              </li>
-            );
-          })}
+          {nav.all.filter((d) => d.id !== "ask").map(railItem)}
         </ul>
         <div className="flex flex-col gap-1 px-2 py-2">
           <ThemeToggle expanded={expanded} />

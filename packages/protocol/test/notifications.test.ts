@@ -98,6 +98,16 @@ describe("waitingNotices", () => {
     ]);
   });
 
+  it("keeps Ask PiFi's finished replies out of notifications", () => {
+    const unread = { unreadSince: "2026-01-02T00:00:00.000Z", lastAssistantText: "Done" };
+    expect(run([], [ses({ id: "ask", role: "overseer", ...unread })])).toEqual([]);
+    expect(run([], [ses({ id: "plain", ...unread })])).toHaveLength(1);
+    // Its approvals are attention, and still notify.
+    expect(
+      run([att({ sessionId: "ask" })], [ses({ id: "ask", role: "overseer", ...unread })]),
+    ).toHaveLength(1);
+  });
+
   it("notifies finished only for sessions without a task, and failed unread by detail", () => {
     const n = run(
       [],

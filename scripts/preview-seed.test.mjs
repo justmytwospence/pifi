@@ -19,6 +19,9 @@ test("coordinator: no push, dispatch paused, automations off, projects inert", (
     CREATE TABLE automations (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, enabled INTEGER NOT NULL, webhook_token_hash TEXT, json TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE projects (id TEXT PRIMARY KEY, repo_identity TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     INSERT INTO settings VALUES ('dispatchPaused', 'false');
+    INSERT INTO settings VALUES ('overseer.session', '"ses_real"');
+    INSERT INTO settings VALUES ('overseer.chapters', '[]');
+    INSERT INTO settings VALUES ('overseer', '{"revision":1}');
     INSERT INTO push_subscriptions VALUES ('d', 'https://push', '{}', 't');
     INSERT INTO automations VALUES ('a', 'p', 1, NULL, '{"enabled":true,"name":"x"}', 't');
     INSERT INTO projects VALUES ('p', 'r', '{"name":"p","ensureSessions":true,"removeLanded":true}', 't', 't');
@@ -39,6 +42,14 @@ test("coordinator: no push, dispatch paused, automations off, projects inert", (
     ensureSessions: false,
     removeLanded: false,
   });
+  // Ask PiFi starts its own conversation; its settings are kept.
+  assert.deepEqual(
+    out
+      .prepare("SELECT key FROM settings WHERE key LIKE 'overseer%' ORDER BY key")
+      .all()
+      .map((r) => r.key),
+    ["overseer"],
+  );
   out.close();
 });
 

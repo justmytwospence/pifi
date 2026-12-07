@@ -1,5 +1,6 @@
 import {
   Bell,
+  Compass,
   ListChecks,
   type LucideIcon,
   MessagesSquare,
@@ -9,8 +10,17 @@ import {
   Workflow,
 } from "lucide-react";
 import { usePrefs } from "../prefs";
+import { ASK_NAV_LABEL } from "./ask";
 
-export type NavId = "code" | "board" | "attention" | "tasks" | "queue" | "automations" | "settings";
+export type NavId =
+  | "code"
+  | "board"
+  | "attention"
+  | "ask"
+  | "tasks"
+  | "queue"
+  | "automations"
+  | "settings";
 
 export interface Destination {
   id: NavId;
@@ -48,6 +58,14 @@ export const DESTINATIONS: Record<NavId, Destination> = {
     icon: Bell,
     match: ["/attention"],
     badge: "attention",
+  },
+  ask: {
+    id: "ask",
+    to: "/ask",
+    label: ASK_NAV_LABEL,
+    description: "Ask about all your work and let PiFi coordinate it",
+    icon: Compass,
+    match: ["/ask"],
   },
   tasks: {
     id: "tasks",
@@ -87,13 +105,14 @@ export const DEFAULT_NAV_ORDER: NavId[] = [
   "code",
   "board",
   "attention",
+  "ask",
   "tasks",
   "queue",
   "automations",
   "settings",
 ];
 /** Destinations in the phone's bottom bar by default; the rest are under More. */
-export const DEFAULT_NAV_BAR = 3;
+export const DEFAULT_NAV_BAR = 4;
 /** The bottom bar holds at most this many, beside More. */
 export const MAX_NAV_BAR = 4;
 

@@ -15,6 +15,7 @@ import {
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { assertPolicyLaunchHost, currentPolicyLaunchRequirement } from "../policies/launch.js";
+import { getService } from "../services.js";
 import { requireWorkProject } from "../work-projects.js";
 import { predictedWorktreePath, recordCreatedWorkspace, worktreeDirOf } from "../workspaces.js";
 
@@ -128,6 +129,8 @@ export interface StartOptions {
   controlMode?: "automation" | "human";
   origin?: "human" | "automation";
   dispatchKey?: string | null;
+  /** Launch protected whatever the rules say (the Desk always is). */
+  requirePolicies?: boolean;
 }
 
 /** Send `session.start` for a stored session and apply the receipt. */
@@ -143,11 +146,15 @@ export async function startOnHost(
   };
   checkProject();
   const run = ctx.store.runForSession(session);
-  const requirement = currentPolicyLaunchRequirement(ctx, {
+  const computed = currentPolicyLaunchRequirement(ctx, {
     sessionId: session.id,
     profileId: session.profileSnapshot.id,
     continuation: run?.limits ?? { enabled: false },
   });
+  const requirement =
+    opts.requirePolicies || session.role === "overseer"
+      ? { ...computed, required: true }
+      : computed;
   assertPolicyLaunchHost(ctx, session.hostId, requirement);
   const cmd: HostCommandOf<"session.start"> = {
     type: "session.start",
@@ -163,6 +170,13 @@ export async function startOnHost(
     controlMode: opts.controlMode ?? "human",
     origin: opts.origin ?? "human",
     readOnly: session.readOnly,
+    ...(session.role === "overseer"
+      ? {
+          role: session.role,
+          // Who it is goes in Pi's system prompt, never into the conversation.
+          systemPrompt: getService(ctx, "overseer")?.systemPrompt(),
+        }
+      : {}),
     ...(ctx.hostHub.negotiatedFeatures(session.hostId).has("policies.v1")
       ? { policyRequired: requirement.required }
       : {}),

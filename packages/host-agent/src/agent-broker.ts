@@ -312,6 +312,7 @@ export class AgentBrokerHandle {
       if (
         (frame.method === "task.create" ||
           frame.method === "message.send" ||
+          frame.method === "overseer.act" ||
           frame.method === "receipt.peek" ||
           frame.receiptReplay !== undefined) &&
         !frame.toolCallId
@@ -399,7 +400,9 @@ export class AgentBrokerHandle {
         frame.method === "message.send" ||
         frame.method === "inbox.read" ||
         frame.method === "peers.read" ||
-        frame.method === "session.read"
+        frame.method === "session.read" ||
+        frame.method === "overview.read" ||
+        frame.method === "overseer.act"
       ) {
         const wait = AgentToolPolicyWait.safeParse(result);
         if (wait.success) this.beginDecision(wait.data.decisionId);

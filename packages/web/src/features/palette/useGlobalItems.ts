@@ -1,8 +1,12 @@
 import { issueBranchSet, issueLookup, sessionInScope } from "@pifi/protocol";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
+import { ASK_LABEL } from "../../app/ask";
 import { BACK_STATE } from "../../app/useBackTo";
+import { toast } from "../../components/ui/Toast";
+import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { newConversation } from "../desk/api";
 import { githubRepository, issueInventory, repositoryInventory } from "../discovery/model";
 import { loadedRepositoryIssues, useRepositoryIssueCache } from "../discovery/useIssueInventory";
 import { runAction } from "../keymap/runAction";
@@ -46,7 +50,7 @@ export function useGlobalItems(): PaletteItem[] {
       });
     }
     for (const s of Object.values(sessions)) {
-      if (s.archivedAt) continue;
+      if (s.archivedAt || s.role === "overseer") continue;
       items.push({
         id: s.id,
         title: s.title,
@@ -128,6 +132,16 @@ export function useGlobalItems(): PaletteItem[] {
     action("code", "Go to Sessions", go("/code"), "go.code");
     action("board", "Go to Board", go("/board"), "go.board");
     action("attention", "Go to Attention", go("/attention"), "go.attention");
+    action("ask", `Go to ${ASK_LABEL}`, go("/ask"));
+    action(
+      "ask-new",
+      `New ${ASK_LABEL} conversation`,
+      () =>
+        void newConversation().then(
+          () => navigate("/ask"),
+          (e) => toast.error(errorMessage(e)),
+        ),
+    );
     action("tasks", "Go to Tasks", go("/tasks"));
     action("queue", "Go to Queue", go("/queue"));
     action("automations", "Go to Automations", go("/automations"));

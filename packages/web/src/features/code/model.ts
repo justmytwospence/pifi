@@ -437,6 +437,8 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
   const multiHost = liveHostIds(input.hosts).length >= 2;
   const entries: NavEntry[] = [];
   for (const s of Object.values(input.sessions)) {
+    // The Desk lives on its own page, never among the sessions.
+    if (s.role === "overseer") continue;
     if (
       (s.archivedAt !== null) !== (opts.filter === "archived") ||
       (s.provenance === "subagent" && !opts.showSubagents)

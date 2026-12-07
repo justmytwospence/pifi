@@ -12,6 +12,7 @@ import {
   HostToolPolicyContext,
   type Interaction,
   newId,
+  OverseerAction,
   PiFiError,
   POLICY_CAPABILITY_EXPLANATION,
   PolicyCancelRequest,
@@ -31,6 +32,7 @@ import {
   ReadAgentInbox,
   ReadAgentPeers,
   ReadAgentSession,
+  ReadOverview,
   type Run,
   SendAgentMessage,
   type Session,
@@ -646,6 +648,12 @@ export class PolicyService {
             break;
           case "session.read":
             normalized = parse(ReadAgentSession, frame.args);
+            break;
+          case "overview.read":
+            normalized = parse(ReadOverview, frame.args);
+            break;
+          case "overseer.act":
+            normalized = parse(OverseerAction, frame.args);
             break;
           default:
             throw new PiFiError("invalid_request", "Invalid request policy action.");
@@ -1405,6 +1413,9 @@ export class PolicyService {
       target: c.target
         ? { id: c.target.id, projectId: c.target.projectId, hostId: c.target.hostId }
         : null,
+      // Ask PiFi's approvals are one-shot: the grant covers only this call (its retry), never a
+      // later identical action for the life of its conversation.
+      ...(rule.id === "overseer-confirm" ? { call: snapshot.key } : {}),
     });
   }
 

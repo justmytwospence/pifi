@@ -16,7 +16,12 @@ import { Dispatcher } from "../src/dispatch.js";
 import type { CoordinatorLink } from "../src/link.js";
 import { silentLogger } from "../src/logger.js";
 import { MessageDeliveryWorker } from "../src/message-delivery.js";
-import { SessionSupervisor, type StartParams, supportsAgentBridge } from "../src/supervisor.js";
+import {
+  OVERSEER_PI_ARGS,
+  SessionSupervisor,
+  type StartParams,
+  supportsAgentBridge,
+} from "../src/supervisor.js";
 
 const runtime = vi.hoisted(() => ({
   sessions: [] as any[],
@@ -164,6 +169,7 @@ function fixture(
     version?: string;
     brokerTimeoutMs?: number;
     terminal?: boolean;
+    overseerDir?: string;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "pifi-host-lanes-"));
@@ -212,6 +218,7 @@ function fixture(
     log: silentLogger(),
     pi: () => ({ compatible: true, reason: null, version: options.version ?? "1.5.0" }),
     terminalSessions: options.terminal,
+    overseerDir: options.overseerDir,
     onDeliveryWake: wake,
   });
   const params: StartParams = {
@@ -282,6 +289,39 @@ describe("supervisor A.1 integration", () => {
       expect(supportsAgentBridge(version)).toBe(true);
     },
   );
+  it("runs the Desk headless in its own folder with PiFi's tools only", async () => {
+    const desk = join(mkdtempSync(join(tmpdir(), "pifi-desk-")), "overseer");
+    const f = fixture({ terminal: true, overseerDir: desk });
+    const started = f.supervisor.start({
+      ...f.params,
+      workspacePath: "pifi:overseer",
+      role: "overseer",
+      systemPrompt: "You are PiFi.",
+    });
+    await waitForConfigure();
+    const ms = runtime.sessions[0];
+    expect(ms.options.cwd).toBe(desk);
+    expect(ms.options.transport).toBe("rpc");
+    expect(ms.options.env.PIFI_BRIDGE_TOOLSET).toBe("overseer");
+    expect(ms.options.extraArgs).toEqual([...OVERSEER_PI_ARGS, "--system-prompt", "You are PiFi."]);
+    expect(OVERSEER_PI_ARGS).toEqual([
+      "--no-builtin-tools",
+      "--no-extensions",
+      "--no-skills",
+      "--no-prompt-templates",
+      "--no-context-files",
+      "--exclude-tools",
+      "mcp__*",
+    ]);
+    await started;
+    const noDir = fixture();
+    await expect(
+      noDir.supervisor.start({ ...noDir.params, role: "overseer" }),
+    ).rejects.toMatchObject({
+      code: "unsupported_capability",
+    });
+  });
+
   it("binds/configures before protected initial prompt and persists the actual receipt", async () => {
     const f = fixture();
     const gate = deferred();

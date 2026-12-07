@@ -15,6 +15,7 @@ import {
   CatalogConnectPat,
 } from "./CatalogConnections";
 import { ClientsSection } from "./ClientsSection";
+import { DeskSection } from "./DeskSection";
 import { DeviceSection } from "./DeviceSection";
 import { DiagnosticsSection } from "./DiagnosticsSection";
 import { HostDetail, HostsSection } from "./HostsSection";
@@ -59,6 +60,8 @@ export default function SettingsView() {
       <Route path="projects/:projectId" element={<ProjectDetail />} />
       <Route path="scopes" element={<ScopesSection />} />
       <Route path="sessions" element={<SessionsSection />} />
+      <Route path="ask" element={<DeskSection />} />
+      <Route path="desk" element={<Navigate to={settingsPath("ask")} replace />} />
       <Route path="profiles" element={<ProfilesSection />} />
       <Route path="policies" element={<PoliciesSection />} />
       <Route path="adapters" element={<AdaptersSection />} />

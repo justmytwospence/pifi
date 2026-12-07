@@ -11,6 +11,7 @@ import {
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
+  OVERSEER_FEATURE,
   PI_KEYMAP_FEATURE,
   PROJECT_SETTINGS_FEATURE,
   PROTOCOL_VERSION,
@@ -38,6 +39,7 @@ import { ExternalSessionWatcher } from "./external-sessions.js";
 import { startActivityReports } from "./idle.js";
 import { CoordinatorLink } from "./link.js";
 import { createLogger, type Logger } from "./logger.js";
+import { machineId } from "./machine.js";
 import { HostMediaStore } from "./media.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
 import { startPiKeymapReports } from "./piKeymap.js";
@@ -211,6 +213,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     pingIntervalMs: opts.pingIntervalMs,
     hello: () => ({
       name: config.name,
+      ...(machineId() ? { machine: machineId()! } : {}),
       agentVersion: AGENT_VERSION,
       piVersion: pi.version,
       piCompatible: pi.compatible,
@@ -236,6 +239,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         MCP_FEATURE,
         MCP_SIGN_IN_FEATURE,
         PROVIDER_SIGN_IN_FEATURE,
+        OVERSEER_FEATURE,
         GIT_LOG_FEATURE,
         GIT_GRAPH_FEATURE,
         FILE_INDEX_FEATURE,
@@ -301,6 +305,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     runtimeDir: paths.runtime,
     pi: () => ({ compatible: pi.compatible, reason: pi.reason, version: pi.version }),
     terminalSessions: terminalEnabled,
+    overseerDir: join(paths.root, "overseer"),
     broker,
     media,
     onDeliveryWake: wakeDelivery,

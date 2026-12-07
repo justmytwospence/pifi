@@ -9,6 +9,7 @@ import type { CoordinatorContext } from "./context.js";
 import type { GitHubService } from "./github.js";
 import type { IssueWorkService } from "./issue-work.js";
 import type { OverlapService } from "./overlaps.js";
+import type { OverseerService } from "./overseer/service.js";
 import type { PolicyService } from "./policies/service.js";
 import type { ProjectCatalog } from "./project-catalog.js";
 import type { PushService } from "./push.js";
@@ -25,6 +26,7 @@ export interface BuiltinServices {
   agents: AgentService;
   messages: MessageService;
   overlaps: OverlapService;
+  overseer: OverseerService;
   dispatcher: Dispatcher;
   runs: RunsService;
   automations: AutomationService;

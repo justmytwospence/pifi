@@ -476,6 +476,7 @@ export class Integration {
       schedulerTickMs: 0,
       workspaceLifecycleTickMs: 0,
       scopeSyncTickMs: 0,
+      overseerWakes: false,
       policyEvaluator: sharedPolicyEvaluator,
       repositoryProvider: this.repositoryProvider,
       pushSender: async (sub: PushTarget, payload: PushPayload) => {

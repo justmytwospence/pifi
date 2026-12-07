@@ -122,9 +122,16 @@ function branchCard(b: Branch, input: BoardInput, attn: Set<string>, leaves: boo
   const first = b.placements[0];
   const attention = [b.primary, ...b.extras].some((s) => !!s && attn.has(s.id));
   const mine = new Set(b.placements.flatMap((p) => (p.workspace ? [p.workspace.id] : [])));
+  const seenBranches = new Set<string | null>();
   const overlaps = (input.overlaps ?? []).flatMap((o) => {
+    // Two worktrees of this same branch (on two hosts) are not an overlap with another branch.
+    if (o.workspaceIds.every((id) => mine.has(id))) return [];
     const i = o.workspaceIds.findIndex((id) => mine.has(id));
-    return i < 0 ? [] : [{ branch: o.branches[1 - i] ?? null, files: o.files }];
+    if (i < 0) return [];
+    const branch = o.branches[1 - i] ?? null;
+    if (seenBranches.has(branch)) return [];
+    seenBranches.add(branch);
+    return [{ branch, files: o.files }];
   });
   return {
     key: b.key,

@@ -28,6 +28,7 @@ import {
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
   newId,
+  OVERSEER_FEATURE,
   Panel,
   PI_KEYMAP_FEATURE,
   PiFiError,
@@ -66,6 +67,8 @@ export interface HostHubOptions {
   pingIntervalMs?: number;
   helloTimeoutMs?: number;
   presence?: PresenceService;
+  /** Hash of this machine's boot ID; a host reporting the same runs on the coordinator's machine. */
+  machineId?: string | null;
 }
 
 // biome-ignore lint/suspicious/noConfusingVoidType: A ready synchronous guard returns void.
@@ -104,6 +107,8 @@ interface Conn {
   projectSettings?: boolean;
   /** The host answers `host.providers` and `host.providerSignIn`. */
   providerSignIn: boolean;
+  /** The host runs the Desk (`session.start` with `role: "overseer"`). */
+  overseer: boolean;
   /** The host answers `media.read`. */
   media: boolean;
 }
@@ -257,6 +262,11 @@ export class HostHub {
     if (!conn || conn.socket.readyState !== WsOpen) return false;
     this.sendFrame(conn.socket, { type: "term", streamId, msg });
     return true;
+  }
+
+  /** The host is connected and can run the Desk. */
+  canRunOverseer(hostId: string): boolean {
+    return this.conns.get(hostId)?.overseer === true;
   }
 
   isConnected(hostId: string): boolean {
@@ -482,6 +492,8 @@ export class HostHub {
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
     if (command.type === "host.providers" || command.type === "host.providerSignIn")
       return conn.providerSignIn;
+    if (command.type === "session.start" && command.role === "overseer" && !conn.overseer)
+      return false;
     if (command.type === "media.read") return conn.media;
     if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
@@ -661,6 +673,7 @@ export class HostHub {
       mcp: hello.features?.includes(MCP_FEATURE) === true,
       mcpSignIn: hello.features?.includes(MCP_SIGN_IN_FEATURE) === true,
       providerSignIn: hello.features?.includes(PROVIDER_SIGN_IN_FEATURE) === true,
+      overseer: hello.features?.includes(OVERSEER_FEATURE) === true,
       media: hello.features?.includes(MEDIA_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
@@ -681,6 +694,7 @@ export class HostHub {
         capabilities: hello.capabilities,
         connectivity: "connected",
         lastSeenAt: this.store.nowIso(),
+        coordinatorMachine: !!hello.machine && hello.machine === this.opts.machineId,
       };
       this.store.putHost(updated);
       this.syncSessionConnectivity(hostId, "connected");
@@ -856,7 +870,9 @@ export class HostHub {
       const session = this.ownedSession(hostId, frame.sessionId);
       if (!session) throw new PiFiError("not_found", `Session ${frame.sessionId} not found`);
       if (
-        (frame.method === "task.create" || frame.method === "message.send") &&
+        (frame.method === "task.create" ||
+          frame.method === "message.send" ||
+          frame.method === "overseer.act") &&
         !frame.toolCallId
       ) {
         throw new PiFiError("invalid_request", "Mutating agent tools require toolCallId");
@@ -1212,6 +1228,9 @@ export class HostHub {
         lastAssistantText: null,
         createdAt: now,
         ...partial,
+        // Coordinator-owned: a host never makes a session Ask PiFi, or credits it.
+        role: undefined,
+        startedBy: undefined,
         // A hand-started session's placement comes from known workspaces, not host-supplied IDs.
         workspaceId:
           (partial.provenance === "imported" ? ws?.id : (partial.workspaceId ?? ws?.id)) ?? null,

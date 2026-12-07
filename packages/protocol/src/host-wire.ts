@@ -70,6 +70,10 @@ export const HostCommand = z.discriminatedUnion("type", [
     origin: Origin,
     readOnly: z.boolean().default(false),
     policyRequired: z.boolean().optional(),
+    /** `overseer.v1`: run as the Desk (host-owned folder, PiFi tools only). */
+    role: z.enum(["overseer"]).optional(),
+    /** With `role: "overseer"`: Pi's system prompt (who Ask PiFi is and Spencer's standing instructions). */
+    systemPrompt: z.string().max(16000).optional(),
   }),
   z.object({
     type: z.literal("session.deliverMessage"),
@@ -576,6 +580,11 @@ export const HostToCoordinator = z.discriminatedUnion("type", [
     github: HostGitHub.optional(),
     protocolVersion: z.number().int(),
     features: z.array(z.string()).optional(),
+    /** Hash of the machine's boot ID (host-agent machine.ts); absent from older hosts. */
+    machine: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/)
+      .optional(),
   }),
   HostAgentRequestFrame,
   z.object({ type: z.literal("event"), hostSeq: z.number().int(), event: HostEvent }),

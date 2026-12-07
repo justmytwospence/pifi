@@ -129,7 +129,8 @@ export function waitingNotices(src: NoticeSources): Notice[] {
   }
 
   for (const s of src.sessions) {
-    if (!s.unreadSince || s.archivedAt || s.taskId) continue;
+    // Ask PiFi's replies are ambient (its dot in the app); its approvals notify as attention.
+    if (!s.unreadSince || s.archivedAt || s.taskId || s.role === "overseer") continue;
     if (s.runtime === "running" || s.runtime === "starting") continue;
     const failed = s.runtime === "failed";
     out.push({

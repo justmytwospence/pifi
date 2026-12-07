@@ -18,6 +18,9 @@ import { GitHubService } from "./github.js";
 import { parse } from "./http.js";
 import { IssueWorkService } from "./issue-work.js";
 import { OverlapService } from "./overlaps.js";
+import { checkOverseerTarget, overseerAct } from "./overseer/act.js";
+import { buildOverview } from "./overseer/overview.js";
+import { OverseerService } from "./overseer/service.js";
 import type { PolicyOwner } from "./policies/contracts.js";
 import { PolicyService, type PolicyServiceOptions } from "./policies/service.js";
 import { ProjectCatalog, type RepositoryProvider } from "./project-catalog.js";
@@ -26,6 +29,7 @@ import { RepositoryIssuesService } from "./repository-issues.js";
 import { registerAutomationRoutes } from "./routes/automations.js";
 import { registerIssueRoutes } from "./routes/issues.js";
 import { registerOverlapRoutes } from "./routes/overlaps.js";
+import { registerOverseerRoutes } from "./routes/overseer.js";
 import { registerPolicyRoutes } from "./routes/policies.js";
 import { registerPushRoutes } from "./routes/push.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
@@ -57,6 +61,10 @@ export interface BuiltinOptions {
   workspaceLifecycleTickMs?: number;
   /** Scope source sync tick (default 2 min; 0 disables the timer). */
   scopeSyncTickMs?: number;
+  /** Ask PiFi wake tick (default 60 s; 0 disables the timer). */
+  overseerTickMs?: number;
+  /** Wake Ask PiFi on events and the digest (default true; test stacks with real hosts turn it off). */
+  overseerWakes?: boolean;
   /** Policy rule evaluator (default: a new two-worker pool owned by this coordinator). Tests share one. */
   policyEvaluator?: PolicyServiceOptions["evaluator"];
 }
@@ -115,9 +123,21 @@ export function installBuiltins(
     nativeSessionId: frame.nativeSessionId,
     runtimeId: frame.runtimeId,
   });
+  const overseer = new OverseerService(ctx, {
+    tickMs: opts.overseerTickMs ?? 60_000,
+    wakes: opts.overseerWakes ?? true,
+  });
   const agents = new AgentService({
     store: ctx.store,
     messages,
+    overseer: {
+      check: (args) => checkOverseerTarget(ctx, args),
+      overview: (args) => buildOverview(ctx, args),
+      act: (caller, toolCallId, args) =>
+        overseerAct(ctx, caller, toolCallId, args, (text) =>
+          overseer.notify(caller.id, text, { type: "overseer.result", action: args.action }),
+        ),
+    },
     scheduleDispatch: () => dispatcher.schedule(),
     negotiatedFeatures: (hostId) => ctx.hostHub.negotiatedFeatures(hostId),
     publicUrl: () => ctx.config.publicUrl,
@@ -193,6 +213,7 @@ export function installBuiltins(
     agents,
     messages,
     overlaps: new OverlapService(ctx, messages),
+    overseer,
     cacheAlerts,
     dispatcher,
     runs,
@@ -215,6 +236,7 @@ export function installBuiltins(
   registerTaskRoutes(app, ctx);
   registerIssueRoutes(app, ctx);
   registerOverlapRoutes(app, ctx);
+  registerOverseerRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   return {
@@ -233,6 +255,7 @@ export function installBuiltins(
       cacheAlerts.start();
       messages.start();
       services.overlaps.start();
+      overseer.start();
       github.start();
       workspaceLifecycle.start();
       scopeSources.start();
@@ -245,6 +268,7 @@ export function installBuiltins(
       workspaceLifecycle.stop();
       github.stop();
       services.overlaps.stop();
+      overseer.stop();
       cacheAlerts.stop();
       catalog.stop();
       scheduler.stop();

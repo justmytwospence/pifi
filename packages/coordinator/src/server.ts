@@ -16,6 +16,7 @@ import { EventHub } from "./event-hub.js";
 import { HostHub } from "./host-hub.js";
 import { installErrorHandler } from "./http.js";
 import { createLogger } from "./logger.js";
+import { machineId } from "./machine.js";
 import { MediaCache, MediaService } from "./media.js";
 import { hasOwnerMatch, Oidc } from "./oidc.js";
 import { acquireLock, dbPath, releaseLock } from "./ops.js";
@@ -83,6 +84,8 @@ export interface CreateCoordinatorOptions extends BuiltinOptions {
    * passkeys added after one). For throwaway servers such as branch previews. Exclusive with `oidc`.
    */
   pairingOnly?: boolean;
+  /** This machine's id (tests); default the boot-ID hash, machine.ts. */
+  machineId?: string | null;
   /**
    * Per-IP limits per minute on public auth routes (default auth 20, hosts 10). `false` disables
    * them (test harnesses that enroll many devices from one address).
@@ -278,6 +281,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     unreachableAfterMs: config.unreachableAfterMs,
     commandTimeoutMs: config.commandTimeoutMs,
     presence,
+    machineId: opts.machineId === undefined ? machineId() : opts.machineId,
   });
   const terminalHub = new TerminalHub(store, hostHub, log.child({ mod: "terminal-hub" }));
   hostHub.setTerminalSink(terminalHub);

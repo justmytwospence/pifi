@@ -99,3 +99,19 @@ export function useViewingSession(sessionId: string | null | undefined): void {
     return () => setViewing(null);
   }, [sessionId]);
 }
+
+/**
+ * Report a session as on screen while an overlay (the palette's answer) shows it over a page,
+ * then put back what was on screen before. Unlike `useViewingSession`, closing does not clear
+ * the session underneath.
+ */
+export function useViewingOver(sessionId: string | null): void {
+  useEffect(() => {
+    if (!sessionId) return;
+    const before = viewing;
+    setViewing(sessionId);
+    return () => {
+      if (viewing === sessionId) setViewing(before);
+    };
+  }, [sessionId]);
+}

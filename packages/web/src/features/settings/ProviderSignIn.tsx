@@ -164,6 +164,10 @@ export function ProviderFlow({
   flowRef.current = flow;
   const postingRef = useRef(false);
   postingRef.current = posting;
+  // Status replies sent before the last answer are stale: they must not overwrite its result.
+  const generation = useRef(0);
+  const hostNameRef = useRef(hostName);
+  hostNameRef.current = hostName;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -174,8 +178,13 @@ export function ProviderFlow({
     setError(null);
     setValue("");
     startProviderSignIn(hostId, providerId, method).then(
-      (f) => live && setFlow(f),
-      (e) => live && setError(problem(e, hostName)),
+      (f) => {
+        if (live) setFlow(f);
+        // Closed before the host answered: do not leave the sign-in running there.
+        else if (f.state === "starting" || f.state === "waiting")
+          void cancelProviderSignIn(hostId, f.flowId).catch(() => {});
+      },
+      (e) => live && setError(problem(e, hostNameRef.current)),
     );
     return () => {
       live = false;
@@ -183,7 +192,7 @@ export function ProviderFlow({
       if (f && (f.state === "starting" || f.state === "waiting"))
         void cancelProviderSignIn(hostId, f.flowId).catch(() => {});
     };
-  }, [hostId, hostName, providerId, method, attempt]);
+  }, [hostId, providerId, method, attempt]);
 
   const flowId = flow?.flowId;
   const active = flow?.state === "waiting" || flow?.state === "starting";
@@ -191,8 +200,9 @@ export function ProviderFlow({
     if (!flowId || !active) return;
     const t = window.setInterval(() => {
       if (postingRef.current) return;
+      const sent = generation.current;
       providerSignInStatus(hostId, flowId).then(
-        (f) => !postingRef.current && setFlow(f),
+        (f) => !postingRef.current && sent === generation.current && setFlow(f),
         () => {},
       );
     }, 2000);
@@ -210,10 +220,13 @@ export function ProviderFlow({
   const answer = async (v: string) => {
     if (!flow?.prompt) return;
     setPosting(true);
+    generation.current++;
     try {
       setFlow(await answerProviderSignIn(hostId, flow.flowId, flow.prompt.id, v));
       setValue("");
     } catch (e) {
+      // A typed secret is not kept around after a failed answer.
+      if (flow.prompt.type === "secret") setValue("");
       setError(problem(e, hostName));
     } finally {
       setPosting(false);
@@ -337,17 +350,25 @@ export function ProviderFlowView({
             </div>
           ) : (
             <>
-              <TextInput
-                aria-label={prompt.message}
-                type={prompt.type === "secret" ? "password" : "text"}
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                placeholder={prompt.placeholder ?? ""}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-              />
+              <form
+                className="contents"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (value.trim() !== "" && !posting) onAnswer(value.trim());
+                }}
+              >
+                <TextInput
+                  aria-label={prompt.message}
+                  type={prompt.type === "secret" ? "password" : "text"}
+                  autoComplete={prompt.type === "secret" ? "new-password" : "off"}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder={prompt.placeholder ?? ""}
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+              </form>
               {prompt.type === "manual_code" && (
                 <p className="text-muted">
                   If the browser shows a code or lands on a page that does not load, paste the code

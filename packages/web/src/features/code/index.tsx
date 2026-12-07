@@ -52,7 +52,7 @@ export default function CodeView() {
   const adapterCommands = useAdapterCommands(session?.id ?? null);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || session.role === "overseer") return;
     if (session.id !== usePrefs.getState().lastSessionId) setPref("lastSessionId", session.id);
   }, [session, setPref]);
 

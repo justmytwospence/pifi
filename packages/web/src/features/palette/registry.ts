@@ -19,6 +19,8 @@ export interface PaletteItem {
   activityAt?: string;
   shortcut?: ActionId;
   run: () => void;
+  /** Leave the palette open after running (Ask PiFi answers inside it). */
+  keepOpen?: boolean;
 }
 
 interface PaletteStore {

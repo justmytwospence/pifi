@@ -163,6 +163,7 @@ export class OverlapService {
         .digest("hex");
       if (store.getSetting<string | null>(notifiedKey(pair.key), null) === hash) continue;
       store.tx(() => {
+        let delivered = false;
         for (const [mine, other] of [
           [pair.a, pair.b],
           [pair.b, pair.a],
@@ -192,22 +193,22 @@ export class OverlapService {
             createdAt: store.nowIso(),
           });
           sent = true;
+          delivered = true;
         }
-        store.setSetting(notifiedKey(pair.key), hash);
+        // Remember only what reached someone: a pair with no live session notifies later.
+        if (delivered) store.setSetting(notifiedKey(pair.key), hash);
       });
     }
     // A pair that stopped overlapping is forgotten, so a new collision notifies again.
-    for (const w of store.workspaces.list("project_id = ?", [projectId])) {
-      for (const o of store.workspaces.list("project_id = ?", [projectId])) {
-        if (w.id >= o.id) continue;
-        const key = `${w.id}|${o.id}`;
-        if (
-          !pairs.some((p) => p.key === key) &&
-          store.getSetting<string | null>(notifiedKey(key), null) !== null
-        ) {
-          store.deleteSetting(notifiedKey(key));
-        }
-      }
+    const current = new Set(pairs.map((p) => p.key));
+    const ids = new Set(store.workspaces.list("project_id = ?", [projectId]).map((w) => w.id));
+    const notified = store.st
+      .get("SELECT key FROM settings WHERE key LIKE 'overlap.notified:%'")
+      .all() as { key: string }[];
+    for (const { key } of notified) {
+      const pair = key.slice("overlap.notified:".length);
+      const [a, b] = pair.split("|");
+      if (a && b && ids.has(a) && ids.has(b) && !current.has(pair)) store.deleteSetting(key);
     }
     if (sent) this.messages.wake();
   }

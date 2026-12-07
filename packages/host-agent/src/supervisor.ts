@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { open, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
@@ -231,6 +231,17 @@ export interface HostSessionRecord {
   endedAt?: string | null;
 }
 
+/** Pi flags for the Desk: no built-in, extension, skill, prompt or MCP tools; the bridge loads with -e. */
+export const OVERSEER_PI_ARGS = [
+  "--no-builtin-tools",
+  "--no-extensions",
+  "--no-skills",
+  "--no-prompt-templates",
+  "--no-context-files",
+  "--exclude-tools",
+  "mcp__*",
+];
+
 export interface StartParams {
   sessionId: string;
   title: string;
@@ -247,6 +258,10 @@ export interface StartParams {
   policyRequired?: boolean;
   runId?: string | null;
   taskId?: string | null;
+  /** The Desk: a folder PiFi owns, no file, shell or MCP tools, PiFi's overseer tools only. */
+  role?: "overseer";
+  /** With the overseer role: Pi's system prompt, given with --system-prompt (not as a message). */
+  systemPrompt?: string;
 }
 
 export interface StartResult {
@@ -279,6 +294,8 @@ export interface SupervisorOptions {
   onDeliveryWake?: (sessionId: string) => void;
   /** Run new sessions as interactive Pi in a terminal holder. */
   terminalSessions?: boolean;
+  /** Where the Desk (overseer) session runs; it has no repository. */
+  overseerDir?: string;
   /** Where transcript images are kept. */
   media?: MediaSink;
 }
@@ -1473,6 +1490,13 @@ export class SessionSupervisor {
     if (!pi.compatible) {
       throw new PiFiError("pi_incompatible", pi.reason ?? "Pi is not available on this host");
     }
+    if (p.role === "overseer") {
+      if (!this.opts.overseerDir)
+        throw new PiFiError("unsupported_capability", "This host cannot run Ask PiFi");
+      mkdirSync(this.opts.overseerDir, { recursive: true, mode: 0o700 });
+      // Its tools come only from PiFi: no profile flags or extra extensions that could add some.
+      p = { ...p, workspacePath: this.opts.overseerDir, profile: { ...p.profile, extraArgs: [] } };
+    }
     if (!existsSync(p.workspacePath) || !statSync(p.workspacePath).isDirectory()) {
       throw new PiFiError("not_found", `Workspace ${p.workspacePath} does not exist`);
     }
@@ -1568,11 +1592,24 @@ export class SessionSupervisor {
       profile: p.profile,
       nativeHandle,
       piBin: this.opts.piBin,
-      env: { ...this.opts.env, PIFI_POLICY_REQUIRED: policyRequired ? "1" : "0" },
-      extensions: this.opts.extraExtensions,
+      env: {
+        ...this.opts.env,
+        PIFI_POLICY_REQUIRED: policyRequired ? "1" : "0",
+        ...(p.role === "overseer" ? { PIFI_BRIDGE_TOOLSET: "overseer" } : {}),
+      },
+      extensions: p.role === "overseer" ? [] : this.opts.extraExtensions,
+      ...(p.role === "overseer"
+        ? {
+            extraArgs: [
+              ...OVERSEER_PI_ARGS,
+              ...(p.systemPrompt ? ["--system-prompt", p.systemPrompt] : []),
+            ],
+          }
+        : {}),
       runtimeDir: this.opts.runtimeDir,
       nextOrder,
-      transport: this.opts.terminalSessions ? "terminal" : "rpc",
+      // The Desk has no terminal to show: it always runs headless.
+      transport: this.opts.terminalSessions && p.role !== "overseer" ? "terminal" : "rpc",
       media: this.opts.media,
     });
     l.ms = ms;

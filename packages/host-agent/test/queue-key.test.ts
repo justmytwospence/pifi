@@ -145,11 +145,14 @@ describe("read-only and checkout lanes", () => {
 });
 
 describe("provider sign-in commands", () => {
-  it("reads providers without queueing and serializes sign-in steps on one lane", () => {
+  it("reads providers and sign-in status without queueing, and serializes the rest", () => {
     expect(READ_ONLY_COMMANDS.has("host.providers")).toBe(true);
     expect(queueKey({ type: "host.providers" })).toBeNull();
-    expect(queueKey({ type: "host.providerSignIn", op: "status", flowId: "f1" })).toBe(
+    expect(queueKey({ type: "host.providerSignIn", op: "start", providerId: "x" })).toBe(
       "providerSignIn",
     );
+    // Status and cancel never wait behind a start or an answer.
+    expect(queueKey({ type: "host.providerSignIn", op: "status", flowId: "f1" })).toBeNull();
+    expect(queueKey({ type: "host.providerSignIn", op: "cancel", flowId: "f1" })).toBeNull();
   });
 });

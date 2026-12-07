@@ -121,8 +121,8 @@ export const usePrefs = create<PrefsStore>()(
       vimNavigation: true,
       vimEditing: "pi",
       keymapOverrides: {},
-      navOrder: ["code", "board", "attention", "tasks", "queue", "automations", "settings"],
-      navBar: 3,
+      navOrder: ["code", "board", "attention", "ask", "tasks", "queue", "automations", "settings"],
+      navBar: 4,
       filters: {},
       set: (key, value) => set({ [key]: value } as Partial<Prefs>),
       setPaneSize: (pane, px) =>

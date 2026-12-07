@@ -8,7 +8,7 @@ import {
   SquareKanban,
   SquareTerminal,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
 import { backLinkClick, useBackTo } from "../../app/useBackTo";
@@ -117,12 +117,15 @@ export function Conversation({
   actions,
   focusInteractionId,
   diff,
+  header,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
   focusInteractionId: string | null;
   /** The workspace's changes, shared with the inspector. */
   diff: WorkspaceDiff;
+  /** Replaces the session header (the Ask PiFi page has its own). */
+  header?: ReactNode;
 }) {
   const d = useComposerDraft(ctx.session.id);
   const docs = useSessionDocuments(ctx.session.id);
@@ -237,12 +240,14 @@ export function Conversation({
       aria-label="Conversation"
       className="flex h-full min-h-0 min-w-0 flex-col bg-bg"
     >
-      <ConversationHeader
-        ctx={ctx}
-        actions={actions}
-        surface={terminalOk ? { value: surface, onChange: setSurface } : null}
-        onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
-      />
+      {header ?? (
+        <ConversationHeader
+          ctx={ctx}
+          actions={actions}
+          surface={terminalOk ? { value: surface, onChange: setSurface } : null}
+          onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
+        />
+      )}
       {docs.docs.length > 0 && <DocumentTabs ctx={ctx} chat={surface} />}
       {surface === "terminal" ? (
         !viewing && <TerminalView session={ctx.session} />

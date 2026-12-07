@@ -23,6 +23,7 @@ import {
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
   newId,
+  OVERSEER_FEATURE,
   PI_KEYMAP_FEATURE,
   PiFiError,
   type PiKeybindings,
@@ -56,6 +57,7 @@ const HOST_FEATURES: readonly string[] = [
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   PROVIDER_SIGN_IN_FEATURE,
+  OVERSEER_FEATURE,
   GIT_LOG_FEATURE,
   GIT_GRAPH_FEATURE,
   FILE_INDEX_FEATURE,
@@ -371,6 +373,7 @@ export class CoordinatorLink {
       (method === "receipt.peek" && !AgentReceiptPeekRequest.safeParse(args).success) ||
       ((method === "task.create" ||
         method === "message.send" ||
+        method === "overseer.act" ||
         method === "receipt.peek" ||
         opts.receiptReplay !== undefined) &&
         !opts.toolCallId)
