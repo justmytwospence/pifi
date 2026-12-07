@@ -216,6 +216,33 @@ describe("notification reconciler", () => {
     expect(sent.some((s) => s.payload.type === "clear")).toBe(false);
   });
 
+  it("a new wait replacing one a phone still shows waits for you to step away", async () => {
+    const { sent, router } = await setup();
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toHaveLength(4);
+    sent.length = 0;
+    // Back at a computer (say in herdr), with the old notification still on the phone.
+    t!.c.ctx.presence.noteHostActivity("hst_mac", 0);
+    t!.c.attention.resolve({ sessionId: "ses_n" });
+    raiseQuestion("Second question", "int_2");
+    await router.reconcile();
+    expect(names(sent)).toEqual(["laptop"]);
+    t!.clock.advance(30_000);
+    t!.c.ctx.presence.noteHostActivity("hst_mac", 0);
+    await router.reconcile();
+    expect(names(sent)).toEqual(["laptop"]); // still held, nothing re-sent
+    sent.length = 0;
+    t!.clock.advance(5 * 60_000 + 1000);
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "legacyPhone", "phone"]);
+    expect(sent[0]!.payload).toMatchObject({
+      type: "show",
+      renotify: true,
+      body: "Needs input: Second question",
+    });
+  });
+
   it("acknowledging an item clears its notification", async () => {
     const { sent, router } = await setup();
     const a = raiseQuestion();

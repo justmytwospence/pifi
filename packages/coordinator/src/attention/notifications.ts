@@ -33,10 +33,10 @@ function digest(n: Notice): string {
  * Projects what is waiting on you (`waitingNotices`) onto OS notifications: one per session per
  * push subscription, updated in place and cleared when the wait ends. It compares what each
  * subscription should show with what it last received (`notification_deliveries`) and sends the
- * difference. Desktops always receive; phones and tablets only while nobody is at a desktop, and
- * nothing new for a session someone is watching. A notice seen on any device (the session open in
- * the foreground with input after the wait began) is cleared everywhere and not sent again until a
- * new wait replaces it. A held notice is re-evaluated by one timer, set for the moment presence
+ * difference. Desktops always receive; phones and tablets only while nobody is at a desktop (also
+ * for a new wait replacing one a phone still shows), and nothing new for a session someone is
+ * watching. A notice seen on any device (the session open in the foreground with input after the
+ * wait began) is cleared everywhere and not sent again until a new wait replaces it. A held notice is re-evaluated by one timer, set for the moment presence
  * would change by the clock alone.
  */
 export class NotificationReconciler {
@@ -203,6 +203,12 @@ export class NotificationReconciler {
             });
           if (row) {
             if (row.noticeId === n.id && row.digest === d) continue;
+            if (mobile && !away && row.noticeId !== n.id) {
+              // A new wait replaces one a phone still shows while you are at a computer: hold it,
+              // like any other, until you step away. The phone keeps the old one meanwhile.
+              held = true;
+              continue;
+            }
             const renotify = row.noticeId !== n.id && !viewed(n);
             ok = await send({ ...base, renotify }, record);
             continue;
