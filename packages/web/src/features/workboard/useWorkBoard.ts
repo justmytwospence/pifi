@@ -26,6 +26,7 @@ import {
   canDrop,
   githubBoardOf,
 } from "./model";
+import { useOverlaps } from "./useOverlaps";
 
 export interface WorkBoardPrefs {
   mode: BoardMode;
@@ -145,13 +146,14 @@ export function useWorkBoard(): WorkBoard {
   useEffect(() => {
     if (selection && selection.key !== selectionKey) setSelection(null);
   }, [selectionKey, selection]);
+  const overlaps = useOverlaps();
   const githubBoard = useMemo(() => githubBoardOf(scope, Object.values(issues)), [scope, issues]);
   const mode: BoardMode = prefs.mode === "github" && githubBoard ? "github" : "stage";
   const github = githubBoard?.scope ?? null;
   const { columns, empty: emptyCount } = useMemo(
     () =>
       buildBoardWithEmpty(
-        { projects, workspaces, sessions, hosts, attention, interactions, issues },
+        { projects, workspaces, sessions, hosts, attention, interactions, issues, overlaps },
         { scope, query: prefs.query, mode, github, showEmpty: prefs.empty, projectId },
       ),
     [
@@ -162,6 +164,7 @@ export function useWorkBoard(): WorkBoard {
       attention,
       interactions,
       issues,
+      overlaps,
       scope,
       prefs.query,
       prefs.empty,

@@ -6,6 +6,7 @@ import {
   buildBranches,
   type GitHubScope,
   issueBranchSet,
+  type Overlap,
   type Scope,
   sessionScopeReason,
   sourceBacklog,
@@ -45,6 +46,8 @@ export interface BoardCard {
   lastActivityAt: string;
   /** In the selected GitHub scope only while a session is live. */
   leaves: boolean;
+  /** Other branches of the project that change the same files as this one. */
+  overlaps?: { branch: string | null; files: string[] }[];
   issueStage?: "not_started" | "working" | "in_review" | "merged";
   issueInspectable?: boolean;
 }
@@ -72,6 +75,8 @@ export interface BoardColumn {
 
 export interface BoardInput extends NavInput {
   issues: Record<string, TrackedIssue>;
+  /** Branches that change the same files (`GET /api/overlaps`); absent until loaded. */
+  overlaps?: Overlap[];
 }
 
 export const NOT_STARTED = "not_started";
@@ -116,6 +121,11 @@ function branchCard(b: Branch, input: BoardInput, attn: Set<string>, leaves: boo
   );
   const first = b.placements[0];
   const attention = [b.primary, ...b.extras].some((s) => !!s && attn.has(s.id));
+  const mine = new Set(b.placements.flatMap((p) => (p.workspace ? [p.workspace.id] : [])));
+  const overlaps = (input.overlaps ?? []).flatMap((o) => {
+    const i = o.workspaceIds.findIndex((id) => mine.has(id));
+    return i < 0 ? [] : [{ branch: o.branches[1 - i] ?? null, files: o.files }];
+  });
   return {
     key: b.key,
     branch: b,
@@ -131,6 +141,7 @@ function branchCard(b: Branch, input: BoardInput, attn: Set<string>, leaves: boo
     extraCount: b.extras.length,
     lastActivityAt: b.lastActivityAt,
     leaves,
+    ...(overlaps.length > 0 ? { overlaps } : {}),
   };
 }
 

@@ -169,6 +169,29 @@ describe("work board", () => {
     expect(w1).toMatchObject({ sessionId: "a", branchLabel: "feat/w1", host: null });
   });
 
+  it("marks the cards of branches that change the same files", () => {
+    const opts = { scope: null, query: "", mode: "stage" as const, github: null };
+    const overlaps = [
+      {
+        id: "w1|w2",
+        projectId: "prj_1",
+        workspaceIds: ["w1", "w2"] as [string, string],
+        branches: ["feat/w1", "feat/w2"] as [string | null, string | null],
+        files: ["a.ts", "b.ts"],
+        detectedAt: T0,
+      },
+    ];
+    const cards = buildBoard(input({ overlaps }), opts).flatMap((c) => c.cards);
+    const byKey = Object.fromEntries(cards.map((c) => [c.key, c]));
+    expect(byKey["b:prj_1:feat/w1"]?.overlaps).toEqual([
+      { branch: "feat/w2", files: ["a.ts", "b.ts"] },
+    ]);
+    expect(byKey["b:prj_1:feat/w2"]?.overlaps).toEqual([
+      { branch: "feat/w1", files: ["a.ts", "b.ts"] },
+    ]);
+    expect(byKey["b:prj_1:feat/w3"]?.overlaps).toBeUndefined();
+  });
+
   it("shows a main checkout only when it has a session", () => {
     const cols = buildBoard(
       input({

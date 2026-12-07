@@ -1,6 +1,7 @@
 import {
   IssueDescriptionResult,
   type OpenIssueRequest,
+  OverlapList,
   RepoIssueItem,
   RepoIssuesPage,
   type Session,
@@ -63,4 +64,9 @@ export function linkIssue(id: string, workspaceId: string): Promise<TrackedIssue
 /** Undo a link GitHub does not know about. */
 export function unlinkIssue(id: string): Promise<TrackedIssue> {
   return apiDelete<TrackedIssue>(`${issue(id)}/link`);
+}
+
+/** Branches of one project that change the same files. */
+export async function getOverlaps(signal?: AbortSignal) {
+  return OverlapList.parse(await apiGet("/api/overlaps", undefined, signal)).overlaps;
 }

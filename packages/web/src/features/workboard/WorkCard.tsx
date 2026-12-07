@@ -102,6 +102,18 @@ export function useCardActions(card: BoardCard, board: WorkBoard, column: BoardC
       </span>
     ) : null,
     card.extraCount > 0 ? `+${card.extraCount}` : null,
+    card.overlaps ? (
+      <span
+        key="overlap"
+        data-testid="card-overlap"
+        className="rounded bg-warning-soft px-1 text-warning"
+        title={card.overlaps
+          .map((o) => `${o.branch ?? "another branch"}: ${o.files.slice(0, 10).join(", ")}`)
+          .join("\n")}
+      >
+        Overlaps {card.overlaps.map((o) => o.branch ?? "another branch").join(", ")}
+      </span>
+    ) : null,
     card.issue ? (
       <a
         key="issue"
