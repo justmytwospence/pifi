@@ -67,7 +67,7 @@ export function AskPanel({
   };
   return (
     <EntityLinkContext.Provider value={renderEntityLink}>
-      <div className="flex min-h-0 flex-1 flex-col" data-testid="ask-panel">
+      <div className="flex min-h-0 flex-1 flex-col" data-testid="ask-panel" data-ask-pifi>
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
           <Compass aria-hidden className="size-4 text-muted" />
           <span className="text-sm font-semibold">{ASK_LABEL}</span>

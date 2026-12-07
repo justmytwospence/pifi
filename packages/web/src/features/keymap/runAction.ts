@@ -56,6 +56,16 @@ export function currentSessionId(): string | null {
   return m ? decodeURIComponent(m[1]!) : null;
 }
 
+/** Whether the keyboard is in Ask PiFi: its page, its corner panel, or its session's prompt. */
+export function inAskPiFi(target: HTMLElement | null): boolean {
+  if (/^\/ask(\/|$)/.test(window.location.pathname)) return true;
+  if (target?.closest("[data-ask-pifi]")) return true;
+  const id =
+    target?.closest<HTMLElement>("[data-keyboard-composer]")?.dataset.keyboardComposer ??
+    currentSessionId();
+  return !!id && useSyncStore.getState().sessions[id]?.role === "overseer";
+}
+
 /** Open a session from the keyboard and put the cursor in its prompt box. */
 function visit(navigate: NavigateFunction, id: string): void {
   navigate(`/code/${encodeURIComponent(id)}`, { state: BACK_STATE });
@@ -171,6 +181,8 @@ export function runAction(action: ActionId, ctx: RunContext): boolean {
     }
     case "session.nextInList":
     case "session.previousInList": {
+      // Ask PiFi is not in the sidebar's list: stepping from it would leave it for the first row.
+      if (inAskPiFi(target)) return true;
       const id = nextInList(
         sidebarOrder(),
         currentSessionId(),
