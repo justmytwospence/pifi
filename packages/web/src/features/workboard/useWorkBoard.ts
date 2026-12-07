@@ -14,6 +14,7 @@ import {
   rememberIssueSession,
   useIssueInventory,
 } from "../discovery/useIssueInventory";
+import { sourceProblem } from "../scopes/describe";
 import { useScopeDescriber } from "../scopes/ScopeSelect";
 import { currentScopeId, useSelectedScope } from "../scopes/selection";
 import { openIssue, setIssueStatus } from "./api";
@@ -72,8 +73,8 @@ export interface WorkBoard {
   actionProblem: (item: IssueInventoryItem) => string | null;
   cardActionLabel: (id: string) => string;
   cardActionDetail: (id: string) => string;
-  /** Some issues cannot start until their scope's source is synced again. */
-  needsSourceRefresh: boolean;
+  /** Scopes whose source keeps some issues from starting, and why. */
+  staleSources: { id: string; name: string; problem: string }[];
   cardActionProblem: (id: string) => string | null;
   canDrop: (card: BoardCard, column: BoardColumn) => { ok: true } | { ok: false; reason: string };
   /** Open a card: its session, or start its branch or issue. */
@@ -328,10 +329,13 @@ export function useWorkBoard(): WorkBoard {
       const item = allItems.find((candidate) => candidate.id === id);
       return item ? actionProblem(item) : null;
     },
-    needsSourceRefresh: allItems.some((item) => {
-      const intent = intentFor(item);
-      return intent.kind === "none" && intent.label === REFRESH_SOURCE_LABEL;
-    }),
+    staleSources: staleSources(
+      allItems.filter((item) => {
+        const intent = intentFor(item);
+        return intent.kind === "none" && intent.label === REFRESH_SOURCE_LABEL;
+      }),
+      scopes,
+    ),
     cardActionDetail: (id) => {
       const item = allItems.find((candidate) => candidate.id === id);
       return item ? intentFor(item).consequences.join(" · ") : "";
@@ -341,4 +345,22 @@ export function useWorkBoard(): WorkBoard {
     activate,
     move,
   };
+}
+
+/** The scopes behind issues that cannot start until their source is refreshed, once each. */
+export function staleSources(
+  items: Pick<IssueInventoryItem, "sourceId">[],
+  scopes: Record<string, Scope>,
+): { id: string; name: string; problem: string }[] {
+  const out = new Map<string, { id: string; name: string; problem: string }>();
+  for (const { sourceId } of items) {
+    if (!sourceId || out.has(sourceId)) continue;
+    const scope = scopes[sourceId];
+    out.set(sourceId, {
+      id: sourceId,
+      name: scope?.name ?? "A scope",
+      problem: sourceProblem(scope?.source) ?? "it needs a refresh",
+    });
+  }
+  return [...out.values()];
 }

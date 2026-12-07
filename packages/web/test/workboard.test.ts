@@ -19,6 +19,7 @@ import {
   canDrop,
   githubBoardOf,
 } from "../src/features/workboard/model";
+import { staleSources } from "../src/features/workboard/useWorkBoard";
 import { session } from "./fixtures";
 
 const T0 = "2026-11-01T10:00:00.000Z";
@@ -502,5 +503,37 @@ describe("bulkTargets", () => {
 
   it("gives nothing for issue-only cards", () => {
     expect(bulkTargets([card(null)])).toEqual({ sessionIds: [], workspaceIds: [] });
+  });
+});
+
+describe("staleSources", () => {
+  const scope = (id: string, name: string, source: Partial<GitHubSource> | null): Scope =>
+    ({
+      id,
+      name,
+      source: source && {
+        kind: "github",
+        enabled: true,
+        lastSyncedAt: T0,
+        lastError: null,
+        ...source,
+      },
+    }) as Scope;
+
+  it("names each scope once, with why its issues cannot start", () => {
+    const scopes = {
+      a: scope("a", "Effort Curves", { lastError: "Resource not accessible by integration" }),
+      b: scope("b", "vo", { enabled: false }),
+    };
+    expect(
+      staleSources(
+        [{ sourceId: "a" }, { sourceId: "a" }, { sourceId: "b" }, { sourceId: "gone" }],
+        scopes,
+      ),
+    ).toEqual([
+      { id: "a", name: "Effort Curves", problem: "Resource not accessible by integration" },
+      { id: "b", name: "vo", problem: "its GitHub source is turned off" },
+      { id: "gone", name: "A scope", problem: "its GitHub source was removed" },
+    ]);
   });
 });

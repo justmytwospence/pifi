@@ -153,6 +153,17 @@ export function sourceNeedsRefresh(
   return !source.enabled || !!source.lastError || !source.lastSyncedAt;
 }
 
+/** Why a scope's source keeps its issues from starting, in a few words; null when it is fine. */
+export function sourceProblem(
+  source: Pick<GitHubSource, "enabled" | "lastError" | "lastSyncedAt"> | null | undefined,
+): string | null {
+  if (!source) return "its GitHub source was removed";
+  if (source.lastError) return source.lastError;
+  if (!source.enabled) return "its GitHub source is turned off";
+  if (!source.lastSyncedAt) return "it has not synced yet";
+  return null;
+}
+
 export const KNOWN_WORK_COVERAGE =
   "Tracked work across repositories · choose a repository to browse its open issues.";
 

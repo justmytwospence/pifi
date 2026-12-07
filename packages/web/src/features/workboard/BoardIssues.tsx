@@ -180,21 +180,26 @@ export function useRestoreColumnAnchor(board: WorkBoard) {
   }, [columns, navigation, board.hydrated, key]);
 }
 
-/** Said once per board instead of under every card that cannot start. */
+/** Said once per board instead of under every card that cannot start, naming the scopes. */
 export function BoardStartNotice({ board, className }: { board: WorkBoard; className?: string }) {
-  if (!board.needsSourceRefresh) return null;
+  const stale = board.staleSources;
+  if (stale.length === 0) return null;
+  const names = stale.map((s) => s.name).join(", ");
+  const detail = stale.map((s) => `${s.name}: ${s.problem}`).join("\n");
   return (
     <Link
       role="status"
       to={ROUTES.settings("scopes")}
-      title="Some issues cannot start until their source is refreshed. Open Scopes to sync it."
+      title={`Some issues cannot start until their source is refreshed.\n${detail}\nOpen Scopes to fix and sync it.`}
       className={cn(
-        "inline-flex h-7 w-fit shrink-0 items-center gap-1.5 rounded-full bg-warning-soft px-2.5 text-xs font-medium text-warning hover:underline",
+        "inline-flex h-7 w-fit min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-full bg-warning-soft px-2.5 text-xs font-medium text-warning hover:underline",
         className,
       )}
     >
-      <TriangleAlert aria-hidden className="size-3.5" />
-      Source needs a refresh
+      <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+      <span className="truncate">
+        {stale.length === 1 ? `${names} needs a refresh` : `${names} need a refresh`}
+      </span>
     </Link>
   );
 }
