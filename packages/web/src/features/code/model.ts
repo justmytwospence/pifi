@@ -461,7 +461,8 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
               (opts.filter === "attention" && !needs)
             ? "status"
             : null;
-    if (outside && s.id !== opts.keepId) continue;
+    // The open session stays visible outside a scope or place, but a status filter means what it says.
+    if (outside && (outside === "status" || s.id !== opts.keepId)) continue;
     const ws = s.workspaceId ? (input.workspaces[s.workspaceId] ?? null) : null;
     const projectId = s.projectId ?? ws?.projectId ?? null;
     const project = projectId ? (input.projects[projectId] ?? null) : null;

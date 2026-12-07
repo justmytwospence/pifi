@@ -281,11 +281,16 @@ describe("session navigator", () => {
     for (const [options, reason] of [
       [{ scope: scope as never }, "scope"],
       [{ where: { kind: "host" as const, id: "missing" } }, "where"],
-      [{ filter: "attention" as const }, "status"],
     ] as const) {
       const list = buildSessionList(input, { ...base, ...options, keepId: "b" });
       expect(navOutsideRow(list)?.outside).toBe(reason);
       expect(navRowCount(list)).toBe(rows(list).filter((r) => r.session.id !== "b").length);
+    }
+    // A status filter means what it says: the open session is not kept under it.
+    for (const filter of ["attention", "active"] as const) {
+      const list = buildSessionList(input, { ...base, filter, keepId: "b" });
+      expect(navOutsideRow(list)).toBeNull();
+      expect(ids(list)).not.toContain("b");
     }
     expect(ids(buildSessionList(input, { ...base, query: "no match", keepId: "b" }))).toEqual([]);
     expect(ids(buildSessionList(input, { ...base, keepId: "d" }))).not.toContain("d");
