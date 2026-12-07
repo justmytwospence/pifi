@@ -700,7 +700,7 @@ Provide history separate from development-board tasks.
 
 Hosts, devices, projects, Pi profiles, adapters, notifications, backups, diagnostics.
 
-Host detail shows capabilities, connectivity, checkout location, checkout mappings, and version compatibility. The connected Git provider (GitHub App or Personal Access Token connections) owns the active repository list, PR/issue/board APIs, and linked-branch creation, even with no hosts online. A host's checkout location defaults to `~/Projects`; saving it does not scan. Preparing a checkout previews reuse or a clone for confirmation. Clearing the location disables new managed clones without removing existing checkouts.
+Host detail shows capabilities, connectivity, checkout location, checkout mappings, and version compatibility. The connected Git provider (GitHub App or Personal Access Token connections) owns the active repository list, PR/issue/board APIs, and linked-branch creation, even with no hosts online. A host's checkout location defaults to `~/Projects`; saving it does not scan. Preparing a checkout previews reuse or a clone for confirmation. Clearing the location disables new managed clones without removing existing checkouts. A Model sign-in card lists the model providers Pi knows on the host and whether each is signed in; Sign in (or Use an API key) runs Pi's own provider login on the host and relays its links and questions, so a login that expired needs no terminal. `/login [provider]` in a session opens the same dialog, and an authentication error from Pi in a transcript offers a button for it. The credential lives in the host's Pi `auth.json`, so every session on that host uses it.
 
 ## 16. Notifications and presence
 

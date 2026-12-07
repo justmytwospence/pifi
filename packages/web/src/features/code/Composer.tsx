@@ -42,6 +42,7 @@ import { chordId, eventChord } from "../keymap/keys";
 import { isMac } from "../keymap/platform";
 import { runAction } from "../keymap/runAction";
 import { paletteNavigationDelta } from "../palette/shortcuts";
+import { ProviderSignInDialog } from "../settings/ProviderSignIn";
 import { AdapterCommandDialog, type AdapterCommandRequest } from "./AdapterCommandDialog";
 import { ComposerTrackerRow, useAdapterSlot, useFooterTrackers } from "./AdapterSlots";
 import { useAdapterActionRunner } from "./adapterActions";
@@ -197,6 +198,7 @@ export function Composer({
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [active, setActive] = useState(0);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [login, setLogin] = useState<{ provider: string | null } | null>(null);
   const [view, setView] = useState<CommandView | null>(null);
   const [viewBusy, setViewBusy] = useState(false);
   const [dialogKind, setDialogKind] = useState<null | "tree" | "fork" | "resume" | "info">(null);
@@ -468,6 +470,9 @@ export function Composer({
     switch (cmd.kind) {
       case "model-picker":
         setModelPickerOpen(true);
+        return;
+      case "login":
+        setLogin({ provider: cmd.provider });
         return;
       case "model":
         await codeApi.setModel(session.id, cmd.provider, cmd.modelId);
@@ -1633,6 +1638,13 @@ export function Composer({
           setDialogKind(null);
           openSession(id);
         }}
+      />
+      <ProviderSignInDialog
+        hostId={session.hostId}
+        hostName={ctx.hostName}
+        providerId={login?.provider ?? null}
+        open={login !== null}
+        onClose={() => setLogin(null)}
       />
       <SessionInfoDialog
         session={session}

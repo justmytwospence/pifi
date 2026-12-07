@@ -56,7 +56,7 @@ The terminal stays yours:
 
 ## Limits
 
-- Slash commands from PiFi clients run Pi's extension commands, prompt templates and skills. PiFi itself handles /model, /thinking, /compact and /name. Pi's other built-in commands (/tree, /settings, /login, ...) work only in the terminal.
+- Slash commands from PiFi clients run Pi's extension commands, prompt templates and skills. PiFi itself handles /model, /thinking, /compact, /name and /login (which signs in to a model provider on the session's host). Pi's other built-in commands (/tree, /settings, /logout, ...) work only in the terminal.
 - "Clear queue" cannot clear Pi's own queue, and the queue shown in clients is reconstructed by the extension, so it can lag what Pi shows.
 - `ctx.ui.custom()` interfaces show in the terminal; clients show "Waiting in the terminal" unless the extension also asks through PiFi's remote UI service (`pifi.remote-ui.v1` on `pi.events`), as pi-plan-mode, pi-ask-user-question and recent pi-tool-gate releases do. Then the question is a card too and the first complete answer wins. Tool-gate's follow-up message and rule-edit forms are web-only counterparts of fields in its native dialog.
 - A `select` can name the option clients preselect with `{ initial: "<option>" }` in its dialog options (`ctx.ui.select` or the remote UI service's `select`), so an extension keeps its options in their natural order instead of moving the default to the top. Pi's own terminal select ignores it. Pi's RPC mode drops it from the request, so in RPC (headless) sessions PiFi's bridge extension reports it beside each select and the host attaches it.

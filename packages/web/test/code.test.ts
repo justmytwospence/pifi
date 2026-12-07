@@ -50,6 +50,7 @@ import {
   pendingTitles,
   piControlsAvailable,
   pillModelLabel,
+  providerAuthProblem,
   queuedMessages,
   readNavFilter,
   readNavPresentation,
@@ -724,6 +725,11 @@ describe("slash commands", () => {
       kind: "compact",
       instructions: "keep tests",
     });
+    expect(parseClientCommand("/login")).toEqual({ kind: "login", provider: null });
+    expect(parseClientCommand("/login anthropic")).toEqual({
+      kind: "login",
+      provider: "anthropic",
+    });
     expect(parseClientCommand("/name")?.kind).toBe("invalid");
     expect(parseClientCommand("/name New title")).toEqual({ kind: "name", title: "New title" });
     expect(parseClientCommand("/tree")).toEqual({ kind: "tree" });
@@ -774,6 +780,7 @@ describe("slash commands", () => {
     expect(filterCommands(merged, "mod").map((e) => e.name)).toEqual([
       "model",
       "scoped-models",
+      "login",
       "zeta",
     ]);
     expect(filterCommands(merged, "", 2)).toHaveLength(2);
@@ -810,6 +817,22 @@ describe("activeArgumentHint", () => {
   });
 });
 
+describe("providerAuthProblem", () => {
+  it("names the provider in Pi's three authentication errors", () => {
+    expect(
+      providerAuthProblem(
+        "OAuth refresh failed for anthropic: Anthropic token refresh request failed. status=400",
+      ),
+    ).toBe("anthropic");
+    expect(providerAuthProblem('No API key found for "openai-codex".\n\nUse /login')).toBe(
+      "openai-codex",
+    );
+    expect(providerAuthProblem('Authentication failed for "xai". Try again')).toBe("xai");
+    expect(providerAuthProblem("Rate limited")).toBeNull();
+    expect(providerAuthProblem("The word OAuth refresh failed for x appears late")).toBeNull();
+  });
+});
+
 describe("terminal built-ins", () => {
   it("are listed but blocked", () => {
     const merged = mergeCommands(CLIENT_COMMANDS, []);
@@ -830,6 +853,7 @@ describe("terminal built-ins", () => {
       "export",
       "session",
       "copy",
+      "login",
     ]) {
       expect(TERMINAL_COMMANDS.some((c) => c.name === n)).toBe(false);
     }

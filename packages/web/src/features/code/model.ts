@@ -1553,6 +1553,12 @@ export const CLIENT_COMMANDS: CommandEntry[] = [
     source: "pifi",
     argumentHint: null,
   },
+  {
+    name: "login",
+    description: "Sign in to a model provider on this host",
+    source: "pifi",
+    argumentHint: "[provider]",
+  },
 ];
 
 export const TERMINAL_COMMANDS: CommandEntry[] = [
@@ -1603,12 +1609,6 @@ export const TERMINAL_COMMANDS: CommandEntry[] = [
     description: "Save project trust decision for future sessions",
     source: "terminal",
     argumentHint: null,
-  },
-  {
-    name: "login",
-    description: "Configure provider authentication",
-    source: "terminal",
-    argumentHint: "<provider>",
   },
   {
     name: "logout",
@@ -1698,6 +1698,7 @@ export type ClientCommand =
   | { kind: "name"; title: string }
   | { kind: "new"; prompt: string }
   | { kind: "fork" | "clone" | "tree" | "resume" | "reload" | "export" | "session" | "copy" }
+  | { kind: "login"; provider: string | null }
   | { kind: "invalid"; reason: string }
   | { kind: "terminal-only"; name: string };
 
@@ -1738,6 +1739,8 @@ export function parseClientCommand(text: string): ClientCommand | null {
       return { kind: "name", title: arg };
     case "new":
       return { kind: "new", prompt: arg };
+    case "login":
+      return { kind: "login", provider: arg.trim() || null };
     case "fork":
     case "clone":
     case "tree":
@@ -1750,6 +1753,15 @@ export function parseClientCommand(text: string): ClientCommand | null {
     default:
       return TERMINAL_ONLY_COMMANDS.includes(name) ? { kind: "terminal-only", name } : null;
   }
+}
+
+/** The provider an authentication error from Pi is about, or null for any other text. */
+export function providerAuthProblem(text: string): string | null {
+  const m =
+    /^OAuth refresh failed for ([A-Za-z0-9._-]+)/.exec(text) ??
+    /No API key found for "([A-Za-z0-9._-]+)"/.exec(text) ??
+    /Authentication failed for "([A-Za-z0-9._-]+)"/.exec(text);
+  return m?.[1] ?? null;
 }
 
 export function clientCommandProblem(

@@ -37,6 +37,7 @@ import {
   EnrollmentStatus,
   ExpiryCountdown,
 } from "./EnrollmentPanel";
+import { ModelSignInCard } from "./ProviderSignIn";
 import {
   KeyValues,
   PiCompat,
@@ -339,6 +340,8 @@ export function HostDetail() {
           ]}
         />
       </Card>
+
+      <ModelSignInCard host={host} />
 
       <Card
         title="Capabilities"

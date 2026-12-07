@@ -42,6 +42,7 @@ import { useSmoothText } from "../../lib/useSmoothText";
 import { errorMessage } from "../../sync/api";
 import type { StreamBuffer } from "../../sync/store";
 import { useSyncStore } from "../../sync/store";
+import { ProviderAuthRecovery } from "../settings/ProviderSignIn";
 import { isAdapterViewStale, STALE_ADAPTER_VIEW } from "./AdapterPanel";
 import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
@@ -56,6 +57,7 @@ import {
   interactionDomId,
   isLive,
   outputPreview,
+  providerAuthProblem,
   type TimelineEntry,
   type WorkSummary,
 } from "./model";
@@ -194,6 +196,15 @@ export function TimelineRow(props: TimelineRowProps & { quiet?: boolean }) {
         <div className="min-w-0 space-y-2">
           <NoticeItem level={item.data.level} text={item.data.text} repeat={entry.repeat ?? 1} />
           <McpNoticeRecovery sessionId={props.sessionId} readOnly={props.interactionReadOnly} />
+        </div>
+      ) : item.data.level === "error" && providerAuthProblem(item.data.text) ? (
+        <div className="min-w-0 space-y-2">
+          <NoticeItem level={item.data.level} text={item.data.text} repeat={entry.repeat ?? 1} />
+          <ProviderAuthRecovery
+            sessionId={props.sessionId}
+            provider={providerAuthProblem(item.data.text)!}
+            readOnly={props.interactionReadOnly}
+          />
         </div>
       ) : (
         <NoticeItem level={item.data.level} text={item.data.text} repeat={entry.repeat ?? 1} />
