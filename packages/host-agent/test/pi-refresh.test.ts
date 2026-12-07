@@ -7,11 +7,12 @@ describe("piRefreshOf", () => {
   it("is null when Pi is not live", () => {
     expect(piRefreshOf({ ...base, live: false })).toBeNull();
   });
-  it("is manual for a Pi the user started", () => {
-    expect(piRefreshOf({ ...base, external: true })).toBe("manual");
-  });
-  it("reloads a terminal Pi whose bridge can", () => {
+  it("reloads a terminal Pi whose bridge can, including one the user started", () => {
     expect(piRefreshOf(base)).toBe("reload");
+    expect(piRefreshOf({ ...base, external: true })).toBe("reload");
+  });
+  it("leaves a Pi the user started to them when its bridge cannot reload", () => {
+    expect(piRefreshOf({ ...base, external: true, canReload: false })).toBe("manual");
   });
   it("restarts a terminal Pi whose bridge cannot reload, and headless Pis", () => {
     expect(piRefreshOf({ ...base, canReload: false })).toBe("restart");

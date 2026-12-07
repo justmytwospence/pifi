@@ -1380,7 +1380,9 @@ export class SessionSupervisor {
         live: ms?.isAlive === true,
         external: !!rec.external,
         terminal: ms?.terminalSocket != null,
-        canReload: ms?.bridgeFeatures?.capabilities.resourceSnapshot === true,
+        canReload:
+          ms?.bridgeFeatures?.capabilities.resourceSnapshot === true &&
+          ms.bridgeFeatures.capabilities.freshReload === true,
       }),
       lastAssistantText: rec.lastAssistantText,
       createdAt: rec.createdAt,

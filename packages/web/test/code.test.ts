@@ -1060,6 +1060,25 @@ describe("piNotice", () => {
       "This Pi runs an older PiFi, so policies aren't enforced",
     );
   });
+
+  it("never blames policies in a Pi the user started on its PiFi version", () => {
+    const external = { client: null };
+    expect(n({ external, connectorStale: true, piRefresh: "reload" })).toMatchObject({
+      kind: "outdated",
+      text: "This Pi runs an older PiFi version",
+      action: "reload",
+    });
+    expect(n({ external, connectorStale: true, piRefresh: "manual" })).toMatchObject({
+      text: "This Pi runs an older PiFi version. Restart it in its terminal.",
+      action: null,
+    });
+    // Policies are off by design there: say so, with nothing to fix.
+    expect(n({ external, bridge: bridge("unsupported"), piRefresh: "reload" })).toMatchObject({
+      kind: "policies",
+      text: "Policies aren't enforced in a Pi you started",
+      action: null,
+    });
+  });
 });
 
 describe("session status bar", () => {
