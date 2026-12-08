@@ -1,11 +1,12 @@
 ---
+import Clip from "../components/Clip.astro";
 import Shot from "../components/Shot.astro";
 import { GITHUB, INSTALL, NODE, NPM_URL, VERSION } from "../release";
 import "../styles/landing.css";
 
-const title = "PiFi: Pi coding agents on your machines, reachable from anywhere";
+const title = "PiFi: a self-hosted home for your Pi coding agents";
 const description =
-  "PiFi runs Pi coding agents on your own machines and lets you follow every session from your phone, your browser or your terminal.";
+  "PiFi is a coordinator you run in Docker, hosts on your own machines, and one live Pi session on your phone, your browser and your terminal. Built for Pi, so your plugins become the interface.";
 const canonical = new URL("/", Astro.site);
 ---
 <!doctype html>
@@ -40,9 +41,9 @@ const canonical = new URL("/", Astro.site);
         <a class="brand" href="/"><img src="/icon.svg" alt="" width="26" height="26" />PiFi</a>
         <a class="tag" href={`${GITHUB}/releases`}>v{VERSION}</a>
         <span class="sp"></span>
-        <a class="hide-sm" href="#features">Features</a>
-        <a class="hide-sm" href="#why">Why</a>
-        <a class="hide-sm" href="#how">How it works</a>
+        <a class="hide-sm" href="#why">Why PiFi</a>
+        <a class="hide-sm" href="#demo">Demo</a>
+        <a class="hide-sm" href="#compare">Compare</a>
         <a class="hide-sm" href="#deploy">Self-host</a>
         <a class="hide-sm" href="/docs/getting-started/">Docs</a>
         <a class="gh" href={GITHUB}>
@@ -74,11 +75,11 @@ const canonical = new URL("/", Astro.site);
             <span>Self-hosted · open source · v{VERSION}</span>
             <span class="arr" aria-hidden="true">→</span>
           </a>
-          <h1>Agents where the code is.<br /> <em>You, anywhere.</em></h1>
+          <h1>Your Pi agents.<br /> <em>Your machines, every screen.</em></h1>
           <p class="lede">
-            PiFi runs <a href="https://github.com/earendil-works/pi">Pi</a> on your laptop, workstation
-            or home server and puts every session in your pocket. Answer its question from the train; take
-            over in a terminal when you sit down. The work never stops because you walked away.
+            PiFi is a self-hosted home for <a href="https://github.com/earendil-works/pi">Pi</a>: a coordinator you
+            run in Docker, agents on your own laptops and servers, and one live session on your phone, your browser
+            and your terminal. Built for Pi and nothing else, so your plugins become the interface.
           </p>
           <div class="cta">
             <div class="term install-cmd">
@@ -88,7 +89,7 @@ const canonical = new URL("/", Astro.site);
               </button>
             </div>
             <a class="btn pri" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a>
-            <a class="btn" href="#how">How it works</a>
+            <a class="btn" href="#demo">See it work</a>
           </div>
 
           <div class="stage">
@@ -127,57 +128,94 @@ const canonical = new URL("/", Astro.site);
       <div class="wrap">
         <ul class="facts" aria-label="At a glance">
           <li><b>0</b><span>open ports on your hosts: they dial out</span></li>
-          <li><b>1</b><span>live session, on every screen at once</span></li>
+          <li><b>1</b><span>agent, supported all the way down: Pi</span></li>
           <li><b>3</b><span>ways in: phone, browser, terminal</span></li>
           <li><b>MIT</b><span>licensed, runs on your own hardware</span></li>
         </ul>
 
-        <section class="day" aria-labelledby="day">
-          <p class="eyebrow">A day with PiFi</p>
-          <h2 id="day">Start it at your desk. Steer it from anywhere.</h2>
-          <ol class="timeline">
-            <li>
-              <time>09:10</time>
-              <span class="chip blue">laptop</span>
-              <h3>Pick an issue off the board</h3>
-              <p>Starting an issue assigned to you makes its branch, a worktree for it and a Pi session on your home server.</p>
-            </li>
-            <li>
-              <time>11:42</time>
-              <span class="chip amber">phone</span>
-              <h3>Answer a question on the train</h3>
-              <p>Pi asks how often to retry a declined card. Your phone buzzes, because no computer has seen you for five minutes. One tap and it keeps going.</p>
-            </li>
-            <li>
-              <time>14:05</time>
-              <span class="chip green">terminal</span>
-              <h3>Take over in the real TUI</h3>
-              <p><code>pifi tui</code>, or the herdr tab it already opened, attaches to the same Pi. Nothing restarts, nothing is lost.</p>
-            </li>
-            <li>
-              <time>17:30</time>
-              <span class="chip violet">GitHub</span>
-              <h3>Merged, and cleaned up</h3>
-              <p>The branch follows its pull request to In review and Merged; the worktree is removed and its sessions archived.</p>
-            </li>
-          </ol>
-        </section>
-
-        <section id="features" aria-labelledby="what">
-          <p class="eyebrow">What it does</p>
-          <h2 id="what">What nothing else does</h2>
+        <section id="why" aria-labelledby="whyh">
+          <p class="eyebrow">Why PiFi</p>
+          <h2 id="whyh">Better at one thing than the rest are at all of them</h2>
           <p class="sub">
-            For people who already work with Pi and want their agents to keep going when they leave the keyboard.
+            Other tools drive every agent a little. PiFi drives Pi all the way down, on a server you run, and
+            builds the rest of the product around that depth.
           </p>
 
           <div class="bento">
+            <article class="tile span2">
+              <div class="copy-block">
+                <h3>A coordinator you host</h3>
+                <p>
+                  One Docker container is the control plane. Hosts dial out, so a laptop behind NAT works and
+                  nothing listens. No vendor account, relay or transcript store in the path.
+                </p>
+                <p class="more inline"><a href="/docs/docker-compose/">Compose recipes <span aria-hidden="true">→</span></a></p>
+              </div>
+              <pre class="term" aria-label="Start the coordinator"><span class="p" aria-hidden="true">$ </span>docker compose up -d
+<span class="p" aria-hidden="true">$ </span>pifi host enroll <span class="c"># dials out</span></pre>
+            </article>
+
+            <article class="tile span4">
+              <div class="copy-block">
+                <h3>Your Pi plugins become the interface</h3>
+                <p>
+                  A plugin's own adapter turns its dialogs and state into forms, panels, trackers and tool cards on
+                  every client. Install the plugin; the web app and your phone grow its UI.
+                </p>
+                <p class="more inline"><a href="/docs/adapters/">Adapters <span aria-hidden="true">→</span></a></p>
+              </div>
+              <Shot class="framed" name="adapter" alt="A running session whose plugin shows a checklist as a tracker above the prompt, a tool row, and its own panel tab" sizes="(max-width: 820px) 100vw, 760px" />
+            </article>
+
+            <article class="tile span3">
+              <div class="copy-block">
+                <h3>Pi, all the way down</h3>
+                <p>
+                  One agent, on purpose. Sessions run Pi's own TUI, so <code>pifi tui</code> and a herdr or tmux
+                  tab show the real thing, and a question is answered once, anywhere.
+                </p>
+                <p class="more inline"><a href="/docs/terminal-sessions/">Terminal sessions <span aria-hidden="true">→</span></a></p>
+              </div>
+              <Shot class="framed crop" name="terminal" alt="Pi's own terminal interface for a session, asking the same question as the web app" sizes="(max-width: 820px) 100vw, 560px" />
+            </article>
+
+            <article class="tile span3">
+              <div class="copy-block">
+                <h3>Ask PiFi</h3>
+                <p>
+                  One overseer across every project. It reads PiFi's state, wakes on failures and reviews, notices
+                  branches colliding, and acts only through PiFi, asking before it starts or stops anything.
+                </p>
+                <p class="more inline"><a href="/docs/overseer/">Ask PiFi <span aria-hidden="true">→</span></a></p>
+              </div>
+              <Shot class="framed crop" name="ask" alt="Ask PiFi answering what needs attention this morning across three projects" sizes="(max-width: 820px) 100vw, 560px" />
+            </article>
+
+            <article class="tile span6 wide">
+              <div class="copy-block">
+                <h3>A UI worth living in</h3>
+                <p>
+                  Light and dark, dense where it helps. Beside every conversation, an inspector shows what the
+                  agent changed, the commit graph, the files and the pull request, on desktop and phone.
+                </p>
+                <ul class="ticks">
+                  <li>Word-level diffs, a file browser with history</li>
+                  <li>Pull request status, checks and review threads</li>
+                  <li>MCP servers, their tools and their health</li>
+                </ul>
+                <p class="more inline"><a href="/docs/sessions/">Sessions <span aria-hidden="true">→</span></a></p>
+              </div>
+              <Shot class="framed" name="inspector-files" alt="A session with a file open in the main pane beside the conversation, and the file tree in the inspector" sizes="(max-width: 820px) 100vw, 760px" />
+            </article>
+
             <article class="tile span4 fan-tile">
               <div class="copy-block">
-                <h3>Your machines, every screen</h3>
+                <h3>Every client, one live session</h3>
                 <p>
-                  Hosts run Pi as you, with your repositories, worktrees and logins, and dial out to the
-                  coordinator. Phone, browser and terminal show the same live session; closing one never stops the work.
+                  The web app, your phone, <code>pifi tui</code>, and herdr or tmux sessions that mirror a scope as a
+                  tab per branch. More multiplexers join as client modules; closing one never stops the work.
                 </p>
+                <p class="more inline"><a href="/docs/clients/">Clients <span aria-hidden="true">→</span></a></p>
               </div>
               <svg class="fan" viewBox="0 0 520 210" role="img" aria-label="Two hosts dial out to the coordinator; a phone, a browser and a terminal look at the same sessions through it.">
                 <g class="rails" fill="none" stroke-width="3">
@@ -207,10 +245,10 @@ const canonical = new URL("/", Astro.site);
               </svg>
             </article>
 
-            <article class="tile span2 tall phone-tile">
+            <article class="tile span2 phone-tile">
               <div class="copy-block">
-                <h3>A board in your pocket</h3>
-                <p>Installs as an app on your phone, with the Board, Sessions and Attention one thumb away.</p>
+                <h3>Notifications with manners</h3>
+                <p>One per session, updated in place. Phones buzz only once no computer has seen you.</p>
               </div>
               <div class="mini-phone">
                 <Shot name="phone-board" alt="The Board on a phone, with issues grouped by column" widths={[240, 360, 520]} sizes="(max-width: 820px) 60vw, 240px" />
@@ -219,49 +257,30 @@ const canonical = new URL("/", Astro.site);
 
             <article class="tile span3">
               <div class="copy-block">
-                <h3>Questions become cards</h3>
+                <h3>It plugs into your work where it lives</h3>
                 <p>
-                  When Pi or a plugin asks, the question shows in every client and as a notification on the device
-                  you are using. Answer once, anywhere; the terminal dialog closes by itself.
+                  Issues, pull requests, checks and Projects boards drive the Board. Starting an issue makes its
+                  worktree and session; the branch follows its pull request to Merged and is cleaned up.
                 </p>
+                <p class="more inline"><a href="/docs/board/">The Board <span aria-hidden="true">→</span></a></p>
               </div>
-              <Shot class="framed" name="question" alt="A question card in the web app, with the agent's work above it" sizes="(max-width: 820px) 100vw, 560px" />
+              <Shot class="framed crop" name="board" alt="The Board with Not started, Working, In review and Merged columns" sizes="(max-width: 820px) 100vw, 560px" />
             </article>
 
             <article class="tile span3">
               <div class="copy-block">
-                <h3>The terminal is first-class</h3>
+                <h3>Keyboard first, Vim included</h3>
                 <p>
-                  Sessions run Pi's own TUI: open one from any terminal with <code>pifi tui</code>. In herdr or tmux,
-                  Pi you start shows up in PiFi, and a bound session mirrors a tab per active branch.
+                  A herdr-style leader menu, a Vim layer outside text fields and opt-in Vim editing in the prompt
+                  box. Every key is a named action you can rebind.
                 </p>
+                <p class="more inline"><a href="/docs/keyboard-shortcuts/">Shortcuts <span aria-hidden="true">→</span></a></p>
               </div>
-              <Shot class="framed crop" name="terminal" alt="Pi's own terminal interface for a session, asking the same question" sizes="(max-width: 820px) 100vw, 560px" />
-            </article>
-
-            <article class="tile span6 wide">
-              <div class="copy-block">
-                <h3>Work before there is a session</h3>
-                <p>
-                  Branches, GitHub scopes and a board: issues assigned to you wait in Not started, starting one
-                  makes its worktree and session, and the branch follows its pull request to In review and Merged.
-                </p>
-                <ul class="ticks">
-                  <li>A git worktree per branch</li>
-                  <li>Pull request, checks and review threads on every branch</li>
-                  <li>Merged worktrees removed for you</li>
-                </ul>
-              </div>
-              <Shot class="framed" name="board" alt="The Board with Not started, Working, In review and Merged columns" sizes="(max-width: 820px) 100vw, 760px" />
+              <Shot class="framed crop" name="keymap" alt="The leader menu over a session, listing keys for sessions, inspector tabs and the palette" sizes="(max-width: 820px) 100vw, 560px" />
             </article>
           </div>
 
           <div class="minis">
-            <article>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
-              <h3>Notifications that know where you are</h3>
-              <p>Phones buzz only once no computer has seen your input for a while. Watching a session counts as reading it.</p>
-            </article>
             <article>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
               <h3>Locked down by default</h3>
@@ -277,42 +296,41 @@ const canonical = new URL("/", Astro.site);
               <h3>Review before you merge</h3>
               <p>Changes, files, commits and the pull request sit next to the conversation, and a guarded squash merge is one confirmation away.</p>
             </article>
+            <article>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+              <h3>Light and dark</h3>
+              <p>Both themes are designed, not inverted, and follow your device until you pick one.</p>
+            </article>
           </div>
         </section>
 
-        <section id="why" aria-labelledby="whyh">
-          <p class="eyebrow">Why it exists</p>
-          <h2 id="whyh">The one you run yourself</h2>
-          <p class="sub">
-            Every big name will now let you poke an agent from your phone, through their cloud, their account and
-            their agent. PiFi is for when the agent, the control plane and the data should all be yours.
-          </p>
-          <div class="pillars">
-            <article>
-              <p class="k">Self-hosted, headless</p>
-              <h3>Your server is the product</h3>
-              <p>
-                The coordinator runs in Docker on a box you own. Hosts are always-on services that dial out, many under
-                one roof. No vendor account, relay or transcript store in the path.
-              </p>
-            </article>
-            <article>
-              <p class="k">Pi, all the way down</p>
-              <h3>Plugins shape the UI</h3>
-              <p>
-                One agent, on purpose. Any Pi extension's dialogs become cards on your phone, and an adapter turns a
-                plugin's state into panels and tool cards. Install a plugin; the app grows its interface.
-              </p>
-            </article>
-            <article>
-              <p class="k">A real model</p>
-              <h3>Work, place and view, kept apart</h3>
-              <p>
-                Scopes say what work, hosts say where it runs, clients say where you look. An issue is work before any
-                session exists, and a session is one attempt at a branch, not the work itself.
-              </p>
-            </article>
+        <section id="demo" aria-labelledby="demoh">
+          <p class="eyebrow">See it work</p>
+          <h2 id="demoh">A day with it, in three clips</h2>
+          <p class="sub">Recorded from PiFi's seeded demo: real Pi sessions against a scripted model, made-up projects.</p>
+          <div class="clips">
+            <figure>
+              <Clip name="start" label="Starting an issue from the Board, then reviewing what the agent changed" poster="board" />
+              <figcaption><b>Start it at your desk</b>Pick an issue off the Board. PiFi makes its branch and worktree and opens a session.</figcaption>
+            </figure>
+            <figure>
+              <Clip name="keyboard" label="Moving between sessions with the keyboard, the leader menu and the command palette" poster="keymap" />
+              <figcaption><b>Drive it from the keyboard</b>Jump between sessions, open the leader menu, search anything from the palette.</figcaption>
+            </figure>
+            <figure>
+              <Clip name="answer" label="Answering a question from the agent on a phone" poster="phone-question" phone />
+              <figcaption><b>Answer from anywhere</b>Pi asks; your phone buzzes once no computer has seen you. One tap and it carries on.</figcaption>
+            </figure>
           </div>
+        </section>
+
+        <section id="compare" aria-labelledby="cmp">
+          <p class="eyebrow">Honestly</p>
+          <h2 id="cmp">Where it wins, and where it doesn't</h2>
+          <p class="sub">
+            PiFi runs Pi and nothing else, and it is a web app rather than a native one. If you switch agents
+            weekly, or want an app store, another tool fits better.
+          </p>
           <div class="compare" role="region" aria-label="Comparison by kind of tool" tabindex="0">
             <table>
               <caption class="sr-only">How PiFi compares with other kinds of agent tools</caption>
@@ -334,6 +352,8 @@ const canonical = new URL("/", Astro.site);
                   ["Issues wait on a board before a session", "yes", "Some", "no", "Rarely"],
                   ["The agent's own extensions become UI", "yes", "?", "?", "?"],
                   ["Open source", "yes", "no", "no", "yes"],
+                  ["Drives more than one agent", "no", "Their own", "Their own", "Many"],
+                  ["Native phone app", "no", "Some", "Some", "Some"],
                 ].map(([label, ...cells]) => (
                   <tr>
                     <th scope="row">{label}</th>
@@ -436,6 +456,14 @@ const canonical = new URL("/", Astro.site);
         <section class="faq" aria-labelledby="faq">
           <h2 id="faq">Questions</h2>
           <details>
+            <summary>Why only Pi?</summary>
+            <p>
+              Because depth beats breadth: knowing one agent lets PiFi turn its dialogs, plugins and TUI into real
+              UI instead of wrapping a terminal. If you switch agents weekly, a multi-agent tool fits better
+              (<a href="/docs/comparison/">see the comparison</a>).
+            </p>
+          </details>
+          <details>
             <summary>Does my code leave my machines?</summary>
             <p>
               Pi runs on your hosts, with your checkouts and your model credentials. The coordinator keeps state and
@@ -488,11 +516,26 @@ const canonical = new URL("/", Astro.site);
         <a href="/docs/getting-started/">Docs</a>
         <a href={GITHUB}>GitHub</a>
         <a href={NPM_URL}>npm</a>
-        <span>Screenshots are from a seeded demo.</span>
+        <span>Screenshots and clips are from a seeded demo.</span>
       </div>
     </footer>
 
     <script>
+      // Clips play (muted, looped) only while on screen, and never for readers who ask for less motion.
+      const calm = matchMedia("(prefers-reduced-motion: reduce)");
+      if (!calm.matches && "IntersectionObserver" in window) {
+        const watch = new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) {
+              const video = e.target as HTMLVideoElement;
+              if (e.isIntersecting) video.play().catch(() => {});
+              else video.pause();
+            }
+          },
+          { threshold: 0.6 },
+        );
+        for (const video of document.querySelectorAll<HTMLVideoElement>("video.clip")) watch.observe(video);
+      }
       for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
         button.addEventListener("click", async () => {
           try {

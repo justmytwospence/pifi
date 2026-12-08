@@ -554,75 +554,42 @@ h3 {
   margin: 0 0 44px;
 }
 
-/* A day: timeline */
-.timeline {
-  list-style: none;
-  margin: 44px 0 0;
-  padding: 0;
+/* Walkthrough clips */
+.clips {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: 1.7fr 1.7fr 1fr;
   gap: 18px;
-  position: relative;
+  margin-top: 44px;
+  align-items: start;
 }
-.timeline::before {
-  content: "";
-  position: absolute;
-  top: 11px;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--blue), var(--amber), var(--green), var(--violet));
-  opacity: 0.6;
-}
-.timeline li {
-  position: relative;
-  padding-top: 40px;
-}
-.timeline li::before {
-  content: "";
-  position: absolute;
-  top: 4px;
-  left: 0;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--bg);
-  border: 3px solid var(--fg);
-}
-.timeline time {
-  font-family: var(--mono);
-  font-size: 13px;
-  color: var(--mute);
-  margin-right: 8px;
-}
-.chip {
-  display: inline-block;
-  font-family: var(--mono);
-  font-size: 12px;
-  padding: 1px 9px;
-  border-radius: 99px;
-  border: 1px solid currentColor;
-}
-.chip.blue {
-  color: var(--blue);
-}
-.chip.amber {
-  color: var(--amber);
-}
-.chip.green {
-  color: var(--green);
-}
-.chip.violet {
-  color: var(--violet);
-}
-.timeline h3 {
-  font-size: 19px;
-  margin: 12px 0 6px;
-}
-.timeline p {
+.clips figure {
   margin: 0;
+  display: grid;
+  gap: 12px;
+}
+.clips figcaption {
   color: var(--mute);
   font-size: 15px;
+}
+.clips figcaption b {
+  display: block;
+  color: var(--fg);
+  font-size: 18px;
+  margin-bottom: 2px;
+}
+.clip {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #05070a;
+  box-shadow: 0 20px 50px -25px rgb(0 0 0 / 0.6);
+}
+.clip.phone {
+  max-width: 240px;
+  border-radius: 26px;
+  margin: 0 auto;
 }
 
 /* Bento */
@@ -1190,8 +1157,7 @@ footer a:not(.brand):hover {
   @supports (animation-timeline: view()) {
     .tile,
     .minis article,
-    .q,
-    .timeline li {
+    .q {
       animation: lift linear both;
       animation-timeline: view();
       animation-range: entry 0% entry 40%;
@@ -1237,16 +1203,15 @@ footer a:not(.brand):hover {
 }
 
 @media (max-width: 960px) {
-  .timeline,
   .minis,
   .recipes {
     grid-template-columns: repeat(2, 1fr);
   }
-  .pillars {
+  .clips {
     grid-template-columns: 1fr;
   }
-  .timeline::before {
-    display: none;
+  .pillars {
+    grid-template-columns: 1fr;
   }
   .facts {
     grid-template-columns: repeat(2, 1fr);
@@ -1306,7 +1271,6 @@ footer a:not(.brand):hover {
   }
 }
 @media (max-width: 560px) {
-  .timeline,
   .minis,
   .recipes {
     grid-template-columns: 1fr;
@@ -1316,29 +1280,6 @@ footer a:not(.brand):hover {
   }
   .facts b {
     font-size: 28px;
-  }
-  .timeline {
-    gap: 28px;
-    padding-left: 30px;
-  }
-  .timeline::before {
-    display: block;
-    top: 6px;
-    bottom: 6px;
-    left: 7px;
-    right: auto;
-    width: 2px;
-    height: auto;
-    background: linear-gradient(var(--blue), var(--amber), var(--green), var(--violet));
-  }
-  .timeline li {
-    padding-top: 0;
-  }
-  .timeline li::before {
-    left: -30px;
-  }
-  .timeline h3 {
-    margin-top: 6px;
   }
   .toast {
     display: none;

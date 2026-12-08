@@ -61,7 +61,7 @@ for (const scheme of ["dark", "light"]) {
 const nojs = await browser.newContext({ javaScriptEnabled: false });
 const page = await nojs.newPage();
 for (const [path, text] of [
-  ["/", "Agents where the code is. You, anywhere."],
+  ["/", "Your Pi agents. Your machines, every screen."],
   ["/docs/model/", "Three questions"],
 ]) {
   await page.goto(origin + path);
