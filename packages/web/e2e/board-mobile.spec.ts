@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { createTask, expect, poll, test, uid } from "./support";
+import { createTask, densityPrefs, expect, poll, test, uid } from "./support";
 
 test.skip(({ isMobile }) => !isMobile, "Mobile board only");
 
@@ -65,6 +65,8 @@ test.describe("mobile board", () => {
     state,
   }, info) => {
     const suffix = uid(info);
+    // This is about scroll restoration: tall cards, whatever the room.
+    await densityPrefs(page, { density: "standard", densityFit: false });
     await Promise.all(
       Array.from({ length: 10 }, (_, i) =>
         createTask(api, state, { title: `Scroll card ${i} ${suffix}` }),

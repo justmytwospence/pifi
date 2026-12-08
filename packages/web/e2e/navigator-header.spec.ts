@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, poll, test, uid, viewportOf } from "./support";
+import { densityPrefs, expect, poll, test, uid, viewportOf } from "./support";
 
 /** Rewrite what the client socket receives with a JSON reviver, then `after` on the message. */
 async function rewriteSync(
@@ -30,14 +30,6 @@ async function startedByHand(page: Page, id: string, client: string) {
     value && typeof value === "object" && value.id === id && "runtime" in value
       ? { ...value, external: { client } }
       : value,
-  );
-}
-
-/** Seed this device's density settings before the app loads. */
-async function densityPrefs(page: Page, state: { density: string; densityFit: boolean }) {
-  await page.addInitScript(
-    (s) => localStorage.setItem("pifi:prefs", JSON.stringify({ state: s, version: 3 })),
-    state,
   );
 }
 

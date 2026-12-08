@@ -186,3 +186,12 @@ export async function centerOf(target: Locator): Promise<Point> {
   if (!box) throw new Error("element is not visible");
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
+
+/** Set this device's density settings before each load of the app, keeping its other prefs. */
+export async function densityPrefs(page: Page, state: { density: string; densityFit: boolean }) {
+  await page.addInitScript((s) => {
+    const stored = JSON.parse(localStorage.getItem("pifi:prefs") ?? "null");
+    const next = { version: 3, ...stored, state: { ...stored?.state, ...s } };
+    localStorage.setItem("pifi:prefs", JSON.stringify(next));
+  }, state);
+}

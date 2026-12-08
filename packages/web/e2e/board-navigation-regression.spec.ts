@@ -1,4 +1,4 @@
-import { createTask, expect, poll, test, uid } from "./support";
+import { createTask, densityPrefs, expect, poll, test, uid } from "./support";
 
 test.beforeEach(async ({ signIn }) => {
   await signIn();
@@ -49,6 +49,8 @@ test("mobile parent link restores board scroll and source focus", async ({
 }, info) => {
   test.skip(!isMobile, "Mobile board navigation");
   const suffix = uid(info);
+  // This is about scroll restoration: tall cards, whatever the room.
+  await densityPrefs(page, { density: "standard", densityFit: false });
   await Promise.all(
     Array.from({ length: 8 }, (_, i) =>
       createTask(api, state, { title: `Link filler ${i} ${suffix}`, priority: 3 }),
