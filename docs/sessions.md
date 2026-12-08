@@ -1,0 +1,56 @@
+# Sessions
+
+A session is one persistent Pi conversation in a workspace, on a host. This page is about the session screen in the web app and on a phone: the conversation and its prompt box on the left, and the inspector, a set of tabs about the branch the session works on, on the right. [The model](model.md) explains how sessions, branches and scopes relate.
+
+## The conversation
+
+The transcript shows what Pi said and did: messages, the tools it ran (a command, a file it wrote with its diff), questions it asked and your answers. Long runs fold into one line ("Worked for 2 s, edited 1 file, ran 1 command") that opens to the steps.
+
+- **Images** Pi reads or produces show in the transcript and open in a zoomable viewer in their own tab; on a phone the full-screen view turns with the device even when rotation is locked. The host keeps the image and serves it on request, and the coordinator caches it.
+- **Questions and approvals** from Pi and its plugins are cards above the prompt box. Answer once, in any client: the same card shows the answer everywhere and the terminal dialog closes by itself. A plugin's [adapter](adapters.md) may draw its own form, panel or tool card instead of the plain dialog.
+- **Tool rows** are drawn by the plugin that owns the tool when it ships an adapter ("Updated the checklist, 2/4"), and by PiFi otherwise. Codemode scripts and their live call list, MCP calls and `tool_search` have their own views.
+- **The conversation tree** (the icon beside the title) draws the session's branches of conversation as a graph, indenting only at forks.
+- **Chat and Terminal** switch the center between this view and Pi's own TUI for the session ([terminal sessions](terminal-sessions.md)).
+
+## The prompt box
+
+The prompt box works like Pi's own, and follows the host's Pi keybindings ([keyboard shortcuts](keyboard-shortcuts.md#prompt-box)).
+
+- **Steer or queue.** While Pi works, Enter steers the current turn; `Alt+Enter` queues the message as a follow-up, and `Alt+Up` takes queued messages back into the box. A failed send is a dismissable toast with Retry, and the box says why Pi cannot take messages when it cannot.
+- **Slash commands.** `/` opens the picker of Pi's commands, skills and prompt templates, and any a plugin's adapter adds.
+- **Model and effort.** The chips under the box change the model and the thinking effort; the ring shows context use, and opens to compact the conversation. On a phone effort and context open as half sheets.
+- **Vim editing** is opt-in: Settings › This device › Composer › Vim editing is Follow Pi (on when the session's Pi edits with `pi-vim`), On or Off. Normal, Insert and Visual modes, a mode pill beside the box and a block cursor ([details](keyboard-shortcuts.md#vim-editing-in-the-prompt-box)).
+- **Extension panels and trackers** from plugins sit in the row above the box: a tracker is a live summary ("Checklist 2/4, Attach the PDF"), and opening it shows the plugin's own state. They are ordered by the plugin's priority and scroll sideways on a phone.
+- **The status footer** shows the model, effort, context use, the project and branch, an MCP chip when the session has MCP servers, and a notice when its Pi is older than PiFi's connector: reload it (the same Pi, the current PiFi build) or restart it (a new Pi process on the same conversation) from the notice.
+
+## The inspector
+
+Each tab belongs to the session's branch. `Alt+[` and `Alt+]` step between tabs, and a collapsed inspector leaves its tabs as icons.
+
+| Tab | What it shows |
+|---|---|
+| **Changes** | Files changed against the base branch, or only uncommitted ones, with line counts. Opening one shows its diff, with word-level changes, in the main pane, beside the chat. |
+| **History** | A commit graph for this branch or all branches, with the uncommitted row above HEAD, and the branches of the project as chips. |
+| **Files** | The workspace's file tree. Go to any file by name, filter to changed files, follow breadcrumbs, and see a file's history. Files open in the main pane with syntax highlighting. |
+| **Details** | The session as a property grid: project, branch, path (both copyable), changed files, issue, host and its Pi version, model, context use, profile, who controls it, active policies, and the pull request at a glance. |
+| **PR** | Once the branch has a pull request: its state, status chips for review and merge, checks grouped by outcome, review threads grouped by file, and the actions that apply, such as a guarded squash merge. [GitHub](github.md) explains what it never does. |
+| **MCP** | When the session's Pi has MCP servers: one list of servers that open to their tools, with health, a search, Reconnect, and Sign in for servers that need it. The inspector tab and the footer chip show the same state. |
+| **Plugin panels** | Any panel an adapter adds ("Checklist"), as its own tab. |
+
+## Signing in to a model provider
+
+A host needs a model login before Pi can answer. Besides signing in on the host, you can do it from the web app: Settings › Hosts › the host › **Sign in to a model provider**. The host runs Pi's own sign-in, PiFi relays the steps (open the provider's page, paste back the address your browser lands on, or an API key), and the credential stays on the host. The coordinator never stores it.
+
+## Per-project Pi settings
+
+Settings › Projects › a project › Pi settings compares each host's per-project Pi plugin settings file by file, and copies one between hosts only when you ask. Hosts own these files; PiFi reports hashes, not contents, until you copy ([compatibility](compatibility.md)).
+
+## Reload and restart
+
+- **Reload** asks the live Pi to reload its extensions and the PiFi connector. The conversation, the terminal draft and an enrolled Pi's attachment survive. A Pi you started from the web can be reloaded from the web.
+- **Restart** replaces the Pi process, resuming the same conversation, never a silent new one.
+- Sending to an archived session unarchives it.
+
+## On a phone
+
+The session list, a session and its inspector are panes you swipe between; the tab bar at the bottom slides between Sessions, Board, Attention and Ask PiFi. One-line notices drag sideways to dismiss. Installed to the Home Screen, the app picks up a new deploy when it resumes.

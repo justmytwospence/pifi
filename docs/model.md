@@ -106,8 +106,8 @@ A branch's stage comes from facts, never from a status PiFi stores:
 | In review | Its pull request is open |
 | Merged | Its pull request has merged |
 
-The Board shows branches by stage, or, for a GitHub scope with a Projects board, by that board's columns. Its Issue list and New session's From an issue picker share the same inventory rules. A repository selected under All work or a manual project scope shows that repository’s open GitHub issues. A repository filter inside a source scope only narrows the tracked inventory. Selecting an issue reads it. Only Start session provisions work; the same GitHub issue in different views reuses its branch and session.
+The Board ([board.md](board.md)) shows branches by stage, or, for a GitHub scope with a Projects board, by that board's columns. Its Issue list and New session's From an issue picker share the same inventory rules. A repository selected under All work or a manual project scope shows that repository’s open GitHub issues. A repository filter inside a source scope only narrows the tracked inventory. Selecting an issue reads it. Only Start session provisions work; the same GitHub issue in different views reuses its branch and session.
 
 ## Tasks
 
-Tasks and runs are for automation: an automation or the task board (`/tasks`) dispatches a task, which gets its own worktree and session, checks and a review step. They are not the list of what you are working on; Sessions lists your individual sessions, and the Board shows their branches.
+Tasks and runs are for automation: an automation or the task board (`/tasks`) dispatches a task, which gets its own worktree and session, checks and a review step. They are not the list of what you are working on; [Sessions](sessions.md) lists your individual sessions, and the Board shows their branches.

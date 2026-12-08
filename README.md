@@ -1,12 +1,24 @@
 # PiFi
 
-**Run [Pi](https://github.com/earendil-works/pi) coding agents on your own machines, and drive them from your phone, your browser or your terminal.**
+**A self-hosted home for [Pi](https://github.com/earendil-works/pi) coding agents: run them on your own machines, follow every session from your phone, your browser or your terminal.**
 
 Website and documentation: **https://pifi-site.pages.dev**
 
-A coding agent has to run where your repositories, toolchains and logins are: your laptop, a workstation, a home server. You, on the other hand, are not always sitting in front of that machine. PiFi keeps the agents where the work is and lets you follow along from anywhere: start a session from your phone, answer the question it asks while you are on your laptop, take over from a terminal, and get a notification when the result is ready for review. Every client looks at the same live session, and closing one never stops the work.
+A coding agent has to run where your repositories, toolchains and logins are. You are not always sitting in front of that machine. PiFi keeps the agents where the work is and a coordinator you run yourself in the middle, so you can start a session from your phone, answer its question from your laptop, take over in a terminal, and get one notification when the result is ready. Every client looks at the same live session, and closing one never stops the work.
 
-PiFi tracks what you are working on as branches: each has a worktree and one agent session, wherever it runs, and the issues, pull requests and board columns that go with it. On top of that it adds scopes fed by your GitHub issues, scheduled automations and a review flow, so an agent can work through a backlog while you are away and hand everything back for you to accept. PiFi aims to preserve continuity with your evolving Pi setup: plugins own their workflows and optional adapters translate supported interactions, not arbitrary custom terminal UIs. See [the ownership contract](docs/plugin-boundaries.md).
+## Why PiFi
+
+- **A coordinator you host.** One Docker container is the control plane; your laptops and servers are hosts that dial out, with no open ports. No vendor account, relay or transcript store in the path. [Deployment](docs/deployment.md), [Compose recipes](docs/docker-compose.md).
+- **Built for Pi, all the way down.** One agent, on purpose, so its dialogs, plugins and TUI become real interface instead of a wrapped terminal. [Terminal sessions](docs/terminal-sessions.md), [compatibility](docs/compatibility.md).
+- **Your Pi plugins become the UI.** An adapter, owned by the plugin it serves, turns that plugin's questions and state into forms, panels, trackers and tool cards in every client. [Adapters](docs/adapters.md), [who owns what](docs/plugin-boundaries.md).
+- **Ask PiFi.** An overseer session across every project that reads PiFi's state, wakes on failures and reviews, and acts only through PiFi, asking before it starts or stops anything. [Ask PiFi](docs/overseer.md).
+- **A UI worth living in.** Light and dark themes, a per-session inspector (diffs, commit graph, files, pull request and checks, MCP), and a phone app that is a real mobile layout. [Sessions](docs/sessions.md).
+- **Notifications with manners.** One per session, updated in place; computers first, phones only once you have stepped away, cleared once you have seen it. [Notifications](docs/notifications.md).
+- **Every client, one session.** The web app, your phone, `pifi tui`, and herdr or tmux sessions that mirror a scope as a tab per branch; other multiplexers join as client modules. [Clients](docs/clients.md), [modules](docs/modules.md).
+- **It plugs into your work where it lives.** GitHub issues, pull requests, checks and Projects boards drive a Board of branches; each gets a worktree and follows its pull request to Merged. [The Board](docs/board.md), [scopes](docs/scopes.md).
+- **Keyboard first.** A herdr-style keymap and leader menu, a Vim layer, opt-in Vim editing in the prompt box. [Keyboard shortcuts](docs/keyboard-shortcuts.md).
+
+The honest trade: PiFi runs Pi only. If you switch between Claude Code, Codex and others weekly, a multi-agent tool fits better; [the comparison](docs/comparison.md) says where.
 
 ## How it fits together
 
@@ -43,85 +55,11 @@ There are three kinds of parts:
 
 For a single machine, `pifi up` runs the coordinator and a host in one process. For more, run the coordinator as a server and enroll each machine as a host. The protocol is the same either way.
 
-## A piece of work, start to finish
-
-PiFi tracks your work as **branches**: a repository on a branch, with its worktree and one agent session, wherever it runs. See [the model](docs/model.md).
-
-```mermaid
-sequenceDiagram
-  actor You
-  participant Phone
-  participant Laptop as Laptop browser
-  participant Coord as Coordinator
-  participant Host as Host (Pi)
-
-  Coord->>Coord: A scope's GitHub source finds an issue assigned to you (Not started)
-  You->>Phone: Start it on the Board
-  Phone->>Coord: Open its branch
-  Coord->>Host: Create the worktree, start Pi
-  Host-->>Coord: A plugin asks a question
-  Coord-->>Phone: Notification: needs input
-  You->>Laptop: Answer
-  Laptop->>Coord: Answer
-  Coord->>Host: Deliver the answer to Pi
-  Host-->>Coord: Pull request opened (In review)
-  Host-->>Coord: Pull request merged (Merged)
-  Coord->>Host: Archive the sessions, remove the worktree
-```
-
-1. **Work arrives or you start it.** Browse a repository’s open GitHub issues or a [scope’s](docs/scopes.md) tracked issues in Board → Issue list or New session → From an issue. Reading an issue doesn't start it. Explicitly starting it, or opening a branch that has no worktree yet, makes a git worktree inside the repository (`<repo>/.worktrees/<branch>` by default) and a primary session. A branch that already has a session opens that session instead.
-2. **The agent asks, you answer anywhere.** Questions and approvals from Pi and its plugins appear as cards in every client and as a notification on the device you are most likely to see. Answer once; every client shows the result.
-3. **You can step in.** Join from any client to watch and send messages, steer the current turn or queue a follow-up, or open Pi's own terminal for the session. A second session on the same branch is possible when you ask for it; it nests under the first.
-4. **The branch moves with its pull request.** Working, In review when the pull request opens, Merged when it merges. With write-back on, PiFi moves the issue's card on your GitHub Projects board too.
-5. **Cleanup follows the merge.** With "Remove merged worktrees" on, a merged, clean, idle worktree is removed and its sessions archived.
-
-**Automations use tasks.** A task has an objective, acceptance criteria, dependencies and a priority; an automation (a schedule, a webhook, another task finishing) or the task board makes it ready, and PiFi dispatches it once to a host, where it gets its own worktree and session, runs your checks, and waits in Review with its diff for you to accept. See [the specification](docs/spec.md).
-
-## Features
-
-| Area | What you get |
-|---|---|
-| **Branches** | One row per branch with its primary session; extra sessions and subagents nested under it; open a new or existing branch in one step; the same branch on two hosts is one row |
-| **Board** | Branch columns by stage or GitHub Projects status, a grouped list with bulk archive and worktree cleanup, plus a scoped Issue list for comparing, reading and starting tracked work |
-| **Scopes** | Named parts of your work: projects you choose and sessions you pin, or the GitHub issues assigned to you (or every open issue on a Projects board), with worktrees for their branches and card moves on your board ([scopes.md](docs/scopes.md)) |
-| **Clients** | The web app, the phone and the CLI, and herdr and tmux sessions that mirror a scope as a tab per active branch ([clients.md](docs/clients.md)) |
-| **Sessions** | Persistent Pi conversations on any host; the same live session in every client; steer or queue follow-ups; take over and return to automation; resume after crashes with the same conversation (never a silent new one); import existing Pi sessions; switch model and effort, see context use and compact, a slash-command picker |
-| **Workspaces** | A git worktree per branch inside the repository, discovery of worktrees you made yourself, setup commands, `.worktreeinclude` to copy ignored files such as `.env` into new worktrees, removal that refuses to lose uncommitted or unmerged work, and a checkout location per host, with explicit reuse or clone of provider-listed repositories |
-| **Tasks and automations** | A task board (Backlog, Ready, In progress, Review, Done) for dispatched work; dependencies with cycle detection; priorities; per-project concurrency limits; a Queue view explaining why queued work waits |
-| **Review** | Changed files and diffs on desktop and phone, line comments sent as one follow-up, request changes, accept |
-| **Bounded continuation** | Optional: keep the agent working toward an objective, within a maximum number of continuations, a time limit and token or cost caps, ending in your checks and your review |
-| **Automations** | Cron (time-zone aware), one-time, webhook and dependency triggers; fresh, continue or watch modes; skip, queue or append when work overlaps; skip or catch up missed runs; a preview of the resulting task |
-| **Plugins** | Pi dialogs (select, confirm, input, editor) and extension status and widgets shown in every client; adapters turn specific plugins into structured forms, cards and panels, and plugin packages can ship their own. Terminal-only plugin UI is reported honestly instead of silently dropped |
-| **Ask PiFi** | One overseer session across every project: it reads PiFi's state and any transcript, wakes on failures, reviews, long waits and a morning digest, and acts only through PiFi (tasks, dispatch, automations, scopes, opening and stopping work), asking you before it starts or stops anything ([overseer.md](docs/overseer.md)) |
-| **Attention and notifications** | One queue of what needs you (input, failures, reviews); Web Push to your computers, and to your phone once you step away; one notification per session, updated in place |
-| **Sign-in and devices** | Pair devices by QR code, sign in with passkeys or any OpenID Connect provider; every device has its own revocable credential |
-| **Operations** | One container image, SQLite with migrations, backup and restore, health checks, diagnostics, `pifi doctor` |
-
-## Words used everywhere
-
-| Term | Meaning |
-|---|---|
-| **Host** | A machine that runs Pi for PiFi, through its host agent |
-| **Project** | A repository PiFi knows about; a project can have a checkout on several hosts |
-| **Branch** | A project on a branch: the unit of work, listed on Sessions and the Board. Derived from its workspaces and sessions |
-| **Workspace** | A branch's checkout on one host: the main checkout or a git worktree |
-| **Session** | One persistent Pi conversation in a workspace. Each branch has a **primary** session; others are **extras**; **subagents** belong to the session that started them |
-| **Scope** | A named part of your work: a set of projects you choose and pins, or the issues of a GitHub source (those assigned to you, or a board's open issues). Not a permission |
-| **Issue** | One issue a scope's GitHub source follows, attached to the branch it is worked on |
-| **Stage** | Where a branch is: Not started, Working, In review, Merged |
-| **Client** | Anything signed in that shows your work: the web app, the phone, the CLI, or a herdr or tmux session, which holds Pi you start there by hand and mirrors nothing, everything or one scope, a tab per active branch |
-| **Device** | The credential a client signs in with: a browser, an installed web app or a machine's CLI |
-| **Terminal session** | A session whose Pi runs its own TUI in a pseudo-terminal PiFi holds; the other kind is an RPC session |
-| **Task** | A unit of dispatched work, with an objective and acceptance criteria, on the task board |
-| **Run** | One attempt at a task, carried out in a session |
-| **Module** | Code that adds one kind of host, client, scope or trigger: herdr and tmux are client modules, GitHub is a scope module |
-| **Adapter** | Code that renders a specific Pi plugin's questions and state as structured UI |
-
-A seeded **Vanilla** profile runs stock Pi (no extensions, skills or prompt templates).
+See [the model](docs/model.md) for branches, sessions, scopes and clients, and [features](docs/features.md) for everything else.
 
 ## Quick start
 
-**Try it on one machine** (Node 24 or newer, git, and Pi 1.4 or 1.5 on your PATH):
+**Try it on one machine** (Node 24 or newer, git, and a [supported Pi](docs/compatibility.md) on your PATH):
 
 ```sh
 npm install -g @spencerboucher/pifi
@@ -162,10 +100,7 @@ Details: [docs/auth.md](docs/auth.md) and the [privilege model](docs/deployment.
 
 ## Status
 
-License: [MIT](LICENSE).
-
-
-PiFi is young and moving quickly. It is tested against Pi `>=1.4.0 <1.9.0` (see [docs/compatibility.md](docs/compatibility.md) for supported and unsupported Pi capabilities) and runs on macOS and Linux hosts. What has and has not been verified is recorded in [docs/acceptance-report.md](docs/acceptance-report.md).
+PiFi is young and moving quickly. It is tested against Pi `>=1.4.0 <1.9.0` ([compatibility](docs/compatibility.md)), runs on macOS and Linux hosts, and is MIT licensed. What has and has not been verified is in [the acceptance report](docs/acceptance-report.md).
 
 ## Developing Pi plugins for PiFi
 
@@ -179,25 +114,12 @@ Choose the agents you use; these two are only an example and are not required to
 
 ## Documentation
 
-| Guide | Covers |
-|---|---|
-| [Getting started](docs/getting-started.md) | Install, first host, first session, phone and terminal |
-| [Model](docs/model.md) | Branches, sessions, scopes, devices and clients, and how they fit together |
-| [How it compares](docs/comparison.md) | Against Claude Code, Codex, Cursor, Copilot, Happy and OpenCode, with sources |
-| [Scopes](docs/scopes.md) | Named parts of your work; GitHub issues, worktrees for their branches, Projects board write-back |
-| [Clients](docs/clients.md) | The web app, the phone, the CLI, and herdr and tmux sessions that mirror a scope |
-| [Deployment](docs/deployment.md) | Single machine, server, reverse proxies, VPNs, hosts, environment reference, privilege model |
-| [Docker Compose recipes](docs/docker-compose.md) | Copy-and-run setups behind Caddy, Traefik, nginx, Tailscale or a Cloudflare Tunnel, and a host agent in a container |
-| [Sign-in and devices](docs/auth.md) | The owner model, single sign-on, passkeys, terminal approval, single sign-on, host enrollment, revocation |
-| [CLI](docs/cli.md) | Every `pifi` command and credentials |
-| [Keyboard shortcuts](docs/keyboard-shortcuts.md) | Vim-style app navigation, palette controls and the `?` help sheet |
-| [Terminal sessions](docs/terminal-sessions.md) | Pi's own TUI for every session, from any terminal; sessions you start yourself |
-| [Operations](docs/operations.md) | Backup, restore, migrations, retention, logs, health, diagnostics |
-| [Policies](docs/policies.md) | Agent tools, guardrails, approvals and budgets |
-| [GitHub](docs/github.md) | GitHub App and Personal Access Token connections, PR review and merge, issue tasks |
-| [Modules](docs/modules.md) | The kinds of host, client, scope and trigger, and what another project can add |
-| [Adapters](docs/adapters.md) | Rendering a Pi plugin's UI in every client; shipping an adapter with your Pi package |
-| [Architecture](docs/architecture.md) | Components, data ownership, the host and client protocols, packages |
-| [Development](docs/development.md) | Building, testing (including against real Pi), contributing |
-| [Specification](docs/spec.md) | The product specification PiFi is built to |
-| [Roadmap](docs/roadmap.md) | Phase status and planned plugin slots, SDK and relay |
+The full documentation is at https://pifi-site.pages.dev/docs/getting-started/ and in [`docs/`](docs/).
+
+| Start here | Using PiFi | Running it | Extending it |
+|---|---|---|---|
+| [Getting started](docs/getting-started.md) | [Sessions](docs/sessions.md) | [Deployment](docs/deployment.md) | [Modules](docs/modules.md) |
+| [Features](docs/features.md) | [The Board](docs/board.md) | [Docker Compose](docs/docker-compose.md) | [Adapters](docs/adapters.md) |
+| [The model](docs/model.md) | [Scopes](docs/scopes.md) | [Sign-in and devices](docs/auth.md) | [Client SDK](docs/client-sdk.md) |
+| [How it compares](docs/comparison.md) | [Ask PiFi](docs/overseer.md) | [Operations](docs/operations.md) | [Architecture](docs/architecture.md) |
+| [Roadmap](docs/roadmap.md) | [CLI](docs/cli.md) | [Compatibility](docs/compatibility.md) | [Development](docs/development.md) |

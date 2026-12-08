@@ -40,10 +40,12 @@ const doc = (name: string, title?: string): DocSource => ({
  * docs/ or a module README is missing here.
  */
 export const SIDEBAR: Group[] = [
-  { label: "Start here", items: [doc("getting-started"), doc("model"), doc("comparison")] },
+  { label: "Start here", items: [doc("getting-started"), doc("features"), doc("model"), doc("comparison")] },
   {
     label: "Using PiFi",
     items: [
+      doc("sessions"),
+      doc("board"),
       doc("scopes"),
       doc("clients"),
       doc("terminal-sessions"),
@@ -74,12 +76,12 @@ export const SIDEBAR: Group[] = [
       doc("adapters"),
       doc("client-sdk"),
       doc("plugin-boundaries", "Ownership"),
-      doc("architecture"),
     ],
   },
   {
-    label: "Project",
+    label: "Internals",
     items: [
+      doc("architecture"),
       doc("development"),
       doc("roadmap"),
       doc("acceptance-report"),
