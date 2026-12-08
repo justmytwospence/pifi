@@ -1,12 +1,24 @@
 id = "pifi"
 name = "PiFi"
-version = "0.2.0"
+version = "0.2.1"
 min_herdr_version = "0.9.5"
 description = "Pair a herdr session with a PiFi coordinator: a space per workspace, a tab per session, Pi's own TUI in each."
 platforms = ["linux", "macos"]
 
-# Starts the mirror daemon in herdr sessions that are paired (have an env file); a no-op elsewhere.
+# Starts the mirror daemon wherever pifi is signed in; a no-op elsewhere. Without it, closing the
+# pane of a Pi you started by hand does not let its session go, and reading it in herdr does not
+# count as seeing it, so its notification reaches your phone later.
 [[startup]]
+command = ["sh", "pifi-herdr.sh", "daemon", "--ensure"]
+
+# Startup runs once per herdr server; these restart the daemon if it ever stopped (a pid check in
+# sh when it runs, so they cost nothing).
+[[events]]
+on = "pane.agent_detected"
+command = ["sh", "pifi-herdr.sh", "daemon", "--ensure"]
+
+[[events]]
+on = "pane.focused"
 command = ["sh", "pifi-herdr.sh", "daemon", "--ensure"]
 
 [[actions]]

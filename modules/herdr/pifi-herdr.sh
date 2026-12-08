@@ -34,6 +34,14 @@ fi
 if [ -n "${PIFI_VIEW:-}" ]; then
   export PIFI_VIEW
 fi
+# `daemon --ensure` runs on frequent herdr events (see herdr-plugin.toml): answer from the pid file
+# without starting node when the daemon is already up.
+if [ "${1:-}" = "daemon" ] && [ "${2:-}" = "--ensure" ]; then
+  pid_file="${XDG_STATE_HOME:-$HOME/.local/state}/pifi-herdr/$name/daemon.pid"
+  if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+    exit 0
+  fi
+fi
 if [ "${1:-}" = "new-here" ]; then
   shift
   set -- new --here "$@"

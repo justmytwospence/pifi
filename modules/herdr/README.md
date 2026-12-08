@@ -44,7 +44,7 @@ Sessions started anywhere else (the web app, your phone, automations) appear her
 ## Setup
 
 1. Sign this machine's CLI in to the coordinator: `pifi login --coordinator <url>` (approve the code in a signed-in browser). Set `PIFI_CLIENT_CONFIG` to keep a separate login per coordinator.
-2. Link or install the plugin: `herdr plugin link <repo>/modules/herdr`. Its startup hook starts the daemon in every herdr session (it stays quiet where the CLI is not signed in).
+2. Link or install the plugin: `herdr plugin link <repo>/modules/herdr`. Its startup hook starts the daemon in every herdr session (it stays quiet where the CLI is not signed in), and a focus or a new agent in any pane starts it again if it has stopped. Without the daemon, closing the pane of a Pi you started by hand does not let its session go, and reading a session in herdr does not count as seeing it, so its notification still reaches your phone once you step away.
 3. Choose what a session mirrors: `pifi clients bind herdr:<session> --all` (or `--scope <name>`), or `pifi herdr pair [--session <name>] [--scope <name> | --all]`, which also writes an env file (below).
 4. Start it: `herdr` for `default`, or `herdr --session <name>`.
 
