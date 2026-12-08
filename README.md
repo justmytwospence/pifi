@@ -73,7 +73,7 @@ pifi up
 ```sh
 docker run -d --name pifi -p 127.0.0.1:7400:7400 -v pifi-data:/data \
   -e PIFI_PUBLIC_URL=https://pifi.example.com \
-  ghcr.io/justmytwospence/pifi:0.39.0
+  ghcr.io/justmytwospence/pifi:0.40.0
 # Single sign-on is required off localhost: see docs/auth.md
 ```
 
