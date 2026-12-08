@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:01.041 --> 00:00:02.442
+An issue assigned to you waits on the Board
+
+2
+00:00:02.442 --> 00:00:04.170
+Start it: PiFi makes the branch, its worktree and a session
+
+3
+00:00:04.170 --> 00:00:07.303
+Tell it what to do; it works in its own worktree
+
+4
+00:00:07.303 --> 00:00:09.030
+Review what it changed, file by file

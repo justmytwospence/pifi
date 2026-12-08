@@ -1,0 +1,45 @@
+---
+/**
+ * A short walkthrough video from the seeded demo (written by capture/record.ts to public/media),
+ * with its caption track. It plays muted and looped only while it is on screen and only when the
+ * reader has not asked for reduced motion; otherwise it shows its poster and the native controls.
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { getImage } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  name: string;
+  label: string;
+  /** A screenshot name from src/assets/screens (its dark variant is the poster). */
+  poster: string;
+  phone?: boolean;
+}
+
+const { name, label, poster, phone } = Astro.props;
+if (!existsSync(join(process.cwd(), "public", "media", `${name}.webm`))) {
+  throw new Error(`Missing clip ${name}.webm: run \`pnpm record\``);
+}
+const shots = import.meta.glob<{ default: ImageMetadata }>("../assets/screens/*.png", {
+  eager: true,
+});
+const found = shots[`../assets/screens/${poster}-dark.png`];
+if (!found) throw new Error(`Missing poster screenshot ${poster}-dark.png`);
+const posterImage = await getImage({ src: found.default, width: phone ? 390 : 1200, format: "webp" });
+---
+<video
+  class:list={["clip", { phone }]}
+  muted
+  playsinline
+  loop
+  preload="none"
+  controls
+  poster={posterImage.src}
+  aria-label={label}
+  width={phone ? 390 : 1440}
+  height={844}
+>
+  <source src={`/media/${name}.webm`} type="video/webm" />
+  <track kind="captions" src={`/media/${name}.vtt`} srclang="en" label="English" default />
+</video>

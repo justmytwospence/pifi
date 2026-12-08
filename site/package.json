@@ -10,8 +10,9 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "node scripts/check-sources.mjs && node scripts/check-links.mjs && node scripts/check-a11y.mjs",
-    "capture": "node capture/capture.ts"
+    "check": "node scripts/check-sources.mjs && node scripts/check-media.mjs && node scripts/check-links.mjs && node scripts/check-a11y.mjs",
+    "capture": "node capture/capture.ts",
+    "record": "node capture/record.ts"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "^7.3.10",

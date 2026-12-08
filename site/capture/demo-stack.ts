@@ -370,6 +370,18 @@ function makeRepo(root: string, name: string, files: Record<string, string>): st
     git(path, ["commit", "-q", "-m", message]);
   }
   git(path, ["remote", "add", "origin", `https://github.com/acme/${name}.git`]);
+  // The remote names github.com, which is never contacted: a local bare copy answers for it, so
+  // starting a branch from an issue can fetch like it would from the real thing.
+  const remotes = join(root, "remotes");
+  mkdirSync(remotes, { recursive: true });
+  git(root, ["clone", "-q", "--bare", path, join(remotes, `${name}.git`)]);
+  // GitHub makes the branch an issue is developed on; the demo's Not started issue has one.
+  if (name === "storefront") {
+    git(join(remotes, `${name}.git`), ["branch", "41-add-apple-pay-to-checkout", "main"]);
+  }
+  git(path, ["config", "url.file://" + remotes + "/.insteadOf", "https://github.com/acme/"]);
+  git(path, ["fetch", "-q", "origin"]);
+  git(path, ["branch", "-q", "--set-upstream-to=origin/main", "main"]);
   return path;
 }
 
