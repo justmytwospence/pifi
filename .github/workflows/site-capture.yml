@@ -38,6 +38,25 @@ jobs:
         working-directory: site
       # The capture scripts import @playwright/test from the workspace root, so its browser.
       - run: pnpm exec playwright install --with-deps chromium
+      # The web app uses the system font stack. Ubuntu's default (DejaVu) is wider and heavier than
+      # macOS's, so render with Inter and JetBrains Mono, the nearest open fonts.
+      - name: Fonts close to macOS's
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Inter</family></prefer></alias>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Inter</family></prefer></alias>
+            <alias binding="strong"><family>monospace</family><prefer><family>JetBrains Mono</family></prefer></alias>
+          </fontconfig>
+          XML
+          fc-cache -f
+          fc-match system-ui
+          fc-match sans-serif
+          fc-match monospace
       - run: pnpm capture
         working-directory: site
       - run: pnpm record
