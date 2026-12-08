@@ -19,6 +19,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { useDensity } from "../../app/density";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { CodeBlock } from "../../components/intent/CodeBlock";
 import { DiffView } from "../../components/intent/DiffView";
@@ -179,6 +180,7 @@ export function TimelineRow(props: TimelineRowProps & { quiet?: boolean }) {
           thinking={stream?.thinking ?? ""}
           streaming={!!stream || item.data.streaming === true}
           quiet={props.quiet}
+          at={item.at}
         />
       );
     case "thinking":
@@ -241,6 +243,7 @@ function UserMessage({
   const [full, setFull] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const phone = useBreakpoint() === "mobile";
+  const density = useDensity();
   const press = useLongPress(() => setMenuOpen(true), { enabled: phone });
   const text = item.data.text;
   const extraImages = (item.data.images ?? 0) - (item.data.media?.length ?? 0);
@@ -289,7 +292,15 @@ function UserMessage({
         ) : null}
       </div>
       {/* Opacity only, so showing the row never changes the height of the transcript. */}
-      <div className="mt-0.5 flex items-center justify-start gap-1 text-xs text-subtle opacity-0 group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100">
+      <div
+        className={cn(
+          "mt-0.5 flex items-center justify-start gap-1 text-xs text-subtle",
+          density === "comfortable"
+            ? "opacity-100"
+            : "opacity-0 group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100",
+          phone && density === "compact" && "hidden",
+        )}
+      >
         <span>{formatTime(item.at)}</span>
         <UserMessageMenu
           item={item}
@@ -307,13 +318,17 @@ function AssistantMessage({
   thinking,
   streaming,
   quiet,
+  at,
 }: {
   text: string;
   thinking: string;
   streaming: boolean;
   /** Interim text inside a folded turn: smaller and dim. */
   quiet?: boolean;
+  /** When the reply was written; Comfortable shows it under a finished reply. */
+  at?: string;
 }) {
+  const density = useDensity();
   const shownText = useSmoothText(text, streaming);
   const shownThinking = useSmoothText(thinking, streaming);
   return (
@@ -321,11 +336,18 @@ function AssistantMessage({
       <span className="sr-only select-none">Pi: </span>
       {thinking && <ThinkingItem text={shownThinking} live />}
       {text ? (
-        <Markdown
-          text={shownText}
-          variant={quiet ? "dense" : "reading"}
-          className={quiet ? "text-muted" : undefined}
-        />
+        <>
+          <Markdown
+            text={shownText}
+            variant={quiet ? "dense" : "reading"}
+            className={quiet ? "text-muted" : undefined}
+          />
+          {density === "comfortable" && !streaming && !quiet && at && (
+            <p className="mt-1 text-xs text-subtle">
+              <time dateTime={at}>{formatTime(at)}</time>
+            </p>
+          )}
+        </>
       ) : (
         !thinking &&
         (streaming ? (
@@ -428,6 +450,12 @@ export function ToolRow({
   const label = toolLabel(view, data.name, data.status);
   const [open, setOpen] = useState(!!data.card);
   const inSheet = mobile && !data.card;
+  const density = useDensity();
+  const peekable = failed || view.detail.t === "command" || view.detail.t === "search";
+  const peek =
+    density === "comfortable" && !open && !running && !cutOff && peekable
+      ? outputPreview(toolOutputForDisplay(data.name, data.output), 2).text.trim()
+      : "";
   const showElapsed = elapsed !== null && (running || elapsed >= 1000);
 
   const detail = (
@@ -474,7 +502,10 @@ export function ToolRow({
         aria-expanded={open}
         aria-haspopup={inSheet ? "dialog" : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="tap flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left text-sm hover:bg-surface-2"
+        className={cn(
+          "tap flex w-full min-w-0 items-center gap-1.5 rounded px-1 text-left text-sm hover:bg-surface-2",
+          density === "compact" ? "py-0" : "py-0.5",
+        )}
       >
         {running ? (
           <Spinner className="size-3.5 text-info" />
@@ -518,11 +549,12 @@ export function ToolRow({
             )}
           </span>
         )}
-        {view.meta.map((m) => (
-          <span key={m} className="shrink-0 text-xs text-subtle">
-            {m}
-          </span>
-        ))}
+        {density !== "compact" &&
+          view.meta.map((m) => (
+            <span key={m} className="shrink-0 text-xs text-subtle">
+              {m}
+            </span>
+          ))}
         {failed && <span className="shrink-0 text-xs text-danger">failed</span>}
         {cutOff && <span className="shrink-0 text-xs text-warning">cut off</span>}
         {showElapsed && (
@@ -531,6 +563,14 @@ export function ToolRow({
           </span>
         )}
       </button>
+      {peek && (
+        <pre
+          data-testid="tool-peek"
+          className="mt-0.5 ml-6 line-clamp-2 font-mono text-xs break-all whitespace-pre-wrap text-subtle"
+        >
+          {peek}
+        </pre>
+      )}
       {data.media?.length ? (
         <div className="mt-1.5 mb-1">
           <TranscriptImages

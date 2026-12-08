@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useDensity } from "../../app/density";
 import { isDocumentPresentation } from "../../components/intent/InteractionCard";
 import { Button } from "../../components/ui/Button";
 import { ErrorState, TranscriptLoading } from "../../components/ui/states";
@@ -55,7 +56,11 @@ const FLOAT =
 const ROW =
   "mx-auto w-full min-w-0 max-w-[80ch] has-[[data-testid=document-interaction]]:max-w-none";
 /** Space above a row: tool lines sit close together, a new turn stands apart. */
-const SPACING = { none: "", tight: "mt-0.5", normal: "mt-3", turn: "mt-6" } as const;
+const SPACING = {
+  compact: { none: "", tight: "mt-0", normal: "mt-2", turn: "mt-4" },
+  standard: { none: "", tight: "mt-0.5", normal: "mt-3", turn: "mt-6" },
+  comfortable: { none: "", tight: "mt-1", normal: "mt-4", turn: "mt-8" },
+} as const;
 
 export interface TranscriptProps {
   sessionId: string;
@@ -107,6 +112,7 @@ export function Transcript({
   const loadOlder = useSyncStore((s) => s.loadOlderTranscript);
   const loadTranscript = useSyncStore((s) => s.loadTranscript);
   const level = usePrefs((s) => s.transcriptDetail);
+  const density = useDensity();
   const busy = session ? isBusy(session) : false;
   const interactions = useSyncStore((s) => s.interactions);
   const answeredByQuestion = useMemo(
@@ -513,7 +519,7 @@ export function Transcript({
                     tabIndex={-1}
                     className={cn(
                       ROW,
-                      SPACING[entrySpacing(entries[i - 1] ?? null, entry)],
+                      SPACING[density][entrySpacing(entries[i - 1] ?? null, entry)],
                       "rounded-lg outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
                     )}
                   >

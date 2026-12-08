@@ -1,10 +1,22 @@
 import type { ToolItemData, TranscriptItem } from "@pifi/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TimelineEntry } from "../src/features/code/model";
 import { summarizeWork } from "../src/features/code/model";
 import { TimelineRow, ToolRow, WorkRow } from "../src/features/code/TranscriptItems";
+
+// Server rendering reads the store's initial state, so the density is set here.
+const device = vi.hoisted(() => ({
+  density: "standard" as "compact" | "standard" | "comfortable",
+}));
+vi.mock("../src/app/density", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/app/density")>()),
+  useDensity: () => device.density,
+}));
+afterEach(() => {
+  device.density = "standard";
+});
 
 const at = "2026-01-01T00:00:00Z";
 const tool = (patch: Partial<ToolItemData>): ToolItemData => ({
@@ -222,5 +234,16 @@ describe("transcript rows", () => {
     expect(two).toContain(`/media/${"b".repeat(64)}`);
     expect(two).toContain("1 more image not shown");
     expect(render(user({ images: 1 }))).toContain("1 image attached");
+  });
+  it("shows a finished command's last output lines at Comfortable", () => {
+    const data = tool({ output: "a\nb\nc" });
+    expect(renderToStaticMarkup(<ToolRow data={data} stream={null} sessionId="s" />)).not.toContain(
+      "tool-peek",
+    );
+    device.density = "comfortable";
+    const html = renderToStaticMarkup(<ToolRow data={data} stream={null} sessionId="s" />);
+    expect(html).toContain('data-testid="tool-peek"');
+    expect(html).toContain("b\nc");
+    expect(html).not.toContain(">a\n");
   });
 });
