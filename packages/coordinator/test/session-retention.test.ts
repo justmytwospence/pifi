@@ -304,6 +304,21 @@ describe("lifecycle rules", () => {
     expect(store.sessions.require("ses_hand").archivedAt).not.toBeNull();
   });
 
+  it("releasing a session its branch keeps marks it read, so it stops notifying", async () => {
+    const { store, put } = await withWorktrees();
+    await put("ses_topic", "/repo/topic", {
+      runtime: "stopped",
+      endedBy: "signal",
+      unreadSince: ago(0.1),
+    });
+    expect(store.sessions.require("ses_topic").unreadSince).not.toBeNull();
+    await t!.admin("POST", "/api/sessions/ses_topic/release");
+    const s = store.sessions.require("ses_topic");
+    expect(s.archivedAt).toBeNull();
+    expect(s.releasedAt).not.toBeNull();
+    expect(s.unreadSince).toBeNull();
+  });
+
   it("lists archived sessions in pages and searches them", async () => {
     const { store, put } = await withWorktrees();
     for (const [id, title, days] of [

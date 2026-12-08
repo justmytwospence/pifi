@@ -288,6 +288,13 @@ export async function releaseSession(ctx: CoordinatorContext, sessionId: string)
     if (cur.archivedAt) return cur;
     const now = ctx.store.nowIso();
     const archive = (!isLiveRuntime(cur.runtime) || !cur.external) && letGoArchives(ctx.store, cur);
-    return ctx.store.putSession({ ...cur, releasedAt: now, archivedAt: archive ? now : null });
+    // Closing the place that showed it means you are done with what it said: a session its branch
+    // keeps is no longer unread, so it stops notifying.
+    return ctx.store.putSession({
+      ...cur,
+      releasedAt: now,
+      archivedAt: archive ? now : null,
+      unreadSince: null,
+    });
   });
 }
