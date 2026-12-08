@@ -328,6 +328,9 @@ describe("Desk session and wakes", () => {
   });
 
   it("wakes once for several reasons, never for what came before it was on, and digests daily", async () => {
+    // Start at noon UTC, so the waits below never cross the 00:00 digest at a real clock's whim.
+    const day = 86_400_000;
+    t.clock.advance((((day / 2 - (t.clock.now % day)) % day) + day) % day);
     await enable({ digestTime: "00:00", timezone: "UTC" });
     const svc = requireService(t.c.ctx, "overseer");
     await bound("worker", { projectId: "alpha" });
