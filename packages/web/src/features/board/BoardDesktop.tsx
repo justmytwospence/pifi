@@ -17,8 +17,9 @@ import {
 } from "@dnd-kit/core";
 import type { Task, TaskState } from "@pifi/protocol";
 import { ArrowRightLeft, Plus, SquareKanban } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { ROUTES } from "../../app/routes";
 import { BACK_STATE, useBackTo } from "../../app/useBackTo";
 import { Button } from "../../components/ui/Button";
@@ -130,9 +131,15 @@ export function BoardDesktop({ taskId }: { taskId?: string }) {
   );
 
   // Restore horizontal scroll after returning from the drawer route (the board remounts).
+  const columnsRef = useRef<HTMLElement | null>(null);
   const scrollerRef = useCallback((el: HTMLElement | null) => {
+    columnsRef.current = el;
     if (el) el.scrollLeft = boardMemory.boardScrollLeft;
   }, []);
+  const fit = useFitDensity(
+    () => [...(columnsRef.current?.querySelectorAll<HTMLElement>("[data-column-scroll]") ?? [])],
+    { locked: board.filters.search !== "" },
+  );
 
   useEffect(() => {
     if (taskId || !boardMemory.focusTaskId) return;
@@ -257,57 +264,60 @@ export function BoardDesktop({ taskId }: { taskId?: string }) {
             },
           }}
         >
-          {board.visibleCount === 0 && (
-            <p role="status" className="px-4 pt-3 text-sm text-muted">
-              No tasks match the filters.{" "}
-              <TextLink
-                onClick={() => board.setFilters({ ...DEFAULT_FILTERS, sort: board.filters.sort })}
-              >
-                Clear filters
-              </TextLink>
-            </p>
-          )}
-          <section
-            ref={scrollerRef}
-            aria-label="Board columns"
-            data-keyboard-columns
-            data-keyboard-default
-            onScroll={(e) => {
-              boardMemory.boardScrollLeft = e.currentTarget.scrollLeft;
-            }}
-            className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain"
-          >
-            <div className="flex h-full w-max gap-3 p-4">
-              {board.states.map((state) => (
-                <Column
-                  key={state}
-                  state={state}
-                  board={board}
-                  width={colWidth}
-                  onOpen={open}
-                  selectedId={taskId}
-                  drop={dropOf(state)}
-                  onNew={() => setNewOpen(true)}
-                />
-              ))}
-            </div>
-          </section>
-          <DragOverlay dropAnimation={null}>
-            {activeTask && (
-              <div
-                className="rotate-1 shadow-pop"
-                style={{ width: `clamp(272px, ${colWidth - 16}px, 344px)` }}
-              >
-                <TaskCard
-                  task={activeTask}
-                  showProject={board.showProject}
-                  wait={board.waits.get(activeTask.id)}
-                  progress={board.childProgress.get(activeTask.id)}
-                  onOpen={() => undefined}
-                />
-              </div>
+          <ListDensityContext.Provider value={fit.density}>
+            {board.visibleCount === 0 && (
+              <p role="status" className="px-4 pt-3 text-sm text-muted">
+                No tasks match the filters.{" "}
+                <TextLink
+                  onClick={() => board.setFilters({ ...DEFAULT_FILTERS, sort: board.filters.sort })}
+                >
+                  Clear filters
+                </TextLink>
+              </p>
             )}
-          </DragOverlay>
+            <section
+              ref={scrollerRef}
+              aria-label="Board columns"
+              data-keyboard-columns
+              data-keyboard-default
+              data-density-animate={fit.animate ? "" : undefined}
+              onScroll={(e) => {
+                boardMemory.boardScrollLeft = e.currentTarget.scrollLeft;
+              }}
+              className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain"
+            >
+              <div className="flex h-full w-max gap-3 p-4">
+                {board.states.map((state) => (
+                  <Column
+                    key={state}
+                    state={state}
+                    board={board}
+                    width={colWidth}
+                    onOpen={open}
+                    selectedId={taskId}
+                    drop={dropOf(state)}
+                    onNew={() => setNewOpen(true)}
+                  />
+                ))}
+              </div>
+            </section>
+            <DragOverlay dropAnimation={null}>
+              {activeTask && (
+                <div
+                  className="rotate-1 shadow-pop"
+                  style={{ width: `clamp(272px, ${colWidth - 16}px, 344px)` }}
+                >
+                  <TaskCard
+                    task={activeTask}
+                    showProject={board.showProject}
+                    wait={board.waits.get(activeTask.id)}
+                    progress={board.childProgress.get(activeTask.id)}
+                    onOpen={() => undefined}
+                  />
+                </div>
+              )}
+            </DragOverlay>
+          </ListDensityContext.Provider>
         </DndContext>
       )}
 
@@ -509,6 +519,7 @@ function Column({
             ))
           )}
         </ul>
+        <div data-fit-end="" aria-hidden />
       </div>
     </section>
   );

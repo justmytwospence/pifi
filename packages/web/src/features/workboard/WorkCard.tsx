@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
+import { Reveal } from "../../components/ui/Reveal";
 import {
   REVIEW_STATUS,
   RUNTIME_STATUS,
@@ -20,6 +21,7 @@ import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
+import { rowPreview } from "../code/model";
 import { saveBoardAnchor } from "./BoardIssues";
 import type { BoardCard, BoardColumn } from "./model";
 import type { WorkBoard } from "./useWorkBoard";
@@ -219,6 +221,10 @@ export function WorkCard({
     showAction,
     detail,
   } = useCardActions(card, board, column);
+  const primary = card.branch?.primary ?? null;
+  const reply = primary ? rowPreview(primary, null) : null;
+  const showReply = !!reply && reply.trim() !== card.title.trim();
+  const assignees = card.issue?.assignees ?? [];
   return (
     <div
       ref={dragRef}
@@ -233,7 +239,7 @@ export function WorkCard({
         dragging && "opacity-40",
       )}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-col">
         {inspectable || card.sessionId ? (
           <button
             type="button"
@@ -250,7 +256,7 @@ export function WorkCard({
             {card.title}
           </span>
         )}
-        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
           {status && <StatusGlyph status={status} size="sm" />}
           {card.project && <ProjectAvatar name={card.project} />}
           <span className="min-w-0 flex-1 truncate">
@@ -267,9 +273,33 @@ export function WorkCard({
           </span>
         </div>
         {board.actionError && card.issue && (
-          <p role="alert" className="text-xs text-danger">
+          <p role="alert" className="mt-1.5 text-xs text-danger">
             {board.actionError}
           </p>
+        )}
+        {showReply && (
+          <>
+            <Reveal at={["standard"]} className="pt-1.5">
+              <p data-testid="card-reply" className="truncate text-xs text-muted" title={reply}>
+                {reply}
+              </p>
+            </Reveal>
+            <Reveal at={["comfortable"]} className="pt-1.5">
+              <p
+                data-testid="card-reply-full"
+                className="line-clamp-2 break-words text-xs text-muted"
+              >
+                {reply}
+              </p>
+            </Reveal>
+          </>
+        )}
+        {assignees.length > 0 && (
+          <Reveal at={["comfortable"]} className="pt-1.5">
+            <p data-testid="card-assignees" className="truncate text-xs text-subtle">
+              Assigned to {assignees.join(", ")}
+            </p>
+          </Reveal>
         )}
       </div>
       <div className="flex shrink-0 items-start gap-0.5">

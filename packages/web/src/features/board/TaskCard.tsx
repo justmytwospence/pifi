@@ -6,6 +6,7 @@ import {
   GripVertical,
   Link2,
   MessageCircleQuestion,
+  MessageSquare,
   MoreHorizontal,
   PanelRightOpen,
   Server,
@@ -18,12 +19,14 @@ import { BACK_STATE } from "../../app/useBackTo";
 import { TONE_TEXT } from "../../components/ui/Badge";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { PriorityLabel } from "../../components/ui/Priority";
+import { Reveal } from "../../components/ui/Reveal";
 import { Spinner } from "../../components/ui/Spinner";
 import { ATTENTION_STATUS, TASK_STATUS } from "../../components/ui/StatusChip";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
 import { useSyncStore } from "../../sync/store";
+import { rowPreview } from "../code/model";
 import { createdByDesk } from "../desk/provenance";
 import { type ChildProgress, dependencySummary, moveTargets, STATE_LABELS } from "./logic";
 import { useTaskMover } from "./MoveProvider";
@@ -55,7 +58,11 @@ export interface TaskCardProps {
   progress?: ChildProgress;
 }
 
-/** Board card: title (2 lines), priority, execution/blocked reason, host, branch, deps, attention, activity. */
+/**
+ * Board card. Always: title (2 lines), priority, project, parent, execution/blocked reason and
+ * attention. Standard adds child progress, host, branch, dependencies and activity; Comfortable
+ * adds the objective, the GitHub issue, acceptance criteria and the session's latest reply.
+ */
 export function TaskCard({
   task,
   showProject,
@@ -79,6 +86,17 @@ export function TaskCard({
   const exec = executionLine(task, info.run, wait);
   const deps = dependencySummary(task, tasks);
   const attention = info.attention[0];
+  const session = useSyncStore((s) => (task.sessionId ? s.sessions[task.sessionId] : undefined));
+  const reply = session ? rowPreview(session, null) : null;
+  const objective = task.objective.trim();
+  const showObjective = objective !== "" && objective !== task.title.trim();
+  const criteria = task.acceptanceCriteria.length;
+  const roomyFacts = [
+    task.githubIssue ? `#${task.githubIssue.number}` : null,
+    criteria > 0 ? `${criteria} acceptance ${criteria === 1 ? "criterion" : "criteria"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const parent = task.parentTaskId ? tasks[task.parentTaskId] : undefined;
   const ancestryLabel = ancestors.length
     ? `, depth ${ancestors.length}, under ${ancestors.map((t) => t.title).join(" / ")}`
@@ -123,7 +141,7 @@ export function TaskCard({
       {...drag?.cardProps}
       {...(full ? press : {})}
       className={cn(
-        "group relative flex min-w-0 flex-col gap-1.5 rounded-lg border bg-surface p-3 text-sm shadow-sm",
+        "group relative flex min-w-0 flex-col rounded-lg border bg-surface p-3 text-sm shadow-sm",
         full && LONG_PRESS_CLASS,
         selected ? "border-accent" : "border-border",
         drag?.dragging && "opacity-60",
@@ -175,7 +193,7 @@ export function TaskCard({
         />
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
         <PriorityLabel priority={task.priority} />
         {showProject && info.projectName && (
           <span className="min-w-0 truncate">{info.projectName}</span>
@@ -201,18 +219,11 @@ export function TaskCard({
             boardMemory.mainScrollTop = document.getElementById("main")?.scrollTop ?? 0;
             boardMemory.focusTaskId = task.id;
           }}
-          className="tap min-w-0 truncate rounded text-xs text-muted hover:underline"
+          className="tap mt-1.5 min-w-0 truncate rounded text-xs text-muted hover:underline"
         >
           Parent: {parent?.title ?? "Unavailable task"}
         </Link>
       )}
-      {progress && progress.total > 0 && (
-        <p className="text-xs text-muted">
-          {progress.done}/{progress.total} done
-          {progress.canceled > 0 && ` · ${progress.canceled} canceled`}
-        </p>
-      )}
-
       {exec && (
         <Line
           icon={
@@ -222,42 +233,16 @@ export function TaskCard({
               <exec.icon aria-hidden className={cn("size-3.5", exec.pulse && "animate-pulse")} />
             )
           }
-          className={TONE_TEXT[exec.tone]}
+          className={cn("mt-1.5", TONE_TEXT[exec.tone])}
         >
           {exec.text}
-        </Line>
-      )}
-
-      {(info.hostName || info.branch) && (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          {info.hostName && (
-            <span className="inline-flex min-w-0 items-center gap-1">
-              <Server aria-hidden className="size-3.5 shrink-0" />
-              <span className="truncate">
-                {info.hostName}
-                {info.hostOffline ? " (offline)" : ""}
-              </span>
-            </span>
-          )}
-          {info.branch && (
-            <span className="inline-flex min-w-0 items-center gap-1">
-              <GitBranch aria-hidden className="size-3.5 shrink-0" />
-              <span className="truncate">{info.branch}</span>
-            </span>
-          )}
-        </div>
-      )}
-
-      {deps && (
-        <Line icon={<Link2 aria-hidden className="size-3.5" />} className="text-muted">
-          {deps}
         </Line>
       )}
 
       {info.pendingInteraction && task.sessionId ? (
         <Link
           to={ROUTES.interaction(task.sessionId, info.pendingInteraction.id)}
-          className="tap inline-flex min-w-0 items-center gap-1 rounded text-xs font-medium text-warning hover:underline"
+          className="tap mt-1.5 inline-flex min-w-0 items-center gap-1 rounded text-xs font-medium text-warning hover:underline"
         >
           <MessageCircleQuestion aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">Needs input: {info.pendingInteraction.title}</span>
@@ -265,16 +250,69 @@ export function TaskCard({
       ) : attention ? (
         <Line
           icon={<Bell aria-hidden className="size-3.5" />}
-          className={TONE_TEXT[ATTENTION_STATUS[attention.reason].tone]}
+          className={cn("mt-1.5", TONE_TEXT[ATTENTION_STATUS[attention.reason].tone])}
         >
           {ATTENTION_STATUS[attention.reason].label}
           {info.attention.length > 1 ? ` (+${info.attention.length - 1})` : ""}
         </Line>
       ) : null}
 
-      <div className="text-xs text-subtle">
-        Updated <time dateTime={task.lastActivityAt}>{formatRelative(task.lastActivityAt)}</time>
-      </div>
+      <Reveal at={["standard", "comfortable"]} className="flex flex-col gap-1.5 pt-1.5">
+        {progress && progress.total > 0 && (
+          <p className="text-xs text-muted">
+            {progress.done}/{progress.total} done
+            {progress.canceled > 0 && ` · ${progress.canceled} canceled`}
+          </p>
+        )}
+
+        {(info.hostName || info.branch) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            {info.hostName && (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Server aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  {info.hostName}
+                  {info.hostOffline ? " (offline)" : ""}
+                </span>
+              </span>
+            )}
+            {info.branch && (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <GitBranch aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate">{info.branch}</span>
+              </span>
+            )}
+          </div>
+        )}
+
+        {deps && (
+          <Line icon={<Link2 aria-hidden className="size-3.5" />} className="text-muted">
+            {deps}
+          </Line>
+        )}
+
+        <div className="text-xs text-subtle">
+          Updated <time dateTime={task.lastActivityAt}>{formatRelative(task.lastActivityAt)}</time>
+        </div>
+      </Reveal>
+      {(showObjective || roomyFacts || reply) && (
+        <Reveal at={["comfortable"]} className="flex flex-col gap-1.5 pt-1.5">
+          {showObjective && (
+            <p
+              data-testid="card-objective"
+              className="line-clamp-3 whitespace-pre-line break-words text-xs text-muted"
+            >
+              {objective}
+            </p>
+          )}
+          {roomyFacts && <p className="text-xs text-muted">{roomyFacts}</p>}
+          {reply && (
+            <Line icon={<MessageSquare aria-hidden className="size-3.5" />} className="text-muted">
+              {reply}
+            </Line>
+          )}
+        </Reveal>
+      )}
     </article>
   );
 }

@@ -11,7 +11,8 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { ChevronsLeft, ChevronsRight, SquareKanban } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { IconButton } from "../../components/ui/IconButton";
 import { Drawer } from "../../components/ui/Overlay";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -40,6 +41,11 @@ import { WorkCard } from "./WorkCard";
 /** Desktop and compact Board: one column per stage (or GitHub board column); drag to move. */
 export function WorkBoardDesktop({ board }: { board: WorkBoard }) {
   useRestoreColumnAnchor(board);
+  const columnsRef = useRef<HTMLElement>(null);
+  const fit = useFitDensity(
+    () => [...(columnsRef.current?.querySelectorAll<HTMLElement>("[data-board-lane]") ?? [])],
+    { locked: board.prefs.query !== "" },
+  );
   const colWidth = usePrefs((s) => s.paneSizes.boardColumn);
   const [active, setActive] = useState<{ card: BoardCard; from: BoardColumn } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -99,52 +105,56 @@ export function WorkBoardDesktop({ board }: { board: WorkBoard }) {
           onDragEnd={onDragEnd}
           onDragCancel={() => setActive(null)}
         >
-          <section
-            aria-label="Board columns"
-            data-board-column-root
-            tabIndex={-1}
-            data-keyboard-columns
-            data-keyboard-default
-            className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain"
-          >
-            <div className="flex h-full w-max gap-3 p-4">
-              {board.columns.map((c) => (
-                <Column
-                  key={c.id}
-                  column={c}
-                  board={board}
-                  width={colWidth}
-                  collapsed={board.prefs.collapsed.includes(c.id)}
-                  onToggle={() => board.toggleCollapsed(c.id)}
-                  drop={
-                    active && active.from.id !== c.id
-                      ? board.canDrop(active.card, c).ok
-                        ? "valid"
-                        : "invalid"
-                      : null
-                  }
-                  reason={
-                    active && active.from.id !== c.id
-                      ? (() => {
-                          const r = board.canDrop(active.card, c);
-                          return r.ok ? null : r.reason;
-                        })()
-                      : null
-                  }
-                />
-              ))}
-            </div>
-          </section>
-          <DragOverlay dropAnimation={null}>
-            {active && (
-              <div
-                className="rotate-1 shadow-pop"
-                style={{ width: `clamp(272px, ${colWidth - 16}px, 344px)` }}
-              >
-                <WorkCard card={active.card} board={board} column={active.from} />
+          <ListDensityContext.Provider value={fit.density}>
+            <section
+              ref={columnsRef}
+              aria-label="Board columns"
+              data-density-animate={fit.animate ? "" : undefined}
+              data-board-column-root
+              tabIndex={-1}
+              data-keyboard-columns
+              data-keyboard-default
+              className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain"
+            >
+              <div className="flex h-full w-max gap-3 p-4">
+                {board.columns.map((c) => (
+                  <Column
+                    key={c.id}
+                    column={c}
+                    board={board}
+                    width={colWidth}
+                    collapsed={board.prefs.collapsed.includes(c.id)}
+                    onToggle={() => board.toggleCollapsed(c.id)}
+                    drop={
+                      active && active.from.id !== c.id
+                        ? board.canDrop(active.card, c).ok
+                          ? "valid"
+                          : "invalid"
+                        : null
+                    }
+                    reason={
+                      active && active.from.id !== c.id
+                        ? (() => {
+                            const r = board.canDrop(active.card, c);
+                            return r.ok ? null : r.reason;
+                          })()
+                        : null
+                    }
+                  />
+                ))}
               </div>
-            )}
-          </DragOverlay>
+            </section>
+            <DragOverlay dropAnimation={null}>
+              {active && (
+                <div
+                  className="rotate-1 shadow-pop"
+                  style={{ width: `clamp(272px, ${colWidth - 16}px, 344px)` }}
+                >
+                  <WorkCard card={active.card} board={board} column={active.from} />
+                </div>
+              )}
+            </DragOverlay>
+          </ListDensityContext.Provider>
         </DndContext>
       )}
       <Drawer
@@ -327,6 +337,7 @@ function Column({
             ))
           )}
         </ul>
+        <div data-fit-end="" aria-hidden />
       </div>
     </section>
   );

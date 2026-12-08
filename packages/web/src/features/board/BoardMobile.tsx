@@ -11,6 +11,7 @@ import {
 import { useId, useLayoutEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
+import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { ROUTES } from "../../app/routes";
 import { BACK_STATE, useBackTo } from "../../app/useBackTo";
 import { Badge } from "../../components/ui/Badge";
@@ -70,6 +71,13 @@ export function BoardMobile() {
   const searchId = useId();
   const [searchOpen, setSearchOpen] = useState(() => board.filters.search !== "");
   const searchShown = searchOpen || board.filters.search !== "";
+  const fit = useFitDensity(
+    () => {
+      const main = mainEl();
+      return main ? [main] : [];
+    },
+    { locked: board.filters.search !== "" },
+  );
   const tab = board.states.includes(prefs.tab) ? prefs.tab : "ready";
   const swipe = useSwipeTabs(
     board.states,
@@ -244,74 +252,81 @@ export function BoardMobile() {
         tabIndex={-1}
         data-keyboard-scope
         data-keyboard-default
+        data-density-animate={fit.animate ? "" : undefined}
         {...swipe.bind}
         className="flex min-w-0 flex-1 touch-pan-y flex-col gap-3 overflow-x-clip px-3 py-3"
       >
-        {!hydrated ? (
-          <LoadingState label="Loading tasks…" />
-        ) : noProjects && board.totalTasks === 0 ? (
-          <EmptyState
-            icon={<SquareKanban className="size-8" />}
-            title="No active projects"
-            description="Share a repository on GitHub to start planning tasks."
-            action={{ label: "Open Projects", to: ROUTES.settings("projects") }}
-          />
-        ) : board.totalTasks === 0 ? (
-          <EmptyState
-            icon={<SquareKanban className="size-8" />}
-            title="No tasks yet"
-            description="Create a task in Backlog, or make it ready so the dispatcher starts it."
-            action={{ label: "New task", onClick: () => setNewOpen(true) }}
-          />
-        ) : board.visibleCount === 0 ? (
-          <EmptyState
-            title="No tasks match the filters"
-            action={{
-              label: "Clear filters",
-              onClick: () => board.setFilters({ ...DEFAULT_FILTERS, sort: board.filters.sort }),
-            }}
-          />
-        ) : prefs.layout === "column" ? (
-          <TabPanel idPrefix="board-tab" id={tab}>
-            <div ref={swipe.innerRef}>
-              {tab === "done" && !board.filters.showCompleted ? (
-                <p className="text-sm text-muted">
-                  Completed tasks are hidden.{" "}
-                  <TextLink
-                    onClick={() => board.setFilters({ ...board.filters, showCompleted: true })}
+        <ListDensityContext.Provider value={fit.density}>
+          {!hydrated ? (
+            <LoadingState label="Loading tasks…" />
+          ) : noProjects && board.totalTasks === 0 ? (
+            <EmptyState
+              icon={<SquareKanban className="size-8" />}
+              title="No active projects"
+              description="Share a repository on GitHub to start planning tasks."
+              action={{ label: "Open Projects", to: ROUTES.settings("projects") }}
+            />
+          ) : board.totalTasks === 0 ? (
+            <EmptyState
+              icon={<SquareKanban className="size-8" />}
+              title="No tasks yet"
+              description="Create a task in Backlog, or make it ready so the dispatcher starts it."
+              action={{ label: "New task", onClick: () => setNewOpen(true) }}
+            />
+          ) : board.visibleCount === 0 ? (
+            <EmptyState
+              title="No tasks match the filters"
+              action={{
+                label: "Clear filters",
+                onClick: () => board.setFilters({ ...DEFAULT_FILTERS, sort: board.filters.sort }),
+              }}
+            />
+          ) : prefs.layout === "column" ? (
+            <TabPanel idPrefix="board-tab" id={tab}>
+              <div ref={swipe.innerRef}>
+                {tab === "done" && !board.filters.showCompleted ? (
+                  <p className="text-sm text-muted">
+                    Completed tasks are hidden.{" "}
+                    <TextLink
+                      onClick={() => board.setFilters({ ...board.filters, showCompleted: true })}
+                    >
+                      Show completed
+                    </TextLink>
+                  </p>
+                ) : board.columns[tab].length === 0 ? (
+                  <div className="flex flex-col items-center gap-1 px-6 pt-16 text-center">
+                    <p className="text-sm font-medium">No {STATE_LABELS[tab]} tasks</p>
+                    <p className="text-xs text-muted">Swipe sideways for the other columns.</p>
+                  </div>
+                ) : (
+                  renderList(tab)
+                )}
+              </div>
+            </TabPanel>
+          ) : (
+            board.states
+              .filter((s) => s !== "done" || board.filters.showCompleted)
+              .map((s) => (
+                <section
+                  key={s}
+                  aria-labelledby={`grp-${s}`}
+                  data-testid={`column-${s}`}
+                  className="flex flex-col gap-2"
+                >
+                  <h2
+                    id={`grp-${s}`}
+                    className="flex items-center gap-2 pt-1 text-sm font-semibold"
                   >
-                    Show completed
-                  </TextLink>
-                </p>
-              ) : board.columns[tab].length === 0 ? (
-                <div className="flex flex-col items-center gap-1 px-6 pt-16 text-center">
-                  <p className="text-sm font-medium">No {STATE_LABELS[tab]} tasks</p>
-                  <p className="text-xs text-muted">Swipe sideways for the other columns.</p>
-                </div>
-              ) : (
-                renderList(tab)
-              )}
-            </div>
-          </TabPanel>
-        ) : (
-          board.states
-            .filter((s) => s !== "done" || board.filters.showCompleted)
-            .map((s) => (
-              <section
-                key={s}
-                aria-labelledby={`grp-${s}`}
-                data-testid={`column-${s}`}
-                className="flex flex-col gap-2"
-              >
-                <h2 id={`grp-${s}`} className="flex items-center gap-2 pt-1 text-sm font-semibold">
-                  <StateIcon state={s} className="text-muted" />
-                  {STATE_LABELS[s]}
-                  <span className="text-muted">({board.columns[s].length})</span>
-                </h2>
-                {renderList(s)}
-              </section>
-            ))
-        )}
+                    <StateIcon state={s} className="text-muted" />
+                    {STATE_LABELS[s]}
+                    <span className="text-muted">({board.columns[s].length})</span>
+                  </h2>
+                  {renderList(s)}
+                </section>
+              ))
+          )}
+          <div data-fit-end="12" aria-hidden />
+        </ListDensityContext.Provider>
       </section>
 
       <Sheet open={newOpen} onClose={() => setNewOpen(false)} title="New task">
