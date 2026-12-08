@@ -3,6 +3,9 @@ import {
   type EventEnvelope,
   type FormFactor,
   type Notice,
+  noticeCounts,
+  noticeSummary,
+  PUSH_FEATURE,
   type PushPayload,
   plainLine,
   waitingNotices,
@@ -11,6 +14,10 @@ import type { CoordinatorContext } from "../context.js";
 import type { PushService } from "../push.js";
 
 export const RETRY_AFTER_MS = 60_000;
+/** How long a phone's badge must disagree before a quiet refresh push corrects it. */
+export const BADGE_SETTLE_MS = 30_000;
+/** The tag of the summary notification a badge refresh shows when the tray has nothing else. */
+const SUMMARY_TAG = "pifi-summary";
 const BASELINE_KEY = "notifications.baseline";
 /** Notice tag -> the notice id someone has seen on a device; persists until the notice ends. */
 const SEEN_KEY = "notifications.seen";
@@ -47,6 +54,14 @@ function digest(n: Notice): string {
  * itself. A notification that ends is closed by the device's running app when it has one
  * (`notifications.close`); otherwise it cannot vanish (a push must show something), so it is
  * quietly replaced by the session's name and the last thing it said, without alerting.
+ *
+ * The app icon badge is the number of waiting sessions (needs input or failed) for subscriptions
+ * whose web app reports `badge.v2`, else every notice. A phone's app is frozen once it leaves the
+ * screen, so its socket does not count as running: ended notifications are cleared by push unless
+ * it holds a foreground lease. A pushed badge carries a revision (the coordinator clock) so a late
+ * push cannot overwrite a newer one. When a sleeping phone's last delivered badge stays wrong for
+ * `BADGE_SETTLE_MS` (and the difference is not just a held notification), a quiet `badge` push
+ * re-shows its newest notification, or one summary, with the right number.
  */
 export class NotificationReconciler {
   private unsubscribe: (() => void)[] = [];
@@ -55,6 +70,8 @@ export class NotificationReconciler {
   private again = false;
   private timer: NodeJS.Timeout | null = null;
   private readonly retryAt = new Map<string, number>();
+  /** Push endpoint -> when its badge was first seen to disagree. */
+  private readonly badgeSince = new Map<string, number>();
 
   constructor(
     private readonly ctx: CoordinatorContext,
@@ -154,7 +171,11 @@ export class NotificationReconciler {
     const { store, presence, clientHub } = this.ctx;
     const now = store.now().getTime();
     const all = this.notices();
-    const badge = all.length;
+    const counts = noticeCounts(all);
+    const legacyBadge = all.length;
+    const badgeRev = now;
+    const visited = new Set<string>();
+    const badgeWakes: number[] = [];
     const baseline = Date.parse(store.getSetting<string | null>(BASELINE_KEY, null) ?? "") || 0;
     const away = !presence.isAtDesktop(now);
     const viewed = (n: Notice) => n.sessionId !== null && presence.isViewed(n.sessionId, now);
@@ -184,16 +205,29 @@ export class NotificationReconciler {
       // while it is focused.
       const live = clientHub.deviceHas(device.id, CAPABILITY);
       const inApp = live && presence.isInApp(device.id, now);
+      const foreground = presence.isForeground(device.id, now);
       const closeTags = new Set<string>();
       for (const sub of store.listPushSubscriptions(device.id)) {
         if ((this.retryAt.get(sub.endpoint) ?? 0) > now) continue;
         const mobile = factorOf(sub.formFactor) === "mobile";
+        visited.add(sub.endpoint);
+        const v2 = sub.features.includes(PUSH_FEATURE.badge);
+        const badge = v2 ? counts.waiting : legacyBadge;
+        const rev = v2 ? { badgeRev } : {};
+        // A computer's app runs in the background; a phone's is frozen once it leaves the screen.
+        const appRuns = live && (!mobile || foreground);
+        let lastBadge = sub.badge;
+        let heldHere = false;
         const rows = delivered.get(sub.endpoint) ?? new Map();
         const since = Math.max(baseline, Date.parse(sub.createdAt) || 0);
 
         const send = async (payload: PushPayload, after: () => void): Promise<boolean> => {
           const r = await this.push.send(sub, payload);
           if (r === "sent") {
+            if ("badge" in payload && payload.badge !== undefined) {
+              store.setSubscriptionBadge(sub.endpoint, payload.badge);
+              lastBadge = payload.badge;
+            }
             after();
             return true;
           }
@@ -211,13 +245,20 @@ export class NotificationReconciler {
             forget(tag);
             return true;
           }
-          if (live) {
+          if (appRuns) {
             closeTags.add(tag);
             forget(tag);
             return true;
           }
           return send(
-            { type: "clear", tag, badge, ...(reason ? { reason } : {}), ...this.settled(tag) },
+            {
+              type: "clear",
+              tag,
+              badge,
+              ...rev,
+              ...(reason ? { reason } : {}),
+              ...this.settled(tag),
+            },
             () => forget(tag),
           );
         };
@@ -247,6 +288,7 @@ export class NotificationReconciler {
             url: n.url,
             timestamp: Date.parse(n.at),
             badge,
+            ...rev,
           };
           const record = () =>
             store.putDelivery({
@@ -271,6 +313,7 @@ export class NotificationReconciler {
               // A new wait replaces one a phone still shows while you are at a computer: hold it,
               // like any other, until you step away. The phone keeps the old one meanwhile.
               held = true;
+              heldHere = true;
               continue;
             }
             const renotify = row.noticeId !== n.id && !viewed(n);
@@ -284,6 +327,7 @@ export class NotificationReconciler {
           }
           if (viewed(n) || (mobile && !away)) {
             held = true;
+            heldHere = true;
             continue;
           }
           ok = await send({ ...base, renotify: true }, record);
@@ -292,6 +336,35 @@ export class NotificationReconciler {
           if (!ok) break;
           if (tags.has(tag)) continue;
           ok = await takeDown(tag, row);
+        }
+        if (ok && v2 && sub.features.includes(PUSH_FEATURE.appBadge)) {
+          if (appRuns) {
+            // The running app sets the icon itself; only note what it shows.
+            if (lastBadge !== badge) store.setSubscriptionBadge(sub.endpoint, badge);
+            this.badgeSince.delete(sub.endpoint);
+          } else {
+            const stale =
+              lastBadge !== null && lastBadge !== badge && !(badge > lastBadge && heldHere);
+            if (!stale) this.badgeSince.delete(sub.endpoint);
+            else {
+              const since = this.badgeSince.get(sub.endpoint) ?? now;
+              this.badgeSince.set(sub.endpoint, since);
+              if (now - since >= BADGE_SETTLE_MS) {
+                await send(
+                  {
+                    type: "badge",
+                    tag: SUMMARY_TAG,
+                    badge,
+                    badgeRev,
+                    title: "PiFi",
+                    body: noticeSummary(counts),
+                    url: "/code",
+                  },
+                  () => this.badgeSince.delete(sub.endpoint),
+                );
+              } else badgeWakes.push(since + BADGE_SETTLE_MS);
+            }
+          }
         }
       }
       if (closeTags.size)
@@ -303,7 +376,10 @@ export class NotificationReconciler {
 
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const wakes: number[] = [];
+    for (const endpoint of this.badgeSince.keys()) {
+      if (!visited.has(endpoint)) this.badgeSince.delete(endpoint);
+    }
+    const wakes: number[] = [...badgeWakes];
     if (held) {
       const next = presence.nextChangeAt(now);
       if (next !== null) wakes.push(next);

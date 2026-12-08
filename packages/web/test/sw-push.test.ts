@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { FALLBACK_PUSH, parsePushData, settledNotice } from "../src/swPush";
+import {
+  FALLBACK_PUSH,
+  isNewerBadge,
+  parsePushData,
+  refreshNotice,
+  settledNotice,
+} from "../src/swPush";
 
 const json = (v: unknown) => ({
   json: () => v,
@@ -143,5 +149,81 @@ describe("settledNotice", () => {
   it("never says Seen or Resolved", () => {
     const n = settledNotice("t", { title: "Q", body: "b", data: null }, {});
     expect(JSON.stringify(n)).not.toMatch(/Seen|Resolved|no longer needs you/);
+  });
+});
+
+describe("badge pushes", () => {
+  const badge = {
+    type: "badge",
+    tag: "pifi-summary",
+    badge: 2,
+    badgeRev: 7,
+    title: "PiFi",
+    body: "2 waiting on you",
+    url: "/code",
+  } as const;
+
+  it("passes badgeRev through show and clear", () => {
+    expect(
+      parsePushData(json({ type: "show", title: "t", body: "b", tag: "x", url: "/", badgeRev: 4 })),
+    ).toMatchObject({ badgeRev: 4 });
+    expect(parsePushData(json({ type: "clear", tag: "x", badge: 0, badgeRev: 4 }))).toEqual({
+      type: "clear",
+      tag: "x",
+      badge: 0,
+      badgeRev: 4,
+    });
+  });
+
+  it("parses a badge push and falls back for a malformed one", () => {
+    expect(parsePushData(json(badge))).toEqual(badge);
+    expect(parsePushData(json({ ...badge, badgeRev: "7" }))).toEqual(FALLBACK_PUSH);
+    expect(parsePushData(json({ ...badge, url: undefined }))).toEqual(FALLBACK_PUSH);
+  });
+
+  it("applies a badge unless a newer one was written", () => {
+    expect(isNewerBadge(5, undefined)).toBe(true);
+    expect(isNewerBadge(null, 3)).toBe(true);
+    expect(isNewerBadge(5, 4)).toBe(false);
+    expect(isNewerBadge(5, 5)).toBe(true);
+    expect(isNewerBadge(5, 6)).toBe(true);
+  });
+
+  it("refreshes with the summary when the tray is empty", () => {
+    expect(refreshNotice(badge, [])).toEqual({
+      title: "PiFi",
+      options: {
+        body: "2 waiting on you",
+        tag: "pifi-summary",
+        silent: true,
+        renotify: false,
+        data: { url: "/code", resolved: true },
+      },
+    });
+  });
+
+  it("re-shows the newest notification silently", () => {
+    const n = refreshNotice(badge, [
+      { title: "Old", body: "o", tag: "a", data: { url: "/a" }, timestamp: 1 },
+      { title: "New", body: "n", tag: "b", data: { url: "/b" }, timestamp: 9 },
+    ]);
+    expect(n).toEqual({
+      title: "New",
+      options: {
+        body: "n",
+        tag: "b",
+        silent: true,
+        renotify: false,
+        data: { url: "/b" },
+        timestamp: 9,
+      },
+    });
+  });
+
+  it("updates the summary text when the summary is the newest", () => {
+    const n = refreshNotice(badge, [
+      { title: "PiFi", body: "old text", tag: "pifi-summary", data: null, timestamp: 9 },
+    ]);
+    expect(n.options.body).toBe("2 waiting on you");
   });
 });

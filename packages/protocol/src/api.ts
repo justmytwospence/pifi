@@ -571,11 +571,22 @@ export type AutomationPreview = z.infer<typeof AutomationPreview>;
 
 export const WebhookTokenResponse = z.object({ token: z.string(), url: z.string() });
 
+/** What a web app's service worker handles, reported with its push subscription. */
+export const PUSH_FEATURE = {
+  /** Badge = waiting count, with `badgeRev`; handles `type: "badge"` pushes. */
+  badge: "badge.v2",
+  /** The Badging API works here (not Android), so badge refreshes are worth a push. */
+  appBadge: "app-badge",
+  /** Safari Declarative Web Push (`window.pushManager`). */
+  declarative: "declarative.v1",
+} as const;
+
 export const PushSubscriptionRequest = z.object({
   endpoint: z.string().url(),
   keys: z.object({ p256dh: z.string(), auth: z.string() }),
   permission: z.enum(["granted", "denied", "default", "unknown"]).default("granted"),
   formFactor: FormFactor.optional(),
+  features: z.array(z.string().min(1).max(40)).max(16).optional(),
 });
 
 export const NotificationSettings = z.object({
@@ -594,6 +605,7 @@ export const PushPayload = z.union([
     renotify: z.boolean(),
     timestamp: z.number().int().optional(),
     badge: z.number().int().nonnegative().optional(),
+    badgeRev: z.number().int().nonnegative().optional(),
   }),
   z.object({
     type: z.literal("clear"),
@@ -601,6 +613,7 @@ export const PushPayload = z.union([
     /** Why it cleared: the wait ended (default), or the session was seen on another device. */
     reason: z.enum(["resolved", "seen"]).optional(),
     badge: z.number().int().nonnegative().optional(),
+    badgeRev: z.number().int().nonnegative().optional(),
     /**
      * Where a notification has to stay (no window is open to close it silently), it is quietly
      * replaced by this: the session's name and the last thing it said.
@@ -608,6 +621,16 @@ export const PushPayload = z.union([
     title: z.string().optional(),
     body: z.string().optional(),
     url: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("badge"),
+    /** The tag a summary notification uses when the tray has nothing to re-show. */
+    tag: z.string(),
+    badge: z.number().int().nonnegative(),
+    badgeRev: z.number().int().nonnegative(),
+    title: z.string(),
+    body: z.string(),
+    url: z.string(),
   }),
 ]);
 export type PushPayload = z.infer<typeof PushPayload>;

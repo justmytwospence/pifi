@@ -97,6 +97,19 @@ describe("coordinator migrations", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM notification_deliveries").get()).toEqual({ n: 0 });
     db.close();
   });
+  it("027 adds features, origin and badge to push subscriptions", () => {
+    const db = dbAt(26);
+    db.prepare(
+      "INSERT INTO push_subscriptions (device_id, endpoint, json, created_at) VALUES (?,?,?,?)",
+    ).run("dev_1", "https://push.example/1", "{}", "2026-01-01");
+    expect(migrate(db)).toBe(LATEST_MIGRATION);
+    expect(db.prepare("SELECT features, origin, badge FROM push_subscriptions").get()).toEqual({
+      features: null,
+      origin: null,
+      badge: null,
+    });
+    db.close();
+  });
   it("024 creates sparse issue work keyed by project and node, allowing shared branches", () => {
     const db = dbAt(23);
     expect(migrate(db)).toBe(LATEST_MIGRATION);

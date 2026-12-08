@@ -126,6 +126,12 @@ export class PresenceService {
     return false;
   }
 
+  /** The device's own app holds a foreground lease (visible, focused or not). */
+  isForeground(deviceId: string, now = this.store.now().getTime()): boolean {
+    const until = this.store.getPresence(deviceId)?.foregroundUntil;
+    return !!until && Date.parse(until) > now;
+  }
+
   /** The latest input on any computer: a desktop client's own input, or a host machine's. */
   desktopActiveAt(): number | null {
     let best: number | null = null;

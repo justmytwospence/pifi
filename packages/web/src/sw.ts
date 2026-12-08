@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from "workbox-precaching";
-import { parsePushData, settledNotice } from "./swPush";
+import { readBadgeRev, writeBadgeRev } from "./badgeRev";
+import { isNewerBadge, parsePushData, refreshNotice, settledNotice } from "./swPush";
 
 /**
  * Service worker: precache the app shell, serve it for offline navigations,
@@ -75,6 +76,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
       if (p.type === "clear") await clearTag(p.tag, p);
+      else if (p.type === "badge") await refreshBadge(p);
       else {
         await self.registration.showNotification(p.title, {
           body: p.body,
@@ -86,23 +88,49 @@ self.addEventListener("push", (event) => {
           badge: BADGE,
         } as NotificationOptions);
       }
-      await updateBadge(p.badge);
+      await updateBadge(p.badge, p.badgeRev);
     })(),
   );
 });
 
+/** A quiet refresh: the newest notification again (or a summary), unless a window is visible. */
+async function refreshBadge(p: Extract<ReturnType<typeof parsePushData>, { type: "badge" }>) {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  if (windows.some((c) => c.visibilityState === "visible")) return;
+  const open = (await self.registration.getNotifications()).map((n) => ({
+    title: n.title,
+    body: n.body,
+    tag: n.tag,
+    data: n.data as unknown,
+    timestamp: (n as Notification & { timestamp?: number }).timestamp,
+  }));
+  const n = refreshNotice(p, open);
+  await self.registration.showNotification(n.title, {
+    ...n.options,
+    icon: ICON,
+    badge: BADGE,
+  } as NotificationOptions);
+}
+
 /** The app icon count, where the platform allows it from a worker. */
-async function updateBadge(count: number | undefined): Promise<void> {
+async function updateBadge(count: number | undefined, rev?: number): Promise<void> {
   if (count === undefined) return;
+  if (!isNewerBadge(await readBadgeRev(), rev)) return;
+  if (rev !== undefined) await writeBadgeRev(rev);
   const nav = self.navigator as Navigator & {
     setAppBadge?: (n?: number) => Promise<void>;
     clearAppBadge?: () => Promise<void>;
   };
+  // A mutable declarative push can leave the call unsettled: do not hold the handler for it.
+  const settle = (p: Promise<void> | undefined) =>
+    Promise.race([p ?? Promise.resolve(), new Promise<void>((r) => setTimeout(r, 1000))]);
   try {
-    if (count > 0) await nav.setAppBadge?.(count);
-    else await nav.clearAppBadge?.();
+    await settle(count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.());
   } catch {
     // unsupported
+  }
+  for (const c of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) {
+    c.postMessage({ type: "badge-applied" });
   }
 }
 

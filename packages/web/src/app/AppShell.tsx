@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import { CountBadge } from "../components/ui/Badge";
 import { Menu } from "../components/ui/Menu";
 import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
@@ -27,6 +26,7 @@ import { lockAxis, SLOP } from "../lib/gestures";
 import { usePrefs } from "../prefs";
 import { isIos, isStandalone } from "../push";
 import { syncClient } from "../sync/client";
+import { useNoticeCounts } from "../sync/notices";
 import {
   useApiMismatch,
   useAttentionCount,
@@ -36,6 +36,7 @@ import {
 } from "../sync/store";
 import { ASK_LABEL } from "./ask";
 import { useChrome } from "./chrome";
+import { NavBadge } from "./NavBadge";
 import { isActive, useNavLayout } from "./navigation";
 import { useActiveScheme, useSchemeTheme, useSystemDark } from "./theme";
 import { THEMES, toggledMode } from "./themeRegistry";
@@ -210,7 +211,6 @@ function Rail() {
   const expanded = usePrefs((s) => s.railExpanded);
   const setPref = usePrefs((s) => s.set);
   const { pathname } = useLocation();
-  const count = useAttentionCount();
   const nav = useNavLayout();
   const connState = useConnectionState();
   const conn = statusInfo({ kind: "connection", value: connState });
@@ -248,10 +248,10 @@ function Rail() {
           >
             {d.label}
           </span>
-          {d.badge === "attention" && (
-            <CountBadge
-              count={count}
-              label="need attention"
+          {d.badge && (
+            <NavBadge
+              kind={d.badge}
+              compact={!expanded}
               className={expanded ? "" : "absolute -top-0.5 right-0"}
             />
           )}
@@ -378,7 +378,8 @@ function Rail() {
 
 function BottomNav() {
   const { pathname } = useLocation();
-  const count = useAttentionCount();
+  const attentionCount = useAttentionCount();
+  const counts = useNoticeCounts();
   const composing = useComposingWithKeyboard();
   const hiddenByView = useChrome((s) => s.hideBottomNav > 0);
   const nav = useNavLayout();
@@ -424,14 +425,14 @@ function BottomNav() {
     const ro = new ResizeObserver(place);
     ro.observe(root);
     return () => ro.disconnect();
-  }, [pathname, hidden, nav.bar.length, count]);
+  }, [pathname, hidden, nav.bar.length, attentionCount, counts.waiting, counts.done]);
   const items = [
     ...nav.bar,
     {
       ...MORE,
       id: "more",
-      // Attention moved under More still shows its count here.
-      badge: nav.more.some((m) => m.badge === "attention") ? ("attention" as const) : undefined,
+      // A page moved under More still shows its count here.
+      badge: nav.more.find((m) => m.badge)?.badge,
       match: ["/more", ...nav.more.flatMap((m) => m.match)],
     },
   ];
@@ -474,12 +475,8 @@ function BottomNav() {
                 )}
               >
                 <Icon aria-hidden className="size-5 shrink-0" />
-                {d.badge === "attention" && (
-                  <CountBadge
-                    count={count}
-                    label="need attention"
-                    className="absolute -top-1 right-0.5"
-                  />
+                {d.badge && (
+                  <NavBadge kind={d.badge} compact className="absolute -top-1 right-0.5" />
                 )}
                 <span className={active ? "whitespace-nowrap" : "sr-only"}>{d.label}</span>
               </Link>

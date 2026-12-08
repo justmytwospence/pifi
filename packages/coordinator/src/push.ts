@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Device, FormFactor, PushPayload } from "@pifi/protocol";
+import { type Device, type FormFactor, PUSH_FEATURE, type PushPayload } from "@pifi/protocol";
 import webpush from "web-push";
 import type { CoordinatorContext } from "./context.js";
 import type { PushSubscriptionRow } from "./store.js";
@@ -22,12 +22,65 @@ export type PushSender = (
   subscription: PushTarget,
   payload: PushPayload,
   vapid: VapidKeys & { subject: string },
-  options: { topic: string },
+  options: { topic: string; declarative: { origin: string } | null },
 ) => Promise<void>;
+
+/**
+ * The web app's origin when this subscription gets Declarative Web Push: an Apple endpoint whose
+ * web app reported `declarative.v1`.
+ */
+export function declarativeOrigin(sub: PushSubscriptionRow): string | null {
+  if (!sub.origin || !sub.features.includes(PUSH_FEATURE.declarative)) return null;
+  try {
+    return new URL(sub.endpoint).hostname.endsWith("push.apple.com") ? sub.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The payload as Safari's Declarative Web Push (RFC 8030 `web_push: 8030`): the notification and
+ * badge are in the message itself, so they land even when the service worker does not run. It is
+ * `mutable`, so the worker still handles it. `app_badge` and `mutable` sit at both levels because
+ * their position moved between Safari 18.4 and 26.2. The original fields stay for the worker.
+ */
+export function declarativePayload(p: PushPayload, origin: string): Record<string, unknown> {
+  const note =
+    p.type === "show"
+      ? { title: p.title, body: p.body, tag: p.tag, url: p.url, silent: !p.renotify }
+      : p.type === "clear"
+        ? {
+            title: p.title ?? "PiFi",
+            body: p.body ?? "",
+            tag: p.tag,
+            url: p.url ?? "/attention",
+            silent: true,
+          }
+        : { title: p.title, body: p.body, tag: p.tag, url: p.url, silent: true };
+  const badge = p.badge === undefined ? {} : { app_badge: p.badge };
+  return {
+    ...p,
+    web_push: 8030,
+    mutable: true,
+    ...badge,
+    notification: {
+      title: note.title,
+      ...(note.body ? { body: note.body } : {}),
+      tag: note.tag,
+      navigate: new URL(note.url, origin).href,
+      silent: note.silent,
+      mutable: true,
+      ...badge,
+    },
+  };
+}
 
 /** The real sender: web-push with VAPID. */
 export const webPushSender: PushSender = async (subscription, payload, vapid, options) => {
-  await webpush.sendNotification(subscription, JSON.stringify(payload), {
+  const body = options.declarative
+    ? declarativePayload(payload, options.declarative.origin)
+    : payload;
+  await webpush.sendNotification(subscription, JSON.stringify(body), {
     vapidDetails: {
       subject: vapid.subject,
       publicKey: vapid.publicKey,
@@ -79,6 +132,7 @@ export class PushService {
     sub: PushTarget,
     permission: Device["push"]["permission"],
     formFactor: FormFactor | null = null,
+    client: { features: string[] | null; origin: string | null } = { features: null, origin: null },
   ): Device {
     const { store } = this.ctx;
     return store.tx(() => {
@@ -88,6 +142,8 @@ export class PushService {
           endpoint: sub.endpoint,
           subscription: { endpoint: sub.endpoint, keys: sub.keys },
           formFactor,
+          features: client.features,
+          origin: client.origin,
           createdAt: store.nowIso(),
         });
       } else {
@@ -127,7 +183,11 @@ export class PushService {
     const vapid = { ...this.vapid(), subject: this.subject() };
     const topic = createHash("sha256").update(payload.tag).digest("base64url").slice(0, 32);
     try {
-      await this.sender(sub.subscription, payload, vapid, { topic });
+      const origin = declarativeOrigin(sub);
+      await this.sender(sub.subscription, payload, vapid, {
+        topic,
+        declarative: origin ? { origin } : null,
+      });
       return "sent";
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode;

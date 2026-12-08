@@ -715,7 +715,7 @@ Attention state is authoritative; OS notifications are projections. See [notific
 
 One stable notification identity per session, updated in place and cleared when nothing is waiting on the owner (a question, a failure, a review, a finished turn, an expiring prompt cache). The most urgent wait is the one shown.
 
-Content: project and session, the kind of wait, the question or the first line of the last reply, exact deep link, and a count of waiting sessions as the app icon badge.
+Content: project and session, the kind of wait, the question or the first line of the last reply, exact deep link, and, as the app icon badge, a count of sessions waiting on you (needs input or failed).
 
 Routing:
 

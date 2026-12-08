@@ -1,41 +1,46 @@
-import { type Notice, type NoticeSources, waitingNotices } from "@pifi/protocol";
+import { noticeCounts } from "@pifi/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "../components/ui/Toast";
 import { inApp, viewingSession } from "../presence";
 import { setAppBadge } from "../push";
-import { type SyncStore, useSyncStore } from "../sync/store";
-
-type Sources = Pick<SyncStore, "attention" | "sessions" | "tasks" | "projects">;
-
-function notices(s: Sources): Notice[] {
-  const src: NoticeSources = {
-    attention: Object.values(s.attention),
-    sessions: Object.values(s.sessions),
-    session: (id) => s.sessions[id],
-    task: (id) => s.tasks[id],
-    project: (id) => s.projects[id],
-  };
-  return waitingNotices(src);
-}
+import { useWaitingNotices } from "../sync/notices";
+import { useSyncStore } from "../sync/store";
 
 /**
- * What is waiting on you, from the app: the count on the installed app's icon, and a quiet toast
- * when something new needs you while you are in the app. The coordinator sends no notification
- * to a device whose app is focused, so this toast is the only alert there; it skips the session
- * already on screen.
+ * What is waiting on you, from the app: the count of waiting sessions on the installed app's icon,
+ * and a quiet toast when something new needs you while you are in the app. The coordinator sends
+ * no notification to a device whose app is focused, so this toast is the only alert there; it
+ * skips the session already on screen. The icon is written only from live state (never the offline
+ * cache), and again whenever the app returns or the service worker has written it, so a number
+ * set while the app slept cannot outlive the next look at it.
  */
 export function useAppBadge(open: (url: string) => void): void {
-  const attention = useSyncStore((s) => s.attention);
-  const sessions = useSyncStore((s) => s.sessions);
-  const tasks = useSyncStore((s) => s.tasks);
-  const projects = useSyncStore((s) => s.projects);
-  const list = useMemo(
-    () => notices({ attention, sessions, tasks, projects }),
-    [attention, sessions, tasks, projects],
-  );
+  const list = useWaitingNotices();
   const synced = useSyncStore((s) => s.synced);
-  const count = list.length;
-  useEffect(() => setAppBadge(count), [count]);
+  const live = useSyncStore((s) => s.connection.state === "live");
+  const badge = useMemo(() => noticeCounts(list).waiting, [list]);
+  const current = useRef<number | null>(null);
+  current.current = synced && live ? badge : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `current` already holds the value
+  useEffect(() => {
+    if (current.current !== null) setAppBadge(current.current);
+  }, [badge, synced, live]);
+  useEffect(() => {
+    const reassert = () => {
+      if (document.visibilityState === "visible" && current.current !== null) {
+        setAppBadge(current.current);
+      }
+    };
+    const onMessage = (e: MessageEvent) => {
+      if ((e.data as { type?: string } | null)?.type === "badge-applied") reassert();
+    };
+    document.addEventListener("visibilitychange", reassert);
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => {
+      document.removeEventListener("visibilitychange", reassert);
+      navigator.serviceWorker?.removeEventListener("message", onMessage);
+    };
+  }, []);
 
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {

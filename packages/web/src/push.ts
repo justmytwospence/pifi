@@ -1,4 +1,5 @@
-import type { FormFactor } from "@pifi/protocol";
+import { type FormFactor, PUSH_FEATURE } from "@pifi/protocol";
+import { writeBadgeRev } from "./badgeRev";
 import { api, apiGet, apiPost } from "./sync/api";
 
 /** Web push helpers (Settings > Notifications). */
@@ -34,6 +35,19 @@ export function isIos(): boolean {
 export function formFactor(): FormFactor {
   if (typeof navigator === "undefined") return "desktop";
   return isIos() || /Android|Mobi/i.test(navigator.userAgent) ? "mobile" : "desktop";
+}
+
+/** What this web app's service worker handles, reported with the push subscription. */
+export function pushFeatures(): string[] {
+  const features: string[] = [PUSH_FEATURE.badge];
+  const nav = navigator as Navigator & { setAppBadge?: unknown };
+  if (typeof nav.setAppBadge === "function" && !/Android/i.test(navigator.userAgent)) {
+    features.push(PUSH_FEATURE.appBadge);
+  }
+  if (typeof window !== "undefined" && "pushManager" in window) {
+    features.push(PUSH_FEATURE.declarative);
+  }
+  return features;
 }
 
 export function pushPermission(): PushPermission {
@@ -85,6 +99,7 @@ export async function subscribePush(): Promise<PushPermission> {
     keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" },
     permission: "granted",
     formFactor: formFactor(),
+    features: pushFeatures(),
   });
   return "granted";
 }
@@ -110,6 +125,7 @@ export async function reportPermission(permission: NotificationPermission): Prom
     keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" },
     permission,
     formFactor: formFactor(),
+    features: pushFeatures(),
   });
 }
 
@@ -143,6 +159,7 @@ export function setAppBadge(count: number): void {
   try {
     const p = count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.();
     void p?.catch(() => undefined);
+    void writeBadgeRev(Date.now());
   } catch {
     // unsupported
   }

@@ -12,7 +12,7 @@ A notification means a session is waiting on you. There is at most one per sessi
 | Finished | a session that is not a task finished a turn you have not read | `Finished: <first line of the last reply>` |
 | Cache expiring | an opted-in session's prompt cache is about to lapse | `Prompt cache expires in N min…` |
 
-A session with several waits shows the most urgent (the order above). Task sessions notify through their task, so an automation does not buzz you on every run. Titles read `Project · session`, and the app icon badge counts waiting sessions.
+A session with several waits shows the most urgent (the order above). Task sessions notify through their task, so an automation does not buzz you on every run. Titles read `Project · session`, and the app icon badge counts the sessions waiting on you (needs input or failed). Finished and ready-for-review sessions notify but are not in that number; the Sessions item in the app shows them as a second count beside it, since an icon can show only one number.
 
 ## Where they go
 
@@ -42,5 +42,16 @@ When the wait ends, or you see the session elsewhere, its notification goes away
 
 - **On a device where PiFi is running** (a tab, even in the background, or the open app), the app closes it directly, with no push.
 - **Elsewhere** (a phone whose app is asleep) a push is needed, and every push must show something: iOS revokes a subscription after a few pushes that show nothing, and other browsers show their own "updated in the background" note. So the notification stays, silently replaced in place by the session's name and the last thing it said, and the app removes it when it next opens. It never alerts again and never reads "Seen" or "Resolved".
+
+A phone's app is frozen once it leaves the screen, so it only counts as running while it holds a foreground lease; otherwise its notifications are cleared by push.
+
+## Keeping the icon number right
+
+While the app is closed the icon changes only with a push, and a push must show a notification. So:
+
+- Each pushed number carries a revision (the coordinator's clock); the app and its worker keep the newest they wrote and ignore older ones that arrive late.
+- The open app sets the number from live state only, and again each time it returns to the screen.
+- When a sleeping phone's number has been wrong for 30 seconds (not merely because a notification is held until you step away), a quiet push re-shows its newest notification with the right number, or one summary, "2 waiting on you · 3 finished", when it has none. The app removes the summary when it next opens.
+- Safari web apps also get Declarative Web Push, which carries the notification and number itself, so they land even when the service worker does not run.
 
 Delivery and replacement depend on each platform. Pushes queued for an offline device collapse into the newest one per session.

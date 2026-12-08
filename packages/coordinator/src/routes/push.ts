@@ -7,6 +7,16 @@ import { requireService } from "../services.js";
 
 const DeleteSubscription = z.object({ endpoint: z.string().optional() });
 
+function originOf(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 export function registerPushRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
   const push = () => requireService(ctx, "push");
 
@@ -20,6 +30,7 @@ export function registerPushRoutes(app: FastifyInstance, ctx: CoordinatorContext
       { endpoint: body.endpoint, keys: body.keys },
       body.permission,
       body.formFactor ?? null,
+      { features: body.features ?? null, origin: originOf(req.headers.origin) },
     );
     return reply.code(201).send(updated);
   });

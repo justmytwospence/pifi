@@ -1,19 +1,17 @@
 import { ChevronRight, Pencil } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
+import { NavBadge } from "../../app/NavBadge";
 import { NavigationEditor } from "../../app/NavigationEditor";
 import { useNavLayout } from "../../app/navigation";
 import { useBreakpoint } from "../../app/useBreakpoint";
-import { CountBadge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Overlay";
-import { useAttentionCount } from "../../sync/store";
 import { usePalette } from "../palette/registry";
 
 /** Mobile "More": the destinations that are not in the bottom bar, and Edit to choose them. */
 export default function MoreView() {
   const { more } = useNavLayout();
-  const count = useAttentionCount();
   const [editing, setEditing] = useState(false);
   // Keyboard shortcuts only matter with a keyboard: not on a phone.
   const phone = useBreakpoint() === "mobile";
@@ -49,7 +47,7 @@ export default function MoreView() {
                 <span className="block font-medium">{label}</span>
                 <span className="block truncate text-sm text-muted">{description}</span>
               </span>
-              {badge === "attention" && <CountBadge count={count} label="need attention" />}
+              {badge && <NavBadge kind={badge} compact={false} />}
               <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
             </Link>
           </li>

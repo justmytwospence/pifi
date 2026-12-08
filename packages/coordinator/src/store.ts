@@ -186,11 +186,27 @@ export interface PresenceRow {
   updatedAt: string;
 }
 
+function parseFeatures(json: string | null): string[] {
+  if (!json) return [];
+  try {
+    const v = JSON.parse(json) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface PushSubscriptionRow {
   deviceId: string;
   endpoint: string;
   subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
   formFactor: FormFactor | null;
+  /** What the subscription's web app handles (`PUSH_FEATURE`); empty for older web apps. */
+  features: string[];
+  /** The web app's origin, when it reported one. */
+  origin: string | null;
+  /** The app icon badge last delivered to it. */
+  badge: number | null;
   createdAt: string;
 }
 
@@ -1221,18 +1237,26 @@ export class Store {
     );
   }
 
-  upsertPushSubscription(row: PushSubscriptionRow): void {
+  upsertPushSubscription(
+    row: Omit<PushSubscriptionRow, "features" | "badge"> & { features: string[] | null },
+  ): void {
     this.st
       .get(
-        "INSERT INTO push_subscriptions (device_id, endpoint, json, form_factor, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, json = excluded.json, form_factor = COALESCE(excluded.form_factor, push_subscriptions.form_factor)",
+        "INSERT INTO push_subscriptions (device_id, endpoint, json, form_factor, features, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET device_id = excluded.device_id, json = excluded.json, form_factor = COALESCE(excluded.form_factor, push_subscriptions.form_factor), features = COALESCE(excluded.features, push_subscriptions.features), origin = COALESCE(excluded.origin, push_subscriptions.origin)",
       )
       .run(
         row.deviceId,
         row.endpoint,
         JSON.stringify(row.subscription),
         row.formFactor,
+        row.features ? JSON.stringify(row.features) : null,
+        row.origin,
         row.createdAt,
       );
+  }
+
+  setSubscriptionBadge(endpoint: string, badge: number): void {
+    this.st.get("UPDATE push_subscriptions SET badge = ? WHERE endpoint = ?").run(badge, endpoint);
   }
 
   deletePushSubscription(endpoint: string): void {
@@ -1253,6 +1277,9 @@ export class Store {
       endpoint: string;
       json: string;
       form_factor: FormFactor | null;
+      features: string | null;
+      origin: string | null;
+      badge: number | null;
       created_at: string;
     }[];
     return rows.map((r) => ({
@@ -1260,6 +1287,9 @@ export class Store {
       endpoint: r.endpoint,
       subscription: JSON.parse(r.json),
       formFactor: r.form_factor ?? null,
+      features: parseFeatures(r.features),
+      origin: r.origin ?? null,
+      badge: r.badge ?? null,
       createdAt: r.created_at,
     }));
   }

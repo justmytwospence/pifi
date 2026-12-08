@@ -3,7 +3,7 @@ import type { AttentionItem, AttentionReason, Project, Session, Task } from "./e
 /**
  * What is waiting on you, one notice per session (else per task): the single source for OS
  * notifications (coordinator) and the app icon badge (web). Attention stays authoritative;
- * notifications are projections of these notices.
+ * notifications are projections of these notices. The app icon badge is the `waiting` count.
  */
 
 export type NoticeKind =
@@ -159,4 +159,25 @@ export function waitingNotices(src: NoticeSources): Notice[] {
     }
   }
   return [...best.values()].sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at.localeCompare(a.at));
+}
+
+export interface NoticeCounts {
+  waiting: number;
+  done: number;
+}
+
+/** waiting: needs_input and failed; done: ready_for_review and finished; cache_expiring: neither. */
+export function noticeCounts(notices: readonly Notice[]): NoticeCounts {
+  const c: NoticeCounts = { waiting: 0, done: 0 };
+  for (const n of notices) {
+    if (n.kind === "needs_input" || n.kind === "failed") c.waiting++;
+    else if (n.kind === "ready_for_review" || n.kind === "finished") c.done++;
+  }
+  return c;
+}
+
+/** "2 waiting on you · 3 finished", "2 waiting on you", "Nothing waiting on you · 3 finished". */
+export function noticeSummary(c: NoticeCounts): string {
+  const head = c.waiting > 0 ? `${c.waiting} waiting on you` : "Nothing waiting on you";
+  return c.done > 0 ? `${head} · ${c.done} finished` : head;
 }

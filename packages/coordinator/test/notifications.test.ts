@@ -1,6 +1,7 @@
 // @module-tag slow
 import type { PushPayload } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import { BADGE_SETTLE_MS } from "../src/attention/notifications.js";
 import { type PushSender, RETRY_AFTER_MS, requireService } from "../src/index.js";
 import {
   enrollDevice,
@@ -37,7 +38,10 @@ interface Sent {
 
 const NAMES = ["phone", "legacyPhone", "androidTab", "laptop"] as const;
 
-async function setup(fail: Record<string, number> = {}) {
+async function setup(
+  fail: Record<string, number> = {},
+  features: Partial<Record<(typeof NAMES)[number], string[]>> = {},
+) {
   const sent: Sent[] = [];
   const calls: string[] = [];
   const sender: PushSender = async (sub, payload) => {
@@ -75,6 +79,7 @@ async function setup(fail: Record<string, number> = {}) {
       endpoint: `https://push.example/${name}`,
       keys: { p256dh: "p", auth: "a" },
       ...(name in factor ? { formFactor: factor[name as keyof typeof factor] } : {}),
+      ...(features[name] ? { features: features[name] } : {}),
     });
     expect(r.status).toBe(201);
     expect(r.body.push).toEqual({ subscribed: true, permission: "granted" });
@@ -468,5 +473,101 @@ describe("notification reconciler", () => {
     const old = await t!.admin("PATCH", "/api/me/notification-settings", { quietHours: null });
     expect(old.status).toBe(200);
     expect(old.body).toEqual({ awayAfterMinutes: 1 });
+  });
+
+  const REFRESH = ["badge.v2", "app-badge"];
+  const phoneEndpoint = "https://push.example/phone";
+
+  it("a phone whose app is in the background has ended notifications cleared by push", async () => {
+    const { sent, devices, router } = await setup();
+    const closed: string[] = [];
+    const hub = t!.c.ctx.clientHub;
+    hub.deviceHas = (deviceId) => deviceId === devices.phone.deviceId;
+    hub.sendToDevice = (deviceId) => {
+      closed.push(deviceId);
+      return true;
+    };
+    raiseQuestion();
+    await router.reconcile();
+    sent.length = 0;
+    // Its socket is still open, but it left the screen: no foreground lease.
+    t!.c.ctx.presence.report(devices.phone.deviceId, {
+      foreground: false,
+      interactedAt: null,
+      viewing: null,
+      formFactor: "mobile",
+    });
+    t!.c.attention.resolve({ sessionId: "ses_n" });
+    await router.reconcile();
+    expect(sent.filter((x) => x.endpoint === phoneEndpoint).map((x) => x.payload.type)).toEqual([
+      "clear",
+    ]);
+    expect(closed).not.toContain(devices.phone.deviceId);
+  });
+
+  it("a v2 subscription's badge counts only waiting sessions", async () => {
+    const { sent, router } = await setup({}, { phone: ["badge.v2"] });
+    const creds = await enrollHost(t!);
+    const h = await FakeHost.connect(t!, creds);
+    await h.event("session.updated", hostSession("ses_u", { runtime: "running" }));
+    await h.event(
+      "session.updated",
+      hostSession("ses_u", { runtime: "idle", lastAssistantText: "Done" }),
+    );
+    await router.reconcile();
+    const phone = sent.find((x) => x.endpoint === phoneEndpoint)!.payload;
+    expect(phone).toMatchObject({ type: "show", badge: 0, badgeRev: expect.any(Number) });
+    const legacy = sent.find((x) => x.endpoint.endsWith("legacyPhone"))!.payload;
+    expect(legacy).toMatchObject({ type: "show", badge: 1 });
+    expect(legacy).not.toHaveProperty("badgeRev");
+    await h.close();
+  });
+
+  it("a sleeping phone with a drifted badge gets one quiet refresh after it settles", async () => {
+    const { sent, router } = await setup({}, { phone: REFRESH });
+    raiseQuestion();
+    await router.reconcile();
+    sent.length = 0;
+    t!.c.store.setSubscriptionBadge(phoneEndpoint, 3);
+    await router.reconcile();
+    expect(sent).toHaveLength(0);
+    t!.clock.advance(BADGE_SETTLE_MS);
+    await router.reconcile();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      endpoint: phoneEndpoint,
+      payload: { type: "badge", tag: "pifi-summary", badge: 1, body: "1 waiting on you" },
+    });
+    await router.reconcile();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("an increase held while you are at a computer is not refreshed", async () => {
+    const { sent, devices, router } = await setup({}, { phone: REFRESH });
+    t!.c.store.setSubscriptionBadge(phoneEndpoint, 0);
+    presence(devices.laptop.deviceId, { interactedAgoMs: 1000 });
+    raiseQuestion();
+    await router.reconcile();
+    t!.clock.advance(BADGE_SETTLE_MS + 1000);
+    presence(devices.laptop.deviceId, { interactedAgoMs: 1000 });
+    await router.reconcile();
+    expect(sent.filter((x) => x.endpoint === phoneEndpoint)).toHaveLength(0);
+    t!.clock.advance(5 * 60_000);
+    await router.reconcile();
+    expect(sent.filter((x) => x.endpoint === phoneEndpoint)).toMatchObject([
+      { payload: { type: "show", badge: 1 } },
+    ]);
+  });
+
+  it("a phone whose app is open records the badge without a push", async () => {
+    const { sent, devices, router } = await setup({}, { phone: REFRESH });
+    t!.c.ctx.clientHub.deviceHas = (deviceId) => deviceId === devices.phone.deviceId;
+    t!.c.ctx.clientHub.sendToDevice = () => true;
+    presence(devices.phone.deviceId, { interactedAgoMs: 0, formFactor: "mobile" });
+    t!.c.store.setSubscriptionBadge(phoneEndpoint, 5);
+    raiseQuestion();
+    await router.reconcile();
+    expect(sent.filter((x) => x.endpoint === phoneEndpoint)).toHaveLength(0);
+    expect(t!.c.store.listPushSubscriptions(devices.phone.deviceId)[0]!.badge).toBe(1);
   });
 });

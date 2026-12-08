@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionItem, Project, Session } from "../src/index.js";
-import { plainLine, waitingNotices } from "../src/notifications.js";
+import { noticeCounts, noticeSummary, plainLine, waitingNotices } from "../src/notifications.js";
 
 const att = (over: Partial<AttentionItem> = {}): AttentionItem => ({
   id: "att_1",
@@ -140,5 +140,40 @@ describe("waitingNotices", () => {
       project: () => undefined,
     });
     expect(n[0]).toMatchObject({ body: "Cache expires in 2 min", title: "PiFi" });
+  });
+});
+
+describe("noticeCounts", () => {
+  const unread = { unreadSince: "2026-01-02T00:00:00.000Z", lastAssistantText: "Done" };
+
+  it("counts needs input and failed as waiting, review and finished as done", () => {
+    const n = run(
+      [
+        att({ id: "a1", sessionId: "s1" }),
+        att({ id: "a2", sessionId: "s2", reason: "failed" }),
+        att({ id: "a3", sessionId: "s3", reason: "ready_for_review" }),
+        att({ id: "a4", sessionId: "s4", reason: "cache_expiring" }),
+      ],
+      [
+        ses({ id: "s1" }),
+        ses({ id: "s2" }),
+        ses({ id: "s3" }),
+        ses({ id: "s4" }),
+        ses({ id: "u", ...unread }),
+      ],
+    );
+    expect(noticeCounts(n)).toEqual({ waiting: 2, done: 2 });
+  });
+
+  it("counts a session once, as waiting", () => {
+    const n = run([att()], [ses({ ...unread })]);
+    expect(noticeCounts(n)).toEqual({ waiting: 1, done: 0 });
+  });
+
+  it("summarises", () => {
+    expect(noticeSummary({ waiting: 2, done: 3 })).toBe("2 waiting on you · 3 finished");
+    expect(noticeSummary({ waiting: 2, done: 0 })).toBe("2 waiting on you");
+    expect(noticeSummary({ waiting: 0, done: 3 })).toBe("Nothing waiting on you · 3 finished");
+    expect(noticeSummary({ waiting: 0, done: 0 })).toBe("Nothing waiting on you");
   });
 });

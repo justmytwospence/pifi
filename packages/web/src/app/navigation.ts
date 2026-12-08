@@ -1,3 +1,4 @@
+import type { NoticeCounts } from "@pifi/protocol";
 import {
   Bell,
   Compass,
@@ -9,6 +10,7 @@ import {
   Timer,
   Workflow,
 } from "lucide-react";
+import type { Tone } from "../components/ui/Badge";
 import { usePrefs } from "../prefs";
 import { ASK_NAV_LABEL } from "./ask";
 
@@ -30,7 +32,7 @@ export interface Destination {
   icon: LucideIcon;
   /** Path prefixes that make this destination active. */
   match: string[];
-  badge?: "attention";
+  badge?: "attention" | "sessions";
 }
 
 export const DESTINATIONS: Record<NavId, Destination> = {
@@ -41,6 +43,7 @@ export const DESTINATIONS: Record<NavId, Destination> = {
     description: "Pi sessions on every host",
     icon: MessagesSquare,
     match: ["/code"],
+    badge: "sessions",
   },
   board: {
     id: "board",
@@ -100,6 +103,19 @@ export const DESTINATIONS: Record<NavId, Destination> = {
     match: ["/settings"],
   },
 };
+
+/** The Sessions badges: sessions waiting on you, then finished ones (only the first when compact). */
+export function sessionsBadgeItems(
+  c: NoticeCounts,
+  compact: boolean,
+): { count: number; tone: Tone; label: string }[] {
+  const out: { count: number; tone: Tone; label: string }[] = [];
+  if (c.waiting > 0) out.push({ count: c.waiting, tone: "danger", label: "waiting on you" });
+  if (c.done > 0 && (!compact || c.waiting === 0)) {
+    out.push({ count: c.done, tone: "info", label: "finished" });
+  }
+  return out;
+}
 
 export const DEFAULT_NAV_ORDER: NavId[] = [
   "code",
