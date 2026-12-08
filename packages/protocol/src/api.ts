@@ -601,6 +601,13 @@ export const PushPayload = z.union([
     /** Why it cleared: the wait ended (default), or the session was seen on another device. */
     reason: z.enum(["resolved", "seen"]).optional(),
     badge: z.number().int().nonnegative().optional(),
+    /**
+     * Where a notification has to stay (no window is open to close it silently), it is quietly
+     * replaced by this: the session's name and the last thing it said.
+     */
+    title: z.string().optional(),
+    body: z.string().optional(),
+    url: z.string().optional(),
   }),
 ]);
 export type PushPayload = z.infer<typeof PushPayload>;

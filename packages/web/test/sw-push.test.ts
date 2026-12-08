@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FALLBACK_PUSH, parsePushData, resolvedNotice } from "../src/swPush";
+import { FALLBACK_PUSH, parsePushData, settledNotice } from "../src/swPush";
 
 const json = (v: unknown) => ({
   json: () => v,
@@ -104,35 +104,44 @@ describe("parsePushData", () => {
       type: "clear",
       tag: "ses_1",
     });
+    expect(
+      parsePushData(json({ type: "clear", tag: "ses_1", title: "T", body: "B", url: "/code/1" })),
+    ).toEqual({ type: "clear", tag: "ses_1", title: "T", body: "B", url: "/code/1" });
   });
 });
 
-describe("resolvedNotice", () => {
-  it("is silent, keeps the tag and the previous URL", () => {
-    const n = resolvedNotice("ses_1", { title: "Pick a fruit", data: { url: "/code/ses_1" } });
-    expect(n.title).toBe("Resolved");
-    expect(n.options).toMatchObject({
-      tag: "ses_1",
+describe("settledNotice", () => {
+  it("quietly shows the session's latest words under the same tag", () => {
+    const n = settledNotice(
+      "session-ses_1",
+      { title: "Shop · Fruit", body: "Needs input: Pick a fruit", data: { url: "/code/ses_1" } },
+      { title: "Shop · Fruit", body: "Picked a mango.", url: "/code/ses_1" },
+    );
+    expect(n.title).toBe("Shop · Fruit");
+    expect(n.options).toEqual({
+      tag: "session-ses_1",
       silent: true,
       renotify: false,
-      body: "Pick a fruit no longer needs you.",
+      body: "Picked a mango.",
       data: { url: "/code/ses_1", resolved: true },
     });
   });
 
-  it("says the session was seen elsewhere for a seen clear", () => {
-    const n = resolvedNotice("ses_1", { title: "Pick a fruit", data: null }, "seen");
-    expect(n.title).toBe("Seen");
-    expect(n.options.body).toBe("Pick a fruit was seen on another device.");
-    expect(n.options.data).toEqual({ url: "/attention", resolved: true });
+  it("keeps what it said when the coordinator sends nothing new", () => {
+    const n = settledNotice("t", { title: "Q", body: "b", data: { url: "/code/x" } }, {});
+    expect(n.title).toBe("Q");
+    expect(n.options.body).toBe("b");
+    expect(n.options.data).toEqual({ url: "/code/x", resolved: true });
+    const none = settledNotice("t", null, {});
+    expect(none.title).toBe("PiFi");
+    expect(none.options.data.url).toBe("/attention");
+    expect(
+      settledNotice("t", { title: "x", body: "", data: { url: 5 } }, {}).options.data.url,
+    ).toBe("/attention");
   });
 
-  it("falls back to /attention without a previous notification", () => {
-    const n = resolvedNotice("ses_1", null);
-    expect(n.options.data).toEqual({ url: "/attention", resolved: true });
-    expect(n.options.body).toBe("A PiFi item no longer needs you.");
-    expect(resolvedNotice("t", { title: "x", data: { url: 5 } }).options.data.url).toBe(
-      "/attention",
-    );
+  it("never says Seen or Resolved", () => {
+    const n = settledNotice("t", { title: "Q", body: "b", data: null }, {});
+    expect(JSON.stringify(n)).not.toMatch(/Seen|Resolved|no longer needs you/);
   });
 });

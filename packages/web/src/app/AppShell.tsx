@@ -7,7 +7,7 @@ import {
   PanelLeftOpen,
   Sun,
 } from "lucide-react";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { CountBadge } from "../components/ui/Badge";
 import { Menu } from "../components/ui/Menu";
@@ -70,7 +70,9 @@ export function AppShell() {
   // Pages sit on an inset sheet; the session view draws its own (CodeDesktop).
   const canvas = !mobile && !pathname.startsWith("/code");
   useKeymapRuntime();
-  useAppBadge();
+  const navigate = useNavigate();
+  const openNotice = useCallback((url: string) => navigate(url), [navigate]);
+  useAppBadge(openNotice);
   useEdgeSwipeBack(mobile && isIos() && isStandalone());
   return (
     <div

@@ -38,6 +38,9 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
       tag: v.tag,
       ...(badge === undefined ? {} : { badge }),
       ...(v.reason === "seen" ? { reason: "seen" as const } : {}),
+      ...(isString(v.title) ? { title: v.title } : {}),
+      ...(isString(v.body) ? { body: v.body } : {}),
+      ...(isString(v.url) ? { url: v.url } : {}),
     };
   }
   if (
@@ -62,25 +65,24 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
 }
 
 /**
- * The silent replacement for a cleared notification when no window is visible: it updates the
- * notification in place under the same tag (no sound) so the push is still user-visible.
+ * What a notification that no longer needs you becomes when no window is visible to close it: a
+ * push must show something, so it stays, quietly, as the session's name and the last thing it
+ * said (from the coordinator), or as it was. Same tag, no sound, no alert.
  */
-export function resolvedNotice(
+export function settledNotice(
   tag: string,
-  prev: { title: string; data: unknown } | null,
-  reason: "resolved" | "seen" = "resolved",
+  prev: { title: string; body: string; data: unknown } | null,
+  next: { title?: string; body?: string; url?: string },
 ) {
-  const url = (prev?.data as { url?: unknown } | null)?.url;
-  const what = prev?.title ?? "A PiFi item";
+  const prevUrl = (prev?.data as { url?: unknown } | null)?.url;
   return {
-    title: reason === "seen" ? "Seen" : "Resolved",
+    title: next.title ?? prev?.title ?? "PiFi",
     options: {
-      body:
-        reason === "seen" ? `${what} was seen on another device.` : `${what} no longer needs you.`,
+      body: next.body ?? prev?.body ?? "",
       tag,
       silent: true,
       renotify: false,
-      data: { url: isString(url) ? url : "/attention", resolved: true },
+      data: { url: next.url ?? (isString(prevUrl) ? prevUrl : "/attention"), resolved: true },
     },
   };
 }

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from "workbox-precaching";
-import { parsePushData, resolvedNotice } from "./swPush";
+import { parsePushData, settledNotice } from "./swPush";
 
 /**
  * Service worker: precache the app shell, serve it for offline navigations,
@@ -74,7 +74,7 @@ self.addEventListener("push", (event) => {
   const p = parsePushData(event.data);
   event.waitUntil(
     (async () => {
-      if (p.type === "clear") await clearTag(p.tag, p.reason);
+      if (p.type === "clear") await clearTag(p.tag, p);
       else {
         await self.registration.showNotification(p.title, {
           body: p.body,
@@ -107,23 +107,23 @@ async function updateBadge(count: number | undefined): Promise<void> {
 }
 
 /**
- * A `clear` push must still show something or the browser may show its own "updated in the
- * background" notice (and may revoke the subscription). With a visible window we only close;
- * otherwise we replace the notification with a silent "Resolved" one under the same tag, which
- * the app closes when it returns to the foreground.
+ * A notification that no longer needs you. With a PiFi window visible it simply closes. Otherwise
+ * a push must still show something (Safari revokes the subscription after a few that do not, and
+ * other browsers show their own "updated in the background" note), so it stays under the same tag,
+ * silently, as the session's name and the last thing it said.
  */
-async function clearTag(tag: string, reason?: "resolved" | "seen"): Promise<void> {
+async function clearTag(
+  tag: string,
+  next: { title?: string; body?: string; url?: string },
+): Promise<void> {
   const open = await self.registration.getNotifications({ tag });
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (windows.some((c) => c.visibilityState === "visible")) {
     for (const n of open) n.close();
     return;
   }
-  const n = resolvedNotice(
-    tag,
-    open[0] ? { title: open[0].title, data: open[0].data } : null,
-    reason,
-  );
+  const prev = open[0] ? { title: open[0].title, body: open[0].body, data: open[0].data } : null;
+  const n = settledNotice(tag, prev, next);
   await self.registration.showNotification(n.title, {
     ...n.options,
     icon: ICON,

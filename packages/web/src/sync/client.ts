@@ -1,4 +1,5 @@
 import { CLIENT_CAPABILITIES, type ClientToServer, type ServerToClient } from "@pifi/protocol";
+import { closeNotifications } from "../push";
 import { apiGet } from "./api";
 import { apiMismatch } from "./apiLevel";
 import { clearCache, loadCache, saveCache } from "./cache";
@@ -235,6 +236,9 @@ export class SyncClient {
         break;
       case "force_logout":
         this.emitLogout(msg.reason);
+        break;
+      case "notifications.close":
+        void closeNotifications(msg.tags);
         break;
     }
   }

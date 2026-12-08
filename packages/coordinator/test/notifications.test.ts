@@ -273,10 +273,73 @@ describe("notification reconciler", () => {
     sent.length = 0;
     presence(devices.laptop.deviceId, { interactedAgoMs: 0, viewing: "ses_u" });
     await router.reconcile();
-    expect(sent.map((s) => s.payload)).toEqual(
-      Array(4).fill({ type: "clear", tag: "session-ses_u", badge: 0 }),
-    );
+    // Phones and computers with no app open cannot drop it silently: it quietly becomes the
+    // session's latest words instead of a "Seen" or "Resolved" note.
+    for (const s of sent)
+      expect(s.payload).toEqual({
+        type: "clear",
+        tag: "session-ses_u",
+        badge: 0,
+        title: expect.any(String),
+        body: "Done",
+        url: "/code/ses_u",
+      });
+    expect(sent).toHaveLength(4);
     await h.close();
+  });
+
+  it("a device with the app open gets no notification, and its app closes ended ones", async () => {
+    const { sent, devices, router } = await setup();
+    const closed: { deviceId: string; tags: string[] }[] = [];
+    const hub = t!.c.ctx.clientHub;
+    const live = new Set([devices.phone.deviceId, devices.laptop.deviceId]);
+    hub.deviceHas = (deviceId) => live.has(deviceId);
+    hub.sendToDevice = (deviceId, _cap, msg) => {
+      if (msg.type === "notifications.close") closed.push({ deviceId, tags: msg.tags });
+      return true;
+    };
+    // The phone's app is in the foreground: in the app, so the wait shows there instead.
+    presence(devices.phone.deviceId, { interactedAgoMs: 0, formFactor: "mobile" });
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "laptop", "legacyPhone"]);
+
+    // The wait ends: the laptop's running app closes its notification, nothing is pushed there
+    // and the phone, which never showed one, has nothing to clear.
+    sent.length = 0;
+    t!.c.attention.resolve({ sessionId: "ses_n" });
+    await router.reconcile();
+    expect(names(sent)).toEqual(["androidTab", "legacyPhone"]);
+    expect(closed).toEqual([{ deviceId: devices.laptop.deviceId, tags: ["session-ses_n"] }]);
+    expect(t!.c.store.listDeliveries()).toEqual([]);
+  });
+
+  it("a computer's visible but unfocused window still gets notifications", async () => {
+    const { sent, devices, router } = await setup();
+    t!.c.ctx.clientHub.deviceHas = () => true;
+    t!.c.ctx.clientHub.sendToDevice = () => true;
+    t!.c.ctx.presence.report(devices.laptop.deviceId, {
+      foreground: true,
+      focused: false,
+      interactedAt: new Date(t!.clock.now).toISOString(),
+      viewing: null,
+      formFactor: "desktop",
+    });
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toContain("laptop");
+    sent.length = 0;
+    t!.c.attention.resolve({ sessionId: "ses_n" });
+    t!.c.ctx.presence.report(devices.laptop.deviceId, {
+      foreground: true,
+      focused: true,
+      interactedAt: new Date(t!.clock.now).toISOString(),
+      viewing: null,
+      formFactor: "desktop",
+    });
+    raiseQuestion("Another one", "int_2");
+    await router.reconcile();
+    expect(names(sent)).not.toContain("laptop");
   });
 
   it("seeing a session on one device clears its notification everywhere until a new wait", async () => {

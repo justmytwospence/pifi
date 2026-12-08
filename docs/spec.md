@@ -722,12 +722,13 @@ Routing:
 1. Computers always receive.
 2. Phones and tablets receive only once no computer has seen input for the away time (a setting, default 5 minutes). Computer input is the web app's own input and, on macOS, the host agent's system-wide input idle time.
 3. Nothing new is sent for a session someone is watching.
+4. Nothing is sent to a device whose app is visible and focused; the app shows the wait as a toast instead (except for the session on screen).
 
 Use expiring foreground/recent-interaction leases. Socket connection alone is not presence.
 
 A held notification is delivered when presence changes, with one timer for the moment it would change by the clock alone.
 
-Use notification tags, topics and clear/update where supported. Document platform limitations rather than promising guaranteed cross-device clearing.
+A notification that ends never alerts and never reads "Seen" or "Resolved": a device with PiFi running closes it over its socket (`notifications.close`), and elsewhere it is silently replaced in place by the session's name and last words (every push must show something). Document platform limitations rather than promising guaranteed cross-device clearing.
 
 Quiet hours and previews are the operating system's (Focus, notification previews), not PiFi's. Support the away time, permission status, and a test notification.
 

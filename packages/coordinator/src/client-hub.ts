@@ -75,6 +75,26 @@ export class ClientHub {
     return [...new Set([...this.conns].map((c) => c.deviceId))];
   }
 
+  /** The device has a synced connection that announced `capability`. */
+  deviceHas(deviceId: string, capability: ClientCapability): boolean {
+    for (const c of this.conns) {
+      if (c.deviceId === deviceId && c.synced && c.capabilities.has(capability)) return true;
+    }
+    return false;
+  }
+
+  /** Send to the device's synced connections that announced `capability`; false when there are none. */
+  sendToDevice(deviceId: string, capability: ClientCapability, msg: ServerToClient): boolean {
+    let sent = false;
+    for (const c of this.conns) {
+      if (c.deviceId !== deviceId || !c.synced || !c.capabilities.has(capability)) continue;
+      if (c.socket.readyState !== WsOpen) continue;
+      this.sendTo(c, msg);
+      sent = true;
+    }
+    return sent;
+  }
+
   handleSocket(socket: WebSocket, device: AuthedDevice): void {
     const conn: ClientConn = {
       socket,

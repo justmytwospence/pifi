@@ -302,6 +302,7 @@ describe("stable client discriminants", () => {
     expect(ServerToClient.options.map((option) => option.shape.type.value).sort()).toEqual([
       "event",
       "force_logout",
+      "notifications.close",
       "pong",
       "replay",
       "snapshot",

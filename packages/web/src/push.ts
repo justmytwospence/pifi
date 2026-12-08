@@ -148,7 +148,19 @@ export function setAppBadge(count: number): void {
   }
 }
 
-/** Close "Resolved" notices left by clear pushes (called when the app is in the foreground). */
+/** Close this device's notifications with these tags: the coordinator says they no longer need you. */
+export async function closeNotifications(tags: readonly string[]): Promise<void> {
+  if (!pushSupported() || tags.length === 0) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const wanted = new Set(tags);
+    for (const n of (await reg?.getNotifications()) ?? []) if (wanted.has(n.tag)) n.close();
+  } catch {
+    // no service worker
+  }
+}
+
+/** Close notifications that no longer need you, left quietly by clear pushes (called when the app is in the foreground). */
 export async function closeResolvedNotifications(): Promise<void> {
   if (!pushSupported()) return;
   const reg = await navigator.serviceWorker.getRegistration();

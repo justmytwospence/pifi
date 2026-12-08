@@ -53,6 +53,11 @@ export const Presence = z.object({
   /** What kind of device reports; absent from older clients (the device kind decides then). */
   formFactor: FormFactor.optional(),
   /**
+   * The window has the keyboard focus as well as being visible: you are in the app. Absent from
+   * older clients.
+   */
+  focused: z.boolean().optional(),
+  /**
    * A herdr or tmux daemon reporting the session focused in its client (kept apart from the
    * device's own presence).
    */
@@ -88,6 +93,11 @@ export const CLIENT_CAPABILITIES = [
   "adapter.ui.v5",
   /** The client follows composer.editor contributions. */
   "adapter.ui.v6",
+  /**
+   * The client closes the device's notifications when told (`notifications.close`) and shows a
+   * wait in the app instead of a notification while it is focused.
+   */
+  "notifications.inapp.v1",
 ] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 
@@ -130,5 +140,7 @@ export const ServerToClient = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stream"), delta: StreamDelta }),
   z.object({ type: z.literal("pong") }),
   z.object({ type: z.literal("force_logout"), reason: z.string() }),
+  /** Close these notifications on this device: the wait ended or was seen (`notifications.inapp.v1`). */
+  z.object({ type: z.literal("notifications.close"), tags: z.array(z.string()).max(200) }),
 ]);
 export type ServerToClient = z.infer<typeof ServerToClient>;

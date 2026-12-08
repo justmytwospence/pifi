@@ -1,6 +1,6 @@
 # Notifications
 
-A notification means a session is waiting on you. There is at most one per session, it updates in place as the session moves on, and it clears when nothing is waiting. [Attention](model.md) stays the source of truth: the Attention page, the nav badge and the app icon badge are drawn from the same facts as the notifications.
+A notification means a session is waiting on you. There is at most one per session, it updates in place as the session moves on, and it goes away when nothing is waiting. [Attention](model.md) stays the source of truth: the Attention page, the nav badge and the app icon badge are drawn from the same facts as the notifications.
 
 ## What notifies
 
@@ -21,6 +21,7 @@ A session with several waits shows the most urgent (the order above). Task sessi
 - Input on a computer means the web app's own keyboard, pointer and touch, and on a Mac the host agent's system-wide input idle time, so working in herdr, an editor or any other app counts. Other systems fall back to the web app's input.
 - A held notification is sent when presence changes: when you step away, or when you stop watching the session.
 - Nothing new is sent for a session you are watching (open in a visible tab or focused in herdr or tmux, with input within the away time).
+- **In the app, nothing pops up.** A device whose PiFi window is visible and focused (the installed app open on a phone, the focused tab on a computer) gets no notification at all: the app shows a short toast instead ("Shop · Retry declined card: Needs input: ...", with Open), and not for the session already on screen. The Attention badge counts it either way. A computer's window that is visible but not focused still gets notifications.
 - Once you have seen a session on any device (watching it, with input after the wait began), its notification clears on every device, even if the wait itself (a question, a review) is still open, and it is not sent again until a new wait replaces it. The Attention page and the badges still count it.
 
 Each device reports whether it is a phone or a desktop (from its user agent) every time it connects, so an Android browser tab is treated as a phone and an installed desktop app as a computer.
@@ -35,6 +36,11 @@ Each device reports whether it is a phone or a desktop (from its user agent) eve
 
 Quiet hours and hidden previews are the operating system's: use Focus or Do Not Disturb and the system's notification preview setting.
 
-## Best effort
+## When a notification no longer needs you
 
-Delivery, replacement and clearing depend on each platform. On iOS a clear cannot be silent, so a notification that ends while the app is closed turns into a quiet "Resolved" (or "Seen") note that the app removes when it next opens. Pushes queued for an offline device collapse into the newest one per session.
+When the wait ends, or you see the session elsewhere, its notification goes away without a sound:
+
+- **On a device where PiFi is running** (a tab, even in the background, or the open app), the app closes it directly, with no push.
+- **Elsewhere** (a phone whose app is asleep) a push is needed, and every push must show something: iOS revokes a subscription after a few pushes that show nothing, and other browsers show their own "updated in the background" note. So the notification stays, silently replaced in place by the session's name and the last thing it said, and the app removes it when it next opens. It never alerts again and never reads "Seen" or "Resolved".
+
+Delivery and replacement depend on each platform. Pushes queued for an offline device collapse into the newest one per session.

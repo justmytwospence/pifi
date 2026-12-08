@@ -23,9 +23,15 @@ function isForeground(): boolean {
   return document.visibilityState === "visible";
 }
 
+/** In the app: visible and holding the keyboard focus (a computer's background window is not). */
+function isFocused(): boolean {
+  return isForeground() && document.hasFocus();
+}
+
 export function currentPresence(): Presence {
   return {
     foreground: isForeground(),
+    focused: isFocused(),
     interactedAt,
     viewing: viewing && isForeground() ? { sessionId: viewing } : null,
     formFactor: formFactor(),
@@ -38,6 +44,7 @@ function send(force = false): void {
   const changed =
     !lastSent ||
     lastSent.foreground !== p.foreground ||
+    lastSent.focused !== p.focused ||
     lastSent.viewing?.sessionId !== p.viewing?.sessionId;
   if (!force && !changed) return;
   if (client.send({ type: "presence", presence: p })) {
@@ -57,6 +64,10 @@ function onVisibility(): void {
   if (isForeground() && viewing) void closeSessionNotifications(viewing);
 }
 
+function onBlur(): void {
+  send(true);
+}
+
 /** Start reporting presence over the sync client. Returns a stop function. */
 export function startPresence(c: SyncClient): () => void {
   client = c;
@@ -67,6 +78,7 @@ export function startPresence(c: SyncClient): () => void {
   window.addEventListener("wheel", onInteraction, { passive: true });
   window.addEventListener("touchstart", onInteraction, { passive: true });
   window.addEventListener("focus", onVisibility);
+  window.addEventListener("blur", onBlur);
   const offLive = c.onLive(() => send(true));
   timer = setInterval(() => send(true), HEARTBEAT_MS);
   send(true);
@@ -77,11 +89,22 @@ export function startPresence(c: SyncClient): () => void {
     window.removeEventListener("wheel", onInteraction);
     window.removeEventListener("touchstart", onInteraction);
     window.removeEventListener("focus", onVisibility);
+    window.removeEventListener("blur", onBlur);
     offLive();
     if (timer) clearInterval(timer);
     timer = null;
     client = null;
   };
+}
+
+/** The session on screen in this window, if any. */
+export function viewingSession(): string | null {
+  return viewing;
+}
+
+/** In the app: visible and focused. A wait is shown in the app then, not as a notification. */
+export function inApp(): boolean {
+  return isFocused();
 }
 
 /** Set which session is on screen (null when none). */

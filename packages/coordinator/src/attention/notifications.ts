@@ -4,6 +4,7 @@ import {
   type FormFactor,
   type Notice,
   type PushPayload,
+  plainLine,
   waitingNotices,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
@@ -13,6 +14,9 @@ export const RETRY_AFTER_MS = 60_000;
 const BASELINE_KEY = "notifications.baseline";
 /** Notice tag -> the notice id someone has seen on a device; persists until the notice ends. */
 const SEEN_KEY = "notifications.seen";
+/** Delivery rows of waits shown in the app instead of as a notification carry this digest prefix. */
+const IN_APP = "inapp:";
+const CAPABILITY = "notifications.inapp.v1";
 
 const WATCHED_EVENTS = new Set([
   "session.updated",
@@ -38,6 +42,11 @@ function digest(n: Notice): string {
  * watching. A notice seen on any device (the session open in the foreground with input after the
  * wait began) is cleared everywhere and not sent again until a new wait replaces it. A held notice is re-evaluated by one timer, set for the moment presence
  * would change by the clock alone.
+ *
+ * A device whose app is open and focused gets no notification at all: the app shows the wait
+ * itself. A notification that ends is closed by the device's running app when it has one
+ * (`notifications.close`); otherwise it cannot vanish (a push must show something), so it is
+ * quietly replaced by the session's name and the last thing it said, without alerting.
  */
 export class NotificationReconciler {
   private unsubscribe: (() => void)[] = [];
@@ -107,6 +116,22 @@ export class NotificationReconciler {
     });
   }
 
+  /** What a session's notification quietly becomes once it no longer needs you: its name and last words. */
+  private settled(tag: string): { title?: string; body?: string; url?: string } {
+    if (!tag.startsWith("session-")) return {};
+    const { store } = this.ctx;
+    const s = store.sessions.get(tag.slice("session-".length));
+    if (!s) return {};
+    const project = s.projectId ? store.projects.get(s.projectId) : undefined;
+    const name = s.title || "PiFi";
+    const body = plainLine(s.lastAssistantText);
+    return {
+      title: project ? `${project.name} · ${name}` : name,
+      ...(body ? { body } : {}),
+      url: `/code/${s.id}`,
+    };
+  }
+
   async reconcile(): Promise<void> {
     if (this.running) {
       this.again = true;
@@ -126,7 +151,7 @@ export class NotificationReconciler {
   }
 
   private async pass(): Promise<void> {
-    const { store, presence } = this.ctx;
+    const { store, presence, clientHub } = this.ctx;
     const now = store.now().getTime();
     const all = this.notices();
     const badge = all.length;
@@ -155,6 +180,11 @@ export class NotificationReconciler {
     for (const device of store.devices.list("revoked_at IS NULL AND is_admin = 0")) {
       const factorOf = (f: FormFactor | null): FormFactor =>
         f ?? (device.kind === "pwa" ? "mobile" : "desktop");
+      // A running app on the device closes its notifications itself, and shows new waits in-app
+      // while it is focused.
+      const live = clientHub.deviceHas(device.id, CAPABILITY);
+      const inApp = live && presence.isInApp(device.id, now);
+      const closeTags = new Set<string>();
       for (const sub of store.listPushSubscriptions(device.id)) {
         if ((this.retryAt.get(sub.endpoint) ?? 0) > now) continue;
         const mobile = factorOf(sub.formFactor) === "mobile";
@@ -170,17 +200,42 @@ export class NotificationReconciler {
           if (r === "failed") this.retryAt.set(sub.endpoint, now + RETRY_AFTER_MS);
           return false;
         };
+        const forget = (tag: string) => store.deleteDelivery(sub.endpoint, tag);
+        /** Take a notification down: the app closes it, or it quietly turns into the latest news. */
+        const takeDown = async (
+          tag: string,
+          row: { digest: string },
+          reason?: "seen",
+        ): Promise<boolean> => {
+          if (row.digest.startsWith(IN_APP)) {
+            forget(tag);
+            return true;
+          }
+          if (live) {
+            closeTags.add(tag);
+            forget(tag);
+            return true;
+          }
+          return send(
+            { type: "clear", tag, badge, ...(reason ? { reason } : {}), ...this.settled(tag) },
+            () => forget(tag),
+          );
+        };
+        const recordInApp = (n: Notice, d: string) =>
+          store.putDelivery({
+            endpoint: sub.endpoint,
+            tag: n.tag,
+            noticeId: n.id,
+            digest: `${IN_APP}${d}`,
+            sentAt: store.nowIso(),
+          });
 
         let ok = true;
         for (const n of all) {
           if (!ok) break;
           const row = rows.get(n.tag);
           if (seen(n)) {
-            if (row) {
-              ok = await send({ type: "clear", tag: n.tag, badge, reason: "seen" }, () =>
-                store.deleteDelivery(sub.endpoint, n.tag),
-              );
-            }
+            if (row) ok = await takeDown(n.tag, row, "seen");
             continue;
           }
           const d = digest(n);
@@ -202,7 +257,16 @@ export class NotificationReconciler {
               sentAt: store.nowIso(),
             });
           if (row) {
-            if (row.noticeId === n.id && row.digest === d) continue;
+            if (row.noticeId === n.id && (row.digest === d || row.digest.startsWith(IN_APP)))
+              continue;
+            if (inApp) {
+              // A new wait while you are in the app: the app shows it, and the old notification goes.
+              if (row.noticeId !== n.id) {
+                if (!row.digest.startsWith(IN_APP)) closeTags.add(n.tag);
+                recordInApp(n, d);
+              }
+              continue;
+            }
             if (mobile && !away && row.noticeId !== n.id) {
               // A new wait replaces one a phone still shows while you are at a computer: hold it,
               // like any other, until you step away. The phone keeps the old one meanwhile.
@@ -214,20 +278,27 @@ export class NotificationReconciler {
             continue;
           }
           if (Date.parse(n.at) < since) continue;
+          if (inApp) {
+            recordInApp(n, d);
+            continue;
+          }
           if (viewed(n) || (mobile && !away)) {
             held = true;
             continue;
           }
           ok = await send({ ...base, renotify: true }, record);
         }
-        for (const tag of rows.keys()) {
+        for (const [tag, row] of rows) {
           if (!ok) break;
           if (tags.has(tag)) continue;
-          ok = await send({ type: "clear", tag, badge }, () =>
-            store.deleteDelivery(sub.endpoint, tag),
-          );
+          ok = await takeDown(tag, row);
         }
       }
+      if (closeTags.size)
+        clientHub.sendToDevice(device.id, CAPABILITY, {
+          type: "notifications.close",
+          tags: [...closeTags],
+        });
     }
 
     if (this.timer) clearTimeout(this.timer);

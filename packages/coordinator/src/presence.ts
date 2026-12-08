@@ -13,6 +13,8 @@ const SETTINGS_KEY = "notificationSettings";
 export class PresenceService {
   /** Host id -> when its machine last saw input (ms since epoch). */
   private hostInput = new Map<string, number>();
+  /** Device id -> whether its own client last said its window has the focus (absent: not reported). */
+  private focused = new Map<string, boolean>();
   private readonly onHostGone = ({ hostId }: { hostId: string }) => this.forgetHost(hostId);
 
   constructor(
@@ -59,6 +61,10 @@ export class PresenceService {
   /** A client presence frame. */
   report(deviceId: string, p: Presence): void {
     const now = this.store.now();
+    if (!(p.clientId ?? p.terminalId)) {
+      if (p.focused === undefined) this.focused.delete(deviceId);
+      else this.focused.set(deviceId, p.focused);
+    }
     this.store.upsertPresence({
       deviceId,
       clientId: p.clientId ?? p.terminalId ?? null,
@@ -103,6 +109,21 @@ export class PresenceService {
       out.push({ row, factor: row.formFactor ?? (d.kind === "pwa" ? "mobile" : "desktop") });
     }
     return out;
+  }
+
+  /**
+   * The device's own app is on screen and in use: its foreground lease holds and its window has
+   * the focus (a phone or tablet that does not report focus counts when it is in the foreground).
+   * A wait is shown there in the app, not as a notification.
+   */
+  isInApp(deviceId: string, now = this.store.now().getTime()): boolean {
+    for (const { row, factor } of this.rows()) {
+      if (row.deviceId !== deviceId || row.clientId !== null) continue;
+      if (row.foregroundUntil === null || Date.parse(row.foregroundUntil) <= now) continue;
+      const focused = this.focused.get(deviceId);
+      if (focused === true || (focused === undefined && factor === "mobile")) return true;
+    }
+    return false;
   }
 
   /** The latest input on any computer: a desktop client's own input, or a host machine's. */
