@@ -65,6 +65,22 @@ pnpm build:client-npm            # writes dist-client-npm/ for the typed Node SD
 pnpm test:client-npm             # packs and checks SDK imports, declarations, REST and WS
 ```
 
+## Raycast extension
+
+`raycast/` is a Raycast extension for PiFi: sessions, attention, the task board, new tasks and sessions, hosts and a menu-bar count, through the coordinator's REST API with the CLI's credential (`~/.config/pifi/client.json`) or its own sign-in. It never starts Pi or touches a host. It is a standalone npm project in the layout of the Raycast Store (its own `package.json`, lockfile, ESLint and Prettier), outside the pnpm workspace, Biome and the image.
+
+```sh
+cd raycast
+npm ci
+npm run dev        # imports it into Raycast and rebuilds on change; stopping it leaves it installed
+npm test           # src/lib, with node:test (no Raycast runtime)
+npm run lint       # ray lint
+npx ray build -e dist -I
+npm run contract   # needs pnpm install at the root
+```
+
+`src/lib/types.ts` is the extension's hand-written slice of the protocol. `contract/protocol.ts` checks at compile time that every protocol type is still assignable to it, so a protocol change that breaks the extension fails CI's `raycast` job: update the slice in the same commit.
+
 ## Workflow
 
 1. **Change** on `dev` (the main checkout's branch), or on a branch in `.worktrees/<branch>` from `dev` for larger or parallel work, merged back into `dev`. Never commit to `main` directly.

@@ -6,7 +6,7 @@ Follow [the ownership contract](docs/plugin-boundaries.md). Every meaningful fea
 
 For plugin or adapter development, read [skills/pifi-plugin-development/SKILL.md](skills/pifi-plugin-development/SKILL.md) before implementation.
 
-Build, test and release details are in [docs/development.md](docs/development.md).
+Build, test and release details are in [docs/development.md](docs/development.md). `raycast/` is a standalone npm project (the Raycast extension, [docs/development.md](docs/development.md#raycast-extension)): a protocol change it reads updates `raycast/src/lib/types.ts` in the same commit.
 
 ## Branches and worktrees
 

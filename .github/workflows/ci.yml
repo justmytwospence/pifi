@@ -28,6 +28,30 @@ jobs:
       - run: pnpm build:client-npm
       - run: pnpm test:client-npm
 
+  # The Raycast extension in raycast/ (its own npm project; ray's build and lint run on macOS),
+  # and its compile-time contract with packages/protocol.
+  raycast:
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: raycast
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: raycast/package-lock.json
+      - run: pnpm install --frozen-lockfile --filter @pifi/protocol
+        working-directory: .
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npx ray build -e dist -I
+      - run: npm run contract
+
   test:
     name: test (${{ matrix.shard }}/5)
     runs-on: ubuntu-latest

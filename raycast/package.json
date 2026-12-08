@@ -1,0 +1,152 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "pifi",
+  "title": "PiFi",
+  "description": "Monitor and control your PiFi coding-agent sessions, tasks and hosts from Raycast.",
+  "icon": "extension-icon.png",
+  "author": "justmytwospence",
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Developer Tools",
+    "Productivity"
+  ],
+  "keywords": [
+    "pi",
+    "pifi",
+    "agent",
+    "coding agent",
+    "sessions",
+    "worktree"
+  ],
+  "preferences": [
+    {
+      "name": "coordinatorUrl",
+      "type": "textfield",
+      "required": false,
+      "title": "Coordinator URL",
+      "description": "Base URL of your PiFi coordinator, such as https://pifi.example.com. Leave empty to use the one from Sign In or ~/.config/pifi/client.json.",
+      "placeholder": "https://pifi.example.com"
+    },
+    {
+      "name": "token",
+      "type": "password",
+      "required": false,
+      "title": "Device Credential",
+      "description": "A PiFi device credential. Takes priority over Sign In and ~/.config/pifi/client.json. Needs the Coordinator URL."
+    },
+    {
+      "name": "terminalApp",
+      "type": "appPicker",
+      "required": false,
+      "title": "Terminal",
+      "description": "Terminal used by Open in Terminal (pifi tui). Ghostty, Terminal and iTerm are supported.",
+      "default": "Ghostty"
+    },
+    {
+      "name": "pifiPath",
+      "type": "textfield",
+      "required": false,
+      "title": "pifi Executable",
+      "description": "Path to the pifi command. Leave empty to look in /opt/homebrew/bin, /usr/local/bin and ~/.local/bin.",
+      "placeholder": "/opt/homebrew/bin/pifi"
+    },
+    {
+      "name": "clientConfigPath",
+      "type": "textfield",
+      "required": false,
+      "title": "Client Config Path",
+      "description": "Where pifi login stored its credential. Defaults to ~/.config/pifi/client.json (like PIFI_CLIENT_CONFIG).",
+      "placeholder": "~/.config/pifi/client.json"
+    }
+  ],
+  "commands": [
+    {
+      "name": "sessions",
+      "title": "Sessions",
+      "subtitle": "PiFi",
+      "description": "Browse, open, resume, prompt and stop your PiFi agent sessions.",
+      "mode": "view"
+    },
+    {
+      "name": "attention",
+      "title": "Attention",
+      "subtitle": "PiFi",
+      "description": "Sessions and tasks waiting for you: questions, failures and reviews.",
+      "mode": "view"
+    },
+    {
+      "name": "tasks",
+      "title": "Task Board",
+      "subtitle": "PiFi",
+      "description": "The PiFi task board by state, with what is running and queued now.",
+      "mode": "view"
+    },
+    {
+      "name": "create-task",
+      "title": "Create Task",
+      "subtitle": "PiFi",
+      "description": "Create a PiFi task from a title, an objective or a GitHub issue.",
+      "mode": "view"
+    },
+    {
+      "name": "start-session",
+      "title": "Start Session",
+      "subtitle": "PiFi",
+      "description": "Open a branch in a project and start an agent session on it.",
+      "mode": "view"
+    },
+    {
+      "name": "issues",
+      "title": "Tracked Issues",
+      "subtitle": "PiFi",
+      "description": "GitHub issues your PiFi scopes follow, with one-step Start Session.",
+      "mode": "view"
+    },
+    {
+      "name": "hosts",
+      "title": "Hosts",
+      "subtitle": "PiFi",
+      "description": "Machines running PiFi agents: connectivity, versions and usage.",
+      "mode": "view"
+    },
+    {
+      "name": "menu-bar",
+      "title": "Attention Menu Bar",
+      "subtitle": "PiFi",
+      "description": "Shows how many PiFi sessions and items need your attention.",
+      "mode": "menu-bar",
+      "interval": "10m"
+    },
+    {
+      "name": "sign-in",
+      "title": "Sign in",
+      "subtitle": "PiFi",
+      "description": "Sign Raycast in to your PiFi coordinator by approving a code in your browser.",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.14.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "eslint": "^9",
+    "prettier": "^3",
+    "typescript": "^5"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.ts",
+    "smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/smoke.ts",
+    "contract": "tsc -p contract/tsconfig.json"
+  }
+}

@@ -16,7 +16,8 @@
       "!dist-npm",
       "!site/.astro",
       "!.worktrees",
-      "!.pi"
+      "!.pi",
+      "!raycast"
     ]
   },
   "formatter": {
