@@ -11,6 +11,7 @@
 
 import { execFileSync } from "node:child_process";
 import {
+  cpSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -70,6 +71,8 @@ interface BranchSeed {
   turns: Turn[];
   issue?: number;
   pr?: { number: number; state: "OPEN" | "MERGED"; title: string };
+  /** Scripted, but not opened at setup: a clip starts it from its Not started issue. */
+  heldBack?: boolean;
 }
 
 const PROJECTS = [
@@ -93,6 +96,15 @@ export async function chargeWithRetry(order: Order, attempts: number): Promise<C
 }
 
 const isRetryable = (r: ChargeResult) => r.status === "declined" && DECLINE_RETRYABLE.has(r.code);
+`;
+
+const FOCUS_ESCAPE_TS = `export function trapFocus(root: HTMLElement, close: () => void): () => void {
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") close();
+  };
+  root.addEventListener("keydown", onKey);
+  return () => root.removeEventListener("keydown", onKey);
+}
 `;
 
 const BRANCHES: BranchSeed[] = [
@@ -191,7 +203,64 @@ const BRANCHES: BranchSeed[] = [
           },
         },
       },
+      {
+        text: "Here is the plan, and where I am in it.",
+        tool: {
+          name: "checklist",
+          arguments: {
+            items: [
+              { text: "Render the receipt template to HTML", done: true },
+              { text: "Print the HTML to PDF", done: true },
+              { text: "Attach the PDF to the receipt email", done: false },
+              { text: "Add a snapshot test of the first page", done: false },
+            ],
+          },
+        },
+      },
       { hold: true },
+    ],
+  },
+  {
+    key: "summary",
+    project: "storefront",
+    branch: "drawer-escape",
+    title: "Close the cart drawer with Escape",
+    prompt: "Close the cart drawer when the shopper presses Escape.",
+    turns: [
+      {
+        text: "Escape handling belongs next to the focus trap, so I'll extend it.",
+        tool: {
+          name: "write",
+          arguments: { path: "src/cart/focus-trap.ts", content: FOCUS_ESCAPE_TS },
+        },
+      },
+      { text: "Escape now closes the drawer and returns focus to the cart button. Ready for a look." },
+    ],
+  },
+  {
+    key: "applepay",
+    project: "storefront",
+    branch: "apple-pay",
+    title: "Add Apple Pay to checkout",
+    heldBack: true,
+    prompt: "Add Apple Pay to checkout (#41).",
+    turns: [
+      {
+        text: "Looking at how checkout takes payment today.",
+        tool: { name: "bash", arguments: { command: "ls src/checkout" } },
+      },
+      {
+        text: "I'll add Apple Pay as a second payment method next to cards.",
+        tool: {
+          name: "write",
+          arguments: {
+            path: "src/checkout/apple-pay.ts",
+            content:
+              'export async function payWithApplePay(order: Order): Promise<ChargeResult> {\n  const session = await createApplePaySession(order);\n  return charge(order, { method: "apple_pay", token: session.token });\n}\n',
+          },
+        },
+      },
+      { text: "Apple Pay is wired into checkout behind the `applePay` flag. Ready for review." },
     ],
   },
   {
@@ -290,6 +359,16 @@ function makeRepo(root: string, name: string, files: Record<string, string>): st
   }
   git(path, ["add", "."]);
   git(path, ["commit", "-q", "-m", `feat: start ${name}`]);
+  const history = [
+    ["CHANGELOG.md", "feat: add a changelog"],
+    ["CONTRIBUTING.md", "docs: explain how to contribute"],
+    ["LICENSE", "chore: add the license"],
+  ] as const;
+  for (const [file, message] of history) {
+    writeFileSync(join(path, file), `${message}\n`);
+    git(path, ["add", file]);
+    git(path, ["commit", "-q", "-m", message]);
+  }
   git(path, ["remote", "add", "origin", `https://github.com/acme/${name}.git`]);
   return path;
 }
@@ -298,11 +377,34 @@ function makeRepo(root: string, name: string, files: Record<string, string>): st
 function seedOf(req: MockRequest): { seed: BranchSeed | undefined; step: number } {
   const first = req.messages.find((m) => m.role === "user");
   const firstText = typeof first?.content === "string" ? first.content : JSON.stringify(first);
-  const seed = BRANCHES.find((b) => firstText.includes(b.prompt.slice(0, 40)));
+  const seed = BRANCHES.find(
+    (b) => firstText.includes(b.prompt.slice(0, 40)) || firstText.includes(b.title),
+  );
   return { seed, step: req.messages.filter((m) => m.role === "assistant").length };
 }
 
+const ASK_ANSWER = [
+  "Three things need you:",
+  "",
+  "- **storefront · Retry declined card payments** is waiting on your answer about retries.",
+  "- **Fix keyboard focus in the cart drawer** has a pull request ready for review (#36).",
+  "- **cart-focus** and **drawer-escape** both change `src/cart/focus-trap.ts`; merge one before the other moves on.",
+  "",
+  "Want me to queue Add Apple Pay to checkout as a task?",
+].join("\n");
+
+/** Ask PiFi's turns: read PiFi's state, then answer from it. */
+function askReply(req: MockRequest): MockReply {
+  if (req.lastRole === "tool") return { text: ASK_ANSWER, chunkDelayMs: 5 };
+  return {
+    text: "Let me look at everything that is running.",
+    toolCalls: [{ name: "pifi_overview", arguments: {} }],
+    chunkDelayMs: 5,
+  };
+}
+
 function reply(req: MockRequest): MockReply {
+  if (req.tools.includes("pifi_overview")) return askReply(req);
   const { seed, step } = seedOf(req);
   if (!seed) return { text: "Done." };
   const turn = seed.turns[Math.min(step, seed.turns.length - 1)];
@@ -547,6 +649,17 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
     return text ? JSON.parse(text) : null;
   };
 
+  // One owner-adapter directory: the question form adapter and the demo plugin's checklist.
+  const adapterDir = join(root, "adapters");
+  cpSync(join(e2eFixtures, "adapters", "ask-user-question"), join(adapterDir, "ask-user-question"), {
+    recursive: true,
+  });
+  cpSync(
+    join(here, "demo-plugin", "adapters", "demo-checklist"),
+    join(adapterDir, "demo-checklist"),
+    { recursive: true },
+  );
+
   const agents: { stop(): Promise<void> }[] = [];
   const hosts: Record<string, string> = {};
   for (const name of ["laptop", "build-server"]) {
@@ -565,8 +678,11 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
         stateDir: join(root, `host-${name}`),
         piBin: piBin(),
         env: hostEnv,
-        extraExtensions: [join(e2eFixtures, "ask-extension.js")],
-        ownerAdapterDir: join(e2eFixtures, "adapters"),
+        extraExtensions: [
+          join(e2eFixtures, "ask-extension.js"),
+          join(here, "demo-plugin", "extension.js"),
+        ],
+        ownerAdapterDir: adapterDir,
         handleSignals: false,
         terminalSessions: true,
         backoffMs: [100, 200, 500],
@@ -628,7 +744,7 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
     });
 
     const sessions: Record<string, string> = {};
-    for (const b of BRANCHES) {
+    for (const b of BRANCHES.filter((x) => !x.heldBack)) {
       const p = PROJECTS.find((x) => x.key === b.project)!;
       const opened = await api("POST", "/api/branches/open", {
         projectId: projects[b.project],
@@ -653,7 +769,7 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
       });
       return held && (await session(sessions.pdf)).runtime === "running";
     });
-    for (const key of ["a11y", "limits", "guide"])
+    for (const key of ["a11y", "limits", "guide", "summary"])
       await waitFor(`${key} idle`, async () => {
         const s = await session(sessions[key]);
         return s.runtime === "idle" && !!s.lastAssistantText;
@@ -669,6 +785,28 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
       });
     }
     await api("POST", `/api/scopes/${scope.id}/sync`);
+
+    // Two branches change the same file: the Board flags it once both have settled.
+    await waitFor("branch overlap", async () => {
+      const { overlaps } = await api("GET", "/api/overlaps");
+      return overlaps.length > 0;
+    });
+
+    // Ask PiFi has looked at all of it and answered one question.
+    const overseer = await api("GET", "/api/overseer");
+    await api("PUT", "/api/settings/overseer", {
+      enabled: true,
+      expectedRevision: overseer.revision,
+    });
+    const ask = await api("POST", "/api/overseer/session");
+    sessions.ask = ask.sessionId;
+    await api("POST", `/api/sessions/${ask.sessionId}/prompt`, {
+      text: "What needs me this morning?",
+    });
+    await waitFor("Ask PiFi answered", async () => {
+      const s = await session(ask.sessionId);
+      return s.runtime === "idle" && !!s.lastAssistantText?.includes("Three things");
+    });
     return { url, adminToken, root, hosts, projects, sessions, stop };
   } catch (err) {
     console.error(`[demo] setup failed; logs in ${root}`);
