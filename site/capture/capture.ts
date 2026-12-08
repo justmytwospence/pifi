@@ -33,7 +33,8 @@ const hideStrayCards = async (page: Page) => {
   // Ask PiFi's own session shows on the Board as a card named "PiFi"; the screenshots show work.
   await page.evaluate(() => {
     for (const el of document.querySelectorAll("h3, [data-testid='card-title'], a, span, div")) {
-      if (el.children.length === 0 && el.textContent === "PiFi") el.closest("li, article, [role='listitem'], [draggable]")?.remove();
+      if (el.children.length === 0 && el.textContent === "PiFi")
+        el.closest("li, article, [role='listitem'], [draggable]")?.remove();
     }
   });
 };
@@ -107,7 +108,10 @@ const SHOTS: Shot[] = [
       await openTab(page, "Files");
       await page.getByRole("treeitem", { name: /^src/ }).first().click();
       await page.getByRole("treeitem", { name: /^cart/ }).first().click();
-      await page.getByRole("treeitem", { name: /focus-trap\.ts/ }).first().click();
+      await page
+        .getByRole("treeitem", { name: /focus-trap\.ts/ })
+        .first()
+        .click();
       await seen(page, "trapFocus");
     },
   },
@@ -207,7 +211,11 @@ async function main() {
         const ctx = await context(browser, demo.url, demo.adminToken, shot.device, scheme);
         const page = await ctx.newPage();
         await page.goto(shot.path(demo));
-        await page.getByText(shot.ready).locator("visible=true").first().waitFor({ timeout: 20_000 });
+        await page
+          .getByText(shot.ready)
+          .locator("visible=true")
+          .first()
+          .waitFor({ timeout: 20_000 });
         await shot.prepare?.(page);
         await page.waitForTimeout(600);
         const file = join(out, `${shot.name}-${scheme}.png`);

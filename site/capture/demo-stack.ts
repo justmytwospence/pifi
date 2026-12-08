@@ -234,7 +234,9 @@ const BRANCHES: BranchSeed[] = [
           arguments: { path: "src/cart/focus-trap.ts", content: FOCUS_ESCAPE_TS },
         },
       },
-      { text: "Escape now closes the drawer and returns focus to the cart button. Ready for a look." },
+      {
+        text: "Escape now closes the drawer and returns focus to the cart button. Ready for a look.",
+      },
     ],
   },
   {
@@ -379,7 +381,7 @@ function makeRepo(root: string, name: string, files: Record<string, string>): st
   if (name === "storefront") {
     git(join(remotes, `${name}.git`), ["branch", "41-add-apple-pay-to-checkout", "main"]);
   }
-  git(path, ["config", "url.file://" + remotes + "/.insteadOf", "https://github.com/acme/"]);
+  git(path, ["config", `url.file://${remotes}/.insteadOf`, "https://github.com/acme/"]);
   git(path, ["fetch", "-q", "origin"]);
   git(path, ["branch", "-q", "--set-upstream-to=origin/main", "main"]);
   return path;
@@ -663,9 +665,13 @@ export async function startDemo(opts: { port?: number } = {}): Promise<Demo> {
 
   // One owner-adapter directory: the question form adapter and the demo plugin's checklist.
   const adapterDir = join(root, "adapters");
-  cpSync(join(e2eFixtures, "adapters", "ask-user-question"), join(adapterDir, "ask-user-question"), {
-    recursive: true,
-  });
+  cpSync(
+    join(e2eFixtures, "adapters", "ask-user-question"),
+    join(adapterDir, "ask-user-question"),
+    {
+      recursive: true,
+    },
+  );
   cpSync(
     join(here, "demo-plugin", "adapters", "demo-checklist"),
     join(adapterDir, "demo-checklist"),

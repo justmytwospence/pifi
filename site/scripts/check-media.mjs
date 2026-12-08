@@ -9,8 +9,10 @@ const problems = [];
 for (const file of existsSync(dir) ? readdirSync(dir) : []) {
   if (!file.endsWith(".webm")) continue;
   const size = statSync(join(dir, file)).size;
-  if (size > MAX_BYTES) problems.push(`${file} is ${(size / 1048576).toFixed(1)} MB; the budget is 6 MB`);
-  if (!existsSync(join(dir, file.replace(/\.webm$/, ".vtt")))) problems.push(`${file} has no .vtt caption file`);
+  if (size > MAX_BYTES)
+    problems.push(`${file} is ${(size / 1048576).toFixed(1)} MB; the budget is 6 MB`);
+  if (!existsSync(join(dir, file.replace(/\.webm$/, ".vtt"))))
+    problems.push(`${file} has no .vtt caption file`);
 }
 if (problems.length) {
   console.error(`[media] ${problems.join("\n[media] ")}`);

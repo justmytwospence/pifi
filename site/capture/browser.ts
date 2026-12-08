@@ -1,11 +1,12 @@
 /** Browser contexts signed in to the seeded demo, shared by capture.ts and record.ts. */
-import { type Browser, type BrowserContext } from "@playwright/test";
+import type { Browser, BrowserContext } from "@playwright/test";
 
 export type Scheme = "light" | "dark";
 export type Device = "desktop" | "phone";
 
 /** Hides blinking carets so a second capture of the same screen is pixel-identical. */
-export const STILL_CSS = "*{caret-color:transparent!important}.xterm-cursor{visibility:hidden!important}";
+export const STILL_CSS =
+  "*{caret-color:transparent!important}.xterm-cursor{visibility:hidden!important}";
 
 export async function context(
   browser: Browser,

@@ -34,8 +34,7 @@ interface Clip {
 /** Time for a viewer to read a caption and see the result before the next step starts. */
 const HOLD_MS = 1400;
 
-const visible = (page: Page, text: string) =>
-  page.getByText(text).locator("visible=true").first();
+const visible = (page: Page, text: string) => page.getByText(text).locator("visible=true").first();
 
 const CLIPS: Clip[] = [
   {
@@ -70,10 +69,15 @@ const CLIPS: Clip[] = [
       {
         caption: "Start it: PiFi makes the branch, its worktree and a session",
         run: async (page) => {
-          const title = page.getByRole("button", { name: "Add Apple Pay to checkout", exact: true });
+          const title = page.getByRole("button", {
+            name: "Add Apple Pay to checkout",
+            exact: true,
+          });
           await title.hover();
           await page
-            .locator("xpath=//button[starts-with(@aria-label,'Start')][ancestor::*[contains(@class,'group/card')][.//span[text()='Add Apple Pay to checkout']]]")
+            .locator(
+              "xpath=//button[starts-with(@aria-label,'Start')][ancestor::*[contains(@class,'group/card')][.//span[text()='Add Apple Pay to checkout']]]",
+            )
             .click();
           await page.waitForURL(/\/code\//);
         },
@@ -93,8 +97,14 @@ const CLIPS: Clip[] = [
         run: async (page) => {
           await page.getByText("Files", { exact: true }).first().click();
           await page.getByRole("treeitem", { name: /^src/ }).first().click();
-          await page.getByRole("treeitem", { name: /^checkout/ }).first().click();
-          await page.getByRole("treeitem", { name: /apple-pay\.ts/ }).first().click();
+          await page
+            .getByRole("treeitem", { name: /^checkout/ })
+            .first()
+            .click();
+          await page
+            .getByRole("treeitem", { name: /apple-pay\.ts/ })
+            .first()
+            .click();
           await visible(page, "payWithApplePay").waitFor();
         },
       },
