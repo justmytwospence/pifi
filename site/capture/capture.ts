@@ -210,7 +210,15 @@ async function main() {
     for (const scheme of ["light", "dark"] as Scheme[]) {
       for (const shot of SHOTS) {
         if (only.length && !only.includes(shot.name)) continue;
-        const ctx = await context(browser, demo.url, demo.adminToken, shot.device, scheme, {}, frozenAt);
+        const ctx = await context(
+          browser,
+          demo.url,
+          demo.adminToken,
+          shot.device,
+          scheme,
+          {},
+          frozenAt,
+        );
         const page = await ctx.newPage();
         await page.goto(shot.path(demo));
         await page
