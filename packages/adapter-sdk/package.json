@@ -1,6 +1,6 @@
 {
   "name": "@pifi/adapter-sdk",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "license": "MIT",
   "private": true,
   "type": "module",
