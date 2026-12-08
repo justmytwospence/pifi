@@ -33,6 +33,14 @@ async function startedByHand(page: Page, id: string, client: string) {
   );
 }
 
+/** Seed this device's density settings before the app loads. */
+async function densityPrefs(page: Page, state: { density: string; densityFit: boolean }) {
+  await page.addInitScript(
+    (s) => localStorage.setItem("pifi:prefs", JSON.stringify({ state: s, version: 3 })),
+    state,
+  );
+}
+
 /**
  * Header controls that overlap one another, leave the header, or clip their own text. Nested
  * elements (a count inside its radio) are not compared.
@@ -228,11 +236,10 @@ test.describe("Sessions navigator header", () => {
   test("run location filters independently of grouping", async ({ page, state }, info) => {
     const phone = viewportOf(info) === "mobile";
     await startedByHand(page, state.sessions.long, "herdr:default@mac-pro");
+    await densityPrefs(page, { density: "comfortable", densityFit: false });
     await page.goto("/code");
     const nav = page.getByTestId("navigator");
     const long = nav.getByTestId("session-row").filter({ hasText: "Long transcript session" });
-    await nav.getByRole("button", { name: "View options" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Show session details" }).click();
     await expect(long.getByTestId("row-where")).toHaveText(`herdr default on ${state.hostName}`);
 
     // The location picker works in an ungrouped list.
@@ -430,14 +437,36 @@ test.describe("Sessions navigator header", () => {
     }
   });
 
-  test("rows keep an urgent preview without session details", async ({ page, state }) => {
+  test("rows keep an urgent preview at every density", async ({ page, state }) => {
+    await densityPrefs(page, { density: "compact", densityFit: false });
     await page.goto("/code");
     const nav = page.getByTestId("navigator");
     const question = nav.getByTestId("session-row").filter({ hasText: "Question session" });
     await expect(question).toBeVisible();
     await expect(question.getByTestId("row-preview")).not.toBeEmpty();
-    await expect(question.getByTestId("row-where")).toHaveCount(0);
+    await expect(question.getByTestId("row-where")).toBeHidden();
     await expect(question).toHaveAttribute("href", `/code/${state.sessions.question}`);
+  });
+
+  test("a short list uses the roomiest density that fits", async ({ page }) => {
+    await densityPrefs(page, { density: "compact", densityFit: true });
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 1600 });
+    await page.goto("/code");
+    const nav = page.getByTestId("navigator");
+    await nav
+      .getByRole("radiogroup", { name: "Session filter" })
+      .getByRole("radio", { name: /^Needs input/ })
+      .click();
+    await expect(nav.locator("[data-list-density]")).toHaveAttribute(
+      "data-list-density",
+      "comfortable",
+    );
+    await densityPrefs(page, { density: "compact", densityFit: false });
+    await page.goto("/code");
+    await expect(page.getByTestId("navigator").locator("[data-list-density]")).toHaveAttribute(
+      "data-list-density",
+      "compact",
+    );
   });
 
   test("with an empty catalog the navigator links to Projects without looking for local repos", async ({

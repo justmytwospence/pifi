@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { Link, useNavigate } from "react-router";
+import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { BACK_STATE } from "../../app/useBackTo";
 import { ActionSheet } from "../../components/ui/ActionSheet";
 import { Button } from "../../components/ui/Button";
@@ -36,6 +37,7 @@ import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu"
 import { Dialog, Sheet } from "../../components/ui/Overlay";
 import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
+import { Reveal } from "../../components/ui/Reveal";
 import {
   REVIEW_STATUS,
   RUNTIME_STATUS,
@@ -114,7 +116,6 @@ interface NavPrefs {
   groupBy: NavGrouping;
   sort: NavSort;
   showSubagents: boolean;
-  showSessionDetails: boolean;
   needsInputFirst: boolean;
   /** 1 once the list has been changed since grouping by status became the default. */
   rev?: number;
@@ -131,7 +132,6 @@ function defaultPrefs(): NavPrefs {
     groupBy: "status",
     sort: "activity",
     showSubagents: false,
-    showSessionDetails: false,
     needsInputFirst: true,
   };
 }
@@ -163,7 +163,6 @@ export function Navigator({
     filter: readNavFilter(stored.filter ?? defaults.filter),
     query: stored.query ?? defaults.query,
     showSubagents: stored.showSubagents ?? defaults.showSubagents,
-    showSessionDetails: stored.showSessionDetails ?? defaults.showSessionDetails,
     needsInputFirst: stored.needsInputFirst ?? defaults.needsInputFirst,
     ...readNavPresentation(stored),
   };
@@ -174,6 +173,9 @@ export function Navigator({
   // Rows glide to their new place when the order changes, so the eye can follow them.
   const listRef = useRef<HTMLDivElement>(null);
   useFlipList(listRef);
+  const fit = useFitDensity(() => (listRef.current ? [listRef.current] : []), {
+    locked: prefs.query !== "",
+  });
   const projects = useSyncStore((s) => s.projects);
   const workspaces = useSyncStore((s) => s.workspaces);
   const sessions = useSyncStore((s) => s.sessions);
@@ -321,14 +323,6 @@ export function Navigator({
       checked: prefs.showSubagents,
       onSelect: () => setPrefs({ ...prefs, showSubagents: !prefs.showSubagents }),
     },
-    {
-      id: "session-details",
-      label: "Show session details",
-      hint: "Run location and latest reply",
-      kind: "checkbox",
-      checked: prefs.showSessionDetails,
-      onSelect: () => setPrefs({ ...prefs, showSessionDetails: !prefs.showSessionDetails }),
-    },
     "separator",
     {
       id: "filter-location",
@@ -408,7 +402,6 @@ export function Navigator({
   const rowProps = {
     selectedId,
     now: new Date(),
-    showSessionDetails: prefs.showSessionDetails,
     scopeName,
     outsideLabel,
     badges,
@@ -726,20 +719,25 @@ export function Navigator({
       <div
         ref={listRef}
         data-scroll-root
+        data-list-density={fit.density}
+        data-density-animate={fit.animate ? "" : undefined}
         className={cn(
           // Rows fade out under the header instead of vanishing at an unseen line.
           "@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-2 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]",
           screen && "pb-[var(--shell-bottom,0px)]",
         )}
       >
-        {body}
-        {prefs.filter === "archived" && archived.more && (
-          <div className="flex justify-center pb-4">
-            <Button variant="ghost" size="sm" busy={archived.loading} onClick={archived.loadMore}>
-              Load older
-            </Button>
-          </div>
-        )}
+        <ListDensityContext.Provider value={fit.density}>
+          {body}
+          {prefs.filter === "archived" && archived.more && (
+            <div className="flex justify-center pb-4">
+              <Button variant="ghost" size="sm" busy={archived.loading} onClick={archived.loadMore}>
+                Load older
+              </Button>
+            </div>
+          )}
+          <div data-fit-end="" aria-hidden />
+        </ListDensityContext.Provider>
       </div>
       <RowActionsHost
         sessionId={rowActions.id || null}
@@ -910,7 +908,6 @@ function RunLocationDialog({
 interface RowProps {
   selectedId: string | null;
   now: Date;
-  showSessionDetails: boolean;
   scopeName: string | null;
   /** The marker on the open session's row when a filter excludes it. */
   outsideLabel: (r: NavOutside) => string;
@@ -1056,7 +1053,6 @@ function SessionGroup({
 function SessionRowContent({
   row,
   groupBy,
-  showDetails,
   pending,
   badges,
   scopeName,
@@ -1065,7 +1061,6 @@ function SessionRowContent({
 }: {
   row: NavRow;
   groupBy: NavGrouping;
-  showDetails: boolean;
   pending: string | null;
   badges: typeof NO_BADGES;
   scopeName: string | null;
@@ -1084,16 +1079,26 @@ function SessionRowContent({
     .filter(Boolean)
     .join(" · ");
   const meta = [identity, issue ? `#${issue.number}` : null].filter(Boolean).join(" · ");
-  const preview =
-    showDetails || pending?.trim() || session.runtime === "failed"
-      ? rowPreview(session, pending)
-      : null;
+  // A question or a failure is shown at every density; an ordinary reply from Standard up.
+  const urgent = !!pending?.trim() || session.runtime === "failed";
+  const preview = rowPreview(session, pending);
   const showPreview = !!preview && preview.trim() !== session.title.trim();
-  const showWhere = showDetails && !!where && (groupBy !== "host" || where.kind === "terminal");
+  const previewOnLine2 = urgent && showPreview;
+  const showWhere = !!where && (groupBy !== "host" || where.kind === "terminal");
+  const identityLine = (
+    <>
+      {row.project && groupBy !== "project" && <ProjectAvatar name={row.project} />}
+      <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
+        {meta}
+      </span>
+    </>
+  );
   return (
     <>
-      <StatusGlyph data-testid="row-status" status={status} />
-      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+      <span className="flex h-5 shrink-0 items-center">
+        <StatusGlyph data-testid="row-status" status={status} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col justify-center">
         <span className="flex min-w-0 items-baseline gap-2">
           <span
             data-testid="session-title"
@@ -1104,37 +1109,18 @@ function SessionRowContent({
           </span>
           {activity}
         </span>
-        {(showWhere || showPreview || meta || row.leaves || row.outside || badges.length > 0) && (
-          <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
-            {showWhere && where && (
-              <span
-                data-testid="row-where"
-                title={where.label}
-                className="flex max-w-[45%] shrink-0 items-center gap-1"
-              >
-                {where.kind === "terminal" ? (
-                  <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
-                ) : (
-                  <Server aria-hidden className="size-3.5 shrink-0" />
-                )}
-                <span className="truncate">{where.label}</span>
-              </span>
-            )}
-            {showPreview ? (
+        {(previewOnLine2 || meta || row.leaves || row.outside || badges.length > 0) && (
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
+            {previewOnLine2 ? (
               <span
                 data-testid="row-preview"
                 className={cn("min-w-0 flex-1 truncate", pending?.trim() && "text-warning")}
-                title={preview}
+                title={preview ?? undefined}
               >
                 {preview}
               </span>
             ) : (
-              <>
-                {row.project && groupBy !== "project" && <ProjectAvatar name={row.project} />}
-                <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
-                  {meta}
-                </span>
-              </>
+              identityLine
             )}
             {row.leaves && (
               <span
@@ -1170,6 +1156,62 @@ function SessionRowContent({
             ))}
           </span>
         )}
+        {previewOnLine2 && meta && (
+          <Reveal as="span" at={["standard", "comfortable"]} className="pt-0.5">
+            <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
+              {identityLine}
+            </span>
+          </Reveal>
+        )}
+        {!urgent && showPreview && (
+          <>
+            <Reveal as="span" at={["standard"]} className="pt-0.5">
+              <span
+                data-testid="row-preview"
+                className="block truncate text-xs leading-4 text-muted"
+                title={preview ?? undefined}
+              >
+                {preview}
+              </span>
+            </Reveal>
+            <Reveal as="span" at={["comfortable"]} className="pt-0.5">
+              <span
+                data-testid="row-preview-full"
+                className="line-clamp-2 break-words text-xs leading-4 text-muted"
+              >
+                {preview}
+              </span>
+            </Reveal>
+          </>
+        )}
+        {(showWhere || issue) && (
+          <Reveal as="span" at={["comfortable"]} className="pt-0.5">
+            <span
+              data-testid="row-details"
+              className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-subtle"
+            >
+              {showWhere && where && (
+                <span
+                  data-testid="row-where"
+                  title={where.label}
+                  className="flex max-w-[45%] shrink-0 items-center gap-1"
+                >
+                  {where.kind === "terminal" ? (
+                    <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
+                  ) : (
+                    <Server aria-hidden className="size-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">{where.label}</span>
+                </span>
+              )}
+              {issue && (
+                <span className="min-w-0 truncate" title={issue.title}>
+                  #{issue.number} {issue.title}
+                </span>
+              )}
+            </span>
+          </Reveal>
+        )}
       </span>
     </>
   );
@@ -1183,7 +1225,7 @@ function SessionRow({
   row: NavRow;
   groupBy?: NavGrouping;
 }) {
-  const { selectedId, now, showSessionDetails, scopeName, outsideLabel, onRowActions } = rowProps;
+  const { selectedId, now, scopeName, outsideLabel, onRowActions } = rowProps;
   const { session, attention } = row;
   const press = useLongPress(() => onRowActions?.(session.id, "sheet"), {
     enabled: !!onRowActions,
@@ -1255,7 +1297,7 @@ function SessionRow({
         <span
           aria-hidden
           data-testid="row-key-badge"
-          className="pointer-events-none absolute top-1/2 left-0.5 z-10 -translate-y-1/2 rounded bg-accent px-1 text-[10px] leading-4 font-semibold text-accent-fg"
+          className="pointer-events-none absolute top-[9px] left-0.5 z-10 rounded pointer-fine:top-1.5 bg-accent px-1 text-[10px] leading-4 font-semibold text-accent-fg"
         >
           {keyBadge}
         </span>
@@ -1269,7 +1311,7 @@ function SessionRow({
         state={BACK_STATE}
         aria-current={selected ? "page" : undefined}
         className={cn(
-          "flex h-[60px] min-w-0 items-center gap-3 rounded-lg px-2 outline-offset-[-2px] pointer-fine:h-[52px]",
+          "flex min-h-[52px] min-w-0 items-start gap-3 rounded-lg px-2 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1",
           selected ? "bg-surface shadow-xs ring-1 ring-border" : "hover:bg-surface-2/70",
           swipeable && cn(LONG_PRESS_CLASS, "pifi-press-row"),
         )}
@@ -1277,7 +1319,6 @@ function SessionRow({
         <SessionRowContent
           row={row}
           groupBy={groupBy}
-          showDetails={showSessionDetails}
           pending={pending}
           badges={badges}
           scopeName={scopeName}
