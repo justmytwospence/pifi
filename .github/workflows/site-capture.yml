@@ -36,8 +36,8 @@ jobs:
           package_json_file: site/package.json
       - run: pnpm install --frozen-lockfile
         working-directory: site
+      # The capture scripts import @playwright/test from the workspace root, so its browser.
       - run: pnpm exec playwright install --with-deps chromium
-        working-directory: site
       - run: pnpm capture
         working-directory: site
       - run: pnpm record
