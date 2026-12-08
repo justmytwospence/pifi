@@ -136,7 +136,9 @@ const CLIPS: Clip[] = [
         run: async (page) => {
           await page.keyboard.press("Escape");
           await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
-          await page.keyboard.type("retry", { delay: 120 });
+          const box = page.getByPlaceholder("Search sessions, tasks, settings and actions");
+          await box.waitFor();
+          await box.pressSequentially("retry", { delay: 120 });
         },
       },
     ],

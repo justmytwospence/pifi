@@ -175,7 +175,7 @@ const SHOTS: Shot[] = [
     ready: "Render invoices as PDF",
     prepare: async (page) => {
       await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
-      await page.keyboard.type("retry");
+      await page.getByPlaceholder("Search sessions, tasks, settings and actions").fill("retry");
       await page.waitForTimeout(500);
     },
   },
@@ -201,6 +201,8 @@ async function main() {
         stop: async () => {},
       } as Demo)
     : await startDemo();
+  // Every page reads the same moment, a moment after the demo was seeded.
+  const frozenAt = Date.now() + 1000;
   const only = process.argv.slice(2);
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
@@ -208,7 +210,7 @@ async function main() {
     for (const scheme of ["light", "dark"] as Scheme[]) {
       for (const shot of SHOTS) {
         if (only.length && !only.includes(shot.name)) continue;
-        const ctx = await context(browser, demo.url, demo.adminToken, shot.device, scheme);
+        const ctx = await context(browser, demo.url, demo.adminToken, shot.device, scheme, {}, frozenAt);
         const page = await ctx.newPage();
         await page.goto(shot.path(demo));
         await page

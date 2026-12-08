@@ -15,6 +15,8 @@ export async function context(
   device: Device,
   scheme: Scheme,
   extra: Parameters<Browser["newContext"]>[0] = {},
+  /** Freeze the page's clock at this time, so relative times ("now", "2m") do not depend on how long a capture takes. */
+  frozenAt?: number,
 ): Promise<BrowserContext> {
   const ctx = await browser.newContext({
     baseURL: url,
@@ -39,6 +41,7 @@ export async function context(
     data: { token: enrollment.token, name: "Site capture", kind: "browser" },
   });
   if (res.status() !== 201) throw new Error(`enroll failed: ${res.status()}`);
+  if (frozenAt !== undefined) await ctx.clock.setFixedTime(frozenAt);
   await ctx.addInitScript((css) => {
     document.addEventListener("DOMContentLoaded", () => {
       const style = document.createElement("style");
