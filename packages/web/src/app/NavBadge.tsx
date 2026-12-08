@@ -4,7 +4,10 @@ import { useNoticeCounts } from "../sync/notices";
 import { useAttentionCount } from "../sync/store";
 import { sessionsBadgeItems } from "./navigation";
 
-/** The count pill(s) on a navigation item: attention items, or waiting and finished sessions. */
+/**
+ * The count pill(s) on a navigation item: attention items, or waiting and finished sessions.
+ * Compact badges sit over an icon (and the bar's active pill), so they are filled, not tinted.
+ */
 export function NavBadge({
   kind,
   compact,
@@ -14,13 +17,13 @@ export function NavBadge({
   compact: boolean;
   className?: string;
 }) {
-  if (kind === "attention") return <AttentionBadge className={className} />;
+  if (kind === "attention") return <AttentionBadge compact={compact} className={className} />;
   return <SessionsBadge compact={compact} className={className} />;
 }
 
-function AttentionBadge({ className }: { className?: string }) {
+function AttentionBadge({ compact, className }: { compact: boolean; className?: string }) {
   const count = useAttentionCount();
-  return <CountBadge count={count} label="need attention" className={className} />;
+  return <CountBadge count={count} label="need attention" solid={compact} className={className} />;
 }
 
 function SessionsBadge({ compact, className }: { compact: boolean; className?: string }) {
@@ -29,7 +32,7 @@ function SessionsBadge({ compact, className }: { compact: boolean; className?: s
   return (
     <span className={cn("inline-flex gap-1", className)}>
       {items.map((i) => (
-        <CountBadge key={i.label} count={i.count} label={i.label} tone={i.tone} />
+        <CountBadge key={i.label} count={i.count} label={i.label} tone={i.tone} solid={compact} />
       ))}
     </span>
   );

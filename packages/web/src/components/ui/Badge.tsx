@@ -13,6 +13,17 @@ export const TONE_CLASSES: Record<Tone, string> = {
   accent: "bg-accent text-accent-fg border-transparent",
 };
 
+/** Filled variant, for badges overlaid on icons where a soft tint would wash out. */
+export const SOLID_TONE_CLASSES: Record<Tone, string> = {
+  neutral: "bg-muted text-bg border-transparent",
+  strong: "bg-text text-bg border-transparent",
+  info: "bg-info text-bg border-transparent",
+  success: "bg-success text-bg border-transparent",
+  warning: "bg-warning text-bg border-transparent",
+  danger: "bg-danger text-danger-fg border-transparent",
+  accent: "bg-accent text-accent-fg border-transparent",
+};
+
 /** Text colour for each tone (the Badge classes colour the background too). */
 export const TONE_TEXT: Record<Tone, string> = {
   neutral: "text-muted",
@@ -29,16 +40,18 @@ export interface BadgeProps {
   tone?: Tone;
   /** Accessible text when the visible content is terse (e.g. a count). */
   label?: string;
+  /** Fill with the tone's colour instead of tinting. */
+  solid?: boolean;
   className?: string;
 }
 
 /** Small pill for counts and tags. */
-export function Badge({ children, tone = "neutral", label, className }: BadgeProps) {
+export function Badge({ children, tone = "neutral", label, solid, className }: BadgeProps) {
   return (
     <span
       className={cn(
         "inline-flex min-w-5 items-center justify-center rounded-full border px-1.5 text-xs leading-5 font-medium tabular-nums",
-        TONE_CLASSES[tone],
+        (solid ? SOLID_TONE_CLASSES : TONE_CLASSES)[tone],
         className,
       )}
       title={label}
@@ -54,16 +67,18 @@ export function CountBadge({
   count,
   label,
   tone = "danger",
+  solid,
   className,
 }: {
   count: number;
   label: string;
   tone?: Tone;
+  solid?: boolean;
   className?: string;
 }) {
   if (count <= 0) return null;
   return (
-    <Badge tone={tone} label={`${count} ${label}`} className={className}>
+    <Badge tone={tone} solid={solid} label={`${count} ${label}`} className={className}>
       {count > 99 ? "99+" : count}
     </Badge>
   );
