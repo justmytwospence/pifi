@@ -26,6 +26,7 @@ export function DeviceSection() {
   const followUpMode = usePrefs((s) => s.followUpMode);
   const densityPref = usePrefs((s) => s.density);
   const density = useDensity();
+  const densityFit = usePrefs((s) => s.densityFit);
   const themeMode = usePrefs((s) => s.themeMode);
   const lightTheme = usePrefs((s) => s.lightTheme);
   const darkTheme = usePrefs((s) => s.darkTheme);
@@ -91,29 +92,34 @@ export function DeviceSection() {
                     Use this device's default
                   </TextLink>
                 )}
-                {coarse
-                  ? " On a touch screen, controls keep their touch size; density changes the reading text."
-                  : ""}
               </>
             }
             options={[
               {
                 value: "compact",
                 label: "Compact",
-                explanation: "Tighter spacing and smaller reading text, so more fits on screen.",
+                explanation:
+                  "Sessions take two lines and cards show their essentials, with smaller reading text, so more fits on screen. The default on phones.",
               },
               {
                 value: "standard",
                 label: "Standard",
-                explanation: "Balanced spacing. The default on desktop.",
+                explanation:
+                  "Adds each session's latest reply and each card's details. The default on larger screens.",
               },
               {
                 value: "comfortable",
                 label: "Comfortable",
                 explanation:
-                  "More room and larger reading text. The default on phones and tablets.",
+                  "Adds where sessions run, longer previews, task objectives and message times, with larger reading text.",
               },
             ]}
+          />
+          <SwitchRow
+            label="Use a roomier layout when everything fits"
+            description="Session lists and boards with room to spare show more about each item, and return to this density as they fill up. Conversations always use this density."
+            checked={densityFit}
+            onChange={(v) => setPref("densityFit", v)}
           />
         </div>
       </Card>

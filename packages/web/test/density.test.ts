@@ -25,7 +25,7 @@ describe("installDensity", () => {
     expect(root()).toBe("standard");
     matches = true;
     installDensity()();
-    expect(root()).toBe("comfortable");
+    expect(root()).toBe("compact");
   });
   it("follows later changes to the preference", () => {
     const dispose = installDensity();

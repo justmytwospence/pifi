@@ -33,6 +33,8 @@ export interface Prefs {
   sendWithEnter: boolean;
   /** Spacing and reading-text size; null follows the device (resolveDensity). */
   density: Density | null;
+  /** Lists and boards with room to spare use a roomier density than `density`. */
+  densityFit: boolean;
   /** Light, dark, or follow the device. */
   themeMode: ThemeMode;
   /** Theme id used when the appearance is light. */
@@ -74,12 +76,12 @@ function defaultSendWithEnter(): boolean {
   return window.matchMedia("(min-width: 768px) and (pointer: fine)").matches;
 }
 
-/** Media query under which an unset density is Comfortable: touch screens and phone widths. */
-export const COMFORTABLE_BY_DEFAULT = "(pointer: coarse), (max-width: 767px)";
+/** Media query under which an unset density is Compact: phone widths. */
+export const COMPACT_BY_DEFAULT = "(max-width: 767px)";
 
-/** The density in effect: the device's choice, else Comfortable on touch/phone and Standard elsewhere. */
-export function resolveDensity(pref: Density | null, comfortableByDefault: boolean): Density {
-  return pref ?? (comfortableByDefault ? "comfortable" : "standard");
+/** The density in effect: the device's choice, else Compact at phone widths and Standard elsewhere. */
+export function resolveDensity(pref: Density | null, compactByDefault: boolean): Density {
+  return pref ?? (compactByDefault ? "compact" : "standard");
 }
 
 /**
@@ -113,6 +115,7 @@ export const usePrefs = create<PrefsStore>()(
       railExpanded: false,
       sendWithEnter: defaultSendWithEnter(),
       density: null,
+      densityFit: true,
       themeMode: "system",
       lightTheme: "pifi-light",
       darkTheme: "pifi-dark",

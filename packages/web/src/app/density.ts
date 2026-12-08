@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { COMFORTABLE_BY_DEFAULT, type Density, resolveDensity, usePrefs } from "../prefs";
+import { COMPACT_BY_DEFAULT, type Density, resolveDensity, usePrefs } from "../prefs";
 
 function query(): MediaQueryList | undefined {
   return typeof window !== "undefined" && window.matchMedia
-    ? window.matchMedia(COMFORTABLE_BY_DEFAULT)
+    ? window.matchMedia(COMPACT_BY_DEFAULT)
     : undefined;
 }
 

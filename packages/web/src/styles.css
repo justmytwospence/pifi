@@ -91,9 +91,8 @@
 }
 
 /*
- * Density (Settings > This device). Reading text changes everywhere; on a mouse or trackpad
- * the spacing unit behind every p-, gap-, h- and size- utility scales too. Touch screens keep
- * it, so 44px targets stay 44px.
+ * Density (Settings > This device). Reading text follows it; lists and cards change what they
+ * show (components/ui/Reveal.tsx).
  */
 html[data-density="compact"] {
   --pifi-prose-size: 0.9375rem;
@@ -105,12 +104,36 @@ html[data-density="comfortable"] {
   --pifi-prose-leading: 1.65;
   --pifi-prose-gap: 0.95em;
 }
-@media (pointer: fine) {
-  html[data-density="compact"] {
-    --spacing: 0.21875rem;
-  }
-  html[data-density="comfortable"] {
-    --spacing: 0.28125rem;
+
+/* Reveal (components/ui/Reveal.tsx): content a list shows only at some densities. It stays
+   mounted, collapsed, so app/fitDensity.tsx can measure it. */
+.pifi-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+}
+.pifi-reveal[data-shown] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+.pifi-reveal-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+[data-density-animate] .pifi-reveal {
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.05, 0.7, 0.1, 1),
+    opacity 180ms ease-out,
+    visibility 0s linear 220ms;
+}
+[data-density-animate] .pifi-reveal[data-shown] {
+  transition-delay: 0s, 60ms, 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-density-animate] .pifi-reveal {
+    transition: none;
   }
 }
 

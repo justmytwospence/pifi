@@ -35,7 +35,7 @@ describe("resolveDensity", () => {
     expect(resolveDensity("comfortable", false)).toBe("comfortable");
   });
   it("defaults to Comfortable on touch and phones, Standard elsewhere", () => {
-    expect(resolveDensity(null, true)).toBe("comfortable");
+    expect(resolveDensity(null, true)).toBe("compact");
     expect(resolveDensity(null, false)).toBe("standard");
   });
 });
