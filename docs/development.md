@@ -92,6 +92,8 @@ Coordinators and hosts are upgraded independently, so the coordinator must keep 
 
 ## Releases
 
+Two things ride along with a release and cost the development loop nothing. `scripts/promote.sh` ends by listing features since the last release that changed no docs (`scripts/docs-drift.sh`), and a `v*` tag also runs `.github/workflows/site-capture.yml`, which regenerates the site's screenshots from the seeded demo and opens a pull request into `dev` with the ones that changed (see `site/README.md`).
+
 Pushing a `v*` tag publishes a public release and deploys nothing at home. Every promotion to `main` is released: bump the version on `dev`, promote, then tag `main`. It runs `.github/workflows/release.yml`:
 
 - **image:** builds the container on native linux/amd64 and linux/arm64 runners and publishes one multi-platform tag to GHCR;

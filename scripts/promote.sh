@@ -31,3 +31,4 @@ ssh "$NUC" "cd $HOMELAB && docker compose -f pifi/docker-compose.yaml pull -q pi
 REV=$(image_revision pifi-web-main)
 [ "$REV" = "$SHA" ] || { echo "pifi-web-main runs $REV, expected $SHA" >&2; exit 1; }
 echo "https://pifi.$DOMAIN serves main at ${SHA:0:7}. Tag vX.Y.Z only to publish a public release."
+scripts/docs-drift.sh || true
