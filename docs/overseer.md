@@ -2,6 +2,12 @@
 
 Ask PiFi is one Pi session that looks after all of your PiFi work at once. It belongs to no project, branch or worktree. It reads PiFi's own record of everything (projects, hosts, sessions, tasks, what needs you, dispatch, automations, branches that change the same files) and can read any session's recent transcript, but it never writes into a session: it acts only through PiFi.
 
+## Where to find it
+
+- **Ask** in the navigation rail on a computer, and in the tab bar on a phone, on every page: the page is `/ask`, with the conversation in the middle and what it is watching on the right (what is in play, what waits on you, what it listens for, your standing instructions, the host and what it cost today).
+- **The palette:** start a query with `?` (alone, it suggests questions for the page) and the answer shows in the palette, with this page's session or task as context. `Cmd+Enter` continues in the Ask page ([keyboard shortcuts](keyboard-shortcuts.md)).
+- **Branch overlaps:** it sees which branches change the same files ([the Board](board.md#branches-that-change-the-same-files)), so a morning digest can say "merge one before the other moves on".
+
 ## What it can do
 
 It has four tools and nothing else: no file, shell, extension, skill or MCP tools (its Pi starts with `--no-builtin-tools --no-extensions --no-skills --no-prompt-templates --exclude-tools mcp__*`, in a folder the host owns, `<host state dir>/overseer`).

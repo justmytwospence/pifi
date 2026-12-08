@@ -2,7 +2,7 @@
 
 From nothing to an agent you can answer from your phone, in five steps. Each step links to the guide with every option.
 
-You need Node 24 or newer, git, and [Pi](https://github.com/earendil-works/pi) 1.4 or 1.5 on your `PATH`, signed in to a model provider, on macOS or Linux.
+You need Node 24 or newer, git, and a [supported](compatibility.md) [Pi](https://github.com/earendil-works/pi) on your `PATH`, on macOS or Linux. Pi needs a model login on the machine that runs it: sign in with Pi itself, or later from the web app (Settings › Hosts › your host › Sign in to a model provider).
 
 ## 1. Install and start
 
@@ -23,7 +23,7 @@ Later, to run agents on more machines, run the coordinator as a server and enrol
 
 1. In Settings › Projects, connect GitHub and select repositories on GitHub. Choose a host and prepare a checkout, reviewing the location before reusing or cloning it.
 2. On Sessions, choose **New session**, pick the project and a branch, and write what you want done. A new branch gets its own git worktree inside the repository (`<repo>/.worktrees/<branch>`).
-3. Watch it work. When Pi or a plugin asks a question, it shows as a card; answer it there.
+3. Watch it work. When Pi or a plugin asks a question, it shows as a card; answer it there. The tabs beside the conversation show its changes, commit graph, files and pull request ([sessions](sessions.md)).
 
 Sessions, branches, scopes and the Board are explained in [the model](model.md). To bring in the GitHub issues assigned to you, add a [GitHub scope](scopes.md).
 
@@ -49,6 +49,8 @@ With the herdr plugin linked (`herdr plugin link <repo>/modules/herdr`), every h
 
 ## Next
 
+- [Features](features.md) and [the Board](board.md): what else there is, and how issues become branches.
+- [Ask PiFi](overseer.md): one session that watches all of it for you.
 - [The model](model.md): what work it is, where it runs, where you look at it.
 - [Deployment](deployment.md): an always-on server, reverse proxies, every setting.
 - [CLI](cli.md): every `pifi` command.
