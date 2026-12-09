@@ -773,3 +773,64 @@ describe("runSetup", () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 });
+
+describe("base resolution", () => {
+  let r: TempRepo;
+  let remote: string;
+  beforeEach(() => {
+    r = repo();
+    remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "origin", remote]);
+    git(r.path, ["push", "-q", "origin", "main"]);
+  });
+
+  /** Commit a file on main and push it, leaving the local main behind origin/main. */
+  function advanceRemoteMain(): void {
+    git(r.path, ["checkout", "-q", "-b", "scratch"]);
+    writeFileSync(join(r.path, "upstream.txt"), "u\n");
+    git(r.path, ["add", "upstream.txt"]);
+    git(r.path, ["commit", "-q", "-m", "test: upstream work"]);
+    git(r.path, ["push", "-q", "origin", "scratch:main"]);
+    git(r.path, ["checkout", "-q", "main"]);
+    git(r.path, ["branch", "-q", "-D", "scratch"]);
+    git(r.path, ["fetch", "-q", "origin"]);
+  }
+
+  it("measures a branch at origin/main against origin/main, not a stale local main", async () => {
+    advanceRemoteMain();
+    const { path } = await createWorktree(r.path, "feat/x", "main");
+    // The new branch starts at origin/main, without an upstream.
+    expect(git(path, ["rev-parse", "HEAD"]).trim()).toBe(
+      git(r.path, ["rev-parse", "origin/main"]).trim(),
+    );
+    expect(git(path, ["for-each-ref", "--format=%(upstream)", "refs/heads/feat/x"]).trim()).toBe(
+      "",
+    );
+    const diff = await diffWorkspace(path, "main", null);
+    expect(diff.files).toEqual([]);
+    expect(diff.base).toBe("main");
+    expect((await worktreeStatus(path, "main")).unmerged).toBe(false);
+  });
+
+  it("uses the local base when it is ahead of origin", async () => {
+    const { path } = await createWorktree(r.path, "feat/x", "main");
+    writeFileSync(join(r.path, "local.txt"), "l\n");
+    git(r.path, ["add", "local.txt"]);
+    git(r.path, ["commit", "-q", "-m", "test: unpushed base work"]);
+    git(path, ["merge", "-q", "--ff-only", "main"]);
+    expect((await diffWorkspace(path, "main", null)).files).toEqual([]);
+  });
+
+  it("uses the local branch without a remote", async () => {
+    git(r.path, ["remote", "remove", "origin"]);
+    const { path } = await createWorktree(r.path, "feat/x", "main");
+    writeFileSync(join(path, "mine.txt"), "m\n");
+    git(path, ["add", "mine.txt"]);
+    git(path, ["commit", "-q", "-m", "test: mine"]);
+    expect((await diffWorkspace(path, "main", null)).files.map((f) => f.path)).toEqual([
+      "mine.txt",
+    ]);
+    expect((await worktreeStatus(path, "main")).unmerged).toBe(true);
+  });
+});

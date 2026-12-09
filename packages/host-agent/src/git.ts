@@ -493,7 +493,10 @@ export async function createWorktree(
   if (known.code === 0) {
     await runGit(info.root, ["worktree", "add", "--", path, branch]);
   } else {
-    await runGit(info.root, ["worktree", "add", "-b", branch, "--", path, base]);
+    // Start from the freshest base: the remote one unless the local branch is ahead of it.
+    await runGit(info.root, ["fetch", "origin", "--", base], { allowFail: true });
+    const start = (await resolveBaseRef(info.root, base)) ?? base;
+    await runGit(info.root, ["worktree", "add", "--no-track", "-b", branch, "--", path, start]);
   }
 
   let created: string;
@@ -532,6 +535,35 @@ async function refResolves(cwd: string, ref: string): Promise<boolean> {
   return res.code === 0;
 }
 
+/**
+ * The ref a branch's base names: the remote-tracking `origin/<base>`, unless the local branch is
+ * strictly ahead of it (unpushed base work), so a stale local branch never inflates a diff. Falls
+ * back to whichever exists, then to `base` as git resolves it, else null.
+ */
+export async function resolveBaseRef(cwd: string, base: string): Promise<string | null> {
+  if (base === "" || base.startsWith("-")) return null;
+  const remote = `refs/remotes/origin/${base}`;
+  const local = `refs/heads/${base}`;
+  const [hasRemote, hasLocal] = await Promise.all([
+    refResolves(cwd, remote),
+    refResolves(cwd, local),
+  ]);
+  if (hasRemote && hasLocal) {
+    const ancestor = await runGit(cwd, ["merge-base", "--is-ancestor", remote, local], {
+      allowFail: true,
+    });
+    if (ancestor.code !== 0) return remote;
+    const [r, l] = await Promise.all([
+      runGit(cwd, ["rev-parse", "--verify", "--quiet", `${remote}^{commit}`], { allowFail: true }),
+      runGit(cwd, ["rev-parse", "--verify", "--quiet", `${local}^{commit}`], { allowFail: true }),
+    ]);
+    return r.stdout.trim() !== l.stdout.trim() ? local : remote;
+  }
+  if (hasRemote) return remote;
+  if (hasLocal) return local;
+  return (await refResolves(cwd, base)) ? base : null;
+}
+
 /** Dirty state, change count, upstream ahead/behind and whether HEAD has commits not in `base`. */
 export async function worktreeStatus(path: string, base: string | null): Promise<GitState> {
   const { stdout } = await runGit(path, ["status", "--porcelain=v2", "--branch", "-z"], {
@@ -558,8 +590,9 @@ export async function worktreeStatus(path: string, base: string | null): Promise
 
   const baseRef = base ?? (await inspectCheckout(path)).defaultBranch;
   let unmerged = false;
-  if (await refResolves(path, baseRef)) {
-    const cherry = await runGit(path, ["cherry", baseRef, "HEAD"], { allowFail: true });
+  const resolvedBase = await resolveBaseRef(path, baseRef);
+  if (resolvedBase !== null) {
+    const cherry = await runGit(path, ["cherry", resolvedBase, "HEAD"], { allowFail: true });
     unmerged = cherry.code === 0 && cherry.stdout.split("\n").some((l) => l.startsWith("+"));
   }
   const rev = await runGit(path, ["rev-parse", "--verify", "--quiet", "HEAD"], {
@@ -696,9 +729,9 @@ async function branchPoint(
   );
   const baseRef = base ?? (await inspectCheckout(top)).defaultBranch;
   let mergeBase: string;
-  const mb = (await refResolves(top, baseRef))
-    ? await runGit(top, ["merge-base", baseRef, "HEAD"], { allowFail: true })
-    : null;
+  const ref = await resolveBaseRef(top, baseRef);
+  const mb =
+    ref !== null ? await runGit(top, ["merge-base", ref, "HEAD"], { allowFail: true }) : null;
   if (mb && mb.code === 0 && mb.stdout.trim() !== "") mergeBase = mb.stdout.trim();
   else mergeBase = (await refResolves(top, "HEAD")) ? "HEAD" : EMPTY_TREE;
   return { top, baseRef, mergeBase };
@@ -948,7 +981,7 @@ export async function graphWorkspace(
       : [
           ...(headSha ? ["HEAD"] : []),
           ...(upstream && up ? [up] : []),
-          ...((await refResolves(top, baseRef)) ? [baseRef] : []),
+          ...(await resolveBaseRef(top, baseRef).then((ref) => (ref === null ? [] : [ref]))),
         ];
   if (starts.length === 0) return result([], [], false);
 
