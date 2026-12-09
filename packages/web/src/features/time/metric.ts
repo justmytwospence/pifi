@@ -1,3 +1,4 @@
+import type { LedgerTotals } from "@pifi/protocol";
 import { fmtHm, fmtUsd } from "./format";
 
 /** What the Overview's map is sized by and its table sorted by, picked on the headline numbers. */
@@ -63,3 +64,6 @@ export function softOf(m: Metric, a: Amounts, estimated: boolean): number {
 export function fmtMetric(m: Metric, v: number): string {
   return m === "cost" ? fmtUsd(v) : fmtHm(v);
 }
+
+export const attentionOf = (t: LedgerTotals, estimated: boolean) =>
+  t.attentionMs + (estimated ? t.estimatedAttentionMs : 0);

@@ -7,7 +7,7 @@ import { cn } from "../../lib/cn";
 import { useSyncStore } from "../../sync/store";
 import { ScopeSelect } from "../scopes/ScopeSelect";
 import { usePrefetchTime } from "./api";
-import { CostPage } from "./CostPage";
+import { Breakdown } from "./Breakdown";
 import { setGroupOrder } from "./colors";
 import { Efficiency } from "./Efficiency";
 import { useTimeHover } from "./hover";
@@ -16,15 +16,23 @@ import { EfficiencyMobile } from "./mobile/EfficiencyMobile";
 import { MobileHeader } from "./mobile/Header";
 import { OverviewMobile } from "./mobile/OverviewMobile";
 import { TimelineMobile } from "./mobile/TimelineMobile";
-import { Overview } from "./Overview";
 import { dayKey, isCurrent, label, RANGES, type RangeKind, shift } from "./range";
 import { TimelinePage } from "./TimelinePage";
 import { RANGE_LABELS, TABS, type Tab } from "./tabs";
 import { ProjectTile } from "./ui";
 import { useGroupLabel, useTimeState } from "./useTime";
 
+/** The old Cost page is the Breakdown measured in cost and grouped by model. */
+function CostRedirect() {
+  const { search } = useLocation();
+  const q = new URLSearchParams(search);
+  q.set("by", "cost");
+  q.set("g", "model");
+  return <Navigate to={{ pathname: "/time/breakdown", search: `?${q}` }} replace />;
+}
+
 /**
- * Time: where your attention, your agents' time and the model spend went. Four pages on one
+ * Time: where your attention, your agents' time and the model spend went. Three pages on one
  * surface; the range, scope and focused project live in the URL (docs/time.md).
  */
 export default function TimeView() {
@@ -45,7 +53,7 @@ export default function TimeView() {
     );
   }, [projects]);
   const tab: Tab =
-    TABS.find((t) => location.pathname.startsWith(`/time/${t.value}`))?.value ?? "overview";
+    TABS.find((t) => location.pathname.startsWith(`/time/${t.value}`))?.value ?? "breakdown";
   // A highlight belongs to the page it was made on.
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear on every page change
   useEffect(() => clearHover(null), [tab, clearHover]);
@@ -125,11 +133,21 @@ export default function TimeView() {
         </header>
       )}
       <Routes>
-        <Route index element={<Navigate to={to("overview")} replace />} />
+        <Route index element={<Navigate to={to("breakdown")} replace />} />
         <Route
-          path="overview"
-          element={mobile ? <OverviewMobile time={time} /> : <Overview time={time} />}
+          path="breakdown"
+          element={
+            mobile ? (
+              <>
+                <OverviewMobile time={time} />
+                <CostMobile time={time} />
+              </>
+            ) : (
+              <Breakdown time={time} />
+            )
+          }
         />
+        <Route path="overview" element={<Navigate to={to("/time/breakdown")} replace />} />
         <Route
           path="timeline"
           element={mobile ? <TimelineMobile time={time} /> : <TimelinePage time={time} />}
@@ -138,11 +156,8 @@ export default function TimeView() {
           path="efficiency"
           element={mobile ? <EfficiencyMobile time={time} /> : <Efficiency time={time} />}
         />
-        <Route
-          path="cost"
-          element={mobile ? <CostMobile time={time} /> : <CostPage time={time} />}
-        />
-        <Route path="*" element={<Navigate to={to("/time/overview")} replace />} />
+        <Route path="cost" element={<CostRedirect />} />
+        <Route path="*" element={<Navigate to={to("/time/breakdown")} replace />} />
       </Routes>
     </div>
   );

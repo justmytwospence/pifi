@@ -10,7 +10,7 @@ import { groupColor } from "../colors";
 import { useFlip } from "../flip";
 import { fmtDelta, fmtHm, fmtPct, fmtX, ratio } from "../format";
 import { Gate, NoHosts } from "../Gate";
-import { attentionOf } from "../Overview";
+import { attentionOf } from "../metric";
 import { INK, Key, MIX, Section, StatStrip } from "../ui";
 import { type TimeState, useGroupLabel, useHostName } from "../useTime";
 

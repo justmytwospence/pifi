@@ -11,7 +11,7 @@ import { effortColor, effortLabel, effortRank, MODEL_COLORS } from "./colors";
 import { fmtHm, fmtPct, fmtTokens, fmtUsd, ratio } from "./format";
 import { fresh, Gate, NoHosts } from "./Gate";
 import { useTimeHover } from "./hover";
-import { attentionOf } from "./Overview";
+import { attentionOf } from "./metric";
 import { BarCell, INK, Key, ProjectTile, Section, Stat, Stats, TABLE, TD, TH, TipRow } from "./ui";
 import { type TimeState, useGroupLabel } from "./useTime";
 

@@ -2,13 +2,13 @@ import type { LedgerSummary } from "@pifi/protocol";
 import { useMemo, useState } from "react";
 import { useSummary } from "../api";
 import { bucketLabels, bucketTitle } from "../buckets";
-import { cacheHit, modelLayers, Plans, tokensOf } from "../CostPage";
 import { RankBars } from "../charts/Lists";
 import { TimeBars } from "../charts/TimeBars";
 import { groupColor } from "../colors";
+import { cacheHit, modelLayers, Plans, tokensOf } from "../cost";
 import { fmtHm, fmtPct, fmtTokens, fmtUsd, ratio } from "../format";
 import { fresh, Gate, NoHosts } from "../Gate";
-import { attentionOf } from "../Overview";
+import { attentionOf } from "../metric";
 import { INK, Key, Section, Stat, Stats } from "../ui";
 import { type TimeState, useGroupLabel } from "../useTime";
 

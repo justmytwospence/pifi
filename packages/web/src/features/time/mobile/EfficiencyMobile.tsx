@@ -5,7 +5,7 @@ import { groupColor } from "../colors";
 import { EDGE_LABELS, EfficiencyStats, waiterRows } from "../Efficiency";
 import { fmtHm, fmtX } from "../format";
 import { fresh, Gate, NoHosts } from "../Gate";
-import { attentionOf } from "../Overview";
+import { attentionOf } from "../metric";
 import { INK, Key, Section } from "../ui";
 import { type TimeState, useGroupLabel } from "../useTime";
 

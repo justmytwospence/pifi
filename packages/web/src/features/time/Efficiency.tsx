@@ -9,7 +9,7 @@ import { groupColor } from "./colors";
 import { fmtHm, fmtLeverage, fmtPct, fmtUsd, ratio } from "./format";
 import { fresh, Gate, NoHosts } from "./Gate";
 import { useTimeHover } from "./hover";
-import { attentionOf } from "./Overview";
+import { attentionOf } from "./metric";
 import { INK, Key, Section, Stat, Stats, TipRow } from "./ui";
 import { type TimeState, useGroupLabel } from "./useTime";
 

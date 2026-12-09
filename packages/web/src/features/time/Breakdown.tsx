@@ -1,4 +1,4 @@
-import type { LedgerSessionRow, LedgerSummary, LedgerTotals } from "@pifi/protocol";
+import type { LedgerSessionRow, LedgerSummary } from "@pifi/protocol";
 import { ArrowLeft, ChevronRight, ExternalLink, GanttChart, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -17,6 +17,7 @@ import { useTimeHover } from "./hover";
 import {
   type Amounts,
   addAmounts,
+  attentionOf,
   fmtMetric,
   METRIC_NAME,
   type Metric,
@@ -67,19 +68,16 @@ interface Readout {
   agDetail: ReactNode;
 }
 
-export const attentionOf = (t: LedgerTotals, estimated: boolean) =>
-  t.attentionMs + (estimated ? t.estimatedAttentionMs : 0);
-
-export function Overview({ time }: { time: TimeState }) {
+export function Breakdown({ time }: { time: TimeState }) {
   const res = useSummary(time.bounds, time.scopeId);
   return (
     <Gate res={res} label="time">
-      {(s) => <OverviewBody s={s} time={time} />}
+      {(s) => <BreakdownBody s={s} time={time} />}
     </Gate>
   );
 }
 
-export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState }) {
+export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }) {
   const label = useGroupLabel();
   const hostName = useHostName();
   const navigate = useNavigate();

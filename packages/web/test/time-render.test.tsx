@@ -3,10 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { projectInitials } from "../src/components/ui/ProjectAvatar";
-import { EffortMatrix, effortLayers, modelLayers } from "../src/features/time/CostPage";
+import { BreakdownBody } from "../src/features/time/Breakdown";
+import { EffortMatrix, effortLayers, modelLayers } from "../src/features/time/cost";
 import { NoHosts } from "../src/features/time/Gate";
 import { OverviewMobileBody } from "../src/features/time/mobile/OverviewMobile";
-import { OverviewBody } from "../src/features/time/Overview";
 import { boundsFor } from "../src/features/time/range";
 import { areaPath } from "../src/features/time/timeline/DayChart";
 import { angleOf, arcPath, hitDial, polar } from "../src/features/time/timeline/dialGeometry";
@@ -93,11 +93,11 @@ const time = (over: Partial<TimeState> = {}): TimeState =>
 const render = (hosts: string[], over: Partial<TimeState> = {}) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <OverviewBody s={summary(hosts)} time={time(over)} />
+      <BreakdownBody s={summary(hosts)} time={time(over)} />
     </MemoryRouter>,
   );
 
-describe("Time overview", () => {
+describe("Time breakdown", () => {
   it("shows the five headline numbers and one row per project", () => {
     const html = render(["h1"]);
     expect(html).toContain("21h 40m");
