@@ -1,8 +1,8 @@
 import type { Automation } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
-import { canWorkOnProject } from "../work-projects.js";
 import { cronFor, nextOccurrences } from "./describe.js";
 import type { AutomationService } from "./service.js";
+import { automationProjects } from "./targets.js";
 
 /** An occurrence older than this when evaluated counts as missed. */
 export const MISSED_AFTER_MS = 120_000;
@@ -104,7 +104,7 @@ export class Scheduler {
     const { store } = this.ctx;
     store.tx(() => {
       const a = store.automations.get(automationId);
-      if (!a?.enabled || !canWorkOnProject(this.ctx, a.projectId)) return;
+      if (!a?.enabled || automationProjects(this.ctx, a).length === 0) return;
       const from = new Date(a.lastEvaluatedAt ?? a.createdAt);
       if (now <= from) return;
       const due = enumerate(a, from, now);

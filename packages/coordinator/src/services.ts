@@ -4,6 +4,7 @@ import type { SessionOutcomeService } from "./agents/session-outcomes.js";
 import type { NotificationReconciler } from "./attention/notifications.js";
 import type { Scheduler } from "./automations/scheduler.js";
 import type { AutomationService } from "./automations/service.js";
+import type { AutomationEngine } from "./automations/work/engine.js";
 import type { CacheAlertService } from "./cache-alerts.js";
 import type { CheckoutProvisionService } from "./checkout-provision.js";
 import type { CoordinatorContext } from "./context.js";
@@ -33,6 +34,7 @@ export interface BuiltinServices {
   runs: RunsService;
   automations: AutomationService;
   scheduler: Scheduler;
+  automationEngine: AutomationEngine;
   push: PushService;
   notifications: NotificationReconciler;
   catalog: ProjectCatalog;

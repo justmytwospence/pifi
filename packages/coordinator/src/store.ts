@@ -4,6 +4,7 @@ import {
   type AdapterInfo,
   type AttentionItem,
   type Automation,
+  type AutomationItem,
   type Checkout,
   type Client,
   type Device,
@@ -253,6 +254,7 @@ export class Store {
   readonly runs: JsonRepo<Run>;
   readonly automations: JsonRepo<Automation>;
   readonly occurrences: JsonRepo<Occurrence>;
+  readonly automationItems: JsonRepo<AutomationItem>;
   readonly attention: JsonRepo<AttentionItem>;
 
   private depth = 0;
@@ -411,6 +413,21 @@ export class Store {
       "Occurrence",
       { automation_id: (o) => o.automationId, state: (o) => o.state, task_id: (o) => o.taskId },
       { key: (o) => o.key, created_at: (o) => o.createdAt },
+    );
+    this.automationItems = new JsonRepo<AutomationItem>(
+      st,
+      "automation_items",
+      "AutomationItem",
+      {
+        automation_id: (i) => i.automationId,
+        key: (i) => i.key,
+        attempt: (i) => i.attempt,
+        project_id: (i) => i.projectId,
+        task_id: (i) => i.taskId,
+        state: (i) => i.state,
+        updated_at: (i) => i.updatedAt,
+      },
+      { created_at: (i) => i.createdAt },
     );
     this.attention = new JsonRepo<AttentionItem>(
       st,

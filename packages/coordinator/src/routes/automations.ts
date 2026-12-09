@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { AutomationInput, type AutomationView, newId, PiFiError } from "@pifi/protocol";
+import {
+  AutomationInput,
+  type AutomationView,
+  newId,
+  PiFiError,
+  UpdateAutomationsSettings,
+} from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { filtersMatch } from "../automations/service.js";
@@ -9,6 +15,11 @@ import { requireService } from "../services.js";
 
 const ListQuery = z.object({ projectId: z.string().optional() });
 const HistoryQuery = z.object({ limit: z.coerce.number().int().min(1).max(1000).default(100) });
+const ItemsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).default(200) });
+const ActivityQuery = z.object({
+  since: z.string().datetime({ offset: true }).optional(),
+  automationId: z.string().optional(),
+});
 /** Webhook bodies are capped at 256 KB. */
 export const WEBHOOK_BODY_LIMIT = 256 * 1024;
 
@@ -35,6 +46,31 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
     return reply.code(201).send(view(a.id));
   });
 
+  const engine = () => requireService(ctx, "automationEngine");
+
+  /** What automations took on, across all of them (default: the last 24 hours plus open work). */
+  app.get("/api/automations/activity", async (req) => {
+    const q = parse(ActivityQuery, req.query, "query");
+    const since = q.since ?? new Date(store.now().getTime() - 24 * 3_600_000).toISOString();
+    return engine().activity({ since, automationId: q.automationId });
+  });
+
+  app.get("/api/settings/automations", async () => engine().settings());
+  app.put("/api/settings/automations", async (req) =>
+    engine().updateSettings(parse(UpdateAutomationsSettings, req.body)),
+  );
+
+  app.post("/api/automations/items/:id/retry", async (req) => {
+    await engine().retryItem(idOf(req));
+    return { ok: true };
+  });
+
+  app.get("/api/automations/:id/items", async (req) => {
+    const q = parse(ItemsQuery, req.query, "query");
+    store.automations.require(idOf(req));
+    return engine().items(idOf(req), q.limit);
+  });
+
   app.get("/api/automations/:id", async (req) => view(idOf(req)));
 
   app.patch("/api/automations/:id", async (req) => {
@@ -57,7 +93,7 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
 
   /** Preview an unsaved draft (editor "Preview resulting task"). */
   app.post("/api/automations/preview", async (req) => {
-    const input = validated(req.body);
+    const input = svc().normalize(validated(req.body));
     const now = store.nowIso();
     return svc().preview({
       id: "aut_preview",

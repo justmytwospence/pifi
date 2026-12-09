@@ -1,6 +1,7 @@
 import { isInputAttentionReason, type Overview, type ReadOverview } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { listOverlaps } from "../overlaps.js";
+import { getService } from "../services.js";
 
 const MAX_SESSIONS = 200;
 const MAX_TASKS = 200;
@@ -78,6 +79,7 @@ export function buildOverview(ctx: CoordinatorContext, args: ReadOverview): Over
       files: o.files,
       conflicts: o.conflicts ?? null,
     })),
+    activity: args.projectId ? undefined : getService(ctx, "automationEngine")?.overviewBlock(),
     generatedAt: store.nowIso(),
   };
 }
@@ -106,6 +108,18 @@ export function overviewSummary(o: Overview): string {
         : `(${ov.files.slice(0, 5).join(", ")})`;
       lines.push(
         `- ${names.get(ov.projectId) ?? ov.projectId}: ${ov.branches[0]} and ${ov.branches[1]} ${what}`,
+      );
+    }
+  }
+  const act = o.activity;
+  if (act?.items.length) {
+    const n = (g: string) => act.counts[g] ?? 0;
+    lines.push(
+      `Automations in the last day: ${n("ready")} ready to review, ${n("needs_you")} need Spencer, ${n("held")} held, ${n("failed")} failed.`,
+    );
+    for (const i of act.items) {
+      lines.push(
+        `- ${i.state}: ${i.automation}, ${i.project}, ${i.title}${i.link ? ` (${i.link})` : ""}`,
       );
     }
   }

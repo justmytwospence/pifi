@@ -1,6 +1,7 @@
 import {
   DiscoveredWorktree,
   issueAuthority,
+  issueSlug,
   type OpenIssueRequest,
   PiFiError,
   parseRepoIdentity,
@@ -23,12 +24,7 @@ import { worktreeDirOf } from "./workspaces.js";
 
 /** Branch name for "Start work": `<number>-<slug of the title>`. */
 export function issueBranch(number: number, title: string): string {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
+  const slug = issueSlug(title);
   return slug ? `${number}-${slug}` : String(number);
 }
 
@@ -181,6 +177,34 @@ export class IssueWorkService {
         store.putIssue({ ...row, branch, workspaceId, updatedAt: store.nowIso() });
       }
     }
+  }
+
+  /**
+   * Link an issue to a branch PiFi works on locally (nothing on GitHub yet): its tracked rows and
+   * the repository inventory then show the branch. A GitHub-confirmed link is never replaced.
+   */
+  linkLocal(
+    projectId: string,
+    issue: { nodeId: string; number: number; title: string; url: string },
+    branch: string,
+    workspaceId: string | null = null,
+  ): void {
+    const { store } = this.ctx;
+    store.tx(() => {
+      if (store.getIssueWork(projectId, issue.nodeId)?.remote) return;
+      store.putIssueWork({
+        projectId,
+        nodeId: issue.nodeId,
+        number: issue.number,
+        title: issue.title,
+        url: issue.url,
+        branch,
+        remote: false,
+        workspaceId,
+        pendingSessionId: null,
+      });
+      this.projectLink(projectId, issue.nodeId, branch, workspaceId);
+    });
   }
 
   private persist(

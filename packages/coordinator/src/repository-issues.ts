@@ -68,7 +68,22 @@ export class RepositoryIssuesService {
     };
   }
 
-  async page(projectId: string, after?: string): Promise<RepoIssuesPage> {
+  /** The project's GitHub connection and the account it acts as. */
+  connection(projectId: string): {
+    connectionId: string;
+    repository: string;
+    account: string | null;
+  } {
+    const { repository, connectionId } = this.connectionLocator(projectId, "repoIssuesPage");
+    const account = requireService(this.ctx, "catalog").resolveConnection(connectionId).account;
+    return { connectionId, repository, account: account || null };
+  }
+
+  async page(
+    projectId: string,
+    after?: string,
+    opts: { detail?: boolean } = {},
+  ): Promise<RepoIssuesPage> {
     const { repository, connectionId, provider } = this.connectionLocator(
       projectId,
       "repoIssuesPage",
@@ -76,6 +91,7 @@ export class RepositoryIssuesService {
     const raw = await provider.repoIssuesPage!(connectionId, {
       repository,
       ...(after ? { after } : {}),
+      ...(opts.detail ? { detail: true } : {}),
     });
     this.verify(projectId, repository);
     const page = RepoIssuesPageResult.parse(raw);

@@ -2,12 +2,14 @@ import {
   type Automation,
   AutomationInput,
   type AutomationPreview,
+  automationWork,
   deliveryOf,
   newId,
   type Occurrence,
   type OccurrenceState,
   PiFiError,
   type Task,
+  usesItems,
 } from "@pifi/protocol";
 import { newToken, safeEqualHex, sha256 } from "../auth.js";
 import type { CoordinatorContext } from "../context.js";
@@ -24,6 +26,7 @@ import {
   validateTrigger,
   zoneOf,
 } from "./describe.js";
+import { automationProjects } from "./targets.js";
 
 /** Payload substitutions are capped at this many characters in total. */
 export const PAYLOAD_RENDER_CAP = 24_000;
@@ -33,6 +36,9 @@ export interface TemplateVars {
   time: string;
   occurrence: string;
   payload: unknown;
+  /** Automation items: the item (`{{item.title}}`, `{{item.url}}`, ...) and its project. */
+  item?: Record<string, unknown>;
+  project?: Record<string, unknown>;
 }
 
 export interface Rendered {
@@ -104,8 +110,14 @@ export function makeRenderer(vars: TemplateVars): (template: string) => string {
       if (name === "date") return vars.date;
       if (name === "time") return vars.time;
       if (name === "occurrence") return vars.occurrence;
-      if (name === "payload" || name.startsWith("payload.")) {
-        const v = name === "payload" ? vars.payload : getPath(vars.payload, name.slice(8));
+      const [root] = name.split(".", 1);
+      if (
+        root === "payload" ||
+        (root === "item" && vars.item) ||
+        (root === "project" && vars.project)
+      ) {
+        const obj = root === "payload" ? vars.payload : root === "item" ? vars.item : vars.project;
+        const v = name === root ? obj : getPath(obj, name.slice(root!.length + 1));
         let s = v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v);
         if (s.length > budget) s = s.slice(0, Math.max(0, budget));
         budget -= s.length;
@@ -152,13 +164,44 @@ export class AutomationService {
 
   // ---- CRUD ------------------------------------------------------------------------------
 
-  private validate(input: AutomationInput): void {
+  /**
+   * Check an input and resolve its target: an automation that works through items in several
+   * projects keeps its first target project in `projectId` (COMPAT(automation-targets)).
+   */
+  normalize(input: AutomationInput): AutomationInput {
     const { store } = this.ctx;
-    store.projects.require(input.projectId);
     if (input.hostId) store.hosts.require(input.hostId);
     if (input.profileId) store.profiles.require(input.profileId);
     if (input.trigger.kind === "dependency") store.tasks.require(input.trigger.taskId);
     validateTrigger(input.trigger);
+    if (!usesItems(input)) {
+      store.projects.require(input.projectId);
+      return input;
+    }
+    const bad = (m: string): never => {
+      throw new PiFiError("invalid_request", m);
+    };
+    if (input.mode !== "fresh" || input.overlap !== "skip") {
+      bad("Automations that work through items always start fresh work");
+    }
+    if (!input.completion.requireHumanReview) bad("Items always stop for review");
+    if (input.source.kind === "issues") {
+      if (input.trigger.kind !== "manual") {
+        bad(
+          "An automation that watches issues runs when issues are opted in; its trigger must be Manual",
+        );
+      }
+      if (input.filters.length > 0 || input.groupingKey !== null) {
+        bad("An automation that watches issues has no payload filters or grouping key");
+      }
+    }
+    const target = input.target;
+    if (target.kind === "projects") for (const id of target.projectIds) store.projects.require(id);
+    if (target.kind === "scope") store.scopes.require(target.scopeId);
+    if (target.kind === "project") store.projects.require(input.projectId);
+    const projects = automationProjects(this.ctx, input);
+    if (projects.length === 0) bad("The target has no projects");
+    return target.kind === "project" ? input : { ...input, projectId: projects[0]!.id };
   }
 
   private nextAt(a: Pick<Automation, "trigger" | "enabled">, after: Date): string | null {
@@ -167,9 +210,9 @@ export class AutomationService {
   }
 
   create(raw: unknown): Automation {
-    const input = parse(AutomationInput, raw);
-    requireWorkProject(this.ctx, input.projectId);
-    this.validate(input);
+    const parsed = parse(AutomationInput, raw);
+    if (parsed.target.kind === "project") requireWorkProject(this.ctx, parsed.projectId);
+    const input = this.normalize(parsed);
     const { store } = this.ctx;
     const now = store.now();
     const iso = now.toISOString();
@@ -202,11 +245,14 @@ export class AutomationService {
         updatedAt: _u,
         ...base
       } = cur;
-      const input = parse(AutomationInput, { ...base, ...patch });
-      if (input.projectId !== cur.projectId || (input.enabled && !cur.enabled)) {
-        requireWorkProject(this.ctx, input.projectId);
+      const parsed = parse(AutomationInput, { ...base, ...patch });
+      if (
+        parsed.target.kind === "project" &&
+        (parsed.projectId !== cur.projectId || (parsed.enabled && !cur.enabled))
+      ) {
+        requireWorkProject(this.ctx, parsed.projectId);
       }
-      this.validate(input);
+      const input = this.normalize(parsed);
       const now = store.now();
       const restart =
         JSON.stringify(input.trigger) !== JSON.stringify(cur.trigger) ||
@@ -228,6 +274,7 @@ export class AutomationService {
       const a = store.automations.require(id);
       store.automations.delete(id);
       store.st.get("DELETE FROM occurrences WHERE automation_id = ?").run(id);
+      store.st.get("DELETE FROM automation_items WHERE automation_id = ?").run(id);
       store.appendEvent("automation.deleted", { projectId: a.projectId }, { id });
     });
   }
@@ -257,10 +304,26 @@ export class AutomationService {
   }
 
   describe(a: Automation): string {
-    return describeTrigger(a.trigger, (id) => this.ctx.store.tasks.get(id)?.title);
+    const w = automationWork(a);
+    if (w.source.kind === "issues") {
+      const hours = w.limits.activeHours;
+      return `When an issue is opted in (checked every ${w.source.pollMinutes} min)${hours ? `, ${hours.start}-${hours.end}` : ""}`;
+    }
+    const trigger = describeTrigger(a.trigger, (id) => this.ctx.store.tasks.get(id)?.title);
+    if (w.target.kind === "project") return trigger;
+    const n = automationProjects(this.ctx, a).length;
+    return `${trigger} in ${n} project${n === 1 ? "" : "s"}`;
   }
 
-  preview(a: Automation): AutomationPreview {
+  async preview(a: Automation): Promise<AutomationPreview> {
+    const base = this.previewTask(a);
+    if (!usesItems(a)) return base;
+    const engine = getService(this.ctx, "automationEngine");
+    if (!engine) return base;
+    return { ...base, ...(await engine.preview(a)) };
+  }
+
+  private previewTask(a: Automation): AutomationPreview {
     const now = this.ctx.store.now();
     const { date, time } = dateTimeIn(now, zoneOf(a));
     const r = renderTemplate(a, { date, time, occurrence: "preview", payload: {} });
@@ -309,7 +372,40 @@ export class AutomationService {
         };
       }
       const a = store.automations.require(automationId);
-      requireWorkProject(this.ctx, a.projectId);
+      if (usesItems(a) && !input.record) {
+        // Items: selection runs after commit; the occurrence records the firing.
+        const occ: Occurrence = {
+          id: newId("occ"),
+          automationId,
+          key: input.key,
+          scheduledFor: input.scheduledFor,
+          state: "fired",
+          taskId: null,
+          reason: automationWork(a).source.kind === "issues" ? "Checked for work" : null,
+          outcome: null,
+          createdAt: store.nowIso(),
+        };
+        if (!store.insertOccurrence(occ)) {
+          throw new PiFiError("conflict", "Occurrence already recorded");
+        }
+        const at = input.scheduledFor ? new Date(input.scheduledFor) : store.now();
+        const { date, time } = dateTimeIn(at, zoneOf(a));
+        const vars: TemplateVars = {
+          date,
+          time,
+          occurrence: input.scheduledFor ?? input.key,
+          payload: input.payload ?? {},
+        };
+        store.afterCommit(() =>
+          getService(this.ctx, "automationEngine")?.onFired(a.id, occ.id, vars),
+        );
+        const latest = store.automations.require(automationId);
+        if (latest.lastOutcome !== "Fired") {
+          store.putAutomation({ ...latest, lastOutcome: "Fired", updatedAt: store.nowIso() });
+        }
+        return { occurrence: occ, task: null, duplicate: false };
+      }
+      if (!usesItems(a)) requireWorkProject(this.ctx, a.projectId);
       const now = store.now();
       const occ: Occurrence = {
         id: newId("occ"),

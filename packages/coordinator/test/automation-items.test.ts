@@ -1,0 +1,702 @@
+// @module-tag slow
+import type { AutomationItem, HostCommand, SyncedIssue, Task } from "@pifi/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
+import { afterEach, describe, expect, it } from "vitest";
+import { requireService } from "../src/index.js";
+import { buildOverview, overviewSummary } from "../src/overseer/overview.js";
+import { putTaskState, saveRun } from "../src/tasks/common.js";
+import { until } from "./helpers.js";
+import {
+  cleanupHarness,
+  commandsOf,
+  type Harness,
+  setupHarness,
+  task,
+  untilRun,
+} from "./task-helpers.js";
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await cleanupHarness(h);
+  h = undefined;
+});
+
+const HEAD = "c".repeat(40);
+
+function issue(n: number, over: Partial<SyncedIssue> = {}): SyncedIssue {
+  return {
+    itemId: `I_${n}`,
+    repository: "me/app",
+    number: n,
+    title: `Issue ${n}`,
+    url: `https://github.com/me/app/issues/${n}`,
+    assignees: [],
+    branches: [],
+    pullRequest: null,
+    board: null,
+    status: "Todo",
+    labels: [],
+    ...over,
+  };
+}
+
+interface World {
+  issues: SyncedIssue[];
+  bodies: Record<number, string>;
+  prs: { head: string; title: string; body: string; draft: boolean }[];
+  prState: "OPEN" | "MERGED" | "CLOSED";
+  git: { dirty: boolean; unmerged: boolean };
+  pushes: number;
+  pushFails: boolean;
+  diffFiles: string[];
+}
+
+async function setup(opts: { push?: boolean } = {}) {
+  const world: World = {
+    issues: [],
+    bodies: {},
+    prs: [],
+    prState: "OPEN",
+    git: { dirty: false, unmerged: true },
+    pushes: 0,
+    pushFails: false,
+    diffFiles: ["src/a.ts"],
+  };
+  const provider = new FakeRepositoryProvider(
+    () => [fixtureRepository("me", "app")],
+    "github.com",
+    "pifi-fixture",
+    {
+      repoIssuesPage: () => ({ items: world.issues, nextCursor: null }),
+      describeIssue: (_c, input) => ({
+        body: world.bodies[input.number] ?? "Do the thing",
+        truncated: false,
+      }),
+      createPullRequest: (_c, input) => {
+        world.prs.push(input);
+        return {
+          number: 42,
+          url: "https://github.com/me/app/pull/42",
+          draft: input.draft,
+          existing: false,
+        };
+      },
+      prView: (_c, input) => {
+        const now = new Date().toISOString();
+        return {
+          github: { available: true, reason: null },
+          snapshot: {
+            repository: input.repository,
+            headRepository: input.repository,
+            branch: input.branch,
+            fetchedAt: now,
+            attemptedAt: now,
+            status: "ready",
+            reason: null,
+            pullRequest: {
+              number: 42,
+              url: "https://github.com/me/app/pull/42",
+              title: "t",
+              state: world.prState,
+              isDraft: true,
+              headRefName: input.branch,
+              headRefOid: HEAD,
+              headRepository: input.repository,
+              baseRefName: "main",
+              mergeable: "MERGEABLE",
+              mergeStateStatus: "CLEAN",
+              reviewDecision: null,
+              mergeQueueEnabled: false,
+              inMergeQueue: false,
+              autoMergeEnabled: false,
+              squashMergeAllowed: true,
+            },
+            checks: [],
+            checksComplete: true,
+            threads: [],
+            threadsComplete: true,
+            truncated: false,
+          },
+        } as never;
+      },
+    },
+  );
+  h = await setupHarness({ coordinator: { repositoryProvider: provider } });
+  if (opts.push) {
+    await h.host.close();
+    await h.host.open({
+      features: [
+        "agentRequests.v1",
+        "policies.v1",
+        "trackers.v1",
+        "gitLog.v1",
+        "gitGraph.v1",
+        "fileIndex.v1",
+        "workspace.push.v1",
+      ],
+    });
+  }
+  await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { automationEnabled: true });
+  h.override = (cmd: HostCommand) => {
+    if (cmd.type === "workspace.status") {
+      return {
+        path: cmd.path,
+        git: { ...world.git, changedFiles: 1, ahead: 1, behind: 0, head: HEAD },
+      };
+    }
+    if (cmd.type === "workspace.diff") {
+      return {
+        base: "main",
+        files: world.diffFiles.map((p) => ({
+          path: p,
+          oldPath: null,
+          added: 1,
+          deleted: 0,
+          status: "modified",
+        })),
+        patch: null,
+      };
+    }
+    if (cmd.type === "workspace.push") {
+      world.pushes++;
+      if (world.pushFails) return { __error: { code: "conflict", message: "rejected" } };
+      return { head: HEAD, branch: cmd.branch };
+    }
+    return undefined;
+  };
+  return { h, world };
+}
+
+const base = {
+  name: "Issues",
+  trigger: { kind: "manual" },
+  template: { title: "{{item.title}}", objective: "", acceptanceCriteria: [], priority: 2 },
+  source: { kind: "issues", statuses: ["Todo"] },
+  recipe: { kind: "staged" },
+};
+
+async function automation(h: Harness, body: Record<string, unknown> = {}) {
+  const r = await h.t.admin("POST", "/api/automations", {
+    projectId: h.project.id,
+    ...base,
+    ...body,
+  });
+  if (r.status !== 201) throw new Error(JSON.stringify(r.body));
+  return r.body;
+}
+
+const engine = (h: Harness) => requireService(h.t.c.ctx, "automationEngine");
+const items = (h: Harness, id: string) =>
+  h.t.c.store.automationItems.list("automation_id = ?", [id], "created_at, rowid");
+const itemOf = (h: Harness, id: string) => h.t.c.store.automationItems.require(id);
+
+async function untilItem(h: Harness, id: string, pred: (i: AutomationItem) => boolean) {
+  await until(() => pred(itemOf(h, id)), 5000);
+  return itemOf(h, id);
+}
+
+/** Finish the task's current run under automation and put it in Review with a reply. */
+function review(h: Harness, taskId: string, text: string) {
+  const { store } = h.t.c;
+  const ctx = h.t.c.ctx;
+  store.tx(() => {
+    const t = store.tasks.require(taskId);
+    const session = store.sessions.require(t.sessionId!);
+    store.putSession({ ...session, runtime: "idle", lastAssistantText: text });
+    const run = store.runs.require(t.currentRunId!);
+    saveRun(ctx, run, {
+      state: "succeeded",
+      controlMode: "automation",
+      outcome: { kind: "review", summary: "Ready for review" },
+    });
+    putTaskState(ctx, store.tasks.require(taskId), "review", { blocked: null });
+  });
+}
+
+/** Poll, start, and wait for the item's task to launch. */
+async function started(
+  h: Harness,
+  automationId: string,
+): Promise<{ item: AutomationItem; t: Task }> {
+  await engine(h).tick();
+  const item = items(h, automationId).find((i) => i.state === "running");
+  if (!item) throw new Error(JSON.stringify(items(h, automationId)));
+  // The launch reached the host (the run is running), not just recorded.
+  await untilRun(h, item.taskId!, "running");
+  return { item: itemOf(h, item.id), t: task(h, item.taskId!) };
+}
+
+describe("automation items", () => {
+  it("validates automations that work through items", async () => {
+    const { h } = await setup();
+    const bad = async (body: Record<string, unknown>, message: RegExp) => {
+      const r = await h.t.admin("POST", "/api/automations", {
+        projectId: h.project.id,
+        ...base,
+        ...body,
+      });
+      expect(r.status).toBe(400);
+      expect(r.body.error.message).toMatch(message);
+    };
+    await bad({ mode: "continue", groupingKey: "x" }, /always start fresh/);
+    await bad({ completion: { checks: null, requireHumanReview: false } }, /stop for review/);
+    await bad(
+      { trigger: { kind: "cron", expr: "0 * * * *", timezone: "UTC" } },
+      /trigger must be Manual/,
+    );
+    const scope = await h.t.admin("POST", "/api/scopes", {
+      name: "work",
+      mode: "all",
+      projectIds: [h.project.id],
+    });
+    const a = await automation(h, {
+      projectId: "anything",
+      target: { kind: "scope", scopeId: scope.body.id },
+    });
+    expect(a.projectId).toBe(h.project.id);
+    expect(a.summary).toBe("When an issue is opted in (checked every 15 min)");
+    // An automation without the new parts still makes one task per occurrence.
+    const plain = await h.t.admin("POST", "/api/automations", {
+      name: "Plain",
+      projectId: h.project.id,
+      trigger: { kind: "manual" },
+      template: { title: "T", objective: "", acceptanceCriteria: [], priority: 2 },
+    });
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    const run = await h.t.admin("POST", `/api/automations/${plain.body.id}/run`, {});
+    expect(run.body.task.title).toBe("T");
+  });
+
+  it("polls opted-in issues, holds some and drops those that leave", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [
+      issue(1),
+      issue(2, { labels: ["wontfix"] }),
+      issue(3),
+      issue(4, { status: "Backlog" }),
+      issue(5, { branches: ["5-x"] }),
+    ];
+    world.bodies[3] = "Launch milestone. Not code, so no branch.";
+    const a = await automation(h, {
+      source: { kind: "issues", statuses: ["todo"], skipLabels: ["wontfix"] },
+    });
+    await engine(h).tick();
+    const byNumber = (n: number) =>
+      items(h, a.id).find((i) => i.subject.kind === "issue" && i.subject.number === n);
+    expect(byNumber(1)?.state).toBe("queued");
+    expect(byNumber(1)?.waitReason?.code).toBe("dispatch_paused");
+    expect(byNumber(2)).toMatchObject({ state: "held", hold: { code: "skip_label" } });
+    expect(byNumber(3)).toMatchObject({ state: "held", hold: { code: "not_code" } });
+    expect(byNumber(4)).toBeUndefined();
+    expect(byNumber(5)).toBeUndefined();
+    // Not due again yet.
+    world.issues = [issue(2, { labels: ["wontfix"] }), issue(3)];
+    await engine(h).tick();
+    expect(byNumber(1)?.state).toBe("queued");
+    // Running it checks at once: issue 1 left Todo.
+    await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
+    await until(() => !byNumber(1), 5000);
+    expect(task).toBeDefined();
+    const activity = await h.t.admin("GET", "/api/automations/activity");
+    expect(activity.body.items.some((i: AutomationItem) => i.state === "held")).toBe(true);
+    // A project with Auto-start off is an error for the automation.
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { automationEnabled: false });
+    await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
+    await until(
+      () => engine(h).activity({ since: "1970-01-01T00:00:00Z" }).errors.length > 0,
+      5000,
+    );
+    expect(engine(h).activity({ since: "1970-01-01T00:00:00Z" }).errors[0]!.message).toBe(
+      "Auto-start is off for this project",
+    );
+  });
+
+  it("previews without writing", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2, { labels: ["skip"] })];
+    const a = await automation(h, {
+      enabled: false,
+      source: { kind: "issues", statuses: ["Todo"], skipLabels: ["skip"] },
+    });
+    const p = await h.t.admin("GET", `/api/automations/${a.id}/preview`);
+    expect(p.body.items.map((i: { state: string }) => i.state)).toEqual(["held", "would_start"]);
+    expect(items(h, a.id)).toEqual([]);
+  });
+
+  it("assesses, then implements, then commits on the same task", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(7)];
+    const a = await automation(h);
+    const { item, t } = await started(h, a.id);
+    expect(item).toMatchObject({
+      stage: "assess",
+      branch: "7-issue-7",
+      base: "main",
+      level: "commit",
+    });
+    expect(t.title).toBe("#7 Issue 7");
+    expect(t.objective).toContain("<<<ISSUE\nDo the thing\nISSUE>>>");
+    expect(t.origin).toMatchObject({ kind: "automation", automationId: a.id, itemId: item.id });
+    const occ = h.t.c.store.occurrences.require(item.occurrenceId!);
+    expect(occ).toMatchObject({ key: `item:${item.id}:1`, taskId: t.id });
+    const start = commandsOf(h.host, "dispatch.start")[0]!;
+    expect("createFrom" in start.workspace && start.workspace.createFrom).toMatchObject({
+      branch: "7-issue-7",
+      base: "main",
+    });
+    expect(h.t.c.store.getIssueWork(h.project.id, "I_7")).toMatchObject({
+      branch: "7-issue-7",
+      remote: false,
+    });
+
+    review(h, t.id, "Plan...\nPIFI_OUTCOME: ready");
+    const implementing = itemOf(h, item.id);
+    expect(implementing).toMatchObject({ state: "running", stage: "implement" });
+    const again = task(h, t.id);
+    expect(again.state === "ready" || again.state === "in_progress").toBe(true);
+    expect(again.objective).toContain("implement on branch `7-issue-7`");
+    expect(again.policy.continuation.enabled).toBe(true);
+
+    review(h, t.id, "Done.\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    const done = await untilItem(h, item.id, (i) => i.state === "committed");
+    expect(done).toMatchObject({ reached: "commit", head: HEAD });
+    expect(world.pushes).toBe(0);
+  });
+
+  it("stops at a plan when the project allows plans only, or the issue needs a decision", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { ceiling: "plan" } });
+    const a = await automation(h, { deliver: "pr" });
+    const { item, t } = await started(h, a.id);
+    expect(item.level).toBe("plan");
+    review(h, t.id, "PIFI_OUTCOME: ready");
+    expect(itemOf(h, item.id)).toMatchObject({ state: "prepared", reached: "plan" });
+    expect(task(h, t.id).state).toBe("review");
+  });
+
+  it("hides a task with nothing to change", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    const { item, t } = await started(h, a.id);
+    review(h, t.id, "Already done.\nPIFI_OUTCOME: no_change");
+    expect(itemOf(h, item.id).state).toBe("no_change");
+    expect(task(h, t.id)).toMatchObject({ state: "done", hiddenFromBoard: true });
+  });
+
+  it("pushes and opens a draft pull request, then follows it", async () => {
+    const { h, world } = await setup({ push: true });
+    world.issues = [issue(9)];
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
+      delivery: { ceiling: "pr", previewUrl: "https://{slug}.dev.example.com" },
+    });
+    const a = await automation(h, { deliver: "pr" });
+    const { item, t } = await started(h, a.id);
+    review(h, t.id, "PIFI_OUTCOME: ready");
+    review(
+      h,
+      t.id,
+      "Report\nPIFI_PR_TITLE: fix: nine\nPIFI_PR_BODY_BEGIN\nWhy\nPIFI_PR_BODY_END\nPIFI_OUTCOME: implemented\nPIFI: DONE",
+    );
+    const open = await untilItem(h, item.id, (i) => i.state === "pr_open");
+    expect(open).toMatchObject({
+      reached: "pr",
+      previewUrl: "https://9-issue-9.dev.example.com",
+      pullRequest: { number: 42, draft: true },
+    });
+    expect(world.pushes).toBe(1);
+    expect(world.prs).toEqual([
+      {
+        repository: "me/app",
+        head: "9-issue-9",
+        base: "main",
+        title: "fix: nine",
+        body: "Why\n\nCloses #9",
+        draft: true,
+      },
+    ]);
+    world.prState = "MERGED";
+    await engine(h).tick();
+    expect(itemOf(h, item.id).state).toBe("merged");
+    expect(task(h, t.id).state).toBe("done");
+  });
+
+  it("takes the lower level, and stops before publishing what it must not", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
+      delivery: { ceiling: "push", protectedPaths: [".github/"] },
+      maxConcurrentRuns: 4,
+    });
+    const a = await automation(h, { deliver: "pr" });
+    await engine(h).tick();
+    const [one, two] = items(h, a.id);
+    expect(one!.level).toBe("push");
+    await untilRun(h, one!.taskId!, "running");
+    await untilRun(h, two!.taskId!, "running");
+    // This host cannot push.
+    review(h, one!.taskId!, "PIFI_OUTCOME: ready");
+    review(h, one!.taskId!, "PIFI_OUTCOME: implemented\nPIFI: DONE");
+    const noPush = await untilItem(
+      h,
+      one!.id,
+      (i) => i.state !== "delivering" && i.state !== "running",
+    );
+    expect(noPush).toMatchObject({
+      state: "committed",
+      note: "Host fake-host cannot push: update PiFi on it",
+    });
+    world.diffFiles = [".github/workflows/ci.yml"];
+    review(h, two!.taskId!, "PIFI_OUTCOME: ready");
+    review(h, two!.taskId!, "PIFI_OUTCOME: implemented\nPIFI: DONE");
+    const guarded = await untilItem(h, two!.id, (i) => i.state === "committed");
+    expect(guarded.note).toMatch(/Touches protected paths \(\.github\/workflows\/ci\.yml\)/);
+  });
+
+  it("does not publish work finished by hand, or a dirty tree", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h, { recipe: { kind: "prompt" } });
+    const { item, t } = await started(h, a.id);
+    expect(item.stage).toBe("prompt");
+    world.git.dirty = true;
+    review(h, t.id, "PIFI: DONE");
+    expect((await untilItem(h, item.id, (i) => i.state === "needs_you")).note).toBe(
+      "Uncommitted changes were left in the worktree",
+    );
+    const t2 = task(h, t.id);
+    // A person sends it back to work and finishes it under their own control.
+    putTaskState(h.t.c.ctx, t2, "in_progress", {});
+    expect(itemOf(h, item.id).state).toBe("running");
+    const { store } = h.t.c;
+    store.tx(() => {
+      const run = store.runs.require(task(h, t.id).currentRunId!);
+      saveRun(h.t.c.ctx, run, { controlMode: "human", outcome: { kind: "review", summary: "x" } });
+      putTaskState(h.t.c.ctx, task(h, t.id), "review", {});
+    });
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "committed",
+      note: "Finished by hand: publish it yourself",
+    });
+  });
+
+  it("respects pace limits and allowed hours", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2), issue(3)];
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 4 });
+    h.t.clock.now = Date.parse("2026-12-01T12:00:00Z");
+    const a = await automation(h, {
+      limits: {
+        maxConcurrent: 1,
+        activeHours: { start: "23:00", end: "06:00", timezone: "UTC" },
+      },
+    });
+    await engine(h).tick();
+    expect(items(h, a.id).every((i) => i.waitReason?.code === "outside_hours")).toBe(true);
+    h.t.clock.now = Date.parse("2026-12-01T23:30:00Z");
+    await engine(h).tick();
+    const states = items(h, a.id).map((i) => i.state);
+    expect(states.filter((s) => s === "running")).toHaveLength(1);
+    const waiting = items(h, a.id).filter((i) => i.state === "queued");
+    expect(waiting.every((i) => i.waitReason?.code === "concurrency")).toBe(true);
+    const updated = await h.t.admin("PATCH", `/api/automations/${a.id}`, {
+      limits: { maxConcurrent: 3, maxStartsPerDay: 1 },
+    });
+    expect(updated.status).toBe(200);
+    await engine(h).tick();
+    expect(items(h, a.id).filter((i) => i.state === "queued")[0]?.waitReason?.code).toBe(
+      "daily_cap",
+    );
+  });
+
+  it("runs a chore across a scope's projects", async () => {
+    const { h } = await setup();
+    const scope = await h.t.admin("POST", "/api/scopes", {
+      name: "all",
+      mode: "all",
+      projectIds: [h.project.id],
+    });
+    const a = await automation(h, {
+      name: "Bump deps",
+      source: { kind: "template" },
+      recipe: { kind: "prompt" },
+      target: { kind: "scope", scopeId: scope.body.id },
+      template: {
+        title: "Bump {{project.name}}",
+        objective: "Bump deps in {{project.name}}",
+        acceptanceCriteria: [],
+        priority: 2,
+      },
+    });
+    h.t.clock.now = Date.parse("2026-12-01T12:00:00Z");
+    const run = await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
+    expect(run.status).toBe(201);
+    expect(run.body.task).toBeNull();
+    await until(() => items(h, a.id).some((i) => i.state === "running"), 5000);
+    const [item] = items(h, a.id);
+    expect(item).toMatchObject({
+      title: "Bump App",
+      branch: "bump-deps-1201",
+      subject: { kind: "project" },
+    });
+    expect(task(h, item!.taskId!).objective).toBe("Bump deps in App");
+    await until(
+      () =>
+        h.t.c.store.occurrences.require(run.body.occurrence.id).reason ===
+        "Started work in 1 project",
+      5000,
+    );
+    // A project that allows plans only holds a one-prompt item.
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { ceiling: "plan" } });
+    h.t.clock.now = Date.parse("2026-12-02T12:00:00Z");
+    await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
+    await until(() => items(h, a.id).some((i) => i.hold?.code === "plan_only"), 5000);
+  });
+
+  it("holds keys whose attempts did not land, until allowed again", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    const { store } = h.t.c;
+    const now = new Date(h.t.clock.now).toISOString();
+    for (const attempt of [1, 2]) {
+      store.automationItems.upsert({
+        ...(await (async () => {
+          await engine(h).tick();
+          return items(h, a.id).find((i) => i.state === "queued")!;
+        })()),
+        state: "rejected",
+        attempt,
+        endedAt: "2026-01-01T00:00:00Z",
+        updatedAt: now,
+      });
+      store.setSetting(`automationPoll:${a.id}`, null);
+    }
+    await engine(h).tick();
+    const held = items(h, a.id).find((i) => i.state === "held")!;
+    expect(held.hold?.code).toBe("retry_blocked");
+    expect((await h.t.admin("POST", `/api/automations/items/${held.id}/retry`)).status).toBe(200);
+    await until(() => items(h, a.id).some((i) => i.state === "queued"), 5000);
+  });
+
+  it("frees the slot of a run that waits on input, and follows a closed pull request", async () => {
+    const { h, world } = await setup({ push: true });
+    world.issues = [issue(1)];
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { ceiling: "pr" } });
+    const a = await automation(h, { recipe: { kind: "prompt" }, deliver: "pr" });
+    const { item, t } = await started(h, a.id);
+    const { store } = h.t.c;
+    saveRun(h.t.c.ctx, store.runs.require(task(h, t.id).currentRunId!), { state: "waiting_input" });
+    h.t.clock.advance(11 * 60_000);
+    await engine(h).tick();
+    expect(itemOf(h, item.id).state).toBe("waiting");
+    saveRun(h.t.c.ctx, store.runs.require(task(h, t.id).currentRunId!), { state: "running" });
+    expect(itemOf(h, item.id).state).toBe("running");
+    review(h, t.id, "PIFI: DONE");
+    await untilItem(h, item.id, (i) => i.state === "pr_open");
+    world.prState = "CLOSED";
+    await engine(h).tick();
+    expect(itemOf(h, item.id).state).toBe("rejected");
+    expect(task(h, t.id).state).toBe("canceled");
+  });
+
+  it("sends a task that never launched back to the queue when allowed hours end", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    h.t.clock.now = Date.parse("2026-12-01T23:30:00Z");
+    const a = await automation(h, {
+      limits: { activeHours: { start: "23:00", end: "06:00", timezone: "UTC" } },
+    });
+    await engine(h).tick();
+    // The project runs one at a time, so the second task stays Ready.
+    const waitingTask = () =>
+      items(h, a.id).find((i) => i.taskId && task(h, i.taskId).state === "ready");
+    await until(() => items(h, a.id).filter((i) => i.state === "running").length === 2, 5000);
+    await until(() => !!waitingTask(), 5000);
+    const second = waitingTask()!;
+    h.t.clock.now = Date.parse("2026-12-02T06:30:00Z");
+    await engine(h).tick();
+    const back = await untilItem(h, second.id, (i) => i.state === "queued");
+    expect(task(h, back.taskId!).state).toBe("backlog");
+    await engine(h).tick();
+    expect(itemOf(h, second.id).waitReason?.code).toBe("outside_hours");
+  });
+
+  it("a scheduled automation over several projects fires while its first project is delisted", async () => {
+    const { h } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    const { store } = h.t.c;
+    const app = store.projects.require(h.project.id);
+    const zeta = store.putProject({
+      ...app,
+      id: "prj_zeta",
+      name: "Zeta",
+      repoIdentity: "https://github.com/me/zeta",
+      catalog: { ...app.catalog!, externalId: "me/zeta", fullName: "me/zeta" },
+    });
+    h.t.clock.now = Date.parse("2026-05-01T00:00:00Z");
+    const a = await automation(h, {
+      source: { kind: "template" },
+      recipe: { kind: "prompt" },
+      trigger: { kind: "cron", expr: "0 * * * *", timezone: "UTC" },
+      target: { kind: "projects", projectIds: [app.id, zeta.id] },
+      template: { title: "Chore", objective: "Do it", acceptanceCriteria: [], priority: 2 },
+    });
+    expect(a.projectId).toBe(app.id);
+    expect(a.summary).toBe("Every hour at minute 0 (UTC) in 2 projects");
+    store.putProject({
+      ...store.projects.require(app.id),
+      catalog: { ...app.catalog!, state: "delisted" },
+    });
+    h.t.clock.now = Date.parse("2026-05-01T01:00:30Z");
+    requireService(h.t.c.ctx, "scheduler").tick();
+    const occ = store.occurrences.list("automation_id = ?", [a.id]);
+    expect(occ).toHaveLength(1);
+    expect(occ[0]!.state).toBe("fired");
+    await until(() => items(h, a.id).length === 1, 5000);
+    expect(items(h, a.id)[0]!.projectId).toBe(zeta.id);
+  });
+
+  it("project delivery settings merge and validate", async () => {
+    const { h } = await setup();
+    const path = `/api/projects/${h.project.id}`;
+    const r = await h.t.admin("PATCH", path, { delivery: { ceiling: "pr" } });
+    expect(r.body.delivery).toMatchObject({ ceiling: "pr", branchTemplate: "{number}-{slug}" });
+    await h.t.admin("PATCH", path, { delivery: { draft: false } });
+    expect(h.t.c.store.projects.require(h.project.id).delivery).toMatchObject({
+      ceiling: "pr",
+      draft: false,
+    });
+    expect(
+      (await h.t.admin("PATCH", path, { delivery: { branchTemplate: "{slug}.." } })).status,
+    ).toBe(400);
+    // An ordinary automation in a plans-only project records nothing to run.
+    await h.t.admin("PATCH", path, { delivery: { ceiling: "plan" } });
+    const plain = await h.t.admin("POST", "/api/automations", {
+      name: "Plain",
+      projectId: h.project.id,
+      trigger: { kind: "manual" },
+      template: { title: "T", objective: "", acceptanceCriteria: [], priority: 2 },
+    });
+    const fired = await h.t.admin("POST", `/api/automations/${plain.body.id}/run`, {});
+    expect(fired.body.occurrence).toMatchObject({
+      state: "filtered",
+      reason: "This project allows plans only",
+    });
+  });
+
+  it("tells the Desk what automations did", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    const { item, t } = await started(h, a.id);
+    review(h, t.id, "PIFI_OUTCOME: plan");
+    expect(itemOf(h, item.id).state).toBe("needs_you");
+    const summary = overviewSummary(buildOverview(h.t.c.ctx, {}));
+    expect(summary).toContain("Automations in the last day: 0 ready to review, 1 need Spencer");
+    expect(summary).toContain("- Needs you: Issues, App, Issue 1");
+  });
+});

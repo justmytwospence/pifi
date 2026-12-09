@@ -13,6 +13,7 @@ import { spawnSession, stopStartedSession } from "./agents/spawn.js";
 import { NotificationReconciler } from "./attention/notifications.js";
 import { Scheduler } from "./automations/scheduler.js";
 import { AutomationService } from "./automations/service.js";
+import { AutomationEngine } from "./automations/work/engine.js";
 import { CacheAlertService } from "./cache-alerts.js";
 import { CheckoutProvisionService } from "./checkout-provision.js";
 import type { CoordinatorContext } from "./context.js";
@@ -55,6 +56,8 @@ export interface BuiltinOptions {
   dispatcher?: Partial<DispatcherOptions>;
   /** Scheduler tick (default 15 s; 0 disables the timer). */
   schedulerTickMs?: number;
+  /** Automation items engine tick (default 1 min; 0 disables the timer). */
+  automationEngineTickMs?: number;
   /** `checks.run` timeout (default 2 h). */
   checksTimeoutMs?: number;
   /** @deprecated Old test callers may still pass this; project folders are not scanned. */
@@ -211,6 +214,9 @@ export function installBuiltins(
   const runs = new RunsService(ctx, { checksTimeoutMs: opts.checksTimeoutMs ?? 2 * 3_600_000 });
   const automations = new AutomationService(ctx);
   const scheduler = new Scheduler(ctx, automations, { tickMs: opts.schedulerTickMs ?? 15_000 });
+  const automationEngine = new AutomationEngine(ctx, {
+    tickMs: opts.automationEngineTickMs ?? 60_000,
+  });
   const push = new PushService(ctx, opts.pushSender);
   const notifications = new NotificationReconciler(ctx, push);
   const catalog = new ProjectCatalog(ctx, opts.repositoryProvider);
@@ -237,6 +243,7 @@ export function installBuiltins(
     runs,
     automations,
     scheduler,
+    automationEngine,
     push,
     notifications,
     catalog,
@@ -270,6 +277,7 @@ export function installBuiltins(
       notifications.start();
       dispatcher.start();
       scheduler.start();
+      automationEngine.start();
       catalog.start();
       cacheAlerts.start();
       messages.start();
@@ -292,6 +300,7 @@ export function installBuiltins(
       overseer.stop();
       cacheAlerts.stop();
       catalog.stop();
+      automationEngine.stop();
       scheduler.stop();
       dispatcher.stop();
       notifications.stop();

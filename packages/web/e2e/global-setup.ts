@@ -202,6 +202,8 @@ export default async function globalSetup(): Promise<void> {
     setupHint: false,
     // Ask PiFi is on by default; it must not start sessions on its own during the tests.
     overseerWakes: false,
+    // Automation items only move when a test ticks them.
+    automationEngineTickMs: 0,
     repositoryProvider: e2eRepositoryProvider(root),
     logger: createLogger({ level: "info", destination: createWriteStream(logFile) }),
   });
