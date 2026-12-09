@@ -22,6 +22,7 @@ import {
   ReadTime,
   SendAgentMessage,
   type Session,
+  SpawnAgentSession,
   type TimeReport,
   titleFrom,
 } from "@pifi/protocol";
@@ -32,10 +33,12 @@ import { LIVE_RUNTIMES } from "../sessions/service.js";
 import type { Store } from "../store.js";
 import { createTask } from "../tasks/service.js";
 import { peersFor } from "./peers.js";
+import type { SessionSubscriptionInput } from "./session-outcomes.js";
 import { readSessionExcerpt } from "./session-read.js";
 
 type ToolMethod =
   | "task.create"
+  | "session.spawn"
   | "message.send"
   | "inbox.read"
   | "peers.read"
@@ -47,6 +50,7 @@ type ToolMethod =
 /** What each kind of session may call. The Desk acts on PiFi only; workers never on all of it. */
 const WORKER_METHODS = new Set<ToolMethod>([
   "task.create",
+  "session.spawn",
   "message.send",
   "inbox.read",
   "peers.read",
@@ -73,7 +77,9 @@ type StoredResult = { ok: true; result: unknown } | { ok: false; error: ErrorBod
 export interface AgentMessages {
   /** Validate/persist trusted human and causal IDs; never accept model-supplied ancestry. */
   recordContext(sessionId: string, context: AgentRequestFrame["context"]): void;
-  send(callerSessionId: string, args: SendAgentMessage): AgentMessage;
+  send(callerSessionId: string, args: SendAgentMessage, opts?: { awaited?: boolean }): AgentMessage;
+  /** The chain and depth of the message the session is acting on (depth -1: none). */
+  causalFor(sessionId: string): { chainId: string | null; depth: number };
   /** Enforce the 120 KiB page limit and mark returned rows read atomically. */
   readInbox(callerSessionId: string, args: ReadAgentInbox): AgentInbox;
   /** Wake delivery only; must not wait for the recipient or launch/resume it. */
@@ -133,6 +139,17 @@ export interface AgentServiceOptions {
   assertAuthorization?: (context: AgentCallContext, frame: AgentRequestFrame) => void;
   /** Must enforce decision ownership by caller/native/runtime for status and cancel. */
   overseer?: OverseerHandlers;
+  /** `pifi_start_session`; synchronous, inside the receipt transaction. */
+  spawn?: (
+    caller: Session,
+    args: SpawnAgentSession,
+    causal: { chainId: string | null; depth: number },
+  ) => unknown;
+  /** Reply return for awaited messages. */
+  replyReturn?: {
+    supported(hostId: string): boolean;
+    subscribe(input: SessionSubscriptionInput): string;
+  };
   policyRequest?: (
     context: AgentCallContext,
     frame: AgentRequestFrame,
@@ -531,6 +548,8 @@ export class AgentService {
     switch (method) {
       case "task.create":
         return parse(CreateAgentTask, args);
+      case "session.spawn":
+        return parse(SpawnAgentSession, args);
       case "message.send":
         return parse(SendAgentMessage, args);
       case "inbox.read":
@@ -732,6 +751,16 @@ export class AgentService {
 
   private execute(method: ToolMethod, caller: Session, toolCallId: string, args: unknown): unknown {
     if (method === "peers.read") return peersFor(this.store, caller);
+    if (method === "session.spawn") {
+      if (!this.options.spawn || !this.options.messages) {
+        throw new PiFiError("unsupported_capability", "Starting sessions is not installed");
+      }
+      return this.options.spawn(
+        caller,
+        args as SpawnAgentSession,
+        this.options.messages.causalFor(caller.id),
+      );
+    }
     if (method === "overview.read" || method === "time.read" || method === "overseer.act") {
       if (!this.options.overseer) {
         throw new PiFiError("unsupported_capability", "Ask PiFi is not installed");
@@ -785,8 +814,29 @@ export class AgentService {
     }
     if (method === "inbox.read")
       return this.options.messages.readInbox(caller.id, args as ReadAgentInbox);
-    const message = this.options.messages.send(caller.id, args as SendAgentMessage);
+    const input = args as SendAgentMessage;
+    const target = this.store.sessions.require(input.sessionId);
+    const own = target.startedBy?.kind === "session" && target.startedBy.sessionId === caller.id;
+    const supported = this.options.replyReturn?.supported(target.hostId) === true;
+    if (input.awaitReply === true && !supported) {
+      throw new PiFiError(
+        "unsupported_capability",
+        "The recipient's host cannot return replies yet; update its PiFi.",
+      );
+    }
+    const awaited = supported && (input.awaitReply ?? own);
+    const message = this.options.messages.send(caller.id, input, { awaited });
+    if (awaited) {
+      this.options.replyReturn!.subscribe({
+        sessionId: target.id,
+        subscriber: { kind: "session", sessionId: caller.id },
+        trigger: "message",
+        messageId: message.id,
+        chainId: message.chainId,
+        depth: message.depth,
+      });
+    }
     this.store.afterCommit(() => this.options.messages!.wake());
-    return { message };
+    return { message, replyReturns: awaited };
   }
 }

@@ -1,6 +1,7 @@
 // @module-tag slow
 import type { HostCommand } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spawnSession } from "../src/agents/spawn.js";
 import { openBranch, startSessionOnBranch } from "../src/branches.js";
 import { refreshCheckoutWorkspaces } from "../src/workspaces.js";
 import { enrollHost, FakeHost, until } from "./helpers.js";
@@ -365,5 +366,104 @@ describe("start a session on a branch", () => {
     expect(
       store().db.prepare("SELECT session_id, subscriber_id FROM session_subscriptions").all(),
     ).toEqual([{ session_id: r.session.id, subscriber_id: "ses_desk" }]);
+  });
+});
+
+describe("pifi_start_session", () => {
+  const features = [
+    "agentRequests.v1",
+    "policies.v1",
+    "trackers.v1",
+    "gitLog.v1",
+    "gitGraph.v1",
+    "fileIndex.v1",
+    "sessionSpawn.v1",
+  ];
+  const args = (branch: string, over: Record<string, unknown> = {}) => ({
+    branch,
+    prompt: "Fix the login retry",
+    context: "fresh" as const,
+    gate: "none" as const,
+    ...over,
+  });
+
+  async function parent() {
+    const r = await open({ branch: "main" });
+    await until(() => !!store().sessions.get(r.body.session.id)?.nativeHandle);
+    return store().sessions.require(r.body.session.id);
+  }
+
+  it("starts a child on its own branch with a preamble, and subscribes the caller", async () => {
+    const caller = await parent();
+    expect(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/a"), { chainId: null, depth: -1 }),
+    ).toThrow(expect.objectContaining({ code: "unsupported_capability" }));
+    await h.host.close();
+    await h.host.open({ features });
+    const result = store().tx(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/a"), { chainId: "chain", depth: 0 }),
+    );
+    expect(result.session).toMatchObject({ branch: "feat/a", runtime: "starting" });
+    const child = store().sessions.require(result.session.id);
+    expect(child.startedBy).toEqual({ kind: "session", sessionId: caller.id });
+    expect(
+      store()
+        .db.prepare(
+          "SELECT id, subscriber_id, trigger_kind, chain_id, depth FROM session_subscriptions",
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: result.subscriptionId,
+        subscriber_id: caller.id,
+        trigger_kind: "launch",
+        chain_id: "chain",
+        depth: 1,
+      },
+    ]);
+    await until(() => commandsOf(h.host, "session.start").length === 2);
+    const prompt = commandsOf(h.host, "session.start")[1]!.initialPrompt!;
+    expect(prompt).toContain(`started by another session, "${caller.title}" (${caller.id})`);
+    expect(prompt).toContain("look it up with pifi_read_session");
+    expect(prompt.endsWith("Task:\nFix the login retry")).toBe(true);
+    // A child cannot start sessions of its own.
+    expect(() =>
+      spawnSession(h.t.c.ctx, child, args("feat/b"), { chainId: null, depth: -1 }),
+    ).toThrow(expect.objectContaining({ code: "forbidden" }));
+  });
+
+  it("refuses past the reply limit and at six live children", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    expect(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/deep"), { chainId: "c", depth: 4 }),
+    ).toThrow(expect.objectContaining({ code: "invalid_request" }));
+    for (let i = 0; i < 6; i++) {
+      spawnSession(h.t.c.ctx, caller, args(`feat/c${i}`), { chainId: null, depth: -1 });
+    }
+    expect(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/c6"), { chainId: null, depth: -1 }),
+    ).toThrow(expect.objectContaining({ code: "rate_limited" }));
+  });
+
+  it("forks the caller's conversation and says so", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const previous = h.override!;
+    h.override = (cmd, id) =>
+      cmd.type === "session.fork"
+        ? { sessionId: "forked", sessionFile: "/s/forked.jsonl" }
+        : previous(cmd, id);
+    spawnSession(h.t.c.ctx, caller, args("feat/fork", { context: "fork" }), {
+      chainId: null,
+      depth: -1,
+    });
+    await until(() => commandsOf(h.host, "session.start").length === 2);
+    expect(commandsOf(h.host, "session.fork")[0]).toMatchObject({ sessionId: caller.id });
+    const prompt = commandsOf(h.host, "session.start")[1]!.initialPrompt!;
+    expect(prompt).toContain("Everything above this message is that session's conversation");
+    expect(prompt).not.toContain("pifi_read_session");
   });
 });

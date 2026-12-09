@@ -195,7 +195,7 @@ export function registerAgentTools(
       label: "Send PiFi message",
       method: "message.send" as const,
       description:
-        "Send to another session in this project. Ordinary bodies are inbox-only: the recipient gets a header and must read its inbox. When answering a message include replyTo. Rate and reply-depth limits apply. Delivery can be delayed or uncertain; acceptance does not prove execution.",
+        "Send to another session in this project. Ordinary bodies are inbox-only: the recipient gets a header and must read its inbox. When answering a message include replyTo. Rate and reply-depth limits apply. Delivery can be delayed or uncertain; acceptance does not prove execution. With awaitReply (the default for sessions you started), the recipient's final reply to this message is returned to your inbox when its turn ends.",
       parameters: {
         type: "object",
         properties: {
@@ -203,6 +203,7 @@ export function registerAgentTools(
           body: { type: "string", minLength: 1, maxLength: 16000 },
           mode: { type: "string", enum: ["steer", "queue"] },
           replyTo: id,
+          awaitReply: { type: "boolean" },
         },
         required: ["sessionId", "body", "mode"],
         additionalProperties: false,
@@ -245,6 +246,26 @@ export function registerAgentTools(
           query: { type: "string", maxLength: 200 },
         },
         required: ["sessionId"],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "pifi_start_session",
+      label: "Start a PiFi session",
+      method: "session.spawn" as const,
+      description:
+        "Start another session of this project on a branch, in that branch's own worktree (created when the branch has none). context=fresh gives it only your prompt; context=fork carries this conversation into it. Its final reply to the task comes back to your inbox on its own, with what PiFi observed about the branch, so end your turn instead of polling. gate=checks makes PiFi run the project's checks before the reply counts. Refused when the branch already has a session (message it with pifi_send), when you were started by another session, or when you already have 6 live started sessions.",
+      parameters: {
+        type: "object",
+        properties: {
+          branch: { type: "string", minLength: 1, maxLength: 200 },
+          prompt: { type: "string", minLength: 1, maxLength: 16000 },
+          context: { type: "string", enum: ["fresh", "fork"], default: "fresh" },
+          base: { type: "string", minLength: 1, maxLength: 200 },
+          title: { type: "string", minLength: 1, maxLength: 200 },
+          gate: { type: "string", enum: ["none", "checks"], default: "none" },
+        },
+        required: ["branch", "prompt"],
         additionalProperties: false,
       },
     },

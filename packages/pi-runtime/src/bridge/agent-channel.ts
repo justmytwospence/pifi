@@ -70,6 +70,7 @@ export interface AgentChannel {
   request<T = unknown>(
     method:
       | "task.create"
+      | "session.spawn"
       | "message.send"
       | "inbox.read"
       | "peers.read"
@@ -485,6 +486,7 @@ export function createAgentChannel(options: {
     async request(method, args, opts = {}) {
       const toolMethod = [
         "task.create",
+        "session.spawn",
         "message.send",
         "inbox.read",
         "peers.read",

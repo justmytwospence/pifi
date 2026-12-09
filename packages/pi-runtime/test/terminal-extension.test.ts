@@ -288,6 +288,7 @@ describe("pifi terminal extension", () => {
       "pifi_inbox",
       "pifi_peers",
       "pifi_read_session",
+      "pifi_start_session",
     ]);
     pi.emit("input", { source: "interactive", text: "hello" }, ctx);
     expect(pi.appendEntry).toHaveBeenCalledWith(

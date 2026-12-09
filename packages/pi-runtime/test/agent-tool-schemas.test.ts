@@ -31,6 +31,7 @@ function registeredTools(mode: "rpc" | "terminal") {
     "pifi_inbox",
     "pifi_peers",
     "pifi_read_session",
+    "pifi_start_session",
   ]);
   for (const tool of tools) {
     expect(tool.execute).toHaveLength(5);
@@ -74,8 +75,26 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
         body: { type: "string", minLength: 1, maxLength: 16000 },
         mode: { type: "string", enum: ["steer", "queue"] },
         replyTo: boundedId,
+        awaitReply: { type: "boolean" },
       },
       required: ["sessionId", "body", "mode"],
+      additionalProperties: false,
+    });
+  });
+
+  it("requires a branch and a prompt to start a session, with fresh/fork and gate choices", () => {
+    const schemas = registeredTools(mode);
+    expect(schemas.pifi_start_session).toEqual({
+      type: "object",
+      properties: {
+        branch: { type: "string", minLength: 1, maxLength: 200 },
+        prompt: { type: "string", minLength: 1, maxLength: 16000 },
+        context: { type: "string", enum: ["fresh", "fork"], default: "fresh" },
+        base: { type: "string", minLength: 1, maxLength: 200 },
+        title: { type: "string", minLength: 1, maxLength: 200 },
+        gate: { type: "string", enum: ["none", "checks"], default: "none" },
+      },
+      required: ["branch", "prompt"],
       additionalProperties: false,
     });
   });

@@ -12,6 +12,7 @@ export const AGENT_FRAME_MAX_BYTES = 128 * 1024;
 export const AgentMethod = z.enum([
   "session.bind",
   "task.create",
+  "session.spawn",
   "message.send",
   "inbox.read",
   "peers.read",
@@ -28,6 +29,7 @@ export type AgentMethod = z.infer<typeof AgentMethod>;
 
 const AgentToolMethod = z.enum([
   "task.create",
+  "session.spawn",
   "message.send",
   "inbox.read",
   "peers.read",
@@ -59,11 +61,25 @@ export const CreateAgentTask = z.object({
   notifyOnFinish: z.boolean().default(true),
 });
 export type CreateAgentTask = z.infer<typeof CreateAgentTask>;
+/** `pifi_start_session`: start a session of the caller's project on a branch, in its worktree. */
+export const SpawnAgentSession = z
+  .object({
+    branch: z.string().min(1).max(200),
+    prompt: z.string().min(1).max(16000),
+    context: z.enum(["fresh", "fork"]).default("fresh"),
+    base: z.string().min(1).max(200).optional(),
+    title: z.string().min(1).max(200).optional(),
+    gate: z.enum(["none", "checks"]).default("none"),
+  })
+  .strict();
+export type SpawnAgentSession = z.infer<typeof SpawnAgentSession>;
 export const SendAgentMessage = z.object({
   sessionId: Id,
   body: z.string().min(1).max(16000),
   mode: z.enum(["steer", "queue"]),
   replyTo: Id.optional(),
+  /** Return the recipient's final reply to this message (default: on for sessions you started). */
+  awaitReply: z.boolean().optional(),
 });
 export type SendAgentMessage = z.infer<typeof SendAgentMessage>;
 export const ReadAgentInbox = z.object({
@@ -88,6 +104,8 @@ export const AgentPeer = z.object({
   /** Files changed against the branch's base, as of `changedFilesAt`; null until first measured. */
   changedFiles: z.array(z.string()).nullable(),
   changedFilesAt: z.string().nullable(),
+  /** child: the caller started it; parent: it started the caller. */
+  relation: z.enum(["parent", "child"]).nullable(),
 });
 export type AgentPeer = z.infer<typeof AgentPeer>;
 export const AgentPeers = z.object({ projectId: Id, peers: z.array(AgentPeer) });

@@ -311,6 +311,7 @@ export class AgentBrokerHandle {
         throw new PiFiError("forbidden", "Session binding is broker-only");
       if (
         (frame.method === "task.create" ||
+          frame.method === "session.spawn" ||
           frame.method === "message.send" ||
           frame.method === "overseer.act" ||
           frame.method === "receipt.peek" ||
@@ -397,6 +398,7 @@ export class AgentBrokerHandle {
       }
       if (
         frame.method === "task.create" ||
+        frame.method === "session.spawn" ||
         frame.method === "message.send" ||
         frame.method === "inbox.read" ||
         frame.method === "peers.read" ||

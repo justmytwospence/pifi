@@ -41,6 +41,12 @@ export function peersFor(store: Store, caller: Session): AgentPeers {
         lastActivityAt: s.lastActivityAt,
         changedFiles: files ? files.files.slice(0, MAX_FILES) : null,
         changedFilesAt: files?.at ?? null,
+        relation:
+          s.startedBy?.kind === "session" && s.startedBy.sessionId === caller.id
+            ? "child"
+            : caller.startedBy?.kind === "session" && caller.startedBy.sessionId === s.id
+              ? "parent"
+              : null,
       };
     });
   return { projectId: caller.projectId, peers };

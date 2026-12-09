@@ -871,6 +871,7 @@ describe("message and inbox integration", () => {
       wake: vi.fn(() => {
         expect(store.inTransaction).toBe(false);
       }),
+      causalFor: vi.fn(() => ({ chainId: "chain_c", depth: 1 })),
     };
   }
 
@@ -1025,5 +1026,77 @@ describe("message and inbox integration", () => {
       ),
     ).toMatchObject({ ok: false });
     expect(options.messages!.send).not.toHaveBeenCalled();
+  });
+
+  it("awaits a reply from a session the caller started, and only where the host can return it", async () => {
+    installMessages();
+    const subscribe = vi.fn(() => "sub_1");
+    let supported = true;
+    options.replyReturn = { supported: () => supported, subscribe };
+    store.putSession({
+      ...store.sessions.require("ses_target"),
+      startedBy: { kind: "session", sessionId: "ses_caller" },
+    });
+    const send = (toolCallId: string, extra: Record<string, unknown> = {}) =>
+      service.handle(
+        "hst_test",
+        frame({
+          toolCallId,
+          method: "message.send",
+          args: { sessionId: "ses_target", body: "hello", mode: "queue", ...extra },
+        }),
+      );
+    expect(await send("m1")).toMatchObject({ ok: true, result: { replyReturns: true } });
+    expect(options.messages!.send).toHaveBeenLastCalledWith(
+      "ses_caller",
+      expect.objectContaining({ sessionId: "ses_target" }),
+      { awaited: true },
+    );
+    expect(subscribe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "ses_target",
+        subscriber: { kind: "session", sessionId: "ses_caller" },
+        trigger: "message",
+        messageId: message.id,
+      }),
+    );
+    expect(await send("m2", { awaitReply: false })).toMatchObject({
+      ok: true,
+      result: { replyReturns: false },
+    });
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    supported = false;
+    expect(await send("m3", { awaitReply: true })).toMatchObject({
+      ok: false,
+      error: { code: "unsupported_capability" },
+    });
+    expect(options.messages!.send).toHaveBeenCalledTimes(2);
+    // Not its child and no host support: an ordinary message.
+    expect(await send("m4")).toMatchObject({ ok: true, result: { replyReturns: false } });
+  });
+
+  it("starts a session through the spawn handler with the caller's causal depth", async () => {
+    installMessages();
+    options.spawn = vi.fn(() => ({ session: { id: "ses_child" }, subscriptionId: "sub_1" }));
+    const result = await service.handle(
+      "hst_test",
+      frame({ toolCallId: "s1", method: "session.spawn", args: { branch: "x", prompt: "Do it" } }),
+    );
+    expect(result).toMatchObject({ ok: true, result: { session: { id: "ses_child" } } });
+    expect(options.spawn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "ses_caller" }),
+      { branch: "x", prompt: "Do it", context: "fresh", gate: "none" },
+      { chainId: "chain_c", depth: 1 },
+    );
+    expect(
+      await service.handle(
+        "hst_test",
+        frame({
+          toolCallId: "s2",
+          method: "session.spawn",
+          args: { branch: "x", prompt: "y", extra: 1 },
+        }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
   });
 });

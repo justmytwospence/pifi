@@ -375,6 +375,7 @@ export class CoordinatorLink {
       !parsed.success ||
       (method === "receipt.peek" && !AgentReceiptPeekRequest.safeParse(args).success) ||
       ((method === "task.create" ||
+        method === "session.spawn" ||
         method === "message.send" ||
         method === "overseer.act" ||
         method === "receipt.peek" ||

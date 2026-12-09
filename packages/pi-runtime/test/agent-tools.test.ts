@@ -72,6 +72,7 @@ describe("agent tools and channel", () => {
       "pifi_inbox",
       "pifi_peers",
       "pifi_read_session",
+      "pifi_start_session",
     ]);
     configure();
     channel.noteHumanInput("human");
