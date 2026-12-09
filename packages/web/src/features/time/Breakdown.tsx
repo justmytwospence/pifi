@@ -146,13 +146,17 @@ export function BreakdownBody({
   );
   const pinSummary = useSummary(pinBounds, time.scopeId, time.project, byModel && pinned !== null);
   const chartSrc = !byModel || !time.project ? s : fresh(projectSummary, s);
+  const ready = (r: typeof pinSummary) => (r.data && !r.stale && !r.error ? r.data : null);
+  // Never another selection's models under this one's name: wait for the narrowed answer.
   const mapSrc: LedgerSummary | null = !byModel
     ? s
     : pinned
-      ? pinSummary.data && !pinSummary.stale && !pinSummary.error
-        ? pinSummary.data
-        : null
-      : chartSrc;
+      ? ready(pinSummary)
+      : time.project
+        ? ready(projectSummary)
+        : s;
+  const mapFailed =
+    byModel && !mapSrc && !!(pinned ? pinSummary.error : time.project && projectSummary.error);
   // A lit project keeps its color; a lit model has the color its tile has.
   const litColor = lit ? (byModel ? modelColor(chartSrc, lit) : groupColor(lit, label(lit))) : null;
   const ts = useMemo(
@@ -170,7 +174,9 @@ export function BreakdownBody({
     const byGroup = new Map<string, LedgerSessionRow[]>();
     for (const r of rows) {
       const k = groupOf(r);
-      byGroup.set(k, [...(byGroup.get(k) ?? []), r]);
+      const list = byGroup.get(k);
+      if (list) list.push(r);
+      else byGroup.set(k, [r]);
     }
     if (time.project && projRes.data && !projRes.stale) {
       byGroup.set(time.project, projRes.data.sessions);
@@ -217,7 +223,9 @@ export function BreakdownBody({
     for (const rs of byGroup.values()) for (const r of rs) sessions.set(r.sessionKey, r);
     const groups = byModel
       ? mapSrc
-        ? modelGroups(mapSrc, metric === "tokens" ? "tokens" : "cost")
+        ? modelGroups(mapSrc, metric === "tokens" ? "tokens" : "cost", (k) =>
+            modelColor(chartSrc, k),
+          )
         : []
       : projectGroups;
     return { groups, amounts, byGroup, sessions };
@@ -234,7 +242,14 @@ export function BreakdownBody({
     time.project,
     byModel,
     mapSrc,
+    chartSrc,
   ]);
+
+  // A model opened in the map, only while it has something to show (a $0 model has no tile).
+  const modelZoom =
+    byModel && time.zoomModel && map.groups.some((g) => g.key === time.zoomModel)
+      ? time.zoomModel
+      : null;
 
   // The table follows the chosen metric, over the whole range.
   const ranked = useMemo(
@@ -244,6 +259,8 @@ export function BreakdownBody({
       ),
     [s.groups, metric, est],
   );
+  const maxA = Math.max(...s.groups.map((x) => attentionOf(x.totals, est)), 0);
+  const maxG = Math.max(...s.groups.map((x) => x.totals.agentMs), 0);
   const tbody = useRef<HTMLTableSectionElement>(null);
   useFlip(tbody, ranked.map((g) => g.key).join("|"));
 
@@ -386,7 +403,7 @@ export function BreakdownBody({
           <TipRow label="Tokens" value={fmtTokens(a.tokens)} strong={metric === "tokens"} />
           <TipRow label="Cache hit" value={fmtPct(a.cacheHit)} />
           {a.calls > 0 ? <TipRow label="Calls" value={String(a.calls)} /> : null}
-          {tile.kind === "group" && !time.zoomModel ? (
+          {tile.kind === "group" && !modelZoom ? (
             <div className="mt-1 text-subtle">Click to open {a.label}</div>
           ) : null}
         </>
@@ -523,6 +540,10 @@ export function BreakdownBody({
     att: ts.up[0]!.values.map((v, i) => v + ts.up[1]!.values[i]!),
     ag: ts.down[0]!.values,
   };
+  // Your attention on the pinned day, which session and project shares are taken of.
+  const pinnedAtt = pinned
+    ? sum(pinned.attentionMs) + (est ? sum(pinned.estimatedAttentionMs) : 0)
+    : null;
   const ro: Readout = (() => {
     const row = litSession ? map.sessions.get(litSession) : undefined;
     if (row) {
@@ -546,7 +567,7 @@ export function BreakdownBody({
         sub: null,
         attSpark: undefined,
         agSpark: undefined,
-        attDetail: `${fmtPct(ratio(a, all))} of your ${fmtHm(all)}${pinName ? ` on ${pinName}` : ""}`,
+        attDetail: `${fmtPct(ratio(a, pinnedAtt ?? all))} of your ${fmtHm(pinnedAtt ?? all)}${pinName ? ` on ${pinName}` : ""}`,
         agDetail: where,
       };
     }
@@ -713,7 +734,9 @@ export function BreakdownBody({
           spark={ro.kind === "range" ? s.buckets.map((b) => b.contendedWaitMs) : undefined}
           detail={
             ro.waitMs === null
-              ? "not split by project within a day"
+              ? ro.kind === "model"
+                ? "not split by model"
+                : "not split by project within a day"
               : `while you were in another Pi session${ro.awayMs !== null ? ` \u00b7 ${fmtHm(ro.awayMs)} more while away from Pi` : ""}`
           }
         />
@@ -755,7 +778,7 @@ export function BreakdownBody({
             title={
               byModel ? (
                 <span className="inline-flex items-center gap-1">
-                  {time.zoomModel ? (
+                  {modelZoom ? (
                     <>
                       <button
                         type="button"
@@ -766,7 +789,7 @@ export function BreakdownBody({
                         All models
                       </button>
                       <ChevronRight className="size-3.5 text-subtle" />
-                      {modelLabel(time.zoomModel)}
+                      {modelLabel(modelZoom)}
                     </>
                   ) : (
                     "Where it went"
@@ -856,7 +879,7 @@ export function BreakdownBody({
           >
             <Treemap
               groups={map.groups}
-              zoom={byModel ? time.zoomModel : (focused?.key ?? null)}
+              zoom={byModel ? modelZoom : (focused?.key ?? null)}
               lit={hover}
               onLit={setHover}
               onTile={setTile}
@@ -871,9 +894,11 @@ export function BreakdownBody({
               }}
               onZoomOut={() => (byModel ? time.set({ zm: null }) : time.focus(null))}
               empty={
-                byModel && !mapSrc
-                  ? "Loading\u2026"
-                  : `No ${METRIC_NAME[metric].toLowerCase()} ${pinName ? `on ${pinName}` : "in this range"}${name ? ` for ${name}` : ""}.`
+                mapFailed
+                  ? "Could not load this breakdown."
+                  : byModel && !mapSrc
+                    ? "Loading\u2026"
+                    : `No ${METRIC_NAME[metric].toLowerCase()} ${pinName ? `on ${pinName}` : "in this range"}${name ? ` for ${name}` : ""}.`
               }
             />
           </Section>
@@ -988,6 +1013,8 @@ export function BreakdownBody({
               fromMap={tile?.kind === "leaf"}
               onLit={setRowHover}
               actions={<PlanFees s={s} reload={reload} />}
+              window={[from, to]}
+              windowName={pinName}
             />
           ) : (
             <Section
@@ -1021,8 +1048,6 @@ export function BreakdownBody({
                   {ranked.map((g) => {
                     const a = attentionOf(g.totals, est);
                     const n = label(g.key);
-                    const maxA = Math.max(...s.groups.map((x) => attentionOf(x.totals, est)));
-                    const maxG = Math.max(...s.groups.map((x) => x.totals.agentMs));
                     return (
                       <tr
                         key={g.key}
@@ -1088,6 +1113,8 @@ function SessionsTable({
   fromMap,
   onLit,
   actions,
+  window: [from, to],
+  windowName,
 }: {
   time: TimeState;
   name: string;
@@ -1098,6 +1125,9 @@ function SessionsTable({
   fromMap: boolean;
   onLit: (key: string | null) => void;
   actions?: ReactNode;
+  /** The stretch the map shows: the range, or the pinned day. */
+  window: [Date, Date];
+  windowName: string | null;
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
   useEffect(() => {
@@ -1105,8 +1135,6 @@ function SessionsTable({
     const row = body.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(lit)}"]`);
     row?.scrollIntoView?.({ block: "nearest" });
   }, [lit, fromMap]);
-  const from = time.bounds[0]!;
-  const to = time.bounds[time.bounds.length - 1]!;
   const res = useLedgerSessions(from, to, time.scopeId, time.project);
   const hostName = useHostName();
   const est = time.estimated;
@@ -1122,7 +1150,7 @@ function SessionsTable({
           All projects
         </button>
       }
-      hint={`Pi sessions in ${name}, by ${METRIC_NAME[metric].toLowerCase()}`}
+      hint={`Pi sessions in ${name}${windowName ? ` on ${windowName}` : ""}, by ${METRIC_NAME[metric].toLowerCase()}`}
       actions={actions}
       bodyClassName="overflow-y-auto px-0 pb-0"
     >

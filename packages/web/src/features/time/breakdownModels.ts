@@ -17,7 +17,12 @@ export function modelColor(s: LedgerSummary, key: string): string | null {
 }
 
 /** A tile per model sized by cost or tokens, its thinking levels inside. */
-export function modelGroups(s: LedgerSummary, measure: "cost" | "tokens"): TreeGroup[] {
+export function modelGroups(
+  s: LedgerSummary,
+  measure: "cost" | "tokens",
+  /** A model's color, kept the same whichever summary (range or pinned day) sizes the map. */
+  colorOf?: (key: string) => string | null,
+): TreeGroup[] {
   const of = (cost: number, tokens: Parameters<typeof tokensOf>[0]) =>
     measure === "cost" ? cost : tokensOf(tokens);
   const out: TreeGroup[] = [];
@@ -28,7 +33,7 @@ export function modelGroups(s: LedgerSummary, measure: "cost" | "tokens"): TreeG
     out.push({
       key,
       label: m.model,
-      color: MODEL_COLORS[i % MODEL_COLORS.length]!,
+      color: colorOf?.(key) ?? MODEL_COLORS[i % MODEL_COLORS.length]!,
       value,
       soft: 0,
       leaves: (s.modelEfforts ?? [])

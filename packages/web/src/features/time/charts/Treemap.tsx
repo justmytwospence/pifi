@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { topKeyboardLayer } from "../../../components/ui/keyboardLayers";
 import { cn } from "../../../lib/cn";
 import { fmtPct, ratio } from "../format";
 import { Tip } from "../ui";
@@ -54,22 +55,37 @@ export function Treemap({
   const [open, setOpen] = useState<{ id: string; x: number; y: number } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new zoom closes the panel
   useEffect(() => setOpen(null), [zoom]);
+  // The latest zoom-out, so the key listener is not re-added on every render.
+  const zoomOut = useRef(onZoomOut);
+  zoomOut.current = onZoomOut;
+  // The last layout, kept while only the pointer moves.
+  const laid = useRef<{
+    groups: TreeGroup[];
+    W: number;
+    H: number;
+    zoom: string | null;
+    tiles: Tile[];
+  } | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      // A menu, overlay or dialog that is open takes Escape first.
+      if (topKeyboardLayer()) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
       if (open) setOpen(null);
-      else if (zoom) onZoomOut();
+      else if (zoom) zoomOut.current();
       else return;
       e.preventDefault();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, zoom, onZoomOut]);
+  }, [open, zoom]);
 
   const total = groups.reduce((n, g) => n + g.value, 0);
-  if (!(total > 0)) {
+  // Zoomed into a group with nothing for this measure: say so, rather than draw an empty tile.
+  const drawn = zoom ? (groups.find((g) => g.key === zoom)?.value ?? 0) : total;
+  if (!(drawn > 0)) {
     return (
       <div className="flex h-full items-center justify-center text-xs text-subtle">{empty}</div>
     );
@@ -93,7 +109,12 @@ export function Treemap({
   return (
     <Sized>
       {(W, H) => {
-        const tiles = layoutTree(groups, W, H, zoom);
+        const c = laid.current;
+        const tiles =
+          c && c.groups === groups && c.W === W && c.H === H && c.zoom === zoom
+            ? c.tiles
+            : layoutTree(groups, W, H, zoom);
+        laid.current = { groups, W, H, zoom, tiles };
         const byId = new Map(tiles.map((t) => [t.id, t]));
         const shown = hov && !open ? byId.get(hov.id) : undefined;
         const pinned = open ? byId.get(open.id) : undefined;
@@ -160,7 +181,8 @@ export function Treemap({
                   onClick={(e) => {
                     if (!zoom) onGroup(t.group);
                     else if (t.kind === "leaf" && menu) {
-                      const p = at(e);
+                      // From the keyboard a click has no pointer position: use the tile's middle.
+                      const p = e.detail === 0 ? { x: t.x + t.w / 2, y: t.y + t.h / 2 } : at(e);
                       setOpen(open?.id === t.id ? null : { id: t.id, ...p });
                     }
                   }}

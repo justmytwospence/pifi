@@ -134,7 +134,8 @@ export function EffortMatrix({
         </thead>
         <tbody>
           {rowKeys.map((r) => {
-            const open = onOpen && r !== "other" ? () => onOpen(r) : undefined;
+            const open =
+              onOpen && r !== "other" && value(`${r}|*`) > 0 ? () => onOpen(r) : undefined;
             return (
               <tr
                 key={r}

@@ -150,6 +150,16 @@ describe("Time breakdown", () => {
     expect(html).toContain("Focus every view on");
   });
 
+  it("ignores an opened model that has no tile", () => {
+    const html = render(["h1"], {
+      metric: "cost",
+      grouping: "model",
+      zoomModel: "a/nothing",
+    } as Partial<TimeState>);
+    expect(html).not.toContain("All models");
+    expect(html).toContain("Where it went");
+  });
+
   it("shows the model matrix when grouping by model", () => {
     const html = render(["h1"], { metric: "cost", grouping: "model" } as Partial<TimeState>);
     expect(html).toContain("Models \u00d7 effort");
