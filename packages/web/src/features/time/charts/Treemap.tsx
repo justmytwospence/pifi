@@ -22,6 +22,8 @@ export function Treemap({
   zoom,
   lit,
   onLit,
+  litLeaf = null,
+  onTile,
   format,
   tip,
   menu,
@@ -35,6 +37,10 @@ export function Treemap({
   /** The group lit from elsewhere on the page (the table, the bars). */
   lit: string | null;
   onLit: (group: string | null) => void;
+  /** In a zoomed map, the leaf lit from elsewhere (the sessions table). */
+  litLeaf?: string | null;
+  /** The tile under the pointer, as it changes. */
+  onTile?: (tile: Tile | null) => void;
   format: (v: number) => string;
   tip: (t: Tile) => ReactNode;
   /** The pinned panel for a leaf selected in a zoomed map. */
@@ -98,12 +104,18 @@ export function Treemap({
             onPointerLeave={() => {
               setHov(null);
               onLit(null);
+              onTile?.(null);
             }}
           >
             {tiles.map((t) => {
               const c = color.get(t.group) ?? "var(--pifi-subtle)";
-              const dim = !zoom && lit !== null && lit !== t.group;
-              const hot = hov?.id === t.id || open?.id === t.id;
+              const dim = zoom
+                ? litLeaf !== null && t.kind !== "group" && t.key !== litLeaf
+                : lit !== null && lit !== t.group;
+              const hot =
+                hov?.id === t.id ||
+                open?.id === t.id ||
+                (!!zoom && t.kind === "leaf" && t.key === litLeaf);
               const inset = t.kind === "group" ? 0 : 1;
               const share = zoom
                 ? ratio(t.value, groupValue.get(t.group) ?? 0)
@@ -138,6 +150,7 @@ export function Treemap({
                     zIndex: t.kind === "group" ? 0 : 1,
                   }}
                   onPointerMove={(e) => {
+                    if (hov?.id !== t.id) onTile?.(t);
                     setHov({ id: t.id, ...at(e) });
                     onLit(t.group);
                   }}
