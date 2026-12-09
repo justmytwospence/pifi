@@ -24,6 +24,7 @@ test("coordinator: no push, dispatch paused, automations off, projects inert", (
     INSERT INTO settings VALUES ('overseer', '{"revision":1}');
     INSERT INTO push_subscriptions VALUES ('d', 'https://push', '{}', 't');
     INSERT INTO automations VALUES ('a', 'p', 1, NULL, '{"enabled":true,"name":"x"}', 't');
+    INSERT INTO automations VALUES ('w', 'p', 1, NULL, '{"enabled":true,"name":"watch","source":{"kind":"issues","statuses":["Todo"]}}', 't');
     INSERT INTO projects VALUES ('p', 'r', '{"name":"p","ensureSessions":true,"removeLanded":true}', 't', 't');
   `);
   db.close();
@@ -34,7 +35,11 @@ test("coordinator: no push, dispatch paused, automations off, projects inert", (
     out.prepare("SELECT value FROM settings WHERE key = 'dispatchPaused'").get().value,
     "true",
   );
-  const a = out.prepare("SELECT enabled, json FROM automations").get();
+  // An automation that watches issues is switched off like any other: nothing polls in a copy.
+  const w = out.prepare("SELECT enabled, json FROM automations WHERE id = 'w'").get();
+  assert.equal(w.enabled, 0);
+  assert.equal(JSON.parse(w.json).enabled, false);
+  const a = out.prepare("SELECT enabled, json FROM automations WHERE id = 'a'").get();
   assert.equal(a.enabled, 0);
   assert.deepEqual(JSON.parse(a.json), { enabled: false, name: "x" });
   assert.deepEqual(JSON.parse(out.prepare("SELECT json FROM projects").get().json), {
