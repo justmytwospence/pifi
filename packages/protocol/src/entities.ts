@@ -413,6 +413,13 @@ export const SessionMcp = z.object({
 });
 export type SessionMcp = z.infer<typeof SessionMcp>;
 
+/** Who started a session. Add kinds here; consumers must ignore kinds they do not handle. */
+export const StartedBy = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("overseer"), sessionId: Id }),
+  z.object({ kind: z.literal("session"), sessionId: Id }),
+]);
+export type StartedBy = z.infer<typeof StartedBy>;
+
 export const Session = z.object({
   id: Id,
   title: z.string(),
@@ -512,8 +519,8 @@ export const Session = z.object({
     .optional(),
   /** Coordinator-owned. "overseer": the Desk session (no project, PiFi actions only). Absent = an ordinary session. */
   role: z.enum(["overseer"]).optional(),
-  /** Coordinator-owned: the Desk started this session (opening an issue as a branch). */
-  startedBy: z.object({ kind: z.literal("overseer"), sessionId: Id }).optional(),
+  /** Coordinator-owned: who started this session. An unknown kind parses as absent. */
+  startedBy: StartedBy.optional().catch(undefined),
 });
 export type Session = z.infer<typeof Session>;
 export type PiRefresh = NonNullable<Session["piRefresh"]>;

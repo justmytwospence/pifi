@@ -262,6 +262,16 @@ describe("session controls", () => {
     };
     expect(Session.safeParse(live).success).toBe(true);
   });
+  it("parses who started a session and ignores kinds it does not know", () => {
+    const started = Session.parse({ ...base, startedBy: { kind: "session", sessionId: "ses_p" } });
+    expect(started.startedBy).toEqual({ kind: "session", sessionId: "ses_p" });
+    const later = Session.parse({
+      ...base,
+      startedBy: { kind: "automation", automationId: "aut_1", runId: "run_1" },
+    });
+    expect(later.startedBy).toBeUndefined();
+    expect(Session.parse(base).startedBy).toBeUndefined();
+  });
   it("parses the session control commands", () => {
     for (const c of [
       { type: "session.models", sessionId: "s" },
