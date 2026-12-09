@@ -2,26 +2,26 @@
 
 Time is the page that shows where your attention went and what your agents did while you were elsewhere: attention, agent time, waiting and model cost, by project, for a day, the last 7 days or the last 30. The ranges roll: they end today (or on the day you step back to), so the current one is never half empty. It is for noticing whether your attention is going where you want it to, and for knowing what a project cost in your time and in model spend. Billing is not built on it yet.
 
-The page has four views on one surface:
+The page has three views on one surface:
 
 | View | Answers |
 |---|---|
-| **Overview** | Where did my attention and my agents' time go? Headline numbers with a small trend each, a map of the whole range by project and Pi session, your attention and agent-hours day by day, and a table by project. Point at a project to see its share everywhere; select it to focus every view on it and list its Pi sessions |
+| **Breakdown** | Where did my attention, my agents' time and the money go? Pick a measure in the headline row (attention, agent-hours, waiting, cost or tokens) and group by project and Pi session, or, for cost and tokens, by model and effort level. A map of the whole range, the days (or hours) it is made of, and a table follow both. Point at anything to see its share everywhere; select a project to focus every view on it |
 | **Timeline** | What did my days actually look like? The last seven days as a strip, and one day in full: where your attention was, how many agents were running or waiting, and a lane per Pi session or per project. Drag across the day to measure any stretch; the panel beside it totals that stretch |
 | **Efficiency** | How much agent work does an hour of me buy, and where did agents wait on me? Leverage per project, whose agents waited and what you were on meanwhile, how fast you came back, and what slow returns cost in prompt cache |
-| **Cost** | API-equivalent cost and subscription share, by model and thinking level (and the two crossed), by project, and the monthly plan fees |
 
 The range, the scope and the focused project are in the address, so a view can be linked. The scope is the one Sessions and the Board use. `g m` opens the page.
 
-### Reading the Overview
+### Reading the Breakdown
 
-**Where it went** is a map of the range: a tile per project, sized by one number, with its Pi sessions inside. Pick the number by selecting Attention, Agent-hours, Waiting on you or Cost in the headline row; the tiles move to their new sizes, so a project that takes little of you and much of your agents stands out, and the table below sorts by the same number. Estimated attention is the lighter part of a tile. Sessions too small to draw fold into one faint tile per project.
+Every number on the page is a **measure**: Attention, Agent-hours, Waiting on you, Cost or Tokens. Select one in the headline row; **Where it went** becomes a map of the range sized by it, with a tile per group and the group's parts inside, and the table beside it sorts by it. A **Group by** switch above the map picks the groups: Project (its Pi sessions inside) or Model (its effort levels inside). Model is only offered for cost and tokens, because attention, agent time and waiting are not split by model. Ratios such as leverage, parallelism and cache hit are never tile sizes, since they do not add up; they are shown beside the numbers they come from. Estimated attention is the lighter part of a tile. Sessions and effort levels too small to draw fold into one faint tile per group.
 
 - The headline numbers follow the pointer: a project or session in the map or the table, or a day in the bars, shows its own numbers there, with its name beside each label. Elsewhere they show the focused project, or the range.
 - Point at a tile for all of its numbers (for a project, also its agent wall-clock, how parallel its agents ran, and its largest sessions). The same project lights up in the bars and the table, and pointing at either lights it in the map.
-- Select a project to focus on it: its sessions fill the map, and every view follows. Select All projects above the map, or press Esc, to go back.
+- Select a project to focus on it: its sessions fill the map, and every view follows. Select All projects above the map, or press Esc, to go back. Grouped by model, select a model (in the map or the table) to open its effort levels instead.
 - With a project focused, pointing at a session in the map or in the sessions list lights it in both. Select it in the map to open it, or to open its day in the Timeline.
-- Below the map, your attention grows up from the middle line and agent-hours down from it, each on its own scale. The narrow bar inside each agent-hours bar is wall-clock: how long at least one agent was running. A tall bar around a short core is a day of many agents at once. Select a day (an hour, for a single day) to narrow the map to it; select it again, or its chip above the map, to see the whole range.
+- Below the map, for the time measures, your attention grows up from the middle line and agent-hours down from it, each on its own scale. The narrow bar inside each agent-hours bar is wall-clock: how long at least one agent was running. A tall bar around a short core is a day of many agents at once. For cost and tokens, cost grows up (stacked by model when grouped by model) and tokens down, with cache reads as the narrow bar inside. Select a day (an hour, for a single day) to narrow the map to it; select it again, or its chip above the map, to see the whole range.
+- **Plan fees**, above the table, sets what you pay each month.
 
 ### Working the Timeline
 
@@ -35,12 +35,11 @@ Beside the day chart is a **dial** of the same seven days: a 24-hour clock face 
 
 ### On a phone
 
-Under 768 px wide the page keeps its four views and shows less in each. The range sits under the view chips; the scope and the estimates switch are behind View options. Charts answer a tap instead of a pointer: tap a bar to read that day or hour above the chart, and tap it again to clear it.
+Under 768 px wide the page keeps its three views and shows less in each. The range sits under the view chips; the scope and the estimates switch are behind View options. Charts answer a tap instead of a pointer: tap a bar to read that day or hour above the chart, and tap it again to clear it.
 
-- **Overview**: attention, agent-hours and waiting. Tap one to chart it and to rank projects by it. Tap a project to focus on it and list its Pi sessions.
+- **Breakdown**: attention, agent-hours and waiting first, then cost: the two phone views one after the other. Tap a number to chart it and to rank projects by it; tap a project to focus on it and list its Pi sessions.
 - **Timeline**: the seven days as a dial, the day's You and Agents lanes, and the day's Pi sessions with the most attention first. Drag a finger along the lanes to read one moment; tap a session for its visits. Zooming, measuring a stretch, lanes per project and sorting need a larger screen.
 - **Efficiency**: the same numbers, leverage and waiting as ranked lists, and how fast you came back.
-- **Cost**: cost over the range for the top three models, cost by project, and the plan fees.
 
 ## The words
 
@@ -70,9 +69,9 @@ Attention is **measured** where there is evidence, and **estimated** from prompt
 
 ## Cost
 
-Every call has an **API-equivalent** cost at list price, whatever you pay. If you pay a flat fee for a provider, set it under Plans on the Cost subpage. The **subscription share** of a range is the fee prorated to the range and split among projects by their share of that provider's API-equivalent cost, so the shares add up to the fee. Current quota windows from the hosts are shown beside each fee. A provider Pi has no prices for (every call costs 0) has its fee split by tokens instead. Plans lists every provider there is usage for in any range.
+Every call has an **API-equivalent** cost at list price, whatever you pay. If you pay a flat fee for a provider, set it under Plan fees on the Breakdown. The **subscription share** of a range is the fee prorated to the range and split among projects by their share of that provider's API-equivalent cost, so the shares add up to the fee. Current quota windows from the hosts are shown beside each fee. A provider Pi has no prices for (every call costs 0) has its fee split by tokens instead. Plans lists every provider there is usage for in any range.
 
-Each call is also counted at the thinking (effort) level the session had when it was made, from Pi's own record of level changes. The chart switches between models and levels, and the table under it crosses the two. Calls from before a session recorded a level show as Not recorded.
+Each call is also counted at the thinking (effort) level the session had when it was made, from Pi's own record of level changes. Group the Breakdown by Model to see cost or tokens by model and effort level; the table beside the map crosses the two. Calls from before a session recorded a level show as Not recorded.
 
 ## What it does not cover
 
