@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import { emptyState, feedLine } from "../src/ledger/parse.js";
+
+const T = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
+let seq = 0;
+const id = () => `e${++seq}`;
+const header = (ts = T(0)) =>
+  JSON.stringify({ type: "session", version: 3, id: "s1", timestamp: ts, cwd: "/w" });
+const marker = (ts: string) =>
+  JSON.stringify({
+    type: "custom",
+    customType: "pifi-human-input",
+    data: {},
+    id: id(),
+    parentId: null,
+    timestamp: ts,
+  });
+const user = (ts: string) =>
+  JSON.stringify({
+    type: "message",
+    id: id(),
+    parentId: null,
+    timestamp: ts,
+    message: { role: "user", content: "hi" },
+  });
+const asst = (ts: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    type: "message",
+    id: id(),
+    parentId: null,
+    timestamp: ts,
+    message: {
+      role: "assistant",
+      provider: "anthropic",
+      model: "m",
+      stopReason: "stop",
+      usage: {
+        input: 1,
+        output: 5,
+        cacheRead: 0,
+        cacheWrite: 100,
+        cost: { total: 0.5, cacheWrite: 0.4 },
+      },
+      durationMs: 1000,
+      timestamp: Date.parse(ts),
+      ...extra,
+    },
+  });
+
+function run(lines: string[], root: "sessions" | "extra" = "sessions") {
+  const state = emptyState();
+  const closed = [];
+  for (const l of lines) {
+    closed.push(...feedLine(state, l, root));
+  }
+  return { state, closed };
+}
+
+describe("feedLine", () => {
+  it("marks a marked prompt human and closes the run on stop", () => {
+    const { closed, state } = run([header(), marker(T(1)), user(T(2)), asst(T(3))]);
+    expect(state.header?.cwd).toBe("/w");
+    expect(closed).toHaveLength(1);
+    expect(closed[0]!.prompts[0]!.origin).toBe("human");
+    expect(closed[0]!.outcome).toBe("settled");
+    expect(closed[0]!.endedAt).toBe(T(3));
+    expect(state.open).toBeNull();
+  });
+
+  it("marks an unmarked prompt after a marker agent, and in extra roots", () => {
+    const a = run([header(), marker(T(1)), user(T(2)), asst(T(3)), user(T(4)), asst(T(5))]);
+    expect(a.closed[1]!.prompts[0]!.origin).toBe("agent");
+    const b = run([header(), user(T(2)), asst(T(3))], "extra");
+    expect(b.closed[0]!.prompts[0]!.origin).toBe("agent");
+  });
+
+  it("marks prompts in a file with no marker assumed_human", () => {
+    const { closed } = run([header(), user(T(2)), asst(T(3))]);
+    expect(closed[0]!.prompts[0]!.origin).toBe("assumed_human");
+  });
+
+  it("appends a steer to the open run and keeps it open on toolUse", () => {
+    const { state, closed } = run([
+      header(),
+      user(T(1)),
+      asst(T(2), { stopReason: "toolUse" }),
+      user(T(3)),
+    ]);
+    expect(closed).toHaveLength(0);
+    expect(state.open!.prompts).toHaveLength(2);
+    expect(state.open!.outcome).toBe("open");
+  });
+
+  it("maps aborted and error", () => {
+    const a = run([header(), user(T(1)), asst(T(2), { stopReason: "aborted" })]);
+    expect(a.closed[0]!.outcome).toBe("aborted");
+    const e = run([header(), user(T(1)), asst(T(2), { stopReason: "error" })]);
+    expect(e.closed[0]!.outcome).toBe("error");
+  });
+
+  it("opens an agent run from an assistant message with no prompt", () => {
+    const { closed } = run([header(), asst(T(9))]);
+    expect(closed[0]!.prompts[0]).toEqual({ at: T(9), origin: "agent" });
+    expect(closed[0]!.startedAt).toBe(T(9));
+  });
+
+  it("sums usage per provider and model and takes firstCall from the first call", () => {
+    const { closed } = run([
+      header(),
+      user(T(1)),
+      asst(T(2), { stopReason: "toolUse" }),
+      asst(T(3), {
+        usage: { input: 2, output: 7, cacheRead: 100, cacheWrite: 0, cost: { total: 0.1 } },
+      }),
+    ]);
+    const r = closed[0]!;
+    expect(r.usage).toHaveLength(1);
+    expect(r.usage[0]).toMatchObject({
+      calls: 2,
+      input: 3,
+      output: 12,
+      cacheRead: 100,
+      cacheWrite: 100,
+      modelMs: 2000,
+    });
+    expect(r.usage[0]!.costUsd).toBeCloseTo(0.6);
+    expect(r.firstCall).toEqual({ cacheRead: 0, cacheWrite: 100, cacheWriteCostUsd: 0.4 });
+    expect(r.outputTokensLast).toBe(7);
+  });
+
+  it("ends a run at its last entry when the file goes quiet for an hour", () => {
+    const { closed, state } = run([
+      header(),
+      user(T(1)),
+      asst(T(2), { stopReason: "toolUse" }),
+      user(T(2 + 7200)),
+    ]);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatchObject({ outcome: "aborted", endedAt: T(2) });
+    expect(state.open!.prompts).toEqual([{ at: T(2 + 7200), origin: "assumed_human" }]);
+  });
+
+  it("continues a run through a tool result that comes hours after the tool call", () => {
+    const toolResult = (ts: string) =>
+      JSON.stringify({
+        type: "message",
+        id: id(),
+        parentId: null,
+        timestamp: ts,
+        message: { role: "toolResult", toolCallId: "t1", content: [] },
+      });
+    const { closed, state } = run([
+      header(),
+      user(T(1)),
+      asst(T(2), { stopReason: "toolUse" }),
+      toolResult(T(2 + 7200)),
+      asst(T(3 + 7200)),
+    ]);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatchObject({ outcome: "settled", startedAt: T(1), endedAt: T(3 + 7200) });
+    expect(closed[0]!.usage[0]!.calls).toBe(2);
+    expect(state.open).toBeNull();
+  });
+
+  it("marks as many following prompts human as markers were queued", () => {
+    const { closed } = run([
+      header(),
+      marker(T(1)),
+      marker(T(2)),
+      user(T(3)),
+      user(T(4)),
+      user(T(5)),
+      asst(T(6)),
+    ]);
+    expect(closed[0]!.prompts.map((p) => p.origin)).toEqual(["human", "human", "agent"]);
+  });
+
+  it("collects session files that entries point at", () => {
+    const ref = (file: unknown) =>
+      JSON.stringify({
+        type: "custom",
+        customType: "anything:run",
+        data: { sessionFile: file },
+        id: id(),
+        timestamp: T(1),
+      });
+    const { state } = run([
+      header(),
+      ref("/a/agent/subagents/sessions/x.jsonl"),
+      ref("/a/notes.txt"),
+      ref(7),
+    ]);
+    expect(state.refs).toEqual(["/a/agent/subagents/sessions/x.jsonl"]);
+  });
+
+  it("handles a very long user line by prefix and ignores malformed JSON", () => {
+    const big = JSON.stringify({
+      type: "message",
+      id: "big",
+      parentId: null,
+      timestamp: T(1),
+      message: { role: "user", content: "x".repeat(300_000) },
+    });
+    const { state } = run([header(), big, "{not json", asst(T(2), { stopReason: "toolUse" })]);
+    expect(state.open!.prompts).toEqual([{ at: T(1), origin: "assumed_human" }]);
+  });
+});

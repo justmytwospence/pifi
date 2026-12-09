@@ -19,6 +19,7 @@ import {
   type HostEventType,
   type HostToCoordinator,
   type HostToolPolicyContext,
+  LEDGER_FEATURE,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
@@ -460,6 +461,7 @@ export class CoordinatorLink {
             f === ADAPTER_CONTRACT_FEATURE ||
             f === HOST_ACTIVITY_FEATURE ||
             f === PI_KEYMAP_FEATURE ||
+            f === LEDGER_FEATURE ||
             AGENT_FEATURES.some((known) => known === f),
         ),
       );
@@ -675,6 +677,11 @@ export class CoordinatorLink {
     if (!this.ready) return;
     const rows = this.pending(this.sentUpTo, FLUSH_PAGE);
     for (const row of rows) {
+      // An older coordinator rejects event types it does not know: drop ledger events for it.
+      if (row.event.type.startsWith("ledger.") && !this.features.has(LEDGER_FEATURE)) {
+        this.sentUpTo = row.hostSeq;
+        continue;
+      }
       // A coordinator from before contract v2 gets each event in the shape it can parse.
       const event = this.features.has(ADAPTER_CONTRACT_FEATURE)
         ? row.event

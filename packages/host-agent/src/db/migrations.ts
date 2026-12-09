@@ -133,4 +133,19 @@ DELETE FROM outbox
 CREATE INDEX outbox_created ON outbox (created_at);
 `,
   },
+  {
+    name: "005_ledger",
+    sql: `
+-- Read cursors of the Time ledger's scan of Pi session files (see ledger/scanner.ts).
+CREATE TABLE ledger_files (
+  path TEXT PRIMARY KEY,
+  root TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mtime_ms INTEGER NOT NULL,
+  offset INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  scanned_at TEXT NOT NULL
+);
+`,
+  },
 ];

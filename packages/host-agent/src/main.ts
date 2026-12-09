@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { piAgentDir } from "@pifi/adapter-sdk";
 import { detectPi, type PiDetection, terminalSupport } from "@pifi/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
@@ -8,6 +9,7 @@ import {
   GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
+  LEDGER_FEATURE,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
@@ -37,6 +39,7 @@ import { type HostDb, openHostDb, PRUNE_INTERVAL_MS, pruneHostDb } from "./db/in
 import { Dispatcher } from "./dispatch.js";
 import { ExternalSessionWatcher } from "./external-sessions.js";
 import { startActivityReports } from "./idle.js";
+import { LedgerScanner } from "./ledger/scanner.js";
 import { CoordinatorLink } from "./link.js";
 import { createLogger, type Logger } from "./logger.js";
 import { machineId } from "./machine.js";
@@ -246,6 +249,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         CHECKOUT_PROVISION_FEATURE,
         MEDIA_FEATURE,
         PROJECT_SETTINGS_FEATURE,
+        LEDGER_FEATURE,
       ],
       protocolVersion: PROTOCOL_VERSION,
     }),
@@ -293,6 +297,12 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     },
   });
 
+  const ledger = new LedgerScanner({
+    db,
+    link,
+    log: log.child({ mod: "ledger" }),
+    sessionsRoot: join(piAgentDir(env), "sessions"),
+  });
   supervisor = new SessionSupervisor({
     db,
     link,
@@ -309,6 +319,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     broker,
     media,
     onDeliveryWake: wakeDelivery,
+    onSessionFile: (file) => ledger.noteSessionFile(file),
   });
   relay = new TerminalRelay({
     supervisor,
@@ -470,6 +481,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     ? new ExternalSessionWatcher({ supervisor, runtimeDir: paths.runtime, log })
     : null;
   externals?.start();
+  ledger.start();
 
   let stopping: Promise<void> | null = null;
   const onSignal = (signal: NodeJS.Signals) => {
@@ -503,6 +515,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         process.off("SIGINT", onSignal);
         relay.closeAll();
         externals?.stop();
+        ledger.stop();
         clearInterval(deliveryTimer);
         await delivery.stop();
         broker.close();

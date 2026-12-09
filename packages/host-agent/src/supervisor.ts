@@ -55,6 +55,7 @@ import {
   type Interaction,
   type InteractionResponse,
   isPlaceholderTitle,
+  LEDGER_FEATURE,
   type McpSignIn,
   mergeToolViewData,
   type NativeHandle,
@@ -293,6 +294,8 @@ export interface SupervisorOptions {
   broker?: AgentBroker;
   /** Wake durable delivery work, outside the session event chain. */
   onDeliveryWake?: (sessionId: string) => void;
+  /** A session file Pi reported outside its own sessions directory (a subagent's); the ledger scans its directory. */
+  onSessionFile?: (sessionFile: string) => void;
   /** Run new sessions as interactive Pi in a terminal holder. */
   terminalSessions?: boolean;
   /** Where the Desk (overseer) session runs; it has no repository. */
@@ -2772,6 +2775,16 @@ export class SessionSupervisor {
       else l.pluginState.set(key, value);
       this.enqueue(l, () => l.adapters?.onPluginState(key, value));
     });
+    ms.on("evidence", (events) => {
+      if (!this.link.negotiatedFeatures.has(LEDGER_FEATURE)) return;
+      this.db.tx(() =>
+        this.link.emit({
+          type: "ledger.evidence",
+          sessionId: rec.id,
+          data: { v: 1, source: "terminal", events },
+        }),
+      );
+    });
     ms.on("ui_request", (req) => this.enqueue(l, () => this.onUiRequest(l, req)));
     ms.on("ui_resolved", (r) => {
       this.enqueue(l, () => this.onUiResolved(l, r));
@@ -3494,6 +3507,7 @@ export class SessionSupervisor {
             linkedSessionId: null,
           },
         };
+        if (link.sessionFile) this.opts.onSessionFile?.(link.sessionFile);
         this.db.tx(() => {
           this.saveRecord(l.rec);
           this.link.emit({ type: "transcript.item", sessionId, data: item });

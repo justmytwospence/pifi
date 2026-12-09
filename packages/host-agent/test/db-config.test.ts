@@ -34,6 +34,7 @@ describe("host db", () => {
       "002_interaction_canceled",
       "003_agent_messages",
       "004_outbox_coalesce",
+      "005_ledger",
     ]);
     const row = db.get<{ state: string; json: string }>(
       "SELECT state, json FROM interactions WHERE id = 'int_1'",
@@ -57,7 +58,7 @@ describe("host db", () => {
     for (let n = 4; n <= 6; n++) add("panel.updated", "status", n); // 5-7
     add("panel.updated", "widget:w", 1); // 8
     db.setMeta("outbox.ackedHostSeq", "2");
-    expect(db.migrate()).toEqual(["004_outbox_coalesce"]);
+    expect(db.migrate()).toEqual(["004_outbox_coalesce", "005_ledger"]);
     expect(
       db
         .all<{ host_seq: number; coalesce_key: string | null }>(
