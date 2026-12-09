@@ -6,6 +6,7 @@ import {
   type Session,
   type StartedBy,
 } from "@pifi/protocol";
+import { type SessionSubscriptionInput, subscribeToSession } from "./agents/session-outcomes.js";
 import type { CoordinatorContext } from "./context.js";
 import { createSession, pinIfOutsideScope } from "./sessions/service.js";
 import { requireWorkProject } from "./work-projects.js";
@@ -29,6 +30,8 @@ export interface OpenBranchInput {
   startedBy?: StartedBy | undefined;
   /** Continue this session's conversation in the new session. */
   forkFrom?: { sessionId: string } | undefined;
+  /** Return the new session's reply to this subscriber (recorded with the session). */
+  subscribe?: Omit<SessionSubscriptionInput, "sessionId"> | undefined;
 }
 
 const topSessions = (ctx: CoordinatorContext, workspaceId: string) =>
@@ -150,6 +153,7 @@ export async function openBranch(
     const preparedPrimary = existing();
     if (preparedPrimary) return { session: preparedPrimary, created: false };
   }
+  const subscribeOnce = subscriber(ctx, input);
   const { session } = createSession(
     ctx,
     {
@@ -159,10 +163,26 @@ export async function openBranch(
         : { checkoutId: checkout.id, newBranch: input.branch, base: input.base ?? null },
       ...starter(input),
     },
-    issue?.recordSession,
+    (s) => {
+      issue?.recordSession(s);
+      subscribeOnce(s);
+    },
   );
   if (scopeId) pinIfOutsideScope(ctx, scopeId, session.id);
   return { session, created: true };
+}
+
+/** Subscribes on the session's first save only (createSession saves it again as it starts). */
+function subscriber(
+  ctx: CoordinatorContext,
+  input: OpenBranchInput | OpenBranchRequest,
+): (session: Session) => void {
+  let done = false;
+  return (session) => {
+    if (done || !("subscribe" in input) || !input.subscribe) return;
+    done = true;
+    subscribeToSession(ctx.store, { ...input.subscribe, sessionId: session.id });
+  };
 }
 
 /** The coordinator-only start fields, absent from an `OpenBranchRequest`. */
@@ -188,15 +208,19 @@ export function startSessionOnBranch(ctx: CoordinatorContext, input: OpenBranchI
       { sessionId: primary.id },
     );
   }
-  const { session } = createSession(ctx, {
-    projectId: project.id,
-    profileId: input.profileId ?? null,
-    prompt: input.prompt ?? "",
-    ...(input.title ? { title: input.title } : {}),
-    workspace: workspace
-      ? { existingId: workspace.id }
-      : { checkoutId: checkout.id, newBranch: input.branch, base: input.base ?? null },
-    ...starter(input),
-  });
+  const { session } = createSession(
+    ctx,
+    {
+      projectId: project.id,
+      profileId: input.profileId ?? null,
+      prompt: input.prompt ?? "",
+      ...(input.title ? { title: input.title } : {}),
+      workspace: workspace
+        ? { existingId: workspace.id }
+        : { checkoutId: checkout.id, newBranch: input.branch, base: input.base ?? null },
+      ...starter(input),
+    },
+    subscriber(ctx, input),
+  );
   return session;
 }

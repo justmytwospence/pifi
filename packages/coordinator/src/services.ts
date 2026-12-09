@@ -1,5 +1,6 @@
 import type { MessageService } from "./agents/messages.js";
 import type { AgentService } from "./agents/service.js";
+import type { SessionOutcomeService } from "./agents/session-outcomes.js";
 import type { NotificationReconciler } from "./attention/notifications.js";
 import type { Scheduler } from "./automations/scheduler.js";
 import type { AutomationService } from "./automations/service.js";
@@ -26,6 +27,7 @@ export interface BuiltinServices {
   agents: AgentService;
   messages: MessageService;
   overlaps: OverlapService;
+  sessionOutcomes: SessionOutcomeService;
   overseer: OverseerService;
   dispatcher: Dispatcher;
   runs: RunsService;

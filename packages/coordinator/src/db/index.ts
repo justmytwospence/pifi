@@ -27,6 +27,7 @@ import { sql as projectCatalog } from "./migrations/025_project_catalog.js";
 import { sql as notificationDeliveries } from "./migrations/026_notification_deliveries.js";
 import { sql as pushFeatures } from "./migrations/027_push_features.js";
 import { sql as ledger } from "./migrations/028_ledger.js";
+import { sql as sessionSubscriptions } from "./migrations/029_session_subscriptions.js";
 
 export interface Migration {
   version: number;
@@ -64,6 +65,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 26, name: "026_notification_deliveries", sql: notificationDeliveries },
   { version: 27, name: "027_push_features", sql: pushFeatures },
   { version: 28, name: "028_ledger", sql: ledger },
+  { version: 29, name: "029_session_subscriptions", sql: sessionSubscriptions },
 ];
 export const LATEST_MIGRATION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 

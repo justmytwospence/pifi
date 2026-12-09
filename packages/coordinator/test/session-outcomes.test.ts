@@ -1,0 +1,333 @@
+// @module-tag slow
+import type { Session, SessionOutcomeSnapshot, SessionSubscriber, Workspace } from "@pifi/protocol";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type MessageDeliveryTransport, MessageService } from "../src/agents/messages.js";
+import {
+  formatSessionOutcome,
+  SessionOutcomeService,
+  subscribeToSession,
+} from "../src/agents/session-outcomes.js";
+import type { CoordinatorContext } from "../src/context.js";
+import { migrate, openDb } from "../src/db/index.js";
+import { EventHub, type SessionSettled } from "../src/event-hub.js";
+import { Store } from "../src/store.js";
+
+const resources: {
+  db: ReturnType<typeof openDb>;
+  service: MessageService;
+  outcomes: SessionOutcomeService;
+}[] = [];
+afterEach(async () => {
+  for (const r of resources.splice(0)) {
+    r.outcomes.stop();
+    await r.service.stop();
+    r.db.close();
+  }
+});
+
+function setup(opts: { checks?: string[] } = {}) {
+  const db = openDb(":memory:");
+  migrate(db);
+  let time = Date.parse("2026-01-01T00:00:00.000Z");
+  const hub = new EventHub();
+  const store = new Store(db, hub, () => new Date(time));
+  const transport = {
+    isConnected: vi.fn(() => true),
+    accept: vi.fn<MessageDeliveryTransport["accept"]>(async () => ({ state: "accepted" })),
+    status: vi.fn<MessageDeliveryTransport["status"]>(async () => ({ state: "appended" })),
+  };
+  const messages = new MessageService(store, transport);
+  const request = vi.fn(async (_hostId: string, command: { type: string }): Promise<unknown> => {
+    if (command.type === "workspace.status") {
+      return { git: { dirty: true, changedFiles: 2, ahead: 1, behind: 0, unmerged: true } };
+    }
+    throw new Error(`unexpected ${command.type}`);
+  });
+  const ctx = {
+    store,
+    hub,
+    hostHub: { request },
+    log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+  } as unknown as CoordinatorContext;
+  const outcomes = new SessionOutcomeService(ctx, messages);
+  resources.push({ db, service: messages, outcomes });
+  const now = store.nowIso();
+  store.putProject({
+    id: "project",
+    name: "Project",
+    repoIdentity: "https://github.com/test/project",
+    defaultProfileId: null,
+    defaultHostId: null,
+    maxConcurrentRuns: 1,
+    automationEnabled: false,
+    setupCommand: null,
+    checks: opts.checks ?? [],
+    workspaceSharing: "single_writer",
+    worktreeDir: ".worktrees",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const ws: Workspace = {
+    id: "wsp_child",
+    checkoutId: "checkout",
+    projectId: "project",
+    hostId: "host",
+    path: "/repo/.worktrees/child",
+    branch: "child",
+    baseBranch: null,
+    provenance: "managed",
+    git: { dirty: false, changedFiles: 0, ahead: 0, behind: 0, unmerged: false },
+    setup: { state: "none", log: "" },
+    archivedAt: null,
+    updatedAt: now,
+  };
+  store.putWorkspace(ws);
+  const session = (id: string, over: Partial<Session> = {}) =>
+    store.putSession({
+      id,
+      title: id,
+      subtitle: null,
+      hostId: "host",
+      projectId: "project",
+      workspaceId: null,
+      cwd: "/repo",
+      nativeHandle: { sessionId: `native-${id}`, sessionFile: `/tmp/${id}.jsonl` },
+      profileSnapshot: {
+        id: "profile",
+        name: "Default",
+        provider: null,
+        model: null,
+        thinking: null,
+        projectTrust: "ask",
+        extraArgs: [],
+      },
+      runtime: "idle",
+      runtimeDetail: null,
+      connectivity: "connected",
+      taskId: null,
+      runId: null,
+      provenance: "created",
+      readOnly: false,
+      lastActivityAt: store.nowIso(),
+      archivedAt: null,
+      queue: { steering: [], followUp: [] },
+      stats: null,
+      lastAssistantText: null,
+      createdAt: store.nowIso(),
+      ...over,
+    });
+  const parent = session("parent");
+  const child = session("child", {
+    workspaceId: ws.id,
+    cwd: ws.path,
+    startedBy: { kind: "session", sessionId: "parent" },
+  });
+  const seen: { subscriber: SessionSubscriber; snapshot: SessionOutcomeSnapshot }[] = [];
+  hub.on("session.outcome", (e) => seen.push(e));
+  const settle = (over: Partial<SessionSettled> = {}) =>
+    hub.emit("session.settled", {
+      session: store.sessions.require("child"),
+      previousRuntime: "running",
+      aborted: false,
+      lastAssistantText: "Done: it works",
+      deliveryIds: [],
+      ...over,
+    });
+  const notices = () =>
+    (
+      db
+        .prepare(
+          "SELECT id, recipient_session_id AS recipient, sender_session_id AS sender, chain_id AS chain, depth, reply_to AS replyTo FROM agent_messages WHERE kind = 'completion' ORDER BY seq",
+        )
+        .all() as {
+        id: string;
+        recipient: string;
+        sender: string;
+        chain: string;
+        depth: number;
+        replyTo: string | null;
+      }[]
+    ).map((n) => ({
+      ...n,
+      text: store.getSetting<{ text: string } | null>(`agentMessagePayload:${n.id}`, null)?.text,
+    }));
+  const flush = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+  outcomes.start();
+  return {
+    db,
+    store,
+    hub,
+    messages,
+    outcomes,
+    request,
+    parent,
+    child,
+    seen,
+    settle,
+    notices,
+    flush,
+    advance: () => {
+      time += 1000;
+    },
+  };
+}
+
+describe("session reply return", () => {
+  it("returns a started session's first settled reply with what PiFi observed", async () => {
+    const h = setup();
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      chainId: null,
+      depth: 0,
+    });
+    // A settle from a host that does not report deliveries resolves nothing.
+    h.settle({ deliveryIds: null });
+    await h.flush();
+    expect(h.notices()).toHaveLength(0);
+    h.settle();
+    await h.flush();
+    const [notice] = h.notices();
+    expect(notice).toMatchObject({ recipient: "parent", sender: "child", depth: 1 });
+    expect(notice!.text).toContain("[PiFi session reply");
+    expect(notice!.text).toContain("on branch child");
+    expect(notice!.text).toContain("In reply to: the task you started it with");
+    expect(notice!.text).toContain("Outcome: Replied");
+    expect(notice!.text).toContain(
+      "Observed by PiFi: uncommitted changes in 2 files; commits not in its base; 1 ahead, 0 behind its upstream",
+    );
+    expect(notice!.text).toContain("Done: it works");
+    expect(h.seen).toHaveLength(1);
+    expect(h.seen[0]).toMatchObject({
+      subscriber: { kind: "session", sessionId: "parent" },
+      snapshot: { outcome: "replied", trigger: "launch", evidence: { dirty: true } },
+    });
+    // Resolved once: a later settle returns nothing more.
+    h.settle();
+    await h.flush();
+    expect(h.notices()).toHaveLength(1);
+  });
+
+  it("returns a reply to a message only from the run that took it in, continuing its chain", async () => {
+    const h = setup();
+    const message = h.messages.send("parent", {
+      sessionId: "child",
+      body: "Also fix the test",
+      mode: "queue",
+    });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "message",
+      messageId: message.id,
+      chainId: message.chainId,
+      depth: message.depth,
+    });
+    h.settle({ deliveryIds: ["msg_other"] });
+    await h.flush();
+    expect(h.notices()).toHaveLength(0);
+    h.settle({ deliveryIds: [message.id], aborted: true, lastAssistantText: "Half" });
+    await h.flush();
+    const [notice] = h.notices();
+    expect(notice).toMatchObject({
+      recipient: "parent",
+      chain: message.chainId,
+      depth: message.depth + 1,
+      replyTo: message.id,
+    });
+    expect(notice!.text).toContain(`In reply to: your message ${message.id}`);
+    expect(notice!.text).toContain("Outcome: Turn interrupted before it finished");
+  });
+
+  it("caps the chain depth at the reply limit", async () => {
+    const h = setup();
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      chainId: "chain",
+      depth: 4,
+    });
+    h.settle();
+    await h.flush();
+    expect(h.notices()[0]).toMatchObject({ depth: 4, chain: "chain" });
+  });
+
+  it("says when the session fails or ends without replying", async () => {
+    const h = setup();
+    const sub = {
+      subscriber: { kind: "session" as const, sessionId: "parent" },
+      trigger: "launch" as const,
+    };
+    subscribeToSession(h.store, { ...sub, sessionId: "child" });
+    h.store.putSession({
+      ...h.store.sessions.require("child"),
+      runtime: "failed",
+      runtimeDetail: "Pi exited",
+    });
+    await h.flush();
+    expect(h.notices()[0]!.text).toContain("Outcome: Failed: Pi exited");
+    const other = h.store.putSession({
+      ...h.child,
+      id: "child2",
+      nativeHandle: { sessionId: "native-child2", sessionFile: "/tmp/child2.jsonl" },
+    });
+    subscribeToSession(h.store, { ...sub, sessionId: other.id });
+    h.store.putSession({ ...other, archivedAt: h.store.nowIso() });
+    await h.flush();
+    expect(h.notices()[1]!.text).toContain("Outcome: Ended without replying");
+  });
+
+  it("reports an undeliverable message on the next sweep", async () => {
+    const h = setup();
+    const message = h.messages.send("parent", { sessionId: "child", body: "Hi", mode: "queue" });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "message",
+      messageId: message.id,
+    });
+    h.db
+      .prepare("UPDATE agent_messages SET delivery_state = 'failed' WHERE id = ?")
+      .run(message.id);
+    h.hub.emit("host.connected", { hostId: "host", reconnect: true });
+    await h.flush();
+    expect(h.notices()[0]!.text).toContain("Outcome: Failed: The message could not be delivered");
+  });
+
+  it("formats a truncated reply with where to read the rest", () => {
+    const text = formatSessionOutcome({
+      version: 1,
+      outcomeId: "out_1",
+      subscriptionId: "sub_1",
+      sessionId: "child",
+      projectId: "project",
+      title: "Child",
+      trigger: "launch",
+      messageId: null,
+      outcome: "replied",
+      detail: null,
+      occurredAt: "2026-01-01T00:00:00.000Z",
+      lastReply: "x",
+      lastReplyTruncated: true,
+      evidence: {
+        branch: null,
+        dirty: null,
+        changedFiles: null,
+        unmerged: null,
+        ahead: null,
+        behind: null,
+        pullRequest: null,
+        needsInput: false,
+        openPermissionRequestIds: [],
+        checks: null,
+        gateRounds: 0,
+      },
+    });
+    expect(text).toContain("Observed by PiFi: branch state unknown");
+    expect(text).toContain("Read the rest with pifi_read_session (sessionId child)");
+  });
+});

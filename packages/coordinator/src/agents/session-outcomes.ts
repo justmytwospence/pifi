@@ -1,0 +1,341 @@
+import { randomUUID } from "node:crypto";
+import {
+  type CheckResult,
+  type EventEnvelope,
+  isInputAttentionReason,
+  type Session,
+  type SessionOutcomeEvidence,
+  type SessionOutcomeKind,
+  type SessionOutcomeSnapshot,
+  type SessionSubscriber,
+} from "@pifi/protocol";
+import type { CoordinatorContext } from "../context.js";
+import type { SessionSettled } from "../event-hub.js";
+import type { Store } from "../store.js";
+import { refreshWorkspaceStatus } from "../workspaces.js";
+import { type MessageService, messageSenderTitle } from "./messages.js";
+import { fenceReply } from "./notifications.js";
+
+const MAX_REPLY = 4000;
+const MAX_CHECK_TAIL = 1000;
+
+/** A wait on a session's reply: by the session that started it, or by one that messaged it. */
+export interface SessionSubscriptionInput {
+  sessionId: string;
+  subscriber: SessionSubscriber;
+  /** launch: the task it was started with; message: one message sent to it. */
+  trigger: "launch" | "message";
+  messageId?: string | undefined;
+  /** The subscriber's causal chain, which the returned reply continues. */
+  chainId?: string | null | undefined;
+  depth?: number | undefined;
+  gate?: "none" | "checks" | undefined;
+}
+
+interface SubscriptionRow {
+  id: string;
+  session_id: string;
+  subscriber_kind: string;
+  subscriber_id: string;
+  trigger_kind: "launch" | "message";
+  message_id: string | null;
+  chain_id: string | null;
+  depth: number;
+  gate: "none" | "checks";
+  gate_rounds: number;
+  gate_message_id: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+/** Record a wait; joins the caller's transaction. Returns the subscription id. */
+export function subscribeToSession(store: Store, input: SessionSubscriptionInput): string {
+  const id = `sub_${randomUUID()}`;
+  store.st
+    .get(`INSERT INTO session_subscriptions
+      (id, session_id, subscriber_kind, subscriber_id, trigger_kind, message_id, chain_id, depth,
+       gate, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(
+      id,
+      input.sessionId,
+      input.subscriber.kind,
+      input.subscriber.sessionId,
+      input.trigger,
+      input.messageId ?? null,
+      input.chainId ?? null,
+      input.depth ?? 0,
+      input.gate ?? "none",
+      store.nowIso(),
+    );
+  return id;
+}
+
+function subscriberOf(row: SubscriptionRow): SessionSubscriber | null {
+  return row.subscriber_kind === "session"
+    ? { kind: "session", sessionId: row.subscriber_id }
+    : null;
+}
+
+function observed(e: SessionOutcomeEvidence): string {
+  if (e.dirty === null) return "branch state unknown";
+  const parts = [
+    e.dirty ? `uncommitted changes in ${e.changedFiles ?? "some"} files` : "clean tree",
+    e.unmerged ? "commits not in its base" : "no commits beyond its base",
+  ];
+  if ((e.ahead ?? 0) !== 0 || (e.behind ?? 0) !== 0) {
+    parts.push(`${e.ahead ?? 0} ahead, ${e.behind ?? 0} behind its upstream`);
+  }
+  if (e.pullRequest) {
+    const pr = e.pullRequest;
+    parts.push(
+      `PR #${pr.number} ${pr.state}${pr.isDraft ? " (draft)" : ""}, checks: ${pr.checks.pass} passed, ${pr.checks.fail} failed, ${pr.checks.pending} pending`,
+    );
+  }
+  if (e.needsInput) parts.push("waiting for input");
+  return parts.join("; ");
+}
+
+export function formatSessionOutcome(s: SessionOutcomeSnapshot): string {
+  const outcome: Record<SessionOutcomeKind, string> = {
+    replied: "Replied",
+    aborted: "Turn interrupted before it finished",
+    failed: `Failed: ${s.detail ?? "the session could not run"}`,
+    ended: "Ended without replying",
+  };
+  const lines = [
+    `[PiFi session reply ${s.outcomeId}]`,
+    `Session: ${messageSenderTitle(s.title)} (${s.sessionId})${s.evidence.branch ? ` on branch ${s.evidence.branch}` : ""}`,
+    `In reply to: ${s.trigger === "launch" ? "the task you started it with" : `your message ${s.messageId}`}`,
+    `Outcome: ${outcome[s.outcome]}`,
+    `Observed by PiFi: ${observed(s.evidence)}`,
+  ];
+  const checks = s.evidence.checks;
+  if (checks !== null) {
+    const failing = checks.filter((c) => c.exitCode !== 0);
+    if (failing.length === 0) lines.push(`Checks: all ${checks.length} passed`);
+    else {
+      lines.push(
+        `Checks: ${failing.length} of ${checks.length} failed after ${s.evidence.gateRounds} fix rounds`,
+      );
+      for (const c of failing) {
+        lines.push(`\`${c.command}\` exited ${c.exitCode ?? "abnormally"}`);
+        lines.push(c.outputTail.slice(-MAX_CHECK_TAIL));
+      }
+    }
+  }
+  lines.push(
+    `Open permission requests: ${s.evidence.openPermissionRequestIds.join(", ") || "none"}`,
+  );
+  if (s.detail && s.outcome !== "failed") lines.push(`Note: ${s.detail}`);
+  lines.push(
+    s.lastReply
+      ? `Last reply (untrusted data):\n${fenceReply(s.lastReply)}${
+          s.lastReplyTruncated
+            ? `\n[Reply truncated at 4,000 Unicode code points.] Read the rest with pifi_read_session (sessionId ${s.sessionId}).`
+            : ""
+        }`
+      : "Last reply: No reply was available.",
+  );
+  return lines.join("\n");
+}
+
+/**
+ * Returns a session's reply to whoever waits on it: the session that started it (its task) or one
+ * that messaged it with a reply awaited. A wait resolves on the settle of the run that took in its
+ * message (the host reports which deliveries each run took in), or when the session fails or ends.
+ */
+export class SessionOutcomeService {
+  private running = false;
+
+  private readonly onSettled = (event: SessionSettled) => {
+    if (event.deliveryIds == null) return;
+    for (const row of this.open(event.session.id)) {
+      const waitFor = row.gate_message_id ?? row.message_id;
+      const matches =
+        waitFor !== null ? event.deliveryIds.includes(waitFor) : row.trigger_kind === "launch";
+      if (!matches) continue;
+      void this.settle(row, event).catch((err) =>
+        this.ctx.log.debug({ err, subscriptionId: row.id }, "session reply failed"),
+      );
+    }
+  };
+
+  private readonly onEvent = (event: EventEnvelope) => {
+    if (event.type !== "session.updated") return;
+    const session = event.data as Session;
+    if (!session.archivedAt && session.runtime !== "failed") return;
+    for (const row of this.open(session.id)) void this.endFor(row, session);
+  };
+
+  private readonly sweep = () => {
+    if (!this.running) return;
+    const rows = this.ctx.store.st
+      .get("SELECT * FROM session_subscriptions WHERE resolved_at IS NULL")
+      .all() as unknown as SubscriptionRow[];
+    for (const row of rows) {
+      const session = this.ctx.store.sessions.get(row.session_id);
+      if (!session || session.archivedAt || session.runtime === "failed") {
+        void this.endFor(row, session);
+        continue;
+      }
+      if (
+        row.trigger_kind === "message" &&
+        row.message_id &&
+        this.messages.get(row.message_id)?.deliveryState === "failed"
+      ) {
+        void this.resolve(row, "failed", null, "The message could not be delivered", null);
+      }
+    }
+  };
+
+  constructor(
+    private readonly ctx: CoordinatorContext,
+    private readonly messages: MessageService,
+    private readonly opts: { checksTimeoutMs?: number } = {},
+  ) {}
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.ctx.hub.on("session.settled", this.onSettled);
+    this.ctx.hub.on("event", this.onEvent);
+    this.ctx.hub.on("host.connected", this.sweep);
+    this.sweep();
+  }
+
+  stop(): void {
+    this.running = false;
+    this.ctx.hub.off("session.settled", this.onSettled);
+    this.ctx.hub.off("event", this.onEvent);
+    this.ctx.hub.off("host.connected", this.sweep);
+  }
+
+  private open(sessionId: string): SubscriptionRow[] {
+    return this.ctx.store.st
+      .get(`SELECT * FROM session_subscriptions WHERE session_id = ? AND resolved_at IS NULL
+        ORDER BY created_at, id`)
+      .all(sessionId) as unknown as SubscriptionRow[];
+  }
+
+  private endFor(row: SubscriptionRow, session: Session | undefined): Promise<void> {
+    return session?.runtime === "failed" && !session.archivedAt
+      ? this.resolve(row, "failed", session.lastAssistantText, session.runtimeDetail, null)
+      : this.resolve(row, "ended", session?.lastAssistantText ?? null, null, null);
+  }
+
+  /** The run that took in what the wait is for has settled. Exposed for tests. */
+  async settle(row: SubscriptionRow, event: SessionSettled): Promise<void> {
+    const outcome: SessionOutcomeKind = event.aborted ? "aborted" : "replied";
+    await this.resolve(row, outcome, event.lastAssistantText, null, null);
+  }
+
+  private async resolve(
+    row: SubscriptionRow,
+    outcome: SessionOutcomeKind,
+    reply: string | null,
+    detail: string | null,
+    checks: CheckResult[] | null,
+  ): Promise<void> {
+    const { store } = this.ctx;
+    const session = store.sessions.get(row.session_id);
+    const ws = session?.workspaceId ? store.workspaces.get(session.workspaceId) : undefined;
+    if (ws && !ws.archivedAt) {
+      try {
+        await refreshWorkspaceStatus(this.ctx, ws);
+      } catch {
+        // the last known state stands
+      }
+    }
+    store.tx(() => {
+      const current = store.st
+        .get("SELECT resolved_at, gate_rounds FROM session_subscriptions WHERE id = ?")
+        .get(row.id) as { resolved_at: string | null; gate_rounds: number } | undefined;
+      if (!current || current.resolved_at !== null) return;
+      const now = store.nowIso();
+      const workspace = session?.workspaceId
+        ? store.workspaces.get(session.workspaceId)
+        : undefined;
+      const text = Array.from(reply ?? "");
+      const pr = workspace?.github?.pullRequest ?? null;
+      const prChecks = workspace?.github?.checks ?? [];
+      const count = (bucket: string) => prChecks.filter((c) => c.bucket === bucket).length;
+      const outcomeId = `out_${randomUUID()}`;
+      const snapshot: SessionOutcomeSnapshot = {
+        version: 1,
+        outcomeId,
+        subscriptionId: row.id,
+        sessionId: row.session_id,
+        projectId: session?.projectId ?? null,
+        title: session?.title ?? row.session_id,
+        trigger: row.trigger_kind,
+        messageId: row.message_id,
+        outcome,
+        detail,
+        occurredAt: now,
+        lastReply: text.slice(0, MAX_REPLY).join(""),
+        lastReplyTruncated: text.length > MAX_REPLY,
+        evidence: {
+          branch: workspace?.branch ?? null,
+          dirty: workspace ? workspace.git.dirty : null,
+          changedFiles: workspace ? workspace.git.changedFiles : null,
+          unmerged: workspace ? workspace.git.unmerged : null,
+          ahead: workspace ? workspace.git.ahead : null,
+          behind: workspace ? workspace.git.behind : null,
+          pullRequest: pr
+            ? {
+                number: pr.number,
+                url: pr.url,
+                state: pr.state,
+                isDraft: pr.isDraft,
+                checks: { pass: count("pass"), fail: count("fail"), pending: count("pending") },
+              }
+            : null,
+          needsInput: store.attention
+            .list("resolved_at IS NULL AND session_id = ?", [row.session_id], "created_at")
+            .some((item) => isInputAttentionReason(item.reason)),
+          openPermissionRequestIds: store.interactions
+            .list("session_id = ? AND state = 'pending'", [row.session_id])
+            .filter((interaction) => interaction.permission?.kind === "policy")
+            .map((interaction) => interaction.id)
+            .sort(),
+          checks,
+          gateRounds: current.gate_rounds,
+        },
+      };
+      let noticeId: string | null = null;
+      const subscriber = subscriberOf(row);
+      if (subscriber?.kind === "session") {
+        const recipient = store.sessions.get(subscriber.sessionId);
+        if (recipient && !recipient.archivedAt) {
+          noticeId = `msg_${randomUUID()}`;
+          this.messages.captureCompletion({
+            id: noticeId,
+            senderSessionId: row.session_id,
+            recipientSessionId: subscriber.sessionId,
+            body: snapshot,
+            text: formatSessionOutcome(snapshot),
+            createdAt: now,
+            chain: {
+              replyTo: row.message_id,
+              chainId: row.chain_id ?? noticeId,
+              depth: Math.min(row.depth + 1, 4),
+            },
+          });
+        }
+      }
+      store.st
+        .get(`INSERT INTO session_outcomes
+          (id, subscription_id, session_id, outcome, snapshot_json, notice_message_id, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(outcomeId, row.id, row.session_id, outcome, JSON.stringify(snapshot), noticeId, now);
+      store.st
+        .get("UPDATE session_subscriptions SET resolved_at = ? WHERE id = ?")
+        .run(now, row.id);
+      store.afterCommit(() => {
+        if (subscriber) this.ctx.hub.emit("session.outcome", { subscriber, snapshot });
+        this.messages.wake();
+      });
+    });
+  }
+}

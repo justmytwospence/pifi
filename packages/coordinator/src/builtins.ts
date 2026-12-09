@@ -8,6 +8,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { createMessageDeliveryTransport, MessageService } from "./agents/messages.js";
 import { AgentService } from "./agents/service.js";
+import { SessionOutcomeService } from "./agents/session-outcomes.js";
 import { NotificationReconciler } from "./attention/notifications.js";
 import { Scheduler } from "./automations/scheduler.js";
 import { AutomationService } from "./automations/service.js";
@@ -215,6 +216,9 @@ export function installBuiltins(
     agents,
     messages,
     overlaps: new OverlapService(ctx, messages),
+    sessionOutcomes: new SessionOutcomeService(ctx, messages, {
+      checksTimeoutMs: opts.checksTimeoutMs ?? 2 * 3_600_000,
+    }),
     overseer,
     cacheAlerts,
     dispatcher,
@@ -257,6 +261,7 @@ export function installBuiltins(
       cacheAlerts.start();
       messages.start();
       services.overlaps.start();
+      services.sessionOutcomes.start();
       overseer.start();
       github.start();
       workspaceLifecycle.start();
@@ -270,6 +275,7 @@ export function installBuiltins(
       workspaceLifecycle.stop();
       github.stop();
       services.overlaps.stop();
+      services.sessionOutcomes.stop();
       overseer.stop();
       cacheAlerts.stop();
       catalog.stop();

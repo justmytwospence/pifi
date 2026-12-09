@@ -24,7 +24,7 @@ export interface TaskCompletionSnapshot {
 }
 
 /** Choose a fence longer than every backtick run in the untrusted reply. */
-function fenceReply(reply: string): string {
+export function fenceReply(reply: string): string {
   const longest = Math.max(2, ...Array.from(reply.matchAll(/`+/g), (match) => match[0].length));
   const fence = "`".repeat(longest + 1);
   return `${fence}\n${reply}\n${fence}`;

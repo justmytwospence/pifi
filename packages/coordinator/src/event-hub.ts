@@ -7,6 +7,8 @@ import type {
   Run,
   RuntimeState,
   Session,
+  SessionOutcomeSnapshot,
+  SessionSubscriber,
   StreamDelta,
   Task,
 } from "@pifi/protocol";
@@ -33,6 +35,8 @@ export interface CoordinatorEventMap {
   /** An ephemeral stream delta from a host. */
   stream: [StreamDelta];
   "session.settled": [SessionSettled];
+  /** A wait on a session's reply resolved (after commit); every subscriber kind sees it. */
+  "session.outcome": [{ subscriber: SessionSubscriber; snapshot: SessionOutcomeSnapshot }];
   /** A host completed `hello`. `reconnect` is false only for its first connection since start. */
   "host.connected": [{ hostId: string; reconnect: boolean }];
   "host.disconnected": [{ hostId: string }];

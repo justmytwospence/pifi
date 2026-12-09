@@ -354,10 +354,16 @@ describe("start a session on a branch", () => {
       projectId: h.project.id,
       branch: "feat/desk",
       startedBy: { kind: "overseer", sessionId: "ses_desk" },
+      subscribe: { subscriber: { kind: "session", sessionId: "ses_desk" }, trigger: "launch" },
     });
     expect(store().sessions.require(r.session.id).startedBy).toEqual({
       kind: "overseer",
       sessionId: "ses_desk",
     });
+    await until(() => commandsOf(h.host, "session.start").length === 1);
+    // Saved several times as it starts, subscribed once.
+    expect(
+      store().db.prepare("SELECT session_id, subscriber_id FROM session_subscriptions").all(),
+    ).toEqual([{ session_id: r.session.id, subscriber_id: "ses_desk" }]);
   });
 });

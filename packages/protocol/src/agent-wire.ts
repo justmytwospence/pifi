@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RuntimeState } from "./entities.js";
+import { CheckResult, RuntimeState } from "./entities.js";
 import { ErrorBody } from "./errors.js";
 import { PolicyEvaluation } from "./policies.js";
 
@@ -356,6 +356,64 @@ export const AgentInbox = z.object({
   hasMore: z.boolean(),
 });
 export type AgentInbox = z.infer<typeof AgentInbox>;
+
+/** Who waits on a session's replies. Add kinds here; a consumer ignores kinds it does not handle. */
+export const SessionSubscriber = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("session"), sessionId: Id }),
+]);
+export type SessionSubscriber = z.infer<typeof SessionSubscriber>;
+/** How a wait on a session ended: it replied, its turn was interrupted, it failed, or it ended. */
+export const SessionOutcomeKind = z.enum(["replied", "aborted", "failed", "ended"]);
+export type SessionOutcomeKind = z.infer<typeof SessionOutcomeKind>;
+/** What PiFi observed about the session's branch when it replied, not what the session said. */
+export const SessionOutcomeEvidence = z.object({
+  branch: z.string().nullable(),
+  dirty: z.boolean().nullable(),
+  changedFiles: z.number().int().nullable(),
+  /** It has commits not in its base. */
+  unmerged: z.boolean().nullable(),
+  /** Against its upstream. */
+  ahead: z.number().int().nullable(),
+  behind: z.number().int().nullable(),
+  pullRequest: z
+    .object({
+      number: z.number().int(),
+      url: z.string(),
+      state: z.string(),
+      isDraft: z.boolean(),
+      checks: z.object({
+        pass: z.number().int(),
+        fail: z.number().int(),
+        pending: z.number().int(),
+      }),
+    })
+    .nullable(),
+  needsInput: z.boolean(),
+  openPermissionRequestIds: z.array(Id),
+  /** The completion gate's last results; null when no gate ran. */
+  checks: z.array(CheckResult).nullable(),
+  gateRounds: z.number().int(),
+});
+export type SessionOutcomeEvidence = z.infer<typeof SessionOutcomeEvidence>;
+/** Frozen once per subscription; every subscriber kind consumes the same snapshot. */
+export const SessionOutcomeSnapshot = z.object({
+  version: z.literal(1),
+  outcomeId: Id,
+  subscriptionId: Id,
+  sessionId: Id,
+  projectId: Id.nullable(),
+  title: z.string(),
+  /** launch: the task it was started with; message: a message sent to it. */
+  trigger: z.enum(["launch", "message"]),
+  messageId: Id.nullable(),
+  outcome: SessionOutcomeKind,
+  detail: z.string().nullable(),
+  occurredAt: z.string(),
+  lastReply: z.string(),
+  lastReplyTruncated: z.boolean(),
+  evidence: SessionOutcomeEvidence,
+});
+export type SessionOutcomeSnapshot = z.infer<typeof SessionOutcomeSnapshot>;
 
 /** Nonfinal request-policy ASK: the caller must wait, then explicitly retry the same tool call. */
 export const AgentToolPolicyWait = PolicyEvaluation.options[2]

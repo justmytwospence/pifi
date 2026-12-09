@@ -112,6 +112,8 @@ export interface CompletionMessageInput {
   body: unknown;
   text: string;
   createdAt: string;
+  /** Continue a causal chain (a returned reply) instead of starting one. */
+  chain?: { replyTo: string | null; chainId: string; depth: number };
 }
 
 interface MessageRow {
@@ -163,7 +165,11 @@ export class MessageService {
    * AgentService checks receipts BEFORE calling send, then writes its receipt in the SAME
    * outer Store.tx. This method does not invent a second idempotency identity.
    */
-  send(callerSessionId: string, input: SendAgentMessage): AgentMessage {
+  send(
+    callerSessionId: string,
+    input: SendAgentMessage,
+    opts: { awaited?: boolean } = {},
+  ): AgentMessage {
     const args = SendAgentMessage.parse(input);
     return this.store.tx(() => {
       const caller = this.store.sessions.require(callerSessionId);
@@ -230,9 +236,20 @@ export class MessageService {
           requestedMode: args.mode,
           createdAt: now.toISOString(),
         },
-        ordinaryMessageHeader(id, caller.title),
+        opts.awaited
+          ? `${ordinaryMessageHeader(id, caller.title)} Your final reply this turn is returned to the sender.`
+          : ordinaryMessageHeader(id, caller.title),
       );
     });
+  }
+
+  /** The chain and depth of the message this session is acting on, or none (depth -1). */
+  causalFor(sessionId: string): { chainId: string | null; depth: number } {
+    const id = this.context(sessionId).causalMessageId;
+    const message = id ? this.get(id) : undefined;
+    return message
+      ? { chainId: message.chainId, depth: message.depth }
+      : { chainId: null, depth: -1 };
   }
 
   /** For captureTaskCompletion's outer transaction; bypasses ordinary rate/pending limits. */
@@ -566,9 +583,9 @@ export function captureCompletionMessage(
       {
         ...input,
         kind: "completion",
-        replyTo: null,
-        chainId: input.id,
-        depth: 0,
+        replyTo: input.chain?.replyTo ?? null,
+        chainId: input.chain?.chainId ?? input.id,
+        depth: input.chain?.depth ?? 0,
         requestedMode: "queue",
       },
       input.text,
