@@ -19,6 +19,8 @@ export interface SessionSettled {
   watermark?: CompletedUsageWatermark;
   aborted: boolean;
   lastAssistantText: string | null;
+  /** PiFi message ids that entered this run; null when the host did not say. */
+  deliveryIds?: string[] | null;
 }
 
 /**

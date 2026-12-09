@@ -20,6 +20,7 @@ import {
   type DeliveryEvidence,
   type EnrollMeta,
   entriesToMessages,
+  forkSessionTo,
   type HolderSweep,
   listImportable,
   loadPiSessionManager,
@@ -1922,6 +1923,14 @@ export class SessionSupervisor {
     };
   }
 
+  /** Copy a session's conversation into a new Pi session for `cwd` (another worktree). */
+  async forkTo(sessionId: string, cwd: string) {
+    if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+      throw new PiFiError("not_found", `Workspace ${cwd} does not exist`);
+    }
+    return forkSessionTo(this.piFile(sessionId), cwd, this.opts.piBin);
+  }
+
   async branch(sessionId: string, entryId: string | null, fork: boolean) {
     return branchSession(
       this.piFile(sessionId),
@@ -2919,6 +2928,7 @@ export class SessionSupervisor {
         settled: {
           aborted: info.aborted,
           lastAssistantText: info.lastAssistantText,
+          deliveryIds: info.deliveryIds ?? [],
           ...(stats ? { watermark } : {}),
         },
       }),

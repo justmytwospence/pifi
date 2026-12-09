@@ -1,5 +1,8 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { branchSession, treeRows } from "../src/pi-session-manager.js";
+import { branchSession, forkSessionTo, treeRows } from "../src/pi-session-manager.js";
 
 const msg = (id: string, parentId: string | null, role: string, text: string) => ({
   id,
@@ -125,5 +128,69 @@ describe("branchSession", () => {
     const sm = fakeSm();
     await branchSession("/s/x.jsonl", null, false, undefined, load(sm), false);
     expect(sm.createBranchedSession).toHaveBeenCalledWith("u2");
+  });
+});
+
+describe("forkSessionTo", () => {
+  function dir() {
+    const d = mkdtempSync(join(tmpdir(), "pifi-fork-test-"));
+    return { d, cleanup: () => rmSync(d, { recursive: true, force: true }) };
+  }
+
+  it("refuses a missing source without creating it", async () => {
+    const { d, cleanup } = dir();
+    try {
+      const open = vi.fn();
+      const missing = join(d, "missing.jsonl");
+      await expect(forkSessionTo(missing, d, undefined, async () => ({ open }))).rejects.toThrow(
+        "not saved yet",
+      );
+      expect(open).not.toHaveBeenCalled();
+      expect(existsSync(missing)).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("refuses a session without messages", async () => {
+    const { d, cleanup } = dir();
+    try {
+      const src = join(d, "src.jsonl");
+      writeFileSync(src, "{}\n");
+      const sm = { getLeafId: () => "s0", getBranch: () => [{ type: "model_change" }] };
+      await expect(
+        forkSessionTo(src, d, undefined, async () => ({ open: () => sm })),
+      ).rejects.toThrow("nothing to fork");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("copies the conversation at its leaf into the target folder's sessions", async () => {
+    const { d, cleanup } = dir();
+    try {
+      const src = join(d, "src.jsonl");
+      writeFileSync(src, "{}\n");
+      const out = join(d, "fork.jsonl");
+      const sm = {
+        ...fakeSm(),
+        createBranchedSession: vi.fn(() => {
+          writeFileSync(out, "{}\n");
+          return out;
+        }),
+        getSessionId: () => "new-id",
+      };
+      const open = vi.fn(() => sm);
+      expect(
+        await forkSessionTo(src, "/repos/app/.worktrees/x", undefined, async () => ({ open })),
+      ).toEqual({
+        sessionId: "new-id",
+        sessionFile: out,
+      });
+      expect(open).toHaveBeenCalledWith(src, undefined, "/repos/app/.worktrees/x");
+      expect(sm.createBranchedSession).toHaveBeenCalledWith("u2");
+    } finally {
+      cleanup();
+    }
   });
 });

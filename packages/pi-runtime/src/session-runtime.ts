@@ -166,6 +166,8 @@ export function sessionEndOf(x: {
 export interface SettledInfo {
   aborted: boolean;
   lastAssistantText: string | null;
+  /** PiFi message ids (`pifi-inbox` / `pifi-completion`) that entered this run. */
+  deliveryIds: string[];
 }
 
 export interface QueueState {
@@ -338,6 +340,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private readonly items = new Map<string, TranscriptItem>();
   private readonly partialToolOutput = new Map<string, string>();
   private runAssistantText: string | null = null;
+  /** Delivery ids of PiFi messages since the last settle (one appended while idle joins the next run). */
+  private runDeliveryIds: string[] = [];
   private _model: SessionModel | null = null;
   private scoped: Set<string> | null = null;
   private _thinking: ThinkingLevel | null = null;
@@ -1437,7 +1441,9 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         if (aborted) this.notice("warning", "Run aborted");
         this.abortRequested = false;
         this.setRuntime();
-        this.emit("settled", { aborted, lastAssistantText: this.runAssistantText });
+        const deliveryIds = this.runDeliveryIds;
+        this.runDeliveryIds = [];
+        this.emit("settled", { aborted, lastAssistantText: this.runAssistantText, deliveryIds });
         break;
       }
       case "message_start":
@@ -1701,6 +1707,17 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         this.onAssistantEnd(message);
         break;
       case "custom": {
+        if (message.customType === "pifi-inbox" || message.customType === "pifi-completion") {
+          const id = message.details?.deliveryId;
+          if (
+            typeof id === "string" &&
+            id.length > 0 &&
+            id.length <= 200 &&
+            !this.runDeliveryIds.includes(id) &&
+            this.runDeliveryIds.length < 100
+          )
+            this.runDeliveryIds.push(id);
+        }
         const show = this.opts.customMessageNotice
           ? this.opts.customMessageNotice(message)
           : message.display !== false;

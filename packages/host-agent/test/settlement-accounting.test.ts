@@ -79,7 +79,11 @@ function setup() {
   supervisor["wire"](live, ms);
   const settle = () => {
     process.emit("runtime", { runtime: "idle", detail: null });
-    process.emit("settled", { aborted: false, lastAssistantText: "Finished" });
+    process.emit("settled", {
+      aborted: false,
+      lastAssistantText: "Finished",
+      deliveryIds: ["msg_a"],
+    });
   };
   return { db, rec, live, ms, process, supervisor, emitted, settle };
 }
@@ -111,7 +115,7 @@ describe("completed settlement accounting", () => {
       expect(idle).toHaveLength(1);
       expect(idle[0]).toMatchObject({
         stats: { tokens: 200 },
-        settled: { lastAssistantText: "Finished" },
+        settled: { lastAssistantText: "Finished", deliveryIds: ["msg_a"] },
       });
       expect(idle[0]!.stats.watermark).toEqual(idle[0]!.settled.watermark);
       expect(idle[0]!.stats.watermark).toEqual({

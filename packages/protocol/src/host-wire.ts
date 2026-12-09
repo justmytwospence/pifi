@@ -48,6 +48,8 @@ export const GraphScope = z.enum(["branch", "all"]);
 export type GraphScope = z.infer<typeof GraphScope>;
 /** Host feature: safe checkout preview, confirmed clone, and targeted checkout location. */
 export const CHECKOUT_PROVISION_FEATURE = "checkout.provision.v1";
+/** Host feature: the host answers `session.fork` and reports `settled.deliveryIds`. */
+export const SESSION_SPAWN_FEATURE = "sessionSpawn.v1";
 /** Host feature: the host answers `media.read` with a cached transcript image. */
 export const MEDIA_FEATURE = "media.v1";
 /** A narrower diff: only uncommitted work, or one commit (full SHA) against its first parent. */
@@ -193,6 +195,12 @@ export const HostCommand = z.discriminatedUnion("type", [
     sessionId: z.string(),
     entryId: z.string().nullable(),
     fork: z.boolean(),
+  }),
+  /** `sessionSpawn.v1`: copy a session's conversation into a Pi session for `cwd`; returns a NativeHandle. */
+  z.object({
+    type: z.literal("session.fork"),
+    sessionId: z.string(),
+    cwd: z.string(),
   }),
   z.object({
     type: z.literal("session.navigate"),

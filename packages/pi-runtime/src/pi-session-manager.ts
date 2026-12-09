@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PiFiError, type TreeRow } from "@pifi/protocol";
@@ -124,4 +124,40 @@ export async function branchSession(
     throw new PiFiError("invalid_request", "Pi did not write a branched session");
   }
   return { sessionFile: file, prefill };
+}
+
+/**
+ * Copy a session's conversation (its current leaf) into a new Pi session for `cwd`, stored where
+ * Pi keeps that folder's sessions, so a session started there continues it. The source is untouched.
+ */
+export async function forkSessionTo(
+  sessionFile: string,
+  cwd: string,
+  piBin?: string,
+  load: (piBin?: string) => Promise<any | null> = loadPiSessionManager,
+): Promise<{ sessionId: string; sessionFile: string }> {
+  const SM = await load(piBin);
+  if (!SM) {
+    throw new PiFiError("invalid_request", "Pi's SessionManager could not be loaded on this host");
+  }
+  // Opening a missing path would create it: never let a fork write its source.
+  if (!existsSync(sessionFile) || statSync(sessionFile).size === 0) {
+    throw new PiFiError("invalid_request", "This session is not saved yet, so it cannot be forked");
+  }
+  const sm = SM.open(sessionFile, undefined, cwd);
+  const leaf: string | null = sm.getLeafId?.() ?? null;
+  const hasMessages =
+    !!leaf &&
+    (sm.getBranch(leaf) ?? []).some(
+      (e: any) =>
+        e?.type === "message" && (e.message?.role === "user" || e.message?.role === "assistant"),
+    );
+  if (!hasMessages) {
+    throw new PiFiError("invalid_request", "This session has nothing to fork yet");
+  }
+  const file = sm.createBranchedSession(leaf);
+  if (!file || !existsSync(file)) {
+    throw new PiFiError("invalid_request", "Pi did not write a forked session");
+  }
+  return { sessionId: sm.getSessionId(), sessionFile: file };
 }

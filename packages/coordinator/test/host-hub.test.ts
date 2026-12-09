@@ -621,6 +621,14 @@ describe("host link", () => {
     expect(settled[0]!.previousRuntime).toBe("waiting_input");
     expect(settled[0]!.lastAssistantText).toContain("PIFI: DONE");
     expect(settled[0]!.aborted).toBe(false);
+    // An idle report without a settle says nothing about deliveries.
+    expect(settled[0]!.deliveryIds).toBeNull();
+    await h.event("session.updated", hostSession("ses_d", { runtime: "running" }));
+    await h.event("session.updated", {
+      ...hostSession("ses_d", { runtime: "idle" }),
+      settled: { aborted: false, lastAssistantText: "ok", deliveryIds: ["msg_1", 7] },
+    });
+    expect(settled[1]!.deliveryIds).toEqual(["msg_1"]);
   });
 
   it("marks a finished or failed session unread unless a foreground viewer has it open", async () => {

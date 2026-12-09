@@ -99,6 +99,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("ManagedSession settled deliveries", () => {
+  const inbox = (deliveryId: string) => ({
+    type: "message_end",
+    message: {
+      role: "custom",
+      customType: "pifi-inbox",
+      content: "[PiFi message]",
+      display: true,
+      details: { version: 1, deliveryId },
+    },
+  });
+
+  it("reports the PiFi messages each run took in, including one appended while idle", async () => {
+    const { session, proc } = await startSession();
+    const settled: { deliveryIds: string[] }[] = [];
+    session.on("settled", (info) => settled.push(info));
+    proc.emit("event", inbox("msg_idle"));
+    proc.emit("event", { type: "agent_start" });
+    proc.emit("event", inbox("msg_run"));
+    proc.emit("event", inbox("msg_run"));
+    proc.emit("event", { type: "agent_settled" });
+    proc.emit("event", { type: "agent_start" });
+    proc.emit("event", { type: "agent_settled" });
+    expect(settled.map((s) => s.deliveryIds)).toEqual([["msg_idle", "msg_run"], []]);
+  });
+});
+
 describe("ManagedSession agent bridge contract", () => {
   it("emits the actual nested-capability hello without projecting protection into it", async () => {
     const { session, proc } = await startSession(false);

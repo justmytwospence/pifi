@@ -35,6 +35,7 @@ import {
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   reconnectDelay,
+  SESSION_SPAWN_FEATURE,
   type StreamDelta,
   type TermCoordinatorMsg,
   type TermServerToViewer,
@@ -65,6 +66,7 @@ const HOST_FEATURES: readonly string[] = [
   CHECKOUT_PROVISION_FEATURE,
   MEDIA_FEATURE,
   PROJECT_SETTINGS_FEATURE,
+  SESSION_SPAWN_FEATURE,
 ];
 
 export interface AgentRequestOptions {

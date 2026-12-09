@@ -525,6 +525,8 @@ export class CommandRouter {
         return sup.providerSignIn(c);
       case "session.branch":
         return sup.branch(c.sessionId, c.entryId, c.fork);
+      case "session.fork":
+        return sup.forkTo(c.sessionId, c.cwd);
       case "session.navigate":
         return sup.navigate(c.sessionId, c.entryId, c.summarize, c.instructions);
       case "session.reload":

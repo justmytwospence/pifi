@@ -41,6 +41,7 @@ import {
   type Profile,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
+  SESSION_SPAWN_FEATURE,
   Session,
   StreamDelta,
   type TermCoordinatorMsg,
@@ -120,6 +121,8 @@ interface Conn {
   overseer: boolean;
   /** The host answers `media.read`. */
   media: boolean;
+  /** The host answers `session.fork` and reports the deliveries each settled run took in. */
+  sessionSpawn?: boolean;
 }
 
 export type AgentRequestHandler = (
@@ -291,6 +294,11 @@ export class HostHub {
   /** The host is connected and answers `media.read`. */
   supportsMedia(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.media === true;
+  }
+
+  /** The host is connected, forks sessions into other worktrees and reports settled deliveries. */
+  supportsSessionSpawn(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.sessionSpawn === true;
   }
 
   connectedHostIds(): string[] {
@@ -505,6 +513,7 @@ export class HostHub {
     if (command.type === "session.start" && command.role === "overseer" && !conn.overseer)
       return false;
     if (command.type === "media.read") return conn.media;
+    if (command.type === "session.fork") return conn.sessionSpawn === true;
     if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
@@ -686,6 +695,7 @@ export class HostHub {
       providerSignIn: hello.features?.includes(PROVIDER_SIGN_IN_FEATURE) === true,
       overseer: hello.features?.includes(OVERSEER_FEATURE) === true,
       media: hello.features?.includes(MEDIA_FEATURE) === true,
+      sessionSpawn: hello.features?.includes(SESSION_SPAWN_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");
@@ -1320,6 +1330,7 @@ export class HostHub {
       aborted?: boolean;
       lastAssistantText?: string;
       watermark?: unknown;
+      deliveryIds?: unknown;
     } | null;
     const completed = CompletedUsageWatermark.safeParse(settled?.watermark);
     const watermark =
@@ -1376,6 +1387,11 @@ export class HostHub {
         previousRuntime: prev,
         aborted: settled?.aborted ?? next.runtimeDetail === "aborted",
         lastAssistantText: settled?.lastAssistantText ?? next.lastAssistantText,
+        // Only a host that reports deliveries says which messages a run took in.
+        deliveryIds:
+          settled && Array.isArray(settled.deliveryIds)
+            ? settled.deliveryIds.filter((v): v is string => typeof v === "string").slice(0, 100)
+            : null,
       };
       // Durable with the projection: a coordinator restart before the run is evaluated finds
       // an unevaluated settle (see RunsService.recover).

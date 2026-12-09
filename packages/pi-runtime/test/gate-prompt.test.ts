@@ -30,7 +30,7 @@ describe.skipIf(skipRealPi)("gate: prompt", () => {
     const { disposition } = await s.prompt("hello there");
     expect(disposition).toBe("started");
     const info = await settled;
-    expect(info).toEqual({ aborted: false, lastAssistantText: "Hello from mock" });
+    expect(info).toEqual({ aborted: false, lastAssistantText: "Hello from mock", deliveryIds: [] });
     expect(s.runtime).toBe("idle");
 
     const items = rec.of("item") as TranscriptItem[];
