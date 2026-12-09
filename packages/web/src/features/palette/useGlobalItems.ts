@@ -145,6 +145,7 @@ export function useGlobalItems(): PaletteItem[] {
     action("tasks", "Go to Tasks", go("/tasks"));
     action("queue", "Go to Queue", go("/queue"));
     action("automations", "Go to Automations", go("/automations"));
+    action("time", "Go to Time", go("/time"), "go.time");
     action("settings", "Go to Settings", go("/settings"), "go.settings");
     action(
       "next-attention",

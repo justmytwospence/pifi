@@ -55,6 +55,7 @@ export const DEFAULT_BINDINGS: Record<KeymapContext, Bindings> = {
     "go.tasks": ["g t"],
     "go.queue": ["g q"],
     "go.automations": ["g o"],
+    "go.time": ["g m"],
     "go.settings": ["g s"],
     "session.archive": ["d d"],
     "session.reopenArchived": ["u"],
@@ -114,5 +115,6 @@ export const LEADER_GO: Record<string, ActionId> = {
   t: "go.tasks",
   q: "go.queue",
   o: "go.automations",
+  m: "go.time",
   s: "go.settings",
 };

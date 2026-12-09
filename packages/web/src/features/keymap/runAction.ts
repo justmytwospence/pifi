@@ -47,6 +47,7 @@ const ROUTES: Partial<Record<ActionId, string>> = {
   "go.tasks": "/tasks",
   "go.queue": "/queue",
   "go.automations": "/automations",
+  "go.time": "/time",
   "go.settings": "/settings",
 };
 

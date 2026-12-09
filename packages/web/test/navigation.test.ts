@@ -19,6 +19,13 @@ describe("navigation layout", () => {
     const renamed = normalizeNav(["code", "desk", "board"], 2);
     expect(renamed.order).not.toContain("desk");
     expect(renamed.order).toContain("ask");
+    // Time is appended to an order stored before it existed, after what the owner already placed.
+    const old = normalizeNav(
+      ["code", "board", "attention", "ask", "tasks", "queue", "automations", "settings"],
+      4,
+    );
+    expect(old.order.at(-1)).toBe("time");
+    expect(DEFAULT_NAV_ORDER.indexOf("time")).toBeLessThan(DEFAULT_NAV_ORDER.indexOf("settings"));
     const n = normalizeNav(["queue", "nope", "queue", "code"], 9);
     expect(n.order.slice(0, 2)).toEqual(["queue", "code"]);
     expect(n.order).toHaveLength(DEFAULT_NAV_ORDER.length);

@@ -33,6 +33,7 @@ export type ActionId =
   | "go.tasks"
   | "go.queue"
   | "go.automations"
+  | "go.time"
   | "go.settings"
   | "app.palette"
   | "app.leader"
@@ -110,6 +111,7 @@ export const ACTIONS: Record<ActionId, { label: string; group: ActionGroup }> = 
   "go.tasks": { label: "Go to Tasks", group: "App" },
   "go.queue": { label: "Go to Queue", group: "App" },
   "go.automations": { label: "Go to Automations", group: "App" },
+  "go.time": { label: "Go to Time", group: "App" },
   "go.settings": { label: "Go to Settings", group: "App" },
   "app.palette": { label: "Command palette", group: "App" },
   "app.leader": { label: "Leader menu", group: "App" },
