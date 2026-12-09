@@ -38,13 +38,14 @@ interface PairConflicts {
 const notifiedKey = (pair: string) => `overlap.notified:${pair}`;
 
 export function overlapFiles(store: Store, workspaceId: string): WorkspaceFiles | null {
-  return store.getSetting<WorkspaceFiles | null>(filesKey(workspaceId), null);
+  const entry = store.getSetting<WorkspaceFiles | null>(filesKey(workspaceId), null);
+  // A list cut at the cap is not a branch's own work (a stale base); never report it.
+  return entry && entry.files.length < MAX_STORED_FILES ? entry : null;
 }
 
 function fresh(store: Store, workspaceId: string): WorkspaceFiles | null {
   const entry = overlapFiles(store, workspaceId);
-  // A list cut at the cap is not a branch's own work (a stale base); never compare it.
-  if (!entry || entry.files.length >= MAX_STORED_FILES) return null;
+  if (!entry) return null;
   return store.now().getTime() - Date.parse(entry.at) <= FILES_TTL_MS ? entry : null;
 }
 

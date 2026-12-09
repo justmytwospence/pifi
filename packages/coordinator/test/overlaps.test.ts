@@ -187,6 +187,7 @@ describe("overlap notices", () => {
     overlaps.notify("project");
     expect(notices()).toHaveLength(0);
     expect(listOverlaps(t.c.store, ["project"])).toEqual([]);
+    expect(overlapFiles(t.c.store, "wa")).toBeNull(); // pifi_peers shows nothing either
   });
 
   it("ignores the main checkout and stores nothing when the host fails", async () => {
