@@ -149,6 +149,15 @@ export async function refreshCheckoutWorkspaces(
   checkout: Checkout,
   opts: { beforeRecord?: () => void; requiredWorktreePath?: string } = {},
 ): Promise<Workspace[]> {
+  // The default branch can change (origin/HEAD moved); worktrees follow the checkout's current one.
+  try {
+    const info = await inspectCheckout(ctx, checkout.hostId, checkout.path);
+    if (info.root === checkout.path) {
+      checkout = recordInspectedCheckout(ctx, checkout.projectId, checkout.hostId, info);
+    }
+  } catch {
+    // keep the stored default
+  }
   const raw = await ctx.hostHub.request<unknown>(checkout.hostId, {
     type: "workspace.discover",
     checkoutPath: checkout.path,
@@ -186,8 +195,8 @@ export async function refreshCheckoutWorkspaces(
         hostId: checkout.hostId,
         path: wt.path,
         branch: stripRef(wt.branch),
-        baseBranch:
-          existing?.baseBranch ?? (wt.provenance === "main" ? null : checkout.defaultBranch),
+        // Only a worktree PiFi created keeps the base it was made from; others follow the checkout.
+        baseBranch: existing?.provenance === "managed" ? existing.baseBranch : null,
         provenance: existing?.provenance === "managed" ? "managed" : wt.provenance,
         git: wt.git ?? existing?.git ?? ZERO_GIT,
         setup: existing?.setup ?? NO_SETUP,

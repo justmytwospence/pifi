@@ -158,6 +158,26 @@ describe("overlap notices", () => {
     expect(notices()).toHaveLength(4);
   });
 
+  it("stores nothing for a diff past the cap and ignores a stored truncated list", async () => {
+    const a = await session("sa", "wa");
+    const b = await session("sb", "wb");
+    const overlaps = requireService(t.c.ctx, "overlaps");
+    const many = Array.from({ length: 501 }, (_, i) => `f${i}.ts`);
+    files.wa = many;
+    files.wb = many;
+    await overlaps.measure(a);
+    await overlaps.measure(b);
+    expect(overlapFiles(t.c.store, "wa")).toBeNull();
+    expect(notices()).toHaveLength(0);
+    // An older coordinator stored lists cut at 500: they never pair.
+    const at = t.c.store.nowIso();
+    t.c.store.setSetting("overlap.files:wa", { head: null, files: many.slice(0, 500), at });
+    t.c.store.setSetting("overlap.files:wb", { head: null, files: many.slice(0, 500), at });
+    overlaps.notify("project");
+    expect(notices()).toHaveLength(0);
+    expect(listOverlaps(t.c.store, ["project"])).toEqual([]);
+  });
+
   it("ignores the main checkout and stores nothing when the host fails", async () => {
     const m = await session("sm", "wm");
     const a = await session("sa", "wa");

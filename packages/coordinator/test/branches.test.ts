@@ -2,6 +2,7 @@
 import type { HostCommand } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openBranch } from "../src/branches.js";
+import { refreshCheckoutWorkspaces } from "../src/workspaces.js";
 import { enrollHost, FakeHost, until } from "./helpers.js";
 import {
   commandsOf,
@@ -40,6 +41,45 @@ const mainWs = () =>
   store()
     .workspaces.list()
     .find((w) => w.provenance === "main")!;
+
+describe("rescan", () => {
+  it("follows a changed default branch and does not freeze it into discovered worktrees", async () => {
+    const checkout = store().checkouts.list()[0]!;
+    const wt = {
+      path: `${ROOT}/.worktrees/x`,
+      head: "def",
+      branch: "refs/heads/x",
+      bare: false,
+      detached: false,
+      locked: false,
+      prunable: false,
+      provenance: "discovered",
+      git: null,
+    };
+    h.override = (cmd) => {
+      if (cmd.type === "checkout.inspect") {
+        return {
+          root: ROOT,
+          commonDir: `${ROOT}/.git`,
+          repoIdentity: "https://github.com/me/app",
+          defaultBranch: "dev",
+        };
+      }
+      if (cmd.type === "workspace.discover") {
+        return [{ ...wt, path: ROOT, branch: "refs/heads/dev", provenance: "main" }, wt];
+      }
+      return undefined;
+    };
+    await refreshCheckoutWorkspaces(h.t.c.ctx, checkout);
+    const ws = store().workspaceByPath(h.creds.hostId, wt.path)!;
+    expect(store().checkouts.require(checkout.id).defaultBranch).toBe("dev");
+    expect(ws.baseBranch).toBeNull();
+    // A base an older coordinator froze in is dropped on the next scan.
+    store().putWorkspace({ ...ws, baseBranch: "main" });
+    await refreshCheckoutWorkspaces(h.t.c.ctx, store().checkouts.require(checkout.id));
+    expect(store().workspaces.require(ws.id).baseBranch).toBeNull();
+  });
+});
 
 describe("open branch", () => {
   it("does not provision when strict remote preparation fails", async () => {

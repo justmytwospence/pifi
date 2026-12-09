@@ -29,7 +29,8 @@ export function overlapFiles(store: Store, workspaceId: string): WorkspaceFiles 
 
 function fresh(store: Store, workspaceId: string): WorkspaceFiles | null {
   const entry = overlapFiles(store, workspaceId);
-  if (!entry) return null;
+  // A list cut at the cap is not a branch's own work (a stale base); never compare it.
+  if (!entry || entry.files.length >= MAX_STORED_FILES) return null;
   return store.now().getTime() - Date.parse(entry.at) <= FILES_TTL_MS ? entry : null;
 }
 
@@ -143,6 +144,11 @@ export class OverlapService {
       file: null,
     });
     const diff = DiffResult.parse(raw);
+    if (diff.files.length > MAX_STORED_FILES) {
+      store.deleteSetting(filesKey(ws.id));
+      this.notify(ws.projectId);
+      return;
+    }
     const entry: WorkspaceFiles = {
       head: ws.git.head ?? null,
       files: diff.files.map((f) => f.path).slice(0, MAX_STORED_FILES),
