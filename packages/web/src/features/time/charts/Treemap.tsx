@@ -32,6 +32,7 @@ export function Treemap({
   onZoomOut,
   empty,
   loading = false,
+  hierarchy,
 }: {
   groups: TreeGroup[];
   /** The group that fills the map, its leaves only. */
@@ -55,6 +56,12 @@ export function Treemap({
    * do not yet account for is drawn as a pulse instead of an "Other" tile.
    */
   loading?: boolean;
+  /**
+   * What the tiles are (projects and sessions, models and efforts). Moving within one hierarchy
+   * (zoom, metric, a pinned day) slides the tiles; a new hierarchy has nothing to slide from, so
+   * it is drawn afresh with a quick fade.
+   */
+  hierarchy?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [hov, setHov] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -127,9 +134,10 @@ export function Treemap({
         const pinned = open ? byId.get(open.id) : undefined;
         return (
           <div
+            key={hierarchy}
             ref={ref}
             aria-busy={loading || undefined}
-            className="relative h-full w-full select-none"
+            className="relative h-full w-full select-none motion-safe:animate-[pifi-fade-in_140ms_ease-out]"
             onPointerLeave={() => {
               setHov(null);
               onLit(null);
