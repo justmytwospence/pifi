@@ -823,6 +823,16 @@ describe("base resolution", () => {
     expect((await diffWorkspace(path, "main", null)).files).toEqual([]);
   });
 
+  it("keeps a base that already names a remote-tracking branch", async () => {
+    advanceRemoteMain();
+    const { path } = await createWorktree(r.path, "feat/x", "origin/main");
+    expect(git(path, ["rev-parse", "HEAD"]).trim()).toBe(
+      git(r.path, ["rev-parse", "origin/main"]).trim(),
+    );
+    expect((await diffWorkspace(path, "origin/main", null)).files).toEqual([]);
+    expect((await worktreeStatus(path, "origin/main")).unmerged).toBe(false);
+  });
+
   it("uses the local branch without a remote", async () => {
     git(r.path, ["remote", "remove", "origin"]);
     const { path } = await createWorktree(r.path, "feat/x", "main");
