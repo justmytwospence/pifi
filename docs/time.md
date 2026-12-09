@@ -77,6 +77,8 @@ Each call is also counted at the thinking (effort) level the session had when it
 
 Only model calls recorded as assistant messages in Pi session files are counted. Calls a plugin makes on the side and records in its own entries (a classifier, a web search, a sidebar question) are not, so those providers' cost is understated. Subagent sessions are found through the entries that name their session files, and only under Pi's agent directory.
 
+Effort levels come from the level changes Pi writes into the session file. When PiFi resumes a session with a different level than the file last recorded, Pi does not always write the change, so later calls in that session can be counted at the earlier level.
+
 Time in a browser, on a call, or away from a terminal or PiFi is invisible. Sessions run through RPC have web evidence only. There are no rates, timesheets or invoices, and no Claude Code or Codex sessions.
 
 ## For operators
