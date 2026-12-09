@@ -42,6 +42,8 @@ import {
 import { type TimeState, useGroupLabel, useHostName } from "./useTime";
 
 const sum = (rec: Record<string, number>) => Object.values(rec).reduce((n, v) => n + v, 0);
+/** Agent wall-clock, drawn inside the agent-hours bars. */
+const WALL_INK = "color-mix(in oklab, var(--pifi-text) 92%, transparent)";
 const groupOf = (r: { projectId: string | null }) => r.projectId ?? "unassigned";
 /** The key for estimated attention in the map: a tile's color, then the same washed out. */
 const SOFT_KEY =
@@ -102,7 +104,12 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
       { key: "estimated", color: INK.youSoft, values: soft },
     ];
     const ag: Layer[] = [{ key: "agents", color: INK.agents, values: agents }];
-    return { you, ag };
+    // Older coordinators do not send wall-clock per bucket; then there is no core to draw.
+    const hasWall = s.buckets.some((b) => b.agentWallMs !== undefined);
+    const wall: Layer | null = hasWall
+      ? { key: "wall", color: WALL_INK, values: s.buckets.map((b) => (b.agentWallMs ?? 0) / unit) }
+      : null;
+    return { you, ag, wall };
   }, [s, unit, est]);
   const overlay = useMemo(() => {
     if (!lit) return null;
@@ -118,9 +125,22 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           ),
         },
       ],
-      ag: [{ key: "g", color, values: s.buckets.map((b) => (b.agentMsByGroup[lit] ?? 0) / unit) }],
+      ag: [
+        {
+          key: "g",
+          color: charts.wall ? `color-mix(in oklab, ${color} 50%, transparent)` : color,
+          values: s.buckets.map((b) => (b.agentMsByGroup[lit] ?? 0) / unit),
+        },
+      ],
+      wall: charts.wall
+        ? {
+            key: "gw",
+            color,
+            values: s.buckets.map((b) => (b.agentWallMsByGroup?.[lit] ?? 0) / unit),
+          }
+        : null,
     };
-  }, [lit, s, unit, est, label]);
+  }, [lit, s, unit, est, label, charts.wall]);
 
   // The map's numbers: projects over the range, or over the pinned bucket, and their sessions.
   const map = useMemo(() => {
@@ -224,6 +244,13 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
         {per.length > 5 ? <TipRow label={`${per.length - 5} more`} value="" /> : null}
         <div className="my-1 border-t border-border" />
         <TipRow color={INK.agents} label="Agent-hours" value={fmtHm(b.agentMs)} strong />
+        {b.agentWallMs !== undefined ? (
+          <TipRow
+            color={WALL_INK}
+            label={`Wall-clock${b.agentWallMs > 0 ? ` (${fmtX(ratio(b.agentMs, b.agentWallMs))} parallel)` : ""}`}
+            value={fmtHm(b.agentWallMs)}
+          />
+        ) : null}
         <TipRow color={INK.wait} label="Waited on you" value={fmtHm(b.contendedWaitMs)} />
         <div className="mt-1 text-subtle">
           {pin === i ? "Click to unpin the map" : "Click to pin the map to it"}
@@ -232,7 +259,7 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
     );
   };
 
-  const amountRows = (a: Amounts) => {
+  const amountRows = (a: Amounts, wallMs?: number) => {
     const attn = a.attentionMs + (est ? a.estimatedAttentionMs : 0);
     const row = (m: Metric | null, l: string, v: string, color?: string) => (
       <TipRow key={l} color={color} label={l} value={v} strong={m === metric} />
@@ -248,6 +275,14 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           INK.you,
         )}
         {row("agents", "Agent-hours", fmtHm(a.agentMs), INK.agents)}
+        {wallMs !== undefined
+          ? row(
+              null,
+              wallMs > 0 ? `Wall-clock (${fmtX(ratio(a.agentMs, wallMs))} parallel)` : "Wall-clock",
+              fmtHm(wallMs),
+              WALL_INK,
+            )
+          : null}
         {row(null, "Leverage", fmtLeverage(a.agentMs, attn))}
         {row("waiting", "Waiting on you", fmtHm(a.contendedWaitMs), INK.wait)}
         {row("cost", "Cost", fmtUsd(a.apiCostUsd))}
@@ -275,6 +310,9 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
       );
     }
     const a = map.amounts.get(g) ?? ZERO;
+    const wallMs = pinned
+      ? pinned.agentWallMsByGroup?.[g]
+      : s.groups.find((x) => x.key === g)?.totals.agentWallMs;
     const whole = map.groups.reduce((n, x) => n + x.value, 0);
     if (tile.kind === "rest") {
       return (
@@ -304,7 +342,7 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
             {fmtPct(ratio(tile.value, whole))} of {METRIC_NAME[metric].toLowerCase()}
           </span>
         </div>
-        {amountRows(a)}
+        {amountRows(a, wallMs)}
         {top.length > 0 ? (
           <>
             <div className="mt-1.5 mb-0.5 border-t border-border pt-1 text-subtle">
@@ -505,7 +543,7 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           </Section>
           <Section
             title={time.kind === "day" ? "Hour by hour" : "Day by day"}
-            hint={`your attention above, agent-hours below, ${time.kind === "day" ? "minutes per hour" : "hours per day"} \u00b7 click a bar to pin the map to it`}
+            hint={`your attention above, agent-hours below${charts.wall ? " with wall-clock inside" : ""}, ${time.kind === "day" ? "minutes per hour" : "hours per day"} \u00b7 click a bar to pin the map to it`}
             className="border-t border-border"
             actions={
               lit ? (
@@ -514,7 +552,8 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
                 <>
                   <Key color={INK.you}>Measured</Key>
                   {est ? <Key color={INK.youSoft}>Estimated</Key> : null}
-                  <Key color={INK.agents}>Agents</Key>
+                  <Key color={INK.agents}>Agent-hours</Key>
+                  {charts.wall ? <Key color={WALL_INK}>Wall-clock</Key> : null}
                 </>
               )
             }
@@ -527,6 +566,7 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
               down={charts.ag}
               upHighlight={overlay?.you}
               downHighlight={overlay?.ag}
+              downCore={overlay ? overlay.wall : charts.wall}
               upName="Your attention"
               downName="Agent-hours"
               format={fmtAxis}
@@ -598,6 +638,12 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
                     <th className={TH}>Project</th>
                     {sortHead("attention", "Attention")}
                     {sortHead("agents", "Agent-hours")}
+                    <th
+                      className={TH}
+                      title="Time at least one of the project's agents was running, overlaps counted once"
+                    >
+                      Wall-clock
+                    </th>
                     <th className={TH}>Leverage</th>
                     {sortHead(
                       "waiting",
@@ -643,6 +689,16 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
                           <BarCell value={g.totals.agentMs} max={maxG} color={INK.agents}>
                             {fmtHm(g.totals.agentMs)}
                           </BarCell>
+                        </td>
+                        <td
+                          className={TD}
+                          title={
+                            g.totals.agentWallMs > 0
+                              ? `${fmtX(ratio(g.totals.agentMs, g.totals.agentWallMs))} parallel`
+                              : undefined
+                          }
+                        >
+                          {fmtHm(g.totals.agentWallMs)}
                         </td>
                         <td className={TD}>{fmtLeverage(g.totals.agentMs, a)}</td>
                         <td className={TD}>{fmtHm(g.totals.contendedWaitMs)}</td>

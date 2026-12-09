@@ -109,6 +109,7 @@ describe("Time overview", () => {
     expect((html.match(/<tr/g) ?? []).length).toBe(3);
     expect(html).toContain("pifi");
     expect(html).toContain("homelab");
+    expect(html).toContain("Wall-clock");
   });
 
   it("sorts the projects by the metric picked on the headline numbers", () => {

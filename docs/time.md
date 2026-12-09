@@ -17,10 +17,10 @@ The range, the scope and the focused project are in the address, so a view can b
 
 **Where it went** is a map of the range: a tile per project, sized by one number, with its Pi sessions inside. Pick the number by selecting Attention, Agent-hours, Waiting on you or Cost in the headline row; the tiles move to their new sizes, so a project that takes little of you and much of your agents stands out, and the table below sorts by the same number. Estimated attention is the lighter part of a tile. Sessions too small to draw fold into one faint tile per project.
 
-- Point at a tile for all of its numbers and, for a project, its largest sessions. The same project lights up in the bars and the table, and pointing at either lights it in the map.
+- Point at a tile for all of its numbers (for a project, also its agent wall-clock, how parallel its agents ran, and its largest sessions). The same project lights up in the bars and the table, and pointing at either lights it in the map.
 - Select a project to focus on it: its sessions fill the map, and every view follows. Select All projects above the map, or press Esc, to go back.
 - With a project focused, select a session to open it, or to open its day in the Timeline.
-- Below the map, your attention grows up from the middle line and agent-hours down from it, each on its own scale. Select a day (an hour, for a single day) to narrow the map to it; select it again, or its chip above the map, to see the whole range.
+- Below the map, your attention grows up from the middle line and agent-hours down from it, each on its own scale. The narrow bar inside each agent-hours bar is wall-clock: how long at least one agent was running. A tall bar around a short core is a day of many agents at once. Select a day (an hour, for a single day) to narrow the map to it; select it again, or its chip above the map, to see the whole range.
 
 ### Working the Timeline
 

@@ -6,7 +6,8 @@ import type { Layer } from "./TimeBars";
 /**
  * Two series over the buckets of a range, back to back on one axis: `up` grows above the middle
  * line and `down` below it, each on its own scale. With a highlight, the bars turn neutral and
- * one group's share is drawn over them in color. A click pins a bucket.
+ * one group's share is drawn over them in color. `downCore` is drawn as a narrower bar inside the
+ * lower one (agent wall-clock inside agent-hours). A click pins a bucket.
  */
 export function MirrorBars({
   labels,
@@ -16,6 +17,7 @@ export function MirrorBars({
   down,
   upHighlight,
   downHighlight,
+  downCore,
   upName,
   downName,
   format,
@@ -33,6 +35,8 @@ export function MirrorBars({
   down: Layer[];
   upHighlight?: Layer[] | null;
   downHighlight?: Layer[] | null;
+  /** One layer drawn as a narrow bar from the middle line down, over the lower bars. */
+  downCore?: Layer | null;
   upName: string;
   downName: string;
   format: (v: number) => string;
@@ -88,6 +92,21 @@ export function MirrorBars({
               />
             );
           });
+        };
+        const core = (i: number) => {
+          const v = downCore?.values[i] ?? 0;
+          if (!downCore || v <= 0) return null;
+          const w = Math.max(2, barW * 0.42);
+          return (
+            <rect
+              x={x(i) + (barW - w) / 2}
+              y={mid}
+              width={w}
+              height={Math.max(1, (half * v) / downMax - 0.5)}
+              rx={Math.min(1.5, w / 3)}
+              fill={downCore.color}
+            />
+          );
         };
         const live = (i: number) => !(until !== undefined && i >= until);
         return (
@@ -170,6 +189,7 @@ export function MirrorBars({
                   {live(i) && upHighlight ? stack(upHighlight, i, 1, upMax, false) : null}
                   {live(i) ? stack(down, i, -1, downMax, !!downHighlight) : null}
                   {live(i) && downHighlight ? stack(downHighlight, i, -1, downMax, false) : null}
+                  {live(i) ? core(i) : null}
                   {i % every === 0 ? (
                     <text
                       x={x(i) + barW / 2}
