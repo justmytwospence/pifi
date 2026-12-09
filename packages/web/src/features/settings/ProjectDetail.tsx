@@ -1,4 +1,10 @@
-import { DEFAULT_WORKTREE_DIR, type Host, type Profile, type Project } from "@pifi/protocol";
+import {
+  DEFAULT_WORKTREE_DIR,
+  deliveryOf,
+  type Host,
+  type Profile,
+  type Project,
+} from "@pifi/protocol";
 import { FolderGit2, Plus, RefreshCw, Save } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { useParams } from "react-router";
@@ -15,6 +21,12 @@ import { repoLabel } from "../../lib/repo";
 import { apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { isActiveProject, useHosts, useSyncStore } from "../../sync/store";
 import { CheckoutPrepare } from "./CheckoutPrepare";
+import {
+  DeliveryFields,
+  deliveryDraft,
+  deliveryFromDraft,
+  deliveryProblems,
+} from "./DeliveryFields";
 import { PiSettingsCard } from "./PiSettingsCard";
 import { SectionPage, settingsPath, splitLines, useHydrated, validateAbsolutePath } from "./shared";
 import { WorkspacesCard } from "./WorkspacesCard";
@@ -113,6 +125,7 @@ export function ProjectDetail() {
         </div>
       )}
       <ProjectForm key={project.id} project={project} hosts={hosts} profiles={profiles} />
+      <DeliveryCard key={`${project.id}-delivery`} project={project} />
       <CheckoutsCard project={project} hosts={hosts} hostsById={hostsById} />
       <PiSettingsCard project={project} hostsById={hostsById} />
       <WorkspacesCard project={project} />
@@ -358,6 +371,49 @@ function ProjectForm({
         <div>
           <Button type="submit" variant="primary" busy={busy} icon={<Save className="size-4" />}>
             Save project
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+/** How far automations may go in this project, and how their work is delivered. */
+function DeliveryCard({ project }: { project: Project }) {
+  const [draft, setDraft] = useState(() => deliveryDraft(deliveryOf(project)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const invalid = Object.keys(deliveryProblems(draft)).length > 0;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (invalid) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPatch(`/api/projects/${encodeURIComponent(project.id)}`, {
+        delivery: deliveryFromDraft(draft),
+      });
+      toast.success("Saved");
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card
+      title="Unattended work"
+      description="How far automations may go in this project, and how their work is delivered"
+      testId="project-delivery"
+    >
+      <form className="flex min-w-0 flex-col gap-4" onSubmit={save} noValidate>
+        <DeliveryFields value={draft} onChange={setDraft} disabled={busy} />
+        <InlineError error={error} />
+        <div>
+          <Button type="submit" variant="primary" busy={busy} icon={<Save className="size-4" />}>
+            Save
           </Button>
         </div>
       </form>

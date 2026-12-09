@@ -1,0 +1,202 @@
+// @vitest-environment happy-dom
+import {
+  DELIVERY_CEILING_LABELS,
+  DELIVERY_CEILINGS,
+  Project,
+  type ProjectDelivery,
+  type Scope,
+} from "@pifi/protocol";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DeliveryFields,
+  deliveryDraft,
+  deliveryFromDraft,
+  deliveryProblems,
+} from "../src/features/settings/DeliveryFields";
+import { ProjectDetail } from "../src/features/settings/ProjectDetail";
+import { ScopesSection } from "../src/features/settings/ScopesSection";
+import { useSyncStore } from "../src/sync/store";
+
+const now = "2026-11-02T10:00:00.000Z";
+const alpha = Project.parse({
+  id: "alpha",
+  name: "alpha",
+  repoIdentity: "https://github.com/acme/alpha",
+  defaultProfileId: null,
+  defaultHostId: null,
+  maxConcurrentRuns: 1,
+  automationEnabled: false,
+  setupCommand: null,
+  checks: [],
+  workspaceSharing: "single_writer",
+  createdAt: now,
+  updatedAt: now,
+});
+const scope: Scope = {
+  id: "board",
+  name: "Board",
+  mode: "all",
+  sessionIds: [],
+  hostIds: null,
+  projectIds: [alpha.id],
+  createdAt: now,
+  updatedAt: now,
+  source: {
+    kind: "github",
+    hostId: "source-host",
+    owner: "acme",
+    repositories: null,
+    board: null,
+    enabled: true,
+    login: "me",
+    lastSyncedAt: now,
+    lastError: null,
+    writeBack: false,
+    moveShared: false,
+  },
+};
+
+const fetcher = vi.fn<typeof fetch>();
+const patches = () =>
+  fetcher.mock.calls
+    .filter(([, init]) => init?.method === "PATCH")
+    .map(([url, init]) => ({ url: String(url), body: JSON.parse(String(init?.body)) }));
+
+beforeEach(() => {
+  fetcher.mockReset();
+  fetcher.mockImplementation(async (_url, init) => {
+    if (init?.method === "PATCH") return Response.json({});
+    if (String(_url) === "/api/scopes") return Response.json([]);
+    return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  useSyncStore.setState({ projects: { alpha }, scopes: { board: scope }, hydrated: true });
+});
+afterEach(() => {
+  cleanup();
+  useSyncStore.getState().reset();
+  vi.unstubAllGlobals();
+});
+
+const profile = (patch: Partial<ProjectDelivery> = {}): ProjectDelivery => ({
+  ceiling: "commit",
+  base: null,
+  branchTemplate: "{number}-{slug}",
+  draft: true,
+  previewUrl: null,
+  protectedPaths: [],
+  ...patch,
+});
+
+function Harness({ initial = profile() }: { initial?: ProjectDelivery }) {
+  const [draft, setDraft] = useState(deliveryDraft(initial));
+  return <DeliveryFields value={draft} onChange={setDraft} />;
+}
+
+describe("DeliveryFields", () => {
+  it("renders the four ceilings and the other fields by their labels", () => {
+    render(<Harness />);
+    const select = screen.getByLabelText("Unattended work may") as HTMLSelectElement;
+    expect([...select.options].map((o) => [o.value, o.textContent])).toEqual(
+      DELIVERY_CEILINGS.map((c) => [c, DELIVERY_CEILING_LABELS[c]]),
+    );
+    expect(DELIVERY_CEILINGS).toHaveLength(4);
+    expect(select.value).toBe("commit");
+    expect(screen.getByLabelText(/Base branch/)).toBeTruthy();
+    expect((screen.getByLabelText(/Branch name for issues/) as HTMLInputElement).value).toBe(
+      "{number}-{slug}",
+    );
+    expect(screen.getByLabelText(/Preview URL/)).toBeTruthy();
+    expect(screen.getByLabelText(/Never publish changes to/)).toBeTruthy();
+    expect(screen.getByText(/Open pull requests as drafts/)).toBeTruthy();
+  });
+
+  it("shows the friendly messages for a bad branch name and preview URL", () => {
+    render(<Harness initial={profile({ branchTemplate: "work", previewUrl: "ftp://x" })} />);
+    expect(screen.getByText("Use {number} or {slug} in the branch name.")).toBeTruthy();
+    expect(screen.getByText("Start the preview URL with https:// or http://.")).toBeTruthy();
+  });
+
+  it("converts a draft back to a profile", () => {
+    const draft = deliveryDraft(
+      profile({
+        base: "main",
+        previewUrl: "https://{slug}.example.com",
+        protectedPaths: ["a/", "b"],
+      }),
+    );
+    expect(deliveryProblems(draft)).toEqual({});
+    expect(
+      deliveryFromDraft({
+        ...draft,
+        base: " ",
+        branchTemplate: " {slug} ",
+        protectedPaths: "x\n\n y ",
+      }),
+    ).toEqual(
+      profile({
+        base: null,
+        branchTemplate: "{slug}",
+        previewUrl: "https://{slug}.example.com",
+        protectedPaths: ["x", "y"],
+      }),
+    );
+  });
+});
+
+describe("Settings › project: Unattended work", () => {
+  const mount = () =>
+    render(
+      <MemoryRouter initialEntries={["/projects/alpha"]}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+  it("saves the delivery profile with PATCH /api/projects/<id>", async () => {
+    mount();
+    const card = within(await screen.findByTestId("project-delivery"));
+    expect(card.getByText("Unattended work")).toBeTruthy();
+    fireEvent.change(card.getByLabelText("Unattended work may"), { target: { value: "push" } });
+    fireEvent.change(card.getByLabelText(/Base branch/), { target: { value: "develop" } });
+    fireEvent.click(card.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]).toEqual({
+      url: "/api/projects/alpha",
+      body: { delivery: profile({ ceiling: "push", base: "develop" }) },
+    });
+  });
+
+  it("does not send a profile with a bad branch name", () => {
+    mount();
+    const card = within(screen.getByTestId("project-delivery"));
+    fireEvent.change(card.getByLabelText(/Branch name for issues/), { target: { value: "work" } });
+    fireEvent.click(card.getByRole("button", { name: "Save" }));
+    expect(patches()).toEqual([]);
+  });
+});
+
+describe("Settings › scopes: project rules", () => {
+  it("sends the ceiling of the Unattended select as { delivery: { ceiling } }", async () => {
+    render(
+      <MemoryRouter>
+        <ScopesSection />
+      </MemoryRouter>,
+    );
+    const select = (await screen.findByLabelText("Unattended work in alpha")) as HTMLSelectElement;
+    expect(select.value).toBe("commit");
+    expect([...select.options].map((o) => o.textContent)).toEqual(
+      DELIVERY_CEILINGS.map((c) => `Unattended: ${DELIVERY_CEILING_LABELS[c]}`),
+    );
+    fireEvent.change(select, { target: { value: "pr" } });
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]).toEqual({
+      url: "/api/projects/alpha",
+      body: { delivery: { ceiling: "pr" } },
+    });
+  });
+});

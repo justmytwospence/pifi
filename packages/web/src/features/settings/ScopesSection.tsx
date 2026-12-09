@@ -1,5 +1,11 @@
 import type { Project, Scope, TrackedIssue } from "@pifi/protocol";
-import { hasSource } from "@pifi/protocol";
+import {
+  DELIVERY_CEILING_LABELS,
+  DELIVERY_CEILINGS,
+  type DeliveryCeiling,
+  deliveryOf,
+  hasSource,
+} from "@pifi/protocol";
 import { CircleDot, Pencil, Plus, RefreshCw, Trash } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -8,6 +14,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { ConfirmDialog } from "../../components/ui/Overlay";
+import { Select } from "../../components/ui/Select";
 import { Switch } from "../../components/ui/Switch";
 import { EmptyState, LoadingState } from "../../components/ui/states";
 import { TextLink } from "../../components/ui/TextLink";
@@ -316,8 +323,11 @@ function ScopeCard({
 
 /** A project's worktree rules, as in Settings › Projects. */
 function ProjectRules({ project }: { project: Project }) {
-  const [busy, setBusy] = useState<"ensureSessions" | "removeLanded" | null>(null);
-  const toggle = async (key: "ensureSessions" | "removeLanded", value: boolean) => {
+  const [busy, setBusy] = useState<"ensureSessions" | "removeLanded" | "delivery" | null>(null);
+  const patch = async (
+    key: "ensureSessions" | "removeLanded" | "delivery",
+    value: boolean | { ceiling: DeliveryCeiling },
+  ) => {
     setBusy(key);
     try {
       await apiPatch(`/api/projects/${encodeURIComponent(project.id)}`, { [key]: value });
@@ -341,7 +351,7 @@ function ProjectRules({ project }: { project: Project }) {
         offText="Session per worktree"
         checked={project.ensureSessions ?? false}
         busy={busy === "ensureSessions"}
-        onChange={(v) => void toggle("ensureSessions", v)}
+        onChange={(v) => void patch("ensureSessions", v)}
       />
       <Switch
         label={`Remove merged worktrees of ${project.name}`}
@@ -349,8 +359,22 @@ function ProjectRules({ project }: { project: Project }) {
         offText="Remove merged"
         checked={project.removeLanded ?? false}
         busy={busy === "removeLanded"}
-        onChange={(v) => void toggle("removeLanded", v)}
+        onChange={(v) => void patch("removeLanded", v)}
       />
+      <Select
+        width="auto"
+        aria-label={`Unattended work in ${project.name}`}
+        value={deliveryOf(project).ceiling}
+        disabled={busy !== null}
+        onChange={(e) => void patch("delivery", { ceiling: e.target.value as DeliveryCeiling })}
+        className="text-sm"
+      >
+        {DELIVERY_CEILINGS.map((c) => (
+          <option key={c} value={c}>
+            {`Unattended: ${DELIVERY_CEILING_LABELS[c]}`}
+          </option>
+        ))}
+      </Select>
     </li>
   );
 }
