@@ -182,12 +182,34 @@ describe("overlap notices", () => {
     expect(notices()).toHaveLength(0);
     // An older coordinator stored lists cut at 500: they never pair.
     const at = t.c.store.nowIso();
-    t.c.store.setSetting("overlap.files:wa", { head: null, files: many.slice(0, 500), at });
-    t.c.store.setSetting("overlap.files:wb", { head: null, files: many.slice(0, 500), at });
+    const stored = { head: null, files: many.slice(0, 500), at, base: "main" };
+    t.c.store.setSetting("overlap.files:wa", stored);
+    t.c.store.setSetting("overlap.files:wb", stored);
     overlaps.notify("project");
     expect(notices()).toHaveLength(0);
     expect(listOverlaps(t.c.store, ["project"])).toEqual([]);
     expect(overlapFiles(t.c.store, "wa")).toBeNull(); // pifi_peers shows nothing either
+  });
+
+  it("forgets a list measured against a base the branch no longer has", async () => {
+    const a = await session("sa", "wa");
+    const b = await session("sb", "wb");
+    const overlaps = requireService(t.c.ctx, "overlaps");
+    files.wa = ["y.ts"];
+    files.wb = ["y.ts"];
+    await overlaps.measure(a);
+    await overlaps.measure(b);
+    expect(listOverlaps(t.c.store, ["project"])).toHaveLength(1);
+    t.c.store.putWorkspace({ ...t.c.store.workspaces.require("wa"), baseBranch: "dev" });
+    expect(overlapFiles(t.c.store, "wa")).toBeNull();
+    expect(listOverlaps(t.c.store, ["project"])).toEqual([]);
+    // A list from before bases were recorded is not trusted either.
+    t.c.store.setSetting("overlap.files:wb", {
+      head: null,
+      files: ["y.ts"],
+      at: t.c.store.nowIso(),
+    });
+    expect(overlapFiles(t.c.store, "wb")).toBeNull();
   });
 
   it("ignores the main checkout and stores nothing when the host fails", async () => {

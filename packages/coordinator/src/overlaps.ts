@@ -24,6 +24,14 @@ export interface WorkspaceFiles {
   head: string | null;
   files: string[];
   at: string;
+  /** The base the files were measured against; a list against another base says nothing now. */
+  base?: string | null;
+}
+
+function baseOf(store: Store, workspaceId: string): string | null {
+  const ws = store.workspaces.get(workspaceId);
+  if (!ws) return null;
+  return ws.baseBranch ?? store.checkouts.get(ws.checkoutId)?.defaultBranch ?? null;
 }
 
 const filesKey = (workspaceId: string) => `overlap.files:${workspaceId}`;
@@ -39,8 +47,11 @@ const notifiedKey = (pair: string) => `overlap.notified:${pair}`;
 
 export function overlapFiles(store: Store, workspaceId: string): WorkspaceFiles | null {
   const entry = store.getSetting<WorkspaceFiles | null>(filesKey(workspaceId), null);
-  // A list cut at the cap is not a branch's own work (a stale base); never report it.
-  return entry && entry.files.length < MAX_STORED_FILES ? entry : null;
+  if (!entry) return null;
+  // A list cut at the cap, or measured against a base the branch no longer has (or by a
+  // coordinator that did not record it), is not the branch's own work: never report it.
+  if (entry.files.length >= MAX_STORED_FILES || entry.base === undefined) return null;
+  return entry.base === baseOf(store, workspaceId) ? entry : null;
 }
 
 function fresh(store: Store, workspaceId: string): WorkspaceFiles | null {
@@ -180,6 +191,7 @@ export class OverlapService {
       head: ws.git.head ?? null,
       files: diff.files.map((f) => f.path).slice(0, MAX_STORED_FILES),
       at: store.nowIso(),
+      base: baseFor(this.ctx, ws),
     };
     store.setSetting(filesKey(ws.id), entry);
     await this.predict(ws);

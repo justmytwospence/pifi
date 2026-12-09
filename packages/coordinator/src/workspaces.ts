@@ -65,6 +65,16 @@ export function recordInspectedCheckout(
     }
     if (existing?.commonDir === info.commonDir && existing.defaultBranch === info.defaultBranch)
       return existing;
+    if (existing && existing.defaultBranch !== info.defaultBranch) {
+      // The default branch moved (origin/HEAD changed): a worktree whose stored base was only
+      // ever the default follows the new one. Worktrees under the managed folder count as
+      // managed whoever made them, so provenance cannot tell a chosen base from a recorded default.
+      for (const ws of ctx.store.workspaces.list("checkout_id = ?", [existing.id])) {
+        if (ws.baseBranch === existing.defaultBranch || ws.baseBranch === info.defaultBranch) {
+          ctx.store.putWorkspace({ ...ws, baseBranch: null, updatedAt: ctx.store.nowIso() });
+        }
+      }
+    }
     return ctx.store.putCheckout({
       id: existing?.id ?? newId("chk"),
       projectId,
@@ -195,8 +205,11 @@ export async function refreshCheckoutWorkspaces(
         hostId: checkout.hostId,
         path: wt.path,
         branch: stripRef(wt.branch),
-        // Only a worktree PiFi created keeps the base it was made from; others follow the checkout.
-        baseBranch: existing?.provenance === "managed" ? existing.baseBranch : null,
+        // A base that is just the checkout's default is not stored: the worktree follows it.
+        baseBranch:
+          existing?.baseBranch && existing.baseBranch !== checkout.defaultBranch
+            ? existing.baseBranch
+            : null,
         provenance: existing?.provenance === "managed" ? "managed" : wt.provenance,
         git: wt.git ?? existing?.git ?? ZERO_GIT,
         setup: existing?.setup ?? NO_SETUP,

@@ -40,15 +40,33 @@ export class WorkspaceLifecycleService {
     private readonly opts: { tickMs: number },
   ) {}
 
+  /** A host (re)connected: rescan its checkouts, so a moved default branch or new worktree is seen. */
+  private readonly onHostConnected = ({ hostId }: { hostId: string }) => {
+    for (const checkout of this.ctx.store.checkouts.list("host_id = ?", [hostId])) {
+      if (this.rescanning.has(checkout.id) || !canWorkOnProject(this.ctx, checkout.projectId)) {
+        continue;
+      }
+      this.rescanning.add(checkout.id);
+      void refreshCheckoutWorkspaces(this.ctx, checkout)
+        .catch((err) => {
+          this.ctx.log.debug({ err, checkoutId: checkout.id }, "workspace discovery failed");
+        })
+        .finally(() => this.rescanning.delete(checkout.id));
+    }
+  };
+
   start(): void {
     this.ctx.hub.on("event", this.onEvent);
+    // Background rescans (on connect, on the timer) are off together.
     if (this.opts.tickMs <= 0) return;
+    this.ctx.hub.on("host.connected", this.onHostConnected);
     this.timer = setInterval(() => void this.tick(), this.opts.tickMs);
     this.timer.unref();
   }
 
   stop(): void {
     this.ctx.hub.off("event", this.onEvent);
+    this.ctx.hub.off("host.connected", this.onHostConnected);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }

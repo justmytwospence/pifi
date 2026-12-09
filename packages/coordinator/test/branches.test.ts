@@ -44,41 +44,59 @@ const mainWs = () =>
     .find((w) => w.provenance === "main")!;
 
 describe("rescan", () => {
-  it("follows a changed default branch and does not freeze it into discovered worktrees", async () => {
+  it("follows a default branch that moved, for worktrees whose base was only the old default", async () => {
     const checkout = store().checkouts.list()[0]!;
-    const wt = {
-      path: `${ROOT}/.worktrees/x`,
+    expect(checkout.defaultBranch).toBe("main");
+    const wt = (name: string) => ({
+      path: `${ROOT}/.worktrees/${name}`,
       head: "def",
-      branch: "refs/heads/x",
+      branch: `refs/heads/${name}`,
       bare: false,
       detached: false,
       locked: false,
       prunable: false,
-      provenance: "discovered",
+      // Anything under the managed folder is reported as managed, whoever created it.
+      provenance: "managed",
       git: null,
-    };
+    });
+    let defaultBranch = "main";
     h.override = (cmd) => {
       if (cmd.type === "checkout.inspect") {
         return {
           root: ROOT,
           commonDir: `${ROOT}/.git`,
           repoIdentity: "https://github.com/me/app",
-          defaultBranch: "dev",
+          defaultBranch,
         };
       }
       if (cmd.type === "workspace.discover") {
-        return [{ ...wt, path: ROOT, branch: "refs/heads/dev", provenance: "main" }, wt];
+        return [
+          { ...wt("x"), path: ROOT, branch: "refs/heads/dev", provenance: "main" },
+          wt("x"),
+          wt("y"),
+        ];
       }
       return undefined;
     };
     await refreshCheckoutWorkspaces(h.t.c.ctx, checkout);
-    const ws = store().workspaceByPath(h.creds.hostId, wt.path)!;
-    expect(store().checkouts.require(checkout.id).defaultBranch).toBe("dev");
-    expect(ws.baseBranch).toBeNull();
-    // A base an older coordinator froze in is dropped on the next scan.
-    store().putWorkspace({ ...ws, baseBranch: "main" });
+    const at = (name: string) => store().workspaceByPath(h.creds.hostId, wt(name).path)!;
+    // What an older coordinator stored: the default frozen in, and one deliberately chosen base.
+    store().putWorkspace({ ...at("x"), baseBranch: "main" });
+    store().putWorkspace({ ...at("y"), baseBranch: "release" });
+    defaultBranch = "dev";
     await refreshCheckoutWorkspaces(h.t.c.ctx, store().checkouts.require(checkout.id));
-    expect(store().workspaces.require(ws.id).baseBranch).toBeNull();
+    expect(store().checkouts.require(checkout.id).defaultBranch).toBe("dev");
+    expect(at("x").baseBranch).toBeNull();
+    expect(at("y").baseBranch).toBe("release");
+  });
+
+  it("rescans a host's checkouts when it connects", async () => {
+    await h.t.cleanup();
+    h = await setupHarness({ coordinator: { workspaceLifecycleTickMs: 3_600_000 } });
+    const before = commandsOf(h.host, "workspace.discover").length;
+    await h.host.close();
+    await h.host.open();
+    await until(() => commandsOf(h.host, "workspace.discover").length > before);
   });
 });
 
