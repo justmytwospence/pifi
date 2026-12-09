@@ -76,6 +76,7 @@ export function buildOverview(ctx: CoordinatorContext, args: ReadOverview): Over
       projectId: o.projectId,
       branches: o.branches,
       files: o.files,
+      conflicts: o.conflicts ?? null,
     })),
     generatedAt: store.nowIso(),
   };
@@ -96,11 +97,15 @@ export function overviewSummary(o: Overview): string {
       lines.push(`- ${a.reason}: ${a.summary}${link ? ` (${link})` : ""}`);
     }
   }
-  if (o.overlaps.length) {
+  const overlaps = o.overlaps.filter((x) => x.conflicts?.length !== 0);
+  if (overlaps.length) {
     lines.push("Branches changing the same files:");
-    for (const ov of o.overlaps.slice(0, 10)) {
+    for (const ov of overlaps.slice(0, 10)) {
+      const what = ov.conflicts
+        ? `would conflict in (${ov.conflicts.slice(0, 5).join(", ")})`
+        : `(${ov.files.slice(0, 5).join(", ")})`;
       lines.push(
-        `- ${names.get(ov.projectId) ?? ov.projectId}: ${ov.branches[0]} and ${ov.branches[1]} (${ov.files.slice(0, 5).join(", ")})`,
+        `- ${names.get(ov.projectId) ?? ov.projectId}: ${ov.branches[0]} and ${ov.branches[1]} ${what}`,
       );
     }
   }

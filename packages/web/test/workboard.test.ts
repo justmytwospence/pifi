@@ -18,6 +18,7 @@ import {
   bulkTargets,
   canDrop,
   githubBoardOf,
+  overlapChipOf,
 } from "../src/features/workboard/model";
 import { staleSources } from "../src/features/workboard/useWorkBoard";
 import { session } from "./fixtures";
@@ -185,10 +186,10 @@ describe("work board", () => {
     const cards = buildBoard(input({ overlaps }), opts).flatMap((c) => c.cards);
     const byKey = Object.fromEntries(cards.map((c) => [c.key, c]));
     expect(byKey["b:prj_1:feat/w1"]?.overlaps).toEqual([
-      { branch: "feat/w2", files: ["a.ts", "b.ts"] },
+      { branch: "feat/w2", files: ["a.ts", "b.ts"], conflicts: null },
     ]);
     expect(byKey["b:prj_1:feat/w2"]?.overlaps).toEqual([
-      { branch: "feat/w1", files: ["a.ts", "b.ts"] },
+      { branch: "feat/w1", files: ["a.ts", "b.ts"], conflicts: null },
     ]);
     expect(byKey["b:prj_1:feat/w3"]?.overlaps).toBeUndefined();
   });
@@ -230,7 +231,25 @@ describe("work board", () => {
     const card = buildBoard(data, opts)
       .flatMap((c) => c.cards)
       .find((c) => c.key === "b:prj_1:feat/w1");
-    expect(card?.overlaps).toEqual([{ branch: "feat/w2", files: ["a.ts"] }]);
+    expect(card?.overlaps).toEqual([{ branch: "feat/w2", files: ["a.ts"], conflicts: null }]);
+  });
+
+  it("labels conflicts and leaves out pairs that merge cleanly", () => {
+    const card = (overlaps: NonNullable<BoardCard["overlaps"]>) =>
+      ({ overlaps }) as unknown as BoardCard;
+    expect(overlapChipOf(card([{ branch: "feat/a", files: ["x.ts"], conflicts: [] }]))).toBeNull();
+    expect(overlapChipOf(card([{ branch: "feat/a", files: ["x.ts"], conflicts: null }]))).toEqual({
+      label: "Overlaps feat/a",
+      title: "feat/a: x.ts",
+    });
+    expect(
+      overlapChipOf(
+        card([
+          { branch: "feat/a", files: ["x.ts", "y.ts"], conflicts: ["y.ts"] },
+          { branch: "feat/b", files: ["x.ts"], conflicts: [] },
+        ]),
+      ),
+    ).toEqual({ label: "Conflicts with feat/a", title: "feat/a: y.ts" });
   });
 
   it("shows a main checkout only when it has a session", () => {

@@ -12,6 +12,7 @@ import {
   Diagnostic,
   endedByLettingGo,
   FILE_INDEX_FEATURE,
+  GIT_CONFLICTS_FEATURE,
   GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
@@ -123,6 +124,8 @@ interface Conn {
   media: boolean;
   /** The host answers `session.fork` and reports the deliveries each settled run took in. */
   sessionSpawn?: boolean;
+  /** The host answers `workspace.conflicts`. */
+  gitConflicts?: boolean;
 }
 
 export type AgentRequestHandler = (
@@ -294,6 +297,11 @@ export class HostHub {
   /** The host is connected and answers `media.read`. */
   supportsMedia(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.media === true;
+  }
+
+  /** The host is connected and predicts merge conflicts (`workspace.conflicts`). */
+  supportsGitConflicts(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.gitConflicts === true;
   }
 
   /** The host is connected, forks sessions into other worktrees and reports settled deliveries. */
@@ -514,6 +522,7 @@ export class HostHub {
       return false;
     if (command.type === "media.read") return conn.media;
     if (command.type === "session.fork") return conn.sessionSpawn === true;
+    if (command.type === "workspace.conflicts") return conn.gitConflicts === true;
     if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
@@ -696,6 +705,7 @@ export class HostHub {
       overseer: hello.features?.includes(OVERSEER_FEATURE) === true,
       media: hello.features?.includes(MEDIA_FEATURE) === true,
       sessionSpawn: hello.features?.includes(SESSION_SPAWN_FEATURE) === true,
+      gitConflicts: hello.features?.includes(GIT_CONFLICTS_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");

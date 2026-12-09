@@ -47,7 +47,7 @@ export interface BoardCard {
   /** In the selected GitHub scope only while a session is live. */
   leaves: boolean;
   /** Other branches of the project that change the same files as this one. */
-  overlaps?: { branch: string | null; files: string[] }[];
+  overlaps?: { branch: string | null; files: string[]; conflicts?: string[] | null }[];
   issueStage?: "not_started" | "working" | "in_review" | "merged";
   issueInspectable?: boolean;
 }
@@ -131,7 +131,7 @@ function branchCard(b: Branch, input: BoardInput, attn: Set<string>, leaves: boo
     const branch = o.branches[1 - i] ?? null;
     if (seenBranches.has(branch)) return [];
     seenBranches.add(branch);
-    return [{ branch, files: o.files }];
+    return [{ branch, files: o.files, conflicts: o.conflicts ?? null }];
   });
   return {
     key: b.key,
@@ -333,4 +333,23 @@ export function canDrop(
   if (column.id === NO_STATUS || column.id === OFF_BOARD)
     return { ok: false, reason: "Pick a board column" };
   return { ok: true };
+}
+
+/**
+ * The card's overlap chip: branches that change the same files, or would conflict when merged
+ * ("Conflicts with"). A pair predicted to merge cleanly is left out; null when nothing is left.
+ */
+export function overlapChipOf(card: BoardCard): { label: string; title: string } | null {
+  const shown = (card.overlaps ?? []).filter((o) => o.conflicts?.length !== 0);
+  if (shown.length === 0) return null;
+  const conflicts = shown.some((o) => !!o.conflicts?.length);
+  return {
+    label: `${conflicts ? "Conflicts with" : "Overlaps"} ${shown.map((o) => o.branch ?? "another branch").join(", ")}`,
+    title: shown
+      .map(
+        (o) =>
+          `${o.branch ?? "another branch"}: ${(o.conflicts?.length ? o.conflicts : o.files).slice(0, 10).join(", ")}`,
+      )
+      .join("\n"),
+  };
 }

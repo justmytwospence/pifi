@@ -176,6 +176,8 @@ export const Overview = z.object({
       projectId: Id,
       branches: z.tuple([z.string().nullable(), z.string().nullable()]),
       files: z.array(z.string()),
+      /** Files a merge would conflict in; [] merges cleanly; null or absent: not predicted. */
+      conflicts: z.array(z.string()).nullable().optional(),
     }),
   ),
   generatedAt: z.string(),

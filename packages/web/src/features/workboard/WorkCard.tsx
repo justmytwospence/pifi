@@ -23,7 +23,7 @@ import { formatRelative } from "../../lib/time";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
 import { rowPreview } from "../code/model";
 import { saveBoardAnchor } from "./BoardIssues";
-import type { BoardCard, BoardColumn } from "./model";
+import { type BoardCard, type BoardColumn, overlapChipOf } from "./model";
 import type { WorkBoard } from "./useWorkBoard";
 
 export function statusOf(card: BoardCard): StatusInfo | null {
@@ -104,18 +104,7 @@ export function useCardActions(card: BoardCard, board: WorkBoard, column: BoardC
       </span>
     ) : null,
     card.extraCount > 0 ? `+${card.extraCount}` : null,
-    card.overlaps ? (
-      <span
-        key="overlap"
-        data-testid="card-overlap"
-        className="rounded bg-warning-soft px-1 text-warning"
-        title={card.overlaps
-          .map((o) => `${o.branch ?? "another branch"}: ${o.files.slice(0, 10).join(", ")}`)
-          .join("\n")}
-      >
-        Overlaps {card.overlaps.map((o) => o.branch ?? "another branch").join(", ")}
-      </span>
-    ) : null,
+    overlapChip(card),
     card.issue ? (
       <a
         key="issue"
@@ -352,5 +341,20 @@ export function WorkCard({
         )}
       </div>
     </div>
+  );
+}
+
+function overlapChip(card: BoardCard) {
+  const chip = overlapChipOf(card);
+  if (!chip) return null;
+  return (
+    <span
+      key="overlap"
+      data-testid="card-overlap"
+      className="rounded bg-warning-soft px-1 text-warning"
+      title={chip.title}
+    >
+      {chip.label}
+    </span>
   );
 }

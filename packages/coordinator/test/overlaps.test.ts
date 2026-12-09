@@ -14,6 +14,8 @@ import {
 let t: TestCoordinator;
 let host: FakeHost;
 let files: Record<string, string[]>;
+/** Predicted conflicts by `ours|theirs` head; absent: merges cleanly. */
+let conflicts: Record<string, string[]>;
 
 const diff = (paths: string[]): DiffResult => ({
   base: "main",
@@ -58,6 +60,7 @@ const notices = () =>
 
 beforeEach(async () => {
   files = {};
+  conflicts = {};
   t = await startCoordinator({ schedulerTickMs: 0, dispatcher: { tickMs: 0 } });
   const creds = await enrollHost(t);
   host = new FakeHost(t.c.localUrl.replace("http", "ws"), creds.hostId, creds.credential);
@@ -67,9 +70,17 @@ beforeEach(async () => {
       if (files[name] === undefined) return { __error: { code: "internal", message: "no diff" } };
       return diff(files[name]);
     }
+    if (command.type === "workspace.conflicts") {
+      return {
+        results: command.pairs.map((p) => ({
+          ...p,
+          conflicts: conflicts[`${p.ours}|${p.theirs}`] ?? [],
+        })),
+      };
+    }
     return null;
   };
-  await host.open({ features: ["agentRequests.v1", "policies.v1"] });
+  await host.open({ features: ["agentRequests.v1", "policies.v1", "gitConflicts.v1"] });
   const now = t.c.store.nowIso();
   t.c.store.putProject({
     id: "project",
@@ -187,5 +198,83 @@ describe("overlap notices", () => {
     expect(host.commands.some(({ command }) => command.type === "workspace.diff")).toBe(false);
     await expect(overlaps.measure(a)).rejects.toBeDefined(); // no files.wa: the host errors
     expect(overlapFiles(t.c.store, "wa")).toBeNull();
+  });
+
+  describe("conflict prediction", () => {
+    const head = (c: string) => c.repeat(40);
+    function heads(a: string, b: string) {
+      t.c.store.putWorkspace({
+        ...t.c.store.workspaces.require("wa"),
+        git: { ...t.c.store.workspaces.require("wa").git, head: head(a) },
+      });
+      t.c.store.putWorkspace({
+        ...t.c.store.workspaces.require("wb"),
+        git: { ...t.c.store.workspaces.require("wb").git, head: head(b) },
+      });
+    }
+    const texts = () =>
+      (
+        t.c.store.db.prepare("SELECT id FROM agent_messages ORDER BY seq").all() as { id: string }[]
+      ).map(
+        ({ id }) =>
+          t.c.store.getSetting<{ text: string } | null>(`agentMessagePayload:${id}`, null)?.text ??
+          "",
+      );
+    const conflictRequests = () =>
+      host.commands.filter(({ command }) => command.type === "workspace.conflicts");
+
+    it("sends a conflict notice for a pair that would conflict, naming only the conflicting files", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      heads("a", "b");
+      conflicts[`${head("a")}|${head("b")}`] = ["y.ts"];
+      files.wa = ["x.ts", "y.ts"];
+      files.wb = ["x.ts", "y.ts"];
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(texts()).toHaveLength(2);
+      expect(texts()[0]).toContain("[PiFi conflict notice]");
+      expect(texts()[0]).toContain("would conflict in:\ny.ts");
+      expect(texts()[0]).not.toContain("x.ts");
+      expect(listOverlaps(t.c.store, ["project"])[0]).toMatchObject({ conflicts: ["y.ts"] });
+      // Same heads: not asked again.
+      await overlaps.measure(b);
+      expect(conflictRequests()).toHaveLength(1);
+      // A new head is predicted again.
+      heads("a", "c");
+      await overlaps.measure(b);
+      expect(conflictRequests()).toHaveLength(2);
+    });
+
+    it("stays quiet for a pair that merges cleanly", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      heads("a", "b");
+      files.wa = ["x.ts"];
+      files.wb = ["x.ts"];
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(notices()).toHaveLength(0);
+      expect(listOverlaps(t.c.store, ["project"])[0]).toMatchObject({ conflicts: [] });
+    });
+
+    it("keeps the overlap notice for a dirty worktree, which merge-tree cannot see", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      heads("a", "b");
+      t.c.store.putWorkspace({
+        ...t.c.store.workspaces.require("wb"),
+        git: { ...t.c.store.workspaces.require("wb").git, dirty: true },
+      });
+      files.wa = ["x.ts"];
+      files.wb = ["x.ts"];
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(conflictRequests()).toHaveLength(0);
+      expect(texts()[0]).toContain("[PiFi overlap notice]");
+    });
   });
 });

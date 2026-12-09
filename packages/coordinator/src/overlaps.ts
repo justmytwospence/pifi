@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { DiffResult, type Overlap, type Session, type Workspace } from "@pifi/protocol";
+import {
+  ConflictsResult,
+  DiffResult,
+  type Overlap,
+  type Session,
+  type Workspace,
+} from "@pifi/protocol";
 import type { MessageService } from "./agents/messages.js";
 import type { CoordinatorContext } from "./context.js";
 import type { SessionSettled } from "./event-hub.js";
@@ -21,6 +27,14 @@ export interface WorkspaceFiles {
 }
 
 const filesKey = (workspaceId: string) => `overlap.files:${workspaceId}`;
+const conflictsKey = (pair: string) => `overlap.conflicts:${pair}`;
+
+/** What `git merge-tree` predicted for a pair, at the two heads it compared. */
+interface PairConflicts {
+  heads: [string, string];
+  files: string[] | null;
+  at: string;
+}
 const notifiedKey = (pair: string) => `overlap.notified:${pair}`;
 
 export function overlapFiles(store: Store, workspaceId: string): WorkspaceFiles | null {
@@ -40,6 +54,8 @@ interface Pair {
   a: Workspace;
   b: Workspace;
   files: string[];
+  /** Files a merge would conflict in at the current heads; [] merges cleanly; null: not predicted. */
+  conflicts: string[] | null;
   at: string;
 }
 
@@ -62,12 +78,21 @@ function pairsOf(store: Store, projectId: string): Pair[] {
       if (!eb) continue;
       const files = eb.files.filter((f) => inA.has(f)).sort();
       if (files.length === 0) continue;
+      const key = `${a.id}|${b.id}`;
+      const predicted = store.getSetting<PairConflicts | null>(conflictsKey(key), null);
+      const current =
+        predicted &&
+        ea.head !== null &&
+        eb.head !== null &&
+        predicted.heads[0] === ea.head &&
+        predicted.heads[1] === eb.head;
       pairs.push({
-        key: `${a.id}|${b.id}`,
+        key,
         projectId,
         a,
         b,
         files,
+        conflicts: current ? predicted.files : null,
         at: ea.at > eb.at ? ea.at : eb.at,
       });
     }
@@ -86,6 +111,7 @@ export function listOverlaps(store: Store, projectIds?: readonly string[]): Over
         workspaceIds: [p.a.id, p.b.id],
         branches: [p.a.branch, p.b.branch],
         files: p.files.slice(0, MAX_OVERLAP_FILES),
+        conflicts: p.conflicts ? p.conflicts.slice(0, MAX_OVERLAP_FILES) : p.conflicts,
         detectedAt: p.at,
       }),
     ),
@@ -155,7 +181,51 @@ export class OverlapService {
       at: store.nowIso(),
     };
     store.setSetting(filesKey(ws.id), entry);
+    await this.predict(ws);
     this.notify(ws.projectId);
+  }
+
+  /**
+   * Predict with `git merge-tree` whether this branch and each branch it overlaps would conflict,
+   * for clean worktrees of one checkout (committed heads say all there is). Others stay unpredicted.
+   */
+  private async predict(ws: Workspace): Promise<void> {
+    const { store, hostHub } = this.ctx;
+    if (!hostHub.supportsGitConflicts(ws.hostId)) return;
+    const todo: { key: string; heads: [string, string] }[] = [];
+    for (const pair of pairsOf(store, ws.projectId)) {
+      if (pair.a.id !== ws.id && pair.b.id !== ws.id) continue;
+      const a = store.workspaces.get(pair.a.id);
+      const b = store.workspaces.get(pair.b.id);
+      if (!a || !b || a.checkoutId !== b.checkoutId || a.git.dirty || b.git.dirty) continue;
+      const ha = overlapFiles(store, a.id)?.head ?? null;
+      const hb = overlapFiles(store, b.id)?.head ?? null;
+      if (!ha || !hb) continue;
+      const known = store.getSetting<PairConflicts | null>(conflictsKey(pair.key), null);
+      if (known && known.heads[0] === ha && known.heads[1] === hb) continue;
+      todo.push({ key: pair.key, heads: [ha, hb] });
+    }
+    if (todo.length === 0) return;
+    try {
+      const raw = await hostHub.request(ws.hostId, {
+        type: "workspace.conflicts",
+        checkoutPath: store.checkouts.require(ws.checkoutId).path,
+        pairs: todo.slice(0, 50).map((t) => ({ ours: t.heads[0], theirs: t.heads[1] })),
+      });
+      const { results } = ConflictsResult.parse(raw);
+      const at = store.nowIso();
+      todo.slice(0, 50).forEach((t, i) => {
+        const r = results[i];
+        if (!r || r.ours !== t.heads[0] || r.theirs !== t.heads[1]) return;
+        store.setSetting(conflictsKey(t.key), {
+          heads: t.heads,
+          files: r.conflicts,
+          at,
+        } satisfies PairConflicts);
+      });
+    } catch (err) {
+      this.ctx.log.debug({ err, workspaceId: ws.id }, "conflict prediction failed");
+    }
   }
 
   /** Send a notice for every pair whose shared files changed since the last one. */
@@ -164,8 +234,12 @@ export class OverlapService {
     const pairs = pairsOf(store, projectId);
     let sent = false;
     for (const pair of pairs) {
+      // A pair that merges cleanly needs no coordination.
+      if (pair.conflicts !== null && pair.conflicts.length === 0) continue;
+      const conflict = pair.conflicts !== null;
+      const reported = pair.conflicts ?? pair.files;
       const hash = createHash("sha256")
-        .update(`${pair.key}\n${pair.files.join("\n")}`)
+        .update(`${pair.key}\n${conflict ? "conflict" : "overlap"}\n${reported.join("\n")}`)
         .digest("hex");
       if (store.getSetting<string | null>(notifiedKey(pair.key), null) === hash) continue;
       store.tx(() => {
@@ -177,14 +251,19 @@ export class OverlapService {
           const recipient = primaryLive(store, mine.id);
           if (!recipient) continue;
           const peer = primaryLive(store, other.id);
+          const who = `${other.branch ?? "(detached)"}${peer ? ` (session ${peer.id})` : ""}`;
           const text = [
-            "[PiFi overlap notice]",
-            `Branch ${other.branch ?? "(detached)"}${peer ? ` (session ${peer.id})` : ""} changes the same files as your branch:`,
-            ...pair.files.slice(0, MAX_NOTICE_FILES),
-            ...(pair.files.length > MAX_NOTICE_FILES
-              ? [`... and ${pair.files.length - MAX_NOTICE_FILES} more`]
+            conflict ? "[PiFi conflict notice]" : "[PiFi overlap notice]",
+            conflict
+              ? `Merging branch ${who} with your branch would conflict in:`
+              : `Branch ${who} changes the same files as your branch:`,
+            ...reported.slice(0, MAX_NOTICE_FILES),
+            ...(reported.length > MAX_NOTICE_FILES
+              ? [`... and ${reported.length - MAX_NOTICE_FILES} more`]
               : []),
-            "Coordinate with pifi_peers and pifi_send before editing them.",
+            conflict
+              ? "Coordinate with pifi_send before either branch lands."
+              : "Coordinate with pifi_peers and pifi_send before editing them.",
           ].join("\n");
           const id = `ovl_${createHash("sha256")
             .update(`${pair.key}\n${recipient.id}\n${store.nowIso()}\n${text}`)
@@ -194,7 +273,11 @@ export class OverlapService {
             id,
             senderSessionId: null,
             recipientSessionId: recipient.id,
-            body: { type: "overlap", workspaceIds: [pair.a.id, pair.b.id], files: pair.files },
+            body: {
+              type: conflict ? "conflict" : "overlap",
+              workspaceIds: [pair.a.id, pair.b.id],
+              files: reported,
+            },
             text,
             createdAt: store.nowIso(),
           });

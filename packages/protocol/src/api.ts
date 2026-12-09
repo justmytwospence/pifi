@@ -793,6 +793,8 @@ export const Overlap = z.object({
   branches: z.tuple([z.string().nullable(), z.string().nullable()]),
   /** At most 50. */
   files: z.array(z.string()).max(50),
+  /** Files a merge of the two branches would conflict in; [] merges cleanly; null or absent: not predicted. */
+  conflicts: z.array(z.string()).max(50).nullable().optional(),
   detectedAt: z.string(),
 });
 export type Overlap = z.infer<typeof Overlap>;
