@@ -1,8 +1,10 @@
 import type { Automation } from "@pifi/protocol";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { create } from "zustand";
 import { toast } from "../../components/ui/Toast";
+import { cn } from "../../lib/cn";
 import { apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 
@@ -23,6 +25,30 @@ export function FailureCount({ count }: { count: number }) {
       <CircleCheck aria-hidden className="size-4 shrink-0" />
       No failures
     </span>
+  );
+}
+
+/** The Automations and Activity pages, as two links styled as tabs. */
+export function AutomationsTabs({ current }: { current: "list" | "activity" }) {
+  const tab = (id: "list" | "activity", to: string, label: string) => (
+    <Link
+      to={to}
+      aria-current={current === id ? "page" : undefined}
+      className={cn(
+        "tap inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium",
+        current === id
+          ? "border-accent text-text"
+          : "border-transparent text-muted hover:text-text",
+      )}
+    >
+      {label}
+    </Link>
+  );
+  return (
+    <nav aria-label="Automation pages" className="flex min-w-0 gap-1 border-b border-border">
+      {tab("list", "/automations", "Automations")}
+      {tab("activity", "/automations/activity", "Activity")}
+    </nav>
   );
 }
 

@@ -1,8 +1,10 @@
 import {
   type Automation,
   type AutomationInput,
+  type AutomationItem,
   type AutomationPreview,
   type Occurrence,
+  type PreviewItem,
   WebhookTokenResponse,
 } from "@pifi/protocol";
 import {
@@ -10,8 +12,11 @@ import {
   CircleDashed,
   Copy,
   Eye,
+  Inbox,
   KeyRound,
   ListChecks,
+  Loader,
+  PauseCircle,
   Play,
   ScrollText,
   TriangleAlert,
@@ -26,6 +31,7 @@ import { StatusChip } from "../../components/ui/StatusChip";
 import {
   EmptyState,
   ErrorState,
+  InlineError,
   LoadingState,
   UnsupportedCapability,
 } from "../../components/ui/states";
@@ -42,6 +48,7 @@ import {
   normalizeHistory,
   occurrenceTime,
 } from "./describe";
+import { ItemList, useVisiblePoll } from "./items";
 
 const taskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`;
 
@@ -165,6 +172,60 @@ export function PreviewPanel({
   );
 }
 
+const PREVIEW_ITEM_STATUS: Record<
+  PreviewItem["state"],
+  { icon: typeof Play; className: string; text: (m: string | null) => string }
+> = {
+  would_start: { icon: Play, className: "text-success", text: () => "Would start" },
+  held: { icon: PauseCircle, className: "text-muted", text: (m) => (m ? `Held: ${m}` : "Held") },
+  tracked: { icon: Loader, className: "text-info", text: () => "In progress" },
+};
+
+/** What a firing or check would take on now: one row per item, then project errors. */
+export function PreviewItems({
+  items,
+  errors,
+}: {
+  items: PreviewItem[];
+  errors: { projectName: string; message: string }[];
+}) {
+  const count = (s: PreviewItem["state"]) => items.filter((i) => i.state === s).length;
+  return (
+    <div className="flex min-w-0 flex-col gap-2" data-testid="preview-items">
+      {errors.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-1">
+          {errors.map((e, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: errors may repeat
+            <InlineError key={i} error={`${e.projectName}: ${e.message}`} />
+          ))}
+        </div>
+      )}
+      <p className="text-sm">
+        {`${count("would_start")} would start, ${count("held")} held, ${count("tracked")} already in progress`}
+      </p>
+      {items.length > 0 && (
+        <ul className="flex min-w-0 flex-col divide-y divide-border rounded-md border border-border bg-surface-2">
+          {items.map((item, i) => {
+            const s = PREVIEW_ITEM_STATUS[item.state];
+            const Icon = s.icon;
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: preview rows have no id
+              <li key={i} className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
+                <span className="text-xs text-muted">{item.projectName}</span>
+                <span className="min-w-0 text-sm break-words">{item.title}</span>
+                <span className={`flex items-start gap-1 text-xs ${s.className}`}>
+                  <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                  <span className="min-w-0 break-words">{s.text(item.message)}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function PreviewResult({ preview, stale }: { preview: AutomationPreview; stale: boolean }) {
   const { task } = preview;
   return (
@@ -176,6 +237,35 @@ function PreviewResult({ preview, stale }: { preview: AutomationPreview; stale: 
         </p>
       )}
       <p className="text-sm break-words text-muted">{preview.summary}</p>
+      {preview.items ? (
+        <PreviewItems items={preview.items} errors={preview.errors ?? []} />
+      ) : (
+        <PreviewTask task={task} />
+      )}
+      <div>
+        <h3 className="text-sm font-medium">Next occurrences</h3>
+        {preview.next.length === 0 ? (
+          <p className="text-sm text-muted">
+            No scheduled times: this trigger fires on demand, on a webhook, or when a task is done.
+          </p>
+        ) : (
+          <ol className="mt-1 flex flex-col gap-0.5 text-sm">
+            {preview.next.slice(0, 5).map((iso) => (
+              <li key={iso} className="flex flex-wrap gap-x-2">
+                <time dateTime={iso}>{formatAbsolute(iso)}</time>
+                <span className="text-muted">{formatRelative(iso)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PreviewTask({ task }: { task: AutomationPreview["task"] }) {
+  return (
+    <div>
       <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-surface-2 p-3">
         <div className="flex min-w-0 items-start justify-between gap-2">
           <h3 className="min-w-0 font-medium break-words">{task.title}</h3>
@@ -203,24 +293,73 @@ function PreviewResult({ preview, stale }: { preview: AutomationPreview; stale: 
           </div>
         )}
       </div>
-      <div>
-        <h3 className="text-sm font-medium">Next occurrences</h3>
-        {preview.next.length === 0 ? (
-          <p className="text-sm text-muted">
-            No scheduled times: this trigger fires on demand, on a webhook, or when a task is done.
-          </p>
-        ) : (
-          <ol className="mt-1 flex flex-col gap-0.5 text-sm">
-            {preview.next.slice(0, 5).map((iso) => (
-              <li key={iso} className="flex flex-wrap gap-x-2">
-                <time dateTime={iso}>{formatAbsolute(iso)}</time>
-                <span className="text-muted">{formatRelative(iso)}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Items                                                               */
+/* ------------------------------------------------------------------ */
+
+type ItemsState =
+  | { status: "loading" }
+  | { status: "done"; items: AutomationItem[] }
+  | { status: "error"; error: unknown }
+  | { status: "unsupported" };
+
+/** The pieces of work this automation took on, refreshed every 30 seconds while visible. */
+export function ItemsSection({ automationId }: { automationId: string }) {
+  const [state, setState] = useState<ItemsState>({ status: "loading" });
+  const load = useCallback(async () => {
+    try {
+      const items = await apiGet<AutomationItem[]>(automationPath(automationId, "/items"));
+      setState({ status: "done", items: Array.isArray(items) ? items : [] });
+    } catch (e) {
+      setState((s) =>
+        isMissingEndpoint(e)
+          ? { status: "unsupported" }
+          : s.status === "done"
+            ? s
+            : { status: "error", error: e },
+      );
+    }
+  }, [automationId]);
+  useVisiblePoll(() => void load(), automationId);
+
+  return (
+    <Card
+      stack
+      title="Items"
+      description="Each piece of work this automation took on, and how far it got."
+      testId="automation-items"
+    >
+      {state.status === "loading" && <LoadingState label="Loading items…" className="py-4" />}
+      {state.status === "unsupported" && (
+        <UnsupportedCapability
+          capability="Automation items"
+          reason="This coordinator does not list automation items."
+        />
+      )}
+      {state.status === "error" && (
+        <ErrorState
+          compact
+          title="Could not load items"
+          error={state.error}
+          onRetry={() => void load()}
+        />
+      )}
+      {state.status === "done" &&
+        (state.items.length === 0 ? (
+          <EmptyState
+            className="py-4"
+            icon={<Inbox className="size-6" />}
+            title="No items yet"
+            description="Work this automation takes on appears here."
+          />
+        ) : (
+          <ItemList items={state.items} onChanged={() => void load()} />
+        ))}
+    </Card>
   );
 }
 

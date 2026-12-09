@@ -20,6 +20,7 @@ import {
 import { useMemo } from "react";
 import { Link, useNavigate } from "react-router";
 import { ASK_LABEL } from "../../app/ask";
+import { ROUTES } from "../../app/routes";
 import { buttonClasses } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
@@ -232,6 +233,11 @@ export function ConversationHeader({
     () => familyPills(session, sessions, families, attention),
     [session, sessions, families, attention],
   );
+  // A session's automation is read from its task's origin.
+  const automationId = task?.origin.kind === "automation" ? task.origin.automationId : null;
+  const automationName = useSyncStore((st) =>
+    automationId ? (st.automations[automationId]?.name ?? null) : null,
+  );
   // One row: what does not fit is in the inspector's Details and in Session info.
   const wide = (min: number) => width === 0 || width >= min;
   return (
@@ -299,6 +305,16 @@ export function ConversationHeader({
             className="max-w-48 shrink-0 truncate rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning hover:underline"
           >
             {childNeedsInput.label}
+          </Link>
+        )}
+        {automationId && automationName && (
+          <Link
+            to={ROUTES.automation(automationId)}
+            data-testid="started-by-automation"
+            title={`Started by the automation ${automationName}`}
+            className="min-w-0 shrink truncate rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
+          >
+            Automation: {automationName}
           </Link>
         )}
       </div>

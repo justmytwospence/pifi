@@ -1,4 +1,4 @@
-import type { OverseerState, Session, TranscriptItem } from "@pifi/protocol";
+import type { AutomationActivity, OverseerState, Session, TranscriptItem } from "@pifi/protocol";
 import { Compass, PanelRight, SquarePen } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -15,8 +15,9 @@ import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { useViewingSession } from "../../presence";
-import { errorMessage } from "../../sync/api";
+import { apiGet, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { countsLine } from "../automations/items";
 import { useWorkspaceDiff } from "../code/Changes";
 import { CodeContext } from "../code/context";
 import { useSessionContext } from "../code/hooks";
@@ -27,11 +28,23 @@ import { EntityChip, entityOf, renderEntityLink } from "./EntityChip";
 
 const REFRESH_MS = 30_000;
 
-/** Ask PiFi's state, polled while `enabled` and the tab is visible. */
-export function useOverseerState(enabled = true) {
+/**
+ * Ask PiFi's state, polled while `enabled` and the tab is visible; with `activity`, automation
+ * activity of the last day too (null when the coordinator does not serve it).
+ */
+export function useOverseerState(enabled = true, opts: { activity?: boolean } = {}) {
   const [state, setState] = useState<OverseerState | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [activity, setActivity] = useState<AutomationActivity | null | undefined>(undefined);
+  const withActivity = !!opts.activity;
   const reload = useCallback(() => {
+    if (withActivity) {
+      const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+      apiGet<AutomationActivity>("/api/automations/activity", { since }).then(
+        (a) => setActivity(Array.isArray(a?.items) ? a : null),
+        () => setActivity(null),
+      );
+    }
     getOverseer().then(
       (s) => {
         // Until the owner saves settings, the digest's time zone is the coordinator's (UTC in a
@@ -45,7 +58,7 @@ export function useOverseerState(enabled = true) {
       },
       (e) => setError(e),
     );
-  }, []);
+  }, [withActivity]);
   useEffect(() => {
     if (!enabled) return;
     reload();
@@ -54,7 +67,7 @@ export function useOverseerState(enabled = true) {
     }, REFRESH_MS);
     return () => window.clearInterval(t);
   }, [reload, enabled]);
-  return { state, error, reload };
+  return { state, error, reload, activity };
 }
 
 /** Sessions and tasks the Desk linked to lately, newest first. */
@@ -94,7 +107,16 @@ function Section({
 }
 
 /** The Desk's side: what it is looking at, what waits on you, when it wakes, and what it costs. */
-export function DeskSide({ state, sessionId }: { state: OverseerState; sessionId: string | null }) {
+export function DeskSide({
+  state,
+  sessionId,
+  activity,
+}: {
+  state: OverseerState;
+  sessionId: string | null;
+  /** Automation activity of the last day; undefined while loading, null when unavailable. */
+  activity?: AutomationActivity | null;
+}) {
   const items = useSyncStore((s) => (sessionId ? s.transcripts[sessionId]?.items : undefined));
   const attention = useSyncStore((s) => s.attention);
   const pending = useMemo(
@@ -180,6 +202,25 @@ export function DeskSide({ state, sessionId }: { state: OverseerState; sessionId
       <Section title="Standing instructions" action={edit}>
         <p className="whitespace-pre-wrap text-muted">
           {settings.instructions.trim() || "None yet."}
+        </p>
+      </Section>
+      <Section
+        title="Automations"
+        action={
+          <Link
+            to="/automations/activity"
+            className="text-xs font-medium tracking-normal text-accent normal-case"
+          >
+            Activity
+          </Link>
+        }
+      >
+        <p className="text-muted" data-testid="desk-automations">
+          {activity === undefined
+            ? "Loading…"
+            : activity === null
+              ? "Automation activity is unavailable."
+              : countsLine(activity.items) || "Nothing in the last day"}
         </p>
       </Section>
       <Section title="Runs">
@@ -322,7 +363,7 @@ export function DeskHeader({
 export default function DeskView() {
   const bp = useBreakpoint();
   const mobile = bp === "mobile";
-  const { state, error, reload } = useOverseerState();
+  const { state, error, reload, activity } = useOverseerState(true, { activity: true });
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const sessionId = state?.sessionId ?? null;
@@ -359,7 +400,7 @@ export default function DeskView() {
       />
     );
   }
-  const side = <DeskSide state={state} sessionId={sessionId} />;
+  const side = <DeskSide state={state} sessionId={sessionId} activity={activity} />;
   const header = (session: Session | undefined) => (
     <DeskHeader
       session={session}

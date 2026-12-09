@@ -1,10 +1,17 @@
 import {
   type Automation,
+  type AutomationDeliver,
   AutomationInput,
+  type AutomationLimits,
+  type AutomationRecipe,
+  type AutomationSource,
+  type AutomationTarget,
+  automationWork,
   type Occurrence,
   PRIORITY_LABELS,
   type Priority,
   type Trigger,
+  usesItems,
 } from "@pifi/protocol";
 
 /*
@@ -84,6 +91,70 @@ export function priorityLabel(p: Priority): string {
 }
 
 export const TEMPLATE_VARIABLES = ["{{date}}", "{{time}}", "{{occurrence}}", "{{payload.<path>}}"];
+
+/** Variables an automation that works through items can also use. */
+export const ITEM_TEMPLATE_VARIABLES = [
+  "{{item.title}}",
+  "{{item.url}}",
+  "{{item.body}}",
+  "{{project.name}}",
+];
+
+export type TargetKind = AutomationTarget["kind"];
+export type SourceKind = AutomationSource["kind"];
+export type RecipeKind = AutomationRecipe["kind"];
+
+export const TARGET_OPTIONS: { value: TargetKind; label: string; explanation: string }[] = [
+  { value: "project", label: "One project", explanation: "Work in a single project." },
+  {
+    value: "projects",
+    label: "Several projects",
+    explanation: "The same work in each project you choose.",
+  },
+  {
+    value: "scope",
+    label: "A scope",
+    explanation: "Every project in a scope, including ones added later.",
+  },
+];
+
+export const SOURCE_OPTIONS: { value: SourceKind; label: string; explanation: string }[] = [
+  {
+    value: "template",
+    label: "A task you write",
+    explanation: "Each time the trigger fires, start the task below.",
+  },
+  {
+    value: "issues",
+    label: "GitHub issues",
+    explanation: "Take each open issue that is opted in, one item per issue.",
+  },
+];
+
+export const RECIPE_OPTIONS: { value: RecipeKind; label: string; explanation: string }[] = [
+  { value: "prompt", label: "One prompt", explanation: "The agent works from the task in one go." },
+  {
+    value: "staged",
+    label: "Assess, then implement",
+    explanation: "First read and plan without changes; implement only when the work is clear.",
+  },
+];
+
+export const PRESETS = ["issues-overnight", "issues-now", "chore"] as const;
+export type Preset = (typeof PRESETS)[number];
+
+export const PRESET_LABELS: Record<Preset, string> = {
+  "issues-overnight": "Work on opted-in issues overnight",
+  "issues-now": "Start issues when they are opted in",
+  chore: "Run a chore across projects",
+};
+
+export function isPreset(value: string | null | undefined): value is Preset {
+  return !!value && (PRESETS as readonly string[]).includes(value);
+}
+
+/** The muted line shown in place of the trigger, filters and overlap for a watched source. */
+export const WATCHED_SOURCE_NOTE = "Starts when an issue is opted in. Run now checks at once.";
 
 /* ------------------------------------------------------------------ */
 /* Text utilities                                                      */
@@ -563,6 +634,30 @@ export interface AutomationDraft {
   /** One check per line; empty = project default (null). */
   checks: string;
   requireHumanReview: boolean;
+  targetKind: TargetKind;
+  targetProjectIds: string[];
+  targetScopeId: string;
+  sourceKind: SourceKind;
+  /** Comma-separated. */
+  sourceStatuses: string;
+  sourceAssigned: boolean;
+  /** Comma-separated. */
+  sourceLabels: string;
+  /** Comma-separated. */
+  sourceSkipLabels: string;
+  pollMinutes: string;
+  recipeKind: RecipeKind;
+  deliver: AutomationDeliver;
+  /** Pace limits: empty means none. */
+  limitConcurrent: string;
+  limitStartsPerDay: string;
+  limitAwaitingReview: string;
+  limitCostPerDay: string;
+  activeHours: boolean;
+  /** HH:MM. */
+  activeStart: string;
+  activeEnd: string;
+  activeTimezone: string;
 }
 
 export function localTimezone(): string {
@@ -602,7 +697,76 @@ export function emptyDraft(opts: { projectId?: string; timezone?: string } = {})
     maxCostUsd: "",
     checks: "",
     requireHumanReview: true,
+    targetKind: "project",
+    targetProjectIds: [],
+    targetScopeId: "",
+    sourceKind: "template",
+    sourceStatuses: "Todo",
+    sourceAssigned: false,
+    sourceLabels: "",
+    sourceSkipLabels: "",
+    pollMinutes: "15",
+    recipeKind: "prompt",
+    deliver: "commit",
+    limitConcurrent: "",
+    limitStartsPerDay: "",
+    limitAwaitingReview: "",
+    limitCostPerDay: "",
+    activeHours: false,
+    activeStart: "23:00",
+    activeEnd: "06:00",
+    activeTimezone: opts.timezone ?? localTimezone(),
   };
+}
+
+/** A new draft prefilled for one of the presets (the rest of `base` is kept). */
+export function presetDraft(preset: Preset, base: AutomationDraft): AutomationDraft {
+  switch (preset) {
+    case "issues-overnight":
+      return {
+        ...base,
+        name: "Overnight issues",
+        triggerKind: "manual",
+        title: "{{item.title}}",
+        sourceKind: "issues",
+        sourceStatuses: "Todo",
+        pollMinutes: "15",
+        recipeKind: "staged",
+        deliver: "pr",
+        limitConcurrent: "2",
+        limitStartsPerDay: "6",
+        limitAwaitingReview: "6",
+        activeHours: true,
+        activeStart: "23:00",
+        activeEnd: "06:00",
+        activeTimezone: localTimezone(),
+      };
+    case "issues-now":
+      return {
+        ...base,
+        name: "Start opted-in issues",
+        triggerKind: "manual",
+        title: "{{item.title}}",
+        sourceKind: "issues",
+        sourceStatuses: "Todo",
+        pollMinutes: "5",
+        recipeKind: "staged",
+        deliver: "pr",
+        limitConcurrent: "2",
+        limitAwaitingReview: "6",
+      };
+    case "chore":
+      return {
+        ...base,
+        name: "",
+        targetKind: "scope",
+        targetScopeId: "",
+        sourceKind: "template",
+        recipeKind: "prompt",
+        deliver: "pr",
+        limitConcurrent: "2",
+      };
+  }
 }
 
 /** ISO -> datetime-local value in this browser's timezone. */
@@ -627,8 +791,31 @@ export function draftFromAutomation(
   const base = emptyDraft({ projectId: a.projectId, timezone: opts.timezone });
   const t = a.trigger;
   const c = a.continuation;
+  const w = automationWork(a);
+  const issues = w.source.kind === "issues" ? w.source : null;
+  const l = w.limits;
+  const hours = l.activeHours;
   return {
     ...base,
+    targetKind: w.target.kind,
+    targetProjectIds: w.target.kind === "projects" ? [...w.target.projectIds] : [],
+    targetScopeId: w.target.kind === "scope" ? w.target.scopeId : "",
+    sourceKind: w.source.kind,
+    sourceStatuses: issues ? issues.statuses.join(", ") : base.sourceStatuses,
+    sourceAssigned: issues ? issues.assigned : false,
+    sourceLabels: issues ? issues.labels.join(", ") : "",
+    sourceSkipLabels: issues ? issues.skipLabels.join(", ") : "",
+    pollMinutes: issues ? String(issues.pollMinutes) : base.pollMinutes,
+    recipeKind: w.recipe.kind,
+    deliver: w.deliver,
+    limitConcurrent: l.maxConcurrent === null ? "" : String(l.maxConcurrent),
+    limitStartsPerDay: l.maxStartsPerDay === null ? "" : String(l.maxStartsPerDay),
+    limitAwaitingReview: l.maxAwaitingReview === null ? "" : String(l.maxAwaitingReview),
+    limitCostPerDay: l.maxCostUsdPerDay === null ? "" : String(l.maxCostUsdPerDay),
+    activeHours: hours !== null,
+    activeStart: hours?.start ?? base.activeStart,
+    activeEnd: hours?.end ?? base.activeEnd,
+    activeTimezone: hours?.timezone ?? base.activeTimezone,
     name: a.name,
     enabled: a.enabled,
     triggerKind: t.kind,
@@ -666,6 +853,65 @@ function toOptionalNumber(s: string): number | null {
   return s.trim() === "" ? null : Number(s.trim());
 }
 
+/** "a, b,, c " -> ["a", "b", "c"]. */
+function commaList(s: string): string[] {
+  return s
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+function draftTarget(d: AutomationDraft): AutomationTarget {
+  switch (d.targetKind) {
+    case "projects":
+      return { kind: "projects", projectIds: [...d.targetProjectIds] };
+    case "scope":
+      return { kind: "scope", scopeId: d.targetScopeId };
+    default:
+      return { kind: "project" };
+  }
+}
+
+function draftSource(d: AutomationDraft): AutomationSource {
+  if (d.sourceKind !== "issues") return { kind: "template" };
+  return {
+    kind: "issues",
+    statuses: commaList(d.sourceStatuses),
+    assigned: d.sourceAssigned,
+    labels: commaList(d.sourceLabels),
+    skipLabels: commaList(d.sourceSkipLabels),
+    pollMinutes: toNumber(d.pollMinutes),
+  };
+}
+
+function draftLimits(d: AutomationDraft): AutomationLimits {
+  return {
+    maxConcurrent: toOptionalNumber(d.limitConcurrent),
+    maxStartsPerDay: toOptionalNumber(d.limitStartsPerDay),
+    maxAwaitingReview: toOptionalNumber(d.limitAwaitingReview),
+    maxCostUsdPerDay: toOptionalNumber(d.limitCostPerDay),
+    activeHours: d.activeHours
+      ? { start: d.activeStart, end: d.activeEnd, timezone: d.activeTimezone.trim() }
+      : null,
+  };
+}
+
+/** Whether the draft works through items (any of target, source, recipe, delivery or pace set). */
+export function draftUsesItems(d: AutomationDraft): boolean {
+  return usesItems({
+    target: draftTarget(d),
+    source: draftSource(d),
+    recipe: { kind: d.recipeKind },
+    deliver: d.deliver,
+    limits: draftLimits(d),
+  });
+}
+
+/** The template title is not asked for: each item's issue title is used. */
+export function itemTitleImplied(d: Pick<AutomationDraft, "sourceKind" | "recipeKind">): boolean {
+  return d.sourceKind === "issues" && d.recipeKind === "staged";
+}
+
 function draftTrigger(d: AutomationDraft): Trigger {
   switch (d.triggerKind) {
     case "manual":
@@ -688,25 +934,31 @@ function draftTrigger(d: AutomationDraft): Trigger {
  */
 export function draftToInput(d: AutomationDraft): AutomationInput {
   const checks = lines(d.checks);
+  const items = draftUsesItems(d);
+  const watched = d.sourceKind === "issues";
+  // A non-project target sends its first project; the server recomputes it.
+  const projectId = d.targetKind === "projects" ? (d.targetProjectIds[0] ?? "") : d.projectId;
   return {
     name: d.name.trim(),
     enabled: d.enabled,
-    projectId: d.projectId,
-    trigger: draftTrigger(d),
-    filters: d.filters
-      .filter((f) => f.path.trim() || f.equals.trim())
-      .map((f) => ({ path: f.path.trim(), equals: f.equals })),
+    projectId,
+    trigger: watched ? { kind: "manual" } : draftTrigger(d),
+    filters: watched
+      ? []
+      : d.filters
+          .filter((f) => f.path.trim() || f.equals.trim())
+          .map((f) => ({ path: f.path.trim(), equals: f.equals })),
     template: {
-      title: d.title.trim(),
+      title: itemTitleImplied(d) ? "{{item.title}}" : d.title.trim(),
       objective: d.objective,
       acceptanceCriteria: lines(d.criteria),
       priority: d.priority,
     },
     hostId: d.hostId || null,
     profileId: d.profileId || null,
-    mode: d.mode,
-    groupingKey: d.groupingKey.trim() || null,
-    overlap: d.overlap,
+    mode: items ? "fresh" : d.mode,
+    groupingKey: items ? null : d.groupingKey.trim() || null,
+    overlap: items ? "skip" : d.overlap,
     missed: d.missed,
     continuation: d.continuationEnabled
       ? {
@@ -720,8 +972,13 @@ export function draftToInput(d: AutomationDraft): AutomationInput {
       : { enabled: false },
     completion: {
       checks: checks.length > 0 ? checks : null,
-      requireHumanReview: d.requireHumanReview,
+      requireHumanReview: items ? true : d.requireHumanReview,
     },
+    target: draftTarget(d),
+    source: draftSource(d),
+    recipe: { kind: d.recipeKind },
+    deliver: d.deliver,
+    limits: draftLimits(d),
   };
 }
 
@@ -761,6 +1018,24 @@ const PATH_TO_FIELD: Record<string, DraftField> = {
   "continuation.maxCostUsd": "maxCostUsd",
   "completion.checks": "checks",
   "completion.requireHumanReview": "requireHumanReview",
+  target: "targetKind",
+  "target.projectIds": "targetProjectIds",
+  "target.scopeId": "targetScopeId",
+  source: "sourceKind",
+  "source.statuses": "sourceStatuses",
+  "source.labels": "sourceLabels",
+  "source.skipLabels": "sourceSkipLabels",
+  "source.pollMinutes": "pollMinutes",
+  recipe: "recipeKind",
+  deliver: "deliver",
+  "limits.maxConcurrent": "limitConcurrent",
+  "limits.maxStartsPerDay": "limitStartsPerDay",
+  "limits.maxAwaitingReview": "limitAwaitingReview",
+  "limits.maxCostUsdPerDay": "limitCostPerDay",
+  "limits.activeHours": "activeHours",
+  "limits.activeHours.start": "activeStart",
+  "limits.activeHours.end": "activeEnd",
+  "limits.activeHours.timezone": "activeTimezone",
 };
 
 /** Map a zod issue path to a draft field. */
@@ -799,9 +1074,45 @@ export function validateDraft(d: AutomationDraft): {
     if (msg && !errors[f]) errors[f] = msg;
   };
   if (!d.name.trim()) set("name", "Name is required");
-  if (!d.projectId) set("projectId", "Choose a project");
-  if (!d.title.trim()) set("title", "Task title is required");
-  switch (d.triggerKind) {
+  switch (d.targetKind) {
+    case "project":
+      if (!d.projectId) set("projectId", "Choose a project");
+      break;
+    case "projects":
+      if (d.targetProjectIds.length === 0) set("targetProjectIds", "Choose at least one project");
+      break;
+    case "scope":
+      if (!d.targetScopeId) set("targetScopeId", "Choose a scope");
+      break;
+  }
+  if (!itemTitleImplied(d) && !d.title.trim()) set("title", "Task title is required");
+  const watched = d.sourceKind === "issues";
+  if (watched) {
+    if (commaList(d.sourceStatuses).length === 0 && !d.sourceAssigned) {
+      set("sourceStatuses", "Choose a status that opts an issue in, or issues assigned to you");
+    }
+    set("pollMinutes", intError(d.pollMinutes, 5, 1440, "The check interval"));
+  }
+  const optionalInt = (f: DraftField, s: string, max: number, label: string) => {
+    if (s.trim()) set(f, intError(s, 1, max, label));
+  };
+  optionalInt("limitConcurrent", d.limitConcurrent, 8, "At once");
+  optionalInt("limitStartsPerDay", d.limitStartsPerDay, 100, "Starts per day");
+  optionalInt("limitAwaitingReview", d.limitAwaitingReview, 50, "Awaiting review");
+  if (d.limitCostPerDay.trim()) {
+    const n = toNumber(d.limitCostPerDay);
+    if (!Number.isFinite(n) || n <= 0)
+      set("limitCostPerDay", "Cost per day must be a positive amount");
+  }
+  if (d.activeHours) {
+    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(d.activeStart))
+      set("activeStart", "Choose a start time");
+    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(d.activeEnd))
+      set("activeEnd", "Choose an end time");
+    else if (d.activeStart === d.activeEnd) set("activeEnd", "Start and end must differ");
+    set("activeTimezone", validateTimezone(d.activeTimezone));
+  }
+  switch (watched ? "manual" : d.triggerKind) {
     case "once":
       if (!localInputToIso(d.onceAt)) set("onceAt", "Choose a date and time");
       break;
@@ -813,10 +1124,11 @@ export function validateDraft(d: AutomationDraft): {
       if (!d.dependencyTaskId) set("dependencyTaskId", "Choose the task to wait for");
       break;
   }
-  d.filters.forEach((f, i) => {
-    if (!f.path.trim() && f.equals.trim()) set(`filters.${i}.path`, "Enter a payload path");
-  });
-  if (d.mode === "continue" && !d.groupingKey.trim()) {
+  if (!watched)
+    d.filters.forEach((f, i) => {
+      if (!f.path.trim() && f.equals.trim()) set(`filters.${i}.path`, "Enter a payload path");
+    });
+  if (!draftUsesItems(d) && d.mode === "continue" && !d.groupingKey.trim()) {
     set("groupingKey", "A grouping key is required to continue an existing task");
   }
   if (d.continuationEnabled) {

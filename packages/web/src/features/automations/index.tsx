@@ -1,14 +1,20 @@
 import {
   type Automation,
+  type AutomationsSettings,
   AutomationView,
+  automationWork,
   type Host,
   type Project,
   type Task,
+  usesItems,
 } from "@pifi/protocol";
 import {
   CalendarClock,
+  ChevronDown,
   ChevronRight,
+  CircleDot,
   Clock,
+  FilePlus,
   Hand,
   Link2,
   type LucideIcon,
@@ -18,11 +24,13 @@ import {
   WifiOff,
   Workflow,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { Button, buttonClasses } from "../../components/ui/Button";
+import { Menu } from "../../components/ui/Menu";
+import { Select } from "../../components/ui/Select";
 import { Switch } from "../../components/ui/Switch";
 import {
   EmptyState,
@@ -31,18 +39,27 @@ import {
   LastKnownNote,
   LoadingState,
 } from "../../components/ui/states";
+import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
-import { apiGet } from "../../sync/api";
+import { apiGet, apiPut, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import {
+  AutomationsTabs,
   FailureCount,
   useLocalAutomations,
   useMergedAutomations,
   useRunNow,
   useToggleEnabled,
 } from "./controls";
-import { describeTrigger, formatAbsolute, modeLabel, type TriggerKind } from "./describe";
+import {
+  describeTrigger,
+  formatAbsolute,
+  modeLabel,
+  PRESET_LABELS,
+  PRESETS,
+  type TriggerKind,
+} from "./describe";
 
 const NEW_PATH = "/automations/new";
 const editPath = (id: string) => `/automations/${encodeURIComponent(id)}`;
@@ -149,17 +166,106 @@ export default function AutomationsView() {
             automation's history.
           </p>
         </div>
-        <Link to={NEW_PATH} state={BACK_STATE} className={buttonClasses("primary")}>
-          <Plus aria-hidden className="size-4" />
-          New automation
-        </Link>
+        <NewAutomationMenu />
       </header>
+      <AutomationsTabs current="list" />
       <LastKnownNote
         subject="automations"
         consequence="Changes are sent once the coordinator is reachable again."
       />
       {body}
+      {haveData && <ItemsAtOnce />}
     </div>
+  );
+}
+
+/** "New automation": a blank editor, or one prefilled from a preset. */
+function NewAutomationMenu() {
+  const navigate = useNavigate();
+  const go = (path: string) => () => navigate(path, { state: BACK_STATE });
+  return (
+    <Menu
+      label="New automation"
+      items={[
+        {
+          id: "blank",
+          label: "Blank automation",
+          icon: <FilePlus className="size-4" />,
+          onSelect: go(NEW_PATH),
+        },
+        "separator",
+        ...PRESETS.map((p) => ({
+          id: p,
+          label: PRESET_LABELS[p],
+          icon: <CircleDot className="size-4" />,
+          onSelect: go(`${NEW_PATH}?preset=${p}`),
+        })),
+      ]}
+      trigger={(p) => (
+        <Button {...p} variant="primary" icon={<Plus className="size-4" />}>
+          New automation
+          <ChevronDown aria-hidden className="size-4" />
+        </Button>
+      )}
+    />
+  );
+}
+
+const MAX_ITEMS_AT_ONCE = 16;
+
+/** The server-wide cap on automation items running at once; hidden when the coordinator lacks it. */
+function ItemsAtOnce() {
+  const id = useId();
+  const [value, setValue] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    apiGet<AutomationsSettings>("/api/settings/automations").then(
+      (s) => {
+        if (live && typeof s?.maxConcurrent === "number") setValue(s.maxConcurrent);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (value === null) return null;
+  const save = async (next: number) => {
+    const previous = value;
+    setValue(next);
+    setBusy(true);
+    try {
+      const s = await apiPut<AutomationsSettings>("/api/settings/automations", {
+        maxConcurrent: next,
+      });
+      if (typeof s?.maxConcurrent === "number") setValue(s.maxConcurrent);
+    } catch (e) {
+      setValue(previous);
+      toast.error(`Could not save the limit: ${errorMessage(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <footer className="flex flex-wrap items-center gap-2 text-sm text-muted">
+      <label htmlFor={id}>At most</label>
+      <Select
+        id={id}
+        width="auto"
+        value={String(value)}
+        disabled={busy}
+        onChange={(e) => void save(Number(e.target.value))}
+        data-testid="automation-items-at-once"
+      >
+        {Array.from({ length: MAX_ITEMS_AT_ONCE }, (_, i) => i + 1).map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </Select>
+      <span>automation items run at once</span>
+    </footer>
   );
 }
 
@@ -259,6 +365,9 @@ function TriggerText({ automation, trigger }: { automation: Automation; trigger:
 
 function NextOccurrence({ automation }: { automation: Automation }) {
   if (!automation.enabled) return <span className="text-sm text-muted">Disabled</span>;
+  const source = automationWork(automation).source;
+  if (source.kind === "issues")
+    return <span className="text-sm text-muted">Checks every {source.pollMinutes} min</span>;
   if (!automation.nextAt) {
     const k = automation.trigger.kind;
     const text =
@@ -279,6 +388,11 @@ function NextOccurrence({ automation }: { automation: Automation }) {
       </time>
     </span>
   );
+}
+
+/** The mode column: "Items" for an automation that works through items. */
+function rowMode(a: Automation): string {
+  return usesItems(a) ? "Items" : modeLabel(a.mode);
 }
 
 function HostWarning({ host }: { host: Host | undefined }) {
@@ -337,7 +451,7 @@ function TableRow(p: RowProps) {
       </div>
       <span className="text-sm">
         <span className="sr-only">Mode: </span>
-        {modeLabel(a.mode)}
+        {rowMode(a)}
       </span>
       <div className="min-w-0">
         <span className="sr-only">Next occurrence: </span>
@@ -404,7 +518,7 @@ function CardRow(p: RowProps) {
           <HostWarning host={p.host} />
         </dd>
         <dt className="text-muted">Mode</dt>
-        <dd>{modeLabel(a.mode)}</dd>
+        <dd>{rowMode(a)}</dd>
         <dt className="text-muted">Next</dt>
         <dd className="min-w-0">
           <NextOccurrence automation={a} />

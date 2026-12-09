@@ -14,6 +14,9 @@ const QueueView = lazyWithReload(() => import("../features/queue"));
 const DeskView = lazyWithReload(() => import("../features/desk"));
 const AutomationsView = lazyWithReload(() => import("../features/automations"));
 const AutomationView = lazyWithReload(() => import("../features/automations/AutomationView"));
+const ActivityView = lazyWithReload(() =>
+  import("../features/automations/Activity").then((m) => ({ default: m.ActivityView })),
+);
 const TimeView = lazyWithReload(() => import("../features/time"));
 const SettingsView = lazyWithReload(() => import("../features/settings"));
 const MoreView = lazyWithReload(() => import("../features/more"));
@@ -33,6 +36,7 @@ export const ROUTES = {
   ask: "/ask",
   queue: "/queue",
   automations: "/automations",
+  automationActivity: "/automations/activity",
   time: "/time",
   automation: (id: string) => `/automations/${encodeURIComponent(id)}`,
   settings: (section?: string) => (section ? `/settings/${section}` : "/settings"),
@@ -57,6 +61,7 @@ const MAIN_VIEWS = [
   SettingsView,
   MoreView,
   AutomationView,
+  ActivityView,
 ];
 let warmed = false;
 
@@ -187,6 +192,14 @@ export function AppRoutes() {
             element={
               <Page>
                 <AutomationsView />
+              </Page>
+            }
+          />
+          <Route
+            path="automations/activity"
+            element={
+              <Page>
+                <ActivityView />
               </Page>
             }
           />

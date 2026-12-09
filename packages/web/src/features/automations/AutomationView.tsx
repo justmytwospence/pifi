@@ -1,4 +1,10 @@
-import { Automation } from "@pifi/protocol";
+import {
+  Automation,
+  type AutomationDeliver,
+  DELIVER_LABELS,
+  type Scope,
+  usesItems,
+} from "@pifi/protocol";
 import {
   ArrowLeft,
   CalendarClock,
@@ -12,12 +18,13 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useSwipeBack } from "../../app/chrome";
 import { backLinkClick, useBackTo } from "../../app/useBackTo";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
+import { Checkbox } from "../../components/ui/Checkbox";
 import { DangerZone } from "../../components/ui/DangerZone";
 import { Field, FieldError } from "../../components/ui/Field";
 import { IconButton } from "../../components/ui/IconButton";
@@ -26,7 +33,7 @@ import { PriorityIcon, PrioritySelect } from "../../components/ui/Priority";
 import { RadioCards } from "../../components/ui/RadioCards";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Select } from "../../components/ui/Select";
-import { Switch } from "../../components/ui/Switch";
+import { Switch, SwitchRow } from "../../components/ui/Switch";
 import {
   EmptyState,
   ErrorState,
@@ -50,21 +57,30 @@ import {
   describeCron,
   draftFromAutomation,
   draftToInput,
+  draftUsesItems,
   emptyDraft,
   fieldForPath,
+  ITEM_TEMPLATE_VARIABLES,
+  isPreset,
+  itemTitleImplied,
   localInputToIso,
   localTimezone,
   MISSED_OPTIONS,
   MODE_OPTIONS,
   OVERLAP_OPTIONS,
+  presetDraft,
+  RECIPE_OPTIONS,
+  SOURCE_OPTIONS,
   summarizeAutomation,
+  TARGET_OPTIONS,
   TEMPLATE_VARIABLES,
   TRIGGER_KIND_LABELS,
   type TriggerKind,
   validateCron,
   validateDraft,
+  WATCHED_SOURCE_NOTE,
 } from "./describe";
-import { HistorySection, PreviewPanel, SummaryPanel, WebhookSection } from "./panels";
+import { HistorySection, ItemsSection, PreviewPanel, SummaryPanel, WebhookSection } from "./panels";
 
 const LIST_PATH = "/automations";
 const editPath = (id: string) => `/automations/${encodeURIComponent(id)}`;
@@ -142,14 +158,21 @@ function AutomationRoute({ automationId }: { automationId: string }) {
 /* Draft persistence for unsaved new automations                       */
 /* ------------------------------------------------------------------ */
 
-function loadNewDraft(projectId: string | undefined): AutomationDraft {
+function loadNewDraft(projectId: string | undefined, preset: string | null): AutomationDraft {
   const base = emptyDraft({ projectId, timezone: localTimezone() });
+  if (isPreset(preset)) return presetDraft(preset, base);
   try {
     const raw = sessionStorage.getItem(DRAFT_KEY);
     if (!raw) return base;
     const saved = JSON.parse(raw) as Partial<AutomationDraft>;
     if (!saved || typeof saved !== "object") return base;
-    return { ...base, ...saved, filters: Array.isArray(saved.filters) ? saved.filters : [] };
+    // A draft stored by an older web app lacks the newer fields: the defaults fill them.
+    return {
+      ...base,
+      ...saved,
+      filters: Array.isArray(saved.filters) ? saved.filters : [],
+      targetProjectIds: Array.isArray(saved.targetProjectIds) ? saved.targetProjectIds : [],
+    };
   } catch {
     return base;
   }
@@ -195,6 +218,7 @@ function serverFieldErrors(e: unknown): DraftErrors {
 function Editor({ automation }: { automation: Automation | null }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const back = useBackTo(LIST_PATH);
   const bp = useBreakpoint();
   useSwipeBack(bp === "mobile" ? back : null);
@@ -205,13 +229,34 @@ function Editor({ automation }: { automation: Automation | null }) {
   const profiles = useSyncStore((s) => s.profiles);
   const tasks = useSyncStore((s) => s.tasks);
   const projectsById = useSyncStore((s) => s.projects);
+  const scopesById = useSyncStore((s) => s.scopes);
+  const scopes = useMemo(
+    () => Object.values(scopesById).sort((a, b) => a.name.localeCompare(b.name)),
+    [scopesById],
+  );
   const isNew = automation === null;
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
 
   const [draft, setDraft] = useState<AutomationDraft>(() =>
-    automation ? draftFromAutomation(automation) : loadNewDraft(projects[0]?.id),
+    automation
+      ? draftFromAutomation(automation)
+      : loadNewDraft(projects[0]?.id, params.get("preset")),
   );
+
+  // A preset fills the draft once; drop it from the address so a reload keeps later edits.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once, on arrival
+  useEffect(() => {
+    if (!params.has("preset")) return;
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.delete("preset");
+        return next;
+      },
+      { replace: true, state: location.state },
+    );
+  }, []);
   const [baseline, setBaseline] = useState(() => serialize(draft));
   const [showErrors, setShowErrors] = useState(false);
   const [serverErrors, setServerErrors] = useState<DraftErrors>({});
@@ -261,6 +306,8 @@ function Editor({ automation }: { automation: Automation | null }) {
   );
 
   const validation = useMemo(() => validateDraft(draft), [draft]);
+  const items = draftUsesItems(draft);
+  const watched = draft.sourceKind === "issues";
   const errors: DraftErrors = { ...serverErrors, ...(showErrors ? validation.errors : {}) };
   const err = (f: DraftField) => errors[f];
 
@@ -415,6 +462,7 @@ function Editor({ automation }: { automation: Automation | null }) {
       {automation && (
         <HistorySection automationId={automation.id} refreshKey={historyKey} onRun={runNow} />
       )}
+      {automation && usesItems(automation) && <ItemsSection automationId={automation.id} />}
     </>
   );
 
@@ -489,18 +537,33 @@ function Editor({ automation }: { automation: Automation | null }) {
           }}
           className="flex min-w-0 flex-col gap-4"
         >
-          <BasicsSection draft={draft} update={update} err={err} projects={projects} />
-          <TriggerSection
+          <BasicsSection
             draft={draft}
             update={update}
             err={err}
-            tasks={tasks}
-            projectsById={projectsById}
-            savedAutomation={automation}
-            segmented={bp !== "mobile"}
+            projects={projects}
+            scopes={scopes}
           />
-          <FiltersSection draft={draft} setDraft={setDraft} err={err} />
-          <TemplateSection draft={draft} update={update} err={err} />
+          <SourceSection draft={draft} update={update} err={err} />
+          {watched ? (
+            <p data-testid="watched-source-note" className="px-1 text-sm text-muted">
+              {WATCHED_SOURCE_NOTE}
+            </p>
+          ) : (
+            <>
+              <TriggerSection
+                draft={draft}
+                update={update}
+                err={err}
+                tasks={tasks}
+                projectsById={projectsById}
+                savedAutomation={automation}
+                segmented={bp !== "mobile"}
+              />
+              <FiltersSection draft={draft} setDraft={setDraft} err={err} />
+            </>
+          )}
+          <TemplateSection draft={draft} update={update} err={err} items={items} />
           <ExecutionSection
             draft={draft}
             update={update}
@@ -514,10 +577,18 @@ function Editor({ automation }: { automation: Automation | null }) {
               project?.defaultProfileId ? profiles[project.defaultProfileId]?.name : undefined
             }
             selectedProfileMissing={!!selectedProfileId && !profiles[selectedProfileId]}
+            items={items}
           />
-          <PoliciesSection draft={draft} update={update} />
+          {!watched && <PoliciesSection draft={draft} update={update} items={items} />}
           <LimitsSection draft={draft} update={update} err={err} />
-          <ReviewSection draft={draft} update={update} err={err} projectChecks={project?.checks} />
+          <PaceSection draft={draft} update={update} err={err} />
+          <ReviewSection
+            draft={draft}
+            update={update}
+            err={err}
+            projectChecks={project?.checks}
+            items={items}
+          />
           {errors.form && <FieldError>{errors.form}</FieldError>}
         </form>
         <aside aria-label="Summary, preview and history" className="flex min-w-0 flex-col gap-4">
@@ -580,7 +651,32 @@ function BasicsSection({
   update,
   err,
   projects,
-}: SectionProps & { projects: { id: string; name: string }[] }) {
+  scopes,
+}: SectionProps & { projects: { id: string; name: string }[]; scopes: Scope[] }) {
+  const projectsLabel = useId();
+  const scopeProjects = (s: Scope) =>
+    projects.filter((p) => !s.projectIds || s.projectIds.includes(p.id));
+  const chooseScope = (scopeId: string) => {
+    update("targetScopeId", scopeId);
+    const s = scopes.find((x) => x.id === scopeId);
+    const first = s ? scopeProjects(s)[0] : undefined;
+    // The server recomputes it; send a project of the scope meanwhile.
+    if (first) update("projectId", first.id);
+  };
+  const toggleProject = (id: string, on: boolean) =>
+    update(
+      "targetProjectIds",
+      on
+        ? [...draft.targetProjectIds.filter((x) => x !== id), id]
+        : draft.targetProjectIds.filter((x) => x !== id),
+    );
+  const noProjects =
+    projects.length === 0 ? (
+      <>
+        No active projects.{" "}
+        <TextLink to="/settings/projects">Connect a repository in Settings</TextLink>.
+      </>
+    ) : undefined;
   return (
     <Card stack title="Basics">
       <Field label="Name" error={err("name")}>
@@ -594,34 +690,94 @@ function BasicsSection({
           />
         )}
       </Field>
+      <RadioCards
+        legend="Runs in"
+        value={draft.targetKind}
+        options={TARGET_OPTIONS}
+        onChange={(v) => update("targetKind", v)}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          label="Project"
-          error={err("projectId")}
-          hint={
-            projects.length === 0 ? (
-              <>
-                No active projects.{" "}
-                <TextLink to="/settings/projects">Connect a repository in Settings</TextLink>.
-              </>
-            ) : undefined
-          }
-        >
-          {(p) => (
-            <Select
-              {...p}
-              value={draft.projectId}
-              onChange={(e) => update("projectId", e.target.value)}
-            >
-              <option value="">Choose a project</option>
-              {projects.map((pr) => (
-                <option key={pr.id} value={pr.id}>
-                  {pr.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        {draft.targetKind === "project" && (
+          <Field label="Project" error={err("projectId")} hint={noProjects}>
+            {(p) => (
+              <Select
+                {...p}
+                value={draft.projectId}
+                onChange={(e) => update("projectId", e.target.value)}
+              >
+                <option value="">Choose a project</option>
+                {projects.map((pr) => (
+                  <option key={pr.id} value={pr.id}>
+                    {pr.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
+        {draft.targetKind === "projects" && (
+          <fieldset
+            className="flex min-w-0 flex-col gap-1"
+            aria-describedby={err("targetProjectIds") ? `${projectsLabel}-error` : undefined}
+          >
+            <legend className="mb-1 text-sm font-medium">Projects</legend>
+            {projects.length === 0 ? (
+              <p className="text-xs text-muted">{noProjects}</p>
+            ) : (
+              <div className="flex max-h-64 min-w-0 flex-col overflow-y-auto">
+                {projects.map((pr) => (
+                  <Checkbox
+                    key={pr.id}
+                    label={pr.name}
+                    checked={draft.targetProjectIds.includes(pr.id)}
+                    onChange={(on) => toggleProject(pr.id, on)}
+                    aria-invalid={err("targetProjectIds") ? true : undefined}
+                    className="min-h-9"
+                  />
+                ))}
+              </div>
+            )}
+            {err("targetProjectIds") && (
+              <FieldError id={`${projectsLabel}-error`}>{err("targetProjectIds")}</FieldError>
+            )}
+          </fieldset>
+        )}
+        {draft.targetKind === "scope" && (
+          <Field
+            label="Scope"
+            error={err("targetScopeId")}
+            hint={
+              scopes.length === 0 ? (
+                <>
+                  No scopes yet. <TextLink to="/settings/scopes">Create one in Settings</TextLink>.
+                </>
+              ) : (
+                "Projects added to the scope later are included."
+              )
+            }
+          >
+            {(p) => (
+              <Select
+                {...p}
+                value={draft.targetScopeId}
+                onChange={(e) => chooseScope(e.target.value)}
+              >
+                <option value="">Choose a scope</option>
+                {draft.targetScopeId && !scopes.some((s) => s.id === draft.targetScopeId) && (
+                  <option value={draft.targetScopeId}>Removed scope</option>
+                )}
+                {scopes.map((s) => {
+                  const n = scopeProjects(s).length;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {`${s.name} (${n === 1 ? "1 project" : `${n} projects`})`}
+                    </option>
+                  );
+                })}
+              </Select>
+            )}
+          </Field>
+        )}
         <Field
           label="Status"
           hint="Disabled automations keep their history and can still run manually."
@@ -639,6 +795,96 @@ function BasicsSection({
           )}
         </Field>
       </div>
+    </Card>
+  );
+}
+
+/** Where an automation's work comes from: a task you write, or opted-in GitHub issues. */
+function SourceSection({ draft, update, err }: SectionProps) {
+  return (
+    <Card stack title="What it works on">
+      <RadioCards
+        legend="Work"
+        value={draft.sourceKind}
+        options={SOURCE_OPTIONS}
+        onChange={(v) => {
+          update("sourceKind", v);
+          if (v === "issues" && !draft.title.trim()) update("title", "{{item.title}}");
+        }}
+      />
+      {draft.sourceKind === "issues" && (
+        <>
+          <Field
+            label="Statuses that opt an issue in"
+            error={err("sourceStatuses")}
+            hint="Issue status or board column, such as Todo"
+          >
+            {(p) => (
+              <TextInput
+                {...p}
+                value={draft.sourceStatuses}
+                onChange={(e) => update("sourceStatuses", e.target.value)}
+                placeholder="Todo, Ready"
+                autoComplete="off"
+              />
+            )}
+          </Field>
+          <SwitchRow
+            label="Also issues assigned to me"
+            checked={draft.sourceAssigned}
+            onChange={(v) => update("sourceAssigned", v)}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Required labels"
+              optional
+              error={err("sourceLabels")}
+              hint="Separate with commas; an issue needs one of them."
+            >
+              {(p) => (
+                <TextInput
+                  {...p}
+                  value={draft.sourceLabels}
+                  onChange={(e) => update("sourceLabels", e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                />
+              )}
+            </Field>
+            <Field
+              label="Skip labels"
+              optional
+              error={err("sourceSkipLabels")}
+              hint="Separate with commas; an issue with one of them is held."
+            >
+              {(p) => (
+                <TextInput
+                  {...p}
+                  value={draft.sourceSkipLabels}
+                  onChange={(e) => update("sourceSkipLabels", e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                />
+              )}
+            </Field>
+          </div>
+          <Field label="Check every (minutes)" error={err("pollMinutes")} hint="5–1440">
+            {(p) => (
+              <TextInput
+                {...p}
+                type="number"
+                inputMode="numeric"
+                min={5}
+                max={1440}
+                step={1}
+                value={draft.pollMinutes}
+                onChange={(e) => update("pollMinutes", e.target.value)}
+                className="max-w-32"
+              />
+            )}
+          </Field>
+        </>
+      )}
     </Card>
   );
 }
@@ -952,24 +1198,35 @@ function FiltersSection({
   );
 }
 
-function TemplateSection({ draft, update, err }: SectionProps) {
+function TemplateSection({ draft, update, err, items }: SectionProps & { items: boolean }) {
+  const implied = itemTitleImplied(draft);
+  const variables = items
+    ? [...TEMPLATE_VARIABLES, ...ITEM_TEMPLATE_VARIABLES]
+    : TEMPLATE_VARIABLES;
   return (
     <Card
       stack
       title="Task template"
-      description={`Use ${TEMPLATE_VARIABLES.join(", ")} in the title, objective, criteria and grouping key.`}
+      description={`Use ${variables.join(", ")} in the title, objective, criteria and grouping key.`}
     >
-      <Field label="Task title" error={err("title")}>
-        {(p) => (
-          <TextInput
-            {...p}
-            value={draft.title}
-            onChange={(e) => update("title", e.target.value)}
-            placeholder="Triage new issues for {{date}}"
-          />
-        )}
-      </Field>
-      <Field label="Objective" error={err("objective")}>
+      {!implied && (
+        <Field label="Task title" error={err("title")}>
+          {(p) => (
+            <TextInput
+              {...p}
+              value={draft.title}
+              onChange={(e) => update("title", e.target.value)}
+              placeholder="Triage new issues for {{date}}"
+            />
+          )}
+        </Field>
+      )}
+      <Field
+        label={implied ? "Extra instructions" : "Objective"}
+        optional={implied}
+        error={err("objective")}
+        hint={implied ? "Added to each issue's prompt." : undefined}
+      >
         {(p) => (
           <TextArea
             {...p}
@@ -1020,12 +1277,14 @@ function ExecutionSection({
   defaultHostName,
   defaultProfileName,
   selectedProfileMissing,
+  items,
 }: SectionProps & {
   hosts: { id: string; name: string; connectivity: string }[];
   profiles: { id: string; name: string }[];
   defaultHostName?: string;
   defaultProfileName?: string;
   selectedProfileMissing: boolean;
+  items: boolean;
 }) {
   return (
     <Card stack title="Where and how it runs">
@@ -1074,43 +1333,75 @@ function ExecutionSection({
           )}
         </Field>
       </div>
-      <RadioCards
-        legend="Mode"
-        value={draft.mode}
-        options={MODE_OPTIONS}
-        onChange={(v) => update("mode", v)}
-      />
-      <Field
-        label="Grouping key"
-        optional={draft.mode !== "continue"}
-        error={err("groupingKey")}
-        hint="Occurrences with the same rendered key are the same work: Continue reuses that task and overlap checks compare it. Supports template variables, e.g. pr-{{payload.number}}."
-      >
-        {(p) => (
-          <TextInput
-            {...p}
-            value={draft.groupingKey}
-            onChange={(e) => update("groupingKey", e.target.value)}
-            className="font-mono"
-            autoCapitalize="off"
-            spellCheck={false}
+      {!items && (
+        <>
+          <RadioCards
+            legend="Mode"
+            value={draft.mode}
+            options={MODE_OPTIONS}
+            onChange={(v) => update("mode", v)}
           />
-        )}
-      </Field>
+          <Field
+            label="Grouping key"
+            optional={draft.mode !== "continue"}
+            error={err("groupingKey")}
+            hint="Occurrences with the same rendered key are the same work: Continue reuses that task and overlap checks compare it. Supports template variables, e.g. pr-{{payload.number}}."
+          >
+            {(p) => (
+              <TextInput
+                {...p}
+                value={draft.groupingKey}
+                onChange={(e) => update("groupingKey", e.target.value)}
+                className="font-mono"
+                autoCapitalize="off"
+                spellCheck={false}
+              />
+            )}
+          </Field>
+        </>
+      )}
+      <RadioCards
+        legend="How each item runs"
+        value={draft.recipeKind}
+        options={RECIPE_OPTIONS}
+        onChange={(v) => update("recipeKind", v)}
+      />
+      <RadioCards
+        legend="How far"
+        value={draft.deliver}
+        options={DELIVER_OPTIONS}
+        onChange={(v) => update("deliver", v)}
+        hint="Each project's own limit still applies (Settings › Projects)."
+      />
     </Card>
   );
 }
 
-function PoliciesSection({ draft, update }: Omit<SectionProps, "err">) {
+const DELIVER_EXPLANATIONS: Record<AutomationDeliver, string> = {
+  commit: "The work stays committed on its branch on the host.",
+  push: "The branch is pushed; nothing is merged.",
+  pr: "The branch is pushed and a pull request opened; nothing is merged.",
+};
+
+const DELIVER_OPTIONS = (["commit", "push", "pr"] as const).map((value) => ({
+  value,
+  label: DELIVER_LABELS[value],
+  explanation: DELIVER_EXPLANATIONS[value],
+}));
+
+function PoliciesSection({ draft, update, items }: Omit<SectionProps, "err"> & { items: boolean }) {
   const scheduled = draft.triggerKind === "cron" || draft.triggerKind === "once";
   return (
-    <Card stack title="Overlap and missed runs">
-      <RadioCards
-        legend="When previous work is still open"
-        value={draft.overlap}
-        options={OVERLAP_OPTIONS}
-        onChange={(v) => update("overlap", v)}
-      />
+    <Card stack title={items ? "Missed runs" : "Overlap and missed runs"}>
+      {/* An automation that works through items always starts fresh work and skips overlap. */}
+      {!items && (
+        <RadioCards
+          legend="When previous work is still open"
+          value={draft.overlap}
+          options={OVERLAP_OPTIONS}
+          onChange={(v) => update("overlap", v)}
+        />
+      )}
       <RadioCards
         legend="Missed runs"
         value={draft.missed}
@@ -1223,12 +1514,106 @@ function LimitsSection({ draft, update, err }: SectionProps) {
   );
 }
 
+/** How much an automation may start: concurrency, daily caps and allowed hours. */
+function PaceSection({ draft, update, err }: SectionProps) {
+  const number = (
+    key: "limitConcurrent" | "limitStartsPerDay" | "limitAwaitingReview",
+    label: string,
+    max: number,
+  ) => (
+    <Field label={label} optional error={err(key)} hint={`1–${max}; empty for no limit`}>
+      {(p) => (
+        <TextInput
+          {...p}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={max}
+          step={1}
+          value={draft[key]}
+          onChange={(e) => update(key, e.target.value)}
+        />
+      )}
+    </Field>
+  );
+  return (
+    <Card stack title="Pace" description="How much this automation may start.">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {number("limitConcurrent", "At once", 8)}
+        {number("limitStartsPerDay", "Starts per day", 100)}
+        {number("limitAwaitingReview", "Stop when this many await review", 50)}
+        <Field
+          label="Cost per day (USD)"
+          optional
+          error={err("limitCostPerDay")}
+          hint="Empty for no limit"
+        >
+          {(p) => (
+            <TextInput
+              {...p}
+              type="number"
+              inputMode="decimal"
+              min={0.01}
+              step={0.01}
+              value={draft.limitCostPerDay}
+              onChange={(e) => update("limitCostPerDay", e.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      <SwitchRow
+        label="Only start during allowed hours"
+        description="Work already running continues after the hours end; work not yet started waits."
+        checked={draft.activeHours}
+        onChange={(v) => update("activeHours", v)}
+      />
+      {draft.activeHours && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="From" error={err("activeStart")}>
+            {(p) => (
+              <TextInput
+                {...p}
+                type="time"
+                value={draft.activeStart}
+                onChange={(e) => update("activeStart", e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Until" error={err("activeEnd")} hint="May cross midnight.">
+            {(p) => (
+              <TextInput
+                {...p}
+                type="time"
+                value={draft.activeEnd}
+                onChange={(e) => update("activeEnd", e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Time zone" error={err("activeTimezone")}>
+            {(p) => (
+              <TextInput
+                {...p}
+                value={draft.activeTimezone}
+                onChange={(e) => update("activeTimezone", e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="off"
+              />
+            )}
+          </Field>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function ReviewSection({
   draft,
   update,
   err,
   projectChecks,
-}: SectionProps & { projectChecks?: string[] }) {
+  items,
+}: SectionProps & { projectChecks?: string[]; items: boolean }) {
   const defaults =
     projectChecks && projectChecks.length > 0
       ? `the project's checks (${projectChecks.join(", ")})`
@@ -1255,12 +1640,17 @@ function ReviewSection({
       </Field>
       <Field
         label="Human review"
-        hint="When on, finished work waits in Review for you instead of completing on passing checks."
+        hint={
+          items
+            ? "Items always stop for review"
+            : "When on, finished work waits in Review for you instead of completing on passing checks."
+        }
       >
         {(p) => (
           <Switch
             {...p}
-            checked={draft.requireHumanReview}
+            checked={items || draft.requireHumanReview}
+            disabled={items}
             onChange={(v) => update("requireHumanReview", v)}
             label="Require human review"
             onText="Required"

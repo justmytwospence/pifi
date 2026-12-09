@@ -1,6 +1,7 @@
-import type { Occurrence } from "@pifi/protocol";
+import { type Automation, AutomationInput, type Occurrence } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
+  type AutomationDraft,
   curlExample,
   describeCron,
   describeCronOrRaw,
@@ -13,6 +14,8 @@ import {
   localInputToIso,
   mergeOccurrences,
   normalizeHistory,
+  PRESETS,
+  presetDraft,
   summarizeAutomation,
   validateCron,
   validateDraft,
@@ -222,6 +225,232 @@ describe("draft conversion and validation", () => {
     const iso = localInputToIso("2026-11-02T09:30");
     expect(isoToLocalInput(iso)).toBe("2026-11-02T09:30");
     expect(localInputToIso("")).toBe("");
+  });
+});
+
+const WORK_FIELDS = [
+  "targetKind",
+  "targetProjectIds",
+  "targetScopeId",
+  "sourceKind",
+  "sourceStatuses",
+  "sourceAssigned",
+  "sourceLabels",
+  "sourceSkipLabels",
+  "pollMinutes",
+  "recipeKind",
+  "deliver",
+  "limitConcurrent",
+  "limitStartsPerDay",
+  "limitAwaitingReview",
+  "limitCostPerDay",
+  "activeHours",
+  "activeStart",
+  "activeEnd",
+  "activeTimezone",
+] as const satisfies readonly (keyof AutomationDraft)[];
+
+const pick = (d: AutomationDraft) => Object.fromEntries(WORK_FIELDS.map((k) => [k, d[k]]));
+
+function stored(input: AutomationInput): Automation {
+  return {
+    ...input,
+    id: "a1",
+    nextAt: null,
+    lastEvaluatedAt: null,
+    lastOutcome: null,
+    failureCount: 0,
+    webhookTokenSet: false,
+    createdAt: "2026-11-02T10:00:00.000Z",
+    updatedAt: "2026-11-02T10:00:00.000Z",
+  };
+}
+
+describe("automation work drafts", () => {
+  const base = emptyDraft({ projectId: "p1", timezone: "UTC" });
+
+  it("lists the three presets", () => {
+    expect([...PRESETS]).toEqual(["issues-overnight", "issues-now", "chore"]);
+  });
+
+  it.each([
+    ["issues-overnight", { ...presetDraft("issues-overnight", base) }],
+    ["issues-now", { ...presetDraft("issues-now", base) }],
+    [
+      "chore",
+      { ...presetDraft("chore", base), name: "Weekly chore", title: "Tidy", targetScopeId: "s1" },
+    ],
+    [
+      "chore across projects",
+      {
+        ...presetDraft("chore", base),
+        name: "Weekly chore",
+        title: "Tidy",
+        targetKind: "projects" as const,
+        targetProjectIds: ["p1", "p2"],
+      },
+    ],
+  ])("round-trips the %s preset", (_name, preset) => {
+    const draft = { ...preset, name: preset.name || "Preset" };
+    const { input, errors } = validateDraft(draft);
+    expect(errors).toEqual({});
+    expect(input).not.toBeNull();
+    const parsed = AutomationInput.parse(draftToInput(draft));
+    expect(parsed).toEqual(AutomationInput.parse(input));
+    const back = draftFromAutomation(stored(parsed), { timezone: "UTC" });
+    expect(pick(back)).toEqual(pick(draft));
+    expect(draftFromAutomation(parsed, { timezone: "UTC" })).toEqual(back);
+  });
+
+  it("sends a draft's limits as numbers and the hours as a window", () => {
+    const draft = presetDraft("issues-overnight", { ...base, name: "Night" });
+    const input = draftToInput({
+      ...draft,
+      activeTimezone: "America/Denver",
+      limitCostPerDay: "12.5",
+    });
+    expect(input.limits).toEqual({
+      maxConcurrent: 2,
+      maxStartsPerDay: 6,
+      maxAwaitingReview: 6,
+      maxCostUsdPerDay: 12.5,
+      activeHours: { start: "23:00", end: "06:00", timezone: "America/Denver" },
+    });
+    expect(input.source).toEqual({
+      kind: "issues",
+      statuses: ["Todo"],
+      assigned: false,
+      labels: [],
+      skipLabels: [],
+      pollMinutes: 15,
+    });
+    expect(input.recipe).toEqual({ kind: "staged" });
+    expect(input.deliver).toBe("pr");
+    expect(input.template.title).toBe("{{item.title}}");
+  });
+
+  it("loads an automation without the work fields with the defaults", () => {
+    const legacy: Partial<Automation> = stored(draftToInput({ ...base, name: "Old", title: "T" }));
+    for (const key of ["target", "source", "recipe", "deliver", "limits"] as const)
+      delete legacy[key];
+    const draft = draftFromAutomation(legacy as Automation, { timezone: "UTC" });
+    expect(draft.targetKind).toBe("project");
+    expect(draft.targetProjectIds).toEqual([]);
+    expect(draft.targetScopeId).toBe("");
+    expect(draft.sourceKind).toBe("template");
+    expect(draft.recipeKind).toBe("prompt");
+    expect(draft.deliver).toBe("commit");
+    expect(draft.limitConcurrent).toBe("");
+    expect(draft.limitStartsPerDay).toBe("");
+    expect(draft.limitAwaitingReview).toBe("");
+    expect(draft.limitCostPerDay).toBe("");
+    expect(draft.activeHours).toBe(false);
+  });
+
+  it("treats a watched-issues automation as manual, unfiltered, fresh and skipping overlap", () => {
+    const draft = {
+      ...presetDraft("issues-now", base),
+      triggerKind: "cron" as const,
+      cronExpr: "0 9 * * *",
+      cronTimezone: "UTC",
+      filters: [{ path: "action", equals: "opened" }],
+      mode: "continue" as const,
+      groupingKey: "k",
+      overlap: "append" as const,
+      requireHumanReview: false,
+    };
+    const { input, errors } = validateDraft(draft);
+    expect(errors).toEqual({});
+    expect(input?.trigger).toEqual({ kind: "manual" });
+    expect(input?.filters).toEqual([]);
+    expect(input?.groupingKey).toBeNull();
+    expect(input?.mode).toBe("fresh");
+    expect(input?.overlap).toBe("skip");
+  });
+
+  describe("validateDraft", () => {
+    const valid = { ...base, name: "N", title: "T" };
+    const errorsOf = (patch: Partial<AutomationDraft>) => validateDraft({ ...valid, ...patch });
+
+    it("asks for projects when several are meant but none are chosen", () => {
+      const r = errorsOf({ targetKind: "projects", targetProjectIds: [] });
+      expect(r.input).toBeNull();
+      expect(r.errors.targetProjectIds).toBe("Choose at least one project");
+      expect(errorsOf({ targetKind: "projects", targetProjectIds: ["p1"] }).errors).toEqual({});
+    });
+
+    it("asks for a scope when none is chosen", () => {
+      const r = errorsOf({ targetKind: "scope", targetScopeId: "" });
+      expect(r.input).toBeNull();
+      expect(r.errors.targetScopeId).toBe("Choose a scope");
+      expect(errorsOf({ targetKind: "scope", targetScopeId: "s1" }).errors).toEqual({});
+    });
+
+    it("does not ask for a project when the target is not one project", () => {
+      const r = errorsOf({ projectId: "", targetKind: "scope", targetScopeId: "s1" });
+      expect(r.errors.projectId).toBeUndefined();
+    });
+
+    it("needs a status or assigned issues for the issues source", () => {
+      const message = "Choose a status that opts an issue in, or issues assigned to you";
+      const issues = { sourceKind: "issues" as const, sourceStatuses: " , " };
+      expect(errorsOf(issues).errors.sourceStatuses).toBe(message);
+      expect(errorsOf({ ...issues, sourceAssigned: true }).errors).toEqual({});
+      expect(errorsOf({ ...issues, sourceStatuses: "Todo, Ready" }).errors).toEqual({});
+    });
+
+    it.each(["4", "1441", "", "abc", "7.5"])("rejects a check interval of %j", (pollMinutes) => {
+      const r = errorsOf({ sourceKind: "issues", pollMinutes });
+      expect(r.input).toBeNull();
+      expect(r.errors.pollMinutes).toBe("The check interval must be a whole number from 5 to 1440");
+    });
+
+    it.each(["5", "1440"])("accepts a check interval of %s", (pollMinutes) => {
+      expect(errorsOf({ sourceKind: "issues", pollMinutes }).errors).toEqual({});
+    });
+
+    it("does not check the interval for a template source", () => {
+      expect(errorsOf({ pollMinutes: "1" }).errors).toEqual({});
+    });
+
+    it("needs different start and end hours", () => {
+      const hours = { activeHours: true, activeStart: "08:00", activeEnd: "08:00" };
+      const r = errorsOf(hours);
+      expect(r.input).toBeNull();
+      expect(r.errors.activeEnd).toBe("Start and end must differ");
+      expect(errorsOf({ ...hours, activeEnd: "09:00" }).errors).toEqual({});
+      expect(errorsOf({ ...hours, activeEnd: "" }).errors.activeEnd).toBe("Choose an end time");
+    });
+
+    it("keeps the hours unchecked while they are off", () => {
+      expect(errorsOf({ activeStart: "08:00", activeEnd: "08:00" }).errors).toEqual({});
+    });
+
+    it("checks the optional limits", () => {
+      const r = errorsOf({ limitConcurrent: "9", limitStartsPerDay: "0", limitCostPerDay: "-1" });
+      expect(r.errors.limitConcurrent).toMatch(/1 to 8/);
+      expect(r.errors.limitStartsPerDay).toMatch(/1 to 100/);
+      expect(r.errors.limitCostPerDay).toMatch(/positive/);
+      expect(errorsOf({ limitAwaitingReview: "51" }).errors.limitAwaitingReview).toMatch(/1 to 50/);
+    });
+
+    it("does not ask for a title when each item's issue title is used", () => {
+      const staged = { sourceKind: "issues" as const, recipeKind: "staged" as const, title: "" };
+      const r = errorsOf(staged);
+      expect(r.errors).toEqual({});
+      expect(r.input?.template.title).toBe("{{item.title}}");
+      expect(errorsOf({ ...staged, recipeKind: "prompt" }).errors.title).toBe(
+        "Task title is required",
+      );
+    });
+
+    it("maps the new zod paths to fields", () => {
+      expect(fieldForPath(["source", "pollMinutes"])).toBe("pollMinutes");
+      expect(fieldForPath(["source", "statuses"])).toBe("sourceStatuses");
+      expect(fieldForPath(["target", "projectIds"])).toBe("targetProjectIds");
+      expect(fieldForPath(["limits", "maxCostUsdPerDay"])).toBe("limitCostPerDay");
+      expect(fieldForPath(["limits", "activeHours", "end"])).toBe("activeEnd");
+    });
   });
 });
 
