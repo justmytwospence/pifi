@@ -7,14 +7,34 @@ export function projectHue(name: string): number {
   return h % 360;
 }
 
+/**
+ * One or two letters that stand for a project: the initials of its first two words (split at
+ * hyphens, spaces, dots, underscores and capitals), or for a single word its first two letters,
+ * so "pifi" and "pi-plugins" read Pi and PP instead of both P.
+ */
+export function projectInitials(name: string): string {
+  const words = name
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s\-_./]+/)
+    .filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length > 1) return (words[0]!.charAt(0) + words[1]!.charAt(0)).toUpperCase();
+  const [a = "", b = ""] = [...words[0]!];
+  return a.toUpperCase() + b.toLowerCase();
+}
+
 /** A decorative letter tile; the project's name is always beside it. */
 export function ProjectAvatar({
   name,
   size = "sm",
+  color,
   className,
 }: {
   name: string;
   size?: "sm" | "md";
+  /** The project's color where the page gives it one (a chart's); otherwise a hue of its name. */
+  color?: string;
   className?: string;
 }) {
   const h = projectHue(name);
@@ -23,15 +43,16 @@ export function ProjectAvatar({
       aria-hidden
       className={cn(
         "inline-grid shrink-0 place-items-center rounded font-bold",
-        size === "sm" ? "size-4 text-[9.5px]" : "size-5 text-[11px]",
+        "px-[3px] leading-none tracking-tight",
+        size === "sm" ? "h-4 min-w-4 text-[9px]" : "h-5 min-w-5 text-[10.5px]",
         className,
       )}
       style={{
-        backgroundColor: `color-mix(in srgb, oklch(0.66 0.15 ${h}) 24%, var(--pifi-surface))`,
-        color: `color-mix(in srgb, oklch(0.48 0.16 ${h}) 72%, var(--pifi-text))`,
+        backgroundColor: `color-mix(in srgb, ${color ?? `oklch(0.66 0.15 ${h})`} 24%, var(--pifi-surface))`,
+        color: `color-mix(in srgb, ${color ?? `oklch(0.48 0.16 ${h})`} 72%, var(--pifi-text))`,
       }}
     >
-      {name.trim().charAt(0).toUpperCase() || "?"}
+      {projectInitials(name)}
     </span>
   );
 }

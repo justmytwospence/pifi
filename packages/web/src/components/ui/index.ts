@@ -28,7 +28,7 @@ export { PageHeader, TITLE } from "./PageHeader";
 export { Popover, type PopoverProps } from "./Popover";
 export { PRIORITY_INFO, PriorityIcon, PriorityLabel, PrioritySelect } from "./Priority";
 export { ProgressBar } from "./ProgressBar";
-export { ProjectAvatar, projectHue } from "./ProjectAvatar";
+export { ProjectAvatar, projectHue, projectInitials } from "./ProjectAvatar";
 export { type RadioCardOption, RadioCards } from "./RadioCards";
 export { SegmentedControl, type SegmentOption } from "./SegmentedControl";
 export { Select, type SelectProps } from "./Select";
