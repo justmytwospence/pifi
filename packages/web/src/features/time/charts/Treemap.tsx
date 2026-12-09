@@ -4,7 +4,7 @@ import { cn } from "../../../lib/cn";
 import { fmtPct, ratio } from "../format";
 import { Tip } from "../ui";
 import { Sized } from "./Sized";
-import { layoutTree, type Tile, type TreeGroup } from "./squarify";
+import { layoutTree, shownTiles, type Tile, type TreeGroup } from "./squarify";
 
 const mix = (color: string, pct: number) =>
   `color-mix(in oklab, ${color} ${Math.round(pct)}%, var(--pifi-surface))`;
@@ -31,6 +31,7 @@ export function Treemap({
   onGroup,
   onZoomOut,
   empty,
+  loading = false,
 }: {
   groups: TreeGroup[];
   /** The group that fills the map, its leaves only. */
@@ -49,6 +50,11 @@ export function Treemap({
   onGroup: (key: string) => void;
   onZoomOut: () => void;
   empty: ReactNode;
+  /**
+   * The leaves are still on their way: groups keep their place and header, and what their leaves
+   * do not yet account for is drawn as a pulse instead of an "Other" tile.
+   */
+  loading?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [hov, setHov] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -110,17 +116,19 @@ export function Treemap({
     <Sized>
       {(W, H) => {
         const c = laid.current;
-        const tiles =
+        const all =
           c && c.groups === groups && c.W === W && c.H === H && c.zoom === zoom
             ? c.tiles
             : layoutTree(groups, W, H, zoom);
-        laid.current = { groups, W, H, zoom, tiles };
+        laid.current = { groups, W, H, zoom, tiles: all };
+        const tiles = shownTiles(all, loading);
         const byId = new Map(tiles.map((t) => [t.id, t]));
         const shown = hov && !open ? byId.get(hov.id) : undefined;
         const pinned = open ? byId.get(open.id) : undefined;
         return (
           <div
             ref={ref}
+            aria-busy={loading || undefined}
             className="relative h-full w-full select-none"
             onPointerLeave={() => {
               setHov(null);
@@ -187,6 +195,16 @@ export function Treemap({
                     }
                   }}
                 >
+                  {loading && t.kind === "group" ? (
+                    <span
+                      aria-hidden
+                      className="absolute inset-x-0 bottom-0 motion-safe:animate-pulse"
+                      style={{
+                        top: t.head,
+                        background: mix(c, zoom ? 10 : 22),
+                      }}
+                    />
+                  ) : null}
                   {t.kind !== "group" && t.soft > 0 && t.value > 0 ? (
                     <span
                       aria-hidden

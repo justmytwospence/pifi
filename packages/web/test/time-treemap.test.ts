@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   layoutTree,
   MIN_LEAF_AREA,
+  shownTiles,
   squarify,
   type TreeGroup,
 } from "../src/features/time/charts/squarify";
@@ -92,5 +93,22 @@ describe("layoutTree", () => {
     const tiles = layoutTree([g], 600, 400, null);
     expect(tiles.find((t) => t.id === "s:a0")!.color).toBe("blue");
     expect(tiles.find((t) => t.id === "s:a1")!.color).toBeUndefined();
+  });
+
+  it("draws a project alone, with no rest tile, when its sessions are not known", () => {
+    const tiles = layoutTree([group("a", 10, []), group("b", 5, [])], 600, 400, null);
+    expect(tiles.map((t) => t.kind)).toEqual(["group", "group"]);
+  });
+
+  it("leaves out what no loaded session accounts for while sessions load", () => {
+    // One session loaded of a project of 1000: the rest is only what has not arrived yet.
+    const partial = layoutTree([group("a", 1000, [600])], 300, 200, null);
+    expect(partial.some((t) => t.kind === "rest" && t.count === 0)).toBe(true);
+    const shown = shownTiles(partial, true);
+    expect(shown.map((t) => t.kind)).toEqual(["group", "leaf"]);
+    expect(shownTiles(partial, false)).toBe(partial);
+    // Sessions folded for size are real: they stay while loading.
+    const folded = layoutTree([group("a", 1000, [900, 1, 1, 1])], 300, 200, null);
+    expect(shownTiles(folded, true).some((t) => t.kind === "rest" && t.count === 3)).toBe(true);
   });
 });

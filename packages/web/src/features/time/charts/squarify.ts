@@ -195,3 +195,11 @@ export function layoutTree(groups: TreeGroup[], W: number, H: number, zoom: stri
   }
   return out;
 }
+
+/**
+ * The tiles to draw. While the leaves are loading, a rest tile that folds no leaf only stands for
+ * what has not arrived yet, so it is left out and its group's body shows the wait instead.
+ */
+export function shownTiles(tiles: Tile[], loading: boolean): Tile[] {
+  return loading ? tiles.filter((t) => !(t.kind === "rest" && t.count === 0)) : tiles;
+}

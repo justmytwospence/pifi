@@ -123,6 +123,9 @@ export function BreakdownBody({
   const to = pinned ? new Date(pinned.to) : time.bounds[time.bounds.length - 1]!;
   const allRes = useRangeSessions(from, to, time.scopeId);
   const projRes = useLedgerSessions(from, to, time.scopeId, time.project);
+  // Sessions not answered yet for this selection (a failed request is not waited on).
+  const pendingRes = (r: typeof allRes) => (!r.data || r.stale) && !r.error;
+  const sessionsLoading = pendingRes(allRes) || (!!time.project && pendingRes(projRes));
 
   const focused = s.groups.find((g) => g.key === time.project) ?? null;
   // The group whose share is drawn in color: the one under the pointer, else the focused one.
@@ -880,6 +883,7 @@ export function BreakdownBody({
             <Treemap
               groups={map.groups}
               zoom={byModel ? modelZoom : (focused?.key ?? null)}
+              loading={!byModel && sessionsLoading}
               lit={hover}
               onLit={setHover}
               onTile={setTile}
