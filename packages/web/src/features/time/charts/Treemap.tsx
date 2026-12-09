@@ -10,8 +10,13 @@ const mix = (color: string, pct: number) =>
   `color-mix(in oklab, ${color} ${Math.round(pct)}%, var(--pifi-surface))`;
 /** Estimated time: the tile's own color, washed out toward the page. */
 const SOFT = "color-mix(in oklab, var(--pifi-surface) 50%, transparent)";
+/** Tiles sliding to their new places, after a zoom only. */
 const MOVE =
   "motion-safe:transition-[left,top,width,height,opacity] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]";
+/** Dimming on hover, always. */
+const FADE = "motion-safe:transition-opacity motion-safe:duration-150";
+/** How long tiles may still be sliding after a zoom. */
+const MOVE_MS = 600;
 
 /**
  * A two-level map of where the range went: a tile per project sized by the chosen metric, its Pi
@@ -57,9 +62,8 @@ export function Treemap({
    */
   loading?: boolean;
   /**
-   * What the map shows: its grouping, measure and stretch of time. Zooming within one view slides
-   * the tiles, so you can follow where you went; a new view is drawn afresh with a quick fade,
-   * because tiles sliding to new sizes there only disorient.
+   * What the map shows: its range, grouping, measure, estimates and pinned day. A new view is
+   * drawn afresh with a quick fade; only a zoom within one view slides the tiles.
    */
   view?: string;
 }) {
@@ -71,6 +75,15 @@ export function Treemap({
   // The latest zoom-out, so the key listener is not re-added on every render.
   const zoomOut = useRef(onZoomOut);
   zoomOut.current = onZoomOut;
+  // Tiles slide only for a zoom, the one change where following a tile helps. Anything else that
+  // moves them (a new measure, a pinned day, data arriving, the box resizing) redraws in place.
+  const shownZoom = useRef(zoom);
+  const slideUntil = useRef(0);
+  if (shownZoom.current !== zoom) {
+    shownZoom.current = zoom;
+    slideUntil.current = performance.now() + MOVE_MS;
+  }
+  const slide = performance.now() < slideUntil.current;
   // The last layout, kept while only the pointer moves.
   const laid = useRef<{
     groups: TreeGroup[];
@@ -84,7 +97,7 @@ export function Treemap({
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       // A menu, overlay or dialog that is open takes Escape first.
       if (topKeyboardLayer()) return;
-      const el = e.target as HTMLElement | null;
+      const el = e.target instanceof Element ? e.target : null;
       if (el?.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
       if (open) setOpen(null);
       else if (zoom) zoomOut.current();
@@ -168,7 +181,7 @@ export function Treemap({
                   className={cn(
                     "absolute flex flex-col items-stretch justify-start overflow-hidden text-left outline-none focus-visible:ring-2 focus-visible:ring-text",
                     t.kind === "group" ? "rounded-[3px]" : "rounded-[2px]",
-                    MOVE,
+                    slide ? MOVE : FADE,
                   )}
                   style={{
                     left: t.x + inset,
@@ -216,7 +229,7 @@ export function Treemap({
                   {t.kind !== "group" && t.soft > 0 && t.value > 0 ? (
                     <span
                       aria-hidden
-                      className={cn("absolute inset-x-0 bottom-0", MOVE)}
+                      className={cn("absolute inset-x-0 bottom-0", slide && MOVE)}
                       style={{
                         height: `${Math.min(100, (t.soft / t.value) * 100)}%`,
                         background: SOFT,

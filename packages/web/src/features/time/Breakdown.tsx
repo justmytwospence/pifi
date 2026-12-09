@@ -824,7 +824,8 @@ export function BreakdownBody({
                   : ", by project and Pi session"
             }`}
             actions={
-              <>
+              // As tall as the Group by switch, so the map keeps its size when the switch comes and goes.
+              <span className="flex min-h-6 items-center gap-2">
                 {money ? (
                   <fieldset className="m-0 inline-flex items-center gap-1.5 border-0 p-0 text-xs text-muted">
                     Group by
@@ -869,14 +870,14 @@ export function BreakdownBody({
                     <X className="size-3 text-muted" />
                   </button>
                 ) : null}
-              </>
+              </span>
             }
           >
             <Treemap
               groups={map.groups}
               zoom={byModel ? modelZoom : (focused?.key ?? null)}
               loading={!byModel && sessionsLoading}
-              view={`${grouping}|${metric}|${pin ?? ""}`}
+              view={`${rangeKey}|${grouping}|${metric}|${est}|${pin ?? ""}`}
               lit={hover}
               onLit={setHover}
               onTile={setTile}
