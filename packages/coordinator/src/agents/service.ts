@@ -179,6 +179,8 @@ export class AgentService {
       runtimeId: string;
       controllerEpoch?: string;
       agentTools: boolean;
+      /** An enrolled Pi's boundary refused at bind (it was not placed yet); retried per call. */
+      offeredBoundary?: HostPolicyBoundary;
     }
   >();
   private readonly store: Store;
@@ -293,6 +295,7 @@ export class AgentService {
         };
       }
       const normalizedFrame = { ...frame, args };
+      this.repinOfferedBoundary(caller, frame);
       let authorizedKey: string;
       try {
         const context = this.callContext(caller, this.target(method, caller, args));
@@ -404,15 +407,17 @@ export class AgentService {
       nativeSessionId: frame.nativeSessionId,
       runtimeId: frame.runtimeId,
     };
+    let offered: HostPolicyBoundary | undefined;
     if (policyEnabled) {
       this.options.bindPolicyBoundary!(owner, args.policyBoundary!);
     } else if (enrolled && args.policyBoundary && this.options.bindPolicyBoundary) {
       // An enrolled Pi pins its boundary only for `request`-phase checks of its agent tools. One
-      // that cannot be verified still binds; its tool calls then report the boundary.
+      // that cannot be verified yet still binds, and its tool calls retry the pin: a Pi started
+      // in a new worktree binds before its session moves there from the main checkout.
       try {
         this.options.bindPolicyBoundary(owner, args.policyBoundary);
       } catch {
-        // unverified: no pinned boundary
+        offered = args.policyBoundary;
       }
     }
     const features =
@@ -469,6 +474,7 @@ export class AgentService {
       runtimeId: frame.runtimeId,
       controllerEpoch: args.controllerEpoch,
       agentTools: capabilities.agentTools,
+      ...(offered ? { offeredBoundary: offered } : {}),
     });
     return {
       version: 1,
@@ -482,6 +488,25 @@ export class AgentService {
           ? `${this.options.publicUrl().replace(/\/+$/, "")}/code/${encodeURIComponent(caller.id)}`
           : null,
     };
+  }
+
+  /** Pin a boundary an enrolled bind offered before its session was placed in its workspace. */
+  private repinOfferedBoundary(caller: Session, frame: AgentRequestFrame): void {
+    const binding = this.bindings.get(caller.id);
+    const offered = binding?.offeredBoundary;
+    if (!binding || !offered || !this.options.bindPolicyBoundary) return;
+    const owner = {
+      authenticatedHostId: caller.hostId,
+      sessionId: caller.id,
+      nativeSessionId: frame.nativeSessionId,
+      runtimeId: frame.runtimeId,
+    };
+    try {
+      this.store.tx(() => this.options.bindPolicyBoundary!(owner, offered));
+      delete binding.offeredBoundary;
+    } catch {
+      // still unplaced or outside its workspace: the call reports the boundary
+    }
   }
 
   private boundCaller(caller: Session, frame: AgentRequestFrame): void {

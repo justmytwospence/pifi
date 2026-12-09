@@ -493,6 +493,52 @@ describe("authenticated agent binding", () => {
     });
   });
 
+  it("pins an enrolled boundary refused at bind once the session is placed", async () => {
+    let placed = false;
+    const pinned: unknown[] = [];
+    options.bindPolicyBoundary = vi.fn((_owner, boundary) => {
+      if (!placed) throw new PiFiError("forbidden", "Cannot verify workspace boundary");
+      pinned.push(boundary);
+    });
+    const boundary = {
+      cwd: "/repos/app/.worktrees/x",
+      workspaceRoot: "/repos/app/.worktrees/x",
+      cwdReal: "/repos/app/.worktrees/x",
+      workspaceRootReal: "/repos/app/.worktrees/x",
+    };
+    expect(
+      await bind({
+        args: {
+          version: 1,
+          sessionFile: "/sessions/caller.jsonl",
+          mode: "terminal",
+          capabilities: {
+            agentTools: true,
+            messageDelivery: true,
+            editorDraftGuard: true,
+            toolPolicy: false,
+          },
+          policyRequired: false,
+          controllerEpoch: "epoch-enrolled",
+          enrolled: true,
+          policyBoundary: boundary,
+        },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(pinned).toEqual([]);
+    // Still unplaced: the call goes on (and reports what it reports), the offer is kept.
+    await service.handle("hst_test", frame({ method: "peers.read", args: {}, toolCallId: "p1" }));
+    expect(pinned).toEqual([]);
+    placed = true;
+    expect(
+      await service.handle("hst_test", frame({ method: "peers.read", args: {}, toolCallId: "p2" })),
+    ).toMatchObject({ ok: true });
+    expect(pinned).toEqual([boundary]);
+    // Pinned once, never again.
+    await service.handle("hst_test", frame({ method: "peers.read", args: {}, toolCallId: "p3" }));
+    expect(pinned).toHaveLength(1);
+  });
+
   it("requires negotiated support and rejects tool-origin binding", async () => {
     expect(await bind({ toolCallId: "forged-tool" })).toMatchObject({
       ok: false,
