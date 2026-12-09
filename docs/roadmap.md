@@ -165,6 +165,12 @@ Tools outside Pi, such as shipshape (container updates for a compose homelab), s
 
 Outbound calls are a new security surface: a destination allowlist, signed payloads and no credentials in URLs are prerequisites.
 
+## Automations as a general system
+
+Automations gained targets (several projects or a scope), sources of work (a task you write, watched GitHub issues), recipes (one prompt; assess, then implement), a requested delivery level, pace limits with allowed hours, and per-project Unattended work settings that cap how far unattended work goes. PiFi pushes and opens draft pull requests itself and follows them to merge ([automations.md](automations.md)).
+
+Later, each a new source or recipe on the same engine: your open pull requests with failing checks or review comments, failing checks on a base branch, items from a webhook payload (the shipshape hand-off), Linear issues; fixing a pull request with bounded attempts; an agent that proposes which issues to group or sequence. Also a one-tap Land per project, AgentBox boxes as hosts behind a host-provider contract, and notebook projects.
+
 ## Deferred and not planned
 
 - Server-side speech recognition: dictation stays on the browser's Web Speech API.

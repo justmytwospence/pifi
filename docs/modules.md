@@ -8,6 +8,7 @@ PiFi's core knows four kinds of thing that come in more than one variety. A **mo
 | Client | Where do you look at it? | The web app, the phone and the CLI; herdr and tmux as client modules | On the client's machine, signed in as a device |
 | Scope | What work is it? | Projects you choose; GitHub issues and Projects boards | Coordinator-side catalog worker (`@pifi/catalog-github`) with a GitHub App or PAT |
 | Trigger | What starts unattended work? | Cron, once, webhook, and another task finishing | Wherever the caller is: a trigger is an HTTP request or a schedule |
+| Source of work | Where does an automation's work come from? | A task you write; GitHub issues | In the coordinator: a registered source ([automations.md](automations.md)) |
 
 Hosts, [clients](clients.md) and [scopes](scopes.md) are in [the model](model.md); triggers start automations ([spec.md](spec.md)).
 
@@ -32,6 +33,8 @@ The coordinator never runs code: it keeps state, decides what runs where and rel
 Core never branches on a kind's name. It records what a module reports and what you chose for it, and it asks about capabilities (a host's features, a client's capabilities in its hello), not about who is asking. With a module absent, everything else works: without the GitHub module a scope is projects you choose, and without a client module there is the web app.
 
 ## What another project can write today
+
+**A source of work or a recipe.** Inside the coordinator, not as an outside process: sources (`packages/coordinator/src/automations/work/sources.ts`) and recipes (`recipes.ts`) are core registries keyed by kind. A source turns an automation and one target project into candidates with stable keys (and says whether it is polled or runs per firing); a recipe says what task an item starts as and what happens each time that task reaches Review. Core reads them by kind and never branches on a source's name ([automations.md](automations.md)).
 
 **A trigger.** This contract is open and stable. Create an automation with a webhook trigger, and send `POST /api/hooks/<automationId>` with the automation's bearer token and a JSON body. The automation's filters match dot-paths of the body, and its task template substitutes `{{payload.<dot.path>}}`, so a service that already sends webhooks needs only a target URL and a token ([operations.md](operations.md#webhooks)). A retried delivery with the same `Idempotency-Key` is one occurrence.
 

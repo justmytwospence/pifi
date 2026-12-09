@@ -11,6 +11,7 @@ A coding agent has to run where your repositories, toolchains and logins are. Yo
 - **A coordinator you host.** One Docker container is the control plane; your laptops and servers are hosts that dial out, with no open ports. No vendor account, relay or transcript store in the path. [Deployment](docs/deployment.md), [Compose recipes](docs/docker-compose.md).
 - **Built for Pi, all the way down.** One agent, on purpose, so its dialogs, plugins and TUI become real interface instead of a wrapped terminal. [Terminal sessions](docs/terminal-sessions.md), [compatibility](docs/compatibility.md).
 - **Your Pi plugins become the UI.** An adapter, owned by the plugin it serves, turns that plugin's questions and state into forms, panels, trackers and tool cards in every client. [Adapters](docs/adapters.md), [who owns what](docs/plugin-boundaries.md).
+- **Automations that finish work.** Schedules, webhooks and watched GitHub issues start work across projects or a scope; each item runs on its own branch and goes as far as its project allows (a plan, commits, a pushed branch, a draft pull request), never further. [Automations](docs/automations.md).
 - **Ask PiFi.** An overseer session across every project that reads PiFi's state, wakes on failures and reviews, and acts only through PiFi, asking before it starts or stops anything. [Ask PiFi](docs/overseer.md).
 - **A UI worth living in.** Light and dark themes, a per-session inspector (diffs, commit graph, files, pull request and checks, MCP), and a phone app that is a real mobile layout. [Sessions](docs/sessions.md).
 - **Notifications with manners.** One per session, updated in place; computers first, phones only once you have stepped away, cleared once you have seen it. [Notifications](docs/notifications.md).
@@ -121,5 +122,5 @@ The full documentation is at https://pifi-site.pages.dev/docs/getting-started/ a
 | [Getting started](docs/getting-started.md) | [Sessions](docs/sessions.md) | [Deployment](docs/deployment.md) | [Modules](docs/modules.md) |
 | [Features](docs/features.md) | [The Board](docs/board.md) | [Docker Compose](docs/docker-compose.md) | [Adapters](docs/adapters.md) |
 | [The model](docs/model.md) | [Scopes](docs/scopes.md) | [Sign-in and devices](docs/auth.md) | [Client SDK](docs/client-sdk.md) |
-| [How it compares](docs/comparison.md) | [Ask PiFi](docs/overseer.md) | [Operations](docs/operations.md) | [Architecture](docs/architecture.md) |
+| [How it compares](docs/comparison.md) | [Ask PiFi](docs/overseer.md) · [Automations](docs/automations.md) | [Operations](docs/operations.md) | [Architecture](docs/architecture.md) |
 | [Roadmap](docs/roadmap.md) | [CLI](docs/cli.md) | [Compatibility](docs/compatibility.md) | [Development](docs/development.md) |

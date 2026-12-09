@@ -86,8 +86,13 @@ The transcript, interaction and panel REST reads are not projected per client; a
 |---|---|
 | Enrolment | A Pi started outside PiFi with `pifi-terminal.js` loaded listens on `<runtime>/ext-*.sock` (meta in `ext-*.sock.json`) and plays the holder's control side; the host agent adopts it with the terminal reattach path. The session reports `terminal: false` and `external`. |
 | `adapterContract.v2` | Negotiated in `welcome`: the coordinator reads the contract v2 shapes ([above](#adapter-contract-v2)). Without the echo the host sends v1 shapes. |
+| `workspace.push.v1` | The host answers `workspace.push`: push a clean worktree's branch to `origin` with the host's git credentials, never forced. Without it automation items stop at local commits. |
 | `queueClear.v1` | The host answers `session.clearQueue`: Pi's `clear_queue` without an abort, returning the queued messages. Without it Edit queue is not offered. |
 | `trackers.v1` | Legacy host `gh` commands (`tracker.sync`, `tracker.startIssue`, `tracker.setStatus`, `tracker.describeIssue`, `tracker.repoIssuesPage`, `tracker.repoIssue`, `workspace.pr*`) are retired; all GitHub PR, issue, linked-branch, and board operations run directly from the coordinator's catalog worker (`github_app` or `pat` connections) without `gh` on hosts. Hosts keep `tracker.prepareBranch` (pure `git fetch`) and `hello.github` acceptance for rolling host upgrades. `workspace.remove` `deleteBranch` and `GitState.head` are optional and ignored or absent on older hosts. |
+
+## Automation targets and items
+
+An automation can work in several projects or a scope (`target`). Its `projectId` stays required and holds the first target project, because web apps before WEB_API_LEVEL 14 read one project; this is marked `COMPAT(automation-targets): remove after 2027-06-01` in the code. Item data reaches the web app over REST only (no new snapshot key or event), and every new entity field is optional. Hosts without `workspace.push.v1` stop items at local commits.
 
 ## Scopes and clients (0.21)
 

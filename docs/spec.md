@@ -278,6 +278,10 @@ Missed-run policies: skip or run once on return.
 
 Overlap policies: skip, queue one pending occurrence, or append to existing tracked work.
 
+### Items
+
+An automation that changes its target, source, recipe, delivery or limits works through items instead of one task per firing: each item has a stable key, runs as its own task on its own branch, and goes as far as the lower of the automation's request and the project's Unattended work setting. PiFi, not the agent, pushes and opens pull requests. See [automations.md](automations.md).
+
 ### Automation modes
 
 - Fresh task/run.
@@ -366,6 +370,7 @@ Canonical routes:
 - `/tasks/:taskId`
 - `/attention`
 - `/queue`
+- `/automations/activity`
 - `/automations/:automationId`
 
 Interactions can be addressed with a session-route query parameter. Deep links survive authentication and reconnect.
@@ -704,6 +709,8 @@ Editor fields:
 Include a human-readable summary and "Preview resulting task."
 
 Provide history separate from development-board tasks.
+
+An automation can also work through items ([automations.md](automations.md)): the editor adds where it runs (one project, several, a scope), what it works on (a task you write, or GitHub issues), how each item runs (one prompt, or assess then implement), how far (local commits, push, pull request) and its pace (at once, per day, review backlog, cost, allowed hours). Its Items card and Automations › Activity list items grouped by outcome. New automation offers presets.
 
 ### Settings
 

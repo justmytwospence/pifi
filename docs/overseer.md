@@ -37,7 +37,7 @@ It does not poll. PiFi wakes it, at most once every two minutes with every reaso
 
 - a run failed or work is ready for review;
 - a question has waited on you longer than the set number of minutes (default 30), once per question;
-- the morning digest, once a day at the set local time.
+- the morning digest, once a day at the set local time. Every wake notice also lists what [automations](automations.md) did in the last day; the side panel counts it.
 
 Each wake notice carries a fresh summary of PiFi's state, so it does not depend on what it remembers. What a notice quotes from sessions (failure summaries, questions) is marked as data, not instructions. Its own approvals never wake it. Nothing from before Ask PiFi first ran wakes it: turning it on does not set off old waits, or today's digest if its time has passed. The digest uses your browser's time zone until you set one.
 

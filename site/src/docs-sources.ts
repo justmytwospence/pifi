@@ -57,6 +57,7 @@ export const SIDEBAR: Group[] = [
       { path: "modules/tmux/README.md", slug: "docs/tmux", title: "tmux" },
       doc("github"),
       doc("overseer", "Ask PiFi"),
+      doc("automations"),
       doc("policies"),
       doc("notifications"),
       doc("keyboard-shortcuts"),
