@@ -21,6 +21,7 @@ export interface AnswerParts {
 
 const TOOL_LINES: Record<string, string> = {
   pifi_overview: "Read PiFi's state",
+  pifi_time: "Read the Time ledger",
   pifi_read_session: "Read a session",
   pifi_act: "Took a PiFi action",
   pifi_inbox: "Read its inbox",

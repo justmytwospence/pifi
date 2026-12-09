@@ -10,10 +10,11 @@ Ask PiFi is one Pi session that looks after all of your PiFi work at once. It be
 
 ## What it can do
 
-It has four tools and nothing else: no file, shell, extension, skill or MCP tools (its Pi starts with `--no-builtin-tools --no-extensions --no-skills --no-prompt-templates --exclude-tools mcp__*`, in a folder the host owns, `<host state dir>/overseer`).
+It has five tools and nothing else: no file, shell, extension, skill or MCP tools (its Pi starts with `--no-builtin-tools --no-extensions --no-skills --no-prompt-templates --exclude-tools mcp__*`, in a folder the host owns, `<host state dir>/overseer`).
 
 - `pifi_inbox`: the notices PiFi sends it (wake-ups and the outcome of its actions).
 - `pifi_overview`: PiFi's current state, across every project or one.
+- `pifi_time`: your own usage from [the Time ledger](time.md): attention, agent-hours, leverage, waiting and cost per project over a range of days (up to 90), in a compact form; or one project's busiest sessions, or how long agents waited on you. Read-only. Estimated attention (from prompt timing, where nothing was measured) is reported apart from measured attention, and cost is the API list-price equivalent.
 - `pifi_read_session`: the latest entries of any session, bounded. Reading leaves no trace: nothing is marked read and no presence shows.
 - `pifi_act`: one PiFi action:
   - create a task (always in Backlog), move a task to Backlog, Ready or Canceled, set its priority;

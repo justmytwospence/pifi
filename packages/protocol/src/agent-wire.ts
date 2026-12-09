@@ -17,6 +17,7 @@ export const AgentMethod = z.enum([
   "peers.read",
   "session.read",
   "overview.read",
+  "time.read",
   "overseer.act",
   "receipt.peek",
   "policy.evaluate",
@@ -32,6 +33,7 @@ const AgentToolMethod = z.enum([
   "peers.read",
   "session.read",
   "overview.read",
+  "time.read",
   "overseer.act",
 ]);
 const RequestHash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -161,6 +163,115 @@ export const Overview = z.object({
   generatedAt: z.string(),
 });
 export type Overview = z.infer<typeof Overview>;
+
+/** `pifi_time` (the Desk only): the Time ledger over a range of days, as a compact report. */
+export const ReadTime = z
+  .object({
+    days: z.number().int().min(1).max(90).default(7),
+    /** The last day of the range (`YYYY-MM-DD`); today in UTC when absent. */
+    end: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .refine((v) => new Date(`${v}T00:00:00.000Z`).toISOString().startsWith(v), "Not a date")
+      .optional(),
+    view: z.enum(["summary", "sessions", "waiting"]).default("summary"),
+    /** A project id; required for the `sessions` view. */
+    project: Id.optional(),
+  })
+  .strict();
+export type ReadTime = z.infer<typeof ReadTime>;
+const Min = z.number();
+const TimeTotals = z.object({
+  attentionMin: Min,
+  estimatedAttentionMin: Min,
+  agentMin: Min,
+  agentWallMin: Min,
+  unattendedAgentMin: Min,
+  contendedWaitMin: Min,
+  awayWaitMin: Min,
+  leverage: z.number().nullable(),
+  apiCostUsd: z.number(),
+  subscriptionCostUsd: z.number(),
+  runs: z.number().int(),
+  sessions: z.number().int(),
+});
+export type TimeTotals = z.infer<typeof TimeTotals>;
+const TimeRange = z.object({ from: z.string(), to: z.string(), days: z.number().int() });
+export const TimeReport = z.discriminatedUnion("view", [
+  z.object({
+    view: z.literal("summary"),
+    range: TimeRange,
+    coverage: z.object({
+      reportingHosts: z.number().int(),
+      measuredVisits: z.number().int(),
+      estimatedVisits: z.number().int(),
+    }),
+    totals: TimeTotals,
+    previous: TimeTotals,
+    perProject: z.array(TimeTotals.extend({ project: Id.nullable(), name: z.string() })),
+    perDay: z.array(
+      z.object({
+        date: z.string(),
+        attentionMin: Min,
+        agentMin: Min,
+        contendedWaitMin: Min,
+        apiCostUsd: z.number(),
+      }),
+    ),
+    models: z.array(z.object({ provider: z.string(), model: z.string(), apiCostUsd: z.number() })),
+    workStyle: z.object({
+      composingMin: Min,
+      reviewingMin: Min,
+      decidingMin: Min,
+      watchingMin: Min,
+      sittings: z.object({ count: z.number().int(), medianMin: Min }),
+      visits: z.object({ count: z.number().int(), medianMin: Min }),
+      switchesPerHour: z.number(),
+    }),
+    notes: z.array(z.string()),
+  }),
+  z.object({
+    view: z.literal("sessions"),
+    range: TimeRange,
+    project: Id,
+    projectName: z.string(),
+    total: z.number().int(),
+    sessions: z.array(
+      z.object({
+        title: z.string(),
+        host: z.string(),
+        subagent: z.boolean(),
+        attentionMin: Min,
+        estimatedAttentionMin: Min,
+        agentMin: Min,
+        contendedWaitMin: Min,
+        apiCostUsd: z.number(),
+        visits: z.number().int(),
+      }),
+    ),
+    notes: z.array(z.string()),
+  }),
+  z.object({
+    view: z.literal("waiting"),
+    range: TimeRange,
+    totals: z.object({
+      contendedWaitMin: Min,
+      awayWaitMin: Min,
+      medianReturnMin: Min,
+      p90ReturnMin: Min,
+      utilization: z.number(),
+      cacheCostUsd: z.number(),
+      cacheReturns: z.number().int(),
+      open: z.number().int(),
+      abandoned: z.number().int(),
+    }),
+    perProject: z.array(
+      z.object({ project: Id.nullable(), name: z.string(), contendedWaitMin: Min }),
+    ),
+    notes: z.array(z.string()),
+  }),
+]);
+export type TimeReport = z.infer<typeof TimeReport>;
 
 /** `pifi_act` (the Desk only): one PiFi action. */
 export const OverseerAction = z.discriminatedUnion("action", [

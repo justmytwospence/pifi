@@ -21,6 +21,7 @@ import { OverlapService } from "./overlaps.js";
 import { checkOverseerTarget, overseerAct } from "./overseer/act.js";
 import { buildOverview } from "./overseer/overview.js";
 import { OverseerService } from "./overseer/service.js";
+import { buildTime } from "./overseer/time.js";
 import type { PolicyOwner } from "./policies/contracts.js";
 import { PolicyService, type PolicyServiceOptions } from "./policies/service.js";
 import { ProjectCatalog, type RepositoryProvider } from "./project-catalog.js";
@@ -133,6 +134,7 @@ export function installBuiltins(
     overseer: {
       check: (args) => checkOverseerTarget(ctx, args),
       overview: (args) => buildOverview(ctx, args),
+      time: (args) => buildTime(ctx, args),
       act: (caller, toolCallId, args) =>
         overseerAct(ctx, caller, toolCallId, args, (text) =>
           overseer.notify(caller.id, text, { type: "overseer.result", action: args.action }),

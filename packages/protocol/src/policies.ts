@@ -105,6 +105,7 @@ export const PolicyRequestAction = z.enum([
   "peers.read",
   "session.read",
   "overview.read",
+  "time.read",
   "overseer.act",
   "run.continue",
 ]);

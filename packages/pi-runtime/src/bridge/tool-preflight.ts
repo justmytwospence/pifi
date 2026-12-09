@@ -7,6 +7,7 @@ export type AgentToolMethod =
   | "peers.read"
   | "session.read"
   | "overview.read"
+  | "time.read"
   | "overseer.act";
 export type AgentToolPreflight = {
   method: AgentToolMethod;

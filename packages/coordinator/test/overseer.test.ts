@@ -1,5 +1,5 @@
 // @module-tag slow
-import type { AgentRequestFrame, AgentResultFrame } from "@pifi/protocol";
+import type { AgentRequestFrame, AgentResultFrame, LedgerFacts, TimeReport } from "@pifi/protocol";
 import { OVERSEER_FEATURE } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/services.js";
@@ -140,7 +140,7 @@ describe("Desk tools", () => {
       const res = await request("desk", { method, toolCallId: `d-${method}`, args: {} });
       expect(res).toMatchObject({ ok: false, error: { code: "forbidden" } });
     }
-    for (const method of ["overview.read", "overseer.act"] as const) {
+    for (const method of ["overview.read", "time.read", "overseer.act"] as const) {
       const res = await request("worker", {
         method,
         toolCallId: `w-${method}`,
@@ -164,6 +164,120 @@ describe("Desk tools", () => {
       args: { sessionId: "other" },
     });
     expect(read.ok).toBe(true);
+  });
+
+  it("reads the Time ledger: zeros and a note without host data, then a compact projection", async () => {
+    const read = async (args: Record<string, unknown>, id: string) => {
+      const res = await request("desk", { method: "time.read", toolCallId: id, args });
+      expect(res.ok).toBe(true);
+      return (res as { result: unknown }).result as TimeReport;
+    };
+    const DAY = 86_400_000;
+    const empty = await read({}, "t0");
+    expect(empty).toMatchObject({
+      view: "summary",
+      range: { days: 7 },
+      coverage: { reportingHosts: 0 },
+      totals: { attentionMin: 0, agentMin: 0, leverage: null, apiCostUsd: 0, runs: 0 },
+      perProject: [],
+    });
+    expect((empty as { notes: string[] }).notes.join(" ")).toMatch(/No host has reported/);
+    expect(
+      await request("desk", { method: "time.read", toolCallId: "t-bad", args: { days: 91 } }),
+    ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+    expect(
+      await request("desk", {
+        method: "time.read",
+        toolCallId: "t-need",
+        args: { view: "sessions" },
+      }),
+    ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+
+    // The ledger reuses a build for up to a minute; let the empty one expire.
+    t.clock.advance(61_000);
+    const start = new Date(Math.floor(t.clock.now / DAY) * DAY + 3_600_000).toISOString();
+    const end = new Date(Date.parse(start) + 600_000).toISOString();
+    const facts: LedgerFacts = {
+      v: 1,
+      sessions: [
+        {
+          nativeSessionId: "N1",
+          sessionFile: "/f/N1.jsonl",
+          cwd: "/alpha",
+          startedAt: start,
+          parentSessionFile: null,
+          root: "sessions",
+          name: "Fix the sync",
+          runs: [
+            {
+              key: "N1-r",
+              startedAt: start,
+              endedAt: end,
+              lastAt: end,
+              outcome: "settled",
+              prompts: [{ at: start, origin: "human" }],
+              usage: [
+                {
+                  provider: "anthropic",
+                  model: "m",
+                  calls: 1,
+                  input: 10,
+                  output: 20,
+                  cacheRead: 100,
+                  cacheWrite: 5,
+                  costUsd: 2.345,
+                  modelMs: 1000,
+                },
+              ],
+              firstCall: null,
+              outputTokensLast: 0,
+            },
+          ],
+        },
+      ],
+    };
+    t.c.ctx.ledger.rows.ingestFacts(hostId, facts, () => ({ sessionId: null, projectId: "alpha" }));
+
+    const summary = (await read({ days: 3 }, "t1")) as Extract<TimeReport, { view: "summary" }>;
+    expect(summary.coverage.reportingHosts).toBe(1);
+    expect(summary.range.days).toBe(3);
+    expect(summary.totals).toMatchObject({
+      agentMin: 10,
+      estimatedAttentionMin: 5,
+      attentionMin: 0,
+      leverage: 2,
+      apiCostUsd: 2.35,
+      runs: 1,
+    });
+    expect(summary.perProject).toHaveLength(1);
+    expect(summary.perProject[0]).toMatchObject({
+      project: "alpha",
+      name: "Project alpha",
+      agentMin: 10,
+      apiCostUsd: 2.35,
+    });
+    expect(summary.perDay).toHaveLength(3);
+    expect(summary.perDay.reduce((n, d) => n + d.agentMin, 0)).toBe(10);
+    expect(summary.models).toEqual([{ provider: "anthropic", model: "m", apiCostUsd: 2.35 }]);
+    expect(JSON.stringify(summary).length).toBeLessThan(60_000);
+
+    const sessions = (await read({ view: "sessions", project: "alpha" }, "t2")) as Extract<
+      TimeReport,
+      { view: "sessions" }
+    >;
+    expect(sessions).toMatchObject({ project: "alpha", projectName: "Project alpha", total: 1 });
+    expect(sessions.sessions[0]).toMatchObject({
+      title: "Fix the sync",
+      agentMin: 10,
+      apiCostUsd: 2.35,
+      subagent: false,
+    });
+
+    const waiting = (await read({ view: "waiting" }, "t3")) as Extract<
+      TimeReport,
+      { view: "waiting" }
+    >;
+    expect(waiting.totals).toMatchObject({ contendedWaitMin: 0, utilization: 1 });
   });
 
   it("creates backlog tasks with its origin and refuses what it must not touch", async () => {

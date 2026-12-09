@@ -115,7 +115,7 @@ describe.each(["rpc", "terminal"] as const)("project awareness tool schemas (%s)
 });
 
 describe("the Desk's tools", () => {
-  it("registers only the inbox, the overview, session reads and PiFi actions", () => {
+  it("registers only the inbox, the overview, the time ledger, session reads and PiFi actions", () => {
     const channel = createAgentChannel({
       send: () => true,
       getContext: () => null,
@@ -135,6 +135,7 @@ describe("the Desk's tools", () => {
     expect(tools.map((t) => t.name)).toEqual([
       "pifi_inbox",
       "pifi_overview",
+      "pifi_time",
       "pifi_read_session",
       "pifi_act",
     ]);

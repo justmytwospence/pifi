@@ -33,6 +33,7 @@ import {
   ReadAgentPeers,
   ReadAgentSession,
   ReadOverview,
+  ReadTime,
   type Run,
   SendAgentMessage,
   type Session,
@@ -651,6 +652,9 @@ export class PolicyService {
             break;
           case "overview.read":
             normalized = parse(ReadOverview, frame.args);
+            break;
+          case "time.read":
+            normalized = parse(ReadTime, frame.args);
             break;
           case "overseer.act":
             normalized = parse(OverseerAction, frame.args);

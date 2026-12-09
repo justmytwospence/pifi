@@ -402,6 +402,7 @@ export class AgentBrokerHandle {
         frame.method === "peers.read" ||
         frame.method === "session.read" ||
         frame.method === "overview.read" ||
+        frame.method === "time.read" ||
         frame.method === "overseer.act"
       ) {
         const wait = AgentToolPolicyWait.safeParse(result);

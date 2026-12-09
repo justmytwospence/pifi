@@ -19,8 +19,10 @@ import {
   ReadAgentPeers,
   ReadAgentSession,
   ReadOverview,
+  ReadTime,
   SendAgentMessage,
   type Session,
+  type TimeReport,
   titleFrom,
 } from "@pifi/protocol";
 import { z } from "zod";
@@ -39,6 +41,7 @@ type ToolMethod =
   | "peers.read"
   | "session.read"
   | "overview.read"
+  | "time.read"
   | "overseer.act";
 
 /** What each kind of session may call. The Desk acts on PiFi only; workers never on all of it. */
@@ -52,6 +55,7 @@ const WORKER_METHODS = new Set<ToolMethod>([
 const OVERSEER_METHODS = new Set<ToolMethod>([
   "inbox.read",
   "overview.read",
+  "time.read",
   "session.read",
   "overseer.act",
 ]);
@@ -60,6 +64,7 @@ const OVERSEER_METHODS = new Set<ToolMethod>([
 export interface OverseerHandlers {
   check(args: OverseerAction): void;
   overview(args: ReadOverview): Overview;
+  time(args: ReadTime): TimeReport;
   act(caller: Session, toolCallId: string, args: OverseerAction): unknown;
 }
 type StoredResult = { ok: true; result: unknown } | { ok: false; error: ErrorBody };
@@ -511,6 +516,8 @@ export class AgentService {
         return parse(ReadAgentSession, args);
       case "overview.read":
         return parse(ReadOverview, args);
+      case "time.read":
+        return parse(ReadTime, args);
       case "overseer.act":
         return parse(OverseerAction, args);
     }
@@ -700,13 +707,13 @@ export class AgentService {
 
   private execute(method: ToolMethod, caller: Session, toolCallId: string, args: unknown): unknown {
     if (method === "peers.read") return peersFor(this.store, caller);
-    if (method === "overview.read" || method === "overseer.act") {
+    if (method === "overview.read" || method === "time.read" || method === "overseer.act") {
       if (!this.options.overseer) {
         throw new PiFiError("unsupported_capability", "Ask PiFi is not installed");
       }
-      return method === "overview.read"
-        ? this.options.overseer.overview(args as ReadOverview)
-        : this.options.overseer.act(caller, toolCallId, args as OverseerAction);
+      if (method === "overview.read") return this.options.overseer.overview(args as ReadOverview);
+      if (method === "time.read") return this.options.overseer.time(args as ReadTime);
+      return this.options.overseer.act(caller, toolCallId, args as OverseerAction);
     }
     if (method === "session.read") {
       const { sessionId } = args as ReadAgentSession;
