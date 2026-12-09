@@ -2,6 +2,10 @@ import {
   type CatalogAvailableInventory,
   type CatalogRepository,
   type CatalogSelection,
+  type CommitChecks,
+  type CreatedPullRequest,
+  type DirectCommitChecksInput,
+  type DirectCreatePullRequestInput,
   type GitHubLogs,
   type GitHubMergeResult,
   type GitHubViewResult,
@@ -85,6 +89,14 @@ export interface FakeRepositoryProviderHandlers {
     connectionId: string,
     input: FakeCreateLinkedBranchInput,
   ) => Promise<{ branch: string }> | { branch: string };
+  createPullRequest?: (
+    connectionId: string,
+    input: DirectCreatePullRequestInput,
+  ) => Promise<CreatedPullRequest> | CreatedPullRequest;
+  commitChecks?: (
+    connectionId: string,
+    input: DirectCommitChecksInput,
+  ) => Promise<CommitChecks> | CommitChecks;
 }
 
 /** The catalog and Git's inspected origin use the same HTTPS identity. */
@@ -265,6 +277,25 @@ export class FakeRepositoryProvider {
       return this.handlers.createLinkedBranch(connectionId, input);
     }
     return { branch: input.branch };
+  }
+
+  async createPullRequest(
+    connectionId: string,
+    input: DirectCreatePullRequestInput,
+  ): Promise<CreatedPullRequest> {
+    if (this.handlers.createPullRequest)
+      return this.handlers.createPullRequest(connectionId, input);
+    return {
+      number: 1,
+      url: `https://github.com/${input.repository}/pull/1`,
+      draft: input.draft,
+      existing: false,
+    };
+  }
+
+  async commitChecks(connectionId: string, input: DirectCommitChecksInput): Promise<CommitChecks> {
+    if (this.handlers.commitChecks) return this.handlers.commitChecks(connectionId, input);
+    return { state: "none", total: 0, failing: 0, url: null };
   }
 }
 

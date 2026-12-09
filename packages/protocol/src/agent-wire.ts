@@ -195,6 +195,24 @@ export const Overview = z.object({
       conflicts: z.array(z.string()).nullable().optional(),
     }),
   ),
+  /** What automations did in the last day (absent for one project, or from older coordinators). */
+  activity: z
+    .object({
+      since: z.string(),
+      counts: z.record(z.string(), z.number()),
+      items: z
+        .array(
+          z.object({
+            state: z.string(),
+            automation: z.string(),
+            project: z.string(),
+            title: z.string(),
+            link: z.string().nullable(),
+          }),
+        )
+        .max(30),
+    })
+    .optional(),
   generatedAt: z.string(),
 });
 export type Overview = z.infer<typeof Overview>;

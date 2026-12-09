@@ -1,5 +1,15 @@
 import { z } from "zod";
 import {
+  AUTOMATION_WORK_DEFAULTS,
+  AutomationDeliver,
+  AutomationLimits,
+  AutomationRecipe,
+  AutomationSource,
+  AutomationTarget,
+  PreviewItem,
+  ProjectDeliveryPatch,
+} from "./automation-work.js";
+import {
   Automation,
   Client,
   ClientMirror,
@@ -83,6 +93,7 @@ export const UpdateProjectRequest = z.object({
   worktreeDir: WorktreeDir.optional(),
   ensureSessions: z.boolean().optional(),
   removeLanded: z.boolean().optional(),
+  delivery: ProjectDeliveryPatch.optional(),
 });
 export const AddCheckoutRequest = z.object({ hostId: z.string(), path: z.string().min(1) });
 
@@ -555,6 +566,11 @@ export const AutomationInput = z.object({
   missed: z.enum(["skip", "run_once"]).default("skip"),
   continuation: ContinuationPolicy.default({ enabled: false }),
   completion: CompletionPolicy.default({ checks: null, requireHumanReview: true }),
+  target: AutomationTarget.default(AUTOMATION_WORK_DEFAULTS.target),
+  source: AutomationSource.default(AUTOMATION_WORK_DEFAULTS.source),
+  recipe: AutomationRecipe.default(AUTOMATION_WORK_DEFAULTS.recipe),
+  deliver: AutomationDeliver.default(AUTOMATION_WORK_DEFAULTS.deliver),
+  limits: AutomationLimits.partial().default({}),
 });
 export type AutomationInput = z.infer<typeof AutomationInput>;
 
@@ -566,6 +582,9 @@ export const AutomationPreview = z.object({
   summary: z.string(),
   task: TaskTemplate,
   next: z.array(z.string()),
+  /** Automations that work through items: what a firing or check would take on now. */
+  items: z.array(PreviewItem).max(200).optional(),
+  errors: z.array(z.object({ projectName: z.string(), message: z.string() })).optional(),
 });
 export type AutomationPreview = z.infer<typeof AutomationPreview>;
 

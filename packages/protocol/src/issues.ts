@@ -32,6 +32,8 @@ export const RepoIssuesPageRequest = z
   .object({
     repository: GitHubRepository,
     after: RepoCursor.optional(),
+    /** Also read each issue's status, labels and author. */
+    detail: z.boolean().optional(),
   })
   .strict();
 export type RepoIssuesPageRequest = z.infer<typeof RepoIssuesPageRequest>;
@@ -191,6 +193,10 @@ export const SyncedIssue = z.object({
   board: IssueBoard.nullable(),
   parent: IssueParent.nullable().optional(),
   subIssues: IssueSubIssues.nullable().optional(),
+  /** The repository's own issue status; read only by detailed requests. */
+  status: z.string().max(200).nullable().optional(),
+  labels: z.array(z.string().max(100)).max(50).optional(),
+  author: z.string().max(100).nullable().optional(),
 });
 export type SyncedIssue = z.infer<typeof SyncedIssue>;
 

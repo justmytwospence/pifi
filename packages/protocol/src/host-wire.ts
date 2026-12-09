@@ -54,6 +54,8 @@ export const GIT_CONFLICTS_FEATURE = "gitConflicts.v1";
 export const SESSION_SPAWN_FEATURE = "sessionSpawn.v1";
 /** Host feature: the host answers `media.read` with a cached transcript image. */
 export const MEDIA_FEATURE = "media.v1";
+/** Host feature: the host answers `workspace.push` (push a worktree branch, never forced). */
+export const WORKSPACE_PUSH_FEATURE = "workspace.push.v1";
 /** A narrower diff: only uncommitted work, or one commit (full SHA) against its first parent. */
 export const DiffRev = z.string().regex(/^(uncommitted|[0-9a-f]{40})$/);
 export type DiffRev = z.infer<typeof DiffRev>;
@@ -271,6 +273,11 @@ export const HostCommand = z.discriminatedUnion("type", [
     worktreeDir: z.string().default(DEFAULT_WORKTREE_DIR),
   }),
   z.object({ type: z.literal("workspace.status"), path: z.string(), base: z.string().nullable() }),
+  z.object({
+    type: z.literal("workspace.push"),
+    path: z.string(),
+    branch: z.string().min(1).max(255),
+  }),
   z.object({
     type: z.literal("workspace.remove"),
     path: z.string(),
@@ -504,6 +511,13 @@ export const DiffFile = z.object({
   status: z.enum(["added", "modified", "deleted", "renamed", "untracked", "binary"]),
 });
 export type DiffFile = z.infer<typeof DiffFile>;
+
+/** `workspace.push` result: the pushed head. */
+export const WorkspacePushResult = z.object({
+  head: z.string().regex(/^[0-9a-f]{40}$/),
+  branch: z.string(),
+});
+export type WorkspacePushResult = z.infer<typeof WorkspacePushResult>;
 
 export const DiffResult = z.object({
   base: z.string(),

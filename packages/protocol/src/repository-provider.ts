@@ -1,5 +1,11 @@
 import type { CatalogAvailableInventory, CatalogRepository, CatalogSelection } from "./catalog.js";
-import type { GitHubLogs, GitHubMergeResult, GitHubViewResult } from "./github.js";
+import type {
+  CommitChecks,
+  CreatedPullRequest,
+  GitHubLogs,
+  GitHubMergeResult,
+  GitHubViewResult,
+} from "./github.js";
 import type {
   IssueDescriptionRequest,
   IssueDescriptionResult,
@@ -32,6 +38,20 @@ export interface DirectPrViewInput {
   repository: string;
   branch: string;
   headRepository?: string | null;
+}
+
+export interface DirectCreatePullRequestInput {
+  repository: string;
+  head: string;
+  base: string;
+  title: string;
+  body: string;
+  draft: boolean;
+}
+
+export interface DirectCommitChecksInput {
+  repository: string;
+  sha: string;
 }
 
 export interface DirectPrLogsInput {
@@ -81,6 +101,13 @@ export interface RepositoryProvider {
   releaseGrant(token: string): Promise<void>;
   disconnect(connectionId: string): Promise<void>;
   prView?(connectionId: string, input: DirectPrViewInput): Promise<GitHubViewResult>;
+  /** Open a pull request as the connected account. Never retried. */
+  createPullRequest?(
+    connectionId: string,
+    input: DirectCreatePullRequestInput,
+  ): Promise<CreatedPullRequest>;
+  /** The check rollup of one commit. */
+  commitChecks?(connectionId: string, input: DirectCommitChecksInput): Promise<CommitChecks>;
   prFailedLogs?(connectionId: string, input: DirectPrLogsInput): Promise<GitHubLogs>;
   prMerge?(connectionId: string, input: DirectPrMergeInput): Promise<GitHubMergeResult>;
   repoIssuesPage?(

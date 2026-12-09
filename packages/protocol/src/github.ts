@@ -170,6 +170,24 @@ export function githubIssueFromUrl(raw: string): GitHubIssue {
 }
 
 export const GitHubSha = z.string().regex(/^[0-9a-f]{40}$/);
+
+/** A pull request opened through the connection (`existing`: one was already open for the head). */
+export const CreatedPullRequest = z.object({
+  number: z.number().int().positive(),
+  url: z.string().url(),
+  draft: z.boolean(),
+  existing: z.boolean(),
+});
+export type CreatedPullRequest = z.infer<typeof CreatedPullRequest>;
+
+/** The check rollup of one commit. */
+export const CommitChecks = z.object({
+  state: z.enum(["pending", "pass", "fail", "none"]),
+  total: z.number().int().min(0),
+  failing: z.number().int().min(0),
+  url: z.string().url().nullable(),
+});
+export type CommitChecks = z.infer<typeof CommitChecks>;
 const prUrl = githubUrl.refine((s) => {
   try {
     const u = new URL(s);

@@ -2,6 +2,7 @@ export * from "./adapter-preview.js";
 export * from "./adapters.js";
 export * from "./agent-wire.js";
 export * from "./api.js";
+export * from "./automation-work.js";
 export * from "./backoff.js";
 export * from "./branches.js";
 export * from "./catalog.js";

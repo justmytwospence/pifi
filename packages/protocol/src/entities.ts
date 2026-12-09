@@ -1,4 +1,12 @@
 import { z } from "zod";
+import {
+  AutomationDeliver,
+  AutomationLimits,
+  AutomationRecipe,
+  AutomationSource,
+  AutomationTarget,
+  ProjectDelivery,
+} from "./automation-work.js";
 import { ContributionDescriptor } from "./contributions.js";
 import { GitHubIssue, HostGitHub, WorkspaceGitHub } from "./github.js";
 import { GitHubSource } from "./issues.js";
@@ -165,6 +173,8 @@ export const Project = z.object({
   ensureSessions: z.boolean().default(false),
   /** Archive sessions and remove a worktree (and its local branch) once its PR has merged. */
   removeLanded: z.boolean().default(false),
+  /** How far unattended work (automations) may go here, and how it is delivered. */
+  delivery: ProjectDelivery.optional(),
   createdAt: Iso,
   updatedAt: Iso,
 });
@@ -590,6 +600,8 @@ export const TaskOrigin = z.discriminatedUnion("kind", [
     automationId: Id,
     occurrenceId: Id,
     routine: z.boolean(),
+    /** The automation item this task works on. */
+    itemId: Id.optional(),
   }),
 ]);
 export type TaskOrigin = z.infer<typeof TaskOrigin>;
@@ -698,6 +710,10 @@ export const Automation = z.object({
   id: Id,
   name: z.string().min(1),
   enabled: z.boolean(),
+  /**
+   * COMPAT(automation-targets): the first target project, kept for web apps that read one
+   * project. Remove after 2027-06-01.
+   */
   projectId: Id,
   trigger: Trigger,
   filters: z.array(z.object({ path: z.string(), equals: z.string() })),
@@ -715,6 +731,15 @@ export const Automation = z.object({
   lastOutcome: z.string().nullable(),
   failureCount: z.number().int().min(0),
   webhookTokenSet: z.boolean(),
+  /** Where it works (absent: `projectId`). See docs/automations.md. */
+  target: AutomationTarget.optional(),
+  /** What work it takes on (absent: its task template). */
+  source: AutomationSource.optional(),
+  /** How each item runs (absent: one prompt). */
+  recipe: AutomationRecipe.optional(),
+  /** How far it asks to take each item (absent: local commits). */
+  deliver: AutomationDeliver.optional(),
+  limits: AutomationLimits.partial().optional(),
   createdAt: Iso,
   updatedAt: Iso,
 });
