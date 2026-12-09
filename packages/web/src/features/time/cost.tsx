@@ -1,29 +1,17 @@
 import type { LedgerSettingsView, LedgerSummary } from "@pifi/protocol";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { TextInput, toast } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { apiPut, errorMessage } from "../../sync/api";
 import { useHosts } from "../../sync/store";
-import { useLedgerSettings, useSummary } from "./api";
-import { bucketLabels, bucketTitle } from "./buckets";
-import { type Layer, TimeBars } from "./charts/TimeBars";
+import { useLedgerSettings } from "./api";
+import type { Layer } from "./charts/TimeBars";
 import { effortColor, effortLabel, effortRank, MODEL_COLORS } from "./colors";
-import { fmtHm, fmtPct, fmtTokens, fmtUsd, ratio } from "./format";
-import { fresh, Gate, NoHosts } from "./Gate";
-import { useTimeHover } from "./hover";
-import { attentionOf } from "./metric";
-import { BarCell, INK, Key, ProjectTile, Section, Stat, Stats, TABLE, TD, TH, TipRow } from "./ui";
-import { type TimeState, useGroupLabel } from "./useTime";
+import { fmtPct, fmtTokens, fmtUsd, ratio } from "./format";
+import { tokensOf } from "./metric";
+import { Section, TABLE, TD, TH } from "./ui";
 
-const TOP_MODELS = 5;
-export const tokensOf = (t: {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-}) => t.input + t.output + t.cacheRead + t.cacheWrite;
-export const cacheHit = (t: { cacheRead: number; input: number; cacheWrite: number }) =>
-  ratio(t.cacheRead, t.cacheRead + t.input + t.cacheWrite);
+export { cacheHit, tokensOf } from "./metric";
 
 /** The top `top` models by cost as layers, and the rest folded into one. */
 export function modelLayers(s: LedgerSummary, top: number): (Layer & { label: string })[] {
@@ -59,20 +47,25 @@ export function effortLayers(s: LedgerSummary): (Layer & { label: string })[] {
     }));
 }
 
-const MATRIX_MODELS = 6;
+const MATRIX_MODELS = 8;
 
-/** Models down, thinking levels across, API-equivalent cost in each cell. */
+/** Models down, thinking levels across, cost or tokens in each cell. */
 export function EffortMatrix({
   s,
+  measure,
   lit,
   onLit,
-  by,
+  onOpen,
+  actions,
 }: {
   s: LedgerSummary;
-  /** The model (`provider/model`) or level lit here and in the chart. */
+  measure: "cost" | "tokens";
+  /** The model (`provider/model`) lit here and in the map and chart. */
   lit: string | null;
   onLit: (key: string | null) => void;
-  by: "model" | "effort";
+  /** Select a model's row to open it in the map. */
+  onOpen?: (modelKey: string) => void;
+  actions?: ReactNode;
 }) {
   const rows = s.modelEfforts ?? [];
   const modelKeys = s.models.slice(0, MATRIX_MODELS).map((m) => `${m.provider}/${m.model}`);
@@ -97,21 +90,31 @@ export function EffortMatrix({
     add(`*|${r.thinking}`, r.apiCostUsd, tk);
     add("*|*", r.apiCostUsd, tk);
   }
+  // An older coordinator sends no levels: each model is then one row with its total.
+  if (rows.length === 0) {
+    s.models.forEach((m, i) => {
+      const row = i < MATRIX_MODELS ? `${m.provider}/${m.model}` : "other";
+      if (row === "other") hasOther = true;
+      const tk = tokensOf(m.tokens);
+      add(`${row}|*`, m.apiCostUsd, tk);
+      add("*|*", m.apiCostUsd, tk);
+    });
+  }
   const rowKeys = [...modelKeys, ...(hasOther ? ["other"] : [])];
   const rowLabel = (k: string) =>
     k === "other" ? "Other models" : k.split("/").slice(1).join("/");
-  const total = cell.get("*|*")?.cost ?? 0;
-  const maxCell = Math.max(
-    ...rowKeys.flatMap((r) => efforts.map((e) => cell.get(`${r}|${e}`)?.cost ?? 0)),
-    0,
-  );
-  const lightRow = (k: string) => by === "model" && lit === k;
-  const lightCol = (k: string) => by === "effort" && lit === k;
+  const value = (k: string) => {
+    const c = cell.get(k);
+    return measure === "cost" ? (c?.cost ?? 0) : (c?.tokens ?? 0);
+  };
+  const show = (v: number) => (measure === "cost" ? fmtUsd(v) : fmtTokens(v));
+  const total = value("*|*");
+  const maxCell = Math.max(...rowKeys.flatMap((r) => efforts.map((e) => value(`${r}|${e}`))), 0);
   return (
     <Section
-      title={"Model \u00d7 effort"}
-      hint="API-equivalent over the range"
-      className="max-h-64 border-t border-border"
+      title={"Models \u00d7 effort"}
+      hint={`by ${measure === "cost" ? "cost" : "tokens"}${onOpen ? " \u00b7 select a model to open it" : ""}`}
+      actions={actions}
       bodyClassName="overflow-auto px-0 pb-0"
     >
       <table className={TABLE} onPointerLeave={() => onLit(null)}>
@@ -119,7 +122,7 @@ export function EffortMatrix({
           <tr>
             <th className={TH}>Model</th>
             {efforts.map((e) => (
-              <th key={e} className={cn(TH, lightCol(e) && "bg-surface-2 text-text")}>
+              <th key={e} className={TH}>
                 {effortLabel(e)}
               </th>
             ))}
@@ -127,247 +130,56 @@ export function EffortMatrix({
           </tr>
         </thead>
         <tbody>
-          {rowKeys.map((r) => (
-            <tr key={r}>
-              <td className={cn(TD, "max-w-0 truncate", lightRow(r) && "bg-surface-2")}>
-                {rowLabel(r)}
-              </td>
-              {efforts.map((e) => {
-                const c = cell.get(`${r}|${e}`);
-                const cost = c?.cost ?? 0;
-                return (
-                  <td
-                    key={e}
-                    className={TD}
-                    title={`${rowLabel(r)} at ${effortLabel(e)}: ${fmtUsd(cost)}, ${fmtPct(ratio(cost, total))} of the range, ${fmtTokens(c?.tokens ?? 0)} tokens`}
-                    onPointerEnter={() => onLit(by === "model" ? r : e)}
-                    style={{
-                      background:
-                        cost > 0
-                          ? `color-mix(in oklab, var(--pifi-accent) ${Math.round(6 + (44 * cost) / maxCell)}%, transparent)`
-                          : undefined,
-                    }}
-                  >
-                    {cost > 0 ? fmtUsd(cost) : "\u2013"}
-                  </td>
-                );
-              })}
-              <td className={TD}>{fmtUsd(cell.get(`${r}|*`)?.cost ?? 0)}</td>
-            </tr>
-          ))}
+          {rowKeys.map((r) => {
+            const open = onOpen && r !== "other" ? () => onOpen(r) : undefined;
+            return (
+              <tr
+                key={r}
+                onPointerEnter={() => onLit(r === "other" ? null : r)}
+                onClick={open}
+                className={cn(
+                  "transition-opacity",
+                  open && "cursor-pointer",
+                  lit === r && "bg-surface-2",
+                  lit && lit !== r && "opacity-50",
+                )}
+              >
+                <td className={cn(TD, "max-w-0 truncate")}>{rowLabel(r)}</td>
+                {efforts.map((e) => {
+                  const c = cell.get(`${r}|${e}`);
+                  const v = value(`${r}|${e}`);
+                  return (
+                    <td
+                      key={e}
+                      className={TD}
+                      title={`${rowLabel(r)} at ${effortLabel(e)}: ${fmtUsd(c?.cost ?? 0)}, ${fmtTokens(c?.tokens ?? 0)} tokens, ${fmtPct(ratio(v, total))} of the range`}
+                      style={{
+                        background:
+                          v > 0
+                            ? `color-mix(in oklab, var(--pifi-accent) ${Math.round(6 + (44 * v) / maxCell)}%, transparent)`
+                            : undefined,
+                      }}
+                    >
+                      {v > 0 ? show(v) : "\u2013"}
+                    </td>
+                  );
+                })}
+                <td className={TD}>{show(value(`${r}|*`))}</td>
+              </tr>
+            );
+          })}
           <tr className="font-semibold">
             <td className={TD}>Total</td>
             {efforts.map((e) => (
               <td key={e} className={TD}>
-                {fmtUsd(cell.get(`*|${e}`)?.cost ?? 0)}
+                {show(value(`*|${e}`))}
               </td>
             ))}
-            <td className={TD}>{fmtUsd(total)}</td>
+            <td className={TD}>{show(total)}</td>
           </tr>
         </tbody>
       </table>
     </Section>
-  );
-}
-
-export function CostPage({ time }: { time: TimeState }) {
-  const all = useSummary(time.bounds, time.scopeId);
-  const one = useSummary(time.bounds, time.scopeId, time.project);
-  return (
-    <Gate res={all} label="cost">
-      {(s) => (
-        <CostBody all={s} s={time.project ? fresh(one, s) : s} time={time} reload={all.reload} />
-      )}
-    </Gate>
-  );
-}
-
-function CostBody({
-  all,
-  s,
-  time,
-  reload,
-}: {
-  all: LedgerSummary;
-  s: LedgerSummary;
-  time: TimeState;
-  reload: () => void;
-}) {
-  const label = useGroupLabel();
-  const hover = useTimeHover((h) => h.key);
-  const setHover = useTimeHover((h) => h.set);
-  const [bucket, setBucket] = useState<number | null>(null);
-  const t = s.totals;
-  const att = attentionOf(t, time.estimated);
-  const layers = useMemo(() => modelLayers(s, TOP_MODELS), [s]);
-  const efforts = useMemo(() => effortLayers(s), [s]);
-  const hasEffort = efforts.length > 0 && (s.modelEfforts?.length ?? 0) > 0;
-  const [pick, setPick] = useState<"model" | "effort">("model");
-  const [lit, setLit] = useState<string | null>(null);
-  const by = hasEffort ? pick : "model";
-  const shown = by === "effort" ? efforts : layers;
-  const { labels, every, until } = bucketLabels(time.kind, s.buckets);
-  if (all.coverage.reportingHostIds.length === 0) return <NoHosts />;
-  const name = time.project ? label(time.project) : null;
-  const maxCost = Math.max(...all.groups.map((g) => g.totals.apiCostUsd), 0);
-  const plan = s.subscription.reduce((n, p) => n + p.periodFeeUsd, 0);
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Stats>
-        <Stat
-          label={name ? `API-equivalent for ${name}` : "API-equivalent"}
-          value={fmtUsd(t.apiCostUsd)}
-          spark={s.buckets.map((b) => b.apiCostUsd)}
-          detail="every call at list price, whatever you pay"
-        />
-        <Stat
-          label="Subscription share"
-          value={plan > 0 ? fmtUsd(t.subscriptionCostUsd) : "\u2013"}
-          unit={plan > 0 ? `of ${fmtUsd(plan)}` : undefined}
-          detail={
-            plan > 0
-              ? "the plan fee for this range, split by usage"
-              : "set a monthly plan fee below"
-          }
-        />
-        <Stat
-          label="Tokens"
-          value={fmtTokens(tokensOf(t.tokens))}
-          detail={`${fmtTokens(t.tokens.output)} written by models`}
-        />
-        <Stat
-          label="Cache hit"
-          value={fmtPct(cacheHit(t.tokens))}
-          detail="of input read from the prompt cache"
-        />
-        <Stat
-          label="Per hour of you"
-          value={att > 0 ? fmtUsd(ratio(t.apiCostUsd, att / 3_600_000)) : "\u2013"}
-          unit="API-equivalent"
-          detail={`over ${fmtHm(att)} of attention`}
-        />
-      </Stats>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">
-          <Section
-            title={
-              hasEffort ? (
-                <span className="inline-flex items-center gap-2">
-                  Cost by
-                  <span className="inline-flex gap-0.5 rounded-lg bg-surface-2 p-0.5">
-                    {(["model", "effort"] as const).map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        aria-pressed={by === k}
-                        onClick={() => {
-                          setPick(k);
-                          setLit(null);
-                        }}
-                        className={cn(
-                          "rounded-md px-2 py-0.5 text-xs font-normal",
-                          by === k
-                            ? "bg-surface text-text shadow-sm"
-                            : "text-muted hover:text-text",
-                        )}
-                      >
-                        {k === "model" ? "Model" : "Effort"}
-                      </button>
-                    ))}
-                  </span>
-                </span>
-              ) : (
-                "Cost by model"
-              )
-            }
-            hint={`API-equivalent, ${time.kind === "day" ? "per hour" : "per day"}${name ? `, ${name}` : ""}`}
-            actions={shown.map((l) => (
-              <Key key={l.key} color={l.color}>
-                {l.label}
-              </Key>
-            ))}
-          >
-            <TimeBars
-              labels={labels}
-              every={every}
-              until={until}
-              layers={shown}
-              highlight={lit ? shown.filter((l) => l.key === lit) : null}
-              format={(v) => (v >= 10 ? `$${Math.round(v)}` : `$${v.toFixed(v === 0 ? 0 : 1)}`)}
-              hovered={bucket}
-              onHover={setBucket}
-              tip={(i) => (
-                <>
-                  <div className="mb-1 font-semibold">
-                    {bucketTitle(time.kind, s.buckets[i]!.from)}
-                  </div>
-                  <TipRow label="Total" value={fmtUsd(s.buckets[i]!.apiCostUsd)} strong />
-                  {shown
-                    .filter((l) => (l.values[i] ?? 0) > 0)
-                    .map((l) => (
-                      <TipRow
-                        key={l.key}
-                        color={l.color}
-                        label={l.label}
-                        value={fmtUsd(l.values[i] ?? 0)}
-                      />
-                    ))}
-                </>
-              )}
-            />
-          </Section>
-          {hasEffort ? <EffortMatrix s={s} lit={lit} onLit={setLit} by={by} /> : null}
-        </div>
-        <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto] border-l border-border">
-          <Section title="By project" bodyClassName="overflow-y-auto px-0 pb-0">
-            <table className={TABLE}>
-              <thead>
-                <tr>
-                  <th className={TH}>Project</th>
-                  <th className={TH}>API-equivalent</th>
-                  <th className={TH}>Subscription</th>
-                  <th className={TH}>Tokens</th>
-                  <th className={TH}>Cache hit</th>
-                </tr>
-              </thead>
-              <tbody onPointerLeave={() => setHover(null)}>
-                {[...all.groups]
-                  .sort((a, b) => b.totals.apiCostUsd - a.totals.apiCostUsd)
-                  .map((g) => (
-                    <tr
-                      key={g.key}
-                      onPointerEnter={() => setHover(g.key)}
-                      onClick={() => time.focus(g.key)}
-                      className={cn(
-                        "cursor-pointer",
-                        (hover === g.key || time.project === g.key) && "bg-surface-2",
-                      )}
-                    >
-                      <td className={cn(TD, "w-full max-w-0 truncate")}>
-                        <ProjectTile id={g.key} name={label(g.key)} className="mr-2" />
-                        <button type="button" title={`Focus every view on ${label(g.key)}`}>
-                          {label(g.key)}
-                        </button>
-                      </td>
-                      <td className={TD}>
-                        <BarCell value={g.totals.apiCostUsd} max={maxCost} color={INK.agents}>
-                          {fmtUsd(g.totals.apiCostUsd)}
-                        </BarCell>
-                      </td>
-                      <td className={TD}>
-                        {plan > 0 ? fmtUsd(g.totals.subscriptionCostUsd) : "\u2013"}
-                      </td>
-                      <td className={TD}>{fmtTokens(tokensOf(g.totals.tokens))}</td>
-                      <td className={TD}>{fmtPct(cacheHit(g.totals.tokens))}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </Section>
-          <Plans s={all} reload={reload} />
-        </div>
-      </div>
-    </div>
   );
 }
 

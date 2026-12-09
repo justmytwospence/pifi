@@ -71,6 +71,8 @@ export interface TreeLeaf {
   value: number;
   /** The part of `value` that is estimated, drawn lighter. */
   soft: number;
+  /** Its own color, where a leaf is not a shade of its group's. */
+  color?: string;
 }
 
 export interface TreeGroup {
@@ -98,6 +100,8 @@ export type Tile = Box & {
   head: number;
   /** The leaf's value against its group's largest leaf, for its shade. */
   weight: number;
+  /** A leaf's own color, if it has one. */
+  color?: string;
 };
 
 /** Leaves smaller than this many square pixels fold into their group's rest tile. */
@@ -108,6 +112,8 @@ const HEAD = 20;
 function leafTiles(g: TreeGroup, box: Box): Tile[] {
   if (box.w < 6 || box.h < 6) return [];
   const sorted = [...g.leaves].filter((l) => l.value > 0).sort((a, b) => b.value - a.value);
+  // Nothing to split the group by (its parts are not known, or not loaded): the group stands alone.
+  if (sorted.length === 0) return [];
   const listed = sorted.reduce((n, l) => n + l.value, 0);
   const total = Math.max(g.value, listed);
   if (!(total > 0)) return [];

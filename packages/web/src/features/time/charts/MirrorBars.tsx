@@ -21,6 +21,7 @@ export function MirrorBars({
   upName,
   downName,
   format,
+  formatDown,
   hovered,
   onHover,
   pinned,
@@ -40,6 +41,8 @@ export function MirrorBars({
   upName: string;
   downName: string;
   format: (v: number) => string;
+  /** Tick labels of the lower half; defaults to `format`. */
+  formatDown?: (v: number) => string;
   hovered: number | null;
   onHover: (i: number | null) => void;
   pinned: number | null;
@@ -50,7 +53,7 @@ export function MirrorBars({
   return (
     <Sized>
       {(W, H) => {
-        const L = 40;
+        const L = 48;
         const B = 18;
         const T = 4;
         const half = (H - T - B - 2) / 2;
@@ -60,8 +63,13 @@ export function MirrorBars({
           labels.map((_, i) => ls.reduce((s, l) => s + (l.values[i] ?? 0), 0));
         // Fine steps keep each half's scale close to its own largest bar.
         const count = Math.max(2, Math.min(5, Math.floor(half / 26)));
-        const upTicks = niceTicks(Math.max(...tot(up), 0), count);
-        const downTicks = niceTicks(Math.max(...tot(down), 0), count);
+        // A half with nothing in it gets no scale, rather than a made-up one.
+        const ticksFor = (ls: Layer[]) => {
+          const max = Math.max(...tot(ls), 0);
+          return max > 0 ? niceTicks(max, count) : [0];
+        };
+        const upTicks = ticksFor(up);
+        const downTicks = ticksFor(down);
         const upMax = upTicks[upTicks.length - 1] || 1;
         const downMax = downTicks[downTicks.length - 1] || 1;
         const slot = (W - L - 4) / Math.max(1, n);
@@ -177,7 +185,7 @@ export function MirrorBars({
                       strokeDasharray="2 3"
                     />
                     <text x={L - 6} y={y + 3} textAnchor="end" className="fill-subtle text-[10px]">
-                      {format(t)}
+                      {(formatDown ?? format)(t)}
                     </text>
                   </g>
                 );

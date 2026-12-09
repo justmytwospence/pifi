@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { useSyncStore } from "../../sync/store";
 import { useSelectedScope } from "../scopes/selection";
-import { parseMetric } from "./metric";
+import { type Grouping, parseMetric } from "./metric";
 import { boundsFor, parseDay, RANGES, type RangeKind, startOfDay, stripFor } from "./range";
 
 /** The Time page's controls, kept in the URL so a view can be linked and survives a reload. */
@@ -18,6 +18,9 @@ export function useTimeState() {
   const project = params.get("p");
   // What the Overview's map is sized by and its tables sorted by.
   const metric = parseMetric(params.get("by"));
+  // What the map groups by, and the model opened in it.
+  const grouping: Grouping = params.get("g") === "model" ? "model" : "project";
+  const zoomModel = params.get("zm");
   // The Timeline's dial shows the seven days as rings, or the selected day alone.
   const dialDay = params.get("w") === "day";
   const dayParam = params.get("day");
@@ -53,6 +56,8 @@ export function useTimeState() {
     estimated,
     project,
     metric,
+    grouping,
+    zoomModel,
     dialDay,
     focus,
     day,

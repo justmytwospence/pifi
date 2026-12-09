@@ -85,4 +85,12 @@ describe("layoutTree", () => {
       240_000,
     );
   });
+
+  it("carries a leaf color to its tile", () => {
+    const g = group("a", 10, [6, 4]);
+    g.leaves[0]!.color = "blue";
+    const tiles = layoutTree([g], 600, 400, null);
+    expect(tiles.find((t) => t.id === "s:a0")!.color).toBe("blue");
+    expect(tiles.find((t) => t.id === "s:a1")!.color).toBeUndefined();
+  });
 });

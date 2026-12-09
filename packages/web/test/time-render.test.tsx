@@ -4,6 +4,8 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { projectInitials } from "../src/components/ui/ProjectAvatar";
 import { BreakdownBody } from "../src/features/time/Breakdown";
+import { modelGroups } from "../src/features/time/breakdownModels";
+import { moneySeries } from "../src/features/time/breakdownSeries";
 import { EffortMatrix, effortLayers, modelLayers } from "../src/features/time/cost";
 import { NoHosts } from "../src/features/time/Gate";
 import { OverviewMobileBody } from "../src/features/time/mobile/OverviewMobile";
@@ -58,10 +60,24 @@ const summary = (hosts: string[]): LedgerSummary => ({
   }),
   previous: totals({ attentionMs: 19 * H }),
   groups: [
-    { key: "p1", totals: totals({ attentionMs: 8 * H, agentMs: 38 * H, apiCostUsd: 171 }) },
+    {
+      key: "p1",
+      totals: totals({
+        attentionMs: 8 * H,
+        agentMs: 38 * H,
+        apiCostUsd: 171,
+        tokens: { input: 10, output: 10, cacheRead: 80, cacheWrite: 0 },
+      }),
+    },
     {
       key: "p2",
-      totals: totals({ attentionMs: 2 * H, agentMs: 9 * H, apiCostUsd: 27, contendedWaitMs: H }),
+      totals: totals({
+        attentionMs: 2 * H,
+        agentMs: 9 * H,
+        apiCostUsd: 27,
+        contendedWaitMs: H,
+        tokens: { input: 500, output: 500, cacheRead: 0, cacheWrite: 0 },
+      }),
     },
   ],
   buckets: [],
@@ -76,6 +92,8 @@ const summary = (hosts: string[]): LedgerSummary => ({
 const time = (over: Partial<TimeState> = {}): TimeState =>
   ({
     metric: "attention",
+    grouping: "project",
+    zoomModel: null,
     kind: "week",
     anchor: new Date(2026, 0, 5),
     estimated: true,
@@ -98,7 +116,7 @@ const render = (hosts: string[], over: Partial<TimeState> = {}) =>
   );
 
 describe("Time breakdown", () => {
-  it("shows the five headline numbers and one row per project", () => {
+  it("shows the six headline numbers and one row per project", () => {
     const html = render(["h1"]);
     expect(html).toContain("21h 40m");
     expect(html).toContain("96h");
@@ -110,6 +128,7 @@ describe("Time breakdown", () => {
     expect(html).toContain("pifi");
     expect(html).toContain("homelab");
     expect(html).toContain("Wall-clock");
+    expect(html).toContain("Tokens");
   });
 
   it("sorts the projects by the metric picked on the headline numbers", () => {
@@ -120,6 +139,21 @@ describe("Time breakdown", () => {
     expect(rows(html)).toEqual(["homelab", "pifi"]);
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("Where it went");
+    const byTokens = render(["h1"], { metric: "tokens" } as Partial<TimeState>);
+    expect(rows(byTokens)).toEqual(["homelab", "pifi"]);
+  });
+
+  it("disables Model for time measures and keeps the projects table", () => {
+    const html = render(["h1"], { grouping: "model" } as Partial<TimeState>);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Model<\/button>/);
+    expect((html.match(/<tr/g) ?? []).length).toBe(3);
+    expect(html).toContain("Focus every view on");
+  });
+
+  it("shows the model matrix when grouping by model", () => {
+    const html = render(["h1"], { metric: "cost", grouping: "model" } as Partial<TimeState>);
+    expect(html).toContain("Models \u00d7 effort");
+    expect(html).not.toContain("Focus every view on");
   });
 
   it("explains that no host reports yet", () => {
@@ -216,12 +250,51 @@ describe("Cost by effort", () => {
       modelEfforts: [row("m1", "high", 3), row("m1", "low", 1), row("m2", "high", 2)],
     };
     const html = renderToStaticMarkup(
-      <EffortMatrix s={s} lit={null} onLit={() => {}} by="model" />,
+      <EffortMatrix s={s} measure="cost" lit={null} onLit={() => {}} />,
     );
-    expect(html).toContain("Model \u00d7 effort");
+    expect(html).toContain("Models \u00d7 effort");
     for (const t of ["$3.00", "$1.00", "$2.00", "$4.00", "$6.00", "Low", "High", "m1", "m2"]) {
       expect(html).toContain(t);
     }
+  });
+
+  const money = (): LedgerSummary => ({
+    ...summary(["h1"]),
+    models: [
+      { provider: "a", model: "m1", apiCostUsd: 4, tokens },
+      { provider: "a", model: "m2", apiCostUsd: 2, tokens },
+    ],
+    modelEfforts: [
+      { provider: "a", model: "m1", thinking: "high", apiCostUsd: 3, calls: 1, tokens },
+      { provider: "a", model: "m1", thinking: "low", apiCostUsd: 1, calls: 1, tokens },
+      { provider: "a", model: "m2", thinking: "high", apiCostUsd: 2, calls: 1, tokens },
+    ],
+    buckets: [
+      {
+        ...bucket({}),
+        costByModel: { "a/m1": 4, "a/m2": 2 },
+        apiCostUsd: 6,
+        tokens: { input: 1, output: 1, cacheRead: 8, cacheWrite: 0 },
+      },
+    ],
+  });
+
+  it("pairs cost with tokens in the daily chart", () => {
+    const d = moneySeries(money(), { grouping: "project", lit: null, litColor: null });
+    expect(d.up[0]!.values).toEqual([6]);
+    expect(d.down[0]!.values).toEqual([10]);
+    expect(d.downCore!.values).toEqual([8]);
+    const m = moneySeries(money(), { grouping: "model", lit: null, litColor: null });
+    expect(m.up.map((l) => l.key)).toEqual(["a/m1", "a/m2"]);
+  });
+
+  it("groups by model and effort", () => {
+    const g = modelGroups(money(), "cost");
+    expect(g.map((x) => x.key)).toEqual(["a/m1", "a/m2"]);
+    expect(g.map((x) => x.value)).toEqual([4, 2]);
+    expect(g[0]!.leaves.map((l) => l.key)).toEqual(["a/m1|high", "a/m1|low"]);
+    expect(g[0]!.leaves[0]!.color).toMatch(/^hsl/);
+    expect(modelGroups(money(), "tokens").map((x) => x.value)).toEqual([2, 2]);
   });
 });
 

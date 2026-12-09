@@ -59,9 +59,14 @@ function timelineRequest(from: Date, to: Date, scope: string | null): Request<Le
   };
 }
 
-export function useSummary(bounds: Date[], scope: string | null, project: string | null = null) {
+export function useSummary(
+  bounds: Date[],
+  scope: string | null,
+  project: string | null = null,
+  enabled = true,
+) {
   const r = summaryRequest(bounds, scope, project);
-  return useResource<LedgerSummary>(r.key, r.fetch, CACHED);
+  return useResource<LedgerSummary>(enabled ? r.key : null, r.fetch, CACHED);
 }
 
 export function useWaiting(bounds: Date[], scope: string | null, project: string | null = null) {

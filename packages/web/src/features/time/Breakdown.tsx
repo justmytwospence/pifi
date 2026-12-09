@@ -2,27 +2,34 @@ import type { LedgerSessionRow, LedgerSummary } from "@pifi/protocol";
 import { ArrowLeft, ChevronRight, ExternalLink, GanttChart, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { Button, Popover } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { useLedgerSessions, useRangeSessions, useSummary } from "./api";
+import { modelAmounts, modelColor, modelGroups, modelLabel } from "./breakdownModels";
+import { CACHE_INK, COST_INK, moneySeries, timeSeries, WALL_INK } from "./breakdownSeries";
 import { bucketLabels, bucketTitle } from "./buckets";
 import { MirrorBars } from "./charts/MirrorBars";
 import type { Tile, TreeGroup } from "./charts/squarify";
-import type { Layer } from "./charts/TimeBars";
 import { Treemap } from "./charts/Treemap";
 import { groupColor } from "./colors";
+import { EffortMatrix, Plans } from "./cost";
 import { useFlip } from "./flip";
-import { fmtDelta, fmtHm, fmtLeverage, fmtPct, fmtUsd, fmtX, ratio } from "./format";
-import { Gate, NoHosts } from "./Gate";
+import { fmtDelta, fmtHm, fmtLeverage, fmtPct, fmtTokens, fmtUsd, fmtX, ratio } from "./format";
+import { fresh, Gate, NoHosts } from "./Gate";
 import { useTimeHover } from "./hover";
 import {
   type Amounts,
   addAmounts,
   attentionOf,
+  cacheHit,
   fmtMetric,
+  type Grouping,
+  isMoney,
   METRIC_NAME,
   type Metric,
   metricOf,
   softOf,
+  tokensOf,
   ZERO,
 } from "./metric";
 import { dayKey } from "./range";
@@ -43,20 +50,21 @@ import {
 import { type TimeState, useGroupLabel, useHostName } from "./useTime";
 
 const sum = (rec: Record<string, number>) => Object.values(rec).reduce((n, v) => n + v, 0);
-/** Agent wall-clock, drawn inside the agent-hours bars. */
-const WALL_INK = "color-mix(in oklab, var(--pifi-text) 92%, transparent)";
 const groupOf = (r: { projectId: string | null }) => r.projectId ?? "unassigned";
 /** The key for estimated attention in the map: a tile's color, then the same washed out. */
 const SOFT_KEY =
   "linear-gradient(to bottom, var(--pifi-muted) 50%, color-mix(in oklab, var(--pifi-muted) 40%, transparent) 50%)";
 
 interface Readout {
-  kind: "range" | "project" | "session" | "bucket";
+  kind: "range" | "project" | "session" | "bucket" | "model";
   /** What the numbers are for; null for the whole range. */
   name: string | null;
-  att: number;
-  agentMs: number;
+  att: number | null;
+  agentMs: number | null;
   wallMs: number | null;
+  tokens: number | null;
+  /** Cache reads as a share of input; null where it is not known. */
+  cacheHit: number | null;
   /** Null where the data does not split it this finely. */
   waitMs: number | null;
   awayMs: number | null;
@@ -72,12 +80,20 @@ export function Breakdown({ time }: { time: TimeState }) {
   const res = useSummary(time.bounds, time.scopeId);
   return (
     <Gate res={res} label="time">
-      {(s) => <BreakdownBody s={s} time={time} />}
+      {(s) => <BreakdownBody s={s} time={time} reload={res.reload} />}
     </Gate>
   );
 }
 
-export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }) {
+export function BreakdownBody({
+  s,
+  time,
+  reload = () => {},
+}: {
+  s: LedgerSummary;
+  time: TimeState;
+  reload?: () => void;
+}) {
   const label = useGroupLabel();
   const hostName = useHostName();
   const navigate = useNavigate();
@@ -90,6 +106,10 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
   const [rowHover, setRowHover] = useState<string | null>(null);
   const litSession = tile?.kind === "leaf" ? tile.key : rowHover;
   const metric: Metric = time.metric ?? "attention";
+  const money = isMoney(metric);
+  // Only cost and tokens are split by model; the others always group by project.
+  const grouping: Grouping = money ? (time.grouping ?? "project") : "project";
+  const byModel = grouping === "model";
   const est = time.estimated;
   const setMetric = (m: Metric) => time.set({ by: m === "attention" ? null : m });
   // A bucket pinned from the bars narrows the map to it; a new range lets it go.
@@ -111,56 +131,38 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
   const att = attentionOf(t, est);
   const all = attentionOf(s.totals, est);
   const unit = time.kind === "day" ? 60_000 : 3_600_000;
-  const fmtAxis = (v: number) =>
-    time.kind === "day" ? `${Math.round(v)}m` : `${Number(v.toFixed(1))}h`;
   const { labels, every, until } = bucketLabels(time.kind, s.buckets);
 
-  const charts = useMemo(() => {
-    const measured = s.buckets.map((b) => sum(b.attentionMs) / unit);
-    const soft = s.buckets.map((b) => (est ? sum(b.estimatedAttentionMs) / unit : 0));
-    const agents = s.buckets.map((b) => b.agentMs / unit);
-    const you: Layer[] = [
-      { key: "measured", color: INK.you, values: measured },
-      { key: "estimated", color: INK.youSoft, values: soft },
-    ];
-    const ag: Layer[] = [{ key: "agents", color: INK.agents, values: agents }];
-    // Older coordinators do not send wall-clock per bucket; then there is no core to draw.
-    const hasWall = s.buckets.some((b) => b.agentWallMs !== undefined);
-    const wall: Layer | null = hasWall
-      ? { key: "wall", color: WALL_INK, values: s.buckets.map((b) => (b.agentWallMs ?? 0) / unit) }
-      : null;
-    return { you, ag, wall };
-  }, [s, unit, est]);
-  const overlay = useMemo(() => {
-    if (!lit) return null;
-    const color = groupColor(lit, label(lit));
-    return {
-      you: [
-        {
-          key: "g",
-          color,
-          values: s.buckets.map(
-            (b) =>
-              ((b.attentionMs[lit] ?? 0) + (est ? (b.estimatedAttentionMs[lit] ?? 0) : 0)) / unit,
-          ),
-        },
-      ],
-      ag: [
-        {
-          key: "g",
-          color: charts.wall ? `color-mix(in oklab, ${color} 50%, transparent)` : color,
-          values: s.buckets.map((b) => (b.agentMsByGroup[lit] ?? 0) / unit),
-        },
-      ],
-      wall: charts.wall
-        ? {
-            key: "gw",
-            color,
-            values: s.buckets.map((b) => (b.agentWallMsByGroup?.[lit] ?? 0) / unit),
-          }
-        : null,
-    };
-  }, [lit, s, unit, est, label, charts.wall]);
+  // Model grouping reads summaries that are narrowed to the focused project and the pinned day.
+  const pinBounds = useMemo(
+    () => (pinned ? [new Date(pinned.from), new Date(pinned.to)] : time.bounds),
+    [pinned, time.bounds],
+  );
+  const projectSummary = useSummary(
+    time.bounds,
+    time.scopeId,
+    time.project,
+    byModel && !!time.project,
+  );
+  const pinSummary = useSummary(pinBounds, time.scopeId, time.project, byModel && pinned !== null);
+  const chartSrc = !byModel || !time.project ? s : fresh(projectSummary, s);
+  const mapSrc: LedgerSummary | null = !byModel
+    ? s
+    : pinned
+      ? pinSummary.data && !pinSummary.stale && !pinSummary.error
+        ? pinSummary.data
+        : null
+      : chartSrc;
+  // A lit project keeps its color; a lit model has the color its tile has.
+  const litColor = lit ? (byModel ? modelColor(chartSrc, lit) : groupColor(lit, label(lit))) : null;
+  const ts = useMemo(
+    () => timeSeries(s, { unit, est, lit: money ? null : lit, litColor, kind: time.kind }),
+    [s, unit, est, money, lit, litColor, time.kind],
+  );
+  const daily = useMemo(
+    () => (money ? moneySeries(chartSrc, { grouping, lit, litColor }) : ts),
+    [money, ts, chartSrc, grouping, lit, litColor],
+  );
 
   // The map's numbers: projects over the range, or over the pinned bucket, and their sessions.
   const map = useMemo(() => {
@@ -186,10 +188,15 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         estimatedAttentionMs: pinned.estimatedAttentionMs[g.key] ?? 0,
         agentMs: pinned.agentMsByGroup[g.key] ?? 0,
         contendedWaitMs: fromRows.contendedWaitMs,
-        apiCostUsd: fromRows.apiCostUsd,
+        apiCostUsd: pinned.costByGroup?.[g.key] ?? fromRows.apiCostUsd,
+        // A day only counts tokens as one total per project: all of it goes in `input`.
+        tokens:
+          pinned.tokensByGroup?.[g.key] !== undefined
+            ? { input: pinned.tokensByGroup[g.key]!, output: 0, cacheRead: 0, cacheWrite: 0 }
+            : fromRows.tokens,
       });
     }
-    const groups: TreeGroup[] = s.groups.map((g) => {
+    const projectGroups: TreeGroup[] = s.groups.map((g) => {
       const a = amounts.get(g.key)!;
       const n = label(g.key);
       return {
@@ -208,6 +215,11 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
     });
     const sessions = new Map<string, LedgerSessionRow>();
     for (const rs of byGroup.values()) for (const r of rs) sessions.set(r.sessionKey, r);
+    const groups = byModel
+      ? mapSrc
+        ? modelGroups(mapSrc, metric === "tokens" ? "tokens" : "cost")
+        : []
+      : projectGroups;
     return { groups, amounts, byGroup, sessions };
   }, [
     allRes.data,
@@ -220,6 +232,8 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
     est,
     label,
     time.project,
+    byModel,
+    mapSrc,
   ]);
 
   // The table follows the chosen metric, over the whole range.
@@ -235,7 +249,41 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
 
   if (s.coverage.reportingHostIds.length === 0) return <NoHosts />;
 
+  const moneyTip = (i: number) => {
+    const b = chartSrc.buckets[i] ?? s.buckets[i]!;
+    const models = Object.entries(b.costByModel)
+      .filter(([, v]) => v > 0)
+      .sort((x, y) => y[1] - x[1]);
+    return (
+      <>
+        <div className="mb-1 font-semibold">{bucketTitle(time.kind, b.from)}</div>
+        <TipRow color={COST_INK} label="Cost" value={fmtUsd(b.apiCostUsd)} strong />
+        {models.slice(0, 5).map(([k, v]) => (
+          <TipRow key={k} label={modelLabel(k)} value={fmtUsd(v)} />
+        ))}
+        {models.length > 5 ? <TipRow label={`${models.length - 5} more`} value="" /> : null}
+        <div className="my-1 border-t border-border" />
+        <TipRow
+          color={INK.agents}
+          label="Tokens"
+          value={b.tokens ? fmtTokens(tokensOf(b.tokens)) : "\u2013"}
+          strong
+        />
+        {b.tokens ? (
+          <TipRow
+            color={CACHE_INK}
+            label={`Cache reads (${fmtPct(cacheHit(b.tokens))} hit)`}
+            value={fmtTokens(b.tokens.cacheRead)}
+          />
+        ) : null}
+        <div className="mt-1 text-subtle">
+          {pin === i ? "Click to unpin the map" : "Click to pin the map to it"}
+        </div>
+      </>
+    );
+  };
   const tip = (i: number) => {
+    if (money) return moneyTip(i);
     const b = s.buckets[i]!;
     const per = Object.keys({ ...b.attentionMs, ...b.estimatedAttentionMs })
       .map((k) => ({
@@ -306,11 +354,44 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         {row(null, "Leverage", fmtLeverage(a.agentMs, attn))}
         {row("waiting", "Waiting on you", fmtHm(a.contendedWaitMs), INK.wait)}
         {row("cost", "Cost", fmtUsd(a.apiCostUsd))}
+        {a.tokens ? row("tokens", "Tokens", fmtTokens(tokensOf(a.tokens))) : null}
       </>
     );
   };
   const tileTip = (tile: Tile): ReactNode => {
     const g = tile.group;
+    if (byModel) {
+      const a = mapSrc ? modelAmounts(mapSrc, tile.kind === "leaf" ? tile.key : g) : null;
+      if (tile.kind === "rest") {
+        return (
+          <>
+            <div className="mb-1 font-semibold">Smaller effort levels</div>
+            <TipRow label={METRIC_NAME[metric]} value={fmtMetric(metric, tile.value)} strong />
+          </>
+        );
+      }
+      if (!a) return null;
+      const whole = map.groups.reduce((n, x) => n + x.value, 0);
+      return (
+        <>
+          <div className="mb-1 flex items-baseline gap-2 font-semibold">
+            <span className="truncate">{a.label}</span>
+            {tile.kind === "group" ? (
+              <span className="ml-auto font-normal text-subtle">
+                {fmtPct(ratio(tile.value, whole))} of {METRIC_NAME[metric].toLowerCase()}
+              </span>
+            ) : null}
+          </div>
+          <TipRow label="Cost" value={fmtUsd(a.cost)} strong={metric === "cost"} />
+          <TipRow label="Tokens" value={fmtTokens(a.tokens)} strong={metric === "tokens"} />
+          <TipRow label="Cache hit" value={fmtPct(a.cacheHit)} />
+          {a.calls > 0 ? <TipRow label="Calls" value={String(a.calls)} /> : null}
+          {tile.kind === "group" && !time.zoomModel ? (
+            <div className="mt-1 text-subtle">Click to open {a.label}</div>
+          ) : null}
+        </>
+      );
+    }
     const name = label(g);
     if (tile.kind === "leaf") {
       const r = map.sessions.get(tile.key);
@@ -439,8 +520,8 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
     ag: s.buckets.map((b) => (b.agentMsByGroup[g] ?? 0) / unit),
   });
   const rangeSpark = {
-    att: charts.you[0]!.values.map((v, i) => v + charts.you[1]!.values[i]!),
-    ag: charts.ag[0]!.values,
+    att: ts.up[0]!.values.map((v, i) => v + ts.up[1]!.values[i]!),
+    ag: ts.down[0]!.values,
   };
   const ro: Readout = (() => {
     const row = litSession ? map.sessions.get(litSession) : undefined;
@@ -457,6 +538,8 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         att: a,
         agentMs: row.agentMs,
         wallMs: null,
+        tokens: row.tokens ? tokensOf(row.tokens) : null,
+        cacheHit: row.tokens ? cacheHit(row.tokens) : null,
         waitMs: row.contendedWaitMs,
         awayMs: row.awayWaitMs,
         cost: row.apiCostUsd,
@@ -482,9 +565,11 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         att: a,
         agentMs,
         wallMs,
+        tokens: p ? (b.tokensByGroup?.[p] ?? null) : b.tokens ? tokensOf(b.tokens) : null,
+        cacheHit: p || !b.tokens ? null : cacheHit(b.tokens),
         waitMs: p ? null : b.contendedWaitMs,
         awayMs: null,
-        cost: p ? null : b.apiCostUsd,
+        cost: p ? (b.costByGroup?.[p] ?? null) : b.apiCostUsd,
         sub: null,
         attSpark: undefined,
         agSpark: undefined,
@@ -492,7 +577,30 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         agDetail: wallMs !== null ? `${fmtHm(wallMs)} wall-clock` : undefined,
       };
     }
-    const g = (tile ? tile.group : hover) ?? null;
+    if (byModel && mapSrc) {
+      const key = tile ? (tile.kind === "leaf" ? tile.key : tile.group) : hover;
+      const m = key ? modelAmounts(mapSrc, key) : null;
+      if (m) {
+        return {
+          kind: "model",
+          name: m.label,
+          att: null,
+          agentMs: null,
+          wallMs: null,
+          tokens: m.tokens,
+          cacheHit: m.cacheHit,
+          waitMs: null,
+          awayMs: null,
+          cost: m.cost,
+          sub: null,
+          attSpark: undefined,
+          agSpark: undefined,
+          attDetail: "not split by model",
+          agDetail: "not split by model",
+        };
+      }
+    }
+    const g = byModel ? null : ((tile ? tile.group : hover) ?? null);
     const subject = g !== null ? s.groups.find((x) => x.key === g) : focused;
     if (subject) {
       const k = subject.key;
@@ -507,6 +615,12 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         att: a,
         agentMs: amounts.agentMs,
         wallMs,
+        tokens: pinned
+          ? (pinned.tokensByGroup?.[k] ?? null)
+          : tt.tokens
+            ? tokensOf(tt.tokens)
+            : null,
+        cacheHit: pinned ? null : cacheHit(tt.tokens),
         waitMs: amounts.contendedWaitMs,
         awayMs: pinned ? null : tt.awayWaitMs,
         cost: amounts.apiCostUsd,
@@ -528,6 +642,8 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
       att: all,
       agentMs: tt.agentMs,
       wallMs: tt.agentWallMs,
+      tokens: tokensOf(tt.tokens),
+      cacheHit: cacheHit(tt.tokens),
       waitMs: tt.contendedWaitMs,
       awayMs: tt.awayWaitMs,
       cost: tt.apiCostUsd,
@@ -556,7 +672,7 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
       <Stats>
         <Stat
           label={named("Attention")}
-          value={fmtHm(ro.att)}
+          value={ro.att === null ? "\u2013" : fmtHm(ro.att)}
           color={INK.you}
           selected={metric === "attention"}
           onSelect={() => setMetric("attention")}
@@ -565,8 +681,12 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         />
         <Stat
           label={named("Agent-hours")}
-          value={fmtHm(ro.agentMs)}
-          unit={ro.wallMs ? `${fmtX(ratio(ro.agentMs, ro.wallMs))} parallel` : undefined}
+          value={ro.agentMs === null ? "\u2013" : fmtHm(ro.agentMs)}
+          unit={
+            ro.wallMs && ro.agentMs !== null
+              ? `${fmtX(ratio(ro.agentMs, ro.wallMs))} parallel`
+              : undefined
+          }
           color={INK.agents}
           selected={metric === "agents"}
           onSelect={() => setMetric("agents")}
@@ -575,8 +695,14 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         />
         <Stat
           label={named("Leverage")}
-          value={fmtLeverage(ro.agentMs, ro.att)}
-          detail="agent-hours per hour of your attention"
+          value={
+            ro.agentMs === null || ro.att === null ? "\u2013" : fmtLeverage(ro.agentMs, ro.att)
+          }
+          detail={`agent-hours per hour of your attention${
+            ro.att && ro.cost
+              ? ` \u00b7 ${fmtUsd(ro.cost / (ro.att / 3_600_000))} per hour of you`
+              : ""
+          }`}
         />
         <Stat
           label={named("Waiting on you")}
@@ -604,8 +730,22 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
               : ro.sub
                 ? `${fmtUsd(ro.sub)} subscription share`
                 : ro.kind === "range"
-                  ? "set plan fees on Cost"
+                  ? "set plan fees with Plan fees"
                   : undefined
+          }
+        />
+        <Stat
+          label={named("Tokens")}
+          value={ro.tokens === null ? "\u2013" : fmtTokens(ro.tokens)}
+          selected={metric === "tokens"}
+          onSelect={() => setMetric("tokens")}
+          spark={
+            ro.kind === "range"
+              ? s.buckets.map((b) => (b.tokens ? tokensOf(b.tokens) : 0))
+              : undefined
+          }
+          detail={
+            ro.cacheHit !== null ? `${fmtPct(ro.cacheHit)} of input from the cache` : undefined
           }
         />
       </Stats>
@@ -613,7 +753,26 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
         <div className={cn("grid min-h-0", "grid-rows-[minmax(0,3fr)_minmax(0,2fr)_auto]")}>
           <Section
             title={
-              focused ? (
+              byModel ? (
+                <span className="inline-flex items-center gap-1">
+                  {time.zoomModel ? (
+                    <>
+                      <button
+                        type="button"
+                        className="font-normal text-muted hover:text-text hover:underline"
+                        onClick={() => time.set({ zm: null })}
+                        title="Back to every model (Esc)"
+                      >
+                        All models
+                      </button>
+                      <ChevronRight className="size-3.5 text-subtle" />
+                      {modelLabel(time.zoomModel)}
+                    </>
+                  ) : (
+                    "Where it went"
+                  )}
+                </span>
+              ) : focused ? (
                 <span className="inline-flex items-center gap-1">
                   <button
                     type="button"
@@ -631,9 +790,46 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
                 "Where it went"
               )
             }
-            hint={`${METRIC_NAME[metric]}${pinName ? "" : ", the whole range"}${focused ? ", by Pi session" : ", by project and Pi session"}`}
+            hint={`${METRIC_NAME[metric]}${pinName ? "" : ", the whole range"}${
+              byModel
+                ? `, by model and effort level${name ? `, ${name}` : ""}`
+                : focused
+                  ? ", by Pi session"
+                  : ", by project and Pi session"
+            }`}
             actions={
               <>
+                <fieldset className="m-0 inline-flex items-center gap-1.5 border-0 p-0 text-xs text-muted">
+                  Group by
+                  <span className="inline-flex gap-0.5 rounded-lg bg-surface-2 p-0.5">
+                    {(["project", "model"] as const).map((g) => {
+                      const off = g === "model" && !money;
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          aria-pressed={grouping === g}
+                          disabled={off}
+                          title={
+                            off
+                              ? "Attention, agent time and waiting are not split by model"
+                              : undefined
+                          }
+                          onClick={() => time.set({ g: g === "model" ? "model" : null, zm: null })}
+                          className={cn(
+                            "rounded-md px-2 py-0.5 text-xs",
+                            grouping === g
+                              ? "bg-surface text-text shadow-sm"
+                              : "text-muted hover:text-text",
+                            off && "cursor-not-allowed opacity-50 hover:text-muted",
+                          )}
+                        >
+                          {g === "model" ? "Model" : "Project"}
+                        </button>
+                      );
+                    })}
+                  </span>
+                </fieldset>
                 {metric === "attention" && est ? (
                   <span className="inline-flex items-center gap-1.5 text-xs text-muted">
                     <i
@@ -660,36 +856,44 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
           >
             <Treemap
               groups={map.groups}
-              zoom={focused?.key ?? null}
+              zoom={byModel ? time.zoomModel : (focused?.key ?? null)}
               lit={hover}
               onLit={setHover}
               onTile={setTile}
-              litLeaf={focused ? litSession : null}
+              litLeaf={focused && !byModel ? litSession : null}
               format={(v) => fmtMetric(metric, v)}
               tip={tileTip}
-              menu={tileMenu}
+              menu={byModel ? undefined : tileMenu}
               onGroup={(k) => {
                 setHover(null);
-                time.focus(k);
+                if (byModel) time.set({ zm: k });
+                else time.focus(k);
               }}
-              onZoomOut={() => time.focus(null)}
-              empty={`No ${METRIC_NAME[metric].toLowerCase()} ${pinName ? `on ${pinName}` : "in this range"}${name ? ` for ${name}` : ""}.`}
+              onZoomOut={() => (byModel ? time.set({ zm: null }) : time.focus(null))}
+              empty={
+                byModel && !mapSrc
+                  ? "Loading\u2026"
+                  : `No ${METRIC_NAME[metric].toLowerCase()} ${pinName ? `on ${pinName}` : "in this range"}${name ? ` for ${name}` : ""}.`
+              }
             />
           </Section>
           <Section
             title={time.kind === "day" ? "Hour by hour" : "Day by day"}
-            hint={`your attention above, agent-hours below${charts.wall ? " with wall-clock inside" : ""}, ${time.kind === "day" ? "minutes per hour" : "hours per day"} \u00b7 click a bar to pin the map to it`}
+            hint={`${daily.upName.toLowerCase()} above, ${daily.downName.toLowerCase()} below${
+              daily.downCore ? ` with ${money ? "cache reads" : "wall-clock"} inside` : ""
+            }${
+              money ? "" : `, ${time.kind === "day" ? "minutes per hour" : "hours per day"}`
+            } \u00b7 click a bar to pin the map to it`}
             className="border-t border-border"
             actions={
-              lit ? (
-                <Key color={groupColor(lit, label(lit))}>{label(lit)}</Key>
+              lit && (money ? daily.upHighlight || daily.downHighlight : true) ? (
+                <Key color={litColor ?? INK.you}>{byModel ? modelLabel(lit) : label(lit)}</Key>
               ) : (
-                <>
-                  <Key color={INK.you}>Measured</Key>
-                  {est ? <Key color={INK.youSoft}>Estimated</Key> : null}
-                  <Key color={INK.agents}>Agent-hours</Key>
-                  {charts.wall ? <Key color={WALL_INK}>Wall-clock</Key> : null}
-                </>
+                [...daily.upKey, ...daily.downKey].map((k) => (
+                  <Key key={k.label} color={k.color}>
+                    {k.label}
+                  </Key>
+                ))
               )
             }
           >
@@ -697,14 +901,15 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
               labels={labels}
               every={every}
               until={until}
-              up={charts.you}
-              down={charts.ag}
-              upHighlight={overlay?.you}
-              downHighlight={overlay?.ag}
-              downCore={overlay ? overlay.wall : charts.wall}
-              upName="Your attention"
-              downName="Agent-hours"
-              format={fmtAxis}
+              up={daily.up}
+              down={daily.down}
+              upHighlight={daily.upHighlight}
+              downHighlight={daily.downHighlight}
+              downCore={daily.downCoreLit ?? daily.downCore}
+              upName={daily.upName}
+              downName={daily.downName}
+              format={daily.format}
+              formatDown={daily.formatDown}
               hovered={bucket}
               onHover={setBucket}
               pinned={pin}
@@ -759,7 +964,22 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
           </div>
         </div>
         <div className={cn("flex min-h-0 flex-col", "border-l border-border")}>
-          {focused ? (
+          {byModel ? (
+            mapSrc ? (
+              <EffortMatrix
+                s={mapSrc}
+                measure={metric === "tokens" ? "tokens" : "cost"}
+                lit={hover}
+                onLit={setHover}
+                onOpen={(k) => time.set({ zm: k })}
+                actions={<PlanFees s={s} reload={reload} />}
+              />
+            ) : (
+              <Section title="Models \u00d7 effort" hint="loading\u2026">
+                <div />
+              </Section>
+            )
+          ) : focused ? (
             <SessionsTable
               time={time}
               name={name ?? ""}
@@ -767,11 +987,13 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
               lit={litSession}
               fromMap={tile?.kind === "leaf"}
               onLit={setRowHover}
+              actions={<PlanFees s={s} reload={reload} />}
             />
           ) : (
             <Section
               title="Projects"
               hint={`by ${METRIC_NAME[metric].toLowerCase()} \u00b7 select one to focus every page on it`}
+              actions={<PlanFees s={s} reload={reload} />}
               bodyClassName="overflow-y-auto px-0 pb-0"
             >
               <table className={TABLE}>
@@ -786,13 +1008,13 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
                     >
                       Wall-clock
                     </th>
-                    <th className={TH}>Leverage</th>
                     {sortHead(
                       "waiting",
                       "Waiting on you",
                       "Agents waiting on you while you were in another Pi session; each wait counts up to 30 minutes",
                     )}
                     {sortHead("cost", "Cost")}
+                    {sortHead("tokens", "Tokens")}
                   </tr>
                 </thead>
                 <tbody ref={tbody} onPointerLeave={() => setHover(null)}>
@@ -842,9 +1064,9 @@ export function BreakdownBody({ s, time }: { s: LedgerSummary; time: TimeState }
                         >
                           {fmtHm(g.totals.agentWallMs)}
                         </td>
-                        <td className={TD}>{fmtLeverage(g.totals.agentMs, a)}</td>
                         <td className={TD}>{fmtHm(g.totals.contendedWaitMs)}</td>
                         <td className={TD}>{fmtUsd(g.totals.apiCostUsd)}</td>
+                        <td className={TD}>{fmtTokens(tokensOf(g.totals.tokens))}</td>
                       </tr>
                     );
                   })}
@@ -865,6 +1087,7 @@ function SessionsTable({
   lit,
   fromMap,
   onLit,
+  actions,
 }: {
   time: TimeState;
   name: string;
@@ -874,6 +1097,7 @@ function SessionsTable({
   /** The map lit it: bring its row into view. */
   fromMap: boolean;
   onLit: (key: string | null) => void;
+  actions?: ReactNode;
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
   useEffect(() => {
@@ -899,6 +1123,7 @@ function SessionsTable({
         </button>
       }
       hint={`Pi sessions in ${name}, by ${METRIC_NAME[metric].toLowerCase()}`}
+      actions={actions}
       bodyClassName="overflow-y-auto px-0 pb-0"
     >
       <Gate res={res} label="sessions">
@@ -932,6 +1157,7 @@ function SessionsTable({
                   {th("agents", "Agent-hours")}
                   {th("waiting", "Waited")}
                   {th("cost", "Cost")}
+                  {th("tokens", "Tokens")}
                 </tr>
               </thead>
               <tbody ref={body} onPointerLeave={() => onLit(null)}>
@@ -979,6 +1205,7 @@ function SessionsTable({
                       </td>
                       <td className={TD}>{fmtHm(r.contendedWaitMs)}</td>
                       <td className={TD}>{fmtUsd(r.apiCostUsd)}</td>
+                      <td className={TD}>{r.tokens ? fmtTokens(tokensOf(r.tokens)) : "\u2013"}</td>
                     </tr>
                   );
                 })}
@@ -988,5 +1215,26 @@ function SessionsTable({
         }}
       </Gate>
     </Section>
+  );
+}
+
+/** The monthly plan fees, in a popover beside the tables. */
+function PlanFees({ s, reload }: { s: LedgerSummary; reload: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      label="Plan fees"
+      align="end"
+      className="w-[28rem]"
+      trigger={(p) => (
+        <Button {...p} variant="ghost" size="sm">
+          Plan fees
+        </Button>
+      )}
+    >
+      <Plans s={s} reload={reload} compact />
+    </Popover>
   );
 }

@@ -44,7 +44,7 @@ export function Treemap({
   format: (v: number) => string;
   tip: (t: Tile) => ReactNode;
   /** The pinned panel for a leaf selected in a zoomed map. */
-  menu: (t: Tile, close: () => void) => ReactNode;
+  menu?: (t: Tile, close: () => void) => ReactNode;
   onGroup: (key: string) => void;
   onZoomOut: () => void;
   empty: ReactNode;
@@ -144,7 +144,7 @@ export function Treemap({
                         ? mix(c, zoom ? 10 : t.head ? 16 : 55)
                         : t.kind === "rest"
                           ? mix(c, 24)
-                          : mix(c, 34 + 40 * Math.sqrt(t.weight)),
+                          : mix(t.color ?? c, 34 + 40 * Math.sqrt(t.weight)),
                     boxShadow:
                       hot && t.kind !== "group" ? "inset 0 0 0 1.5px var(--pifi-text)" : undefined,
                     zIndex: t.kind === "group" ? 0 : 1,
@@ -156,7 +156,7 @@ export function Treemap({
                   }}
                   onClick={(e) => {
                     if (!zoom) onGroup(t.group);
-                    else if (t.kind === "leaf") {
+                    else if (t.kind === "leaf" && menu) {
                       const p = at(e);
                       setOpen(open?.id === t.id ? null : { id: t.id, ...p });
                     }
@@ -217,7 +217,7 @@ export function Treemap({
                 {tip(shown)}
               </Tip>
             ) : null}
-            {pinned && open ? (
+            {pinned && open && menu ? (
               <div
                 className="absolute z-40 min-w-48 max-w-72 rounded-lg border border-border bg-surface p-2.5 text-xs shadow-pop"
                 style={{
