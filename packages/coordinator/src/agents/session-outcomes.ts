@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type CheckResult,
+  ChecksResult,
   type EventEnvelope,
   isInputAttentionReason,
   type Session,
@@ -18,6 +19,8 @@ import { fenceReply } from "./notifications.js";
 
 const MAX_REPLY = 4000;
 const MAX_CHECK_TAIL = 1000;
+/** Automatic fix rounds the completion gate asks for before it returns the failures. */
+const MAX_GATE_ROUNDS = 2;
 
 /** A wait on a session's reply: by the session that started it, or by one that messaged it. */
 export interface SessionSubscriptionInput {
@@ -147,6 +150,8 @@ export function formatSessionOutcome(s: SessionOutcomeSnapshot): string {
  */
 export class SessionOutcomeService {
   private running = false;
+  /** Subscriptions whose checks are running, so a later settle does not run them again. */
+  private readonly gating = new Set<string>();
 
   private readonly onSettled = (event: SessionSettled) => {
     if (event.deliveryIds == null) return;
@@ -227,7 +232,74 @@ export class SessionOutcomeService {
   /** The run that took in what the wait is for has settled. Exposed for tests. */
   async settle(row: SubscriptionRow, event: SessionSettled): Promise<void> {
     const outcome: SessionOutcomeKind = event.aborted ? "aborted" : "replied";
+    if (outcome === "replied" && row.gate === "checks") {
+      if (this.gating.has(row.id)) return;
+      this.gating.add(row.id);
+      try {
+        await this.gate(row, event);
+      } finally {
+        this.gating.delete(row.id);
+      }
+      return;
+    }
     await this.resolve(row, outcome, event.lastAssistantText, null, null);
+  }
+
+  /** The completion gate: the project's checks must pass before the reply counts. */
+  private async gate(row: SubscriptionRow, event: SessionSettled): Promise<void> {
+    const { store, hostHub } = this.ctx;
+    const session = event.session;
+    const reply = event.lastAssistantText;
+    const commands = session.projectId ? (store.projects.get(session.projectId)?.checks ?? []) : [];
+    if (commands.length === 0) {
+      await this.resolve(row, "replied", reply, null, []);
+      return;
+    }
+    let results: CheckResult[];
+    try {
+      const raw = await hostHub.request(
+        session.hostId,
+        { type: "checks.run", sessionId: session.id, path: session.cwd, commands },
+        {
+          timeoutMs: this.opts.checksTimeoutMs ?? 7_200_000,
+          commandId: `gate_${row.id}_${row.gate_rounds}`,
+        },
+      );
+      results = ChecksResult.parse(raw).results;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await this.resolve(row, "replied", reply, `Checks could not run: ${message}`, null);
+      return;
+    }
+    const failing = results.filter((r) => r.exitCode !== 0);
+    if (failing.length === 0 || row.gate_rounds >= MAX_GATE_ROUNDS) {
+      await this.resolve(row, "replied", reply, null, results);
+      return;
+    }
+    const tails = failing
+      .map((r) => `\`${r.command}\` exited ${r.exitCode ?? "abnormally"}:\n${r.outputTail}`)
+      .join("\n\n");
+    store.tx(() => {
+      const current = store.st
+        .get("SELECT resolved_at, gate_rounds FROM session_subscriptions WHERE id = ?")
+        .get(row.id) as { resolved_at: string | null; gate_rounds: number } | undefined;
+      if (!current || current.resolved_at !== null || current.gate_rounds !== row.gate_rounds)
+        return;
+      const round = current.gate_rounds + 1;
+      const id = `gate_${row.id}_${round}`;
+      this.messages.captureCompletion({
+        id,
+        senderSessionId: null,
+        recipientSessionId: session.id,
+        body: { type: "gate", subscriptionId: row.id, results },
+        text: `[PiFi completion gate] The project's checks failed, so your reply has not been returned yet. Fix them and reply again:\n\n${tails}`,
+        createdAt: store.nowIso(),
+      });
+      store.st
+        .get("UPDATE session_subscriptions SET gate_rounds = ?, gate_message_id = ? WHERE id = ?")
+        .run(round, id, row.id);
+      store.afterCommit(() => this.messages.wake());
+    });
   }
 
   private async resolve(

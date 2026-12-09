@@ -25,7 +25,8 @@ afterEach(async () => {
   }
 });
 
-function setup(opts: { checks?: string[] } = {}) {
+function setup(opts: { checks?: string[]; exits?: number[] } = {}) {
+  const exits = [...(opts.exits ?? [])];
   const db = openDb(":memory:");
   migrate(db);
   let time = Date.parse("2026-01-01T00:00:00.000Z");
@@ -40,6 +41,10 @@ function setup(opts: { checks?: string[] } = {}) {
   const request = vi.fn(async (_hostId: string, command: { type: string }): Promise<unknown> => {
     if (command.type === "workspace.status") {
       return { git: { dirty: true, changedFiles: 2, ahead: 1, behind: 0, unmerged: true } };
+    }
+    if (command.type === "checks.run") {
+      const exitCode = exits.shift() ?? 0;
+      return { results: [{ command: "pnpm test", exitCode, outputTail: `exit ${exitCode}` }] };
     }
     throw new Error(`unexpected ${command.type}`);
   });
@@ -329,5 +334,59 @@ describe("session reply return", () => {
     });
     expect(text).toContain("Observed by PiFi: branch state unknown");
     expect(text).toContain("Read the rest with pifi_read_session (sessionId child)");
+  });
+
+  describe("completion gate", () => {
+    const gated = (h: ReturnType<typeof setup>) =>
+      subscribeToSession(h.store, {
+        sessionId: "child",
+        subscriber: { kind: "session", sessionId: "parent" },
+        trigger: "launch",
+        gate: "checks",
+      });
+    const gateMessages = (h: ReturnType<typeof setup>) =>
+      h.notices().filter((n) => n.recipient === "child");
+
+    it("returns the reply at once when the project has no checks", async () => {
+      const h = setup();
+      gated(h);
+      h.settle();
+      await h.flush();
+      expect(h.notices()[0]!.text).toContain("Checks: all 0 passed");
+    });
+
+    it("asks the session to fix failing checks and returns only after the settle that took that in", async () => {
+      const h = setup({ checks: ["pnpm test"], exits: [1, 0] });
+      gated(h);
+      h.settle();
+      await h.flush();
+      const [gate] = gateMessages(h);
+      expect(gate!.text).toContain("[PiFi completion gate]");
+      expect(gate!.text).toContain("`pnpm test` exited 1");
+      expect(h.notices().filter((n) => n.recipient === "parent")).toHaveLength(0);
+      h.settle({ deliveryIds: ["msg_unrelated"] });
+      await h.flush();
+      expect(h.notices().filter((n) => n.recipient === "parent")).toHaveLength(0);
+      h.settle({ deliveryIds: [gate!.id], lastAssistantText: "Fixed" });
+      await h.flush();
+      const reply = h.notices().find((n) => n.recipient === "parent")!;
+      expect(reply.text).toContain("Checks: all 1 passed");
+      expect(reply.text).toContain("Fixed");
+    });
+
+    it("returns the failures after two fix rounds", async () => {
+      const h = setup({ checks: ["pnpm test"], exits: [1, 1, 1] });
+      gated(h);
+      h.settle();
+      await h.flush();
+      h.settle({ deliveryIds: [gateMessages(h)[0]!.id] });
+      await h.flush();
+      h.settle({ deliveryIds: [gateMessages(h)[1]!.id] });
+      await h.flush();
+      expect(gateMessages(h)).toHaveLength(2);
+      const reply = h.notices().find((n) => n.recipient === "parent")!;
+      expect(reply.text).toContain("Checks: 1 of 1 failed after 2 fix rounds");
+      expect(reply.text).toContain("`pnpm test` exited 1");
+    });
   });
 });
