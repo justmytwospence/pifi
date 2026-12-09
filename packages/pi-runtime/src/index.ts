@@ -50,6 +50,7 @@ export {
   activeBranch,
   defaultSessionsRoot,
   entriesToMessages,
+  findJsonl,
   type ImportableSession,
   INACTIVE_AFTER_MS,
   lastSessionName,

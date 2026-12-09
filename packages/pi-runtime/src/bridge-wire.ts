@@ -4,6 +4,7 @@ import {
   AgentRequestFrame,
   AgentResultFrame,
   ErrorBody,
+  LedgerEvidenceEvent,
   PiFiError,
   type Session,
 } from "@pifi/protocol";
@@ -209,6 +210,18 @@ export function parsePluginState(raw: unknown): { key: string; value: unknown } 
     return null;
   }
   return { key, value };
+}
+
+export const EvidenceFrame = z.object({
+  type: z.literal("evidence"),
+  v: z.literal(1),
+  events: z.array(LedgerEvidenceEvent).min(1).max(64),
+});
+
+/** An `evidence` record from a bridge, or null when malformed. */
+export function parseEvidence(raw: unknown): LedgerEvidenceEvent[] | null {
+  const parsed = EvidenceFrame.safeParse(raw);
+  return parsed.success ? parsed.data.events : null;
 }
 
 export const McpStateFrame = z.object({

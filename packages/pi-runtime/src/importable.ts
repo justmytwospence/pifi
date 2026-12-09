@@ -166,7 +166,7 @@ async function readSessionName(file: string, st: Stats): Promise<string | null> 
   return name;
 }
 
-async function findJsonl(dir: string, depth: number, out: string[]): Promise<void> {
+export async function findJsonl(dir: string, depth: number, out: string[]): Promise<void> {
   let entries: import("node:fs").Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });

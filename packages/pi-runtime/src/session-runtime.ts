@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import {
   CommandView,
   type ContextUsage,
+  type LedgerEvidenceEvent,
   type NativeHandle,
   newId,
   PiFiError,
@@ -222,6 +223,8 @@ export interface ManagedSessionEventMap {
   bridge: [BridgeEvent];
   /** A plugin published structured state on `pifi.state.v1` (value undefined clears the key). */
   plugin_state: [{ key: string; value: unknown }];
+  /** Terminal focus and input activity from the bridge (the Time page's evidence). */
+  evidence: [LedgerEvidenceEvent[]];
   /** Built-in MCP servers and their connection state, as the bridge sees them. */
   mcp_state: [McpState];
   /** Direct lane: never serialized behind a prompt waiting on this request. */
@@ -1253,6 +1256,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     });
     proc.on("mcp_state", (s: McpState) => this.emit("mcp_state", s));
     proc.on("plugin_state", (s: { key: string; value: unknown }) => this.emit("plugin_state", s));
+    proc.on("evidence", (e: LedgerEvidenceEvent[]) => this.emit("evidence", e));
     proc.on("bridge", (msg: BridgeEvent) => {
       this.emit("bridge", msg);
       if (msg.type === "ui_prompt_end") this.onPromptEnd(msg);

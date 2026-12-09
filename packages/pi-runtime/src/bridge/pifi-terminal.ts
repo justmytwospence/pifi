@@ -37,6 +37,7 @@ import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
 import { shortSocketPath } from "./socket-paths.js";
+import { FOCUS_IN, FOCUS_OFF, FOCUS_ON, FOCUS_OUT, terminalEvidence } from "./terminal-evidence.js";
 
 const PATCHED = Symbol.for("pifi.terminal");
 const ENTRIES_PATCHED = Symbol.for("pifi.terminal.entriesPatched");
@@ -306,6 +307,50 @@ export default function pifiTerminal(
     } catch {
       // never throw into Pi
     }
+  };
+
+  // Terminal focus and input activity for the Time page. Only counts and times leave this process.
+  const evidence = terminalEvidence({ send });
+  let evidenceOn = false;
+  let offTerminalInput: (() => void) | null = null;
+  const writeTty = (data: string) => {
+    try {
+      if (process.stdout.isTTY) process.stdout.write(data);
+    } catch {
+      // the terminal is gone
+    }
+  };
+  const startEvidence = (c: any) => {
+    if (process.stdin.isTTY !== true) return;
+    if (!evidenceOn) {
+      evidenceOn = true;
+      process.stdin.on("data", evidence.onData);
+    }
+    writeTty(FOCUS_ON);
+    try {
+      offTerminalInput?.();
+      // Focus reports are bytes for us, not keystrokes for the editor: take only those two.
+      offTerminalInput =
+        c?.ui?.onTerminalInput?.((d: string) =>
+          d === FOCUS_IN || d === FOCUS_OUT ? { consume: true } : undefined,
+        ) ?? null;
+    } catch {
+      offTerminalInput = null;
+    }
+  };
+  const stopEvidence = () => {
+    evidence.stop();
+    if (evidenceOn) {
+      evidenceOn = false;
+      process.stdin.off("data", evidence.onData);
+      writeTty(FOCUS_OFF);
+    }
+    try {
+      offTerminalInput?.();
+    } catch {
+      // ignore
+    }
+    offTerminalInput = null;
   };
 
   const stateRelay = pluginStateRelay(pi.events, (frame) => {
@@ -1206,6 +1251,7 @@ export default function pifiTerminal(
     } catch {
       // RPC or an older Pi: no completions
     }
+    startEvidence(c);
     entryCount = c.sessionManager.getEntries().length;
     try {
       const sm = c.sessionManager;
@@ -1312,7 +1358,12 @@ export default function pifiTerminal(
     nativeDialogs = Math.max(0, nativeDialogs - 1);
     send({ type: "ui_prompt", event: event.type, kind: event.kind, title: event.title ?? null });
   });
+  // Pi's terminal restarts can reset the terminal mode: ask for focus reports again after each run.
+  on("agent_end", () => {
+    if (evidenceOn) writeTty(FOCUS_ON);
+  });
   on("session_shutdown", (event) => {
+    stopEvidence();
     mcp.stop();
     for (const sig of ["SIGHUP", "SIGTERM"] as const) process.off(sig, onSignal);
     send({

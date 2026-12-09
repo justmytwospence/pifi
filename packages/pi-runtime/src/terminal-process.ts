@@ -23,6 +23,7 @@ import {
   type BridgeRequestOptions,
   BridgeRequests,
   parseBridgeRecord,
+  parseEvidence,
   parseMcpState,
   parsePluginState,
   validateAgentResult,
@@ -637,6 +638,11 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
       case "plugin_state": {
         const parsed = parsePluginState(rec);
         if (parsed) this.emit("plugin_state", parsed);
+        return;
+      }
+      case "evidence": {
+        const parsed = parseEvidence(rec);
+        if (parsed) this.emit("evidence", parsed);
         return;
       }
       default:
