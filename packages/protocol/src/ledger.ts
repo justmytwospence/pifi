@@ -131,6 +131,8 @@ export const LedgerSummary = z.object({
       contendedWaitMs: int,
       apiCostUsd: z.number(),
       costByModel: z.record(z.string(), z.number()),
+      /** API-equivalent cost per thinking level (`unknown` where none was recorded). Absent from older coordinators. */
+      costByEffort: z.record(z.string(), z.number()).optional(),
     }),
   ),
   mix: z.object({
@@ -151,6 +153,19 @@ export const LedgerSummary = z.object({
       tokens: LedgerTokens,
     }),
   ),
+  /** Cost per model and thinking level. Absent from older coordinators. */
+  modelEfforts: z
+    .array(
+      z.object({
+        provider: z.string(),
+        model: z.string(),
+        thinking: z.string(),
+        apiCostUsd: z.number(),
+        calls: int,
+        tokens: LedgerTokens,
+      }),
+    )
+    .optional(),
   subscription: z.array(
     z.object({
       provider: z.string(),

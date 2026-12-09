@@ -25,7 +25,7 @@ async function seed() {
   t = await startCoordinator();
   const base = Math.floor(t.clock.now / DAY) * DAY - 3 * DAY;
   const at = (ms: number) => new Date(base + ms).toISOString();
-  const usage = (cost: number) => [
+  const usage = (cost: number, thinking?: string) => [
     {
       provider: "anthropic",
       model: "m",
@@ -36,6 +36,7 @@ async function seed() {
       cacheWrite: 5,
       costUsd: cost,
       modelMs: 1000,
+      ...(thinking ? { thinking } : {}),
     },
   ];
   const mk = (native: string, cwd: string, start: number, cost: number): LedgerFacts => ({
@@ -57,7 +58,7 @@ async function seed() {
             lastAt: at(start + 600_000),
             outcome: "settled",
             prompts: [{ at: at(start), origin: "human" }],
-            usage: usage(cost),
+            usage: usage(cost, native === "B" ? "high" : undefined),
             firstCall: null,
             outputTokensLast: 0,
           },
@@ -117,6 +118,20 @@ describe("ledger routes", () => {
     expect(bucket.agentMs).toBe(1_800_000);
     expect(bucket.agentWallMs).toBe(1_500_000);
     expect(bucket.agentWallMsByGroup).toEqual({ p1: 900_000, p2: 600_000 });
+  });
+
+  it("splits cost by thinking level", async () => {
+    const { bounds } = await seed();
+    const { body } = await get<LedgerSummary>(
+      `/api/ledger/summary?bounds=${encodeURIComponent(bounds)}`,
+    );
+    const byEffort = body.buckets[0]!.costByEffort!;
+    expect(byEffort.unknown).toBeCloseTo(2);
+    expect(byEffort.high).toBeCloseTo(1);
+    const rows = body.modelEfforts!;
+    expect(rows.find((r) => r.thinking === "high")).toMatchObject({ model: "m", calls: 1 });
+    expect(rows.find((r) => r.thinking === "high")!.apiCostUsd).toBeCloseTo(1);
+    expect(rows.find((r) => r.thinking === "unknown")!.apiCostUsd).toBeCloseTo(2);
   });
 
   it("filters groups by scope but keeps sittings from all work", async () => {

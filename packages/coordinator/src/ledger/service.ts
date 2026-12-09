@@ -589,6 +589,7 @@ export class LedgerService {
       contendedWaitMs: 0,
       apiCostUsd: 0,
       costByModel: {} as Record<string, number>,
+      costByEffort: {} as Record<string, number>,
     }));
     // Run intervals per bucket and per project in it, merged into wall-clock below.
     const runIvs: Map<string, Iv[]>[] = Array.from({ length: n }, () => new Map());
@@ -645,6 +646,8 @@ export class LedgerService {
             bk.apiCostUsd += u.costUsd;
             const mk = `${u.provider}/${u.model}`;
             bk.costByModel[mk] = (bk.costByModel[mk] ?? 0) + u.costUsd;
+            const ek = u.thinking ?? "unknown";
+            bk.costByEffort![ek] = (bk.costByEffort![ek] ?? 0) + u.costUsd;
           }
         }
       }
@@ -701,6 +704,7 @@ export class LedgerService {
     const sittingHours = overlapSum(b.derived.sittings, from, to) / 3_600_000;
 
     const models = new Map<string, LedgerSummary["models"][number]>();
+    const efforts = new Map<string, NonNullable<LedgerSummary["modelEfforts"]>[number]>();
     for (const r of b.runs) {
       if (r.startMs < from || r.startMs >= to || !keep.has(r.sessionKey)) continue;
       for (const u of r.usage) {
@@ -717,6 +721,23 @@ export class LedgerService {
         e.tokens.cacheRead += u.cacheRead;
         e.tokens.cacheWrite += u.cacheWrite;
         models.set(k, e);
+        const thinking = u.thinking ?? "unknown";
+        const ek = `${k}|${thinking}`;
+        const f = efforts.get(ek) ?? {
+          provider: u.provider,
+          model: u.model,
+          thinking,
+          apiCostUsd: 0,
+          calls: 0,
+          tokens: emptyTokens(),
+        };
+        f.apiCostUsd += u.costUsd;
+        f.calls += u.calls;
+        f.tokens.input += u.input;
+        f.tokens.output += u.output;
+        f.tokens.cacheRead += u.cacheRead;
+        f.tokens.cacheWrite += u.cacheWrite;
+        efforts.set(ek, f);
       }
     }
     const providerUse = new Map<string, Use>();
@@ -754,6 +775,7 @@ export class LedgerService {
       },
       switchesPerHour: sittingHours > 0 ? switches / sittingHours : 0,
       models: [...models.values()].sort((x, y) => y.apiCostUsd - x.apiCostUsd),
+      modelEfforts: [...efforts.values()].sort((x, y) => y.apiCostUsd - x.apiCostUsd),
       subscription: Object.entries(sub.fees)
         .filter(([, fee]) => fee > 0)
         .map(([provider, fee]) => ({
