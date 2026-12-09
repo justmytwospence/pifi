@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { projectInitials } from "../src/components/ui/ProjectAvatar";
-import { modelLayers } from "../src/features/time/CostPage";
+import { EffortMatrix, effortLayers, modelLayers } from "../src/features/time/CostPage";
 import { NoHosts } from "../src/features/time/Gate";
 import { OverviewMobileBody } from "../src/features/time/mobile/OverviewMobile";
 import { OverviewBody } from "../src/features/time/Overview";
@@ -169,6 +169,59 @@ describe("Time on a phone", () => {
     ];
     expect(areaPath(steps, "running", [0, 100])).toBe("M0 50L0 50L0 50L50 50L50 4L100 4L100 50Z");
     expect(areaPath(steps, "waiting", [0, 100])).toMatch(/L100 96L100 50Z$/);
+  });
+});
+
+describe("Cost by effort", () => {
+  const bucket = (costByEffort: Record<string, number>) => ({
+    from: "2026-01-01T00:00:00.000Z",
+    to: "2026-01-02T00:00:00.000Z",
+    attentionMs: {},
+    estimatedAttentionMs: {},
+    agentMs: 0,
+    agentMsByGroup: {},
+    contendedWaitMs: 0,
+    apiCostUsd: 0,
+    costByModel: {},
+    costByEffort,
+  });
+  const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+
+  it("splits cost by effort, highest effort last", () => {
+    const s = {
+      ...summary(["h1"]),
+      buckets: [bucket({ high: 1, unknown: 2 }), bucket({ low: 3 })],
+    };
+    const layers = effortLayers(s);
+    expect(layers.map((l) => l.key)).toEqual(["low", "high", "unknown"]);
+    expect(layers.map((l) => l.label)).toContain("Not recorded");
+    expect(effortLayers(summary(["h1"]))).toEqual([]);
+  });
+
+  it("draws a model \u00d7 effort matrix with totals", () => {
+    const row = (model: string, thinking: string, apiCostUsd: number) => ({
+      provider: "a",
+      model,
+      thinking,
+      apiCostUsd,
+      calls: 1,
+      tokens,
+    });
+    const s: LedgerSummary = {
+      ...summary(["h1"]),
+      models: [
+        { provider: "a", model: "m1", apiCostUsd: 4, tokens },
+        { provider: "a", model: "m2", apiCostUsd: 2, tokens },
+      ],
+      modelEfforts: [row("m1", "high", 3), row("m1", "low", 1), row("m2", "high", 2)],
+    };
+    const html = renderToStaticMarkup(
+      <EffortMatrix s={s} lit={null} onLit={() => {}} by="model" />,
+    );
+    expect(html).toContain("Model \u00d7 effort");
+    for (const t of ["$3.00", "$1.00", "$2.00", "$4.00", "$6.00", "Low", "High", "m1", "m2"]) {
+      expect(html).toContain(t);
+    }
   });
 });
 

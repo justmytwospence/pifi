@@ -46,3 +46,29 @@ export const MODEL_COLORS = [
   "hsl(38 90% 62%)",
   "hsl(340 75% 68%)",
 ];
+
+/** Pi's thinking levels, lowest effort first. */
+export const EFFORT_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/** Where a level sorts: known levels in order, other names after them, `unknown` last. */
+export function effortRank(k: string): number {
+  if (k === "unknown") return EFFORT_ORDER.length + 1;
+  const i = EFFORT_ORDER.indexOf(k);
+  return i < 0 ? EFFORT_ORDER.length : i;
+}
+
+export function effortLabel(k: string): string {
+  if (k === "unknown") return "Not recorded";
+  if (k === "xhigh") return "Extra high";
+  return k.charAt(0).toUpperCase() + k.slice(1);
+}
+
+/** Higher effort reads darker. */
+export function effortColor(k: string): string {
+  if (k === "unknown") return "var(--pifi-subtle)";
+  const i = EFFORT_ORDER.indexOf(k);
+  if (i < 0) return "hsl(190 60% 55%)";
+  const t = i / (EFFORT_ORDER.length - 1);
+  // Cool and light for little effort, deep violet-pink for the most.
+  return `hsl(${Math.round(200 + 130 * t)} 70% ${Math.round(72 - 30 * t)}%)`;
+}

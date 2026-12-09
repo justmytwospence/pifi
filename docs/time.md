@@ -9,7 +9,7 @@ The page has four views on one surface:
 | **Overview** | Where did my attention and my agents' time go? Headline numbers with a small trend each, a map of the whole range by project and Pi session, your attention and agent-hours day by day, and a table by project. Point at a project to see its share everywhere; select it to focus every view on it and list its Pi sessions |
 | **Timeline** | What did my days actually look like? The last seven days as a strip, and one day in full: where your attention was, how many agents were running or waiting, and a lane per Pi session or per project. Drag across the day to measure any stretch; the panel beside it totals that stretch |
 | **Efficiency** | How much agent work does an hour of me buy, and where did agents wait on me? Leverage per project, whose agents waited and what you were on meanwhile, how fast you came back, and what slow returns cost in prompt cache |
-| **Cost** | API-equivalent cost and subscription share, by model and project, and the monthly plan fees |
+| **Cost** | API-equivalent cost and subscription share, by model and thinking level (and the two crossed), by project, and the monthly plan fees |
 
 The range, the scope and the focused project are in the address, so a view can be linked. The scope is the one Sessions and the Board use. `g m` opens the page.
 
@@ -64,13 +64,15 @@ Under 768 px wide the page keeps its four views and shows less in each. The rang
 
 ## Where the numbers come from
 
-Host agents read each Pi session file (the first time they report, all of it) and send the runs in it: prompts, token usage and cost, timing, and how each ended. PiFi's own extension in Pi reports whether the terminal has focus and when you type or scroll, as counts and times only, never what you typed. The web app and the herdr and tmux clients report which session you are viewing. The coordinator keeps all of this and derives visits, sittings and waits when you open the page, with fixed parameters (`LEDGER_PARAMS_VERSION` 1), so changing a parameter recomputes history.
+Host agents read each Pi session file (the first time they report, all of it) and send the runs in it: prompts, token usage and cost, the thinking level, timing, and how each ended. PiFi's own extension in Pi reports whether the terminal has focus and when you type or scroll, as counts and times only, never what you typed. The web app and the herdr and tmux clients report which session you are viewing. The coordinator keeps all of this and derives visits, sittings and waits when you open the page, with fixed parameters (`LEDGER_PARAMS_VERSION` 1), so changing a parameter recomputes history.
 
 Attention is **measured** where there is evidence, and **estimated** from prompt timing where there is none: the time before a prompt, up to five minutes and back to your previous prompt anywhere, is credited to that prompt's session. Estimated attention is drawn lighter everywhere, and the switch in the header counts it in the totals or leaves it out. Sessions started without PiFi's extension, and history before it was installed, have estimated attention only.
 
 ## Cost
 
 Every call has an **API-equivalent** cost at list price, whatever you pay. If you pay a flat fee for a provider, set it under Plans on the Cost subpage. The **subscription share** of a range is the fee prorated to the range and split among projects by their share of that provider's API-equivalent cost, so the shares add up to the fee. Current quota windows from the hosts are shown beside each fee. A provider Pi has no prices for (every call costs 0) has its fee split by tokens instead. Plans lists every provider there is usage for in any range.
+
+Each call is also counted at the thinking (effort) level the session had when it was made, from Pi's own record of level changes. The chart switches between models and levels, and the table under it crosses the two. Calls from before a session recorded a level show as Not recorded.
 
 ## What it does not cover
 
