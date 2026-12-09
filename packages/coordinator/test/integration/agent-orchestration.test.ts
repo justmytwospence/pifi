@@ -211,6 +211,103 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
     ).toHaveLength(2);
   });
 
+  it("starts a forked child in its own worktree, and its replies come back on their own", async () => {
+    let childId = "";
+    env = await Integration.create({
+      script: [
+        {
+          when: () => true,
+          reply: (req) => {
+            if (req.lastRole === "tool") {
+              if (req.lastToolName === "pifi_start_session") return { text: "Started the child." };
+              if (req.lastToolName === "pifi_send") return { text: "Sent the follow-up." };
+              if (req.lastToolName === "pifi_inbox") return { text: "FOLLOWUP_REPLY 43" };
+              return { text: DONE_TEXT };
+            }
+            if (req.lastText.includes("[PiFi session reply "))
+              return { text: "Parent saw the returned reply." };
+            if (req.lastText.includes("[PiFi message ")) return call("pifi_inbox", {});
+            if (req.lastText.includes("CHILD_TASK")) return { text: "CHILD_REPLY 42" };
+            if (req.lastText.includes("SPAWN_FORK"))
+              return call("pifi_start_session", {
+                branch: "spawn-child",
+                prompt: "CHILD_TASK: reply with the number",
+                context: "fork",
+              });
+            if (req.lastText.includes("SPAWN_FOLLOWUP"))
+              return call("pifi_send", { sessionId: childId, body: "One more", mode: "queue" });
+            return { text: DONE_TEXT };
+          },
+        },
+      ],
+    });
+    const parent = await env.createSession("admin", "SPAWN_FORK please", "Spawn parent");
+    const child = await waitForValue(
+      () =>
+        env.c.store.sessions
+          .list()
+          .find((s) => s.startedBy?.kind === "session" && s.startedBy.sessionId === parent.id),
+      "the real tool started a child session",
+    );
+    childId = child.id;
+    expect(nativeToolResults(env, parent.id, "pifi_start_session")[0]).toMatchObject({
+      isError: false,
+      details: { session: { id: child.id, branch: "spawn-child" } },
+    });
+    await env.waitSession(child.id, (s) => s.nativeHandle !== null, "child started");
+    const started = env.session(child.id);
+    expect(started.cwd).toContain("spawn-child");
+    expect(started.cwd).not.toBe(parent.cwd);
+    expect(started.nativeHandle!.sessionId).not.toBe(parent.nativeHandle!.sessionId);
+
+    const inbox = async (id: string): Promise<AgentInbox> =>
+      env.ok("GET", `/api/sessions/${id}/inbox`);
+    const replies = async () =>
+      (await inbox(parent.id)).messages.filter(
+        (m) => m.kind === "completion" && (m.body as { outcome?: string }).outcome === "replied",
+      );
+    const first = await waitForValue(async () => {
+      const [m] = await replies();
+      return m?.deliveryState === "appended" ? m : undefined;
+    }, "the child's first reply returned to the parent and reached its Pi");
+    expect(first).toMatchObject({
+      senderSessionId: child.id,
+      depth: 1,
+      body: {
+        trigger: "launch",
+        lastReply: "CHILD_REPLY 42",
+        evidence: { branch: "spawn-child" },
+      },
+    });
+    // The fork carried the parent's conversation: the child's Pi file holds the parent's prompt.
+    expect(JSON.stringify(nativeEntries(env, child.id))).toContain("SPAWN_FORK please");
+    // The parent's model saw the notice with the reply and PiFi's own observations.
+    const notice = env.mock!.requests.find((r) => r.lastText.includes("[PiFi session reply "))!;
+    expect(notice.lastText).toContain("CHILD_REPLY 42");
+    expect(notice.lastText).toContain("Observed by PiFi:");
+
+    await env.waitSession(parent.id, (s) => s.runtime === "idle", "parent idle");
+    await env.waitSession(child.id, (s) => s.runtime === "idle", "child idle");
+    await env.ok("POST", `/api/sessions/${parent.id}/prompt`, {
+      body: { text: "SPAWN_FOLLOWUP", mode: "prompt" },
+    });
+    const second = await waitForValue(async () => {
+      const all = await replies();
+      return all[1]?.deliveryState === "appended" ? all[1] : undefined;
+    }, "the reply to an awaited message returned too");
+    expect(second).toMatchObject({
+      senderSessionId: child.id,
+      body: { trigger: "message", lastReply: "FOLLOWUP_REPLY 43" },
+    });
+    expect(second.replyTo).toBe((second.body as { messageId: string }).messageId);
+    expect(nativeToolResults(env, parent.id, "pifi_send")[0]).toMatchObject({
+      details: { replyReturns: true },
+    });
+    expect(
+      env.c.store.db.prepare("SELECT * FROM session_subscriptions WHERE resolved_at IS NULL").all(),
+    ).toHaveLength(0);
+  });
+
   it.each([false, true])(
     "replays a real create-task call after coordinator restart (also restart host: %s)",
     async (restartHost) => {
