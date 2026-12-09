@@ -51,6 +51,7 @@ import {
   UNTITLED_SESSION_TITLE,
   validateContribution,
   validateContributionCard,
+  WORKSPACE_PUSH_FEATURE,
   Workspace,
 } from "@pifi/protocol";
 import type { Logger } from "pino";
@@ -127,6 +128,8 @@ interface Conn {
   sessionSpawn?: boolean;
   /** The host answers `workspace.conflicts`. */
   gitConflicts?: boolean;
+  /** The host answers `workspace.push`. */
+  push?: boolean;
 }
 
 export type AgentRequestHandler = (
@@ -308,6 +311,11 @@ export class HostHub {
   /** The host is connected, forks sessions into other worktrees and reports settled deliveries. */
   supportsSessionSpawn(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.sessionSpawn === true;
+  }
+
+  /** The host is connected and pushes worktree branches (`workspace.push`). */
+  supportsPush(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.push === true;
   }
 
   connectedHostIds(): string[] {
@@ -524,6 +532,7 @@ export class HostHub {
     if (command.type === "media.read") return conn.media;
     if (command.type === "session.fork") return conn.sessionSpawn === true;
     if (command.type === "workspace.conflicts") return conn.gitConflicts === true;
+    if (command.type === "workspace.push") return conn.push === true;
     if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
@@ -707,6 +716,7 @@ export class HostHub {
       media: hello.features?.includes(MEDIA_FEATURE) === true,
       sessionSpawn: hello.features?.includes(SESSION_SPAWN_FEATURE) === true,
       gitConflicts: hello.features?.includes(GIT_CONFLICTS_FEATURE) === true,
+      push: hello.features?.includes(WORKSPACE_PUSH_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");

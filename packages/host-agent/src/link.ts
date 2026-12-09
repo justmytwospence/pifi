@@ -40,6 +40,7 @@ import {
   type StreamDelta,
   type TermCoordinatorMsg,
   type TermServerToViewer,
+  WORKSPACE_PUSH_FEATURE,
 } from "@pifi/protocol";
 import WebSocket from "ws";
 import { checkoutCommandType } from "./checkout-provision.js";
@@ -69,6 +70,7 @@ const HOST_FEATURES: readonly string[] = [
   PROJECT_SETTINGS_FEATURE,
   SESSION_SPAWN_FEATURE,
   GIT_CONFLICTS_FEATURE,
+  WORKSPACE_PUSH_FEATURE,
 ];
 
 export interface AgentRequestOptions {

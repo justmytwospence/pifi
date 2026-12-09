@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import { queueKey, READ_ONLY_COMMANDS } from "../src/commands.js";
 
 describe("queueKey", () => {
+  it("serializes pushes per worktree", () => {
+    expect(queueKey({ type: "workspace.push", path: "/r/.worktrees/a", branch: "a" })).toBe(
+      "push:/r/.worktrees/a",
+    );
+  });
+
   it("runs image reads without a queue", () => {
     expect(queueKey({ type: "media.read", sha256: "a".repeat(64) })).toBeNull();
   });

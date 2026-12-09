@@ -25,6 +25,7 @@ import {
   pathsWorkspace,
   predictConflicts,
   prepareTrackingBranch,
+  pushBranch,
   worktreeStatus,
 } from "./git.js";
 import type { Logger } from "./logger.js";
@@ -170,6 +171,7 @@ export function queueKey(command: HostCommand): string | null {
   if (command.type === "checkout.provision") return `checkout:${command.expectedPath}`;
   if (command.type === "session.deliverMessage") return `message:${command.sessionId}`;
   if (command.type === "checks.run") return `checks:${command.sessionId}`;
+  if (command.type === "workspace.push") return `push:${command.path}`;
   if (command.type === "projectSettings.write")
     return `projectSettings:${command.checkout.commonDir}`;
   // Control commands get their own per-session lane. A prompt that runs a slash command which
@@ -571,6 +573,8 @@ export class CommandRouter {
       case "tracker.prepareBranch":
         await prepareTrackingBranch(c.checkoutPath, c.branch, c.strict);
         return { ok: true };
+      case "workspace.push":
+        return pushBranch(c.path, c.branch);
       case "workspace.status":
         return { path: c.path, git: await worktreeStatus(c.path, c.base) };
       case "workspace.remove":

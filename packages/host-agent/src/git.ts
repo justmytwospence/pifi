@@ -1445,3 +1445,42 @@ export async function predictConflicts(
   if (res.code !== 1) return null;
   return [...new Set(fields.slice(1).filter((f) => f !== ""))].slice(0, 200);
 }
+
+/**
+ * Push a worktree's branch to `origin` with the host's own git credentials, setting it as the
+ * upstream. Never forced: a non-fast-forward push fails. The worktree must be on `branch` and clean.
+ */
+export async function pushBranch(
+  path: string,
+  branch: string,
+): Promise<{ head: string; branch: string }> {
+  await validateBranch(branch);
+  const current = (await runGit(path, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+  if (current !== branch) {
+    throw new PiFiError("conflict", `The worktree is on ${current}, not ${branch}`);
+  }
+  const status = await runGit(path, ["status", "--porcelain"]);
+  if (status.stdout.trim()) {
+    throw new PiFiError("conflict", "The worktree has uncommitted changes");
+  }
+  const pushed = await runGit(
+    path,
+    ["push", "--porcelain", "--set-upstream", "origin", `HEAD:refs/heads/${branch}`],
+    {
+      timeoutMs: 120_000,
+      allowFail: true,
+      env: { GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" },
+    },
+  );
+  if (pushed.code !== 0) {
+    const line =
+      pushed.stderr
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .at(-1) ?? `git push failed (${pushed.code})`;
+    throw new PiFiError("conflict", line.slice(0, 300));
+  }
+  const head = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
+  return { head, branch };
+}
