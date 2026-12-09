@@ -49,6 +49,7 @@ export const SIDEBAR: Group[] = [
     items: [
       doc("sessions"),
       doc("board"),
+      doc("time"),
       doc("scopes"),
       doc("clients"),
       doc("terminal-sessions"),

@@ -59,7 +59,7 @@ Outside text fields and terminals, with **Vim-style navigation** on (the default
 | `/` | Focus this view's search, or open the palette if none is visible |
 | `i` | Focus the prompt box |
 | `Enter` on a session row | Open it and focus its prompt |
-| `g c` `g b` `g a` `g t` `g q` `g o` `g s` | Go to Sessions, Board, Attention, Tasks, Queue, Automations, Settings |
+| `g c` `g b` `g a` `g t` `g q` `g o` `g m` `g s` | Go to Sessions, Board, Attention, Tasks, Queue, Automations, Time, Settings |
 | `d d` | Archive the session (the focused row, else the open one); a toast offers Undo |
 | `u` | Reopen the last session archived from the keyboard or a swipe |
 | `] q` | The next session that needs you |

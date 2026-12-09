@@ -55,6 +55,8 @@ For the core, module, plugin and adapter boundary and feature checklist, see [th
 | Issues, assignees, board columns | GitHub (a tracked-issue snapshot in the coordinator; see [scopes.md](scopes.md)) |
 | Transcript items for display | Coordinator (a cache built from host events) |
 | Transcript images | Pi (its session file); the host and the coordinator each keep a cache |
+| Run facts (prompts, usage, timing) | Pi's session files; each host reads them and reports them |
+| Presence history, terminal evidence, and the visits, sittings and waits derived from them | Coordinator ([time.md](time.md)) |
 
 ## Reliability rules
 

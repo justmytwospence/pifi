@@ -1,0 +1,73 @@
+# Time
+
+Time is the page that shows where your attention went and what your agents did while you were elsewhere: attention, agent time, waiting and model cost, by project, for a day, the last 7 days or the last 30. The ranges roll: they end today (or on the day you step back to), so the current one is never half empty. It is for noticing whether your attention is going where you want it to, and for knowing what a project cost in your time and in model spend. Billing is not built on it yet.
+
+The page has four views on one surface:
+
+| View | Answers |
+|---|---|
+| **Overview** | Where did my attention and my agents' time go? Headline numbers with a small trend each, your attention and agent-hours over the range, and a table by project. Point at a project to see its share in both charts; select it to focus every view on it and list its Pi sessions |
+| **Timeline** | What did my days actually look like? The last seven days as a strip, and one day in full: where your attention was, how many agents were running or waiting, and a lane per Pi session or per project. Drag across the day to measure any stretch; the panel beside it totals that stretch |
+| **Efficiency** | How much agent work does an hour of me buy, and where did agents wait on me? Leverage per project, whose agents waited and what you were on meanwhile, how fast you came back, and what slow returns cost in prompt cache |
+| **Cost** | API-equivalent cost and subscription share, by model and project, and the monthly plan fees |
+
+The range, the scope and the focused project are in the address, so a view can be linked. The scope is the one Sessions and the Board use. `g m` opens the page.
+
+### Working the Timeline
+
+- Pick a day in the strip, or drag across part of a day to open just those hours.
+- Pinch, or hold Ctrl or Cmd and scroll, to zoom around the pointer; scroll sideways to pan; double-click to fit the day.
+- Drag across the day to select a stretch. The panel shows your attention, agent-hours, leverage, waiting and the split by project for exactly that stretch, and can zoom to it.
+- Select a visit for what it was and what ended it, or a lane's name for that session's numbers and a link to it.
+- Lanes can be Pi sessions or whole projects, sorted by first activity, your attention, agent time or waiting, and narrowed to sessions you visited. Subagents are hidden until you ask for them.
+
+Beside the day chart is a **dial** of the same seven days: a 24-hour clock face with midnight at the top and a ring per day, the newest outermost. Arcs are your visits in project colors and the amber edge is where agents waited on you; point at it to read a moment in the centre, and select a ring to open that day. Its **7d / Day** switch shows the selected day alone instead, with a band for agents running inside your visits and waiting outside them.
+
+### On a phone
+
+Under 768 px wide the page keeps its four views and shows less in each. The range sits under the view chips; the scope and the estimates switch are behind View options. Charts answer a tap instead of a pointer: tap a bar to read that day or hour above the chart, and tap it again to clear it.
+
+- **Overview**: attention, agent-hours and waiting. Tap one to chart it and to rank projects by it. Tap a project to focus on it and list its Pi sessions.
+- **Timeline**: the seven days as a dial, the day's You and Agents lanes, and the day's Pi sessions with the most attention first. Drag a finger along the lanes to read one moment; tap a session for its visits. Zooming, measuring a stretch, lanes per project and sorting need a larger screen.
+- **Efficiency**: the same numbers, leverage and waiting as ranked lists, and how fast you came back.
+- **Cost**: cost over the range for the top three models, cost by project, and the plan fees.
+
+## The words
+
+- **Pi session**: one conversation, as everywhere in PiFi.
+- **Run**: one agent turn, from a prompt to the agent settling. A steer during a run belongs to it. A run that is still open when the next prompt arrives more than an hour later was interrupted and ends at its last entry; a long tool call does not end it.
+- **Visit**: one continuous stretch of your attention on one Pi session. A Pi session has many visits.
+- **Sitting**: one continuous stretch of you working at all, across every session and device. A sitting is a sequence of visits less than five minutes apart. The gap between two visits in a sitting is **bridged time**: you were probably in another window or thinking. It is shown apart from attention and never added to it.
+
+## What counts
+
+- **Attention** is the time of your visits spent composing (typing), reviewing (reading a reply) and deciding (a dialog is open). **Watching** an agent run while looking at it is shown but not counted: nothing can verify you were watching.
+- **Agent-hours** is the sum of run time over all sessions, subagents included as their own rows. **Wall-clock** is the same time with overlaps counted once; their ratio is how parallel your work was. **Unattended** is agent time with no visit on that session.
+- **Leverage** is agent-hours per attention hour. With no attention to divide by it is shown as a dash, not as zero.
+- **Time to return** is how long an agent waited before you came back, for waits that began while you were working in Pi. Replies you were already watching arrive are left out, and so are returns after you had left.
+- **Waiting on you** starts when a run settles, or a dialog opens, and ends at your next visit to that session (or the next prompt). A session you looked at and left is parked, not waiting. A wait is **contended** when it overlaps a sitting (you were working, on something else) and **away** when it does not (overnight, lunch): only contended waits are held against you. A wait counts for at most half an hour; after that the session is parked, because a session you left for a day is not a running cost of your attention. The time it took you to come back is still reported in full under Time to return. A wait nobody returned to for two weeks is also counted as abandoned. A run started by another agent, such as a background job, is not a wait.
+- **Cache cost of waiting** is the cache write on the first call after a return that came more than five minutes after the agent settled, when the session file shows the cache missed.
+
+## Asking about it
+
+[Ask PiFi](overseer.md) can read the same ledger: ask it where your attention went this week, which project's agents waited on you most, or what a project cost. It gets totals, the split by project and by day, the models, and a project's sessions, with the same definitions as this page.
+
+## Where the numbers come from
+
+Host agents read each Pi session file (the first time they report, all of it) and send the runs in it: prompts, token usage and cost, timing, and how each ended. PiFi's own extension in Pi reports whether the terminal has focus and when you type or scroll, as counts and times only, never what you typed. The web app and the herdr and tmux clients report which session you are viewing. The coordinator keeps all of this and derives visits, sittings and waits when you open the page, with fixed parameters (`LEDGER_PARAMS_VERSION` 1), so changing a parameter recomputes history.
+
+Attention is **measured** where there is evidence, and **estimated** from prompt timing where there is none: the time before a prompt, up to five minutes and back to your previous prompt anywhere, is credited to that prompt's session. Estimated attention is drawn lighter everywhere, and the switch in the header counts it in the totals or leaves it out. Sessions started without PiFi's extension, and history before it was installed, have estimated attention only.
+
+## Cost
+
+Every call has an **API-equivalent** cost at list price, whatever you pay. If you pay a flat fee for a provider, set it under Plans on the Cost subpage. The **subscription share** of a range is the fee prorated to the range and split among projects by their share of that provider's API-equivalent cost, so the shares add up to the fee. Current quota windows from the hosts are shown beside each fee. A provider Pi has no prices for (every call costs 0) has its fee split by tokens instead. Plans lists every provider there is usage for in any range.
+
+## What it does not cover
+
+Only model calls recorded as assistant messages in Pi session files are counted. Calls a plugin makes on the side and records in its own entries (a classifier, a web search, a sidebar question) are not, so those providers' cost is understated. Subagent sessions are found through the entries that name their session files, and only under Pi's agent directory.
+
+Time in a browser, on a call, or away from a terminal or PiFi is invisible. Sessions run through RPC have web evidence only. There are no rates, timesheets or invoices, and no Claude Code or Codex sessions.
+
+## For operators
+
+Hosts advertise `ledger.v1`; a host without it, or a coordinator that does not accept it, reports nothing and the page says so. Ledger tables are kept until you delete the database; they are not pruned with the event log.

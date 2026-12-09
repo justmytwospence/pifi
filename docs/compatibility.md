@@ -4,6 +4,8 @@ Hosts without `checkout.provision.v1` cannot perform managed clone preparation, 
 
 Hosts without `projectSettings.v1` do not report per-project Pi settings; project settings list them as not reported and offer no copy to or from them. The coordinator asks only hosts that advertise it, so a newer host never sends settings frames to an older coordinator.
 
+Hosts without `ledger.v1` report no run facts or terminal evidence; the Time page lists only hosts that report, and a newer host never sends ledger events to an older coordinator.
+
 PiFi drives Pi through `pi --mode rpc`, one child process per live session, with its own JSONL client (`packages/pi-runtime`) and a bridge extension (`dist/bridge/pifi-bridge.js`) loaded with `-e`.
 
 - **Pi version tested:** 1.4.0 (Homebrew `pi-coding-agent` 1.4.0), on Node 26.13.0.
