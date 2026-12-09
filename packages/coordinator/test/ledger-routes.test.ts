@@ -73,7 +73,7 @@ async function seed() {
   ledger.rows.ingestFacts("h1", mk("A", "/a", HOUR, 2), byCwd);
   ledger.rows.ingestFacts("h1", mk("B", "/b", 3 * HOUR, 1), byCwd);
   const bounds = `${at(0)},${at(DAY)}`;
-  return { t, base, at, bounds };
+  return { t, base, at, bounds, mk, byCwd };
 }
 
 const get = async <T>(path: string): Promise<{ status: number; body: T }> => {
@@ -104,6 +104,19 @@ describe("ledger routes", () => {
     );
     expect(one.body.groups.map((g) => g.key)).toEqual(["p2"]);
     expect(one.body.totals.apiCostUsd).toBeCloseTo(1);
+  });
+
+  it("counts overlapping runs once in a bucket's wall-clock", async () => {
+    const { bounds, mk, byCwd } = await seed();
+    // A second run in p1 starts five minutes into the first.
+    t!.c.ctx.ledger.rows.ingestFacts("h1", mk("C", "/a", HOUR + 300_000, 1), byCwd);
+    const { body } = await get<LedgerSummary>(
+      `/api/ledger/summary?bounds=${encodeURIComponent(bounds)}`,
+    );
+    const bucket = body.buckets[0]!;
+    expect(bucket.agentMs).toBe(1_800_000);
+    expect(bucket.agentWallMs).toBe(1_500_000);
+    expect(bucket.agentWallMsByGroup).toEqual({ p1: 900_000, p2: 600_000 });
   });
 
   it("filters groups by scope but keeps sittings from all work", async () => {

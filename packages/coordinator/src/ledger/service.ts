@@ -584,10 +584,14 @@ export class LedgerService {
       estimatedAttentionMs: {} as Record<string, number>,
       agentMs: 0,
       agentMsByGroup: {} as Record<string, number>,
+      agentWallMs: 0,
+      agentWallMsByGroup: {} as Record<string, number>,
       contendedWaitMs: 0,
       apiCostUsd: 0,
       costByModel: {} as Record<string, number>,
     }));
+    // Run intervals per bucket and per project in it, merged into wall-clock below.
+    const runIvs: Map<string, Iv[]>[] = Array.from({ length: n }, () => new Map());
     const idx = (t: number): number => {
       let lo = 0;
       let hi = n - 1;
@@ -628,6 +632,11 @@ export class LedgerService {
             buckets[i]!.agentMs += len;
             const rec = buckets[i]!.agentMsByGroup;
             rec[g] = (rec[g] ?? 0) + len;
+            if (len > 0) {
+              const ivs = runIvs[i]!.get(g) ?? [];
+              ivs.push([Math.max(r.startMs, bounds[i]!), Math.min(end, bounds[i + 1]!)]);
+              runIvs[i]!.set(g, ivs);
+            }
           }
         }
         if (r.startMs >= from && r.startMs < to) {
@@ -653,6 +662,15 @@ export class LedgerService {
       }
     }
     for (const bk of buckets) bk.contendedWaitMs = Math.round(bk.contendedWaitMs);
+    runIvs.forEach((byGroup, i) => {
+      const bk = buckets[i]!;
+      const all: Iv[] = [];
+      for (const [g, ivs] of byGroup) {
+        bk.agentWallMsByGroup![g] = lengthIvs(mergeIvs(ivs));
+        all.push(...ivs);
+      }
+      bk.agentWallMs = lengthIvs(mergeIvs(all));
+    });
 
     const mix = { composingMs: 0, reviewingMs: 0, decidingMs: 0, watchingMs: 0, estimatedMs: 0 };
     for (const { m } of parts) {

@@ -122,6 +122,10 @@ export const LedgerSummary = z.object({
       agentMs: int,
       /** Agent time per project, for highlighting one project against the total. */
       agentMsByGroup: z.record(z.string(), int),
+      /** Time at least one agent was running, overlaps counted once. Absent from older coordinators. */
+      agentWallMs: int.optional(),
+      /** The same per project. Absent from older coordinators. */
+      agentWallMsByGroup: z.record(z.string(), int).optional(),
       contendedWaitMs: int,
       apiCostUsd: z.number(),
       costByModel: z.record(z.string(), z.number()),
