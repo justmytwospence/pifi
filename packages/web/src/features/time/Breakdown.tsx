@@ -884,7 +884,7 @@ export function BreakdownBody({
               groups={map.groups}
               zoom={byModel ? modelZoom : (focused?.key ?? null)}
               loading={!byModel && sessionsLoading}
-              hierarchy={grouping}
+              view={`${grouping}|${metric}|${pin ?? ""}`}
               lit={hover}
               onLit={setHover}
               onTile={setTile}
