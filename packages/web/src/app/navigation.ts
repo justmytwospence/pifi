@@ -2,6 +2,7 @@ import type { NoticeCounts } from "@pifi/protocol";
 import {
   Bell,
   Compass,
+  Hourglass,
   ListChecks,
   type LucideIcon,
   MessagesSquare,
@@ -22,6 +23,7 @@ export type NavId =
   | "tasks"
   | "queue"
   | "automations"
+  | "time"
   | "settings";
 
 export interface Destination {
@@ -94,6 +96,14 @@ export const DESTINATIONS: Record<NavId, Destination> = {
     icon: Workflow,
     match: ["/automations"],
   },
+  time: {
+    id: "time",
+    to: "/time",
+    label: "Time",
+    description: "Attention, agent time and cost",
+    icon: Hourglass,
+    match: ["/time"],
+  },
   settings: {
     id: "settings",
     to: "/settings",
@@ -125,6 +135,7 @@ export const DEFAULT_NAV_ORDER: NavId[] = [
   "tasks",
   "queue",
   "automations",
+  "time",
   "settings",
 ];
 /** Destinations in the phone's bottom bar by default; the rest are under More. */

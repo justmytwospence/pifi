@@ -1,10 +1,10 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { ErrorBoundary } from "../components/ui/ErrorBoundary";
 import { EmptyState, PageLoading } from "../components/ui/states";
 import { AppShell } from "./AppShell";
 import { AuthGate } from "./AuthGate";
-import { lazyWithReload } from "./lazyWithReload";
+import { lazyWithReload, preloadWhenIdle } from "./lazyWithReload";
 
 const CodeView = lazyWithReload(() => import("../features/code"));
 const BoardView = lazyWithReload(() => import("../features/board"));
@@ -14,6 +14,7 @@ const QueueView = lazyWithReload(() => import("../features/queue"));
 const DeskView = lazyWithReload(() => import("../features/desk"));
 const AutomationsView = lazyWithReload(() => import("../features/automations"));
 const AutomationView = lazyWithReload(() => import("../features/automations/AutomationView"));
+const TimeView = lazyWithReload(() => import("../features/time"));
 const SettingsView = lazyWithReload(() => import("../features/settings"));
 const MoreView = lazyWithReload(() => import("../features/more"));
 const EnrollView = lazyWithReload(() => import("../features/enroll"));
@@ -32,6 +33,7 @@ export const ROUTES = {
   ask: "/ask",
   queue: "/queue",
   automations: "/automations",
+  time: "/time",
   automation: (id: string) => `/automations/${encodeURIComponent(id)}`,
   settings: (section?: string) => (section ? `/settings/${section}` : "/settings"),
   more: "/more",
@@ -42,8 +44,30 @@ export const ROUTES = {
 /** Top-level path segments that share one view (and one error boundary) with another. */
 const SECTION_ALIASES: Record<string, string> = {};
 
+/** The views behind the navigation, in the order they are most likely to be opened. */
+const MAIN_VIEWS = [
+  CodeView,
+  WorkBoardView,
+  AttentionView,
+  BoardView,
+  QueueView,
+  DeskView,
+  AutomationsView,
+  TimeView,
+  SettingsView,
+  MoreView,
+  AutomationView,
+];
+let warmed = false;
+
 function Page({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
+  // Once signed in and showing a page, fetch the other pages' code in idle time.
+  useEffect(() => {
+    if (warmed) return;
+    warmed = true;
+    preloadWhenIdle(MAIN_VIEWS);
+  }, []);
   const segment = pathname.split("/")[1] ?? "";
   return (
     <ErrorBoundary key={SECTION_ALIASES[segment] ?? segment}>
@@ -171,6 +195,14 @@ export function AppRoutes() {
             element={
               <Page>
                 <AutomationView />
+              </Page>
+            }
+          />
+          <Route
+            path="time/*"
+            element={
+              <Page>
+                <TimeView />
               </Page>
             }
           />
