@@ -825,37 +825,29 @@ export function BreakdownBody({
             }`}
             actions={
               <>
-                <fieldset className="m-0 inline-flex items-center gap-1.5 border-0 p-0 text-xs text-muted">
-                  Group by
-                  <span className="inline-flex gap-0.5 rounded-lg bg-surface-2 p-0.5">
-                    {(["project", "model"] as const).map((g) => {
-                      const off = g === "model" && !money;
-                      return (
+                {money ? (
+                  <fieldset className="m-0 inline-flex items-center gap-1.5 border-0 p-0 text-xs text-muted">
+                    Group by
+                    <span className="inline-flex gap-0.5 rounded-lg bg-surface-2 p-0.5">
+                      {(["project", "model"] as const).map((g) => (
                         <button
                           key={g}
                           type="button"
                           aria-pressed={grouping === g}
-                          disabled={off}
-                          title={
-                            off
-                              ? "Attention, agent time and waiting are not split by model"
-                              : undefined
-                          }
                           onClick={() => time.set({ g: g === "model" ? "model" : null, zm: null })}
                           className={cn(
                             "rounded-md px-2 py-0.5 text-xs",
                             grouping === g
                               ? "bg-surface text-text shadow-sm"
                               : "text-muted hover:text-text",
-                            off && "cursor-not-allowed opacity-50 hover:text-muted",
                           )}
                         >
                           {g === "model" ? "Model" : "Project"}
                         </button>
-                      );
-                    })}
-                  </span>
-                </fieldset>
+                      ))}
+                    </span>
+                  </fieldset>
+                ) : null}
                 {metric === "attention" && est ? (
                   <span className="inline-flex items-center gap-1.5 text-xs text-muted">
                     <i

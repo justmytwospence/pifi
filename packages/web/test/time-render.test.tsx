@@ -143,9 +143,9 @@ describe("Time breakdown", () => {
     expect(rows(byTokens)).toEqual(["homelab", "pifi"]);
   });
 
-  it("disables Model for time measures and keeps the projects table", () => {
+  it("hides Group by for time measures and keeps the projects table", () => {
     const html = render(["h1"], { grouping: "model" } as Partial<TimeState>);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Model<\/button>/);
+    expect(html).not.toContain("Group by");
     expect((html.match(/<tr/g) ?? []).length).toBe(3);
     expect(html).toContain("Focus every view on");
   });
