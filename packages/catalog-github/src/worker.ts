@@ -28,6 +28,8 @@ export async function runCatalogWorker(dataDir: string): Promise<void> {
     syncIssues: app.syncIssues.bind(app),
     setIssueStatus: app.setIssueStatus.bind(app),
     createLinkedBranch: app.createLinkedBranch.bind(app),
+    createPullRequest: app.createPullRequest.bind(app),
+    commitChecks: app.commitChecks.bind(app),
   } as Record<string, (...args: any[]) => Promise<unknown>>;
   process.on("message", (message: any) => {
     if (

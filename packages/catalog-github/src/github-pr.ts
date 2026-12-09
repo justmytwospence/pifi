@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import {
+  CommitChecks,
+  CreatedPullRequest,
+  type DirectCommitChecksInput,
+  type DirectCreatePullRequestInput,
   type DirectPrLogsInput,
   type DirectPrMergeInput,
   type DirectPrViewInput,
@@ -17,6 +21,7 @@ import {
   type WorkspaceGitHub,
 } from "@pifi/protocol";
 import {
+  buildApiError,
   type GitHubApiClient,
   GitHubApiError,
   PERMISSION_HINT,
@@ -1166,5 +1171,127 @@ export async function mergePullRequest(
     ...fields,
     attemptedAt,
     reason: "Merge outcome unknown. Refresh before retrying.",
+  });
+}
+
+const ALREADY_EXISTS = /a pull request already exists/i;
+
+/** GitHub's own error messages from a REST error body (`errors[].message`, then `message`). */
+async function restErrorMessages(response: Response): Promise<string[]> {
+  try {
+    const body = (await response.json()) as {
+      message?: unknown;
+      errors?: { message?: unknown }[];
+    };
+    const out: string[] = [];
+    for (const e of Array.isArray(body.errors) ? body.errors : []) {
+      if (typeof e?.message === "string") out.push(e.message);
+    }
+    if (typeof body.message === "string") out.push(body.message);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Open a pull request as the connected account. Never retried: a 422 because one is already open
+ * for the head returns that one (`existing: true`).
+ */
+export async function createPullRequest(
+  client: GitHubApiClient,
+  input: DirectCreatePullRequestInput,
+): Promise<CreatedPullRequest> {
+  const repository = GitHubRepository.parse(input.repository);
+  const bad = (m: string): never => {
+    throw new PiFiError("invalid_request", m);
+  };
+  const head = typeof input.head === "string" ? input.head.trim() : "";
+  const base = typeof input.base === "string" ? input.base.trim() : "";
+  if (!head || head.length > 255) bad("Invalid head branch");
+  if (!base || base.length > 255) bad("Invalid base branch");
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  if (!title || title.length > 256) bad("The pull request title must be 1-256 characters");
+  const body = typeof input.body === "string" ? input.body : "";
+  if (body.length > 60_000) bad("The pull request body is too long");
+  const response = await client.restRaw(
+    `/repos/${repository}/pulls`,
+    {
+      method: "POST",
+      redirect: "error",
+      body: JSON.stringify({ title, body, head, base, draft: input.draft === true }),
+    },
+    { retryRateLimit: false },
+  );
+  if (response.ok) {
+    const created = object(await response.json());
+    return CreatedPullRequest.parse({
+      number: created.number,
+      url: created.html_url,
+      draft: created.draft === true,
+      existing: false,
+    });
+  }
+  if (response.status === 422) {
+    const messages = await restErrorMessages(response);
+    if (messages.some((m) => ALREADY_EXISTS.test(m))) {
+      const view = await viewPullRequest(client, { repository, branch: head });
+      const pr = view.snapshot.pullRequest;
+      if (pr) {
+        return CreatedPullRequest.parse({
+          number: pr.number,
+          url: pr.url,
+          draft: pr.isDraft,
+          existing: true,
+        });
+      }
+      throw new PiFiError("conflict", "A pull request already exists for this branch");
+    }
+    throw new PiFiError(
+      "invalid_request",
+      sanitizeMessage(new Error(messages[0] ?? "GitHub refused the pull request")),
+    );
+  }
+  throw await buildApiError(response);
+}
+
+const COMMIT_CHECKS_QUERY = `query($owner:String!,$name:String!,$oid:GitObjectID!){
+  repository(owner:$owner,name:$name){
+    object(oid:$oid){
+      ... on Commit{
+        url
+        statusCheckRollup{
+          state
+          contexts(first:100){ nodes{ ${CHECK_CONTEXT_FIELDS} } }
+        }
+      }
+    }
+  }
+}`;
+
+/** The check rollup of one commit (no pull request needed). */
+export async function commitChecks(
+  client: GitHubApiClient,
+  input: DirectCommitChecksInput,
+): Promise<CommitChecks> {
+  const repository = GitHubRepository.parse(input.repository);
+  const oid = GitHubSha.parse(input.sha);
+  const [owner, name] = repository.split("/");
+  const data = await client.graphql(COMMIT_CHECKS_QUERY, { owner, name, oid });
+  const commit = data?.repository?.object;
+  const url = typeof commit?.url === "string" ? `${commit.url}/checks` : null;
+  const rollup = commit?.statusCheckRollup;
+  if (!rollup) return CommitChecks.parse({ state: "none", total: 0, failing: 0, url });
+  const nodes: unknown[] = Array.isArray(rollup.contexts?.nodes) ? rollup.contexts.nodes : [];
+  const checks = nodes
+    .map((n) => normalizeCheckContext(n))
+    .filter((c): c is GitHubCheck => c !== null);
+  const failing = checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel").length;
+  const pending = checks.some((c) => c.bucket === "pending" || c.bucket === "unknown");
+  return CommitChecks.parse({
+    state: failing > 0 ? "fail" : pending ? "pending" : checks.length === 0 ? "none" : "pass",
+    total: checks.length,
+    failing,
+    url,
   });
 }

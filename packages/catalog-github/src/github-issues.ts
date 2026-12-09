@@ -159,6 +159,28 @@ export function issueWaiting(
   );
 }
 
+/** Read only by detailed repository pages: the repository status, labels and author. */
+const DETAIL_FIELDS = "status{name} labels(first:50){nodes{name}} author{login}";
+
+function detailOf(issue: any): Pick<SyncedIssue, "status" | "labels" | "author"> {
+  const out: Pick<SyncedIssue, "status" | "labels" | "author"> = {};
+  if (issue.status !== undefined) {
+    out.status =
+      typeof issue.status?.name === "string" ? String(issue.status.name).slice(0, 200) : null;
+  }
+  if (issue.labels !== undefined) {
+    out.labels = nodes(issue.labels)
+      .map((l) => l.name)
+      .filter((n): n is string => typeof n === "string")
+      .map((n) => n.slice(0, 100))
+      .slice(0, 50);
+  }
+  if (issue.author !== undefined) {
+    out.author = typeof issue.author?.login === "string" ? issue.author.login.slice(0, 100) : null;
+  }
+  return out;
+}
+
 function itemOf(issue: any, board: IssueBoard | null): SyncedIssue | null {
   if (typeof issue?.id !== "string" || typeof issue.number !== "number") return null;
   const repository: string = issue.repository?.nameWithOwner;
@@ -211,6 +233,7 @@ function itemOf(issue: any, board: IssueBoard | null): SyncedIssue | null {
             completed: Number(issue.subIssuesSummary.completed) || 0,
           }
         : null,
+    ...detailOf(issue),
   };
 }
 
@@ -221,7 +244,7 @@ export async function repoIssuesPage(
   const req = RepoIssuesPageRequest.parse(input);
   const [owner, name] = req.repository.split("/");
   const data = await client.graphql(
-    `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){issues(states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC},first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{${ISSUE_FIELDS}}}}}`,
+    `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){issues(states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC},first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{${ISSUE_FIELDS}${req.detail ? ` ${DETAIL_FIELDS}` : ""}}}}}`,
     { owner, name, after: req.after },
   );
   if (data?.repository === null) {

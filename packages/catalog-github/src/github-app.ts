@@ -8,10 +8,14 @@ import {
   type CatalogConnectionKind,
   type CatalogRepository,
   type CatalogSelection,
+  type CommitChecks,
+  type CreatedPullRequest,
   DEFAULT_GITHUB_AUTHORITY,
   type DeviceAuthPoll,
   type DeviceAuthStart,
+  type DirectCommitChecksInput,
   type DirectCreateLinkedBranchInput,
+  type DirectCreatePullRequestInput,
   type DirectPrLogsInput,
   type DirectPrMergeInput,
   type DirectPrViewInput,
@@ -49,7 +53,13 @@ import {
   setIssueStatus,
   syncIssues,
 } from "./github-issues.js";
-import { failedPullRequestLogs, mergePullRequest, viewPullRequest } from "./github-pr.js";
+import {
+  commitChecks,
+  createPullRequest,
+  failedPullRequestLogs,
+  mergePullRequest,
+  viewPullRequest,
+} from "./github-pr.js";
 
 export { RECONNECT_MESSAGE } from "./github-client.js";
 
@@ -1059,5 +1069,18 @@ export class GitHubApp implements RepositoryProvider {
   ): Promise<{ branch: string }> {
     const { client } = await this.clientFor(id);
     return createLinkedBranch(client, input);
+  }
+
+  async createPullRequest(
+    id: string,
+    input: DirectCreatePullRequestInput,
+  ): Promise<CreatedPullRequest> {
+    const { client } = await this.clientFor(id);
+    return createPullRequest(client, input);
+  }
+
+  async commitChecks(id: string, input: DirectCommitChecksInput): Promise<CommitChecks> {
+    const { client } = await this.clientFor(id);
+    return commitChecks(client, input);
   }
 }

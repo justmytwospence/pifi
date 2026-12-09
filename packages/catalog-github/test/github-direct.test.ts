@@ -15,7 +15,13 @@ import {
   setIssueStatus,
   syncIssues,
 } from "../src/github-issues.js";
-import { failedPullRequestLogs, mergePullRequest, viewPullRequest } from "../src/github-pr.js";
+import {
+  commitChecks,
+  createPullRequest,
+  failedPullRequestLogs,
+  mergePullRequest,
+  viewPullRequest,
+} from "../src/github-pr.js";
 
 const HEAD_SHA = "a".repeat(40);
 const MERGE_SHA = "b".repeat(40);
@@ -705,6 +711,47 @@ describe("direct GitHub issues & board operations", () => {
     );
   });
 
+  it("reads status, labels and author only on detailed pages", async () => {
+    const queries: string[] = [];
+    const { client } = mockClient((_url, init) => {
+      const { query } = JSON.parse(String(init.body));
+      queries.push(query);
+      const detail = query.includes("status{name}");
+      return jsonResponse({
+        data: {
+          repository: {
+            issues: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                sampleIssueNode(
+                  9,
+                  detail
+                    ? {
+                        status: { name: "Todo" },
+                        labels: { nodes: [{ name: "bug" }, { name: "agent" }] },
+                        author: { login: "bob" },
+                      }
+                    : {},
+                ),
+              ],
+            },
+          },
+        },
+      });
+    });
+    const plain = await repoIssuesPage(client, { repository: "acme/app" });
+    expect(queries[0]).not.toContain("status{name}");
+    expect(plain.items[0]).not.toHaveProperty("status");
+    expect(plain.items[0]).not.toHaveProperty("labels");
+    const detailed = await repoIssuesPage(client, { repository: "acme/app", detail: true });
+    expect(queries[1]).toContain("status{name}");
+    expect(detailed.items[0]).toMatchObject({
+      status: "Todo",
+      labels: ["bug", "agent"],
+      author: "bob",
+    });
+  });
+
   it("syncs board issues with priority ranking and skips waiting backlog cards", async () => {
     const { client } = mockClient((_url, init) => {
       const { query } = JSON.parse(String(init.body));
@@ -933,5 +980,142 @@ describe("direct GitHub issues & board operations", () => {
       "https://github.corp.example/api/v3/user",
       "https://github.corp.example/api/graphql",
     ]);
+  });
+});
+
+describe("pull request creation and commit checks", () => {
+  const input = {
+    repository: "acme/app",
+    head: "12-fix",
+    base: "main",
+    title: "fix: things",
+    body: "Closes #12",
+    draft: true,
+  };
+
+  it("opens a pull request", async () => {
+    const { client, calls } = mockClient(() =>
+      jsonResponse(
+        { number: 42, html_url: "https://github.com/acme/app/pull/42", draft: true },
+        201,
+      ),
+    );
+    expect(await createPullRequest(client, input)).toEqual({
+      number: 42,
+      url: "https://github.com/acme/app/pull/42",
+      draft: true,
+      existing: false,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url.pathname).toBe("/repos/acme/app/pulls");
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
+      title: "fix: things",
+      body: "Closes #12",
+      head: "12-fix",
+      base: "main",
+      draft: true,
+    });
+  });
+
+  it("returns the open pull request when one already exists", async () => {
+    const { client } = mockClient((url, init) => {
+      if (url.pathname.endsWith("/pulls")) {
+        return jsonResponse(
+          {
+            message: "Validation Failed",
+            errors: [{ message: "A pull request already exists for acme:12-fix." }],
+          },
+          422,
+        );
+      }
+      const { query } = JSON.parse(String(init.body));
+      if (query.includes("pullRequests(headRefName")) {
+        return jsonResponse({
+          data: {
+            repository: {
+              pullRequests: {
+                nodes: [
+                  {
+                    id: PR_NODE_ID,
+                    number: 42,
+                    url: "https://github.com/acme/app/pull/42",
+                    state: "OPEN",
+                    headRefName: "12-fix",
+                    headRepository: { nameWithOwner: "acme/app" },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      }
+      const payload = makePrDetailPayload({ isDraft: true });
+      payload.data.repository.pullRequest.headRefName = "12-fix";
+      return jsonResponse(payload);
+    });
+    expect(await createPullRequest(client, input)).toMatchObject({
+      number: 42,
+      draft: true,
+      existing: true,
+    });
+  });
+
+  it("reports other refusals as invalid requests", async () => {
+    const { client } = mockClient(() =>
+      jsonResponse(
+        { message: "Validation Failed", errors: [{ message: "No commits between" }] },
+        422,
+      ),
+    );
+    await expect(createPullRequest(client, input)).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof PiFiError &&
+        err.code === "invalid_request" &&
+        /No commits/.test(err.message),
+    );
+  });
+
+  const rollup = (nodes: unknown[] | null) => () =>
+    jsonResponse({
+      data: {
+        repository: {
+          object: {
+            url: "https://github.com/acme/app/commit/abc",
+            statusCheckRollup: nodes ? { state: "X", contexts: { nodes } } : null,
+          },
+        },
+      },
+    });
+  const run = (conclusion: string | null, status = "COMPLETED") => ({
+    __typename: "CheckRun",
+    name: `c-${conclusion}`,
+    status,
+    conclusion,
+    detailsUrl: null,
+    startedAt: null,
+    completedAt: null,
+    title: null,
+    checkSuite: null,
+  });
+
+  it("maps a commit's check rollup", async () => {
+    const sha = HEAD_SHA;
+    let c = mockClient(rollup(null)).client;
+    expect(await commitChecks(c, { repository: "acme/app", sha })).toEqual({
+      state: "none",
+      total: 0,
+      failing: 0,
+      url: "https://github.com/acme/app/commit/abc/checks",
+    });
+    c = mockClient(rollup([run("SUCCESS"), run("FAILURE")])).client;
+    expect(await commitChecks(c, { repository: "acme/app", sha })).toMatchObject({
+      state: "fail",
+      total: 2,
+      failing: 1,
+    });
+    c = mockClient(rollup([run("SUCCESS"), run(null, "IN_PROGRESS")])).client;
+    expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("pending");
+    c = mockClient(rollup([run("SUCCESS"), run("SKIPPED")])).client;
+    expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("pass");
   });
 });

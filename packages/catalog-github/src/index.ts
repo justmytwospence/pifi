@@ -28,5 +28,11 @@ export {
   setIssueStatus,
   syncIssues,
 } from "./github-issues.js";
-export { failedPullRequestLogs, mergePullRequest, viewPullRequest } from "./github-pr.js";
+export {
+  commitChecks,
+  createPullRequest,
+  failedPullRequestLogs,
+  mergePullRequest,
+  viewPullRequest,
+} from "./github-pr.js";
 export { runCatalogWorker } from "./worker.js";

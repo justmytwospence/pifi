@@ -6,10 +6,14 @@ import {
   type CatalogAvailableInventory,
   type CatalogRepository,
   type CatalogSelection,
+  type CommitChecks,
+  type CreatedPullRequest,
   DEFAULT_GITHUB_AUTHORITY,
   type DeviceAuthPoll,
   type DeviceAuthStart,
+  type DirectCommitChecksInput,
   type DirectCreateLinkedBranchInput,
+  type DirectCreatePullRequestInput,
   type DirectPrLogsInput,
   type DirectPrMergeInput,
   type DirectPrViewInput,
@@ -222,6 +226,12 @@ export class CatalogBridge implements RepositoryProvider {
     input: DirectCreateLinkedBranchInput,
   ): Promise<{ branch: string }> {
     return this.call("createLinkedBranch", id, input);
+  }
+  createPullRequest(id: string, input: DirectCreatePullRequestInput): Promise<CreatedPullRequest> {
+    return this.call("createPullRequest", id, input);
+  }
+  commitChecks(id: string, input: DirectCommitChecksInput): Promise<CommitChecks> {
+    return this.call("commitChecks", id, input);
   }
   stop(): void {
     this.stopped = true;

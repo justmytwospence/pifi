@@ -136,7 +136,7 @@ async function readErrorMessage(response: Response): Promise<string | undefined>
   return undefined;
 }
 
-async function buildApiError(response: Response): Promise<GitHubApiError> {
+export async function buildApiError(response: Response): Promise<GitHubApiError> {
   if (response.status === 401) {
     return new GitHubApiError(RECONNECT_MESSAGE, 401);
   }
