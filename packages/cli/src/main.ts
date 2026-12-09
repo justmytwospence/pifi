@@ -16,6 +16,7 @@ import { defaultDoctorDeps, printDoctor, runDoctor } from "./commands/doctor.js"
 import { herdrDaemon, herdrNew, herdrPair, herdrPane, herdrStatus } from "./commands/herdr.js";
 import { hostBackup, hostEnroll, hostPiExtension, hostRun, hostStatus } from "./commands/host.js";
 import { hostsFolders, hostsList, hostsLocation, hostsScan } from "./commands/hosts.js";
+import { projectsDelivery } from "./commands/projects.js";
 import {
   scopesCreate,
   scopesDelete,
@@ -30,6 +31,7 @@ import { tmuxDaemon, tmuxNew, tmuxPair, tmuxPane, tmuxStatus } from "./commands/
 import { tuiCommand } from "./commands/tui.js";
 import { up } from "./commands/up.js";
 import {
+  automationsActivity,
   automationsList,
   automationsRun,
   sessionsImport,
@@ -710,6 +712,35 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   connectionOptions(automations.command("run <automationId>").description("Fire an automation now"))
     .option("--json", "JSON output")
     .action((id, o) => automationsRun(ctx, id, { ...connFlags(o), json: o.json }));
+  connectionOptions(
+    automations.command("activity").description("What automations took on, across all of them"),
+  )
+    .option("--since <hours>", "Hours back (default 24)", (v) => Number.parseFloat(v))
+    .option("--json", "JSON output")
+    .action((o) => automationsActivity(ctx, { ...connFlags(o), json: o.json, since: o.since }));
+
+  const projects = program.command("projects").description("Projects");
+  connectionOptions(
+    projects
+      .command("delivery <project>")
+      .description("Show or change how far unattended work may go in a project"),
+  )
+    .option("--ceiling <level>", "plan, commit, push or pr")
+    .option("--base <branch>", "Base branch (default: the checkout's default)")
+    .option("--branch-template <template>", "Branch name for issues ({number}, {slug})")
+    .option("--draft", "Open pull requests as drafts")
+    .option("--no-draft", "Open pull requests ready for review")
+    .option("--preview-url <template>", "Preview URL ({branch}, {slug})")
+    .action((ref, o) =>
+      projectsDelivery(ctx, ref, {
+        ...connFlags(o),
+        ceiling: o.ceiling,
+        base: o.base,
+        branchTemplate: o.branchTemplate,
+        draft: o.draft,
+        previewUrl: o.previewUrl,
+      }),
+    );
 
   return program;
 }

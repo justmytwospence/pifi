@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  automationsActivity,
   automationsList,
   automationsRun,
   parsePriority,
@@ -228,6 +229,65 @@ describe("sessions and automations", () => {
     await automationsRun(ctx, "aut_1", conn);
     expect(calls[0]?.method).toBe("POST");
     expect(ctx.lines).toEqual(['Occurrence occ_1: fired; task tsk_9 "Nightly" is ready']);
+  });
+});
+
+describe("automation items", () => {
+  it("says a firing that took on items is checking for work", async () => {
+    const { fetch } = stubFetch({
+      "POST /api/automations/aut_1/run": () => ({
+        status: 201,
+        body: {
+          occurrence: { id: "occ_2", state: "fired", reason: "Checked for work" },
+          task: null,
+        },
+      }),
+    });
+    const ctx = testCtx(fetch);
+    await automationsRun(ctx, "aut_1", conn);
+    expect(ctx.lines).toEqual(["Occurrence occ_2: checking for work"]);
+  });
+
+  it("prints activity", async () => {
+    const { fetch, calls } = stubFetch({
+      "GET /api/automations/activity": () => ({
+        items: [
+          {
+            id: "wki_1",
+            state: "pr_open",
+            automationName: "Overnight issues",
+            projectName: "Alpha",
+            title: "Fix login",
+            subject: { kind: "issue", number: 12 },
+            pullRequest: { number: 42, url: "https://github.com/a/b/pull/42", draft: true },
+            previewUrl: null,
+            note: null,
+            waitReason: null,
+            hold: null,
+          },
+        ],
+        errors: [
+          {
+            automationId: "aut_1",
+            automationName: "Overnight issues",
+            projectId: "prj_2",
+            projectName: "Beta",
+            message: "GitHub is not connected for this project",
+            at: "2026-12-01T00:00:00Z",
+          },
+        ],
+      }),
+    });
+    const ctx = testCtx(fetch);
+    await automationsActivity(ctx, { ...conn, since: 48 });
+    expect(calls[0]!.path).toMatch(/^\/api\/automations\/activity\?since=/);
+    expect(ctx.lines[0]).toMatch(/^STATE\s+AUTOMATION\s+PROJECT\s+TITLE\s+LINK\s+NOTE/);
+    expect(ctx.lines[1]).toMatch(
+      /^Pull request open\s+Overnight issues\s+Alpha\s+#12 Fix login\s+https:\/\/github.com\/a\/b\/pull\/42\s+-$/,
+    );
+    expect(ctx.lines.at(-1)).toBe(
+      "Overnight issues, Beta: GitHub is not connected for this project",
+    );
   });
 });
 

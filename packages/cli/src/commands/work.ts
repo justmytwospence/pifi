@@ -1,4 +1,5 @@
 import type {
+  AutomationActivity,
   AutomationView,
   Host,
   MoveTaskResult,
@@ -8,7 +9,7 @@ import type {
   Task,
   TaskState,
 } from "@pifi/protocol";
-import { PRIORITY_LABELS, TaskState as TaskStateSchema } from "@pifi/protocol";
+import { ITEM_LABEL, PRIORITY_LABELS, TaskState as TaskStateSchema } from "@pifi/protocol";
 import type { ApiClient } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { ago, type Ctx, connect, printList } from "../context.js";
@@ -244,9 +245,44 @@ export async function automationsRun(
     return;
   }
   const o = res.occurrence;
+  if (!res.task && o.state === "fired") {
+    ctx.out(`Occurrence ${o.id}: checking for work`);
+    return;
+  }
   ctx.out(
     `Occurrence ${o.id}: ${o.state}${o.reason ? ` (${o.reason})` : ""}${
       res.task ? `; task ${res.task.id} "${res.task.title}" is ${res.task.state}` : ""
     }`,
   );
+}
+
+/** What automations took on, across all of them. */
+export async function automationsActivity(
+  ctx: Ctx,
+  flags: ListFlags & { since?: number },
+): Promise<void> {
+  const { api } = connect(ctx, flags);
+  const hours = flags.since ?? 24;
+  const since = new Date(Date.now() - hours * 3_600_000).toISOString();
+  const res = await api.get<AutomationActivity>(
+    `/api/automations/activity?since=${encodeURIComponent(since)}`,
+  );
+  printList(
+    ctx,
+    flags.json,
+    res.items,
+    ["STATE", "AUTOMATION", "PROJECT", "TITLE", "LINK", "NOTE"],
+    res.items.map((i) => [
+      i.state === "held" && i.hold ? `Held: ${i.hold.message}` : ITEM_LABEL[i.state],
+      i.automationName,
+      i.projectName,
+      i.subject.kind === "issue" ? `#${i.subject.number} ${i.title}` : i.title,
+      i.pullRequest?.url ?? i.previewUrl ?? "-",
+      i.note ?? i.waitReason?.message ?? "-",
+    ]),
+    "No automation activity.",
+  );
+  if (!flags.json) {
+    for (const e of res.errors) ctx.out(`${e.automationName}, ${e.projectName}: ${e.message}`);
+  }
 }
