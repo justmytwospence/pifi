@@ -48,6 +48,8 @@ export const GraphScope = z.enum(["branch", "all"]);
 export type GraphScope = z.infer<typeof GraphScope>;
 /** Host feature: safe checkout preview, confirmed clone, and targeted checkout location. */
 export const CHECKOUT_PROVISION_FEATURE = "checkout.provision.v1";
+/** Host feature: the host answers `workspace.conflicts` (git merge-tree). */
+export const GIT_CONFLICTS_FEATURE = "gitConflicts.v1";
 /** Host feature: the host answers `session.fork` and reports `settled.deliveryIds`. */
 export const SESSION_SPAWN_FEATURE = "sessionSpawn.v1";
 /** Host feature: the host answers `media.read` with a cached transcript image. */
@@ -295,6 +297,19 @@ export const HostCommand = z.discriminatedUnion("type", [
     file: z.string().min(1).max(4096).optional(),
   }),
   z.object({ type: z.literal("workspace.paths"), path: z.string() }),
+  /** `gitConflicts.v1`: predict, for each pair of commits, the files a merge would conflict in. */
+  z.object({
+    type: z.literal("workspace.conflicts"),
+    checkoutPath: z.string(),
+    pairs: z
+      .array(
+        z.object({
+          ours: z.string().regex(/^[0-9a-f]{40}$/),
+          theirs: z.string().regex(/^[0-9a-f]{40}$/),
+        }),
+      )
+      .max(50),
+  }),
   z.object({ type: z.literal("workspace.files"), path: z.string(), dir: z.string() }),
   z.object({ type: z.literal("workspace.readFile"), path: z.string(), file: z.string() }),
   IssueHostPrepareBranchRequest.extend({ type: z.literal("tracker.prepareBranch") }),
@@ -537,6 +552,13 @@ export const SnapshotResult = z.object({
 export type SnapshotResult = z.infer<typeof SnapshotResult>;
 
 export const ChecksResult = z.object({ results: z.array(CheckResult) });
+/** Per pair: the conflicting files ([] merges cleanly), or null when it could not be predicted. */
+export const ConflictsResult = z.object({
+  results: z.array(
+    z.object({ ours: z.string(), theirs: z.string(), conflicts: z.array(z.string()).nullable() }),
+  ),
+});
+export type ConflictsResult = z.infer<typeof ConflictsResult>;
 export type ChecksResult = z.infer<typeof ChecksResult>;
 
 export const Receipt = z.union([

@@ -23,6 +23,7 @@ import {
   inspectCheckout,
   logWorkspace,
   pathsWorkspace,
+  predictConflicts,
   prepareTrackingBranch,
   worktreeStatus,
 } from "./git.js";
@@ -89,6 +90,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "workspace.log",
   "workspace.graph",
   "workspace.paths",
+  "workspace.conflicts",
   "workspace.files",
   "workspace.readFile",
   "media.read",
@@ -132,6 +134,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "workspace.log",
   "workspace.graph",
   "workspace.paths",
+  "workspace.conflicts",
   "workspace.files",
   "workspace.readFile",
   "media.read",
@@ -578,6 +581,16 @@ export class CommandRouter {
         return logWorkspace(c.path, c.base, c.limit);
       case "workspace.graph":
         return graphWorkspace(c.path, c.base, c.scope, c.limit, c.file ?? null);
+      case "workspace.conflicts": {
+        const results = [];
+        for (const p of c.pairs) {
+          results.push({
+            ...p,
+            conflicts: await predictConflicts(c.checkoutPath, p.ours, p.theirs),
+          });
+        }
+        return { results };
+      }
       case "workspace.paths":
         return pathsWorkspace(c.path);
       case "workspace.files":

@@ -26,6 +26,7 @@ import {
   normalizeRemote,
   parseWorktreePorcelain,
   pathsWorkspace,
+  predictConflicts,
   prepareTrackingBranch,
   removeWorktree,
   runSetup,
@@ -832,5 +833,25 @@ describe("base resolution", () => {
       "mine.txt",
     ]);
     expect((await worktreeStatus(path, "main")).unmerged).toBe(true);
+  });
+});
+
+describe("predictConflicts", () => {
+  it("names the files a merge would conflict in, [] for a clean merge, null for an unknown commit", async () => {
+    const r = repo();
+    const branch = (name: string, file: string, text: string) => {
+      git(r.path, ["checkout", "-q", "-b", name, "main"]);
+      writeFileSync(join(r.path, file), text);
+      git(r.path, ["add", file]);
+      git(r.path, ["commit", "-q", "-m", `test: ${name}`]);
+      return git(r.path, ["rev-parse", "HEAD"]).trim();
+    };
+    const one = branch("one", "README.md", "# one\n");
+    const two = branch("two", "README.md", "# two\n");
+    const three = branch("three", "other.txt", "x\n");
+    git(r.path, ["checkout", "-q", "main"]);
+    expect(await predictConflicts(r.path, one, two)).toEqual(["README.md"]);
+    expect(await predictConflicts(r.path, one, three)).toEqual([]);
+    expect(await predictConflicts(r.path, one, "f".repeat(40))).toBeNull();
   });
 });

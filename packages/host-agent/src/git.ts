@@ -1184,3 +1184,24 @@ export async function prepareTrackingBranch(
     }
   }
 }
+
+/**
+ * The files a merge of two commits would conflict in (`git merge-tree`, no checkout touched): []
+ * when it merges cleanly, null when it cannot be predicted (an unknown commit, an old git).
+ */
+export async function predictConflicts(
+  checkoutPath: string,
+  ours: string,
+  theirs: string,
+): Promise<string[] | null> {
+  const res = await runGit(
+    checkoutPath,
+    ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs],
+    { allowFail: true },
+  );
+  const fields = res.stdout.split("\0");
+  if (!/^[0-9a-f]{40,64}$/.test(fields[0] ?? "")) return null;
+  if (res.code === 0) return [];
+  if (res.code !== 1) return null;
+  return [...new Set(fields.slice(1).filter((f) => f !== ""))].slice(0, 200);
+}
