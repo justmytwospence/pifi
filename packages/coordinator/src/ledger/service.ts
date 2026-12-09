@@ -681,8 +681,10 @@ export class LedgerService {
       const bk = buckets[i]!;
       const all: Iv[] = [];
       for (const [g, ivs] of byGroup) {
-        bk.agentWallMsByGroup![g] = lengthIvs(mergeIvs(ivs));
-        all.push(...ivs);
+        const merged = mergeIvs(ivs);
+        bk.agentWallMsByGroup![g] = lengthIvs(merged);
+        // A loop, not a spread: a bucket can hold more runs than a call's arguments allow.
+        for (const iv of merged) all.push(iv);
       }
       bk.agentWallMs = lengthIvs(mergeIvs(all));
     });
