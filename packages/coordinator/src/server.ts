@@ -15,6 +15,7 @@ import { type Db, migrate, openDb } from "./db/index.js";
 import { EventHub } from "./event-hub.js";
 import { HostHub } from "./host-hub.js";
 import { installErrorHandler } from "./http.js";
+import { LedgerService } from "./ledger/service.js";
 import { createLogger } from "./logger.js";
 import { machineId } from "./machine.js";
 import { MediaCache, MediaService } from "./media.js";
@@ -34,6 +35,7 @@ import { registerDeviceRoutes } from "./routes/devices.js";
 import { registerGitHubRoutes } from "./routes/github.js";
 import { registerHostRoutes } from "./routes/hosts.js";
 import { registerInteractionRoutes } from "./routes/interactions.js";
+import { registerLedgerRoutes } from "./routes/ledger.js";
 import { registerLegacyRoutes } from "./routes/legacy.js";
 import { registerMediaRoutes } from "./routes/media.js";
 import { registerOpsRoutes } from "./routes/ops.js";
@@ -273,14 +275,17 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
   };
   seedDefaultProfiles({ store });
   const attention = new AttentionService(store, hub);
+  const ledger = new LedgerService(store);
   const presence = new PresenceService(store, hub, {
     foregroundLeaseMs: config.foregroundLeaseMs,
     defaultAwayAfterMs: config.awayAfterMs,
+    onReport: (deviceId, p, now) => ledger.rows.notePresence(deviceId, p, now),
   });
   const hostHub = new HostHub(store, hub, attention, log.child({ mod: "host-hub" }), {
     unreachableAfterMs: config.unreachableAfterMs,
     commandTimeoutMs: config.commandTimeoutMs,
     presence,
+    ledger,
     machineId: opts.machineId === undefined ? machineId() : opts.machineId,
   });
   const terminalHub = new TerminalHub(store, hostHub, log.child({ mod: "terminal-hub" }));
@@ -293,6 +298,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     hostHub,
     clientHub,
     presence,
+    ledger,
     auth,
     attention,
     owner,
@@ -383,6 +389,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
   registerMediaRoutes(app, media);
   registerInteractionRoutes(app, ctx);
   registerAttentionRoutes(app, ctx);
+  registerLedgerRoutes(app, ctx);
   const builtins = installBuiltins(app, ctx, opts);
   const staticReady = registerStaticRoutes(app, ctx);
 

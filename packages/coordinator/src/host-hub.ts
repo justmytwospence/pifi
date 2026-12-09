@@ -24,6 +24,9 @@ import {
   Interaction,
   isInputAttentionReason,
   isLiveRuntime,
+  LEDGER_FEATURE,
+  LedgerEvidenceBatch,
+  LedgerFacts,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
@@ -56,6 +59,7 @@ import { safeEqualHex, sha256 } from "./auth.js";
 import { COORDINATOR_VERSION } from "./context.js";
 import type { EventHub } from "./event-hub.js";
 import { githubForBranch } from "./github.js";
+import type { LedgerService } from "./ledger/service.js";
 import type { PresenceService } from "./presence.js";
 import { letGoArchives } from "./session-retention.js";
 import { linkSubagentItem } from "./sessions/subagents.js";
@@ -67,6 +71,11 @@ export interface HostHubOptions {
   pingIntervalMs?: number;
   helloTimeoutMs?: number;
   presence?: PresenceService;
+  /**
+   * The Time ledger, fed by `ledger.facts` and `ledger.evidence` events. Interactions reach it
+   * from the store's interaction writes.
+   */
+  ledger?: LedgerService;
   /** Hash of this machine's boot ID; a host reporting the same runs on the coordinator's machine. */
   machineId?: string | null;
 }
@@ -657,6 +666,7 @@ export class HostHub {
         ADAPTER_CONTRACT_FEATURE,
         HOST_ACTIVITY_FEATURE,
         PI_KEYMAP_FEATURE,
+        LEDGER_FEATURE,
       ].filter((f) => hello.features?.includes(f)),
     );
     const checkoutProvision = hello.features?.includes(CHECKOUT_PROVISION_FEATURE) === true;
@@ -1065,6 +1075,19 @@ export class HostHub {
       case "interaction.updated":
         this.projectInteraction(hostId, Interaction.parse(raw));
         return;
+      case "ledger.facts": {
+        const ledger = this.opts.ledger;
+        if (!ledger) return;
+        ledger.rows.ingestFacts(hostId, LedgerFacts.parse(raw), ledger.resolve);
+        return;
+      }
+      case "ledger.evidence": {
+        const batch = LedgerEvidenceBatch.parse(raw);
+        if (ev.sessionId && this.ownedSession(hostId, ev.sessionId)) {
+          this.opts.ledger?.rows.addTerminalEvidence(hostId, ev.sessionId, batch.events);
+        }
+        return;
+      }
       case "panel.updated": {
         const panel = Panel.parse(raw);
         if (panel.contribution) {

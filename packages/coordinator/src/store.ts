@@ -258,6 +258,8 @@ export class Store {
   private depth = 0;
   private pending: EventEnvelope[] = [];
   private afterCommitFns: (() => void)[] = [];
+  /** Called inside the transaction of every interaction write (see `onInteraction`). */
+  private interactionObservers: ((i: Interaction) => void)[] = [];
   /** Committed batches waiting to be published, in commit order. */
   private outbox: { events: EventEnvelope[]; fns: (() => void)[] }[] = [];
   private publishing = false;
@@ -787,9 +789,18 @@ export class Store {
   putInteraction(i: Interaction, scope: EventScope = {}): Interaction {
     return this.tx(() => {
       this.interactions.upsert(i);
+      for (const observe of this.interactionObservers) observe(i);
       this.appendEvent("interaction.updated", { ...scope, sessionId: i.sessionId }, i);
       return i;
     });
+  }
+
+  /**
+   * Observe every interaction write (opened, answered, expired, canceled), whichever path made it,
+   * inside its transaction.
+   */
+  onInteraction(observe: (i: Interaction) => void): void {
+    this.interactionObservers.push(observe);
   }
 
   putTask(t: Task): Task {

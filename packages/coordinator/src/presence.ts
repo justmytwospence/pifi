@@ -20,7 +20,12 @@ export class PresenceService {
   constructor(
     private readonly store: Store,
     private readonly hub: EventHub,
-    private readonly opts: { foregroundLeaseMs: number; defaultAwayAfterMs: number },
+    private readonly opts: {
+      foregroundLeaseMs: number;
+      defaultAwayAfterMs: number;
+      /** Called with every client presence report (the Time ledger keeps its history). */
+      onReport?: (deviceId: string, p: Presence, now: Date) => void;
+    },
   ) {}
 
   start(): void {
@@ -81,6 +86,11 @@ export class PresenceService {
       if (s?.unreadSince) {
         this.store.tx(() => this.store.putSession({ ...s, unreadSince: null }));
       }
+    }
+    try {
+      this.opts.onReport?.(deviceId, p, now);
+    } catch {
+      // the ledger never blocks presence
     }
     this.hub.emit("presence.changed");
   }

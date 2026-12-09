@@ -5,6 +5,7 @@ import type { Auth } from "./auth.js";
 import type { ClientHub } from "./client-hub.js";
 import type { EventHub } from "./event-hub.js";
 import type { HostHub } from "./host-hub.js";
+import type { LedgerService } from "./ledger/service.js";
 import type { Oidc } from "./oidc.js";
 import type { Owner } from "./owner.js";
 import type { Passkeys } from "./passkeys.js";
@@ -71,6 +72,7 @@ export interface CoordinatorContext {
   hostHub: HostHub;
   clientHub: ClientHub;
   presence: PresenceService;
+  ledger: LedgerService;
   auth: Auth;
   attention: AttentionService;
   owner: Owner;
