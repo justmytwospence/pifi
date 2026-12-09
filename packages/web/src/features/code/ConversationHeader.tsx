@@ -26,7 +26,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip";
 import { useSyncStore } from "../../sync/store";
 import { ATTENTION_ACTION_HELP } from "../attention/logic";
-import { startedByDesk } from "../desk/provenance";
+import { startedByDesk, startedBySession } from "../desk/provenance";
 import { type SessionContext, useElementWidth } from "./hooks";
 import { AUTOMATION_LABEL, scopeNote } from "./model";
 import { useSessionPlace } from "./place";
@@ -213,6 +213,10 @@ export function ConversationHeader({
     ...sessionMenuItems(ctx, actions, Object.values(scopes)),
   ];
   const byDesk = useSyncStore((st) => startedByDesk(session, st.sessions, st.tasks) !== null);
+  const parentId = startedBySession(session);
+  const parentTitle = useSyncStore((st) =>
+    parentId ? (st.sessions[parentId]?.title ?? null) : null,
+  );
   // One row: what does not fit is in the inspector's Details and in Session info.
   const wide = (min: number) => width === 0 || width >= min;
   return (
@@ -239,6 +243,15 @@ export function ConversationHeader({
             className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
           >
             Started from {ASK_LABEL}
+          </Link>
+        )}
+        {parentId && (
+          <Link
+            to={`/code/${parentId}`}
+            data-testid="started-by-session"
+            className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
+          >
+            Started by {parentTitle ?? "another session"}
           </Link>
         )}
       </div>

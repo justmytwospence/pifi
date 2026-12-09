@@ -16,3 +16,8 @@ export function createdByDesk(task: Task, sessions: Record<string, Session>): st
   const id = task.agentOrigin?.sessionId;
   return id && sessions[id]?.role === "overseer" ? id : null;
 }
+
+/** The session that started this session (with `pifi_start_session`), if any. */
+export function startedBySession(session: Session): string | null {
+  return session.startedBy?.kind === "session" ? session.startedBy.sessionId : null;
+}

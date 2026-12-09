@@ -16,7 +16,9 @@ const { inPlay } = await import("../src/features/desk");
 const { askContext, askItems, askQuestion, deskPrompt } = await import(
   "../src/features/palette/ask"
 );
-const { createdByDesk, startedByDesk } = await import("../src/features/desk/provenance");
+const { createdByDesk, startedByDesk, startedBySession } = await import(
+  "../src/features/desk/provenance"
+);
 
 beforeEach(() => {
   mock.state = {
@@ -124,5 +126,15 @@ describe("provenance", () => {
     const started = session("s2", { startedBy: { kind: "overseer", sessionId: "desk" } });
     expect(startedByDesk(started, sessions, {})).toBe("desk");
     expect(startedByDesk(session("s3", { taskId: "t2" }), sessions, { t2: t })).toBe("desk");
+  });
+
+  it("names the session that started a session", () => {
+    expect(
+      startedBySession(session("s4", { startedBy: { kind: "session", sessionId: "s1" } })),
+    ).toBe("s1");
+    expect(
+      startedBySession(session("s5", { startedBy: { kind: "overseer", sessionId: "desk" } })),
+    ).toBeNull();
+    expect(startedBySession(session("s6"))).toBeNull();
   });
 });
