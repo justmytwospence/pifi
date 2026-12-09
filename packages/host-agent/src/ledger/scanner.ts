@@ -20,7 +20,7 @@ export interface LedgerScannerOptions {
 const ROOTS_META = "ledger.roots";
 /** Bump when `parse.ts` changes what it reads from a file: every file is read again. */
 const PARSER_META = "ledger.parser";
-const PARSER_VERSION = "4";
+const PARSER_VERSION = "5";
 const MAX_ROOTS = 16;
 const MAX_RUNS_PER_FACT = 100;
 const FLUSH_RUNS = 100;

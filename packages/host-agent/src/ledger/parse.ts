@@ -13,6 +13,8 @@ export interface FileState {
   pendingHuman: number;
   sawMarker: boolean;
   open: LedgerRunFact | null;
+  /** The thinking level last set in the file. */
+  thinking?: string | null;
   /**
    * Session files this file's entries point at (a subagent's, recorded by whatever started it).
    * The scanner takes them after each pass; they are not kept.
@@ -115,6 +117,10 @@ function feed(state: FileState, rec: Rec, root: "sessions" | "extra"): LedgerRun
     }
     return null;
   }
+  if (type === "thinking_level_change") {
+    if (typeof rec.thinkingLevel === "string") state.thinking = rec.thinkingLevel.slice(0, 32);
+    return null;
+  }
   if (type === "session_info") {
     if (typeof rec.name === "string") state.name = rec.name.slice(0, 300);
     return null;
@@ -184,7 +190,10 @@ function feed(state: FileState, rec: Rec, root: "sessions" | "extra"): LedgerRun
     if (u && typeof u === "object") {
       const provider = str(message.provider, "unknown");
       const model = str(message.model, "unknown");
-      let row = run.usage.find((r) => r.provider === provider && r.model === model);
+      const thinking = state.thinking || undefined;
+      let row = run.usage.find(
+        (r) => r.provider === provider && r.model === model && r.thinking === thinking,
+      );
       if (!row) {
         row = {
           provider,
@@ -196,6 +205,7 @@ function feed(state: FileState, rec: Rec, root: "sessions" | "extra"): LedgerRun
           cacheWrite: 0,
           costUsd: 0,
           modelMs: 0,
+          ...(thinking ? { thinking } : {}),
         };
         run.usage.push(row);
       }

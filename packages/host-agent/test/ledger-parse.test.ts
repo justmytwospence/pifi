@@ -128,6 +128,22 @@ describe("feedLine", () => {
     expect(r.outputTokensLast).toBe(7);
   });
 
+  it("tags usage with the thinking level in force and splits rows when it changes", () => {
+    const level = (ts: string, thinkingLevel: string) =>
+      JSON.stringify({ type: "thinking_level_change", id: id(), timestamp: ts, thinkingLevel });
+    const { closed } = run([
+      header(),
+      level(T(0), "medium"),
+      user(T(1)),
+      asst(T(2), { stopReason: "toolUse" }),
+      level(T(3), "high"),
+      asst(T(4)),
+    ]);
+    expect(closed[0]!.usage.map((u) => u.thinking)).toEqual(["medium", "high"]);
+    const none = run([header(), user(T(1)), asst(T(2))]);
+    expect(none.closed[0]!.usage[0]).not.toHaveProperty("thinking");
+  });
+
   it("ends a run at its last entry when the file goes quiet for an hour", () => {
     const { closed, state } = run([
       header(),

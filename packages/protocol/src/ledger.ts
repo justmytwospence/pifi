@@ -26,6 +26,8 @@ export const LedgerUsage = z.object({
   cacheWrite: int,
   costUsd: z.number().min(0),
   modelMs: int,
+  /** The thinking level in force for these calls; absent from older hosts. */
+  thinking: z.string().max(32).optional(),
 });
 export type LedgerUsage = z.infer<typeof LedgerUsage>;
 
