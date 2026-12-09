@@ -21,6 +21,7 @@ import {
   Workspace,
 } from "./entities.js";
 import { TrackedIssue } from "./issues.js";
+import { LedgerEvidenceBatch, LedgerFacts } from "./ledger.js";
 
 /** Durable event payloads by type. `data` is the full new entity unless noted. */
 export const EventDataSchemas = {
@@ -55,6 +56,10 @@ export const EventDataSchemas = {
   "client.updated": Client,
   "client.deleted": z.object({ id: z.string() }),
   "settings.updated": z.object({ dispatchPaused: z.boolean() }),
+  /** Host-only: run facts read from Pi session files. Never fanned out to clients. */
+  "ledger.facts": LedgerFacts,
+  /** Host-only: terminal focus and input activity. Never fanned out to clients. */
+  "ledger.evidence": LedgerEvidenceBatch,
 } as const;
 
 export type EventType = keyof typeof EventDataSchemas;
@@ -109,6 +114,8 @@ export const HOST_EVENT_TYPES = [
   "diagnostic",
   "workspace.updated",
   "workspace.deleted",
+  "ledger.facts",
+  "ledger.evidence",
 ] as const satisfies readonly EventType[];
 export type HostEventType = (typeof HOST_EVENT_TYPES)[number];
 

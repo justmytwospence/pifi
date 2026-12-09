@@ -1,0 +1,264 @@
+import { z } from "zod";
+
+/**
+ * The Time page's ledger: run facts that hosts read from Pi session files, terminal evidence
+ * from PiFi's bridge extension, and the REST shapes the web app reads. Times are ISO strings
+ * unless a field says milliseconds; durations are milliseconds.
+ */
+
+const Iso = z.string();
+const int = z.number().int().min(0);
+
+/** Host feature, negotiated in `welcome`: the host sends `ledger.facts` and `ledger.evidence` events. */
+export const LEDGER_FEATURE = "ledger.v1";
+export const LEDGER_PARAMS_VERSION = 1;
+
+const Origin = z.enum(["human", "agent", "assumed_human"]);
+export type LedgerOrigin = z.infer<typeof Origin>;
+
+export const LedgerUsage = z.object({
+  provider: z.string(),
+  model: z.string(),
+  calls: int,
+  input: int,
+  output: int,
+  cacheRead: int,
+  cacheWrite: int,
+  costUsd: z.number().min(0),
+  modelMs: int,
+});
+export type LedgerUsage = z.infer<typeof LedgerUsage>;
+
+export const LedgerRunFact = z.object({
+  /** `${entryId}@${entryTimestamp}` of the run's first entry. */
+  key: z.string().min(1).max(200),
+  startedAt: Iso,
+  endedAt: Iso.nullable(),
+  lastAt: Iso,
+  outcome: z.enum(["settled", "aborted", "error", "open"]),
+  prompts: z
+    .array(z.object({ at: Iso, origin: Origin }))
+    .min(1)
+    .max(200),
+  usage: z.array(LedgerUsage).max(50),
+  firstCall: z
+    .object({ cacheRead: int, cacheWrite: int, cacheWriteCostUsd: z.number().min(0) })
+    .nullable(),
+  outputTokensLast: int,
+});
+export type LedgerRunFact = z.infer<typeof LedgerRunFact>;
+
+export const LedgerSessionFact = z.object({
+  nativeSessionId: z.string(),
+  sessionFile: z.string(),
+  cwd: z.string(),
+  startedAt: Iso,
+  parentSessionFile: z.string().nullable(),
+  root: z.enum(["sessions", "extra"]),
+  name: z.string().max(300).nullable(),
+  runs: z.array(LedgerRunFact).max(100),
+});
+export type LedgerSessionFact = z.infer<typeof LedgerSessionFact>;
+
+export const LedgerFacts = z.object({
+  v: z.literal(1),
+  sessions: z.array(LedgerSessionFact).max(100),
+});
+export type LedgerFacts = z.infer<typeof LedgerFacts>;
+
+/** Terminal evidence; times are milliseconds since the epoch. */
+export const LedgerEvidenceEvent = z.discriminatedUnion("k", [
+  z.object({ k: z.literal("focus"), at: int, focused: z.boolean() }),
+  z.object({ k: z.literal("active"), from: int, to: int, inputs: int, scrolls: int }),
+]);
+export type LedgerEvidenceEvent = z.infer<typeof LedgerEvidenceEvent>;
+
+export const LedgerEvidenceBatch = z.object({
+  v: z.literal(1),
+  source: z.literal("terminal"),
+  events: z.array(LedgerEvidenceEvent).min(1).max(64),
+});
+export type LedgerEvidenceBatch = z.infer<typeof LedgerEvidenceBatch>;
+
+export const LedgerTokens = z.object({ input: int, output: int, cacheRead: int, cacheWrite: int });
+export type LedgerTokens = z.infer<typeof LedgerTokens>;
+
+export const LedgerTotals = z.object({
+  attentionMs: int,
+  estimatedAttentionMs: int,
+  bridgedMs: int,
+  watchingMs: int,
+  agentMs: int,
+  agentWallMs: int,
+  modelMs: int,
+  unattendedAgentMs: int,
+  contendedWaitMs: int,
+  awayWaitMs: int,
+  apiCostUsd: z.number(),
+  subscriptionCostUsd: z.number(),
+  tokens: LedgerTokens,
+  runs: int,
+  sessions: int,
+});
+export type LedgerTotals = z.infer<typeof LedgerTotals>;
+
+export const LedgerSummary = z.object({
+  paramsVersion: z.number().int(),
+  generatedAt: Iso,
+  coverage: z.object({
+    reportingHostIds: z.array(z.string()),
+    measuredVisits: int,
+    estimatedVisits: int,
+  }),
+  totals: LedgerTotals,
+  previous: LedgerTotals,
+  groups: z.array(z.object({ key: z.string(), totals: LedgerTotals })),
+  buckets: z.array(
+    z.object({
+      from: Iso,
+      to: Iso,
+      attentionMs: z.record(z.string(), int),
+      estimatedAttentionMs: z.record(z.string(), int),
+      agentMs: int,
+      /** Agent time per project, for highlighting one project against the total. */
+      agentMsByGroup: z.record(z.string(), int),
+      contendedWaitMs: int,
+      apiCostUsd: z.number(),
+      costByModel: z.record(z.string(), z.number()),
+    }),
+  ),
+  mix: z.object({
+    composingMs: int,
+    reviewingMs: int,
+    decidingMs: int,
+    watchingMs: int,
+    estimatedMs: int,
+  }),
+  sittings: z.object({ count: int, medianMs: int }),
+  visits: z.object({ count: int, medianMs: int, sessions: int }),
+  switchesPerHour: z.number(),
+  models: z.array(
+    z.object({
+      provider: z.string(),
+      model: z.string(),
+      apiCostUsd: z.number(),
+      tokens: LedgerTokens,
+    }),
+  ),
+  subscription: z.array(
+    z.object({
+      provider: z.string(),
+      monthlyFeeUsd: z.number(),
+      periodFeeUsd: z.number(),
+      allocatedUsd: z.number(),
+    }),
+  ),
+});
+export type LedgerSummary = z.infer<typeof LedgerSummary>;
+
+export const LedgerVisit = z.object({
+  id: z.string(),
+  sessionKey: z.string(),
+  from: Iso,
+  to: Iso,
+  confidence: z.enum(["measured", "estimated"]),
+  endedBy: z.enum(["focus_out", "idle", "switch", "prompt"]),
+  source: z.enum(["terminal", "web", "client", "prompt"]),
+  composingMs: int,
+  reviewingMs: int,
+  decidingMs: int,
+  watchingMs: int,
+  inputs: int,
+});
+export type LedgerVisit = z.infer<typeof LedgerVisit>;
+
+export const LedgerLane = z.object({
+  sessionKey: z.string(),
+  sessionId: z.string().nullable(),
+  title: z.string(),
+  projectId: z.string().nullable(),
+  hostId: z.string(),
+  subagent: z.boolean(),
+  segments: z.array(
+    z.object({
+      state: z.enum(["run", "awaiting", "blocked", "machine", "parked"]),
+      from: Iso,
+      to: Iso,
+    }),
+  ),
+  attentionMs: int,
+  agentMs: int,
+  contendedWaitMs: int,
+  apiCostUsd: z.number(),
+  runs: int,
+  visits: int,
+});
+export type LedgerLane = z.infer<typeof LedgerLane>;
+
+export const LedgerTimeline = z.object({
+  from: Iso,
+  to: Iso,
+  sittings: z.array(z.object({ from: Iso, to: Iso })),
+  bridges: z.array(z.object({ from: Iso, to: Iso, projectId: z.string().nullable() })),
+  visits: z.array(LedgerVisit),
+  lanes: z.array(LedgerLane),
+});
+export type LedgerTimeline = z.infer<typeof LedgerTimeline>;
+
+export const LedgerSessionRow = z.object({
+  sessionKey: z.string(),
+  sessionId: z.string().nullable(),
+  title: z.string(),
+  projectId: z.string().nullable(),
+  hostId: z.string(),
+  subagent: z.boolean(),
+  visits: int,
+  attentionMs: int,
+  estimatedAttentionMs: int,
+  agentMs: int,
+  contendedWaitMs: int,
+  awayWaitMs: int,
+  apiCostUsd: z.number(),
+  firstAt: Iso,
+  lastAt: Iso,
+});
+export type LedgerSessionRow = z.infer<typeof LedgerSessionRow>;
+
+export const LedgerSessions = z.object({ sessions: z.array(LedgerSessionRow) });
+export type LedgerSessions = z.infer<typeof LedgerSessions>;
+
+/** Upper edges of the return-time histogram; the last bucket is "1 h and over". */
+export const LEDGER_HISTOGRAM_EDGES_MS = [30000, 60000, 120000, 300000, 900000, 3600000];
+
+export const LedgerWaiting = z.object({
+  totals: z.object({
+    contendedMs: int,
+    awayMs: int,
+    medianReturnMs: int,
+    p90ReturnMs: int,
+    medianBlockedMs: int,
+    utilization: z.number(),
+    cacheCostUsd: z.number(),
+    cacheReturns: int,
+    abandoned: int,
+    open: int,
+  }),
+  queue: z.array(z.object({ at: Iso, depth: int })),
+  buckets: z.array(z.object({ from: Iso, to: Iso, contendedMs: int, awayMs: int, maxDepth: int })),
+  histogram: z.object({ edgesMs: z.array(int), blocked: z.array(int), awaiting: z.array(int) }),
+  displacement: z.object({
+    keys: z.array(z.string()),
+    matrix: z.array(z.array(int)),
+    between: z.array(int),
+  }),
+});
+export type LedgerWaiting = z.infer<typeof LedgerWaiting>;
+
+export const LedgerSettings = z.object({
+  planFees: z.record(z.string().min(1).max(60), z.number().min(0).max(100000)),
+});
+export type LedgerSettings = z.infer<typeof LedgerSettings>;
+
+/** The settings as read: the fees, and every provider there is usage for, to set a fee on. */
+export const LedgerSettingsView = LedgerSettings.extend({ providers: z.array(z.string()) });
+export type LedgerSettingsView = z.infer<typeof LedgerSettingsView>;

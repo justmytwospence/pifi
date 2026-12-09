@@ -343,6 +343,8 @@ describe("stable client discriminants", () => {
       "client.updated",
       "client.deleted",
       "settings.updated",
+      "ledger.facts",
+      "ledger.evidence",
     ];
     expect([...EVENT_TYPES].sort()).toEqual(expected.sort());
     for (const type of expected) expect(EventTypeSchema.parse(type)).toBe(type);
