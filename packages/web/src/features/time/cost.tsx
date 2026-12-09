@@ -9,7 +9,7 @@ import type { Layer } from "./charts/TimeBars";
 import { effortColor, effortLabel, effortRank, MODEL_COLORS } from "./colors";
 import { fmtPct, fmtTokens, fmtUsd, ratio } from "./format";
 import { tokensOf } from "./metric";
-import { Section, TABLE, TD, TH } from "./ui";
+import { Dot, Section, TABLE, TD, TH } from "./ui";
 
 export { cacheHit, tokensOf } from "./metric";
 
@@ -123,7 +123,10 @@ export function EffortMatrix({
             <th className={TH}>Model</th>
             {efforts.map((e) => (
               <th key={e} className={TH}>
-                {effortLabel(e)}
+                <span className="inline-flex items-center gap-1.5">
+                  <Dot color={effortColor(e)} />
+                  {effortLabel(e)}
+                </span>
               </th>
             ))}
             <th className={TH}>Total</th>
@@ -144,7 +147,9 @@ export function EffortMatrix({
                   lit && lit !== r && "opacity-50",
                 )}
               >
-                <td className={cn(TD, "max-w-0 truncate")}>{rowLabel(r)}</td>
+                <td className={TD} title={r === "other" ? undefined : r}>
+                  {rowLabel(r)}
+                </td>
                 {efforts.map((e) => {
                   const c = cell.get(`${r}|${e}`);
                   const v = value(`${r}|${e}`);

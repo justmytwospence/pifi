@@ -144,7 +144,10 @@ export function Treemap({
                         ? mix(c, zoom ? 10 : t.head ? 16 : 55)
                         : t.kind === "rest"
                           ? mix(c, 24)
-                          : mix(t.color ?? c, 34 + 40 * Math.sqrt(t.weight)),
+                          : t.color
+                            ? // A leaf's own color (an effort level) is its meaning: keep it strong.
+                              mix(t.color, 62 + 26 * Math.sqrt(t.weight))
+                            : mix(c, 34 + 40 * Math.sqrt(t.weight)),
                     boxShadow:
                       hot && t.kind !== "group" ? "inset 0 0 0 1.5px var(--pifi-text)" : undefined,
                     zIndex: t.kind === "group" ? 0 : 1,

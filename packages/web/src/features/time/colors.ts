@@ -68,7 +68,19 @@ export function effortColor(k: string): string {
   if (k === "unknown") return "var(--pifi-subtle)";
   const i = EFFORT_ORDER.indexOf(k);
   if (i < 0) return "hsl(190 60% 55%)";
-  const t = i / (EFFORT_ORDER.length - 1);
-  // Cool and light for little effort, deep violet-pink for the most.
-  return `hsl(${Math.round(200 + 130 * t)} 70% ${Math.round(72 - 30 * t)}%)`;
+  return EFFORT_COLORS[i]!;
 }
+
+/**
+ * A heat ramp, one clearly different hue per level so neighbours never blur: cool and pale for
+ * little effort, through amber and orange, to crimson and deep purple for the most.
+ */
+const EFFORT_COLORS = [
+  "hsl(205 20% 68%)", // off
+  "hsl(190 65% 55%)", // minimal
+  "hsl(160 55% 45%)", // low
+  "hsl(45 90% 52%)", // medium
+  "hsl(22 90% 55%)", // high
+  "hsl(348 78% 52%)", // xhigh
+  "hsl(285 60% 42%)", // max
+];
