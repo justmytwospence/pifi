@@ -4,9 +4,12 @@ import {
   CheckoutProvisionRequest,
   CopyProjectSettingRequest,
   CreateProjectRequest,
+  deliveryOf,
   isListedProject,
   PiFiError,
   type Project,
+  ProjectDelivery,
+  renderWorkBranch,
   UpdateProjectRequest,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
@@ -23,6 +26,7 @@ function withDefaults(p: Project): Project {
     worktreeDir: worktreeDirOf(p),
     ensureSessions: p.ensureSessions ?? false,
     removeLanded: p.removeLanded ?? false,
+    delivery: deliveryOf(p),
   };
 }
 
@@ -63,7 +67,20 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: CoordinatorCont
       if (body.defaultProfileId) ctx.store.profiles.require(body.defaultProfileId);
       if (body.defaultHostId) ctx.store.hosts.require(body.defaultHostId);
       const next: Project = { ...withDefaults(p), updatedAt: ctx.store.nowIso() };
-      for (const [k, v] of Object.entries(body)) {
+      const { delivery, ...rest } = body;
+      if (delivery) {
+        const merged = ProjectDelivery.parse({ ...deliveryOf(p), ...delivery });
+        try {
+          renderWorkBranch(merged.branchTemplate, { number: 1, title: "example" });
+        } catch {
+          throw new PiFiError(
+            "invalid_request",
+            "The branch template does not make a valid branch name",
+          );
+        }
+        next.delivery = merged;
+      }
+      for (const [k, v] of Object.entries(rest)) {
         if (v !== undefined) (next as Record<string, unknown>)[k] = v;
       }
       return ctx.store.putProject(next);

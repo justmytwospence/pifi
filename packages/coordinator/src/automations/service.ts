@@ -2,6 +2,7 @@ import {
   type Automation,
   AutomationInput,
   type AutomationPreview,
+  deliveryOf,
   newId,
   type Occurrence,
   type OccurrenceState,
@@ -324,6 +325,9 @@ export class AutomationService {
       if (input.record) {
         occ.state = input.record.state;
         occ.reason = input.record.reason;
+      } else if (deliveryOf(store.projects.require(a.projectId)).ceiling === "plan") {
+        occ.state = "filtered";
+        occ.reason = "This project allows plans only";
       } else {
         const at = input.scheduledFor ? new Date(input.scheduledFor) : now;
         const { date, time } = dateTimeIn(at, zoneOf(a));
