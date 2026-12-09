@@ -33,6 +33,10 @@ Starting an issue opens its branch: PiFi fetches the branch GitHub linked to it 
 
 When two live branches of one project change the same files, the Board says so: both cards show an **Overlaps** chip naming the other branch and, in its tooltip, the files. PiFi measures each branch's changed files against its base whenever one of its sessions settles, and also tells the primary live session of each side through its inbox, once per distinct set of shared files, so the agents can coordinate. Measurements older than a day are ignored, and archived or main checkouts never count. [Ask PiFi](overseer.md) reads the same facts.
 
+A branch's base is the remote-tracking branch (`origin/<base>`) unless the local branch is ahead of it, so a stale local `main` never makes a branch look like it changes hundreds of files; worktrees PiFi did not create follow the checkout's current default branch, and a list of more than 500 files is not compared at all.
+
+When both worktrees are clean and in the same checkout, PiFi also asks git (`git merge-tree`, which touches no checkout) whether merging the two branches would conflict. A pair that would merge cleanly drops its chip and sends no notice. A pair that would conflict shows **Conflicts with** instead, its tooltip names the conflicting files, and the inbox notice lists only those. Dirty worktrees, branches on different hosts, and hosts without this feature keep the plain overlap.
+
 ## Tasks
 
 Dispatched work, such as an automation's run or a task you queue, has its own board at **Tasks**: Backlog, Ready, In progress, Review and Done. A task has an objective, acceptance criteria, dependencies (cycles are refused) and a priority, and opens as a property grid with an activity timeline. The **Queue** page explains why queued work waits (a dependency, a concurrency limit, a paused dispatch, an offline host). See [policies](policies.md) and [the specification](spec.md) for dispatch, and [Ask PiFi](overseer.md) for letting an agent queue tasks for you.
