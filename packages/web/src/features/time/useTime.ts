@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { useSyncStore } from "../../sync/store";
 import { useSelectedScope } from "../scopes/selection";
+import { parseMetric } from "./metric";
 import { boundsFor, parseDay, RANGES, type RangeKind, startOfDay, stripFor } from "./range";
 
 /** The Time page's controls, kept in the URL so a view can be linked and survives a reload. */
@@ -15,6 +16,8 @@ export function useTimeState() {
   const estimated = params.get("e") !== "0";
   // The focused project: every page reads its numbers for it, and its marks are highlighted.
   const project = params.get("p");
+  // What the Overview's map is sized by and its tables sorted by.
+  const metric = parseMetric(params.get("by"));
   // The Timeline's dial shows the seven days as rings, or the selected day alone.
   const dialDay = params.get("w") === "day";
   const dayParam = params.get("day");
@@ -49,6 +52,7 @@ export function useTimeState() {
     anchor,
     estimated,
     project,
+    metric,
     dialDay,
     focus,
     day,

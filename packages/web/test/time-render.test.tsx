@@ -59,7 +59,10 @@ const summary = (hosts: string[]): LedgerSummary => ({
   previous: totals({ attentionMs: 19 * H }),
   groups: [
     { key: "p1", totals: totals({ attentionMs: 8 * H, agentMs: 38 * H, apiCostUsd: 171 }) },
-    { key: "p2", totals: totals({ attentionMs: 2 * H, agentMs: 9 * H, apiCostUsd: 27 }) },
+    {
+      key: "p2",
+      totals: totals({ attentionMs: 2 * H, agentMs: 9 * H, apiCostUsd: 27, contendedWaitMs: H }),
+    },
   ],
   buckets: [],
   mix: { composingMs: 1, reviewingMs: 2, decidingMs: 1, watchingMs: 3, estimatedMs: 0 },
@@ -70,8 +73,9 @@ const summary = (hosts: string[]): LedgerSummary => ({
   subscription: [],
 });
 
-const time = (): TimeState =>
+const time = (over: Partial<TimeState> = {}): TimeState =>
   ({
+    metric: "attention",
     kind: "week",
     anchor: new Date(2026, 0, 5),
     estimated: true,
@@ -83,12 +87,13 @@ const time = (): TimeState =>
     scopeId: null,
     set: () => {},
     focus: () => {},
+    ...over,
   }) as unknown as TimeState;
 
-const render = (hosts: string[]) =>
+const render = (hosts: string[], over: Partial<TimeState> = {}) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <OverviewBody s={summary(hosts)} time={time()} />
+      <OverviewBody s={summary(hosts)} time={time(over)} />
     </MemoryRouter>,
   );
 
@@ -104,6 +109,16 @@ describe("Time overview", () => {
     expect((html.match(/<tr/g) ?? []).length).toBe(3);
     expect(html).toContain("pifi");
     expect(html).toContain("homelab");
+  });
+
+  it("sorts the projects by the metric picked on the headline numbers", () => {
+    const rows = (html: string) =>
+      [...html.matchAll(/Focus every view on (\w+)/g)].map((m) => m[1]);
+    expect(rows(render(["h1"]))).toEqual(["pifi", "homelab"]);
+    const html = render(["h1"], { metric: "waiting" } as Partial<TimeState>);
+    expect(rows(html)).toEqual(["homelab", "pifi"]);
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("Where it went");
   });
 
   it("explains that no host reports yet", () => {

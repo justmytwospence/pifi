@@ -6,12 +6,21 @@ The page has four views on one surface:
 
 | View | Answers |
 |---|---|
-| **Overview** | Where did my attention and my agents' time go? Headline numbers with a small trend each, your attention and agent-hours over the range, and a table by project. Point at a project to see its share in both charts; select it to focus every view on it and list its Pi sessions |
+| **Overview** | Where did my attention and my agents' time go? Headline numbers with a small trend each, a map of the whole range by project and Pi session, your attention and agent-hours day by day, and a table by project. Point at a project to see its share everywhere; select it to focus every view on it and list its Pi sessions |
 | **Timeline** | What did my days actually look like? The last seven days as a strip, and one day in full: where your attention was, how many agents were running or waiting, and a lane per Pi session or per project. Drag across the day to measure any stretch; the panel beside it totals that stretch |
 | **Efficiency** | How much agent work does an hour of me buy, and where did agents wait on me? Leverage per project, whose agents waited and what you were on meanwhile, how fast you came back, and what slow returns cost in prompt cache |
 | **Cost** | API-equivalent cost and subscription share, by model and project, and the monthly plan fees |
 
 The range, the scope and the focused project are in the address, so a view can be linked. The scope is the one Sessions and the Board use. `g m` opens the page.
+
+### Reading the Overview
+
+**Where it went** is a map of the range: a tile per project, sized by one number, with its Pi sessions inside. Pick the number by selecting Attention, Agent-hours, Waiting on you or Cost in the headline row; the tiles move to their new sizes, so a project that takes little of you and much of your agents stands out, and the table below sorts by the same number. Estimated attention is the lighter part of a tile. Sessions too small to draw fold into one faint tile per project.
+
+- Point at a tile for all of its numbers and, for a project, its largest sessions. The same project lights up in the bars and the table, and pointing at either lights it in the map.
+- Select a project to focus on it: its sessions fill the map, and every view follows. Select All projects above the map, or press Esc, to go back.
+- With a project focused, select a session to open it, or to open its day in the Timeline.
+- Below the map, your attention grows up from the middle line and agent-hours down from it, each on its own scale. Select a day (an hour, for a single day) to narrow the map to it; select it again, or its chip above the map, to see the whole range.
 
 ### Working the Timeline
 

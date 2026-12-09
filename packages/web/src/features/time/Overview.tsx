@@ -1,15 +1,30 @@
-import type { LedgerSummary, LedgerTotals } from "@pifi/protocol";
-import { ArrowLeft } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import type { LedgerSessionRow, LedgerSummary, LedgerTotals } from "@pifi/protocol";
+import { ArrowLeft, ChevronRight, ExternalLink, GanttChart, X } from "lucide-react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { cn } from "../../lib/cn";
-import { useLedgerSessions, useSummary } from "./api";
+import { useLedgerSessions, useRangeSessions, useSummary } from "./api";
 import { bucketLabels, bucketTitle } from "./buckets";
-import { type Layer, TimeBars } from "./charts/TimeBars";
+import { MirrorBars } from "./charts/MirrorBars";
+import type { Tile, TreeGroup } from "./charts/squarify";
+import type { Layer } from "./charts/TimeBars";
+import { Treemap } from "./charts/Treemap";
 import { groupColor } from "./colors";
+import { useFlip } from "./flip";
 import { fmtDelta, fmtHm, fmtLeverage, fmtPct, fmtUsd, fmtX, ratio } from "./format";
 import { Gate, NoHosts } from "./Gate";
 import { useTimeHover } from "./hover";
+import {
+  type Amounts,
+  addAmounts,
+  fmtMetric,
+  METRIC_NAME,
+  type Metric,
+  metricOf,
+  softOf,
+  ZERO,
+} from "./metric";
+import { dayKey } from "./range";
 import {
   BarCell,
   INK,
@@ -27,6 +42,10 @@ import {
 import { type TimeState, useGroupLabel, useHostName } from "./useTime";
 
 const sum = (rec: Record<string, number>) => Object.values(rec).reduce((n, v) => n + v, 0);
+const groupOf = (r: { projectId: string | null }) => r.projectId ?? "unassigned";
+/** The key for estimated attention in the map: a tile's color, then the same washed out. */
+const SOFT_KEY =
+  "linear-gradient(to bottom, var(--pifi-muted) 50%, color-mix(in oklab, var(--pifi-muted) 40%, transparent) 50%)";
 
 export const attentionOf = (t: LedgerTotals, estimated: boolean) =>
   t.attentionMs + (estimated ? t.estimatedAttentionMs : 0);
@@ -42,15 +61,33 @@ export function Overview({ time }: { time: TimeState }) {
 
 export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState }) {
   const label = useGroupLabel();
+  const hostName = useHostName();
+  const navigate = useNavigate();
+  const location = useLocation();
   const hover = useTimeHover((h) => h.key);
   const setHover = useTimeHover((h) => h.set);
   const [bucket, setBucket] = useState<number | null>(null);
+  const metric: Metric = time.metric ?? "attention";
+  const est = time.estimated;
+  const setMetric = (m: Metric) => time.set({ by: m === "attention" ? null : m });
+  // A bucket pinned from the bars narrows the map to it; a new range lets it go.
+  const rangeKey = `${time.kind}|${time.bounds[0]?.getTime()}`;
+  const [pinState, setPinState] = useState<{ range: string; i: number } | null>(null);
+  const pin =
+    pinState && pinState.range === rangeKey && pinState.i < s.buckets.length ? pinState.i : null;
+  const setPin = (i: number | null) => setPinState(i === null ? null : { range: rangeKey, i });
+  const pinned = pin !== null ? s.buckets[pin]! : null;
+  const from = pinned ? new Date(pinned.from) : time.bounds[0]!;
+  const to = pinned ? new Date(pinned.to) : time.bounds[time.bounds.length - 1]!;
+  const allRes = useRangeSessions(from, to, time.scopeId);
+  const projRes = useLedgerSessions(from, to, time.scopeId, time.project);
+
   const focused = s.groups.find((g) => g.key === time.project) ?? null;
   // The group whose share is drawn in color: the one under the pointer, else the focused one.
   const lit = hover ?? focused?.key ?? null;
   const t = focused?.totals ?? s.totals;
-  const att = attentionOf(t, time.estimated);
-  const all = attentionOf(s.totals, time.estimated);
+  const att = attentionOf(t, est);
+  const all = attentionOf(s.totals, est);
   const unit = time.kind === "day" ? 60_000 : 3_600_000;
   const fmtAxis = (v: number) =>
     time.kind === "day" ? `${Math.round(v)}m` : `${Number(v.toFixed(1))}h`;
@@ -58,15 +95,15 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
 
   const charts = useMemo(() => {
     const measured = s.buckets.map((b) => sum(b.attentionMs) / unit);
-    const est = s.buckets.map((b) => (time.estimated ? sum(b.estimatedAttentionMs) / unit : 0));
+    const soft = s.buckets.map((b) => (est ? sum(b.estimatedAttentionMs) / unit : 0));
     const agents = s.buckets.map((b) => b.agentMs / unit);
     const you: Layer[] = [
       { key: "measured", color: INK.you, values: measured },
-      { key: "estimated", color: INK.youSoft, values: est },
+      { key: "estimated", color: INK.youSoft, values: soft },
     ];
     const ag: Layer[] = [{ key: "agents", color: INK.agents, values: agents }];
     return { you, ag };
-  }, [s, unit, time.estimated]);
+  }, [s, unit, est]);
   const overlay = useMemo(() => {
     if (!lit) return null;
     const color = groupColor(lit, label(lit));
@@ -77,15 +114,84 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           color,
           values: s.buckets.map(
             (b) =>
-              ((b.attentionMs[lit] ?? 0) +
-                (time.estimated ? (b.estimatedAttentionMs[lit] ?? 0) : 0)) /
-              unit,
+              ((b.attentionMs[lit] ?? 0) + (est ? (b.estimatedAttentionMs[lit] ?? 0) : 0)) / unit,
           ),
         },
       ],
       ag: [{ key: "g", color, values: s.buckets.map((b) => (b.agentMsByGroup[lit] ?? 0) / unit) }],
     };
-  }, [lit, s, unit, time.estimated, label]);
+  }, [lit, s, unit, est, label]);
+
+  // The map's numbers: projects over the range, or over the pinned bucket, and their sessions.
+  const map = useMemo(() => {
+    const rows = allRes.data && !allRes.stale ? allRes.data.sessions : [];
+    const byGroup = new Map<string, LedgerSessionRow[]>();
+    for (const r of rows) {
+      const k = groupOf(r);
+      byGroup.set(k, [...(byGroup.get(k) ?? []), r]);
+    }
+    if (time.project && projRes.data && !projRes.stale) {
+      byGroup.set(time.project, projRes.data.sessions);
+    }
+    const amounts = new Map<string, Amounts>();
+    for (const g of s.groups) {
+      if (!pinned) {
+        amounts.set(g.key, g.totals);
+        continue;
+      }
+      // A bucket splits attention and agent time by project; waits and cost come from its sessions.
+      const fromRows = (byGroup.get(g.key) ?? []).reduce<Amounts>(addAmounts, ZERO);
+      amounts.set(g.key, {
+        attentionMs: pinned.attentionMs[g.key] ?? 0,
+        estimatedAttentionMs: pinned.estimatedAttentionMs[g.key] ?? 0,
+        agentMs: pinned.agentMsByGroup[g.key] ?? 0,
+        contendedWaitMs: fromRows.contendedWaitMs,
+        apiCostUsd: fromRows.apiCostUsd,
+      });
+    }
+    const groups: TreeGroup[] = s.groups.map((g) => {
+      const a = amounts.get(g.key)!;
+      const n = label(g.key);
+      return {
+        key: g.key,
+        label: n,
+        color: groupColor(g.key, n),
+        value: metricOf(metric, a, est),
+        soft: softOf(metric, a, est),
+        leaves: (byGroup.get(g.key) ?? []).map((r) => ({
+          key: r.sessionKey,
+          label: r.title,
+          value: metricOf(metric, r, est),
+          soft: softOf(metric, r, est),
+        })),
+      };
+    });
+    const sessions = new Map<string, LedgerSessionRow>();
+    for (const rs of byGroup.values()) for (const r of rs) sessions.set(r.sessionKey, r);
+    return { groups, amounts, byGroup, sessions };
+  }, [
+    allRes.data,
+    allRes.stale,
+    projRes.data,
+    projRes.stale,
+    s,
+    pinned,
+    metric,
+    est,
+    label,
+    time.project,
+  ]);
+
+  // The table follows the chosen metric, over the whole range.
+  const ranked = useMemo(
+    () =>
+      [...s.groups].sort(
+        (a, b) => metricOf(metric, b.totals, est) - metricOf(metric, a.totals, est),
+      ),
+    [s.groups, metric, est],
+  );
+  const tbody = useRef<HTMLTableSectionElement>(null);
+  useFlip(tbody, ranked.map((g) => g.key).join("|"));
 
   if (s.coverage.reportingHostIds.length === 0) return <NoHosts />;
 
@@ -94,7 +200,7 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
     const per = Object.keys({ ...b.attentionMs, ...b.estimatedAttentionMs })
       .map((k) => ({
         k,
-        v: (b.attentionMs[k] ?? 0) + (time.estimated ? (b.estimatedAttentionMs[k] ?? 0) : 0),
+        v: (b.attentionMs[k] ?? 0) + (est ? (b.estimatedAttentionMs[k] ?? 0) : 0),
       }))
       .filter((x) => x.v > 0)
       .sort((x, y) => y.v - x.v);
@@ -119,12 +225,164 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
         <div className="my-1 border-t border-border" />
         <TipRow color={INK.agents} label="Agent-hours" value={fmtHm(b.agentMs)} strong />
         <TipRow color={INK.wait} label="Waited on you" value={fmtHm(b.contendedWaitMs)} />
+        <div className="mt-1 text-subtle">
+          {pin === i ? "Click to unpin the map" : "Click to pin the map to it"}
+        </div>
       </>
     );
   };
+
+  const amountRows = (a: Amounts) => {
+    const attn = a.attentionMs + (est ? a.estimatedAttentionMs : 0);
+    const row = (m: Metric | null, l: string, v: string, color?: string) => (
+      <TipRow key={l} color={color} label={l} value={v} strong={m === metric} />
+    );
+    return (
+      <>
+        {row(
+          "attention",
+          est && a.estimatedAttentionMs > 0
+            ? `Attention (${fmtHm(a.estimatedAttentionMs)} est.)`
+            : "Attention",
+          fmtHm(attn),
+          INK.you,
+        )}
+        {row("agents", "Agent-hours", fmtHm(a.agentMs), INK.agents)}
+        {row(null, "Leverage", fmtLeverage(a.agentMs, attn))}
+        {row("waiting", "Waiting on you", fmtHm(a.contendedWaitMs), INK.wait)}
+        {row("cost", "Cost", fmtUsd(a.apiCostUsd))}
+      </>
+    );
+  };
+  const tileTip = (tile: Tile): ReactNode => {
+    const g = tile.group;
+    const name = label(g);
+    if (tile.kind === "leaf") {
+      const r = map.sessions.get(tile.key);
+      if (!r) return null;
+      return (
+        <>
+          <div className="mb-0.5 line-clamp-2 font-semibold">{r.title}</div>
+          <div className="mb-1 truncate text-subtle">
+            {name} · {hostName(r.hostId)} · {r.visits} {r.visits === 1 ? "visit" : "visits"}
+            {r.subagent ? " \u00b7 subagent" : ""}
+          </div>
+          {amountRows(r)}
+          <div className="mt-1 text-subtle">
+            {time.project ? "Click for links" : `Click to open ${name}`}
+          </div>
+        </>
+      );
+    }
+    const a = map.amounts.get(g) ?? ZERO;
+    const whole = map.groups.reduce((n, x) => n + x.value, 0);
+    if (tile.kind === "rest") {
+      return (
+        <>
+          <div className="mb-1 font-semibold">
+            {tile.count > 0
+              ? `${tile.count} smaller ${tile.count === 1 ? "session" : "sessions"} in ${name}`
+              : `The rest of ${name}`}
+          </div>
+          <TipRow label={METRIC_NAME[metric]} value={fmtMetric(metric, tile.value)} strong />
+          <div className="mt-1 text-subtle">
+            {time.project ? "Too small to draw here" : `Click to open ${name}`}
+          </div>
+        </>
+      );
+    }
+    const top = [...(map.byGroup.get(g) ?? [])]
+      .map((r) => ({ r, v: metricOf(metric, r, est) }))
+      .filter((x) => x.v > 0)
+      .sort((x, y) => y.v - x.v)
+      .slice(0, 3);
+    return (
+      <>
+        <div className="mb-1 flex items-baseline gap-2 font-semibold">
+          <span className="truncate">{name}</span>
+          <span className="ml-auto font-normal text-subtle">
+            {fmtPct(ratio(tile.value, whole))} of {METRIC_NAME[metric].toLowerCase()}
+          </span>
+        </div>
+        {amountRows(a)}
+        {top.length > 0 ? (
+          <>
+            <div className="mt-1.5 mb-0.5 border-t border-border pt-1 text-subtle">
+              Top Pi sessions
+            </div>
+            {top.map((x) => (
+              <TipRow key={x.r.sessionKey} label={x.r.title} value={fmtMetric(metric, x.v)} />
+            ))}
+          </>
+        ) : null}
+        {time.project ? null : <div className="mt-1 text-subtle">Click to open {name}</div>}
+      </>
+    );
+  };
+  const tileMenu = (tile: Tile, close: () => void): ReactNode => {
+    const r = map.sessions.get(tile.key);
+    if (!r) return null;
+    const day = new Date(Math.min(Date.parse(r.lastAt), to.getTime() - 1));
+    const toTimeline = () => {
+      const q = new URLSearchParams(location.search);
+      q.set("day", dayKey(day));
+      close();
+      navigate({ pathname: "/time/timeline", search: `?${q}` });
+    };
+    const item =
+      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-surface-2";
+    return (
+      <>
+        <div className="flex items-start gap-2 px-0.5">
+          <div className="min-w-0 flex-1">
+            <div className="line-clamp-2 font-semibold">{r.title}</div>
+            <div className="truncate text-subtle">
+              {hostName(r.hostId)} · {fmtMetric(metric, metricOf(metric, r, est))}{" "}
+              {METRIC_NAME[metric].toLowerCase()}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={close}
+            className="rounded p-0.5 text-subtle hover:bg-surface-2 hover:text-text"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+        <div className="mt-1.5 border-t border-border pt-1">
+          {r.sessionId ? (
+            <Link to={`/code/${r.sessionId}`} className={item}>
+              <ExternalLink className="size-3.5 text-muted" />
+              Open session
+            </Link>
+          ) : null}
+          <button type="button" className={item} onClick={toTimeline}>
+            <GanttChart className="size-3.5 text-muted" />
+            Show{" "}
+            {day.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}{" "}
+            in Timeline
+          </button>
+        </div>
+      </>
+    );
+  };
+
   const measured = `${fmtPct(ratio(s.coverage.measuredVisits, s.coverage.measuredVisits + s.coverage.estimatedVisits))} of visits measured`;
   const mixTotal = s.mix.composingMs + s.mix.reviewingMs + s.mix.decidingMs;
   const name = focused ? label(focused.key) : null;
+  const pinName = pinned ? bucketTitle(time.kind, pinned.from) : null;
+  const sortHead = (m: Metric, text: ReactNode, title?: string) => (
+    <th
+      className={cn(TH, m === metric && "font-semibold text-text")}
+      title={title}
+      aria-sort={m === metric ? "descending" : undefined}
+    >
+      <button type="button" onClick={() => setMetric(m)} className="hover:text-text">
+        {text}
+      </button>
+    </th>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -133,11 +391,13 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           label={name ? `Attention on ${name}` : "Attention"}
           value={fmtHm(att)}
           color={INK.you}
+          selected={metric === "attention"}
+          onSelect={() => setMetric("attention")}
           spark={charts.you[0]!.values.map((v, i) => v + charts.you[1]!.values[i]!)}
           detail={
             focused
               ? `${fmtPct(ratio(att, all))} of your ${fmtHm(all)}`
-              : `${fmtDelta(att, attentionOf(s.previous, time.estimated)) ?? "no change"} vs the range before \u00b7 ${measured}`
+              : `${fmtDelta(att, attentionOf(s.previous, est)) ?? "no change"} vs the range before \u00b7 ${measured}`
           }
         />
         <Stat
@@ -145,6 +405,8 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           value={fmtHm(t.agentMs)}
           unit={t.agentWallMs > 0 ? `${fmtX(ratio(t.agentMs, t.agentWallMs))} parallel` : undefined}
           color={INK.agents}
+          selected={metric === "agents"}
+          onSelect={() => setMetric("agents")}
           spark={charts.ag[0]!.values}
           detail={`${fmtHm(t.agentWallMs)} wall-clock \u00b7 ${fmtPct(ratio(t.unattendedAgentMs, t.agentMs))} unattended`}
         />
@@ -157,6 +419,8 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           label="Waiting on you"
           value={fmtHm(t.contendedWaitMs)}
           color={INK.wait}
+          selected={metric === "waiting"}
+          onSelect={() => setMetric("waiting")}
           spark={focused ? undefined : s.buckets.map((b) => b.contendedWaitMs)}
           detail={`while you were in another Pi session \u00b7 ${fmtHm(t.awayWaitMs)} more while away from Pi`}
         />
@@ -164,6 +428,8 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
           label="Cost"
           value={fmtUsd(t.apiCostUsd)}
           unit="API-equivalent"
+          selected={metric === "cost"}
+          onSelect={() => setMetric("cost")}
           spark={focused ? undefined : s.buckets.map((b) => b.apiCostUsd)}
           detail={
             t.subscriptionCostUsd > 0
@@ -173,47 +439,101 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
         />
       </Stats>
       <div className={cn("grid min-h-0 flex-1", "grid-cols-[minmax(0,11fr)_minmax(0,9fr)]")}>
-        <div className={cn("grid min-h-0", "grid-rows-[minmax(0,1fr)_minmax(0,1fr)_auto]")}>
+        <div className={cn("grid min-h-0", "grid-rows-[minmax(0,3fr)_minmax(0,2fr)_auto]")}>
           <Section
-            title="Your attention"
-            hint={time.kind === "day" ? "minutes per hour" : "hours per day"}
+            title={
+              focused ? (
+                <span className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="font-normal text-muted hover:text-text hover:underline"
+                    onClick={() => time.focus(null)}
+                    title="Back to every project (Esc)"
+                  >
+                    All projects
+                  </button>
+                  <ChevronRight className="size-3.5 text-subtle" />
+                  <ProjectTile id={focused.key} name={name ?? ""} className="mr-0.5" />
+                  {name}
+                </span>
+              ) : (
+                "Where it went"
+              )
+            }
+            hint={`${METRIC_NAME[metric]}${pinName ? "" : ", the whole range"}${focused ? ", by Pi session" : ", by project and Pi session"}`}
             actions={
               <>
-                {lit ? (
-                  <Key color={groupColor(lit, label(lit))}>{label(lit)}</Key>
-                ) : (
-                  <Key color={INK.you}>Measured</Key>
-                )}
-                {time.estimated && !lit ? <Key color={INK.youSoft}>Estimated</Key> : null}
+                {metric === "attention" && est ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+                    <i
+                      aria-hidden
+                      className="inline-block size-2.5 rounded-[2px] border border-border"
+                      style={{ background: SOFT_KEY }}
+                    />
+                    Estimated
+                  </span>
+                ) : null}
+                {pinName ? (
+                  <button
+                    type="button"
+                    onClick={() => setPin(null)}
+                    className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-surface-2 py-0.5 pr-1.5 pl-2.5 text-xs font-medium hover:bg-surface-3"
+                    title="Show the whole range again"
+                  >
+                    {pinName}
+                    <X className="size-3 text-muted" />
+                  </button>
+                ) : null}
               </>
             }
           >
-            <TimeBars
-              labels={labels}
-              every={every}
-              until={until}
-              layers={charts.you}
-              highlight={overlay?.you}
-              format={fmtAxis}
-              hovered={bucket}
-              onHover={setBucket}
-              tip={tip}
+            <Treemap
+              groups={map.groups}
+              zoom={focused?.key ?? null}
+              lit={hover}
+              onLit={setHover}
+              format={(v) => fmtMetric(metric, v)}
+              tip={tileTip}
+              menu={tileMenu}
+              onGroup={(k) => {
+                setHover(null);
+                time.focus(k);
+              }}
+              onZoomOut={() => time.focus(null)}
+              empty={`No ${METRIC_NAME[metric].toLowerCase()} ${pinName ? `on ${pinName}` : "in this range"}${name ? ` for ${name}` : ""}.`}
             />
           </Section>
           <Section
-            title="Agent-hours"
-            hint="summed over every agent"
+            title={time.kind === "day" ? "Hour by hour" : "Day by day"}
+            hint={`your attention above, agent-hours below, ${time.kind === "day" ? "minutes per hour" : "hours per day"} \u00b7 click a bar to pin the map to it`}
             className="border-t border-border"
+            actions={
+              lit ? (
+                <Key color={groupColor(lit, label(lit))}>{label(lit)}</Key>
+              ) : (
+                <>
+                  <Key color={INK.you}>Measured</Key>
+                  {est ? <Key color={INK.youSoft}>Estimated</Key> : null}
+                  <Key color={INK.agents}>Agents</Key>
+                </>
+              )
+            }
           >
-            <TimeBars
+            <MirrorBars
               labels={labels}
               every={every}
               until={until}
-              layers={charts.ag}
-              highlight={overlay?.ag}
+              up={charts.you}
+              down={charts.ag}
+              upHighlight={overlay?.you}
+              downHighlight={overlay?.ag}
+              upName="Your attention"
+              downName="Agent-hours"
               format={fmtAxis}
               hovered={bucket}
               onHover={setBucket}
+              pinned={pin}
+              onPin={setPin}
               tip={tip}
             />
           </Section>
@@ -265,40 +585,38 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
         </div>
         <div className={cn("flex min-h-0 flex-col", "border-l border-border")}>
           {focused ? (
-            <SessionsTable time={time} name={name ?? ""} />
+            <SessionsTable time={time} name={name ?? ""} metric={metric} />
           ) : (
             <Section
               title="Projects"
-              hint="select one to focus every page on it"
+              hint={`by ${METRIC_NAME[metric].toLowerCase()} \u00b7 select one to focus every page on it`}
               bodyClassName="overflow-y-auto px-0 pb-0"
             >
               <table className={TABLE}>
                 <thead>
                   <tr>
                     <th className={TH}>Project</th>
-                    <th className={TH}>Attention</th>
-                    <th className={TH}>Agent-hours</th>
+                    {sortHead("attention", "Attention")}
+                    {sortHead("agents", "Agent-hours")}
                     <th className={TH}>Leverage</th>
-                    <th
-                      className={TH}
-                      title="Agents waiting on you while you were in another Pi session; each wait counts up to 30 minutes"
-                    >
-                      Waiting on you
-                    </th>
-                    <th className={TH}>Cost</th>
+                    {sortHead(
+                      "waiting",
+                      "Waiting on you",
+                      "Agents waiting on you while you were in another Pi session; each wait counts up to 30 minutes",
+                    )}
+                    {sortHead("cost", "Cost")}
                   </tr>
                 </thead>
-                <tbody onPointerLeave={() => setHover(null)}>
-                  {s.groups.map((g) => {
-                    const a = attentionOf(g.totals, time.estimated);
+                <tbody ref={tbody} onPointerLeave={() => setHover(null)}>
+                  {ranked.map((g) => {
+                    const a = attentionOf(g.totals, est);
                     const n = label(g.key);
-                    const maxA = Math.max(
-                      ...s.groups.map((x) => attentionOf(x.totals, time.estimated)),
-                    );
+                    const maxA = Math.max(...s.groups.map((x) => attentionOf(x.totals, est)));
                     const maxG = Math.max(...s.groups.map((x) => x.totals.agentMs));
                     return (
                       <tr
                         key={g.key}
+                        data-flip={g.key}
                         onPointerEnter={() => setHover(g.key)}
                         onClick={() => {
                           setHover(null);
@@ -342,11 +660,12 @@ export function OverviewBody({ s, time }: { s: LedgerSummary; time: TimeState })
   );
 }
 
-function SessionsTable({ time, name }: { time: TimeState; name: string }) {
+function SessionsTable({ time, name, metric }: { time: TimeState; name: string; metric: Metric }) {
   const from = time.bounds[0]!;
   const to = time.bounds[time.bounds.length - 1]!;
   const res = useLedgerSessions(from, to, time.scopeId, time.project);
   const hostName = useHostName();
+  const est = time.estimated;
   return (
     <Section
       title={
@@ -359,30 +678,45 @@ function SessionsTable({ time, name }: { time: TimeState; name: string }) {
           All projects
         </button>
       }
-      hint={`Pi sessions in ${name}`}
+      hint={`Pi sessions in ${name}, by ${METRIC_NAME[metric].toLowerCase()}`}
       bodyClassName="overflow-y-auto px-0 pb-0"
     >
       <Gate res={res} label="sessions">
         {(d) => {
-          const maxA = Math.max(
-            ...d.sessions.map((r) => r.attentionMs + (time.estimated ? r.estimatedAttentionMs : 0)),
-            0,
-          );
+          const maxA = Math.max(...d.sessions.map((r) => metricOf("attention", r, est)), 0);
           const maxG = Math.max(...d.sessions.map((r) => r.agentMs), 0);
+          const rows = [...d.sessions].sort(
+            (a, b) => metricOf(metric, b, est) - metricOf(metric, a, est),
+          );
+          const th = (m: Metric | null, text: string) => (
+            <th className={cn(TH, m === metric && "font-semibold text-text")}>
+              {m ? (
+                <button
+                  type="button"
+                  onClick={() => time.set({ by: m === "attention" ? null : m })}
+                  className="hover:text-text"
+                >
+                  {text}
+                </button>
+              ) : (
+                text
+              )}
+            </th>
+          );
           return (
             <table className={TABLE}>
               <thead>
                 <tr>
-                  <th className={TH}>Pi session</th>
-                  <th className={TH}>Attention</th>
-                  <th className={TH}>Agent-hours</th>
-                  <th className={TH}>Waited</th>
-                  <th className={TH}>Cost</th>
+                  {th(null, "Pi session")}
+                  {th("attention", "Attention")}
+                  {th("agents", "Agent-hours")}
+                  {th("waiting", "Waited")}
+                  {th("cost", "Cost")}
                 </tr>
               </thead>
               <tbody>
-                {d.sessions.map((r) => {
-                  const a = r.attentionMs + (time.estimated ? r.estimatedAttentionMs : 0);
+                {rows.map((r) => {
+                  const a = metricOf("attention", r, est);
                   return (
                     <tr key={r.sessionKey} className="hover:bg-surface-2">
                       <td className={cn(TD, "max-w-0 w-full")}>

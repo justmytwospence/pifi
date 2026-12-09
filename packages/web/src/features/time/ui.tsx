@@ -90,6 +90,8 @@ export function Stat({
   detail,
   spark,
   color = INK.muted,
+  selected,
+  onSelect,
 }: {
   label: string;
   value: ReactNode;
@@ -98,9 +100,12 @@ export function Stat({
   /** One value per bucket of the range, drawn as a small bar strip. */
   spark?: number[];
   color?: string;
+  /** With `onSelect`, the number is a toggle that picks what a chart below shows. */
+  selected?: boolean;
+  onSelect?: () => void;
 }) {
-  return (
-    <div className="min-w-0 px-3 md:px-4">
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-xs text-muted">{label}</span>
         {spark ? <Spark values={spark} color={color} /> : null}
@@ -110,7 +115,23 @@ export function Stat({
         {unit ? <span className="ml-1.5 text-xs font-normal text-muted">{unit}</span> : null}
       </div>
       <div className="mt-0.5 line-clamp-2 text-xs text-subtle">{detail}</div>
-    </div>
+    </>
+  );
+  if (!onSelect) return <div className="min-w-0 px-3 md:px-4">{body}</div>;
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        "relative flex min-w-0 flex-col justify-start px-3 text-left md:px-4",
+        "after:absolute after:inset-x-3 after:-bottom-3 after:h-0.5 after:rounded-full md:after:inset-x-4",
+        selected ? "after:bg-[var(--stat-ink)]" : "hover:after:bg-border-strong",
+      )}
+      style={{ "--stat-ink": color === INK.muted ? "var(--pifi-text)" : color } as CSSProperties}
+    >
+      {body}
+    </button>
   );
 }
 

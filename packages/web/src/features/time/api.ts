@@ -74,23 +74,38 @@ export function useTimeline(from: Date, to: Date, scope: string | null) {
   return useResource<LedgerTimeline>(r.key, r.fetch, CACHED);
 }
 
+function sessionsRequest(
+  from: Date,
+  to: Date,
+  scope: string | null,
+  project: string | null,
+): Request<LedgerSessions> {
+  return {
+    key: `sessions|${from.getTime()}|${to.getTime()}|${scope}|${project ?? "*"}`,
+    fetch: (signal) =>
+      apiGet<LedgerSessions>(
+        "/api/ledger/sessions",
+        { from: iso(from), to: iso(to), scope, project },
+        signal,
+      ),
+  };
+}
+
+/** One project's Pi sessions; nothing without a project. */
 export function useLedgerSessions(
   from: Date,
   to: Date,
   scope: string | null,
   project: string | null,
 ) {
-  const key = project ? `sessions|${from.getTime()}|${to.getTime()}|${scope}|${project}` : null;
-  return useResource<LedgerSessions>(
-    key,
-    (signal) =>
-      apiGet<LedgerSessions>(
-        "/api/ledger/sessions",
-        { from: iso(from), to: iso(to), scope, project },
-        signal,
-      ),
-    CACHED,
-  );
+  const r = sessionsRequest(from, to, scope, project);
+  return useResource<LedgerSessions>(project ? r.key : null, r.fetch, CACHED);
+}
+
+/** Every project's Pi sessions (the most recent 500), for the Overview's map. */
+export function useRangeSessions(from: Date, to: Date, scope: string | null) {
+  const r = sessionsRequest(from, to, scope, null);
+  return useResource<LedgerSessions>(r.key, r.fetch, CACHED);
 }
 
 export function useLedgerSettings() {
@@ -108,6 +123,7 @@ export function usePrefetchTime(time: TimeState): void {
       const all = [
         summaryRequest(bounds, scopeId, null),
         waitingRequest(bounds, scopeId, null),
+        sessionsRequest(bounds[0]!, bounds[bounds.length - 1]!, scopeId, null),
         ...(project
           ? [summaryRequest(bounds, scopeId, project), waitingRequest(bounds, scopeId, project)]
           : []),
