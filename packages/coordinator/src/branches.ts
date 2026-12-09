@@ -4,6 +4,7 @@ import {
   PiFiError,
   primarySession,
   type Session,
+  type StartedBy,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { createSession, pinIfOutsideScope } from "./sessions/service.js";
@@ -24,6 +25,10 @@ export interface OpenBranchInput {
   another?: boolean | undefined;
   /** Issue work requires a known remote branch; preparation failure must not create another. */
   requireRemoteBranch?: boolean | undefined;
+  /** Who starts it (coordinator-owned provenance). */
+  startedBy?: StartedBy | undefined;
+  /** Continue this session's conversation in the new session. */
+  forkFrom?: { sessionId: string } | undefined;
 }
 
 const topSessions = (ctx: CoordinatorContext, workspaceId: string) =>
@@ -152,9 +157,46 @@ export async function openBranch(
       workspace: ws
         ? { existingId: ws.id }
         : { checkoutId: checkout.id, newBranch: input.branch, base: input.base ?? null },
+      ...starter(input),
     },
     issue?.recordSession,
   );
   if (scopeId) pinIfOutsideScope(ctx, scopeId, session.id);
   return { session, created: true };
+}
+
+/** The coordinator-only start fields, absent from an `OpenBranchRequest`. */
+function starter(input: OpenBranchInput | OpenBranchRequest) {
+  return {
+    startedBy: "startedBy" in input ? input.startedBy : undefined,
+    forkFrom: "forkFrom" in input ? input.forkFrom : undefined,
+  };
+}
+
+/**
+ * Start a session on a branch from inside a transaction (an agent tool, the Desk, a scheduler):
+ * no discovery and no remote preparation, and the host hears of it only after commit. A branch
+ * that already has a session is refused: one writer per worktree.
+ */
+export function startSessionOnBranch(ctx: CoordinatorContext, input: OpenBranchInput): Session {
+  const { project, checkout, workspace } = branchPlacement(ctx, input);
+  const primary = workspace ? primarySession(topSessions(ctx, workspace.id)) : null;
+  if (primary) {
+    throw new PiFiError(
+      "conflict",
+      `Branch ${input.branch} already has a session (${primary.id}). Message it with pifi_send instead.`,
+      { sessionId: primary.id },
+    );
+  }
+  const { session } = createSession(ctx, {
+    projectId: project.id,
+    profileId: input.profileId ?? null,
+    prompt: input.prompt ?? "",
+    ...(input.title ? { title: input.title } : {}),
+    workspace: workspace
+      ? { existingId: workspace.id }
+      : { checkoutId: checkout.id, newBranch: input.branch, base: input.base ?? null },
+    ...starter(input),
+  });
+  return session;
 }

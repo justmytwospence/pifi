@@ -2,12 +2,13 @@ import {
   type Checkout,
   type HostCommandOf,
   issueBranchSet,
-  type NativeHandle,
+  NativeHandle,
   newId,
   PiFiError,
   type Profile,
   type Project,
   type Session,
+  type StartedBy,
   sessionInScope,
   type TranscriptItem,
   titleFrom,
@@ -288,6 +289,10 @@ export function createSession(
     profileId?: string | null;
     prompt: string;
     title?: string;
+    /** Who started it (coordinator-owned provenance). */
+    startedBy?: StartedBy | undefined;
+    /** Continue this session's conversation (same project and host) instead of a new one. */
+    forkFrom?: { sessionId: string } | undefined;
   },
   recordAssociation?: (session: Session) => void,
 ): { session: Session; started: Promise<void> } {
@@ -309,6 +314,31 @@ export function createSession(
       throw new PiFiError("invalid_request", "Checkout belongs to another project");
     }
     hostId = checkout.hostId;
+  }
+  const forkFrom = input.forkFrom;
+  if (forkFrom) {
+    const source = ctx.store.sessions.require(forkFrom.sessionId);
+    if (source.projectId !== project.id) {
+      throw new PiFiError("invalid_request", "A fork continues a session of the same project");
+    }
+    if (source.hostId !== hostId) {
+      throw new PiFiError(
+        "invalid_request",
+        "A fork starts on the host of the session it continues",
+      );
+    }
+    if (!source.nativeHandle?.sessionFile) {
+      throw new PiFiError(
+        "invalid_request",
+        "This session is not saved yet, so it cannot be forked",
+      );
+    }
+    if (!ctx.hostHub.supportsSessionSpawn(hostId)) {
+      throw new PiFiError(
+        "unsupported_capability",
+        "This host cannot fork a session into another worktree yet; update its PiFi",
+      );
+    }
   }
   const sessionId = newId("ses");
   assertPolicyLaunchHost(
@@ -351,6 +381,7 @@ export function createSession(
     stats: null,
     lastAssistantText: null,
     createdAt: now,
+    ...(input.startedBy ? { startedBy: input.startedBy } : {}),
   };
   const record = (s: Session) =>
     ctx.store.tx(() => {
@@ -360,7 +391,7 @@ export function createSession(
     });
   record(session);
   const choice = input.workspace;
-  const started = (async () => {
+  const run = async () => {
     const t0 = Date.now();
     let startAttempted = false;
     try {
@@ -374,10 +405,21 @@ export function createSession(
         const cur = ctx.store.sessions.require(session.id);
         s = record({ ...cur, workspaceId: ws.id, cwd: ws.path, runtimeDetail: "Starting Pi…" });
       }
+      let nativeHandle: NativeHandle | null = null;
+      if (forkFrom) {
+        nativeHandle = NativeHandle.parse(
+          await ctx.hostHub.request(
+            hostId,
+            { type: "session.fork", sessionId: forkFrom.sessionId, cwd: s.cwd },
+            { timeoutMs: 30_000 },
+          ),
+        );
+        s = record({ ...ctx.store.sessions.require(session.id), nativeHandle });
+      }
       startAttempted = true;
       await startOnHost(ctx, s, {
         initialPrompt: input.prompt.trim() ? input.prompt : null,
-        nativeHandle: null,
+        nativeHandle,
       });
       ctx.log.info(
         { sessionId: session.id, ms: Date.now() - t0 },
@@ -396,6 +438,14 @@ export function createSession(
         }
       });
     }
-  })();
+  };
+  // Inside a caller's transaction (an agent tool's receipt), the host hears of it only after commit.
+  let done!: () => void;
+  const started = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  ctx.store.afterCommit(() => {
+    void run().finally(done);
+  });
   return { session, started };
 }

@@ -1,7 +1,7 @@
 // @module-tag slow
 import type { HostCommand } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openBranch } from "../src/branches.js";
+import { openBranch, startSessionOnBranch } from "../src/branches.js";
 import { refreshCheckoutWorkspaces } from "../src/workspaces.js";
 import { enrollHost, FakeHost, until } from "./helpers.js";
 import {
@@ -253,5 +253,111 @@ describe("open branch", () => {
     });
     await open({ branch: "main", scopeId: v.body.id });
     expect(store().scopes.require(v.body.id).sessionIds).toEqual([]);
+  });
+});
+
+describe("start a session on a branch", () => {
+  const spawnFeatures = [
+    "agentRequests.v1",
+    "policies.v1",
+    "trackers.v1",
+    "gitLog.v1",
+    "gitGraph.v1",
+    "fileIndex.v1",
+    "sessionSpawn.v1",
+  ];
+
+  it("records who started it and contacts the host only after the transaction commits", async () => {
+    const before = h.host.commands.length;
+    const session = store().tx(() => {
+      const s = startSessionOnBranch(h.t.c.ctx, {
+        projectId: h.project.id,
+        branch: "feat/child",
+        prompt: "Do the thing",
+        startedBy: { kind: "session", sessionId: "ses_parent" },
+      });
+      expect(h.host.commands).toHaveLength(before);
+      return s;
+    });
+    expect(store().sessions.require(session.id).startedBy).toEqual({
+      kind: "session",
+      sessionId: "ses_parent",
+    });
+    await until(() => commandsOf(h.host, "session.start").length === 1);
+    expect(commandsOf(h.host, "workspace.create")[0]).toMatchObject({ branch: "feat/child" });
+    // The branch has a session now: a second writer is refused with its id.
+    expect(() =>
+      startSessionOnBranch(h.t.c.ctx, {
+        projectId: h.project.id,
+        branch: "feat/child",
+        prompt: "Again",
+      }),
+    ).toThrow(expect.objectContaining({ code: "conflict", details: { sessionId: session.id } }));
+  });
+
+  it("nothing reaches the host when the surrounding transaction rolls back", async () => {
+    expect(() =>
+      store().tx(() => {
+        startSessionOnBranch(h.t.c.ctx, {
+          projectId: h.project.id,
+          branch: "feat/gone",
+          prompt: "x",
+        });
+        throw new Error("tool failed");
+      }),
+    ).toThrow("tool failed");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(store().sessions.list()).toHaveLength(0);
+    expect(h.host.commands.filter((c) => c.command.type === "workspace.create")).toHaveLength(0);
+  });
+
+  it("forks a session's conversation into the new worktree before starting Pi", async () => {
+    const parent = await open({ branch: "main" });
+    await until(() => !!store().sessions.get(parent.body.session.id)?.nativeHandle);
+    const forkFrom = { sessionId: parent.body.session.id };
+    expect(() =>
+      startSessionOnBranch(h.t.c.ctx, {
+        projectId: h.project.id,
+        branch: "feat/f",
+        prompt: "x",
+        forkFrom,
+      }),
+    ).toThrow(expect.objectContaining({ code: "unsupported_capability" }));
+    await h.host.close();
+    await h.host.open({ features: spawnFeatures });
+    const previous = h.override!;
+    h.override = (cmd, id) =>
+      cmd.type === "session.fork"
+        ? { sessionId: "forked", sessionFile: `/s/forked-${cmd.cwd.split("/").pop()}.jsonl` }
+        : previous(cmd, id);
+    const child = startSessionOnBranch(h.t.c.ctx, {
+      projectId: h.project.id,
+      branch: "feat/f",
+      prompt: "Continue here",
+      forkFrom,
+    });
+    await until(() => commandsOf(h.host, "session.start").length === 2);
+    expect(commandsOf(h.host, "session.fork")[0]).toEqual({
+      type: "session.fork",
+      sessionId: parent.body.session.id,
+      cwd: `${ROOT}/.worktrees/feat-f`,
+    });
+    expect(commandsOf(h.host, "session.start")[1]).toMatchObject({
+      sessionId: child.id,
+      nativeHandle: { sessionId: "forked", sessionFile: "/s/forked-feat-f.jsonl" },
+      initialPrompt: "Continue here",
+    });
+  });
+
+  it("openBranch passes who started it through", async () => {
+    const r = await openBranch(h.t.c.ctx, {
+      projectId: h.project.id,
+      branch: "feat/desk",
+      startedBy: { kind: "overseer", sessionId: "ses_desk" },
+    });
+    expect(store().sessions.require(r.session.id).startedBy).toEqual({
+      kind: "overseer",
+      sessionId: "ses_desk",
+    });
   });
 });
