@@ -590,6 +590,10 @@ export class LedgerService {
       apiCostUsd: 0,
       costByModel: {} as Record<string, number>,
       costByEffort: {} as Record<string, number>,
+      costByGroup: {} as Record<string, number>,
+      tokens: emptyTokens(),
+      tokensByGroup: {} as Record<string, number>,
+      tokensByModel: {} as Record<string, number>,
     }));
     // Run intervals per bucket and per project in it, merged into wall-clock below.
     const runIvs: Map<string, Iv[]>[] = Array.from({ length: n }, () => new Map());
@@ -648,6 +652,14 @@ export class LedgerService {
             bk.costByModel[mk] = (bk.costByModel[mk] ?? 0) + u.costUsd;
             const ek = u.thinking ?? "unknown";
             bk.costByEffort![ek] = (bk.costByEffort![ek] ?? 0) + u.costUsd;
+            bk.costByGroup![g] = (bk.costByGroup![g] ?? 0) + u.costUsd;
+            bk.tokens!.input += u.input;
+            bk.tokens!.output += u.output;
+            bk.tokens!.cacheRead += u.cacheRead;
+            bk.tokens!.cacheWrite += u.cacheWrite;
+            const n = u.input + u.output + u.cacheRead + u.cacheWrite;
+            bk.tokensByGroup![g] = (bk.tokensByGroup![g] ?? 0) + n;
+            bk.tokensByModel![mk] = (bk.tokensByModel![mk] ?? 0) + n;
           }
         }
       }
@@ -879,6 +891,7 @@ export class LedgerService {
         contendedWaitMs: Math.round(m.contended),
         awayWaitMs: Math.round(m.away),
         apiCostUsd: m.cost,
+        tokens: { ...m.tokens },
         firstAt: iso(Number.isFinite(m.firstAt) ? m.firstAt : q.from),
         lastAt: iso(m.lastAt || q.from),
       });

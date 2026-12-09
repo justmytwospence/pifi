@@ -207,6 +207,24 @@ describe("ledger routes", () => {
     expect(a.totals.subscriptionCostUsd).toBeCloseTo(2 / 3);
   });
 
+  it("splits cost and tokens per project in each day, and lists session tokens", async () => {
+    const { bounds, at } = await seed();
+    const { body } = await get<LedgerSummary>(
+      `/api/ledger/summary?bounds=${encodeURIComponent(bounds)}`,
+    );
+    const b = body.buckets[0]!;
+    expect(b.costByGroup!.p1).toBeCloseTo(2);
+    expect(b.costByGroup!.p2).toBeCloseTo(1);
+    expect(b.tokens).toEqual({ input: 20, output: 40, cacheRead: 200, cacheWrite: 10 });
+    expect(b.tokensByGroup).toEqual({ p1: 135, p2: 135 });
+    expect(b.tokensByModel).toEqual({ "anthropic/m": 270 });
+    const s = await get<{ sessions: { tokens?: { cacheRead: number } }[] }>(
+      `/api/ledger/sessions?from=${encodeURIComponent(at(0))}&to=${encodeURIComponent(at(DAY))}`,
+    );
+    expect(s.body.sessions).toHaveLength(2);
+    for (const r of s.body.sessions) expect(r.tokens!.cacheRead).toBe(100);
+  });
+
   it("lists sessions and caps waits at half an hour", async () => {
     const { bounds, at } = await seed();
     const s = await get<{ sessions: { title: string; projectId: string }[] }>(

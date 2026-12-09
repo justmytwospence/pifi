@@ -133,6 +133,14 @@ export const LedgerSummary = z.object({
       costByModel: z.record(z.string(), z.number()),
       /** API-equivalent cost per thinking level (`unknown` where none was recorded). Absent from older coordinators. */
       costByEffort: z.record(z.string(), z.number()).optional(),
+      /** API-equivalent cost per project key. Absent from older coordinators. */
+      costByGroup: z.record(z.string(), z.number()).optional(),
+      /** Tokens of calls started in the bucket. Absent from older coordinators. */
+      tokens: LedgerTokens.optional(),
+      /** Total tokens (all four kinds) per project key. Absent from older coordinators. */
+      tokensByGroup: z.record(z.string(), int).optional(),
+      /** Total tokens per `provider/model`. Absent from older coordinators. */
+      tokensByModel: z.record(z.string(), int).optional(),
     }),
   ),
   mix: z.object({
@@ -240,6 +248,8 @@ export const LedgerSessionRow = z.object({
   contendedWaitMs: int,
   awayWaitMs: int,
   apiCostUsd: z.number(),
+  /** Absent from older coordinators. */
+  tokens: LedgerTokens.optional(),
   firstAt: Iso,
   lastAt: Iso,
 });
