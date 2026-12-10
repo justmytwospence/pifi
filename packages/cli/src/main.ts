@@ -728,10 +728,12 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   )
     .option("--ceiling <level>", "plan, commit, push or pr")
     .option("--base <branch>", "Base branch (default: the checkout's default)")
+    .option("--no-base", "Go back to the checkout's default base branch")
     .option("--branch-template <template>", "Branch name for issues ({number}, {slug})")
     .option("--draft", "Open pull requests as drafts")
     .option("--no-draft", "Open pull requests ready for review")
     .option("--preview-url <template>", "Preview URL ({branch}, {slug})")
+    .option("--no-preview-url", "Remove the preview URL")
     .option("--refresh-hours <hours>", "Update branches from the base at most this often", (v) =>
       Number.parseInt(v, 10),
     )

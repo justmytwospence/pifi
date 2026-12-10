@@ -10,10 +10,12 @@ import { resolveProject } from "./work.js";
 
 export interface DeliveryFlags extends ConnectionFlags {
   ceiling?: DeliveryCeiling;
-  base?: string;
+  /** `false` (`--no-base`): back to the checkout's default. */
+  base?: string | false;
   branchTemplate?: string;
   draft?: boolean;
-  previewUrl?: string;
+  /** `false` (`--no-preview-url`): none. */
+  previewUrl?: string | false;
   refreshHours?: number;
 }
 
@@ -23,10 +25,14 @@ export async function projectsDelivery(ctx: Ctx, ref: string, flags: DeliveryFla
   const project = await resolveProject(api, ref);
   const patch: ProjectDeliveryPatch = {
     ...(flags.ceiling ? { ceiling: flags.ceiling } : {}),
-    ...(flags.base ? { base: flags.base } : {}),
+    ...(flags.base === false ? { base: null } : flags.base ? { base: flags.base } : {}),
     ...(flags.branchTemplate ? { branchTemplate: flags.branchTemplate } : {}),
     ...(flags.draft !== undefined ? { draft: flags.draft } : {}),
-    ...(flags.previewUrl ? { previewUrl: flags.previewUrl } : {}),
+    ...(flags.previewUrl === false
+      ? { previewUrl: null }
+      : flags.previewUrl
+        ? { previewUrl: flags.previewUrl }
+        : {}),
     ...(flags.refreshHours !== undefined ? { refreshEveryHours: flags.refreshHours } : {}),
   };
   if (Object.keys(patch).length === 0) {

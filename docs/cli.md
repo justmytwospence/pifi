@@ -21,7 +21,7 @@ Everything is one command, `pifi`. Install it with `npm install -g @spencerbouch
 | `sessions list` / `import` | List sessions; import an inactive Pi session file |
 | `tasks create` / `list` / `move` | Create, list and move tasks |
 | `automations list` / `run` / `activity` | List automations; fire one now (one that works through issues checks for work); `activity [--since <hours>]` lists what they took on, by outcome ([automations.md](automations.md)) |
-| `projects delivery <project>` | Show or change how far unattended work may go in a project: `--ceiling plan\|commit\|push\|pr`, `--base`, `--branch-template`, `--draft`/`--no-draft`, `--preview-url`, `--refresh-hours` |
+| `projects delivery <project>` | Show or change how far unattended work may go in a project: `--ceiling plan\|commit\|push\|pr`, `--base` (`--no-base` goes back to the checkout's default), `--branch-template`, `--draft`/`--no-draft`, `--preview-url` (`--no-preview-url` removes it), `--refresh-hours` |
 | `decisions` / `decisions answer <id> <choice>` | List the decisions waiting for you, whoever asks; answer one with a choice id (`--hours` for a snooze) ([automations.md](automations.md#decisions)) |
 | `doctor` | Check Node, Pi, git, the coordinator, sign-in, credentials, the host link and push (PASS/FAIL/WARN) |
 
