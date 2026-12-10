@@ -265,6 +265,13 @@ export class AutomationEngine {
   /** An automation was turned off: its sources start afresh when it is turned on again. */
   onDisabled(automationId: string): void {
     this.selecting.forgetCursor(automationId);
+    // Nothing of it starts any more: its open "Start it" questions are withdrawn.
+    for (const item of this.ctx.store.automationItems.list(
+      "automation_id = ? AND state = 'gated'",
+      [automationId],
+    )) {
+      if (!item.taskId) this.core.putItem(item, { state: "queued", gateStage: null });
+    }
   }
 
   // ---- grouping --------------------------------------------------------------------------
@@ -431,8 +438,10 @@ export class AutomationEngine {
     const { core } = this;
     const a = store.automations.require(item.automationId);
     if (stage === "assess" || stage === "prompt") {
-      core.putItem(item, { state: "queued" });
-      await this.startItem(a, item.id, true);
+      // Your go-ahead is kept on the item; it starts like any queued item, within the
+      // automation's pace and hours, and only while the automation is on.
+      core.putItem(item, { state: "queued", gateStage: stage, waitReason: null });
+      this.scheduleAdmit();
       return;
     }
     if (stage === "implement") {
@@ -534,12 +543,13 @@ export class AutomationEngine {
       return { code: "outside_hours", message: `Starts at ${l.activeHours.start}` };
     }
     const mine = store.automationItems.list("automation_id = ?", [a.id]);
-    const active = mine.filter((i) => ACTIVE.includes(i.state)).length;
+    // A "Start it" question holds one of this automation's own slots, so it asks about as
+    // many items as it could start, not about its whole queue at once.
+    const asking = mine.filter((i) => i.state === "gated" && !i.taskId).length;
+    const active = mine.filter((i) => ACTIVE.includes(i.state)).length + asking;
     const everywhere = store.automationItems.count(`state IN (${sqlList(ACTIVE)})`);
-    if (
-      (l.maxConcurrent !== null && active >= l.maxConcurrent) ||
-      everywhere >= this.settings().maxConcurrent
-    ) {
+    const most = l.maxConcurrent ?? this.settings().maxConcurrent;
+    if (active >= most || everywhere >= this.settings().maxConcurrent) {
       return { code: "concurrency", message: "Waiting for a free slot" };
     }
     const dayAgo = now.getTime() - DAY_MS;
@@ -602,7 +612,7 @@ export class AutomationEngine {
           break;
         }
         try {
-          await this.startItem(a, q.id, false);
+          await this.startItem(a, q.id);
         } catch (err) {
           const cur = store.automationItems.get(q.id);
           if (cur && cur.state === "queued") {
@@ -702,11 +712,11 @@ export class AutomationEngine {
     return ended ? null : parent;
   }
 
-  private async startItem(a: Automation, itemId: string, pastGate: boolean): Promise<void> {
+  private async startItem(a: Automation, itemId: string): Promise<void> {
     const { store, hostHub } = this.ctx;
     const { core } = this;
     const item = store.automationItems.require(itemId);
-    if (item.state !== "queued") return;
+    if (item.state !== "queued" || !a.enabled) return;
     const hold = (code: AutomationHoldCode, message: string) =>
       core.putItem(item, { state: "held", hold: { code, message }, waitReason: null });
     const project = store.projects.get(item.projectId);
@@ -800,7 +810,8 @@ export class AutomationEngine {
     if (remote) return void hold("branch_conflict", remote);
 
     const first: ItemStage = w.recipe.kind === "staged" ? "assess" : "prompt";
-    if (!pastGate && core.gated(a, first)) {
+    // A go-ahead you already gave (kept as the passed gate) is not asked for again.
+    if (item.gateStage !== first && core.gated(a, first)) {
       core.ask(item, first, {
         body: `${a.name} would start this in ${project.name}, on a new branch ${branch}.`,
       });
@@ -846,6 +857,7 @@ export class AutomationEngine {
         occurrenceId,
         waitReason: null,
         hold: null,
+        gateStage: null,
         startedAt: store.nowIso(),
       });
     });

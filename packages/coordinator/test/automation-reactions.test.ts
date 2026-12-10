@@ -48,6 +48,18 @@ function issue(n: number, over: Partial<SyncedIssue> = {}): SyncedIssue {
   };
 }
 
+const FEATURES = [
+  "agentRequests.v1",
+  "policies.v1",
+  "trackers.v1",
+  "gitLog.v1",
+  "gitGraph.v1",
+  "gitConflicts.v1",
+  "fileIndex.v1",
+  "workspace.push.v1",
+  "workspace.rebase.v1",
+];
+
 interface World {
   issues: SyncedIssue[];
   bodies: Record<number, string>;
@@ -148,19 +160,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     maxConcurrentRuns: 4,
   });
   await h.host.close();
-  await h.host.open({
-    features: [
-      "agentRequests.v1",
-      "policies.v1",
-      "trackers.v1",
-      "gitLog.v1",
-      "gitGraph.v1",
-      "gitConflicts.v1",
-      "fileIndex.v1",
-      "workspace.push.v1",
-      "workspace.rebase.v1",
-    ],
-  });
+  await h.host.open({ features: FEATURES });
   await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
     automationEnabled: true,
     delivery: { ceiling: "pr" },
@@ -455,6 +455,71 @@ describe("automation items: cursor, gates and grouping", () => {
     await engine(h).tick();
     await untilItem(h, item.id, (i) => i.state === "pr_open");
     expect(world.pushes).toHaveLength(1);
+  });
+
+  it("starts what you let start within the pace, the hours and only while it is on", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2), issue(3)];
+    h.t.clock.now = Date.parse("2026-12-01T23:30:00Z");
+    const a = await automation(h, {
+      gates: { assess: "ask" },
+      limits: {
+        maxConcurrent: 1,
+        activeHours: { start: "23:00", end: "06:00", timezone: "UTC" },
+      },
+    });
+    // It asks about as many as it could start, not about the whole queue.
+    await engine(h).tick();
+    expect(items(h, a.id).map((i) => i.state)).toEqual(["gated", "queued", "queued"]);
+    const one = byNumber(h, a.id, 1)!;
+    const [d] = await decisions(h);
+    // Answered at noon: it waits for the allowed hours like anything else it starts.
+    h.t.clock.now = Date.parse("2026-12-02T12:00:00Z");
+    await answer(h, d!.id, { choice: "continue" });
+    await engine(h).tick();
+    expect(itemOf(h, one.id)).toMatchObject({
+      state: "queued",
+      gateStage: "assess",
+      taskId: null,
+      waitReason: { code: "outside_hours" },
+    });
+    expect(await decisions(h)).toEqual([]);
+    // In the hours it starts, without asking again; the next one is asked only when a slot frees.
+    h.t.clock.now = Date.parse("2026-12-02T23:30:00Z");
+    await engine(h).tick();
+    const running = await untilItem(h, one.id, (i) => i.state === "running");
+    expect(running.gateStage).toBeNull();
+    expect(items(h, a.id).map((i) => i.state)).toEqual(["running", "queued", "queued"]);
+    expect(await decisions(h)).toEqual([]);
+  });
+
+  it("keeps your go-ahead while the host is away, and withdraws questions when turned off", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    const a = await automation(h, { gates: { assess: "ask" }, limits: { maxConcurrent: 2 } });
+    await engine(h).tick();
+    const [first, second] = await decisions(h);
+    expect(second).toBeTruthy();
+    const one = items(h, a.id).find((i) => i.id === first!.requester.id)!;
+    const two = items(h, a.id).find((i) => i.id === second!.requester.id)!;
+    await h.host.close();
+    await answer(h, first!.id, { choice: "continue" });
+    await engine(h).tick();
+    expect(itemOf(h, one.id)).toMatchObject({
+      state: "queued",
+      gateStage: "assess",
+      waitReason: { code: "host_offline" },
+    });
+    await h.host.open({ features: FEATURES });
+    await engine(h).tick();
+    await untilItem(h, one.id, (i) => i.state === "running");
+    expect((await decisions(h)).map((x) => x.id)).toEqual([second!.id]);
+    // Turned off: the open question goes away, and an answer no longer starts anything.
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: false });
+    expect(await decisions(h)).toEqual([]);
+    expect((await answer(h, second!.id, { choice: "continue" })).status).toBe(409);
+    await engine(h).tick();
+    expect(itemOf(h, two.id)).toMatchObject({ state: "queued", taskId: null, decisionId: null });
   });
 
   it("combines issues the plan proposes, or that you choose", async () => {
