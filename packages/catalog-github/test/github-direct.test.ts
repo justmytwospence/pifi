@@ -1224,6 +1224,44 @@ describe("myOpenPullRequests", () => {
     expect(out.items.map((i) => i.number)).toEqual([1]);
     expect(out.items[0]?.closes).toEqual([{ nodeId: "I_1", number: 5, title: "x", url: "u1" }]);
   });
+
+  it("pages until GitHub reports no next page", async () => {
+    const pr = (n: number) => ({
+      number: n,
+      title: `t${n}`,
+      url: `https://github.com/acme/app/pull/${n}`,
+      isDraft: false,
+      headRefName: `b${n}`,
+      headRefOid: HEAD_SHA,
+      baseRefName: "main",
+      author: { login: "me" },
+      headRepository: { nameWithOwner: "acme/app" },
+      closingIssuesReferences: { nodes: [] },
+    });
+    const pages: Record<string, { nodes: unknown[]; next: string | null }> = {
+      first: { nodes: [pr(1), pr(2)], next: "c1" },
+      c1: { nodes: [pr(3)], next: null },
+    };
+    const { client, calls } = mockClient((_url, init) => {
+      const { variables } = JSON.parse(String(init.body));
+      const page = pages[variables.after ?? "first"]!;
+      return jsonResponse({
+        data: {
+          viewer: { login: "me" },
+          repository: {
+            pullRequests: {
+              pageInfo: { hasNextPage: page.next !== null, endCursor: page.next ?? "end" },
+              nodes: page.nodes,
+            },
+          },
+        },
+      });
+    });
+    const out = await myOpenPullRequests(client, { repository: "acme/app" });
+    expect(out.items.map((i) => i.number)).toEqual([1, 2, 3]);
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(String(calls[1]!.init.body)).variables.after).toBe("c1");
+  });
 });
 
 describe("retargetPullRequest", () => {

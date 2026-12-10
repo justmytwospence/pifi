@@ -1360,10 +1360,11 @@ export async function branchHeads(
   return BranchHeads.parse({ heads });
 }
 
-const MY_OPEN_PULL_REQUESTS_QUERY = `query($owner:String!,$name:String!){
+const MY_OPEN_PULL_REQUESTS_QUERY = `query($owner:String!,$name:String!,$after:String){
   viewer{ login }
   repository(owner:$owner,name:$name){
-    pullRequests(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){
+    pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){
+      pageInfo{ hasNextPage endCursor }
       nodes{
         number
         title
@@ -1382,6 +1383,11 @@ const MY_OPEN_PULL_REQUESTS_QUERY = `query($owner:String!,$name:String!){
   }
 }`;
 
+/** Pages of 100 open pull requests read at most, newest first. */
+const MY_OPEN_PULL_REQUESTS_PAGES = 5;
+/** `OpenPullRequests` holds at most 100 items. */
+const MY_OPEN_PULL_REQUESTS_MAX = 100;
+
 /** The connected account's open pull requests whose head is in the repository itself. */
 export async function myOpenPullRequests(
   client: GitHubApiClient,
@@ -1389,45 +1395,52 @@ export async function myOpenPullRequests(
 ): Promise<OpenPullRequests> {
   const repository = GitHubRepository.parse(input.repository);
   const [owner, name] = repository.split("/");
-  const data = await client.graphql(MY_OPEN_PULL_REQUESTS_QUERY, { owner, name });
-  const login = data?.viewer?.login;
-  if (typeof login !== "string" || !login) {
-    throw new PiFiError("internal", "GitHub did not return the signed-in account");
-  }
-  if (!data?.repository) throw new PiFiError("not_found", "Repository not found");
   const lower = repository.toLowerCase();
-  const nodes: any[] = Array.isArray(data.repository.pullRequests?.nodes)
-    ? data.repository.pullRequests.nodes
-    : [];
-  const items = nodes
-    .filter(
-      (n) =>
-        n &&
-        typeof n.author?.login === "string" &&
-        n.author.login.toLowerCase() === login.toLowerCase() &&
-        typeof n.headRepository?.nameWithOwner === "string" &&
-        n.headRepository.nameWithOwner.toLowerCase() === lower,
-    )
-    .map((n) => ({
-      number: n.number,
-      title: n.title,
-      url: n.url,
-      headRefName: n.headRefName,
-      headRefOid: n.headRefOid,
-      baseRefName: n.baseRefName,
-      isDraft: n.isDraft === true,
-      closes: (Array.isArray(n.closingIssuesReferences?.nodes)
-        ? n.closingIssuesReferences.nodes
-        : []
+  let login: string | null = null;
+  let after: string | null = null;
+  const mine: any[] = [];
+  for (let page = 0; page < MY_OPEN_PULL_REQUESTS_PAGES; page++) {
+    const data: any = await client.graphql(MY_OPEN_PULL_REQUESTS_QUERY, { owner, name, after });
+    const viewer = data?.viewer?.login;
+    if (typeof viewer !== "string" || !viewer) {
+      throw new PiFiError("internal", "GitHub did not return the signed-in account");
+    }
+    if (!data?.repository) throw new PiFiError("not_found", "Repository not found");
+    login = viewer;
+    const connection = data.repository.pullRequests;
+    const nodes: any[] = Array.isArray(connection?.nodes) ? connection.nodes : [];
+    mine.push(
+      ...nodes.filter(
+        (n) =>
+          n &&
+          typeof n.author?.login === "string" &&
+          n.author.login.toLowerCase() === viewer.toLowerCase() &&
+          typeof n.headRepository?.nameWithOwner === "string" &&
+          n.headRepository.nameWithOwner.toLowerCase() === lower,
+      ),
+    );
+    if (mine.length >= MY_OPEN_PULL_REQUESTS_MAX) break;
+    const cursor = connection?.pageInfo?.endCursor;
+    if (connection?.pageInfo?.hasNextPage !== true || typeof cursor !== "string") break;
+    after = cursor;
+  }
+  const items = mine.slice(0, MY_OPEN_PULL_REQUESTS_MAX).map((n) => ({
+    number: n.number,
+    title: n.title,
+    url: n.url,
+    headRefName: n.headRefName,
+    headRefOid: n.headRefOid,
+    baseRefName: n.baseRefName,
+    isDraft: n.isDraft === true,
+    closes: (Array.isArray(n.closingIssuesReferences?.nodes) ? n.closingIssuesReferences.nodes : [])
+      .filter(
+        (i: any) =>
+          i &&
+          typeof i.repository?.nameWithOwner === "string" &&
+          i.repository.nameWithOwner.toLowerCase() === lower,
       )
-        .filter(
-          (i: any) =>
-            i &&
-            typeof i.repository?.nameWithOwner === "string" &&
-            i.repository.nameWithOwner.toLowerCase() === lower,
-        )
-        .map((i: any) => ({ nodeId: i.id, number: i.number, title: i.title, url: i.url })),
-    }));
+      .map((i: any) => ({ nodeId: i.id, number: i.number, title: i.title, url: i.url })),
+  }));
   return OpenPullRequests.parse({ login, items });
 }
 
