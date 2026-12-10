@@ -43,6 +43,8 @@ import { useSmoothText } from "../../lib/useSmoothText";
 import { errorMessage } from "../../sync/api";
 import type { StreamBuffer } from "../../sync/store";
 import { useSyncStore } from "../../sync/store";
+import { returnedReplyId } from "../families/model";
+import { ReplyCard } from "../families/ReplyCard";
 import { ProviderAuthRecovery } from "../settings/ProviderSignIn";
 import { isAdapterViewStale, STALE_ADAPTER_VIEW } from "./AdapterPanel";
 import { toastOutcome } from "./adapterActions";
@@ -65,7 +67,7 @@ import {
 import { initialPromptFor } from "./startingPrompts";
 import { TranscriptImages } from "./TranscriptImages";
 import { type ToolPayloadPart, toolPayloadParts } from "./toolPayload";
-import { type ToolView, toolLabel, toolViewOf } from "./toolView";
+import { namesSession, type ToolView, toolLabel, toolViewOf } from "./toolView";
 
 export interface TimelineRowProps {
   entry: TimelineEntry;
@@ -208,6 +210,16 @@ export function TimelineRow(props: TimelineRowProps & { quiet?: boolean }) {
             readOnly={props.interactionReadOnly}
           />
         </div>
+      ) : returnedReplyId(item.data.text) ? (
+        // The card needs the snapshot; until it is known the notice shows as plain text.
+        <ReplyCard
+          outcomeId={returnedReplyId(item.data.text)!}
+          text={item.data.text}
+          sessionId={props.sessionId}
+          fallback={
+            <NoticeItem level={item.data.level} text={item.data.text} repeat={entry.repeat ?? 1} />
+          }
+        />
       ) : (
         <NoticeItem level={item.data.level} text={item.data.text} repeat={entry.repeat ?? 1} />
       );
@@ -406,6 +418,8 @@ export function ToolRow({
 }) {
   const { mobile, openFile } = useCodeContext();
   const session = useSyncStore((s) => s.sessions[sessionId]);
+  // Only the PiFi session tools name a session, so only their rows watch the sessions.
+  const sessionTitles = useSyncStore((s) => (namesSession(data.name) ? s.sessions : undefined));
   // A call that never finished because Pi went away is not running: it was cut off.
   const cutOff = data.status === "running" && !!session && !isLive(session);
   const running = data.status === "running" && !cutOff;
@@ -446,7 +460,7 @@ export function ToolRow({
     }
   };
 
-  const view = toolViewOf(data, session?.cwd ?? null);
+  const view = toolViewOf(data, session?.cwd ?? null, sessionTitles);
   const label = toolLabel(view, data.name, data.status);
   const [open, setOpen] = useState(!!data.card);
   const inSheet = mobile && !data.card;

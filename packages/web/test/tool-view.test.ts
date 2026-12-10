@@ -4,6 +4,8 @@ import {
   editDiffFiles,
   relativePath,
   toolLabel,
+  toolViewOf,
+  withSessionTitle,
 } from "../src/features/code/toolView";
 
 const cwd = "/Users/me/repo";
@@ -260,5 +262,30 @@ describe("toolLabel", () => {
     const other = describeTool({ name: "todo", args: {} }, cwd);
     expect(toolLabel(other, "todo", "running")).toEqual({ text: "todo", mono: true });
     expect(toolLabel(other, "todo", "ok")).toEqual({ text: "todo", mono: true });
+  });
+});
+
+describe("session titles in PiFi session tool rows", () => {
+  const sessions = { ses_a: { title: "Fix login" } };
+  const call = (name: string, sessionId: string) =>
+    toolViewOf({ name, args: { sessionId, body: "hi" } }, cwd, sessions);
+
+  it("replaces the session id with its title", () => {
+    for (const name of ["pifi_send", "pifi_stop_session", "pifi_read_session"]) {
+      expect(call(name, "ses_a").target).toBe("Fix login");
+    }
+  });
+  it("keeps an id that is not in the store, and other tools alone", () => {
+    expect(call("pifi_send", "ses_gone").target).toBe("ses_gone");
+    expect(toolViewOf({ name: "pifi_send", args: { sessionId: "ses_a" } }, cwd).target).toBe(
+      "ses_a",
+    );
+    expect(
+      withSessionTitle(
+        describeTool({ name: "read", args: { path: "ses_a" } }, cwd),
+        "read",
+        sessions,
+      ).target,
+    ).toBe("ses_a");
   });
 });
