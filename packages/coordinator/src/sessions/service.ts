@@ -304,8 +304,11 @@ export function createSession(
     title?: string;
     /** Who started it (coordinator-owned provenance). */
     startedBy?: StartedBy | undefined;
-    /** Continue this session's conversation (same project and host) instead of a new one. */
-    forkFrom?: { sessionId: string } | undefined;
+    /**
+     * Continue this session's conversation (same project and host) instead of a new one, as it
+     * was at this tool call (an agent's pifi_start_session), not as it is once the worktree exists.
+     */
+    forkFrom?: { sessionId: string; toolCallId?: string | undefined } | undefined;
     /** Run on this model and effort instead of the profile's (kept in the session's profile snapshot). */
     model?: { provider: string | null; id: string } | undefined;
     thinking?: ThinkingLevel | undefined;
@@ -431,7 +434,12 @@ export function createSession(
         nativeHandle = NativeHandle.parse(
           await ctx.hostHub.request(
             hostId,
-            { type: "session.fork", sessionId: forkFrom.sessionId, cwd: s.cwd },
+            {
+              type: "session.fork",
+              sessionId: forkFrom.sessionId,
+              cwd: s.cwd,
+              ...(forkFrom.toolCallId ? { toolCallId: forkFrom.toolCallId } : {}),
+            },
             { timeoutMs: 30_000 },
           ),
         );

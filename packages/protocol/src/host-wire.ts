@@ -203,6 +203,8 @@ export const HostCommand = z.discriminatedUnion("type", [
     type: z.literal("session.fork"),
     sessionId: z.string(),
     cwd: z.string(),
+    /** End the copy at the message that made this tool call (else at the leaf). Older hosts ignore it. */
+    toolCallId: z.string().optional(),
   }),
   z.object({
     type: z.literal("session.navigate"),

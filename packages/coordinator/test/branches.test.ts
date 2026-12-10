@@ -595,12 +595,19 @@ describe("pifi_start_session", () => {
       cmd.type === "session.fork"
         ? { sessionId: "forked", sessionFile: "/s/forked.jsonl" }
         : previous(cmd, id);
-    spawnSession(h.t.c.ctx, caller, args("feat/fork", { context: "fork" }), {
-      chainId: null,
-      depth: -1,
-    });
+    spawnSession(
+      h.t.c.ctx,
+      caller,
+      args("feat/fork", { context: "fork" }),
+      { chainId: null, depth: -1 },
+      "call_spawn",
+    );
     await until(() => commandsOf(h.host, "session.start").length === 2);
-    expect(commandsOf(h.host, "session.fork")[0]).toMatchObject({ sessionId: caller.id });
+    // The copy ends at the call, not at whatever the caller did while the worktree was made.
+    expect(commandsOf(h.host, "session.fork")[0]).toMatchObject({
+      sessionId: caller.id,
+      toolCallId: "call_spawn",
+    });
     const prompt = commandsOf(h.host, "session.start")[1]!.initialPrompt!;
     expect(prompt).toContain("Everything above this message is that session's conversation");
     expect(prompt).not.toContain("pifi_read_session");

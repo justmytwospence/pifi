@@ -155,6 +155,7 @@ export interface AgentServiceOptions {
     caller: Session,
     args: SpawnAgentSession,
     causal: { chainId: string | null; depth: number },
+    toolCallId: string,
   ) => unknown;
   /** `pifi_stop_session`: interrupt or close a session the caller started. */
   stopStarted?: (caller: Session, args: StopAgentSession) => unknown;
@@ -777,6 +778,7 @@ export class AgentService {
         caller,
         args as SpawnAgentSession,
         this.options.messages.causalFor(caller.id),
+        toolCallId,
       );
     }
     if (method === "overview.read" || method === "time.read" || method === "overseer.act") {

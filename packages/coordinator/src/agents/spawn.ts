@@ -75,6 +75,7 @@ export function spawnSession(
   caller: Session,
   args: SpawnAgentSession,
   causal: { chainId: string | null; depth: number },
+  toolCallId?: string,
 ): SpawnResult {
   const { store } = ctx;
   if (!caller.projectId) {
@@ -124,7 +125,8 @@ export function spawnSession(
     profileId: store.profiles.get(caller.profileSnapshot.id) ? caller.profileSnapshot.id : null,
     title: args.title ?? titleFrom(args.prompt),
     startedBy: { kind: "session", sessionId: caller.id },
-    ...(args.context === "fork" ? { forkFrom: { sessionId: caller.id } } : {}),
+    // The fork is the conversation as it was at this call, not once the worktree exists.
+    ...(args.context === "fork" ? { forkFrom: { sessionId: caller.id, toolCallId } } : {}),
     model: modelFor(caller, args),
     thinking: args.thinking,
     subscribe: {

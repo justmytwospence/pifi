@@ -193,4 +193,44 @@ describe("forkSessionTo", () => {
       cleanup();
     }
   });
+
+  it("ends the copy at the message that made the tool call, not at a later leaf", async () => {
+    const { d, cleanup } = dir();
+    try {
+      const src = join(d, "src.jsonl");
+      writeFileSync(src, "{}\n");
+      const out = join(d, "fork.jsonl");
+      const call = {
+        id: "a2",
+        parentId: "u2",
+        type: "message",
+        timestamp: "t",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "call_spawn", name: "pifi_start_session" }],
+        },
+      };
+      // The source went on after the call: its result, then another turn.
+      const later = msg("u4", "a2", "user", "next");
+      const base = fakeSm();
+      const sm = {
+        ...base,
+        getBranch: () => [...base.getBranch(), call, later],
+        getLeafId: () => "u4",
+        createBranchedSession: vi.fn(() => {
+          writeFileSync(out, "{}\n");
+          return out;
+        }),
+        getSessionId: () => "new-id",
+      };
+      const load = async () => ({ open: () => sm });
+      await forkSessionTo(src, d, undefined, load, "call_spawn");
+      expect(sm.createBranchedSession).toHaveBeenLastCalledWith("a2");
+      // A call it cannot find (an older file, another branch) forks at the leaf, as before.
+      await forkSessionTo(src, d, undefined, load, "call_other");
+      expect(sm.createBranchedSession).toHaveBeenLastCalledWith("u4");
+    } finally {
+      cleanup();
+    }
+  });
 });

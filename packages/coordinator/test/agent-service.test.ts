@@ -1131,6 +1131,8 @@ describe("message and inbox integration", () => {
       expect.objectContaining({ id: "ses_caller" }),
       { branch: "x", prompt: "Do it", context: "fresh", gate: "none" },
       { chainId: "chain_c", depth: 1 },
+      // A fork is taken at this call.
+      "s1",
     );
     expect(
       await service.handle(

@@ -1924,11 +1924,11 @@ export class SessionSupervisor {
   }
 
   /** Copy a session's conversation into a new Pi session for `cwd` (another worktree). */
-  async forkTo(sessionId: string, cwd: string) {
+  async forkTo(sessionId: string, cwd: string, toolCallId?: string) {
     if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
       throw new PiFiError("not_found", `Workspace ${cwd} does not exist`);
     }
-    return forkSessionTo(this.piFile(sessionId), cwd, this.opts.piBin);
+    return forkSessionTo(this.piFile(sessionId), cwd, this.opts.piBin, undefined, toolCallId);
   }
 
   async branch(sessionId: string, entryId: string | null, fork: boolean) {

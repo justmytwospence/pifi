@@ -130,11 +130,33 @@ export async function branchSession(
  * Copy a session's conversation (its current leaf) into a new Pi session for `cwd`, stored where
  * Pi keeps that folder's sessions, so a session started there continues it. The source is untouched.
  */
+/**
+ * Where a fork ends: the assistant message that made the tool call asking for it, so turns the
+ * source took after the call (while the target worktree was being created) stay out; else the leaf.
+ */
+function forkPoint(sm: any, toolCallId: string | undefined): string | null {
+  const leaf: string | null = sm.getLeafId?.() ?? null;
+  if (!leaf || !toolCallId) return leaf;
+  const branch: any[] = sm.getBranch(leaf) ?? [];
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const e = branch[i];
+    const content = e?.type === "message" && e.message?.role === "assistant" && e.message.content;
+    if (
+      Array.isArray(content) &&
+      content.some((b: any) => b?.type === "toolCall" && b.id === toolCallId) &&
+      typeof e.id === "string"
+    )
+      return e.id;
+  }
+  return leaf;
+}
+
 export async function forkSessionTo(
   sessionFile: string,
   cwd: string,
   piBin?: string,
   load: (piBin?: string) => Promise<any | null> = loadPiSessionManager,
+  toolCallId?: string,
 ): Promise<{ sessionId: string; sessionFile: string }> {
   const SM = await load(piBin);
   if (!SM) {
@@ -145,7 +167,7 @@ export async function forkSessionTo(
     throw new PiFiError("invalid_request", "This session is not saved yet, so it cannot be forked");
   }
   const sm = SM.open(sessionFile, undefined, cwd);
-  const leaf: string | null = sm.getLeafId?.() ?? null;
+  const leaf = forkPoint(sm, toolCallId);
   const hasMessages =
     !!leaf &&
     (sm.getBranch(leaf) ?? []).some(

@@ -155,7 +155,8 @@ export function installBuiltins(
         continuation: ctx.store.runForSession(caller)?.limits ?? { enabled: false },
       }),
     bindPolicyBoundary: (owner, boundary) => policies.bindBoundary(owner, boundary),
-    spawn: (caller, args, causal) => spawnSession(ctx, caller, args, causal),
+    spawn: (caller, args, causal, toolCallId) =>
+      spawnSession(ctx, caller, args, causal, toolCallId),
     stopStarted: (caller, args) => stopStartedSession(ctx, caller, args),
     replyReturn: {
       supported: (hostId) => ctx.hostHub.supportsSessionSpawn(hostId),

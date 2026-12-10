@@ -529,7 +529,7 @@ export class CommandRouter {
       case "session.branch":
         return sup.branch(c.sessionId, c.entryId, c.fork);
       case "session.fork":
-        return sup.forkTo(c.sessionId, c.cwd);
+        return sup.forkTo(c.sessionId, c.cwd, c.toolCallId);
       case "session.navigate":
         return sup.navigate(c.sessionId, c.entryId, c.summarize, c.instructions);
       case "session.reload":

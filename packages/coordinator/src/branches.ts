@@ -30,7 +30,7 @@ export interface OpenBranchInput {
   /** Who starts it (coordinator-owned provenance). */
   startedBy?: StartedBy | undefined;
   /** Continue this session's conversation in the new session. */
-  forkFrom?: { sessionId: string } | undefined;
+  forkFrom?: { sessionId: string; toolCallId?: string | undefined } | undefined;
   /** Run on this model and effort instead of the profile's. */
   model?: { provider: string | null; id: string } | undefined;
   thinking?: ThinkingLevel | undefined;
