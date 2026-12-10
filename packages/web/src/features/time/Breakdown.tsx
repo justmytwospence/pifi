@@ -332,6 +332,9 @@ export function BreakdownBody({
         {per.length > 5 ? <TipRow label={`${per.length - 5} more`} value="" /> : null}
         <div className="my-1 border-t border-border" />
         <TipRow color={INK.agents} label="Agent-hours" value={fmtHm(b.agentMs)} strong />
+        {(b.backgroundAgentMs ?? 0) > 0 ? (
+          <TipRow label="incl. background work" value={fmtHm(b.backgroundAgentMs!)} />
+        ) : null}
         {b.agentWallMs !== undefined ? (
           <TipRow
             color={WALL_INK}
@@ -347,6 +350,14 @@ export function BreakdownBody({
     );
   };
 
+  // What plugin-declared background work added to agent-hours, by source, biggest first.
+  const backgroundRows = (a: Amounts): [string, number][] => {
+    const rows = Object.entries(a.backgroundAgentMsBySource ?? {})
+      .filter(([, ms]) => ms > 0)
+      .sort((x, y) => y[1] - x[1]);
+    if (rows.length === 0 && (a.backgroundAgentMs ?? 0) > 0) return [["", a.backgroundAgentMs!]];
+    return rows;
+  };
   const amountRows = (a: Amounts, wallMs?: number) => {
     const attn = a.attentionMs + (est ? a.estimatedAttentionMs : 0);
     const row = (m: Metric | null, l: string, v: string, color?: string) => (
@@ -363,6 +374,9 @@ export function BreakdownBody({
           INK.you,
         )}
         {row("agents", "Agent-hours", fmtHm(a.agentMs), INK.agents)}
+        {backgroundRows(a).map(([source, ms]) =>
+          row(null, source === "" ? "incl. background work" : `incl. ${source}`, fmtHm(ms)),
+        )}
         {wallMs !== undefined
           ? row(
               null,

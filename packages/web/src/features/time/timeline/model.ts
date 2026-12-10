@@ -15,6 +15,14 @@ export interface Visit {
   raw: LedgerVisit;
 }
 
+/** How many agents ran at once over a stretch of a lane: `n` in all, `bg` of them background work. */
+export interface Load {
+  from: number;
+  to: number;
+  n: number;
+  bg: number;
+}
+
 export interface Lane {
   key: string;
   title: string;
@@ -26,6 +34,10 @@ export interface Lane {
   waits: Iv[];
   blocks: Iv[];
   machine: Iv[];
+  /** Where declared background work ran (plugin-declared; drawn lighter than runs). */
+  work: Iv[];
+  /** Agent load over time; the runs as one agent each when the coordinator sent none. */
+  load: Load[];
   visits: Visit[];
   /** Sessions merged into this lane (1 for a session lane). */
   sessions: number;
@@ -41,6 +53,28 @@ export interface Model {
 }
 
 export const HOUR = 3_600_000;
+
+/** Agent-time (length times agents at once) of `load` inside [from, to). */
+export function loadMs(load: Load[], from: number, to: number): number {
+  let n = 0;
+  for (const p of load) {
+    const lo = Math.max(p.from, from);
+    const hi = Math.min(p.to, to);
+    if (hi > lo) n += (hi - lo) * p.n;
+  }
+  return n;
+}
+
+/** The part of that agent-time background work added. */
+export function loadBgMs(load: Load[], from: number, to: number): number {
+  let n = 0;
+  for (const p of load) {
+    const lo = Math.max(p.from, from);
+    const hi = Math.min(p.to, to);
+    if (hi > lo) n += (hi - lo) * p.bg;
+  }
+  return n;
+}
 
 export function mergeIvs(list: Iv[]): Iv[] {
   const sorted = list.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
@@ -87,6 +121,8 @@ export function buildModel(data: LedgerTimeline): Model {
       waits: [],
       blocks: [],
       machine: [],
+      work: [],
+      load: [],
       visits: [],
       sessions: 1,
     };
@@ -96,7 +132,16 @@ export function buildModel(data: LedgerTimeline): Model {
       else if (s.state === "awaiting") lane.waits.push(iv);
       else if (s.state === "blocked") lane.blocks.push(iv);
       else if (s.state === "machine") lane.machine.push(iv);
+      else if (s.state === "work") lane.work.push(iv);
     }
+    lane.load = l.load
+      ? l.load.map((x) => ({
+          from: Date.parse(x.from),
+          to: Date.parse(x.to),
+          n: x.agents,
+          bg: x.background,
+        }))
+      : lane.runs.map(([a, b]) => ({ from: a, to: b, n: 1, bg: 0 }));
     lanes.set(lane.key, lane);
   }
   const visits: Visit[] = [];
@@ -148,7 +193,13 @@ export function lanesIn(m: Model, from: number, to: number, slice: Slice): Lane[
     if (slice.project && l.projectKey !== slice.project) return false;
     const visited = l.visits.some((v) => v.to > from && v.from < to);
     if (slice.onlyVisited) return visited;
-    return visited || hits(l.runs, from, to) || hits(l.waits, from, to) || hits(l.blocks, from, to);
+    return (
+      visited ||
+      hits(l.runs, from, to) ||
+      hits(l.work, from, to) ||
+      hits(l.waits, from, to) ||
+      hits(l.blocks, from, to)
+    );
   });
 }
 
@@ -169,6 +220,8 @@ export function projectLanes(lanes: Lane[], label: (key: string) => string): Lan
         waits: [],
         blocks: [],
         machine: [],
+        work: [],
+        load: [],
         visits: [],
         sessions: 0,
       };
@@ -176,12 +229,16 @@ export function projectLanes(lanes: Lane[], label: (key: string) => string): Lan
     }
     p.sessions += 1;
     p.runs.push(...l.runs);
+    p.work.push(...l.work);
+    p.load.push(...l.load);
     p.waits.push(...l.waits);
     p.blocks.push(...l.blocks);
     p.visits.push(...l.visits);
   }
   for (const p of by.values()) {
     p.runs = mergeIvs(p.runs);
+    p.work = mergeIvs(p.work);
+    p.load.sort((a, b) => a.from - b.from);
     p.waits = mergeIvs(p.waits);
     p.blocks = mergeIvs(p.blocks);
     p.visits.sort((a, b) => a.from - b.from);
@@ -213,7 +270,7 @@ export function laneStats(l: Lane, from: number, to: number): LaneStats {
     if (b > from && a < to) firstAt = Math.min(firstAt, Math.max(a, from));
   return {
     attentionMs,
-    agentMs: overlap(l.runs, from, to),
+    agentMs: loadMs(l.load, from, to),
     waitMs: overlap(l.waits, from, to) + overlap(l.blocks, from, to),
     visits,
     firstAt,
@@ -240,6 +297,8 @@ export interface WindowStats {
   bridgedMs: number;
   agentMs: number;
   agentWallMs: number;
+  /** The part of agentMs that plugin-declared background work added. */
+  backgroundMs: number;
   /** Agents waiting on you while you were in a sitting. */
   contendedWaitMs: number;
   awayWaitMs: number;
@@ -283,15 +342,17 @@ export function windowStats(m: Model, lanes: Lane[], from: number, to: number): 
     prev = v;
   }
   let agentMs = 0;
+  let backgroundMs = 0;
   let contended = 0;
   let away = 0;
   const wall: Iv[] = [];
   for (const l of lanes) {
-    const a = overlap(l.runs, from, to);
+    const a = loadMs(l.load, from, to);
     agentMs += a;
+    backgroundMs += loadBgMs(l.load, from, to);
     row(l.projectKey).agentMs += a;
-    for (const [x, y] of l.runs)
-      if (y > from && x < to) wall.push([Math.max(x, from), Math.min(y, to)]);
+    for (const p of l.load)
+      if (p.to > from && p.from < to) wall.push([Math.max(p.from, from), Math.min(p.to, to)]);
     const waits = mergeIvs([...l.waits, ...l.blocks]);
     const total = overlap(waits, from, to);
     const c = overlapBoth(waits, m.sittings, from, to);
@@ -308,6 +369,7 @@ export function windowStats(m: Model, lanes: Lane[], from: number, to: number): 
     bridgedMs,
     agentMs,
     agentWallMs: overlap(mergeIvs(wall), from, to),
+    backgroundMs,
     contendedWaitMs: contended,
     awayWaitMs: away,
     visits,
@@ -337,7 +399,11 @@ export function concurrency(lanes: Lane[], from: number, to: number): Step[] {
     }
   };
   for (const l of lanes) {
-    add(l.runs, 1, 0);
+    for (const p of l.load) {
+      const lo = Math.max(p.from, from);
+      const hi = Math.min(p.to, to);
+      if (hi > lo) ev.push([lo, p.n, 0], [hi, -p.n, 0]);
+    }
     add(mergeIvs([...l.waits, ...l.blocks]), 0, 1);
   }
   ev.sort((a, b) => a[0] - b[0]);
@@ -362,7 +428,10 @@ export function atInstant(m: Model, lanes: Lane[], t: number) {
   return {
     visit: m.visits.find((v) => keep.has(v.laneKey) && v.from <= t && t < v.to) ?? null,
     inSitting: inside(m.sittings),
-    running: lanes.filter((l) => inside(l.runs)).length,
+    running: lanes.reduce(
+      (n, l) => n + l.load.filter((p) => p.from <= t && t < p.to).reduce((k, p) => k + p.n, 0),
+      0,
+    ),
     waiting: lanes.filter((l) => inside(l.waits) || inside(l.blocks)).length,
   };
 }
@@ -378,7 +447,10 @@ export function activeWindow(m: Model, lanes: Lane[], from: number, to: number):
   };
   const keep = new Set(lanes.map((l) => l.key));
   for (const v of m.visits) if (keep.has(v.laneKey)) see(v.from, v.to);
-  for (const l of lanes) for (const [a, b] of l.runs) see(a, b);
+  for (const l of lanes) {
+    for (const [a, b] of l.runs) see(a, b);
+    for (const [a, b] of l.work) see(a, b);
+  }
   if (!Number.isFinite(lo)) return [from + 8 * HOUR, Math.min(to, from + 18 * HOUR)];
   let a = from + Math.floor((lo - from) / HOUR) * HOUR;
   let b = from + Math.ceil((hi - from) / HOUR) * HOUR;

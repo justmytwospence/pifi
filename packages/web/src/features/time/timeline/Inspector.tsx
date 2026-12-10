@@ -179,6 +179,9 @@ export function Inspector({
             ["Bridged between visits", fmtHm(stats.bridgedMs)],
             ["Visits", `${stats.visits} \u00b7 ${stats.switches} switches`],
             ["Agent-hours", fmtHm(stats.agentMs)],
+            ...(stats.backgroundMs > 0
+              ? [["incl. background work", fmtHm(stats.backgroundMs)] as [string, string]]
+              : []),
             [
               "Agents at once",
               `up to ${stats.peakRunning} \u00b7 ${fmtX(ratio(stats.agentMs, stats.agentWallMs))} average`,

@@ -162,6 +162,12 @@ function Body({ data, week, time }: { data: LedgerTimeline; week: Date[]; time: 
                       ),
                     )}
                     <Bars
+                      ivs={l.work}
+                      view={view}
+                      className="inset-y-[3px] rounded-[2px]"
+                      style={{ background: color(l.projectKey), opacity: 0.4 }}
+                    />
+                    <Bars
                       ivs={l.runs}
                       view={view}
                       className="inset-y-[3px] rounded-[2px]"
