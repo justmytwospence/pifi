@@ -919,6 +919,58 @@ describe("base resolution", () => {
   });
 });
 
+describe("a branch that exists on the remote only", () => {
+  let r: TempRepo;
+  let remote: string;
+  beforeEach(() => {
+    r = repo();
+    remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "origin", remote]);
+    git(r.path, ["push", "-q", "origin", "main"]);
+  });
+
+  /** Someone else pushes `name` with one commit; this checkout has not fetched it. */
+  function pushedElsewhere(name: string): string {
+    const other = tempDir();
+    git(other, ["clone", "-q", remote, "."]);
+    git(other, ["checkout", "-q", "-b", name]);
+    writeFileSync(join(other, "theirs.txt"), "t\n");
+    git(other, ["add", "theirs.txt"]);
+    git(other, [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "-m",
+      "test: pushed work",
+    ]);
+    git(other, ["push", "-q", "origin", name]);
+    return git(other, ["rev-parse", "HEAD"]).trim();
+  }
+
+  it("is checked out and tracked, not recreated from the base", async () => {
+    const tip = pushedElsewhere("pr-1");
+    const { path } = await createWorktree(r.path, "pr-1", "main");
+    expect(git(path, ["rev-parse", "HEAD"]).trim()).toBe(tip);
+    expect(existsSync(join(path, "theirs.txt"))).toBe(true);
+    expect(
+      git(path, ["for-each-ref", "--format=%(upstream:short)", "refs/heads/pr-1"]).trim(),
+    ).toBe("origin/pr-1");
+  });
+
+  it("starts from the base when the remote branch is gone, whatever an old fetch left behind", async () => {
+    pushedElsewhere("gone");
+    git(r.path, ["fetch", "-q", "origin"]);
+    git(remote, ["branch", "-q", "-D", "gone"]);
+    const { path } = await createWorktree(r.path, "gone", "main");
+    expect(git(path, ["rev-parse", "HEAD"]).trim()).toBe(git(r.path, ["rev-parse", "main"]).trim());
+    expect(git(path, ["for-each-ref", "--format=%(upstream)", "refs/heads/gone"]).trim()).toBe("");
+  });
+});
+
 describe("predictConflicts", () => {
   it("names the files a merge would conflict in, [] for a clean merge, null for an unknown commit", async () => {
     const r = repo();

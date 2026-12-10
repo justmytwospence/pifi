@@ -44,14 +44,20 @@ export interface GitResult {
 export function runGit(
   cwd: string,
   args: string[],
-  opts: { allowFail?: boolean; env?: NodeJS.ProcessEnv } = {},
+  opts: { allowFail?: boolean; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
 ): Promise<GitResult> {
   const env = { ...process.env, ...opts.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
   return new Promise((resolvePromise, reject) => {
     execFile(
       "git",
       args,
-      { cwd, env, maxBuffer: MAX_BUFFER, encoding: "utf8" },
+      {
+        cwd,
+        env,
+        maxBuffer: MAX_BUFFER,
+        encoding: "utf8",
+        ...(opts.timeoutMs ? { timeout: opts.timeoutMs, killSignal: "SIGKILL" as const } : {}),
+      },
       (err, stdout, stderr) => {
         let result: GitResult;
         if (!err) {
@@ -492,9 +498,23 @@ export async function createWorktree(
   );
   if (known.code === 0) {
     await runGit(info.root, ["worktree", "add", "--", path, branch]);
+  } else if (await onRemote(info.root, branch)) {
+    // The branch exists on the remote only (an open pull request, work pushed from elsewhere):
+    // check it out and track it. Recreating it from the base would lose that work, and a push
+    // from the new branch would be rejected or overwrite it.
+    await runGit(info.root, [
+      "worktree",
+      "add",
+      "--track",
+      "-b",
+      branch,
+      "--",
+      path,
+      `origin/${branch}`,
+    ]);
   } else {
-    // Start from the freshest base: the remote one unless the local branch is ahead of it.
-    await runGit(info.root, ["fetch", "origin", "--", base], { allowFail: true });
+    // A new branch starts from the freshest base, without an upstream of its own.
+    await fetchBranch(info.root, base);
     const start = (await resolveBaseRef(info.root, base, null)) ?? base;
     await runGit(info.root, ["worktree", "add", "--no-track", "-b", branch, "--", path, start]);
   }
@@ -525,6 +545,53 @@ export async function createWorktree(
     );
   }
   return { path: created, branch, baseBranch: base, root: info.root };
+}
+
+/** How long a best-effort fetch may take: worktree creation runs inside a host command timeout. */
+const FETCH_TIMEOUT_MS = 12_000;
+
+/**
+ * Fetch one branch from origin, best effort and bounded: "ok", "missing" (the remote has no such
+ * branch) or "failed" (offline, no remote, timed out).
+ */
+async function fetchBranch(root: string, name: string): Promise<"ok" | "missing" | "failed"> {
+  if (name === "" || name.startsWith("-") || name.includes("..")) return "failed";
+  // A checkout that never fetched from origin (no remote, or one added and never used) has
+  // nothing to refresh, and is not worth a network round trip.
+  const tracked = await runGit(
+    root,
+    ["for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/origin"],
+    { allowFail: true },
+  );
+  if (tracked.code !== 0 || tracked.stdout.trim() === "") return "failed";
+  const branch = name.startsWith("origin/") ? name.slice("origin/".length) : name;
+  const res = await runGit(
+    root,
+    [
+      "fetch",
+      "--no-tags",
+      "--no-recurse-submodules",
+      "origin",
+      "--",
+      `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
+    ],
+    {
+      allowFail: true,
+      timeoutMs: FETCH_TIMEOUT_MS,
+      env: process.env.GIT_SSH_COMMAND
+        ? {}
+        : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=5" },
+    },
+  );
+  if (res.code === 0) return "ok";
+  return /couldn't find remote ref/i.test(res.stderr) ? "missing" : "failed";
+}
+
+/** Whether `branch` exists on origin: fetched now, or known from an earlier fetch when offline. */
+async function onRemote(root: string, branch: string): Promise<boolean> {
+  const fetched = await fetchBranch(root, branch);
+  if (fetched === "missing") return false;
+  return refResolves(root, `refs/remotes/origin/${branch}`);
 }
 
 async function refResolves(cwd: string, ref: string): Promise<boolean> {
