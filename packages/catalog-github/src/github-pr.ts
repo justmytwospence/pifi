@@ -1266,7 +1266,7 @@ const COMMIT_CHECKS_QUERY = `query($owner:String!,$name:String!,$oid:GitObjectID
         url
         statusCheckRollup{
           state
-          contexts(first:100){ nodes{ ${CHECK_CONTEXT_FIELDS} } }
+          contexts(first:100){ totalCount nodes{ ${CHECK_CONTEXT_FIELDS} } }
         }
       }
     }
@@ -1285,19 +1285,43 @@ export async function commitChecks(
   const commit = data?.repository?.object;
   const url = typeof commit?.url === "string" ? `${commit.url}/checks` : null;
   const rollup = commit?.statusCheckRollup;
-  if (!rollup) return CommitChecks.parse({ state: "none", total: 0, failing: 0, url });
+  // No rollup yet (right after a push, before any check registered): pending, so the caller keeps
+  // polling instead of reading "no checks" and never seeing a later failure.
+  if (!rollup) return CommitChecks.parse({ state: "pending", total: 0, failing: 0, url });
   const nodes: unknown[] = Array.isArray(rollup.contexts?.nodes) ? rollup.contexts.nodes : [];
   const checks = nodes
     .map((n) => normalizeCheckContext(n))
     .filter((c): c is GitHubCheck => c !== null);
-  const failing = checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel").length;
+  const totalCount = rollup.contexts?.totalCount;
+  const total =
+    typeof totalCount === "number" &&
+    Number.isSafeInteger(totalCount) &&
+    totalCount >= checks.length
+      ? totalCount
+      : checks.length;
+  let failing = checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel").length;
   const pending = checks.some((c) => c.bucket === "pending" || c.bucket === "unknown");
-  return CommitChecks.parse({
-    state: failing > 0 ? "fail" : pending ? "pending" : checks.length === 0 ? "none" : "pass",
-    total: checks.length,
-    failing,
-    url,
-  });
+  // GitHub's rollup state covers every context, not only the first 100 read: trust it when it is
+  // conclusive, and fall back to the contexts read otherwise.
+  let state: CommitChecks["state"];
+  switch (rollup.state) {
+    case "FAILURE":
+    case "ERROR":
+      state = "fail";
+      failing = Math.max(failing, 1);
+      break;
+    case "PENDING":
+    case "EXPECTED":
+      state = "pending";
+      break;
+    case "SUCCESS":
+      state = "pass";
+      break;
+    default:
+      state = failing > 0 ? "fail" : pending ? "pending" : total === 0 ? "none" : "pass";
+  }
+  if (total === 0 && checks.length === 0 && state === "pass") state = "none";
+  return CommitChecks.parse({ state, total, failing, url });
 }
 
 /** The tips of some branches: one aliased query, names passed as variables. */

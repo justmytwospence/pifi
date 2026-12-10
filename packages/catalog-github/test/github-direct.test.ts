@@ -1078,17 +1078,21 @@ describe("pull request creation and commit checks", () => {
     );
   });
 
-  const rollup = (nodes: unknown[] | null) => () =>
-    jsonResponse({
-      data: {
-        repository: {
-          object: {
-            url: "https://github.com/acme/app/commit/abc",
-            statusCheckRollup: nodes ? { state: "X", contexts: { nodes } } : null,
+  const rollup =
+    (nodes: unknown[] | null, state = "X", totalCount: number | undefined = undefined) =>
+    () =>
+      jsonResponse({
+        data: {
+          repository: {
+            object: {
+              url: "https://github.com/acme/app/commit/abc",
+              statusCheckRollup: nodes
+                ? { state, contexts: { totalCount: totalCount ?? nodes.length, nodes } }
+                : null,
+            },
           },
         },
-      },
-    });
+      });
   const run = (conclusion: string | null, status = "COMPLETED") => ({
     __typename: "CheckRun",
     name: `c-${conclusion}`,
@@ -1103,7 +1107,7 @@ describe("pull request creation and commit checks", () => {
 
   it("maps a commit's check rollup", async () => {
     const sha = HEAD_SHA;
-    let c = mockClient(rollup(null)).client;
+    let c = mockClient(rollup([])).client;
     expect(await commitChecks(c, { repository: "acme/app", sha })).toEqual({
       state: "none",
       total: 0,
@@ -1120,6 +1124,32 @@ describe("pull request creation and commit checks", () => {
     expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("pending");
     c = mockClient(rollup([run("SUCCESS"), run("SKIPPED")])).client;
     expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("pass");
+  });
+
+  it("reads a commit with no rollup yet as pending, so polling continues", async () => {
+    const c = mockClient(rollup(null)).client;
+    expect(await commitChecks(c, { repository: "acme/app", sha: HEAD_SHA })).toEqual({
+      state: "pending",
+      total: 0,
+      failing: 0,
+      url: "https://github.com/acme/app/commit/abc/checks",
+    });
+  });
+
+  it("trusts the rollup state over the first 100 contexts", async () => {
+    const sha = HEAD_SHA;
+    const hundred = Array.from({ length: 100 }, () => run("SUCCESS"));
+    let c = mockClient(rollup(hundred, "FAILURE", 130)).client;
+    const failed = await commitChecks(c, { repository: "acme/app", sha });
+    expect(failed).toMatchObject({ state: "fail", total: 130 });
+    expect(failed.failing).toBeGreaterThanOrEqual(1);
+    c = mockClient(rollup([run("SUCCESS")], "PENDING", 2)).client;
+    expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("pending");
+    c = mockClient(rollup([run("SUCCESS"), run(null, "IN_PROGRESS")], "SUCCESS")).client;
+    expect(await commitChecks(c, { repository: "acme/app", sha })).toMatchObject({
+      state: "pass",
+      total: 2,
+    });
   });
 });
 
