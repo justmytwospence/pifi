@@ -467,7 +467,11 @@ describe("session reply return", () => {
       await h.flush();
       const reply = h.notices().find((n) => n.recipient === "parent")!;
       expect(reply.text).toContain("Checks: all 1 passed");
-      expect(reply.text).toContain("Fixed");
+      // The task's answer comes back, followed by what the fix round said.
+      expect(reply.text).toContain("Done: it works\n\n[Reply after fix round 1]\nFixed");
+      expect(
+        h.store.getSetting(`sessionOutcome.earlier:${h.seen[0]!.snapshot.subscriptionId}`, null),
+      ).toBeNull();
     });
 
     it("returns the failures after two fix rounds", async () => {

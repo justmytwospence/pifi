@@ -76,6 +76,21 @@ export function subscribeToSession(store: Store, input: SessionSubscriptionInput
 }
 
 const pendingKey = (subscriptionId: string) => `sessionOutcome.pending:${subscriptionId}`;
+/** The replies before each fix round, so the task's answer is returned, not only "Fixed". */
+const earlierKey = (subscriptionId: string) => `sessionOutcome.earlier:${subscriptionId}`;
+
+/** The answer the wait was for, followed by what each fix round replied. */
+function withEarlierReplies(earlier: (string | null)[], reply: string | null): string | null {
+  if (earlier.length === 0) return reply;
+  const parts = [...earlier, reply];
+  const text = parts
+    .map((part, i) =>
+      part === null ? null : i === 0 ? part : `[Reply after fix round ${i}]\n${part}`,
+    )
+    .filter((part) => part !== null)
+    .join("\n\n");
+  return text || null;
+}
 
 /** A settle that answers a wait, kept until the wait is resolved (or asked to fix its checks). */
 interface PendingSettle {
@@ -360,9 +375,11 @@ export class SessionOutcomeService {
         senderSessionId: null,
         recipientSessionId: session.id,
         body: { type: "gate", subscriptionId: row.id, results },
-        text: `[PiFi completion gate] The project's checks failed, so your reply has not been returned yet. Fix them and reply again:\n\n${tails}`,
+        text: `[PiFi completion gate] The project's checks failed, so your reply has not been returned yet. Fix them and say what you changed; your earlier reply is returned along with it:\n\n${tails}`,
         createdAt: store.nowIso(),
       });
+      const earlier = store.getSetting<(string | null)[]>(earlierKey(row.id), []);
+      store.setSetting(earlierKey(row.id), [...earlier, reply]);
       store.st
         .get("UPDATE session_subscriptions SET gate_rounds = ?, gate_message_id = ? WHERE id = ?")
         .run(round, id, row.id);
@@ -398,7 +415,10 @@ export class SessionOutcomeService {
       const workspace = session?.workspaceId
         ? store.workspaces.get(session.workspaceId)
         : undefined;
-      const text = Array.from(reply ?? "");
+      const text = Array.from(
+        withEarlierReplies(store.getSetting<(string | null)[]>(earlierKey(row.id), []), reply) ??
+          "",
+      );
       const pr = workspace?.github?.pullRequest ?? null;
       const prChecks = workspace?.github?.checks ?? [];
       const count = (bucket: string) => prChecks.filter((c) => c.bucket === bucket).length;
@@ -477,6 +497,7 @@ export class SessionOutcomeService {
         .get("UPDATE session_subscriptions SET resolved_at = ? WHERE id = ?")
         .run(now, row.id);
       store.deleteSetting(pendingKey(row.id));
+      store.deleteSetting(earlierKey(row.id));
       store.afterCommit(() => {
         if (subscriber) this.ctx.hub.emit("session.outcome", { subscriber, snapshot });
         this.messages.wake();
