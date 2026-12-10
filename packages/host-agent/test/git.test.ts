@@ -1,6 +1,7 @@
 // @module-tag slow
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -12,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PiFiError } from "@pifi/protocol";
 import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertLocalBranchAbsent,
   copyWorktreeIncludes,
@@ -29,6 +30,7 @@ import {
   predictConflicts,
   prepareTrackingBranch,
   removeWorktree,
+  runGit,
   runSetup,
   validateBranch,
   worktreeStatus,
@@ -1006,6 +1008,63 @@ describe("a branch that exists on the remote only", () => {
     const { path } = await createWorktree(r.path, "gone", "main");
     expect(git(path, ["rev-parse", "HEAD"]).trim()).toBe(git(r.path, ["rev-parse", "main"]).trim());
     expect(git(path, ["for-each-ref", "--format=%(upstream)", "refs/heads/gone"]).trim()).toBe("");
+  });
+});
+
+describe("network git", () => {
+  /** An ssh stand-in that logs each connection, then runs `then`. */
+  function fakeSsh(then: string): { script: string; log: string } {
+    const dir = tempDir();
+    const log = join(dir, "log");
+    const script = join(dir, "ssh");
+    writeFileSync(script, `#!/bin/sh\necho "$$" >> '${log}'\n${then}\n`);
+    chmodSync(script, 0o755);
+    return { script, log };
+  }
+  const lines = (log: string) =>
+    existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
+  const saved = process.env.GIT_SSH_COMMAND;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.GIT_SSH_COMMAND;
+    else process.env.GIT_SSH_COMMAND = saved;
+  });
+
+  it("kills a timed-out git together with the ssh it started", async () => {
+    const r = repo({ remote: "ssh://example.invalid/x.git" });
+    const ssh = fakeSsh("exec sleep 30");
+    const started = Date.now();
+    const res = await runGit(r.path, ["fetch", "origin", "main"], {
+      allowFail: true,
+      timeoutMs: 500,
+      env: { GIT_SSH_COMMAND: ssh.script },
+    });
+    expect(res.code).not.toBe(0);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await vi.waitFor(() => expect(lines(ssh.log)).not.toHaveLength(0));
+    const pid = Number(lines(ssh.log)[0]);
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await vi.waitFor(() => expect(alive()).toBe(false), { timeout: 3_000 });
+  });
+
+  it("fetches a new branch's base only when origin has it and answered", async () => {
+    const r = repo({ remote: "ssh://example.invalid/x.git" });
+    git(r.path, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(r.path, ["branch", "topic"]);
+    const ssh = fakeSsh("exit 1");
+    process.env.GIT_SSH_COMMAND = ssh.script;
+    // A local-only base: only the new branch itself is looked up on origin.
+    await createWorktree(r.path, "feat/a", "topic");
+    expect(lines(ssh.log)).toHaveLength(1);
+    // A base origin has, but origin did not answer the first fetch: not asked again.
+    await createWorktree(r.path, "feat/b", "main");
+    expect(lines(ssh.log)).toHaveLength(2);
   });
 });
 

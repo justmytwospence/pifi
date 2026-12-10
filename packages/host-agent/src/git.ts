@@ -40,48 +40,100 @@ export interface GitResult {
   code: number;
 }
 
-/** Run git (never through a shell). Throws `internal` with git's stderr on failure unless `allowFail`. */
+/**
+ * Run git (never through a shell). Throws `internal` with git's stderr on failure unless
+ * `allowFail`. With `timeoutMs`, git runs in its own process group and the whole group is killed
+ * when time is up: a transport helper or ssh it started must not outlive it.
+ */
 export function runGit(
   cwd: string,
   args: string[],
   opts: { allowFail?: boolean; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
 ): Promise<GitResult> {
   const env = { ...process.env, ...opts.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
-  return new Promise((resolvePromise, reject) => {
+  const settle = (result: GitResult): GitResult => {
+    if (result.code !== 0 && !opts.allowFail) {
+      throw new PiFiError(
+        "internal",
+        result.stderr.trim() || `git ${args[0] ?? ""} failed (${result.code})`,
+      );
+    }
+    return result;
+  };
+  if (opts.timeoutMs) return runGitBounded(cwd, args, env, opts.timeoutMs).then(settle);
+  return new Promise<GitResult>((resolvePromise) => {
     execFile(
       "git",
       args,
-      {
-        cwd,
-        env,
-        maxBuffer: MAX_BUFFER,
-        encoding: "utf8",
-        ...(opts.timeoutMs ? { timeout: opts.timeoutMs, killSignal: "SIGKILL" as const } : {}),
-      },
+      { cwd, env, maxBuffer: MAX_BUFFER, encoding: "utf8" },
       (err, stdout, stderr) => {
-        let result: GitResult;
         if (!err) {
-          result = { stdout, stderr, code: 0 };
-        } else {
-          const raw = (err as { code?: unknown }).code;
-          result = {
-            stdout: stdout ?? "",
-            stderr: stderr || err.message,
-            code: typeof raw === "number" ? raw : -1,
-          };
-        }
-        if (result.code !== 0 && !opts.allowFail) {
-          reject(
-            new PiFiError(
-              "internal",
-              result.stderr.trim() || `git ${args[0] ?? ""} failed (${result.code})`,
-            ),
-          );
+          resolvePromise({ stdout, stderr, code: 0 });
           return;
         }
-        resolvePromise(result);
+        const raw = (err as { code?: unknown }).code;
+        resolvePromise({
+          stdout: stdout ?? "",
+          stderr: stderr || err.message,
+          code: typeof raw === "number" ? raw : -1,
+        });
       },
     );
+  }).then(settle);
+}
+
+/** git in its own process group, the whole group killed after `timeoutMs`. */
+function runGitBounded(
+  cwd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<GitResult> {
+  return new Promise((resolvePromise) => {
+    const child = spawn("git", args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let bytes = 0;
+    let failure: string | null = null;
+    const kill = () => {
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The process group is already gone.
+      }
+    };
+    const collect = (into: Buffer[]) => (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes > MAX_BUFFER) {
+        failure ??= `git ${args[0] ?? ""} output exceeded ${MAX_BUFFER} bytes`;
+        kill();
+      } else {
+        into.push(chunk);
+      }
+    };
+    child.stdout.on("data", collect(out));
+    child.stderr.on("data", collect(err));
+    const timer = setTimeout(() => {
+      failure ??= `git ${args[0] ?? ""} timed out after ${timeoutMs} ms`;
+      kill();
+    }, timeoutMs);
+    child.on("error", (e) => {
+      failure ??= e.message;
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      const stderr = Buffer.concat(err).toString("utf8");
+      resolvePromise({
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: failure ?? stderr,
+        code: failure === null && typeof code === "number" ? code : -1,
+      });
+    });
   });
 }
 
@@ -554,9 +606,15 @@ export async function createWorktree(
       allowFail: true,
     },
   );
+  // Network fetches below share one budget, kept well inside the host command's timeout.
+  const deadline = Date.now() + FETCH_BUDGET_MS;
+  const fetched = known.code === 0 ? null : await fetchBranch(info.root, branch, deadline);
   if (known.code === 0) {
     await runGit(info.root, ["worktree", "add", "--", path, branch]);
-  } else if (await onRemote(info.root, branch)) {
+  } else if (
+    fetched !== "missing" &&
+    (await refResolves(info.root, `refs/remotes/origin/${branch}`))
+  ) {
     // The branch exists on the remote only (an open pull request, work pushed from elsewhere):
     // check it out and track it. Recreating it from the base would lose that work, and a push
     // from the new branch would be rejected or overwrite it.
@@ -571,8 +629,16 @@ export async function createWorktree(
       `origin/${branch}`,
     ]);
   } else {
-    // A new branch starts from the freshest base, without an upstream of its own.
-    await fetchBranch(info.root, base);
+    // A new branch starts from the freshest base, without an upstream of its own. Only a base
+    // origin has (a branch fetched from it before) is refreshed: a local branch, tag or commit
+    // has nothing to fetch, and an origin that just failed to answer is not asked again.
+    const remoteBase = base.startsWith("origin/") ? base.slice("origin/".length) : base;
+    if (
+      fetched !== "failed" &&
+      (await refResolves(info.root, `refs/remotes/origin/${remoteBase}`))
+    ) {
+      await fetchBranch(info.root, remoteBase, deadline);
+    }
     const start = (await resolveBaseRef(info.root, base, null)) ?? base;
     await runGit(info.root, ["worktree", "add", "--no-track", "-b", branch, "--", path, start]);
   }
@@ -605,15 +671,23 @@ export async function createWorktree(
   return { path: created, branch, baseBranch: base, root: info.root };
 }
 
-/** How long a best-effort fetch may take: worktree creation runs inside a host command timeout. */
-const FETCH_TIMEOUT_MS = 12_000;
+/** How long best-effort fetches may take together: worktree creation runs inside a host command timeout. */
+const FETCH_BUDGET_MS = 12_000;
+/** How long a fetch the user asked for may take (it still runs inside a host command timeout). */
+const STRICT_FETCH_TIMEOUT_MS = 20_000;
 
 /**
  * Fetch one branch from origin, best effort and bounded: "ok", "missing" (the remote has no such
  * branch) or "failed" (offline, no remote, timed out).
  */
-async function fetchBranch(root: string, name: string): Promise<"ok" | "missing" | "failed"> {
+async function fetchBranch(
+  root: string,
+  name: string,
+  deadline: number,
+): Promise<"ok" | "missing" | "failed"> {
   if (name === "" || name.startsWith("-") || name.includes("..")) return "failed";
+  const timeoutMs = deadline - Date.now();
+  if (timeoutMs < 500) return "failed";
   // A checkout that never fetched from origin (no remote, or one added and never used) has
   // nothing to refresh, and is not worth a network round trip.
   if (!(await fetchedFromOrigin(root))) return "failed";
@@ -630,19 +704,12 @@ async function fetchBranch(root: string, name: string): Promise<"ok" | "missing"
     ],
     {
       allowFail: true,
-      timeoutMs: FETCH_TIMEOUT_MS,
+      timeoutMs,
       env: networkEnv(),
     },
   );
   if (res.code === 0) return "ok";
   return /couldn't find remote ref/i.test(res.stderr) ? "missing" : "failed";
-}
-
-/** Whether `branch` exists on origin: fetched now, or known from an earlier fetch when offline. */
-async function onRemote(root: string, branch: string): Promise<boolean> {
-  const fetched = await fetchBranch(root, branch);
-  if (fetched === "missing") return false;
-  return refResolves(root, `refs/remotes/origin/${branch}`);
 }
 
 async function refResolves(cwd: string, ref: string): Promise<boolean> {
@@ -1292,8 +1359,16 @@ export async function prepareTrackingBranch(
   await runGit(
     info.root,
     strict
-      ? ["fetch", "origin", "--", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]
-      : ["fetch", "origin", "--", branch],
+      ? [
+          "fetch",
+          "--no-tags",
+          "--no-recurse-submodules",
+          "origin",
+          "--",
+          `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
+        ]
+      : ["fetch", "--no-tags", "--no-recurse-submodules", "origin", "--", branch],
+    { timeoutMs: STRICT_FETCH_TIMEOUT_MS, env: networkEnv() },
   );
   const known = await runGit(
     info.root,
