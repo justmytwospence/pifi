@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAgentChannel } from "../src/bridge/agent-channel.js";
+import { createAgentChannel, RECONNECT_GRACE_MS } from "../src/bridge/agent-channel.js";
 import { installPolicyHooks } from "../src/bridge/policy.js";
 
 const channels: ReturnType<typeof createAgentChannel>[] = [];
@@ -629,8 +629,50 @@ describe("Pi policy hook", () => {
     await first;
     f.channel.onDisconnect();
     const second = f.run();
-    await vi.advanceTimersByTimeAsync(30000);
+    await vi.advanceTimersByTimeAsync(RECONNECT_GRACE_MS);
     await expect(second).resolves.toMatchObject({ block: true, terminate: true });
+  });
+
+  it("waits for a coordinator restart longer than 30 seconds, then evaluates the call", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.configure();
+    const first = f.run();
+    await flush();
+    f.reply(f.requests("policy.evaluate")[0], { verdict: "ALLOW" });
+    await expect(first).resolves.toBeUndefined();
+    f.command("connection.update", { connected: false });
+    const second = f.run({ ...f.event, toolCallId: "call-2" });
+    const done = vi.fn();
+    void second.then(done);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(done).not.toHaveBeenCalled();
+    expect(f.requests("policy.evaluate")).toHaveLength(1);
+    f.command("connection.update", { connected: true });
+    await flush();
+    const evaluation = f.requests("policy.evaluate")[1];
+    expect(evaluation.toolCallId).toBe("call-2");
+    expect(Date.parse(evaluation.deadlineAt) - Date.now()).toBe(30000);
+    f.reply(evaluation, { verdict: "ALLOW" });
+    await expect(second).resolves.toBeUndefined();
+  });
+
+  it("resends an evaluation lost to a coordinator restart once it is back", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.configure();
+    const outcome = f.run();
+    await flush();
+    const lost = f.requests("policy.evaluate")[0];
+    f.command("connection.update", { connected: false });
+    await vi.advanceTimersByTimeAsync(90_000);
+    f.command("connection.update", { connected: true });
+    await flush();
+    const resent = f.requests("policy.evaluate").at(-1);
+    expect(resent.requestId).not.toBe(lost.requestId);
+    expect(resent.args).toEqual(lost.args);
+    f.reply(resent, { verdict: "ALLOW" });
+    await expect(outcome).resolves.toBeUndefined();
   });
 
   it.each([

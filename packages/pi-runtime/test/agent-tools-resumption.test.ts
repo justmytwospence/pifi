@@ -1,6 +1,6 @@
 import { AgentToolPolicyWait } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAgentChannel } from "../src/bridge/agent-channel.js";
+import { createAgentChannel, RECONNECT_GRACE_MS } from "../src/bridge/agent-channel.js";
 import { registerAgentTools } from "../src/bridge/agent-tools.js";
 import { installPolicyHooks } from "../src/bridge/policy.js";
 import { BridgeAgentRequest } from "../src/bridge-wire.js";
@@ -238,15 +238,20 @@ describe("request-phase tool policy resumption", () => {
   });
 
   it.each(["coordinator", "socket"])(
-    "closes after 30s of %s loss without an orphan resubmit",
+    "closes after the reconnect grace of %s loss without an orphan resubmit",
     async (loss) => {
       const f = fixture();
       const { outcome, method } = await beginAsk(f);
+      const done = vi.fn();
       const rejected = expect(outcome).rejects.toMatchObject({ code: "timeout" });
+      void outcome.catch(done);
       const status = f.requests("policy.status")[0];
       if (loss === "coordinator") f.command("connection.update", { connected: false });
       else f.channel.onDisconnect();
+      // A channel that was connected is waited for past 30 seconds, but not forever.
       await vi.advanceTimersByTimeAsync(30000);
+      expect(done).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(RECONNECT_GRACE_MS);
       await rejected;
       f.channel.onConnect();
       f.configure("replacement");
@@ -256,6 +261,47 @@ describe("request-phase tool policy resumption", () => {
       await vi.advanceTimersByTimeAsync(1000);
     },
   );
+
+  it("waits through a coordinator restart longer than 30s and resumes under a fresh deadline", async () => {
+    const f = fixture();
+    const { outcome, method } = await beginAsk(f);
+    const first = f.requests("policy.status")[0];
+    f.command("connection.update", { connected: false });
+    await vi.advanceTimersByTimeAsync(120_000);
+    f.command("connection.update", { connected: true });
+    await flush();
+    const retry = f.requests("policy.status").at(-1);
+    expect(retry.requestId).not.toBe(first.requestId);
+    expect(retry.args).toEqual(first.args);
+    expect(Date.parse(retry.deadlineAt) - Date.now()).toBe(30000);
+    f.reply(retry, { state: "allowed" });
+    await flush();
+    const resumed = f.requests(method).at(-1);
+    expect(Date.parse(resumed.deadlineAt) - Date.now()).toBe(30000);
+    f.reply(resumed, { taskId: "task" });
+    await expect(outcome).resolves.toMatchObject({ details: { taskId: "task" } });
+  });
+
+  it("lets the user's abort end a reconnect wait at once", async () => {
+    const f = fixture();
+    const { outcome, method } = await beginAsk(f);
+    const rejected = expect(outcome).rejects.toMatchObject({ code: "conflict" });
+    f.command("connection.update", { connected: false });
+    await vi.advanceTimersByTimeAsync(60_000);
+    f.controller.abort();
+    await rejected;
+    f.command("connection.update", { connected: true });
+    await flush();
+    expect(f.requests(method)).toHaveLength(1);
+  });
+
+  it("still fails a silent but connected coordinator at 30s", async () => {
+    const f = fixture();
+    const { outcome } = await beginAsk(f);
+    const rejected = expect(outcome).rejects.toMatchObject({ code: "timeout" });
+    await vi.advanceTimersByTimeAsync(30000);
+    await rejected;
+  });
 
   it("allows a healthy same-binding coordinator reconnect within the existing poll deadline", async () => {
     const f = fixture();

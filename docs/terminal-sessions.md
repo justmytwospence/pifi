@@ -32,7 +32,7 @@ pifi tui <session id>       # Ctrl+] detaches; the session keeps running
 
 The [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules turn a herdr or tmux session into a mirror: a tab or window per active branch, showing Pi's own TUI in each ([clients.md](clients.md#what-a-client-mirrors)). RPC sessions are left out of it.
 
-Policy approval requests show a PiFi URL in Pi; answer through the existing web interaction flow, not a native terminal policy picker. A healthy approval wait can outlast 30 seconds, but loss of coordinator communication fails closed. Older live holders may lack the current bridge and remain unprotected until explicitly reloaded or restarted; see [policies.md](policies.md).
+Policy approval requests show a PiFi URL in Pi; answer through the existing web interaction flow, not a native terminal policy picker. A healthy approval wait can outlast 30 seconds, but loss of coordinator communication fails closed (after up to 5 minutes while a coordinator restart reconnects). Older live holders may lack the current bridge and remain unprotected until explicitly reloaded or restarted; see [policies.md](policies.md).
 
 ## Sessions you start yourself
 

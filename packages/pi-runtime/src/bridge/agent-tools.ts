@@ -1,4 +1,9 @@
-import { type AgentBindingIdentity, type AgentChannel, channelError } from "./agent-channel.js";
+import {
+  type AgentBindingIdentity,
+  type AgentChannel,
+  channelError,
+  RECONNECT_GRACE_MS,
+} from "./agent-channel.js";
 
 import {
   type AgentToolMethod,
@@ -63,13 +68,25 @@ async function requestAuthorizedTool(
   // Detach the logical action from Pi's mutable arguments before the first await. Every
   // transport retry and explicit resumption uses this same normalized JSON snapshot.
   const normalizedArgs: unknown = JSON.parse(JSON.stringify(args));
-  const initialDeadline = Date.now() + 30000;
+  // As in the policy hook: a reconnecting channel is waited for up to RECONNECT_GRACE_MS, and
+  // the 30-second budget starts again once it is back.
+  let initialDeadline = Date.now() + 30000;
+  let seenReconnects = channel.snapshot().reconnects;
+  const grace = { reconnectGraceMs: RECONNECT_GRACE_MS };
+  const renew = () => {
+    const reconnects = channel.snapshot().reconnects;
+    if (reconnects === seenReconnects) return false;
+    seenReconnects = reconnects;
+    return true;
+  };
   const ready = await channel.waitReady({
     require: "agentRequests",
     binding: initialBinding,
     signal,
     timeoutMs: 30000,
+    ...grace,
   });
+  if (renew()) initialDeadline = Date.now() + 30000;
   const { sessionId, runtimeId, nativeSessionId, bindingId } = ready;
   const binding = initialBinding ?? { sessionId, runtimeId, nativeSessionId, bindingId };
   const noticed = new Set<string>();
@@ -100,12 +117,14 @@ async function requestAuthorizedTool(
     let timeoutMs = initialDeadline - Date.now();
     while (true) {
       checkBinding();
+      if (renew()) timeoutMs = 30000;
       if (timeoutMs <= 0) throw channelError("timeout", "Coordinator communication timed out");
       const result = await channel.request(method, normalizedArgs, {
         toolCallId,
         signal,
         timeoutMs,
         binding,
+        ...grace,
       });
       // Retain even a late ASK's ID so cancellation can close its wait lease.
       if (
@@ -130,7 +149,7 @@ async function requestAuthorizedTool(
         const status = await channel.request<any>(
           "policy.status",
           { decisionId, waitMs: 25000 },
-          { signal, timeoutMs: 30000, binding },
+          { signal, timeoutMs: 30000, binding, ...grace },
         );
         checkBinding();
         if (status?.state === "allowed") break;
@@ -423,6 +442,7 @@ export function registerAgentTools(
               binding: preflight.binding,
               receiptReplay: { requestHash: preflight.requestHash },
               timeoutMs: 30000,
+              reconnectGraceMs: RECONNECT_GRACE_MS,
             });
             checkPreflight();
             if (policyWait(result))

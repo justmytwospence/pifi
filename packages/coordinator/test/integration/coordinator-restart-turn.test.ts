@@ -1,0 +1,81 @@
+// @module-tag slow
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { MockReply } from "@pifi/test-fixtures";
+import { afterEach, describe, expect, it } from "vitest";
+import { Integration, sleep, waitFor } from "./harness.js";
+
+function call(name: string, args: Record<string, unknown>): MockReply {
+  return { toolCalls: [{ name, arguments: args }] };
+}
+
+function bashResults(env: Integration, sessionId: string) {
+  const file = env.session(sessionId).nativeHandle!.sessionFile!;
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message?.role === "toolResult" &&
+        entry.message.toolName === "bash",
+    )
+    .map((entry) => entry.message);
+}
+
+/**
+ * A deploy restarts the coordinator while sessions work. A protected session's tool calls wait
+ * on the coordinator through the policy hook, which fails closed after 30 seconds of silence;
+ * a channel that was connected and is reconnecting is waited for longer, so the turn's next
+ * tool call is evaluated and runs once the coordinator is back.
+ */
+describe("coordinator restart mid-turn", { timeout: 180_000 }, () => {
+  let env: Integration;
+  afterEach(async () => {
+    await env?.dispose();
+  });
+
+  it("evaluates and runs the turn's next tool call after a restart longer than 30s", async () => {
+    env = await Integration.create({
+      script: [
+        {
+          when: () => true,
+          reply: (req) => {
+            if (req.lastRole === "user" && req.lastText.includes("RESTART_TURN"))
+              return call("bash", { command: "sleep 4; echo first-step" });
+            if (req.lastToolName === "bash" && req.lastText.includes("first-step"))
+              return call("bash", {
+                command: "echo second-step > restart-marker.txt; echo second-step",
+              });
+            return { text: "Both steps ran." };
+          },
+        },
+      ],
+    });
+    const marker = join(env.repo!.path, "restart-marker.txt");
+    const session = await env.createSession("admin", "RESTART_TURN");
+    const evaluations = () =>
+      env.c.store.db
+        .prepare("SELECT COUNT(*) AS n FROM policy_evaluations WHERE session_id = ?")
+        .get(session.id) as { n: number };
+    await waitFor(() => evaluations().n >= 1, "first bash call evaluated");
+    expect(env.session(session.id).bridge?.policyState).toBe("active");
+
+    // The first call is running (sleep 4); its successor reaches the hook with no coordinator.
+    await env.stopCoordinator();
+    await sleep(36_000);
+    expect(existsSync(marker)).toBe(false);
+    await env.startCoordinator();
+    await env.waitHostConnected();
+
+    await waitFor(() => existsSync(marker), "second bash ran after the restart", 60_000);
+    await env.waitSession(session.id, (s) => s.runtime === "idle", "turn settled");
+    const results = bashResults(env, session.id);
+    expect(results).toHaveLength(2);
+    expect(results.map((r) => r.isError)).toEqual([false, false]);
+    expect(readFileSync(marker, "utf8")).toBe("second-step\n");
+    expect(evaluations().n).toBeGreaterThanOrEqual(2);
+  });
+});

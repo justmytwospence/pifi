@@ -42,13 +42,28 @@ export type RequestOptions = {
   binding?: AgentBindingIdentity;
   /** Legacy binding-id-only fence. New callers must pin the complete identity. */
   bindingId?: string;
+  /**
+   * While a channel that was connected is reconnecting (a coordinator restart), wait up to this
+   * long from the call instead of failing at `timeoutMs`. A request whose wire deadline lapsed
+   * during the reconnect is resent under a fresh one, with the same logical identity.
+   */
+  reconnectGraceMs?: number;
 };
 export type ReadyOptions = {
   require: "agentRequests" | "policies";
   binding?: AgentBindingIdentity;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** As for {@link RequestOptions.reconnectGraceMs}. */
+  reconnectGraceMs?: number;
 };
+
+/**
+ * How long a tool call waits for a channel that was connected to come back (a coordinator
+ * restart or deploy) before failing closed. Policies are never skipped meanwhile; the user's
+ * abort still cancels the wait at once.
+ */
+export const RECONNECT_GRACE_MS = 5 * 60_000;
 export type DeliveryHandler = (
   args: unknown,
   envelope: BridgeCommandHeader,
@@ -60,6 +75,8 @@ export interface AgentChannel {
     configuration: BridgeConfiguration | null;
     policyRequired: boolean;
     policyState: PolicyState;
+    /** Times the channel became usable again after having been usable. */
+    reconnects: number;
   };
   announce(): void;
   onConnect(): void;
@@ -131,7 +148,18 @@ export function createAgentChannel(options: {
   const changes = new Set<() => void>();
   const pending = new Map<string, { bindingId: string; resolve: (record: any) => void }>();
   let activeRequests = 0;
+  // A channel that was usable and is not now is reconnecting: tool calls may wait for it
+  // longer (reconnectGraceMs) than for a first connection.
+  let everUsable = false;
+  let wasUsable = false;
+  let reconnects = 0;
+  const isUsable = () => !!configuration && connected && configuration.coordinatorConnected;
+  const reconnecting = () => everUsable && !closed && !isUsable();
   const wake = () => {
+    const usableNow = isUsable();
+    if (usableNow && !wasUsable && everUsable) reconnects++;
+    if (usableNow) everUsable = true;
+    wasUsable = usableNow;
     for (const cb of [...changes]) cb();
   };
   const currentNative = (): string | null =>
@@ -231,6 +259,10 @@ export function createAgentChannel(options: {
     });
   const deadlineFor = (ms?: number) =>
     now() + Math.min(30000, Math.max(1, Number.isFinite(ms) ? ms! : 30000));
+  const graceFor = (ms?: number) =>
+    ms !== undefined && Number.isFinite(ms) && ms > 0
+      ? now() + Math.min(ms, RECONNECT_GRACE_MS)
+      : undefined;
   const ready = async (
     feature: ReadyOptions["require"],
     deadline: number,
@@ -238,7 +270,14 @@ export function createAgentChannel(options: {
     expectedNative?: string | null,
     binding?: AgentBindingIdentity,
     pinFirst = false,
+    graceUntil?: number,
   ) => {
+    // A reconnect that completes after the ordinary deadline still counts as within grace.
+    const startReconnects = reconnects;
+    const limit = () =>
+      graceUntil !== undefined && (reconnecting() || reconnects !== startReconnects)
+        ? Math.max(deadline, graceUntil)
+        : deadline;
     // Capture startup readiness synchronously on the state change, not in a later
     // promise continuation that could already see a replacement controller.
     const capture = () => {
@@ -260,7 +299,7 @@ export function createAgentChannel(options: {
       while (true) {
         if (closed) throw channelError("host_unreachable", "Channel closed");
         if (signal?.aborted) throw channelError("conflict", "Request canceled");
-        if (now() >= deadline) throw channelError("timeout", "Coordinator communication timed out");
+        if (now() >= limit()) throw channelError("timeout", "Coordinator communication timed out");
         const current = syncNative();
         assertBinding(binding);
         if (expectedNative && current !== expectedNative)
@@ -271,7 +310,7 @@ export function createAgentChannel(options: {
             "Coordinator or bridge does not support this feature",
           );
         if (configuration && connected && configuration.coordinatorConnected) return configuration;
-        await delay(deadline, signal);
+        await delay(limit(), signal);
       }
     } finally {
       changes.delete(capture);
@@ -327,7 +366,7 @@ export function createAgentChannel(options: {
     runtimeId,
     snapshot() {
       syncNative();
-      return { configuration, policyRequired: required, policyState: state() };
+      return { configuration, policyRequired: required, policyState: state(), reconnects };
     },
     announce,
     onConnect() {
@@ -482,7 +521,15 @@ export function createAgentChannel(options: {
     },
     waitReady(o) {
       const binding = o.binding ? { ...o.binding } : undefined;
-      return ready(o.require, deadlineFor(o.timeoutMs), o.signal, syncNative(), binding, true);
+      return ready(
+        o.require,
+        deadlineFor(o.timeoutMs),
+        o.signal,
+        syncNative(),
+        binding,
+        true,
+        graceFor(o.reconnectGraceMs),
+      );
     },
     async request(method, args, opts = {}) {
       const toolMethod = [
@@ -513,19 +560,41 @@ export function createAgentChannel(options: {
         throw channelError("rate_limited", "Too many pending agent requests");
       activeRequests++;
       try {
-        const deadline = deadlineFor(opts.timeoutMs);
-        const deadlineAt = new Date(deadline).toISOString();
+        let deadline = deadlineFor(opts.timeoutMs);
+        const budget = deadline - now();
+        const graceUntil = graceFor(opts.reconnectGraceMs);
+        let seenReconnects = reconnects;
         const feature = method.startsWith("policy.") ? "policies" : "agentRequests";
         const binding = opts.binding ? { ...opts.binding } : undefined;
         let initialNative = syncNative();
         while (true) {
           assertBinding(binding);
-          const c = await ready(feature, deadline, opts.signal, initialNative, binding);
+          const c = await ready(
+            feature,
+            deadline,
+            opts.signal,
+            initialNative,
+            binding,
+            false,
+            graceUntil,
+          );
           assertBinding(binding);
           // An awaited readiness promise may have been invalidated before this continuation.
           if (opts.signal?.aborted) throw channelError("conflict", "Request canceled");
+          if (
+            now() >= deadline &&
+            graceUntil !== undefined &&
+            now() < graceUntil &&
+            reconnects !== seenReconnects
+          ) {
+            // The wire deadline lapsed while the channel reconnected: resend the same logical
+            // request (tool call identity and arguments) under a fresh deadline of the same size.
+            seenReconnects = reconnects;
+            deadline = now() + budget;
+          }
           if (now() >= deadline)
             throw channelError("timeout", "Coordinator communication timed out");
+          const deadlineAt = new Date(deadline).toISOString();
           initialNative ??= c.nativeSessionId;
           if (syncNative() !== initialNative)
             throw channelError("conflict", "Native session changed");
@@ -573,11 +642,15 @@ export function createAgentChannel(options: {
             continue;
           if (response.ok) return response.result;
           if (response.error?.code === "host_unreachable" || response.error?.code === "timeout") {
-            const retryAt = Math.min(deadline, now() + 100);
+            const limit =
+              graceUntil !== undefined && reconnecting()
+                ? Math.max(deadline, graceUntil)
+                : deadline;
+            const retryAt = Math.min(limit, now() + 100);
             try {
               await delay(retryAt, opts.signal);
             } catch (error: any) {
-              if (error.code !== "timeout" || now() >= deadline) throw error;
+              if (error.code !== "timeout" || now() >= limit) throw error;
             }
             assertBinding(binding);
             continue;

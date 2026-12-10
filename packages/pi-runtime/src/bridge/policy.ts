@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { AgentBindingIdentity, AgentChannel } from "./agent-channel.js";
+import {
+  type AgentBindingIdentity,
+  type AgentChannel,
+  RECONNECT_GRACE_MS,
+} from "./agent-channel.js";
 import {
   type AgentToolPreflightOwner,
   agentToolMethod,
@@ -88,13 +92,19 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
       if (method) owner = beginAgentToolPreflight(channel, method, toolCallId, args, signal);
       const normalized = JSON.stringify(args);
       const nativeAtStart = ctx.sessionManager?.getSessionId();
-      const deadline = Date.now() + 30000;
+      // 30 seconds of silence from a connected coordinator fails closed. A channel that was
+      // connected and is reconnecting (a coordinator restart) is waited for up to
+      // RECONNECT_GRACE_MS instead, and the 30 seconds start again once it is back.
+      let deadline = Date.now() + 30000;
+      let seenReconnects = channel.snapshot().reconnects;
+      const grace = { reconnectGraceMs: RECONNECT_GRACE_MS };
       signal?.addEventListener("abort", cancel, { once: true });
       const configuration = await channel.waitReady({
         require: "policies",
         binding: binding ?? undefined,
         signal,
         timeoutMs: 30000,
+        ...grace,
       });
       if (!binding) {
         const { sessionId, runtimeId, nativeSessionId, bindingId } = configuration;
@@ -132,6 +142,11 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
           );
       };
       const remaining = () => {
+        const reconnects = channel.snapshot().reconnects;
+        if (reconnects !== seenReconnects) {
+          seenReconnects = reconnects;
+          deadline = Date.now() + 30000;
+        }
         const ms = deadline - Date.now();
         if (ms <= 0) throw new Error("Coordinator communication timed out.");
         return ms;
@@ -143,7 +158,7 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
           await channel.request(
             "receipt.peek",
             { method, args },
-            { toolCallId, signal, binding, timeoutMs: remaining() },
+            { toolCallId, signal, binding, timeoutMs: remaining(), ...grace },
           ),
         );
         if (
@@ -172,6 +187,7 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
           signal,
           binding,
           timeoutMs: remaining(),
+          ...grace,
         }),
       );
 
@@ -186,12 +202,13 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
         ctx.ui?.notify(`Approval required in PiFi: ${evaluation.interactionUrl}`, "warning");
         while (true) {
           // Each successful 25-second long poll is healthy communication. There is no deadline
-          // on the human's answer; the channel bounds each communication loss to 30 seconds.
+          // on the human's answer; the channel bounds each communication loss to 30 seconds,
+          // or RECONNECT_GRACE_MS while a connected channel reconnects.
           const status = record(
             await channel.request(
               "policy.status",
               { decisionId, waitMs: 25000 },
-              { signal, timeoutMs: 30000, binding },
+              { signal, timeoutMs: 30000, binding, ...grace },
             ),
           );
           // This is the whole authorization: successive ASK rules remain pending under the
@@ -211,6 +228,7 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
             signal,
             binding,
             timeoutMs: 30000,
+            ...grace,
           }),
         );
         if (refreshed.verdict === "DENY") throw new Error(text(refreshed.reason));
