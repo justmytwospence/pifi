@@ -629,6 +629,37 @@ describe("watched work drafts", () => {
     expect(changeDeliver(chosen, "push").baseMoved).toBe("off");
   });
 
+  describe("a source made with the API or CLI", () => {
+    const made = (sources: unknown[]) =>
+      stored(AutomationInput.parse({ ...draftToInput(watch), sources }));
+    const resave = (a: Automation, patch: Partial<AutomationDraft> = {}) =>
+      draftToInput({ ...draftFromAutomation(a, { timezone: "UTC" }), ...patch }).sources;
+
+    it("keeps a branches source's since", () => {
+      const a = made([{ kind: "branches", since: "now", pollMinutes: 30 }]);
+      expect(resave(a)).toEqual(a.sources);
+      expect(resave(a, { name: "Renamed" })).toEqual(a.sources);
+    });
+
+    it("keeps different intervals until the interval is edited", () => {
+      const a = made([
+        { kind: "issues", statuses: ["Todo"], pollMinutes: 60 },
+        { kind: "branches", pollMinutes: 5 },
+      ]);
+      expect(resave(a)).toEqual(a.sources);
+      expect(
+        resave(a, { pollMinutes: "20" }).map((s) => "pollMinutes" in s && s.pollMinutes),
+      ).toEqual([20, 20]);
+    });
+
+    it("keeps a status containing a comma until the statuses are edited", () => {
+      const a = made([{ kind: "issues", statuses: ["Ready, reviewed"] }]);
+      expect(resave(a)).toEqual(a.sources);
+      const edited = resave(a, { sourceStatuses: "Ready, reviewed, Todo" })[0];
+      expect(edited?.kind === "issues" && edited.statuses).toEqual(["Ready", "reviewed", "Todo"]);
+    });
+  });
+
   it("shows the effective reactions of a stored automation that has none", () => {
     const old = stored(draftToInput(changeDeliver(watch, "pr")));
     const { reactions: _drop, ...rest } = old;

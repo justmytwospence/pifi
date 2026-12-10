@@ -802,6 +802,16 @@ export interface AutomationDraft {
   /** Comma-separated. */
   sourceSkipLabels: string;
   pollMinutes: string;
+  /*
+   * What a stored automation (one made with the API or CLI) has that the form cannot show,
+   * kept as it is while the field that would change it is not edited.
+   */
+  /** A branches source's `since` (the form takes existing pull requests over: `all`). */
+  branchesSince: SourceSince;
+  /** Per-source intervals, kept while `pollMinutes` still reads `text`. */
+  keptPoll: { text: string; issues: number | null; branches: number | null } | null;
+  /** The statuses as stored (one may contain a comma), kept while the field reads `text`. */
+  keptStatuses: { text: string; list: string[] } | null;
   recipeKind: RecipeKind;
   deliver: AutomationDeliver;
   /** Stages it asks you before (those that no longer apply are dropped when saving). */
@@ -869,6 +879,9 @@ export function emptyDraft(opts: { projectId?: string; timezone?: string } = {})
     sourceLabels: "",
     sourceSkipLabels: "",
     pollMinutes: "15",
+    branchesSince: "all",
+    keptPoll: null,
+    keptStatuses: null,
     recipeKind: "prompt",
     deliver: "commit",
     askStages: [],
@@ -1002,6 +1015,15 @@ export function draftFromAutomation(
     sourceLabels: issues ? issues.labels.join(", ") : "",
     sourceSkipLabels: issues ? issues.skipLabels.join(", ") : "",
     pollMinutes: String((issues ?? branches)?.pollMinutes ?? base.pollMinutes),
+    branchesSince: branches?.since ?? base.branchesSince,
+    keptPoll: watching
+      ? {
+          text: String((issues ?? branches)?.pollMinutes ?? base.pollMinutes),
+          issues: issues?.pollMinutes ?? null,
+          branches: branches?.pollMinutes ?? null,
+        }
+      : null,
+    keptStatuses: issues ? { text: issues.statuses.join(", "), list: [...issues.statuses] } : null,
     recipeKind: w.recipe.kind,
     deliver: w.deliver,
     askStages: GATE_ORDER.filter((stage) => w.gates[stage] === "ask"),
@@ -1074,20 +1096,31 @@ function draftTarget(d: AutomationDraft): AutomationTarget {
 function draftSources(d: AutomationDraft): AutomationSource[] {
   if (d.sourceKind !== "watch") return [{ kind: "template" }];
   const pollMinutes = toNumber(d.pollMinutes);
+  // An interval not edited keeps each source's own (they may differ when made with the API).
+  const kept = d.keptPoll && d.keptPoll.text === d.pollMinutes ? d.keptPoll : null;
+  const statuses =
+    d.keptStatuses && d.keptStatuses.text === d.sourceStatuses
+      ? [...d.keptStatuses.list]
+      : commaList(d.sourceStatuses);
   const sources: AutomationSource[] = [];
   if (d.sourceIssues) {
     sources.push({
       kind: "issues",
-      statuses: commaList(d.sourceStatuses),
+      statuses,
       assigned: d.sourceAssigned,
       labels: commaList(d.sourceLabels),
       skipLabels: commaList(d.sourceSkipLabels),
-      pollMinutes,
+      pollMinutes: kept?.issues ?? pollMinutes,
       since: d.sourceSince,
     });
   }
-  // Pull requests already open are taken over as they are.
-  if (d.sourceBranches) sources.push({ kind: "branches", pollMinutes, since: "all" });
+  // Pull requests already open are taken over as they are, unless stored otherwise.
+  if (d.sourceBranches)
+    sources.push({
+      kind: "branches",
+      pollMinutes: kept?.branches ?? pollMinutes,
+      since: d.branchesSince ?? "all",
+    });
   return sources;
 }
 
