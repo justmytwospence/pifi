@@ -303,14 +303,34 @@ describe("ItemList work that stays open", () => {
             branch: "12-fix",
             parent: { itemId: null, branch: "feature/base" },
             pending: [
-              { event: "base_moved", since: now, message: "Next update after 14:00" },
-              { event: "checks_failed", since: now, message: null },
+              { event: "base_moved", since: now, message: "Next update after 14:00", until: null },
+              { event: "checks_failed", since: now, message: null, until: null },
+            ],
+          }),
+          // A time it waits for is shown in the reader's own time zone, not the server's text.
+          item("2", {
+            state: "pushed",
+            pending: [
+              {
+                event: "base_moved",
+                since: now,
+                message: "Next update after 22:26 UTC",
+                until: "2026-11-02T22:26:00.000Z",
+              },
             ],
           }),
         ]}
       />,
     );
     expect(screen.getByText("Base moved · Next update after 14:00")).toBeTruthy();
+    const local = new Date("2026-11-02T22:26:00.000Z").toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    expect(screen.getByText(`Base moved · Next update after ${local}`)).toBeTruthy();
+    expect(screen.queryByText(/22:26 UTC/)).toBeNull();
     expect(screen.getByText("Checks failed")).toBeTruthy();
     expect(screen.getByText("feature/base").parentElement?.textContent).toBe(
       "Stacked on feature/base",

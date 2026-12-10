@@ -496,7 +496,15 @@ export const AutomationItem = z.object({
   gateStage: ItemStage.nullable().default(null),
   /** Events waiting for the workspace to be free (or for the project's update interval). */
   pending: z
-    .array(z.object({ event: ItemEvent, since: Iso, message: z.string().nullable() }))
+    .array(
+      z.object({
+        event: ItemEvent,
+        since: Iso,
+        message: z.string().nullable(),
+        /** When it waits for a time (the project's update interval): that time. */
+        until: Iso.nullable().default(null),
+      }),
+    )
     .default([]),
   /** The work stands, but it needs you (a conflict with its base, checks that stay red). */
   blocked: z

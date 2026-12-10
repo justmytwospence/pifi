@@ -17,7 +17,7 @@ import {
 import { applyMove } from "../../routes/tasks.js";
 import { getService } from "../../services.js";
 import { shortError } from "../../tasks/common.js";
-import { dateTimeIn, zoneOf } from "../describe.js";
+import { dateTimeIn } from "../describe.js";
 import {
   checkedKey,
   DAY_MS,
@@ -330,17 +330,25 @@ export class Reactions {
   private addPending(item: AutomationItem, event: ItemEvent): AutomationItem {
     if (item.pending.some((p) => p.event === event)) return item;
     return this.core.putItem(item, {
-      pending: [...item.pending, { event, since: this.ctx.store.nowIso(), message: null }],
+      pending: [
+        ...item.pending,
+        { event, since: this.ctx.store.nowIso(), message: null, until: null },
+      ],
     });
   }
 
   /** Why a pending event has not been answered yet. */
-  private waiting(itemId: string, event: ItemEvent, message: string): void {
+  private waiting(
+    itemId: string,
+    event: ItemEvent,
+    message: string,
+    until: string | null = null,
+  ): void {
     const item = this.ctx.store.automationItems.get(itemId);
     const cur = item?.pending.find((p) => p.event === event);
-    if (!item || !cur || cur.message === message) return;
+    if (!item || !cur || (cur.message === message && (cur.until ?? null) === until)) return;
     this.core.putItem(item, {
-      pending: item.pending.map((p) => (p.event === event ? { ...p, message } : p)),
+      pending: item.pending.map((p) => (p.event === event ? { ...p, message, until } : p)),
     });
   }
 
@@ -390,8 +398,10 @@ export class Reactions {
       const last = item.refreshedAt ? Date.parse(item.refreshedAt) : null;
       if (!item.parent && last !== null && store.now().getTime() - last < every) {
         if (!tip || (await this.predicted(item, tip)) !== true) {
-          const at = dateTimeIn(new Date(last + every), zoneOf(a)).time;
-          return this.waiting(item.id, ev.event, `Next update after ${at}`);
+          // The time is also given as an instant: a reader shows it in its own time zone.
+          const next = new Date(last + every);
+          const at = dateTimeIn(next, "UTC").time;
+          return this.waiting(item.id, ev.event, `Next update after ${at} UTC`, next.toISOString());
         }
       }
       if (core.gated(a, "refresh")) {

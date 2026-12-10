@@ -476,7 +476,11 @@ describe("automation items: events and reactions", () => {
     world.conflicts = [];
     await later(h);
     expect(itemOf(h, item.id).pending).toMatchObject([
-      { event: "base_moved", message: expect.stringMatching(/^Next update after /) },
+      {
+        event: "base_moved",
+        message: expect.stringMatching(/^Next update after \d\d:\d\d UTC$/),
+        until: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+      },
     ]);
     await later(h, 6 * 60 * MIN);
     const updated = await untilItem(h, item.id, (i) => i.head === sha("d"));

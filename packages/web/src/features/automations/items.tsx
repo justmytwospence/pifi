@@ -31,7 +31,7 @@ import { Badge, TONE_TEXT, type Tone } from "../../components/ui/Badge";
 import { Button, buttonClasses } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { toast } from "../../components/ui/Toast";
-import { formatRelative } from "../../lib/time";
+import { formatRelative, formatTime } from "../../lib/time";
 import { apiPost, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { DecisionCard } from "../decisions/DecisionCard";
@@ -456,7 +456,11 @@ function ItemRow({
       {item.pending.map((p) => (
         <p key={p.event} className="min-w-0 text-xs break-words text-muted">
           {PENDING_LABEL[p.event]}
-          {p.message ? ` · ${p.message}` : ""}
+          {p.until
+            ? ` · Next update after ${formatTime(p.until)}`
+            : p.message
+              ? ` · ${p.message}`
+              : ""}
         </p>
       ))}
       {message && <p className="min-w-0 text-sm break-words text-muted">{message}</p>}
