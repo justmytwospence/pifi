@@ -12,6 +12,7 @@ import type { CoordinatorContext } from "../context.js";
 import { familyStarterIds } from "../policies/launch.js";
 import { requireService } from "../services.js";
 import { archiveSession, stopSession } from "../sessions/control.js";
+import { familyBudget } from "./family.js";
 import { messageSenderTitle } from "./messages.js";
 
 /**
@@ -121,6 +122,13 @@ export function spawnSession(
     throw new PiFiError(
       "rate_limited",
       `This session already has ${MAX_LIVE_CHILDREN} open sessions it started. Close one first (pifi_stop_session with action close).`,
+    );
+  }
+  const budget = familyBudget(store, caller);
+  if (budget?.spent) {
+    throw new PiFiError(
+      "forbidden",
+      "The run's token or cost budget is spent, counting the sessions it started, so no more sessions can be started. Finish with what you have, or ask the user to raise the budget.",
     );
   }
   const family = started.filter((s) => familyStarterIds(s, lookup).at(-1) === rootId);

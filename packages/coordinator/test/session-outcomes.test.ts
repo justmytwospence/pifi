@@ -386,6 +386,56 @@ describe("session reply return", () => {
     expect(h.store.workspaces.require("wsp_child").archivedAt).not.toBeNull();
   });
 
+  it("asks for no fix round once the starter's run budget is spent", async () => {
+    const h = setup({ checks: ["pnpm test"], exits: [1] });
+    const now = h.store.nowIso();
+    h.store.runs.upsert({
+      id: "run_parent",
+      taskId: "tsk_parent",
+      sessionId: "parent",
+      hostId: "host",
+      dispatchKey: "run_parent",
+      attempt: 1,
+      state: "running",
+      controlMode: "automated",
+      controlRevision: 1,
+      continuationsUsed: 0,
+      infraRetries: 0,
+      nextAttemptAt: null,
+      startedAt: now,
+      endedAt: null,
+      outcome: null,
+      limits: {
+        enabled: true,
+        objective: "Keep going",
+        maxContinuations: 5,
+        maxElapsedMinutes: 60,
+        maxTokens: 100,
+        maxCostUsd: null,
+      },
+      usage: { tokens: null, costUsd: null, accounting: "unavailable", note: null },
+      checks: [],
+      createdAt: now,
+      updatedAt: now,
+    } as never);
+    h.store.putSession({ ...h.store.sessions.require("parent"), runId: "run_parent" });
+    h.store.putSession({
+      ...h.store.sessions.require("child"),
+      stats: { tokens: 150, costUsd: null } as never,
+    });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      gate: "checks",
+    });
+    h.settle();
+    await h.flush();
+    const text = h.notices()[0]!.text!;
+    expect(text).toContain("Checks: 1 of 1 failed");
+    expect(text).toContain("No fix round was asked for: the run's token or cost budget is spent.");
+  });
+
   it("fails the wait when the task never reached the new session", async () => {
     const h = setup();
     subscribeToSession(h.store, {

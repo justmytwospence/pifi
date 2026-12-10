@@ -43,6 +43,7 @@ import {
   UpdatePolicyRuleRequest,
   UpdatePolicySettingsRequest,
 } from "@pifi/protocol";
+import { familyBudget } from "../agents/family.js";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
 import type { Store } from "../store.js";
@@ -730,14 +731,19 @@ export class PolicyService {
       settings.modelClassifications.find((m) => m.provider === provider && m.modelId === modelId)
         ?.classification ?? "unclassified";
     const limits = run?.limits.enabled ? run.limits : null;
-    const tokens = session.stats?.tokens ?? null;
-    const costUsd = session.stats?.costUsd ?? null;
+    // A run's token and cost budget is shared with the sessions its session started: their
+    // usage counts against it, and a started session is bound by its starter's run budget.
+    const budget = familyBudget(this.store, session);
+    const shared =
+      budget && (budget.shared || budget.ownerSessionId !== session.id) ? budget : null;
+    const tokens = shared ? shared.tokens : (session.stats?.tokens ?? null);
+    const costUsd = shared ? shared.costUsd : (session.stats?.costUsd ?? null);
     const watermark = session.stats?.watermark ?? null;
     const cost: PolicyContext["cost"] = {
       tokens,
       costUsd,
-      maxTokens: limits?.maxTokens ?? null,
-      maxCostUsd: limits?.maxCostUsd ?? null,
+      maxTokens: shared ? shared.maxTokens : (limits?.maxTokens ?? null),
+      maxCostUsd: shared ? shared.maxCostUsd : (limits?.maxCostUsd ?? null),
       accounting: tokens !== null || costUsd !== null ? "available" : "unavailable",
       fresh:
         input.kind === "test"

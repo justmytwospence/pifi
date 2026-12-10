@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import {
   type CheckResult,
   ChecksResult,
-  PiFiError,
   type EventEnvelope,
   isInputAttentionReason,
+  PiFiError,
   type Session,
   type SessionOutcomeEvidence,
   type SessionOutcomeKind,
@@ -15,6 +15,7 @@ import type { CoordinatorContext } from "../context.js";
 import type { SessionSettled } from "../event-hub.js";
 import type { Store } from "../store.js";
 import { refreshWorkspaceStatus } from "../workspaces.js";
+import { familyBudget } from "./family.js";
 import { type MessageService, messageSenderTitle } from "./messages.js";
 import { fenceReply } from "./notifications.js";
 
@@ -414,6 +415,19 @@ export class SessionOutcomeService {
     const failing = results.filter((r) => r.exitCode !== 0);
     if (failing.length === 0 || row.gate_rounds >= MAX_GATE_ROUNDS) {
       await this.resolve(row, "replied", reply, null, results);
+      return;
+    }
+    // A fix round is an automated continuation: a spent run budget, shared with the sessions
+    // the run started, stops it as it stops the run's own continuations.
+    const current = store.sessions.get(session.id) ?? session;
+    if (familyBudget(store, current)?.spent) {
+      await this.resolve(
+        row,
+        "replied",
+        reply,
+        "No fix round was asked for: the run's token or cost budget is spent.",
+        results,
+      );
       return;
     }
     const tails = failing

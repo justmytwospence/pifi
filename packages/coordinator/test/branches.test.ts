@@ -626,6 +626,66 @@ describe("pifi_start_session", () => {
     ).toThrow(expect.objectContaining({ code: "rate_limited" }));
   });
 
+  it("refuses to start sessions once the run's budget is spent, counting what it started", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const now = store().nowIso();
+    store().runs.upsert({
+      id: "run_budget",
+      taskId: "tsk_budget",
+      sessionId: caller.id,
+      hostId: caller.hostId,
+      dispatchKey: "run_budget",
+      attempt: 1,
+      state: "running",
+      controlMode: "automated",
+      controlRevision: 1,
+      continuationsUsed: 0,
+      infraRetries: 0,
+      nextAttemptAt: null,
+      startedAt: now,
+      endedAt: null,
+      outcome: null,
+      limits: {
+        enabled: true,
+        objective: "Keep going",
+        maxContinuations: 5,
+        maxElapsedMinutes: 60,
+        maxTokens: null,
+        maxCostUsd: 1,
+      },
+      usage: { tokens: null, costUsd: null, accounting: "unavailable", note: null },
+      checks: [],
+      createdAt: now,
+      updatedAt: now,
+    } as never);
+    store().putSession({
+      ...store().sessions.require(caller.id),
+      runId: "run_budget",
+      stats: { tokens: 10, costUsd: 0.4 } as never,
+    });
+    const first = spawnSession(h.t.c.ctx, store().sessions.require(caller.id), args("feat/b1"), {
+      chainId: null,
+      depth: -1,
+    });
+    // The started session spends the rest: neither the starter nor it can start more.
+    store().putSession({
+      ...store().sessions.require(first.session.id),
+      stats: { tokens: 10, costUsd: 0.7 } as never,
+    });
+    for (const who of [caller.id, first.session.id]) {
+      expect(() =>
+        spawnSession(h.t.c.ctx, store().sessions.require(who), args(`feat/b-${who}`), {
+          chainId: null,
+          depth: -1,
+        }),
+      ).toThrow(
+        expect.objectContaining({ code: "forbidden", message: expect.stringMatching(/budget/) }),
+      );
+    }
+  });
+
   it("counts stopped and interrupted children that can be resumed toward the six", async () => {
     const caller = await parent();
     await h.host.close();

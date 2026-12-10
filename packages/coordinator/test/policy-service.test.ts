@@ -324,6 +324,56 @@ describe("policy migration and trusted runtime boundaries", () => {
     });
   });
 
+  it("counts the sessions a run started against its budget, and binds them by it", async () => {
+    const limits = {
+      enabled: true as const,
+      objective: "Keep going",
+      maxContinuations: 5,
+      maxElapsedMinutes: 60,
+      maxTokens: 1000,
+      maxCostUsd: null,
+    };
+    store.runs.upsert({
+      id: "run_parent",
+      taskId: "tsk_parent",
+      sessionId: "ses_parent",
+      hostId: owner.authenticatedHostId,
+      dispatchKey: "run_parent",
+      attempt: 1,
+      state: "running",
+      controlMode: "automated",
+      controlRevision: 1,
+      continuationsUsed: 0,
+      infraRetries: 0,
+      nextAttemptAt: null,
+      startedAt: now,
+      endedAt: null,
+      outcome: null,
+      limits,
+      usage: { tokens: null, costUsd: null, accounting: "unavailable", note: null },
+      checks: [],
+      createdAt: now,
+      updatedAt: now,
+    } as never);
+    store.putSession(
+      session({
+        id: "ses_parent",
+        runId: "run_parent",
+        nativeHandle: { sessionId: "native-parent", sessionFile: "/sessions/parent.jsonl" },
+        stats: { tokens: 300, costUsd: null } as never,
+      }),
+    );
+    store.putSession({
+      ...store.sessions.require(owner.sessionId),
+      startedBy: { kind: "session", sessionId: "ses_parent" },
+      stats: { tokens: 800, costUsd: null } as never,
+    });
+    await service.authorize(toolInput("call-budget"));
+    const context = vi.mocked(evaluator.evaluateRules).mock.calls.at(-1)![1];
+    // The started session sees its starter's run budget and the whole family's usage.
+    expect(context.cost).toMatchObject({ tokens: 1100, maxTokens: 1000, maxCostUsd: null });
+  });
+
   it("pins authenticated host attestations idempotently and rejects repinning", () => {
     service.bindBoundary(owner, boundary);
     expect(rows("policy_runtime_boundaries")).toHaveLength(1);
