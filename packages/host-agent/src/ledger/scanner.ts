@@ -1,18 +1,21 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve, sep } from "node:path";
+import type { LedgerWorkRuleSet } from "@pifi/adapter-sdk";
 import { findJsonl } from "@pifi/pi-runtime";
 import { LEDGER_FEATURE, type LedgerRunFact, type LedgerSessionFact } from "@pifi/protocol";
 import type { HostDb } from "../db/index.js";
 import type { CoordinatorLink } from "../link.js";
 import type { Logger } from "../logger.js";
-import { emptyState, type FileState, feedLine } from "./parse.js";
+import { emptyState, type FileState, feedLine, indexWorkRules } from "./parse.js";
 
 export interface LedgerScannerOptions {
   db: HostDb;
   link: Pick<CoordinatorLink, "emit" | "negotiatedFeatures">;
   log: Logger;
   sessionsRoot: string;
+  /** The agent-work rules adapters declare; default none. */
+  workRules?: () => Promise<LedgerWorkRuleSet>;
   intervalMs?: number;
   firstDelayMs?: number;
 }
@@ -21,6 +24,9 @@ const ROOTS_META = "ledger.roots";
 /** Bump when `parse.ts` changes what it reads from a file: every file is read again. */
 const PARSER_META = "ledger.parser";
 const PARSER_VERSION = "5";
+/** The fingerprint of the agent-work rules the files were read with: new rules read every file again. */
+const WORK_RULES_META = "ledger.workRules";
+const MAX_WORK_PER_FACT = 200;
 const MAX_ROOTS = 16;
 const MAX_RUNS_PER_FACT = 100;
 const FLUSH_RUNS = 100;
@@ -122,12 +128,23 @@ export class LedgerScanner {
 
   private async pass(): Promise<{ files: number; runs: number }> {
     const { db, log } = this.opts;
-    if (db.getMeta(PARSER_META) !== PARSER_VERSION) {
+    let set: LedgerWorkRuleSet = { rules: [], fingerprint: "" };
+    try {
+      if (this.opts.workRules) set = await this.opts.workRules();
+    } catch (err) {
+      log.warn({ err: (err as Error).message }, "ledger work rules unavailable");
+    }
+    if (
+      db.getMeta(PARSER_META) !== PARSER_VERSION ||
+      (db.getMeta(WORK_RULES_META) ?? "") !== set.fingerprint
+    ) {
       db.tx(() => {
         db.run("DELETE FROM ledger_files");
         db.setMeta(PARSER_META, PARSER_VERSION);
+        db.setMeta(WORK_RULES_META, set.fingerprint);
       });
     }
+    const rules = indexWorkRules(set.rules);
     const found: { path: string; root: "sessions" | "extra" }[] = [];
     const main: string[] = [];
     await findJsonl(this.opts.sessionsRoot, 2, main);
@@ -183,10 +200,12 @@ export class LedgerScanner {
         }
         const closed: LedgerRunFact[] = [];
         offset = await readFrom(file.path, offset, (line) => {
-          closed.push(...feedLine(state, line, file.root));
+          closed.push(...feedLine(state, line, file.root, rules));
         });
         for (const ref of state.refs ?? []) this.noteSessionFile(ref);
         delete state.refs;
+        const work = state.touchedWork ?? [];
+        delete state.touchedWork;
         const all = state.open ? [...closed, structuredClone(state.open)] : closed;
         cursors.push({
           path: file.path,
@@ -197,8 +216,11 @@ export class LedgerScanner {
           state,
         });
         files++;
-        if (state.header && all.length > 0) {
-          for (let i = 0; i < all.length; i += MAX_RUNS_PER_FACT) {
+        if (state.header && (all.length > 0 || work.length > 0)) {
+          let w = 0;
+          for (let i = 0; i < Math.max(all.length, 1); i += MAX_RUNS_PER_FACT) {
+            const chunk = work.slice(w, w + MAX_WORK_PER_FACT);
+            w += chunk.length;
             facts.push({
               nativeSessionId: state.header.nativeSessionId,
               sessionFile: file.path,
@@ -208,10 +230,27 @@ export class LedgerScanner {
               root: file.root,
               name: state.name,
               runs: all.slice(i, i + MAX_RUNS_PER_FACT),
+              ...(chunk.length > 0 ? { work: chunk } : {}),
+            });
+          }
+          // Work beyond the runs' chunks goes in facts of its own.
+          while (w < work.length) {
+            const chunk = work.slice(w, w + MAX_WORK_PER_FACT);
+            w += chunk.length;
+            facts.push({
+              nativeSessionId: state.header.nativeSessionId,
+              sessionFile: file.path,
+              cwd: state.header.cwd,
+              startedAt: state.header.startedAt,
+              parentSessionFile: state.header.parentSessionFile,
+              root: file.root,
+              name: state.name,
+              runs: [],
+              work: chunk,
             });
           }
           runs += all.length;
-          bufferedRuns += all.length;
+          bufferedRuns += all.length + work.length;
         }
         if (bufferedRuns >= FLUSH_RUNS || facts.length >= FLUSH_SESSIONS) flush();
       } catch (err) {

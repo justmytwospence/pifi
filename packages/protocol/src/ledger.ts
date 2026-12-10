@@ -11,7 +11,7 @@ const int = z.number().int().min(0);
 
 /** Host feature, negotiated in `welcome`: the host sends `ledger.facts` and `ledger.evidence` events. */
 export const LEDGER_FEATURE = "ledger.v1";
-export const LEDGER_PARAMS_VERSION = 1;
+export const LEDGER_PARAMS_VERSION = 2;
 
 const Origin = z.enum(["human", "agent", "assumed_human"]);
 export type LedgerOrigin = z.infer<typeof Origin>;
@@ -50,6 +50,21 @@ export const LedgerRunFact = z.object({
 });
 export type LedgerRunFact = z.infer<typeof LedgerRunFact>;
 
+/**
+ * Agent work a plugin declared (a background job): one item, its records merged by the host's
+ * scanner. `source` is the declaring adapter's id, `sourceLabel` the name it gave the work.
+ */
+export const LedgerWorkFact = z.object({
+  key: z.string().min(1).max(200),
+  source: z.string().min(1).max(100),
+  sourceLabel: z.string().min(1).max(60),
+  label: z.string().max(200),
+  startedAt: Iso,
+  endedAt: Iso.nullable(),
+  lastAt: Iso,
+});
+export type LedgerWorkFact = z.infer<typeof LedgerWorkFact>;
+
 export const LedgerSessionFact = z.object({
   nativeSessionId: z.string(),
   sessionFile: z.string(),
@@ -59,6 +74,8 @@ export const LedgerSessionFact = z.object({
   root: z.enum(["sessions", "extra"]),
   name: z.string().max(300).nullable(),
   runs: z.array(LedgerRunFact).max(100),
+  /** Plugin-declared agent work; absent from older hosts. */
+  work: z.array(LedgerWorkFact).max(200).optional(),
 });
 export type LedgerSessionFact = z.infer<typeof LedgerSessionFact>;
 
@@ -101,6 +118,10 @@ export const LedgerTotals = z.object({
   tokens: LedgerTokens,
   runs: int,
   sessions: int,
+  /** Part of agentMs that plugin-declared background work added. Absent from older coordinators. */
+  backgroundAgentMs: int.optional(),
+  /** The same by the name the plugin gave its work. Absent from older coordinators. */
+  backgroundAgentMsBySource: z.record(z.string(), int).optional(),
 });
 export type LedgerTotals = z.infer<typeof LedgerTotals>;
 
@@ -126,6 +147,8 @@ export const LedgerSummary = z.object({
       agentMsByGroup: z.record(z.string(), int),
       /** Time at least one agent was running, overlaps counted once. Absent from older coordinators. */
       agentWallMs: int.optional(),
+      /** Part of agentMs that plugin-declared background work added. Absent from older coordinators. */
+      backgroundAgentMs: int.optional(),
       /** The same per project. Absent from older coordinators. */
       agentWallMsByGroup: z.record(z.string(), int).optional(),
       contendedWaitMs: int,
@@ -210,11 +233,16 @@ export const LedgerLane = z.object({
   subagent: z.boolean(),
   segments: z.array(
     z.object({
-      state: z.enum(["run", "awaiting", "blocked", "machine", "parked"]),
+      state: z.enum(["run", "awaiting", "blocked", "machine", "parked", "work"]),
       from: Iso,
       to: Iso,
     }),
   ),
+  /**
+   * Agent load: how many agents ran at once in this session (the larger of its turn and its
+   * declared background work). Absent from older coordinators.
+   */
+  load: z.array(z.object({ from: Iso, to: Iso, agents: int, background: int })).optional(),
   attentionMs: int,
   agentMs: int,
   contendedWaitMs: int,
@@ -250,6 +278,9 @@ export const LedgerSessionRow = z.object({
   apiCostUsd: z.number(),
   /** Absent from older coordinators. */
   tokens: LedgerTokens.optional(),
+  /** Part of agentMs that plugin-declared background work added. Absent from older coordinators. */
+  backgroundAgentMs: int.optional(),
+  backgroundAgentMsBySource: z.record(z.string(), int).optional(),
   firstAt: Iso,
   lastAt: Iso,
 });

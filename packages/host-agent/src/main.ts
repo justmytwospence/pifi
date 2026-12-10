@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { piAgentDir } from "@pifi/adapter-sdk";
+import { discoverLedgerWorkRules, piAgentDir } from "@pifi/adapter-sdk";
 import { detectPi, type PiDetection, terminalSupport } from "@pifi/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
@@ -315,6 +315,12 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     link,
     log: log.child({ mod: "ledger" }),
     sessionsRoot: join(piAgentDir(env), "sessions"),
+    workRules: () =>
+      discoverLedgerWorkRules({
+        ownerDir: opts.ownerAdapterDir,
+        agentDir: piAgentDir(env),
+        env,
+      }),
   });
   supervisor = new SessionSupervisor({
     db,

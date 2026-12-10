@@ -1,4 +1,5 @@
-import type { LedgerRunFact } from "@pifi/protocol";
+import type { ResolvedWorkRule } from "@pifi/adapter-sdk";
+import type { LedgerRunFact, LedgerWorkFact } from "@pifi/protocol";
 
 /** What a scan keeps of one Pi session file between passes (stored as JSON in `ledger_files.state`). */
 export interface FileState {
@@ -20,6 +21,111 @@ export interface FileState {
    * The scanner takes them after each pass; they are not kept.
    */
   refs?: string[];
+  /** Plugin-declared work still running, by `${adapterId}\0${id the plugin gave it}`. */
+  work?: Record<string, LedgerWorkFact>;
+  /** The last work items that ended, so a late record of one does not reopen it. */
+  closedWork?: string[];
+  /** Work items a pass touched; the scanner takes them after each pass, they are not kept. */
+  touchedWork?: LedgerWorkFact[];
+}
+
+/** Agent-work rules by the `customType` of the entries they read. */
+export type WorkRuleIndex = Map<string, ResolvedWorkRule[]>;
+const EMPTY_RULES: WorkRuleIndex = new Map();
+
+export function indexWorkRules(rules: ResolvedWorkRule[]): WorkRuleIndex {
+  const out: WorkRuleIndex = new Map();
+  for (const r of rules) {
+    const list = out.get(r.customType);
+    if (list) list.push(r);
+    else out.set(r.customType, [r]);
+  }
+  return out;
+}
+
+const MAX_OPEN_WORK = 64;
+const MAX_CLOSED_WORK = 256;
+
+/** A value at a dotted path, through own properties of plain objects only. */
+function at(obj: unknown, path: string): unknown {
+  let cur = obj;
+  for (const part of path.split(".")) {
+    if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, part))
+      return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+/** Epoch milliseconds, or an ISO string, as milliseconds; null for anything else or 0. */
+function toMs(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? v : null;
+  if (typeof v === "string") {
+    const t = Date.parse(v);
+    return Number.isFinite(t) && t > 0 ? t : null;
+  }
+  return null;
+}
+
+function feedWork(state: FileState, rec: Rec, rules: WorkRuleIndex): void {
+  if (typeof rec.customType !== "string") return;
+  const list = rules.get(rec.customType);
+  const data = rec.data;
+  if (!list || !data || typeof data !== "object") return;
+  if (typeof rec.timestamp !== "string" || typeof rec.id !== "string") return;
+  for (const rule of list) {
+    if (rule.where) {
+      let ok = true;
+      for (const [path, want] of Object.entries(rule.where))
+        if (at(data, path) !== want) ok = false;
+      if (!ok) continue;
+    }
+    const idRaw = at(data, rule.key);
+    const dataKey =
+      typeof idRaw === "string" || (typeof idRaw === "number" && Number.isFinite(idRaw))
+        ? String(idRaw).slice(0, 200)
+        : "";
+    const start = toMs(at(data, rule.startedAt));
+    if (!dataKey || start === null) continue;
+    const ck = `${rule.adapterId}\0${dataKey}`;
+    if (state.closedWork?.includes(ck)) continue;
+    state.work ??= {};
+    const open = state.work;
+    let item = open[ck];
+    const label = rule.label ? String(at(data, rule.label) ?? "").slice(0, 200) : "";
+    if (!item) {
+      if (Object.keys(open).length >= MAX_OPEN_WORK) continue;
+      item = {
+        key: `${rule.adapterId}/${rec.id}@${rec.timestamp}`.slice(0, 200),
+        source: rule.adapterId,
+        sourceLabel: rule.name,
+        label,
+        startedAt: new Date(start).toISOString(),
+        endedAt: null,
+        lastAt: rec.timestamp,
+      };
+      open[ck] = item;
+    } else {
+      item.startedAt = new Date(start).toISOString();
+      if (label) item.label = label;
+      item.lastAt = rec.timestamp;
+    }
+    const end = toMs(at(data, rule.endedAt));
+    if (end !== null) {
+      item.endedAt = new Date(Math.max(end, start)).toISOString();
+      delete open[ck];
+      state.closedWork ??= [];
+      const closed = state.closedWork;
+      closed.push(ck);
+      if (closed.length > MAX_CLOSED_WORK) closed.splice(0, closed.length - MAX_CLOSED_WORK);
+    }
+    state.touchedWork ??= [];
+    const touched = state.touchedWork;
+    const i = touched.findIndex((t) => t.key === item.key);
+    const copy = structuredClone(item);
+    if (i >= 0) touched[i] = copy;
+    else touched.push(copy);
+  }
 }
 
 export const emptyState = (): FileState => ({
@@ -78,6 +184,7 @@ export function feedLine(
   state: FileState,
   line: string,
   root: "sessions" | "extra",
+  rules: WorkRuleIndex = EMPTY_RULES,
 ): LedgerRunFact[] {
   try {
     const out: LedgerRunFact[] = [];
@@ -95,7 +202,7 @@ export function feedLine(
         out.push(open);
       }
     }
-    const closed = feed(state, rec, root);
+    const closed = feed(state, rec, root, rules);
     if (closed) out.push(closed);
     return out;
   } catch {
@@ -103,7 +210,12 @@ export function feedLine(
   }
 }
 
-function feed(state: FileState, rec: Rec, root: "sessions" | "extra"): LedgerRunFact | null {
+function feed(
+  state: FileState,
+  rec: Rec,
+  root: "sessions" | "extra",
+  rules: WorkRuleIndex,
+): LedgerRunFact | null {
   const type = rec.type;
   const timestamp = typeof rec.timestamp === "string" ? rec.timestamp : null;
   if (type === "session") {
@@ -135,6 +247,7 @@ function feed(state: FileState, rec: Rec, root: "sessions" | "extra"): LedgerRun
       state.refs ??= [];
       if (state.refs.length < 64) state.refs.push(data.sessionFile);
     }
+    feedWork(state, rec, rules);
     return null;
   }
   if (type !== "message" || !timestamp || !rec.message) return null;

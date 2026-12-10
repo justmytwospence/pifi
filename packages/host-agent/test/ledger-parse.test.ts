@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyState, feedLine } from "../src/ledger/parse.js";
+import { emptyState, feedLine, indexWorkRules } from "../src/ledger/parse.js";
 
 const T = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
 let seq = 0;
@@ -219,5 +219,101 @@ describe("feedLine", () => {
     });
     const { state } = run([header(), big, "{not json", asst(T(2), { stopReason: "toolUse" })]);
     expect(state.open!.prompts).toEqual([{ at: T(1), origin: "assumed_human" }]);
+  });
+});
+
+describe("plugin-declared work", () => {
+  const rules = indexWorkRules([
+    {
+      adapterId: "bg",
+      name: "Background jobs",
+      customType: "x:task",
+      key: "id",
+      label: "name",
+      startedAt: "startedAt",
+      endedAt: "endedAt",
+      where: { kind: "job" },
+    },
+  ]);
+  const rec = (n: number, data: Record<string, unknown>, customType = "x:task") =>
+    JSON.stringify({
+      type: "custom",
+      customType,
+      id: `w${n}`,
+      parentId: null,
+      timestamp: T(n),
+      data: { id: "j1", name: "build", kind: "job", startedAt: 0, ...data },
+    });
+  const feed = (lines: string[], r = rules) => {
+    const state = emptyState();
+    for (const l of lines) feedLine(state, l, "sessions", r);
+    return state;
+  };
+
+  it("opens an item on the first started record, keeps its key and updates it", () => {
+    const state = feed([
+      header(),
+      rec(1, { startedAt: Date.parse(T(1)) }),
+      rec(3, { startedAt: Date.parse(T(1)), name: "build 2" }),
+    ]);
+    const open = Object.values(state.work!);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      key: `bg/w1@${T(1)}`,
+      label: "build 2",
+      startedAt: T(1),
+      endedAt: null,
+      lastAt: T(3),
+    });
+    expect(state.touchedWork).toHaveLength(1);
+    expect(state.touchedWork![0]!.lastAt).toBe(T(3));
+  });
+
+  it("closes the item on an end record and ignores later records of it", () => {
+    const state = feed([
+      header(),
+      rec(1, { startedAt: Date.parse(T(1)) }),
+      rec(4, { startedAt: Date.parse(T(1)), endedAt: Date.parse(T(4)) }),
+      rec(6, { startedAt: Date.parse(T(1)) }),
+    ]);
+    expect(state.work).toEqual({});
+    expect(state.touchedWork).toHaveLength(1);
+    expect(state.touchedWork![0]!.endedAt).toBe(T(4));
+  });
+
+  it("reads ISO times too", () => {
+    const state = feed([header(), rec(1, { startedAt: T(1), endedAt: T(2) })]);
+    expect(state.touchedWork![0]).toMatchObject({ startedAt: T(1), endedAt: T(2) });
+  });
+
+  it("skips records that have not started or fail the where clause", () => {
+    const state = feed([
+      header(),
+      rec(1, { startedAt: 0 }),
+      rec(2, { startedAt: Date.parse(T(2)), kind: "service" }),
+      rec(3, { startedAt: Date.parse(T(3)) }, "other:type"),
+    ]);
+    expect(state.touchedWork).toBeUndefined();
+  });
+
+  it("changes nothing without rules", () => {
+    const state = feed([header(), rec(1, { startedAt: Date.parse(T(1)) })], new Map());
+    expect(state.work).toBeUndefined();
+    expect(state.touchedWork).toBeUndefined();
+  });
+
+  it("never resolves a path through __proto__", () => {
+    const bad = indexWorkRules([
+      {
+        adapterId: "bg",
+        name: "x",
+        customType: "x:task",
+        key: "__proto__.id",
+        startedAt: "startedAt",
+        endedAt: "endedAt",
+      },
+    ]);
+    const state = feed([header(), rec(1, { startedAt: Date.parse(T(1)) })], bad);
+    expect(state.touchedWork).toBeUndefined();
   });
 });
