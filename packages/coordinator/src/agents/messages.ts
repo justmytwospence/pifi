@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { HostHub } from "../host-hub.js";
 import { parse } from "../http.js";
 import type { Store } from "../store.js";
+import { canReachSession } from "./reach.js";
 
 export const MESSAGE_HOLD_MS = 10 * 60_000;
 export const INBOX_PAGE_BYTES = 120 * 1024;
@@ -220,8 +221,11 @@ export class MessageService {
           "Use your current session directly instead of sending to yourself.",
         );
       }
-      if (!caller.projectId || !target.projectId || caller.projectId !== target.projectId) {
-        throw new PiFiError("invalid_request", "Messages require sessions in the same project.");
+      if (!canReachSession(this.store, caller, target)) {
+        throw new PiFiError(
+          "invalid_request",
+          "Messages go to sessions in the same project, the session that started the sender, sessions it started, and sessions the user named by id.",
+        );
       }
       if (target.archivedAt || target.readOnly || !this.isResumable(target)) {
         throw new PiFiError(

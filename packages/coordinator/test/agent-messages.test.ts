@@ -162,6 +162,42 @@ describe("durable message capture", () => {
     expect(() => h.send()).toThrow("same project");
   });
 
+  it("crosses projects only within a family or toward a session the user named by id", () => {
+    const h = setup();
+    h.session("b", { projectId: "other" });
+    expect(() => h.send()).toThrow("same project");
+    const say = (sessionId: string, order: number, text: string) =>
+      h.store.upsertItem({
+        id: `item-${sessionId}-${order}`,
+        sessionId,
+        order,
+        at: h.store.nowIso(),
+        kind: "user",
+        data: { text },
+      });
+    // Its starter or a session it started, in either direction.
+    h.session("b", { projectId: "other", startedBy: { kind: "session", sessionId: "a" } });
+    expect(h.send().id).toBeTruthy();
+    expect(h.send("b", "a").id).toBeTruthy();
+    // A session the user named by id in the caller's own conversation.
+    const C = "ses_01CROSSPROJECTNAMED00000C";
+    const D = "ses_01CROSSPROJECTSTARTED000D";
+    const E = "ses_01CROSSPROJECTNAMED00000E";
+    h.session(C, { projectId: "third" });
+    expect(() => h.send("a", C)).toThrow("named by id");
+    say("a", 1, "Ask the login session how it handled the retry.");
+    expect(() => h.send("a", C)).toThrow("named by id");
+    say("a", 2, `Message ${C} about it.`);
+    expect(h.send("a", C).id).toBeTruthy();
+    // A started session's first message is its starter's task, not the user's words.
+    h.session(D, { projectId: "fourth", startedBy: { kind: "session", sessionId: "a" } });
+    h.session(E, { projectId: "fifth" });
+    say(D, 1, `Task: also talk to ${E}`);
+    expect(() => h.send(D, E)).toThrow("named by id");
+    say(D, 2, `Yes, message ${E}.`);
+    expect(h.send(D, E).id).toBeTruthy();
+  });
+
   it("queries a directed rolling minute limit inside the insertion transaction", () => {
     const h = setup();
     for (let i = 0; i < 10; i++) h.send();

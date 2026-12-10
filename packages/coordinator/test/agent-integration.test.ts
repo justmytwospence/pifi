@@ -261,6 +261,18 @@ describe("coordinator agent builtins", () => {
       }),
     ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     expect(JSON.stringify([t.c.store.sessions.list(), t.c.store.attention.list()])).toBe(before);
+    // Another project's session is readable once it is family (here: the caller started it).
+    t.c.store.putSession({
+      ...t.c.store.sessions.require("elsewhere"),
+      startedBy: { kind: "session", sessionId: "caller" },
+    });
+    expect(
+      await request({
+        method: "session.read",
+        toolCallId: "read-elsewhere-started",
+        args: { sessionId: "elsewhere" },
+      }),
+    ).toMatchObject({ ok: true, result: { sessionId: "elsewhere" } });
 
     // A long reply is readable whole (a returned reply points here for its full text).
     const long = "x".repeat(12_000);

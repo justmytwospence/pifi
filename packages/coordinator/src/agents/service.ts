@@ -34,6 +34,7 @@ import { LIVE_RUNTIMES } from "../sessions/service.js";
 import type { Store } from "../store.js";
 import { createTask } from "../tasks/service.js";
 import { peersFor } from "./peers.js";
+import { canReachSession } from "./reach.js";
 import type { SessionSubscriptionInput } from "./session-outcomes.js";
 import { readSessionExcerpt } from "./session-read.js";
 
@@ -623,10 +624,10 @@ export class AgentService {
         throw new PiFiError("invalid_request", "Ask PiFi's own sessions cannot be read");
       }
       if (caller.role === "overseer") return target;
-      if (!caller.projectId || target.projectId !== caller.projectId) {
+      if (!canReachSession(this.store, caller, target)) {
         throw new PiFiError(
           "invalid_request",
-          "Sessions can read only sessions in the same project",
+          "Sessions can read only sessions in the same project, the session that started them, sessions they started, and sessions the user named by id",
         );
       }
       return target;
@@ -640,8 +641,11 @@ export class AgentService {
       );
     }
     const target = this.store.sessions.require(sessionId);
-    if (!caller.projectId || target.projectId !== caller.projectId) {
-      throw new PiFiError("invalid_request", "Agent messages require sessions in the same project");
+    if (!canReachSession(this.store, caller, target)) {
+      throw new PiFiError(
+        "invalid_request",
+        "Agent messages go to sessions in the same project, the session that started you, sessions you started, and sessions the user named by id",
+      );
     }
     if (
       target.readOnly ||
