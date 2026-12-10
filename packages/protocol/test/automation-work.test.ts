@@ -45,7 +45,9 @@ describe("automation work parts", () => {
       }),
     ).toBe(true);
     expect(usesItems({ gates: { deliver: "ask" } })).toBe(true);
-    expect(usesItems({ gates: { deliver: "auto" } })).toBe(false);
+    // "Always" on its only gate writes "auto": it still works through items.
+    expect(usesItems({ gates: { deliver: "auto" } })).toBe(true);
+    expect(usesItems({ gates: {} })).toBe(false);
     expect(usesItems({ reactions: { baseMoved: "rebase" } })).toBe(true);
     expect(usesItems({ recipe: { kind: "staged" } })).toBe(true);
     expect(usesItems({ deliver: "push" })).toBe(true);

@@ -190,7 +190,9 @@ export function usesItems(a: AutomationWorkFields): boolean {
     w.recipe.kind !== "prompt" ||
     w.deliver !== "commit" ||
     Object.values(w.limits).some((v) => v !== null) ||
-    Object.values(w.gates).some((g) => g === "ask") ||
+    // A gate you answered "Always" to stays a gate setting ("auto"): the automation's kind
+    // does not change under its queued items.
+    Object.keys(w.gates).length > 0 ||
     w.reactions.baseMoved !== "off" ||
     w.reactions.checksFailed !== "off"
   );
