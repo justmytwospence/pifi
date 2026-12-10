@@ -41,6 +41,7 @@ import { useRequestDock } from "./dockState";
 import { useDocuments, useSessionDocuments } from "./documents";
 import { type SessionContext, useElementHeight } from "./hooks";
 import { useImageRoute } from "./imageRoute";
+import { MobileFamilyPills } from "./MobileFamilyPills";
 import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
 import { RequestDock } from "./RequestDock";
@@ -479,65 +480,68 @@ export function MobileSession({
           className="sticky top-0 z-20 shrink-0 border-b border-border bg-bg safe-pt"
         >
           {tab === "chat" ? (
-            <header className="flex h-11 min-w-0 items-center gap-0.5 px-1.5">
-              <Link
-                to="/code"
-                onClick={backLinkClick(back)}
-                aria-label="Back to sessions"
-                title="Back to sessions"
-                className={buttonClasses("ghost", "md", "size-10 px-0")}
-              >
-                <ArrowLeft aria-hidden className="size-5" />
-              </Link>
-              <StatusDot status={sessionRuntimeStatus(session)} className="mx-1" />
-              <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  onClick={() => setInfoOpen(true)}
-                  className="tap block w-full truncate text-left"
+            <>
+              <header className="flex h-11 min-w-0 items-center gap-0.5 px-1.5">
+                <Link
+                  to="/code"
+                  onClick={backLinkClick(back)}
+                  aria-label="Back to sessions"
+                  title="Back to sessions"
+                  className={buttonClasses("ghost", "md", "size-10 px-0")}
                 >
-                  {session.title}
-                </button>
-              </h1>
-              {session.nativeHandle && (
-                <IconButton
-                  label="Conversation tree"
-                  icon={<ListTree className="size-4" />}
-                  onClick={() => tree.setTreeOpen(true)}
-                />
-              )}
-              <button
-                type="button"
-                data-testid="session-panel-button"
-                aria-label={
-                  changed > 0
-                    ? `Changes and details, ${changed} changed ${changed === 1 ? "file" : "files"}`
-                    : "Changes and details"
-                }
-                title="Changes and details"
-                onClick={() => setTab("changes")}
-                className={buttonClasses("ghost", "md", "h-10 min-w-10 shrink-0 gap-1 px-2")}
-              >
-                <FileDiff aria-hidden className="size-5" />
-                {changed > 0 && (
-                  <span aria-hidden className="text-xs text-muted tabular-nums">
-                    {changed}
-                  </span>
-                )}
-              </button>
-              <Menu
-                label="Session actions"
-                items={menuItems}
-                trigger={(p) => (
+                  <ArrowLeft aria-hidden className="size-5" />
+                </Link>
+                <StatusDot status={sessionRuntimeStatus(session)} className="mx-1" />
+                <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => setInfoOpen(true)}
+                    className="tap block w-full truncate text-left"
+                  >
+                    {session.title}
+                  </button>
+                </h1>
+                {session.nativeHandle && (
                   <IconButton
-                    {...p}
-                    label="More actions"
-                    icon={<EllipsisVertical className="size-5" />}
+                    label="Conversation tree"
+                    icon={<ListTree className="size-4" />}
+                    onClick={() => tree.setTreeOpen(true)}
                   />
                 )}
-              />
-            </header>
+                <button
+                  type="button"
+                  data-testid="session-panel-button"
+                  aria-label={
+                    changed > 0
+                      ? `Changes and details, ${changed} changed ${changed === 1 ? "file" : "files"}`
+                      : "Changes and details"
+                  }
+                  title="Changes and details"
+                  onClick={() => setTab("changes")}
+                  className={buttonClasses("ghost", "md", "h-10 min-w-10 shrink-0 gap-1 px-2")}
+                >
+                  <FileDiff aria-hidden className="size-5" />
+                  {changed > 0 && (
+                    <span aria-hidden className="text-xs text-muted tabular-nums">
+                      {changed}
+                    </span>
+                  )}
+                </button>
+                <Menu
+                  label="Session actions"
+                  items={menuItems}
+                  trigger={(p) => (
+                    <IconButton
+                      {...p}
+                      label="More actions"
+                      icon={<EllipsisVertical className="size-5" />}
+                    />
+                  )}
+                />
+              </header>
+              <MobileFamilyPills session={session} />
+            </>
           ) : (
             <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
               <button

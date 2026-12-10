@@ -55,6 +55,7 @@ export default defineConfig({
         "keyboard-navigation.spec.ts",
         "workboard.spec.ts",
         "gestures.spec.ts",
+        "families-phone.spec.ts",
       ],
       use: {
         viewport: { width: 390, height: 844 },
