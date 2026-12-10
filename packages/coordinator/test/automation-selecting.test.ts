@@ -376,3 +376,28 @@ describe("selecting: work started elsewhere", () => {
     expect(itemOf(h, one.id)).toMatchObject({ state: "held", taskId: null });
   });
 });
+
+describe("selecting: turning it on", () => {
+  it("starts from now on when it is turned on, not at a Run now while it was off", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1)];
+    const a = await automation(h, {
+      enabled: false,
+      sources: [{ kind: "issues", statuses: ["Todo"] }],
+    });
+    await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
+    await until(() => items(h, a.id).length === 1, 5000);
+    expect(byNumber(h, a.id, 1)?.hold?.code).toBe("backlog");
+    // A week later, issue 2 has been in Todo for days when the automation is turned on.
+    world.issues.push(issue(2));
+    h.t.clock.advance(7 * 24 * 60 * MIN);
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: true });
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 1)).toMatchObject({ state: "held", hold: { code: "backlog" } });
+    expect(byNumber(h, a.id, 2)).toMatchObject({ state: "held", hold: { code: "backlog" } });
+    world.issues.push(issue(3));
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 3)).toMatchObject({ state: "queued" });
+  });
+});

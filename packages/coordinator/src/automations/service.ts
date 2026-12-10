@@ -270,7 +270,8 @@ export class AutomationService {
         nextAt: this.nextAt(input, now),
         updatedAt: now.toISOString(),
       };
-      if (cur.enabled && !next.enabled) {
+      // Turned off or on: its sources start afresh from when it is on.
+      if (cur.enabled !== next.enabled) {
         getService(this.ctx, "automationEngine")?.onDisabled(id);
       }
       return store.putAutomation(next);

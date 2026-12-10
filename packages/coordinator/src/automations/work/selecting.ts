@@ -112,7 +112,8 @@ export class Selecting {
         baseline = fromNow
           ? list.filter((c) => !overlaps(keysOf(c), [...open.keys()])).flatMap(keysOf)
           : [];
-        if (!dry) store.setSetting(key, baseline);
+        // Turned off, a check (Run now) is a dry run: "from now on" starts when it is turned on.
+        if (!dry && a.enabled) store.setSetting(key, baseline);
       }
       for (const found of list) {
         const keys = keysOf(found);
