@@ -37,7 +37,9 @@ import { useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
 import type { Surface } from "./surface";
 
-const PILL = "shrink-0 rounded-full border border-border px-2 py-0.5 text-xs";
+/** "Waiting on <title>": a long title is cut, like the "needs you" pill, not the header's row. */
+export const WAITING_PILL =
+  "max-w-48 shrink-0 truncate rounded-full border border-border px-2 py-0.5 text-xs";
 
 /** Automation-control state as icon + text. */
 export function ControlChip({ ctx, className }: { ctx: SessionContext; className?: string }) {
@@ -275,7 +277,7 @@ export function ConversationHeader({
               to={waitingOn.to}
               data-testid="waiting-on"
               title={waitingOn.title}
-              className={cn(PILL, "text-muted hover:text-text")}
+              className={cn(WAITING_PILL, "text-muted hover:text-text")}
             >
               {waitingOn.label}
             </Link>
@@ -283,7 +285,7 @@ export function ConversationHeader({
             <span
               data-testid="waiting-on"
               title={waitingOn.title}
-              className={cn(PILL, "text-muted")}
+              className={cn(WAITING_PILL, "text-muted")}
             >
               {waitingOn.label}
             </span>

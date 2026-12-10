@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { codeApi } from "../src/features/code/api";
+import { WAITING_PILL } from "../src/features/code/ConversationHeader";
 import { FamilyPanel } from "../src/features/families/FamilyPanel";
 import { hasFamily, peekLines, replyModes } from "../src/features/families/panelModel";
 import { setFamiliesForTest } from "../src/features/families/useFamilies";
@@ -200,5 +201,11 @@ describe("family panel model", () => {
   it("cuts a peek at the line limit", () => {
     expect(peekLines("a\nb\nc", 4)).toEqual({ head: "a\nb\nc", more: false });
     expect(peekLines("a\nb\nc\n", 2)).toEqual({ head: "a\nb", more: true });
+  });
+});
+
+describe("conversation header", () => {
+  it("cuts a long title in the Waiting on pill instead of widening the row", () => {
+    expect(WAITING_PILL.split(" ")).toEqual(expect.arrayContaining(["max-w-48", "truncate"]));
   });
 });
