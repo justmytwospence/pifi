@@ -365,9 +365,9 @@ function TriggerText({ automation, trigger }: { automation: Automation; trigger:
 
 function NextOccurrence({ automation }: { automation: Automation }) {
   if (!automation.enabled) return <span className="text-sm text-muted">Disabled</span>;
-  const source = automationWork(automation).source;
-  if (source.kind === "issues")
-    return <span className="text-sm text-muted">Checks every {source.pollMinutes} min</span>;
+  const watched = automationWork(automation).sources.find((s) => s.kind !== "template");
+  if (watched)
+    return <span className="text-sm text-muted">Checks every {watched.pollMinutes} min</span>;
   if (!automation.nextAt) {
     const k = automation.trigger.kind;
     const text =

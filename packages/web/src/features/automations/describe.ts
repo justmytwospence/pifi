@@ -1,15 +1,19 @@
 import {
   type Automation,
   type AutomationDeliver,
+  type AutomationGates,
   AutomationInput,
   type AutomationLimits,
+  type AutomationReactions,
   type AutomationRecipe,
   type AutomationSource,
   type AutomationTarget,
   automationWork,
+  type ItemStage,
   type Occurrence,
   PRIORITY_LABELS,
   type Priority,
+  type SourceSince,
   type Trigger,
   usesItems,
 } from "@pifi/protocol";
@@ -101,7 +105,8 @@ export const ITEM_TEMPLATE_VARIABLES = [
 ];
 
 export type TargetKind = AutomationTarget["kind"];
-export type SourceKind = AutomationSource["kind"];
+/** A task you write, or work the automation watches for (issues, your open pull requests). */
+export type SourceKind = "template" | "watch";
 export type RecipeKind = AutomationRecipe["kind"];
 
 export const TARGET_OPTIONS: { value: TargetKind; label: string; explanation: string }[] = [
@@ -125,9 +130,9 @@ export const SOURCE_OPTIONS: { value: SourceKind; label: string; explanation: st
     explanation: "Each time the trigger fires, start the task below.",
   },
   {
-    value: "issues",
-    label: "GitHub issues",
-    explanation: "Take each open issue that is opted in, one item per issue.",
+    value: "watch",
+    label: "Work it watches for",
+    explanation: "Take each issue that is opted in and your open pull requests, one item each.",
   },
 ];
 
@@ -154,7 +159,66 @@ export function isPreset(value: string | null | undefined): value is Preset {
 }
 
 /** The muted line shown in place of the trigger, filters and overlap for a watched source. */
-export const WATCHED_SOURCE_NOTE = "Starts when an issue is opted in. Run now checks at once.";
+export const WATCHED_SOURCE_NOTE = "Starts when work turns up. Run now checks at once.";
+
+export const SINCE_OPTIONS: { value: SourceSince; label: string; hint: string }[] = [
+  {
+    value: "now",
+    label: "What is opted in from now on",
+    hint: "Issues that already match are held until you release them.",
+  },
+  { value: "all", label: "Everything that matches", hint: "Issues that already match start too." },
+];
+
+export const BRANCHES_HINT =
+  "Pull requests you already opened are taken over as they are and kept up to date.";
+
+/** The message under "Statuses" when nothing opts an issue in (the same text the server sends). */
+export const NOTHING_OPTS_IN =
+  "Choose what opts an issue in: a status, a label, or issues assigned to you";
+
+export type ReactionBaseMoved = AutomationReactions["baseMoved"];
+export type ReactionChecksFailed = AutomationReactions["checksFailed"];
+
+export const BASE_MOVED_OPTIONS: { value: ReactionBaseMoved; label: string }[] = [
+  { value: "rebase", label: "Rebase, run the checks, publish again" },
+  { value: "off", label: "Do nothing" },
+];
+export const CHECKS_FAILED_OPTIONS: { value: ReactionChecksFailed; label: string }[] = [
+  { value: "fix", label: "Have the agent fix them" },
+  { value: "off", label: "Flag it for me" },
+];
+
+/** The stages the editor can ask you before, in the order it lists them. */
+const GATE_ORDER: ItemStage[] = ["prompt", "assess", "implement", "deliver", "refresh", "fix"];
+
+export const GATE_CHECKBOX_LABELS: Record<ItemStage, string> = {
+  prompt: "It starts",
+  assess: "It starts",
+  implement: "It implements the plan",
+  deliver: "It publishes",
+  refresh: "It updates a branch from its base",
+  fix: "It fixes failing checks",
+};
+
+export const GATES_HINT = "You answer in Attention: continue, later, always, or skip.";
+
+/** The stages an automation can ask before, given how each item runs and how far it goes. */
+export function applicableStages(recipe: RecipeKind, deliver: AutomationDeliver): ItemStage[] {
+  const staged = recipe === "staged";
+  return GATE_ORDER.filter((stage) => {
+    if (stage === "prompt") return !staged;
+    if (stage === "assess" || stage === "implement") return staged;
+    if (stage === "deliver") return deliver !== "commit";
+    return true;
+  });
+}
+
+/** What the base moving and checks failing do by default: on when the work is published. */
+export function reactionDefaults(deliver: AutomationDeliver): AutomationReactions {
+  const publishes = deliver !== "commit";
+  return { baseMoved: publishes ? "rebase" : "off", checksFailed: publishes ? "fix" : "off" };
+}
 
 /* ------------------------------------------------------------------ */
 /* Text utilities                                                      */
@@ -485,6 +549,8 @@ export function formatAbsolute(iso: string): string {
 
 export interface SummaryContext {
   projectName?: string | null;
+  /** The target scope's name, for an automation that works across a scope. */
+  scopeName?: string | null;
   /** Name of the explicitly selected host; null/undefined means the project default. */
   hostName?: string | null;
   profileName?: string | null;
@@ -525,7 +591,10 @@ type SummaryInput = Pick<
   | "missed"
   | "continuation"
   | "completion"
->;
+> &
+  Partial<
+    Pick<AutomationInput, "target" | "sources" | "recipe" | "deliver" | "gates" | "reactions">
+  >;
 
 function triggerClause(input: SummaryInput, ctx: SummaryContext): string {
   const t = input.trigger;
@@ -544,14 +613,96 @@ function triggerClause(input: SummaryInput, ctx: SummaryContext): string {
   }
 }
 
+function orText(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+/** Where an automation works: its project, how many projects, or its scope. */
+function placeText(target: AutomationTarget, ctx: SummaryContext, fallback: string): string | null {
+  switch (target.kind) {
+    case "projects":
+      return target.projectIds.length === 1 ? "1 project" : `${target.projectIds.length} projects`;
+    case "scope":
+      return ctx.scopeName ? `the ${ctx.scopeName} scope` : fallback;
+    default:
+      return ctx.projectName ?? null;
+  }
+}
+
+/** What an automation that watches for work does, in plain sentences built from its parts. */
+function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
+  const w = automationWork(input);
+  const watching: string[] = [];
+  for (const s of w.sources) {
+    if (s.kind === "issues") {
+      const opts = [
+        ...(s.statuses.length > 0 ? [`with status ${orText(s.statuses)}`] : []),
+        ...(s.assigned ? ["assigned to you"] : []),
+      ];
+      const label =
+        s.labels.length === 1
+          ? `the label ${s.labels[0]}`
+          : `one of the labels ${orText(s.labels)}`;
+      let text = "issues";
+      if (opts.length > 0) {
+        text += ` ${opts.join(" or ")}`;
+        if (s.labels.length > 0) text += ` that also have ${label}`;
+      } else if (s.labels.length > 0) {
+        text += ` with ${label}`;
+      }
+      if (s.skipLabels.length > 0) text += `, skipping those labeled ${orText(s.skipLabels)}`;
+      watching.push(text);
+    } else if (s.kind === "branches") {
+      watching.push("your open pull requests");
+    }
+  }
+  const place = placeText(w.target, ctx, "the scope") ?? "the project";
+  const parts = [`Watches ${watching.join(", and ")}, in ${place}.`];
+  if (w.sources.some((s) => s.kind === "issues" && s.since === "all")) {
+    parts.push("Issues that already match are taken on too.");
+  }
+  const steps = w.recipe.kind === "staged" ? ["assessed", "implemented"] : ["worked on"];
+  const delivery =
+    w.deliver === "pr"
+      ? "a pull request is opened"
+      : w.deliver === "push"
+        ? "the branch is pushed"
+        : "the changes are committed locally";
+  parts.push(`Each one is ${steps.join(", then ")}, then ${delivery}.`);
+  const asked = applicableStages(w.recipe.kind, w.deliver).filter((st) => w.gates[st] === "ask");
+  if (asked.length > 0) {
+    parts.push(
+      `Asks you before ${listText(asked.map((st) => GATE_CHECKBOX_LABELS[st].replace(/^It /, "it ")))}.`,
+    );
+  }
+  const { baseMoved, checksFailed } = w.reactions;
+  if (baseMoved !== "off" || checksFailed !== "off") {
+    const clauses = [
+      baseMoved === "rebase"
+        ? "when the base moves it rebases"
+        : "when the base moves it does nothing",
+      checksFailed === "fix"
+        ? "when checks fail the agent fixes them"
+        : "when checks fail it flags them for you",
+    ];
+    parts.push(`${capitalize(clauses.join("; "))}.`);
+  }
+  return parts.join(" ");
+}
+
 /**
  * One-paragraph description of what the automation does, e.g. 'Every weekday
  * at 09:00 (America/Denver), create a fresh task "Triage" in Web on my-server; skip
  * if previous work is still open; skip missed runs; requires human review'.
  */
 export function summarizeAutomation(input: SummaryInput, ctx: SummaryContext = {}): string {
+  if (automationWork(input).sources.some((s) => s.kind !== "template")) {
+    return describeWatching(input, ctx);
+  }
   const title = input.template.title.trim() || "Untitled task";
-  const project = ctx.projectName ? ` in ${ctx.projectName}` : "";
+  const where = input.target ? placeText(input.target, ctx, "the scope") : ctx.projectName;
+  const project = where ? ` in ${where}` : "";
   const host = ctx.hostName ? ` on ${ctx.hostName}` : " on the project's default host";
   const profile = ctx.profileName ? ` with profile ${ctx.profileName}` : "";
   let action: string;
@@ -638,7 +789,12 @@ export interface AutomationDraft {
   targetProjectIds: string[];
   targetScopeId: string;
   sourceKind: SourceKind;
-  /** Comma-separated. */
+  /** Watching: take issues, your open pull requests, or both (at least one). */
+  sourceIssues: boolean;
+  sourceBranches: boolean;
+  /** Issues that already match when the automation starts: held (`now`) or taken on (`all`). */
+  sourceSince: SourceSince;
+  /** Comma-separated; may be empty (then assignment or a label opts an issue in). */
   sourceStatuses: string;
   sourceAssigned: boolean;
   /** Comma-separated. */
@@ -648,6 +804,10 @@ export interface AutomationDraft {
   pollMinutes: string;
   recipeKind: RecipeKind;
   deliver: AutomationDeliver;
+  /** Stages it asks you before (those that no longer apply are dropped when saving). */
+  askStages: ItemStage[];
+  baseMoved: ReactionBaseMoved;
+  checksFailed: ReactionChecksFailed;
   /** Pace limits: empty means none. */
   limitConcurrent: string;
   limitStartsPerDay: string;
@@ -701,6 +861,9 @@ export function emptyDraft(opts: { projectId?: string; timezone?: string } = {})
     targetProjectIds: [],
     targetScopeId: "",
     sourceKind: "template",
+    sourceIssues: true,
+    sourceBranches: false,
+    sourceSince: "now",
     sourceStatuses: "Todo",
     sourceAssigned: false,
     sourceLabels: "",
@@ -708,6 +871,9 @@ export function emptyDraft(opts: { projectId?: string; timezone?: string } = {})
     pollMinutes: "15",
     recipeKind: "prompt",
     deliver: "commit",
+    askStages: [],
+    baseMoved: "off",
+    checksFailed: "off",
     limitConcurrent: "",
     limitStartsPerDay: "",
     limitAwaitingReview: "",
@@ -728,10 +894,11 @@ export function presetDraft(preset: Preset, base: AutomationDraft): AutomationDr
         name: "Overnight issues",
         triggerKind: "manual",
         title: "{{item.title}}",
-        sourceKind: "issues",
+        sourceKind: "watch",
         sourceStatuses: "Todo",
         pollMinutes: "15",
         recipeKind: "staged",
+        ...reactionDraft("pr"),
         deliver: "pr",
         limitConcurrent: "2",
         limitStartsPerDay: "6",
@@ -747,10 +914,11 @@ export function presetDraft(preset: Preset, base: AutomationDraft): AutomationDr
         name: "Start opted-in issues",
         triggerKind: "manual",
         title: "{{item.title}}",
-        sourceKind: "issues",
+        sourceKind: "watch",
         sourceStatuses: "Todo",
         pollMinutes: "5",
         recipeKind: "staged",
+        ...reactionDraft("pr"),
         deliver: "pr",
         limitConcurrent: "2",
         limitAwaitingReview: "6",
@@ -763,10 +931,32 @@ export function presetDraft(preset: Preset, base: AutomationDraft): AutomationDr
         targetScopeId: "",
         sourceKind: "template",
         recipeKind: "prompt",
+        ...reactionDraft("pr"),
         deliver: "pr",
         limitConcurrent: "2",
       };
   }
+}
+
+function reactionDraft(
+  deliver: AutomationDeliver,
+): Pick<AutomationDraft, "baseMoved" | "checksFailed"> {
+  return reactionDefaults(deliver);
+}
+
+/**
+ * Change how far an automation goes. The reactions follow while they are still what the old
+ * choice gave by default, so choosing to publish turns them on without the user touching them.
+ */
+export function changeDeliver(d: AutomationDraft, deliver: AutomationDeliver): AutomationDraft {
+  const before = reactionDefaults(d.deliver);
+  const after = reactionDefaults(deliver);
+  return {
+    ...d,
+    deliver,
+    baseMoved: d.baseMoved === before.baseMoved ? after.baseMoved : d.baseMoved,
+    checksFailed: d.checksFailed === before.checksFailed ? after.checksFailed : d.checksFailed,
+  };
 }
 
 /** ISO -> datetime-local value in this browser's timezone. */
@@ -792,7 +982,9 @@ export function draftFromAutomation(
   const t = a.trigger;
   const c = a.continuation;
   const w = automationWork(a);
-  const issues = w.source.kind === "issues" ? w.source : null;
+  const issues = w.sources.find((s) => s.kind === "issues") ?? null;
+  const branches = w.sources.find((s) => s.kind === "branches") ?? null;
+  const watching = !!issues || !!branches;
   const l = w.limits;
   const hours = l.activeHours;
   return {
@@ -800,14 +992,21 @@ export function draftFromAutomation(
     targetKind: w.target.kind,
     targetProjectIds: w.target.kind === "projects" ? [...w.target.projectIds] : [],
     targetScopeId: w.target.kind === "scope" ? w.target.scopeId : "",
-    sourceKind: w.source.kind,
+    sourceKind: watching ? "watch" : "template",
+    sourceIssues: watching ? !!issues : base.sourceIssues,
+    sourceBranches: watching ? !!branches : base.sourceBranches,
+    sourceSince: issues ? issues.since : base.sourceSince,
+    // A stored issues source keeps exactly what it has, an empty list included.
     sourceStatuses: issues ? issues.statuses.join(", ") : base.sourceStatuses,
     sourceAssigned: issues ? issues.assigned : false,
     sourceLabels: issues ? issues.labels.join(", ") : "",
     sourceSkipLabels: issues ? issues.skipLabels.join(", ") : "",
-    pollMinutes: issues ? String(issues.pollMinutes) : base.pollMinutes,
+    pollMinutes: String((issues ?? branches)?.pollMinutes ?? base.pollMinutes),
     recipeKind: w.recipe.kind,
     deliver: w.deliver,
+    askStages: GATE_ORDER.filter((stage) => w.gates[stage] === "ask"),
+    baseMoved: w.reactions.baseMoved,
+    checksFailed: w.reactions.checksFailed,
     limitConcurrent: l.maxConcurrent === null ? "" : String(l.maxConcurrent),
     limitStartsPerDay: l.maxStartsPerDay === null ? "" : String(l.maxStartsPerDay),
     limitAwaitingReview: l.maxAwaitingReview === null ? "" : String(l.maxAwaitingReview),
@@ -872,16 +1071,33 @@ function draftTarget(d: AutomationDraft): AutomationTarget {
   }
 }
 
-function draftSource(d: AutomationDraft): AutomationSource {
-  if (d.sourceKind !== "issues") return { kind: "template" };
-  return {
-    kind: "issues",
-    statuses: commaList(d.sourceStatuses),
-    assigned: d.sourceAssigned,
-    labels: commaList(d.sourceLabels),
-    skipLabels: commaList(d.sourceSkipLabels),
-    pollMinutes: toNumber(d.pollMinutes),
-  };
+function draftSources(d: AutomationDraft): AutomationSource[] {
+  if (d.sourceKind !== "watch") return [{ kind: "template" }];
+  const pollMinutes = toNumber(d.pollMinutes);
+  const sources: AutomationSource[] = [];
+  if (d.sourceIssues) {
+    sources.push({
+      kind: "issues",
+      statuses: commaList(d.sourceStatuses),
+      assigned: d.sourceAssigned,
+      labels: commaList(d.sourceLabels),
+      skipLabels: commaList(d.sourceSkipLabels),
+      pollMinutes,
+      since: d.sourceSince,
+    });
+  }
+  // Pull requests already open are taken over as they are.
+  if (d.sourceBranches) sources.push({ kind: "branches", pollMinutes, since: "all" });
+  return sources;
+}
+
+/** The stages asked before: only those that apply to this recipe and delivery. */
+function draftGates(d: AutomationDraft): AutomationGates {
+  const gates: AutomationGates = {};
+  for (const stage of applicableStages(d.recipeKind, d.deliver)) {
+    if (d.askStages.includes(stage)) gates[stage] = "ask";
+  }
+  return gates;
 }
 
 function draftLimits(d: AutomationDraft): AutomationLimits {
@@ -900,16 +1116,18 @@ function draftLimits(d: AutomationDraft): AutomationLimits {
 export function draftUsesItems(d: AutomationDraft): boolean {
   return usesItems({
     target: draftTarget(d),
-    source: draftSource(d),
+    sources: draftSources(d),
     recipe: { kind: d.recipeKind },
     deliver: d.deliver,
     limits: draftLimits(d),
+    gates: draftGates(d),
+    reactions: { baseMoved: d.baseMoved, checksFailed: d.checksFailed },
   });
 }
 
 /** The template title is not asked for: each item's issue title is used. */
 export function itemTitleImplied(d: Pick<AutomationDraft, "sourceKind" | "recipeKind">): boolean {
-  return d.sourceKind === "issues" && d.recipeKind === "staged";
+  return d.sourceKind === "watch" && d.recipeKind === "staged";
 }
 
 function draftTrigger(d: AutomationDraft): Trigger {
@@ -935,7 +1153,7 @@ function draftTrigger(d: AutomationDraft): Trigger {
 export function draftToInput(d: AutomationDraft): AutomationInput {
   const checks = lines(d.checks);
   const items = draftUsesItems(d);
-  const watched = d.sourceKind === "issues";
+  const watched = d.sourceKind === "watch";
   // A non-project target sends its first project; the server recomputes it.
   const projectId = d.targetKind === "projects" ? (d.targetProjectIds[0] ?? "") : d.projectId;
   return {
@@ -975,10 +1193,12 @@ export function draftToInput(d: AutomationDraft): AutomationInput {
       requireHumanReview: items ? true : d.requireHumanReview,
     },
     target: draftTarget(d),
-    source: draftSource(d),
+    sources: draftSources(d),
     recipe: { kind: d.recipeKind },
     deliver: d.deliver,
     limits: draftLimits(d),
+    gates: draftGates(d),
+    reactions: { baseMoved: d.baseMoved, checksFailed: d.checksFailed },
   };
 }
 
@@ -1021,11 +1241,7 @@ const PATH_TO_FIELD: Record<string, DraftField> = {
   target: "targetKind",
   "target.projectIds": "targetProjectIds",
   "target.scopeId": "targetScopeId",
-  source: "sourceKind",
-  "source.statuses": "sourceStatuses",
-  "source.labels": "sourceLabels",
-  "source.skipLabels": "sourceSkipLabels",
-  "source.pollMinutes": "pollMinutes",
+  sources: "sourceKind",
   recipe: "recipeKind",
   deliver: "deliver",
   "limits.maxConcurrent": "limitConcurrent",
@@ -1038,6 +1254,16 @@ const PATH_TO_FIELD: Record<string, DraftField> = {
   "limits.activeHours.timezone": "activeTimezone",
 };
 
+/** The field a part of one of the watched sources belongs to. */
+const SOURCE_PATH_TO_FIELD: Record<string, DraftField> = {
+  statuses: "sourceStatuses",
+  assigned: "sourceAssigned",
+  labels: "sourceLabels",
+  skipLabels: "sourceSkipLabels",
+  pollMinutes: "pollMinutes",
+  since: "sourceSince",
+};
+
 /** Map a zod issue path to a draft field. */
 export function fieldForPath(path: readonly PropertyKey[]): DraftField {
   const parts = path.map(String);
@@ -1046,6 +1272,10 @@ export function fieldForPath(path: readonly PropertyKey[]): DraftField {
   }
   if (parts[0] === "template" && parts[1] === "acceptanceCriteria") return "criteria";
   if (parts[0] === "completion" && parts[1] === "checks") return "checks";
+  if (parts[0] === "sources" && parts.length >= 3) {
+    const f = SOURCE_PATH_TO_FIELD[parts[2]!];
+    if (f) return f;
+  }
   for (let n = parts.length; n > 0; n--) {
     const f = PATH_TO_FIELD[parts.slice(0, n).join(".")];
     if (f) return f;
@@ -1086,10 +1316,18 @@ export function validateDraft(d: AutomationDraft): {
       break;
   }
   if (!itemTitleImplied(d) && !d.title.trim()) set("title", "Task title is required");
-  const watched = d.sourceKind === "issues";
+  const watched = d.sourceKind === "watch";
   if (watched) {
-    if (commaList(d.sourceStatuses).length === 0 && !d.sourceAssigned) {
-      set("sourceStatuses", "Choose a status that opts an issue in, or issues assigned to you");
+    if (!d.sourceIssues && !d.sourceBranches) {
+      set("sourceIssues", "Choose issues, your open pull requests, or both");
+    }
+    if (
+      d.sourceIssues &&
+      commaList(d.sourceStatuses).length === 0 &&
+      !d.sourceAssigned &&
+      commaList(d.sourceLabels).length === 0
+    ) {
+      set("sourceStatuses", NOTHING_OPTS_IN);
     }
     set("pollMinutes", intError(d.pollMinutes, 5, 1440, "The check interval"));
   }

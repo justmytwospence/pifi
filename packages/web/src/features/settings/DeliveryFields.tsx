@@ -20,6 +20,14 @@ export interface DeliveryDraft {
   previewUrl: string;
   /** One glob per line. */
   protectedPaths: string;
+  /** Hours, as typed. */
+  refreshEveryHours: string;
+}
+
+/** The hours as a whole number from 1 to 168, or null. */
+function refreshHours(text: string): number | null {
+  const n = Number(text.trim());
+  return text.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 168 ? n : null;
 }
 
 export function deliveryDraft(d: ProjectDelivery): DeliveryDraft {
@@ -30,6 +38,7 @@ export function deliveryDraft(d: ProjectDelivery): DeliveryDraft {
     draft: d.draft,
     previewUrl: d.previewUrl ?? "",
     protectedPaths: d.protectedPaths.join("\n"),
+    refreshEveryHours: String(d.refreshEveryHours),
   };
 }
 
@@ -41,6 +50,8 @@ export function deliveryFromDraft(d: DeliveryDraft): ProjectDelivery {
     draft: d.draft,
     previewUrl: d.previewUrl.trim() || null,
     protectedPaths: splitLines(d.protectedPaths),
+    // Only shown for a project that may publish; a hidden, unusable value falls back to the default.
+    refreshEveryHours: refreshHours(d.refreshEveryHours) ?? 6,
   };
 }
 
@@ -48,8 +59,13 @@ export function deliveryFromDraft(d: DeliveryDraft): ProjectDelivery {
 export function deliveryProblems(d: DeliveryDraft): {
   branchTemplate?: string;
   previewUrl?: string;
+  refreshEveryHours?: string;
 } {
-  const out: { branchTemplate?: string; previewUrl?: string } = {};
+  const out: { branchTemplate?: string; previewUrl?: string; refreshEveryHours?: string } = {};
+  const badHours = refreshHours(d.refreshEveryHours) === null;
+  // The field is only shown (and so only checked) when the project may go past a plan.
+  if (d.ceiling !== "plan" && badHours)
+    out.refreshEveryHours = "Use a whole number of hours from 1 to 168.";
   const t = d.branchTemplate.trim();
   if (!t.includes("{number}") && !t.includes("{slug}"))
     out.branchTemplate = "Use {number} or {slug} in the branch name.";
@@ -148,6 +164,32 @@ export function DeliveryFields({
           {...fieldControlProps(`${ids}-preview`, { hint: true, error: problems.previewUrl })}
         />
       </Field>
+      {value.ceiling !== "plan" && (
+        <Field
+          id={`${ids}-refresh`}
+          label="Update from the base at most every (hours)"
+          hint="Sooner when a conflict is predicted."
+          error={problems.refreshEveryHours}
+        >
+          <TextInput
+            id={`${ids}-refresh`}
+            data-testid="delivery-refresh-hours"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={168}
+            step={1}
+            value={value.refreshEveryHours}
+            disabled={disabled}
+            onChange={(e) => set("refreshEveryHours", e.target.value)}
+            className="max-w-32"
+            {...fieldControlProps(`${ids}-refresh`, {
+              hint: true,
+              error: problems.refreshEveryHours,
+            })}
+          />
+        </Field>
+      )}
       <Field
         id={`${ids}-protected`}
         label="Never publish changes to"

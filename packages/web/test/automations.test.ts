@@ -2,6 +2,8 @@ import { type Automation, AutomationInput, type Occurrence } from "@pifi/protoco
 import { describe, expect, it } from "vitest";
 import {
   type AutomationDraft,
+  applicableStages,
+  changeDeliver,
   curlExample,
   describeCron,
   describeCronOrRaw,
@@ -233,6 +235,9 @@ const WORK_FIELDS = [
   "targetProjectIds",
   "targetScopeId",
   "sourceKind",
+  "sourceIssues",
+  "sourceBranches",
+  "sourceSince",
   "sourceStatuses",
   "sourceAssigned",
   "sourceLabels",
@@ -240,6 +245,9 @@ const WORK_FIELDS = [
   "pollMinutes",
   "recipeKind",
   "deliver",
+  "askStages",
+  "baseMoved",
+  "checksFailed",
   "limitConcurrent",
   "limitStartsPerDay",
   "limitAwaitingReview",
@@ -316,14 +324,19 @@ describe("automation work drafts", () => {
       maxCostUsdPerDay: 12.5,
       activeHours: { start: "23:00", end: "06:00", timezone: "America/Denver" },
     });
-    expect(input.source).toEqual({
-      kind: "issues",
-      statuses: ["Todo"],
-      assigned: false,
-      labels: [],
-      skipLabels: [],
-      pollMinutes: 15,
-    });
+    expect(input.sources).toEqual([
+      {
+        kind: "issues",
+        statuses: ["Todo"],
+        assigned: false,
+        labels: [],
+        skipLabels: [],
+        pollMinutes: 15,
+        since: "now",
+      },
+    ]);
+    expect(input.gates).toEqual({});
+    expect(input.reactions).toEqual({ baseMoved: "rebase", checksFailed: "fix" });
     expect(input.recipe).toEqual({ kind: "staged" });
     expect(input.deliver).toBe("pr");
     expect(input.template.title).toBe("{{item.title}}");
@@ -331,7 +344,15 @@ describe("automation work drafts", () => {
 
   it("loads an automation without the work fields with the defaults", () => {
     const legacy: Partial<Automation> = stored(draftToInput({ ...base, name: "Old", title: "T" }));
-    for (const key of ["target", "source", "recipe", "deliver", "limits"] as const)
+    for (const key of [
+      "target",
+      "sources",
+      "recipe",
+      "deliver",
+      "limits",
+      "gates",
+      "reactions",
+    ] as const)
       delete legacy[key];
     const draft = draftFromAutomation(legacy as Automation, { timezone: "UTC" });
     expect(draft.targetKind).toBe("project");
@@ -345,6 +366,9 @@ describe("automation work drafts", () => {
     expect(draft.limitAwaitingReview).toBe("");
     expect(draft.limitCostPerDay).toBe("");
     expect(draft.activeHours).toBe(false);
+    expect(draft.askStages).toEqual([]);
+    expect(draft.baseMoved).toBe("off");
+    expect(draft.checksFailed).toBe("off");
   });
 
   it("treats a watched-issues automation as manual, unfiltered, fresh and skipping overlap", () => {
@@ -391,22 +415,32 @@ describe("automation work drafts", () => {
       expect(r.errors.projectId).toBeUndefined();
     });
 
-    it("needs a status or assigned issues for the issues source", () => {
-      const message = "Choose a status that opts an issue in, or issues assigned to you";
-      const issues = { sourceKind: "issues" as const, sourceStatuses: " , " };
+    it("needs a status, a label or assigned issues for the issues source", () => {
+      const message = "Choose what opts an issue in: a status, a label, or issues assigned to you";
+      const issues = { sourceKind: "watch" as const, sourceStatuses: " , " };
       expect(errorsOf(issues).errors.sourceStatuses).toBe(message);
+      expect(errorsOf(issues).input).toBeNull();
       expect(errorsOf({ ...issues, sourceAssigned: true }).errors).toEqual({});
+      expect(errorsOf({ ...issues, sourceLabels: "bug" }).errors).toEqual({});
       expect(errorsOf({ ...issues, sourceStatuses: "Todo, Ready" }).errors).toEqual({});
+      // Only pull requests: no issue rule applies.
+      expect(errorsOf({ ...issues, sourceIssues: false, sourceBranches: true }).errors).toEqual({});
+    });
+
+    it("needs issues, pull requests or both when watching", () => {
+      const r = errorsOf({ sourceKind: "watch", sourceIssues: false, sourceBranches: false });
+      expect(r.input).toBeNull();
+      expect(r.errors.sourceIssues).toBe("Choose issues, your open pull requests, or both");
     });
 
     it.each(["4", "1441", "", "abc", "7.5"])("rejects a check interval of %j", (pollMinutes) => {
-      const r = errorsOf({ sourceKind: "issues", pollMinutes });
+      const r = errorsOf({ sourceKind: "watch", pollMinutes });
       expect(r.input).toBeNull();
       expect(r.errors.pollMinutes).toBe("The check interval must be a whole number from 5 to 1440");
     });
 
     it.each(["5", "1440"])("accepts a check interval of %s", (pollMinutes) => {
-      expect(errorsOf({ sourceKind: "issues", pollMinutes }).errors).toEqual({});
+      expect(errorsOf({ sourceKind: "watch", pollMinutes }).errors).toEqual({});
     });
 
     it("does not check the interval for a template source", () => {
@@ -435,7 +469,7 @@ describe("automation work drafts", () => {
     });
 
     it("does not ask for a title when each item's issue title is used", () => {
-      const staged = { sourceKind: "issues" as const, recipeKind: "staged" as const, title: "" };
+      const staged = { sourceKind: "watch" as const, recipeKind: "staged" as const, title: "" };
       const r = errorsOf(staged);
       expect(r.errors).toEqual({});
       expect(r.input?.template.title).toBe("{{item.title}}");
@@ -445,12 +479,263 @@ describe("automation work drafts", () => {
     });
 
     it("maps the new zod paths to fields", () => {
-      expect(fieldForPath(["source", "pollMinutes"])).toBe("pollMinutes");
-      expect(fieldForPath(["source", "statuses"])).toBe("sourceStatuses");
+      expect(fieldForPath(["sources", 0, "pollMinutes"])).toBe("pollMinutes");
+      expect(fieldForPath(["sources", 1, "statuses"])).toBe("sourceStatuses");
+      expect(fieldForPath(["sources", 0, "since"])).toBe("sourceSince");
+      expect(fieldForPath(["sources"])).toBe("sourceKind");
       expect(fieldForPath(["target", "projectIds"])).toBe("targetProjectIds");
       expect(fieldForPath(["limits", "maxCostUsdPerDay"])).toBe("limitCostPerDay");
       expect(fieldForPath(["limits", "activeHours", "end"])).toBe("activeEnd");
     });
+  });
+});
+
+describe("watched work drafts", () => {
+  const watch = {
+    ...emptyDraft({ projectId: "p1", timezone: "UTC" }),
+    name: "Watcher",
+    title: "{{item.title}}",
+    sourceKind: "watch" as const,
+  };
+  const roundTrip = (draft: AutomationDraft) => {
+    const { input, errors } = validateDraft(draft);
+    expect(errors).toEqual({});
+    const parsed = AutomationInput.parse(input);
+    // Saved as a stored automation and read back, as the editor does after a save.
+    return { input: parsed, back: draftFromAutomation(stored(parsed), { timezone: "UTC" }) };
+  };
+
+  it("keeps an empty list of statuses empty and saves assigned-to-me alone", () => {
+    const draft = { ...watch, sourceStatuses: "", sourceAssigned: true };
+    const { input, back } = roundTrip(draft);
+    expect(input.sources).toEqual([
+      {
+        kind: "issues",
+        statuses: [],
+        assigned: true,
+        labels: [],
+        skipLabels: [],
+        pollMinutes: 15,
+        since: "now",
+      },
+    ]);
+    expect(back.sourceStatuses).toBe("");
+    expect(back.sourceAssigned).toBe(true);
+    expect(pick(back)).toEqual(pick(draft));
+    // Reading the saved draft again changes nothing.
+    expect(draftToInput(back)).toEqual(draftToInput(draft));
+  });
+
+  it("starts a new issues source on Todo", () => {
+    const draft = emptyDraft({ timezone: "UTC" });
+    expect(draft.sourceStatuses).toBe("Todo");
+    expect(draft.sourceIssues).toBe(true);
+    expect(draft.sourceSince).toBe("now");
+  });
+
+  it("takes issues and pull requests together, with one check interval", () => {
+    const draft = {
+      ...watch,
+      sourceBranches: true,
+      sourceSince: "all" as const,
+      sourceLabels: "bug, api",
+      sourceSkipLabels: "wip",
+      pollMinutes: "30",
+    };
+    const { input, back } = roundTrip(draft);
+    expect(input.sources).toEqual([
+      {
+        kind: "issues",
+        statuses: ["Todo"],
+        assigned: false,
+        labels: ["bug", "api"],
+        skipLabels: ["wip"],
+        pollMinutes: 30,
+        since: "all",
+      },
+      { kind: "branches", pollMinutes: 30, since: "all" },
+    ]);
+    expect(input.trigger).toEqual({ kind: "manual" });
+    expect(pick(back)).toEqual(pick(draft));
+  });
+
+  it("takes only pull requests", () => {
+    const draft = { ...watch, sourceIssues: false, sourceBranches: true, pollMinutes: "10" };
+    const { input, back } = roundTrip(draft);
+    expect(input.sources).toEqual([{ kind: "branches", pollMinutes: 10, since: "all" }]);
+    expect(back.sourceKind).toBe("watch");
+    expect(back.sourceIssues).toBe(false);
+    expect(back.sourceBranches).toBe(true);
+    expect(back.pollMinutes).toBe("10");
+  });
+
+  it("saves a stage to ask before as ask, and leaves the rest out", () => {
+    const draft = { ...watch, recipeKind: "staged" as const, askStages: ["implement" as const] };
+    const { input, back } = roundTrip(draft);
+    expect(input.gates).toEqual({ implement: "ask" });
+    expect(back.askStages).toEqual(["implement"]);
+  });
+
+  it("drops the stages that no longer apply when the recipe or delivery changes", () => {
+    const asked = {
+      ...watch,
+      recipeKind: "staged" as const,
+      deliver: "pr" as const,
+      askStages: ["assess", "implement", "deliver", "refresh", "fix"] as const,
+    };
+    const draft = { ...asked, askStages: [...asked.askStages] };
+    expect(draftToInput(draft).gates).toEqual({
+      assess: "ask",
+      implement: "ask",
+      deliver: "ask",
+      refresh: "ask",
+      fix: "ask",
+    });
+    expect(draftToInput({ ...draft, recipeKind: "prompt" }).gates).toEqual({
+      deliver: "ask",
+      refresh: "ask",
+      fix: "ask",
+    });
+    expect(draftToInput({ ...draft, deliver: "commit" }).gates).toEqual({
+      assess: "ask",
+      implement: "ask",
+      refresh: "ask",
+      fix: "ask",
+    });
+    expect(applicableStages("prompt", "commit")).toEqual(["prompt", "refresh", "fix"]);
+    expect(applicableStages("staged", "pr")).toEqual([
+      "assess",
+      "implement",
+      "deliver",
+      "refresh",
+      "fix",
+    ]);
+  });
+
+  it("sends both reactions, and they follow how far it goes until they are chosen", () => {
+    expect(draftToInput(watch).reactions).toEqual({ baseMoved: "off", checksFailed: "off" });
+    const publishing = changeDeliver(watch, "pr");
+    expect(draftToInput(publishing).reactions).toEqual({
+      baseMoved: "rebase",
+      checksFailed: "fix",
+    });
+    expect(changeDeliver(publishing, "commit").baseMoved).toBe("off");
+    const chosen = { ...publishing, baseMoved: "off" as const };
+    const { input, back } = roundTrip(chosen);
+    expect(input.reactions).toEqual({ baseMoved: "off", checksFailed: "fix" });
+    expect(back.baseMoved).toBe("off");
+    expect(back.checksFailed).toBe("fix");
+    // A choice made by hand is kept when the delivery changes.
+    expect(changeDeliver(chosen, "push").baseMoved).toBe("off");
+  });
+
+  it("shows the effective reactions of a stored automation that has none", () => {
+    const old = stored(draftToInput(changeDeliver(watch, "pr")));
+    const { reactions: _drop, ...rest } = old;
+    const draft = draftFromAutomation(rest as Automation, { timezone: "UTC" });
+    expect(draft.baseMoved).toBe("rebase");
+    expect(draft.checksFailed).toBe("fix");
+  });
+});
+
+describe("summaries of work", () => {
+  const watch = {
+    ...emptyDraft({ projectId: "p1", timezone: "UTC" }),
+    name: "Watcher",
+    title: "{{item.title}}",
+    sourceKind: "watch" as const,
+  };
+
+  it("describes issues assigned to you, delivered as a pull request, asking before it implements", () => {
+    const draft = changeDeliver(
+      {
+        ...watch,
+        sourceStatuses: "",
+        sourceAssigned: true,
+        recipeKind: "staged" as const,
+        askStages: ["implement" as const],
+      },
+      "pr",
+    );
+    expect(summarizeAutomation(draftToInput(draft), { projectName: "Web" })).toBe(
+      "Watches issues assigned to you, in Web. Each one is assessed, then implemented, then a pull request is opened. Asks you before it implements the plan. When the base moves it rebases; when checks fail the agent fixes them.",
+    );
+  });
+
+  it("describes statuses, assignment and pull requests across projects", () => {
+    const draft = changeDeliver(
+      {
+        ...watch,
+        sourceAssigned: true,
+        sourceBranches: true,
+        recipeKind: "staged" as const,
+        targetKind: "projects" as const,
+        targetProjectIds: ["p1", "p2", "p3"],
+        askStages: ["implement" as const],
+      },
+      "pr",
+    );
+    expect(summarizeAutomation(draftToInput(draft))).toBe(
+      "Watches issues with status Todo or assigned to you, and your open pull requests, in 3 projects. Each one is assessed, then implemented, then a pull request is opened. Asks you before it implements the plan. When the base moves it rebases; when checks fail the agent fixes them.",
+    );
+  });
+
+  it("describes labels, skipped labels, taking everything on and no reactions", () => {
+    const draft = {
+      ...watch,
+      sourceStatuses: "Todo, Ready",
+      sourceLabels: "bug",
+      sourceSkipLabels: "wip, blocked",
+      sourceSince: "all" as const,
+      targetKind: "scope" as const,
+      targetScopeId: "s1",
+    };
+    expect(summarizeAutomation(draftToInput(draft), { scopeName: "Work" })).toBe(
+      "Watches issues with status Todo or Ready that also have the label bug, skipping those labeled wip or blocked, in the Work scope. Issues that already match are taken on too. Each one is worked on, then the changes are committed locally.",
+    );
+    expect(
+      summarizeAutomation(
+        draftToInput({ ...watch, sourceStatuses: "", sourceLabels: "bug, api" }),
+        { projectName: "Web" },
+      ),
+    ).toMatch(/^Watches issues with one of the labels bug or api, in Web\./);
+  });
+
+  it("describes only pull requests, asking before several steps and one reaction", () => {
+    const draft = {
+      ...watch,
+      sourceIssues: false,
+      sourceBranches: true,
+      deliver: "push" as const,
+      askStages: ["prompt", "deliver", "fix"] as AutomationDraft["askStages"],
+      baseMoved: "off" as const,
+      checksFailed: "fix" as const,
+    };
+    expect(summarizeAutomation(draftToInput(draft), { projectName: "Web" })).toBe(
+      "Watches your open pull requests, in Web. Each one is worked on, then the branch is pushed. Asks you before it starts, it publishes and it fixes failing checks. When the base moves it does nothing; when checks fail the agent fixes them.",
+    );
+  });
+
+  it("keeps the wording of a plain task and names where a chore runs", () => {
+    const chore = {
+      ...emptyDraft({ projectId: "p1", timezone: "UTC" }),
+      name: "Chore",
+      title: "Tidy",
+    };
+    expect(summarizeAutomation(draftToInput(chore), { projectName: "Web" })).toBe(
+      'When run manually, create a fresh task "Tidy" in Web on the project\'s default host; skip if previous work is still open; requires human review',
+    );
+    const scoped = { ...presetDraft("chore", chore), name: "Chore", title: "Tidy" };
+    expect(
+      summarizeAutomation(draftToInput({ ...scoped, targetScopeId: "s1" }), { scopeName: "Work" }),
+    ).toBe(
+      'When run manually, create a fresh task "Tidy" in the Work scope on the project\'s default host; skip if previous work is still open; requires human review',
+    );
+    expect(
+      summarizeAutomation(
+        draftToInput({ ...scoped, targetKind: "projects", targetProjectIds: ["a", "b"] }),
+      ),
+    ).toContain('create a fresh task "Tidy" in 2 projects on the');
   });
 });
 

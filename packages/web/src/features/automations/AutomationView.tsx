@@ -52,6 +52,11 @@ import { CONTINUATION_BUDGET_HELP } from "../settings/policyLogic";
 import { automationPath, useLocalAutomations, useMergedAutomation, useRunNow } from "./controls";
 import {
   type AutomationDraft,
+  applicableStages,
+  BASE_MOVED_OPTIONS,
+  BRANCHES_HINT,
+  CHECKS_FAILED_OPTIONS,
+  changeDeliver,
   type DraftErrors,
   type DraftField,
   describeCron,
@@ -60,6 +65,8 @@ import {
   draftUsesItems,
   emptyDraft,
   fieldForPath,
+  GATE_CHECKBOX_LABELS,
+  GATES_HINT,
   ITEM_TEMPLATE_VARIABLES,
   isPreset,
   itemTitleImplied,
@@ -70,6 +77,7 @@ import {
   OVERLAP_OPTIONS,
   presetDraft,
   RECIPE_OPTIONS,
+  SINCE_OPTIONS,
   SOURCE_OPTIONS,
   summarizeAutomation,
   TARGET_OPTIONS,
@@ -299,7 +307,12 @@ function Editor({ automation }: { automation: Automation | null }) {
 
   const update = useCallback(
     <K extends keyof AutomationDraft>(key: K, value: AutomationDraft[K]) => {
-      setDraft((d) => ({ ...d, [key]: value }));
+      setDraft((d) =>
+        // How far it goes also moves the reactions that still follow it.
+        key === "deliver"
+          ? changeDeliver(d, value as AutomationDraft["deliver"])
+          : { ...d, [key]: value },
+      );
       setServerErrors((e) => (Object.keys(e).length ? {} : e));
     },
     [],
@@ -307,7 +320,7 @@ function Editor({ automation }: { automation: Automation | null }) {
 
   const validation = useMemo(() => validateDraft(draft), [draft]);
   const items = draftUsesItems(draft);
-  const watched = draft.sourceKind === "issues";
+  const watched = draft.sourceKind === "watch";
   const errors: DraftErrors = { ...serverErrors, ...(showErrors ? validation.errors : {}) };
   const err = (f: DraftField) => errors[f];
 
@@ -321,11 +334,12 @@ function Editor({ automation }: { automation: Automation | null }) {
     () =>
       summarizeAutomation(draftToInput(draft), {
         projectName: project?.name,
+        scopeName: draft.targetScopeId ? scopesById[draft.targetScopeId]?.name : null,
         hostName: draft.hostId ? (hostsById[draft.hostId]?.name ?? null) : null,
         profileName: draft.profileId ? (profiles[draft.profileId]?.name ?? null) : null,
         taskTitle,
       }),
-    [draft, project?.name, hostsById, profiles, taskTitle],
+    [draft, project?.name, scopesById, hostsById, profiles, taskTitle],
   );
 
   const focusFirstError = () => {
@@ -579,6 +593,8 @@ function Editor({ automation }: { automation: Automation | null }) {
             selectedProfileMissing={!!selectedProfileId && !profiles[selectedProfileId]}
             items={items}
           />
+          {items && <GatesSection draft={draft} update={update} />}
+          {items && <ReactionsSection draft={draft} update={update} />}
           {!watched && <PoliciesSection draft={draft} update={update} items={items} />}
           <LimitsSection draft={draft} update={update} err={err} />
           <PaceSection draft={draft} update={update} err={err} />
@@ -799,7 +815,7 @@ function BasicsSection({
   );
 }
 
-/** Where an automation's work comes from: a task you write, or opted-in GitHub issues. */
+/** Where an automation's work comes from: a task you write, or issues and pull requests it watches. */
 function SourceSection({ draft, update, err }: SectionProps) {
   return (
     <Card stack title="What it works on">
@@ -809,65 +825,106 @@ function SourceSection({ draft, update, err }: SectionProps) {
         options={SOURCE_OPTIONS}
         onChange={(v) => {
           update("sourceKind", v);
-          if (v === "issues" && !draft.title.trim()) update("title", "{{item.title}}");
+          if (v === "watch" && !draft.title.trim()) update("title", "{{item.title}}");
         }}
       />
-      {draft.sourceKind === "issues" && (
+      {draft.sourceKind === "watch" && (
         <>
-          <Field
-            label="Statuses that opt an issue in"
-            error={err("sourceStatuses")}
-            hint="Issue status or board column, such as Todo"
-          >
-            {(p) => (
-              <TextInput
-                {...p}
-                value={draft.sourceStatuses}
-                onChange={(e) => update("sourceStatuses", e.target.value)}
-                placeholder="Todo, Ready"
-                autoComplete="off"
+          <fieldset className="flex min-w-0 flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">Watch for</legend>
+            <Checkbox
+              label="Issues"
+              checked={draft.sourceIssues}
+              onChange={(v) => update("sourceIssues", v)}
+            />
+            <Checkbox
+              label="My open pull requests"
+              checked={draft.sourceBranches}
+              onChange={(v) => update("sourceBranches", v)}
+              description={BRANCHES_HINT}
+            />
+            {err("sourceIssues") && <FieldError>{err("sourceIssues")}</FieldError>}
+          </fieldset>
+          {draft.sourceIssues && (
+            <>
+              <Field
+                label="Statuses that opt an issue in"
+                optional
+                error={err("sourceStatuses")}
+                hint="Issue status or board column, such as Todo. Leave empty to use assignment or labels."
+              >
+                {(p) => (
+                  <TextInput
+                    {...p}
+                    value={draft.sourceStatuses}
+                    onChange={(e) => update("sourceStatuses", e.target.value)}
+                    placeholder="For example Todo, Ready"
+                    autoComplete="off"
+                  />
+                )}
+              </Field>
+              <SwitchRow
+                label="Also issues assigned to me"
+                checked={draft.sourceAssigned}
+                onChange={(v) => update("sourceAssigned", v)}
               />
-            )}
-          </Field>
-          <SwitchRow
-            label="Also issues assigned to me"
-            checked={draft.sourceAssigned}
-            onChange={(v) => update("sourceAssigned", v)}
-          />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="Required labels"
-              optional
-              error={err("sourceLabels")}
-              hint="Separate with commas; an issue needs one of them."
-            >
-              {(p) => (
-                <TextInput
-                  {...p}
-                  value={draft.sourceLabels}
-                  onChange={(e) => update("sourceLabels", e.target.value)}
-                  autoComplete="off"
-                  autoCapitalize="off"
-                />
-              )}
-            </Field>
-            <Field
-              label="Skip labels"
-              optional
-              error={err("sourceSkipLabels")}
-              hint="Separate with commas; an issue with one of them is held."
-            >
-              {(p) => (
-                <TextInput
-                  {...p}
-                  value={draft.sourceSkipLabels}
-                  onChange={(e) => update("sourceSkipLabels", e.target.value)}
-                  autoComplete="off"
-                  autoCapitalize="off"
-                />
-              )}
-            </Field>
-          </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Required labels"
+                  optional
+                  error={err("sourceLabels")}
+                  hint="Separate with commas; an issue needs one of them."
+                >
+                  {(p) => (
+                    <TextInput
+                      {...p}
+                      value={draft.sourceLabels}
+                      onChange={(e) => update("sourceLabels", e.target.value)}
+                      autoComplete="off"
+                      autoCapitalize="off"
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Skip labels"
+                  optional
+                  error={err("sourceSkipLabels")}
+                  hint="Separate with commas; an issue with one of them is held."
+                >
+                  {(p) => (
+                    <TextInput
+                      {...p}
+                      value={draft.sourceSkipLabels}
+                      onChange={(e) => update("sourceSkipLabels", e.target.value)}
+                      autoComplete="off"
+                      autoCapitalize="off"
+                    />
+                  )}
+                </Field>
+              </div>
+              <Field
+                label="Start with"
+                error={err("sourceSince")}
+                hint={SINCE_OPTIONS.find((o) => o.value === draft.sourceSince)?.hint}
+              >
+                {(p) => (
+                  <Select
+                    {...p}
+                    value={draft.sourceSince}
+                    onChange={(e) =>
+                      update("sourceSince", e.target.value as AutomationDraft["sourceSince"])
+                    }
+                  >
+                    {SINCE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            </>
+          )}
           <Field label="Check every (minutes)" error={err("pollMinutes")} hint="5–1440">
             {(p) => (
               <TextInput
@@ -885,6 +942,75 @@ function SourceSection({ draft, update, err }: SectionProps) {
           </Field>
         </>
       )}
+    </Card>
+  );
+}
+
+/** The steps it waits for your go-ahead before, one checkbox for each that applies. */
+function GatesSection({ draft, update }: Omit<SectionProps, "err">) {
+  const stages = applicableStages(draft.recipeKind, draft.deliver);
+  return (
+    <Card stack title="Ask me before" description={GATES_HINT}>
+      <fieldset className="flex min-w-0 flex-col gap-2">
+        <legend className="sr-only">Ask me before</legend>
+        {stages.map((stage) => (
+          <Checkbox
+            key={stage}
+            label={GATE_CHECKBOX_LABELS[stage]}
+            checked={draft.askStages.includes(stage)}
+            onChange={(v) =>
+              update(
+                "askStages",
+                v
+                  ? [...draft.askStages.filter((x) => x !== stage), stage]
+                  : draft.askStages.filter((x) => x !== stage),
+              )
+            }
+          />
+        ))}
+      </fieldset>
+    </Card>
+  );
+}
+
+/** What it does by itself when its base moves or its checks fail. */
+function ReactionsSection({ draft, update }: Omit<SectionProps, "err">) {
+  return (
+    <Card stack title="When things change">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="The base branch moves">
+          {(p) => (
+            <Select
+              {...p}
+              value={draft.baseMoved}
+              onChange={(e) => update("baseMoved", e.target.value as AutomationDraft["baseMoved"])}
+            >
+              {BASE_MOVED_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Its checks fail">
+          {(p) => (
+            <Select
+              {...p}
+              value={draft.checksFailed}
+              onChange={(e) =>
+                update("checksFailed", e.target.value as AutomationDraft["checksFailed"])
+              }
+            >
+              {CHECKS_FAILED_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
     </Card>
   );
 }

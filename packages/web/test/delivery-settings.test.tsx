@@ -88,6 +88,7 @@ const profile = (patch: Partial<ProjectDelivery> = {}): ProjectDelivery => ({
   draft: true,
   previewUrl: null,
   protectedPaths: [],
+  refreshEveryHours: 6,
   ...patch,
 });
 
@@ -120,6 +121,27 @@ describe("DeliveryFields", () => {
     expect(screen.getByText("Start the preview URL with https:// or http://.")).toBeTruthy();
   });
 
+  it("asks how often to update from the base unless the project only plans", () => {
+    render(<Harness />);
+    const hours = screen.getByLabelText(/Update from the base at most every/) as HTMLInputElement;
+    expect(hours.value).toBe("6");
+    expect(hours.min).toBe("1");
+    expect(hours.max).toBe("168");
+    expect(screen.getByText("Sooner when a conflict is predicted.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Unattended work may"), { target: { value: "plan" } });
+    expect(screen.queryByLabelText(/Update from the base at most every/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Unattended work may"), { target: { value: "pr" } });
+    expect(screen.getByLabelText(/Update from the base at most every/)).toBeTruthy();
+  });
+
+  it.each(["0", "169", "", "2.5"])("flags %j hours between updates", (hours) => {
+    const draft = { ...deliveryDraft(profile()), refreshEveryHours: hours };
+    expect(deliveryProblems(draft).refreshEveryHours).toBe(
+      "Use a whole number of hours from 1 to 168.",
+    );
+    expect(deliveryProblems({ ...draft, ceiling: "plan" })).toEqual({});
+  });
+
   it("converts a draft back to a profile", () => {
     const draft = deliveryDraft(
       profile({
@@ -135,6 +157,7 @@ describe("DeliveryFields", () => {
         base: " ",
         branchTemplate: " {slug} ",
         protectedPaths: "x\n\n y ",
+        refreshEveryHours: " 12 ",
       }),
     ).toEqual(
       profile({
@@ -142,6 +165,7 @@ describe("DeliveryFields", () => {
         branchTemplate: "{slug}",
         previewUrl: "https://{slug}.example.com",
         protectedPaths: ["x", "y"],
+        refreshEveryHours: 12,
       }),
     );
   });
@@ -169,6 +193,27 @@ describe("Settings › project: Unattended work", () => {
       url: "/api/projects/alpha",
       body: { delivery: profile({ ceiling: "push", base: "develop" }) },
     });
+  });
+
+  it("saves how often a branch is updated from its base", async () => {
+    mount();
+    const card = within(await screen.findByTestId("project-delivery"));
+    fireEvent.change(card.getByLabelText(/Update from the base at most every/), {
+      target: { value: "24" },
+    });
+    fireEvent.click(card.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]!.body).toEqual({ delivery: profile({ refreshEveryHours: 24 }) });
+  });
+
+  it("does not send a profile with hours out of range", () => {
+    mount();
+    const card = within(screen.getByTestId("project-delivery"));
+    fireEvent.change(card.getByLabelText(/Update from the base at most every/), {
+      target: { value: "500" },
+    });
+    fireEvent.click(card.getByRole("button", { name: "Save" }));
+    expect(patches()).toEqual([]);
   });
 
   it("does not send a profile with a bad branch name", () => {
