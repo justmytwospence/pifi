@@ -5,7 +5,7 @@ import { Button, type ButtonVariant } from "../../components/ui/Button";
 import { toast } from "../../components/ui/Toast";
 import { formatTime } from "../../lib/time";
 import { errorMessage } from "../../sync/api";
-import { answerDecision, isSnoozed, refreshDecisions } from "./useDecisions";
+import { answerDecision, isSnoozed } from "./useDecisions";
 
 const SNOOZE_OPTIONS = [
   { hours: 1, label: "1 hour" },
@@ -67,9 +67,8 @@ export function DecisionCard({
       setSnoozing(null);
       onAnswered?.(updated);
     } catch (e) {
-      if ((e as { status?: number } | null)?.status === 409) {
-        void refreshDecisions();
-      } else {
+      // Already answered elsewhere: answerDecision hid it and reloads the list.
+      if ((e as { status?: number } | null)?.status !== 409) {
         const message = errorMessage(e);
         setError(message);
         toast.error(message);

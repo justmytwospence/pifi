@@ -1,10 +1,23 @@
 // @vitest-environment happy-dom
 import type { DecisionRequest } from "@pifi/protocol";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DecisionCard } from "../src/features/decisions/DecisionCard";
-import { resetDecisions } from "../src/features/decisions/useDecisions";
+import {
+  answerDecision,
+  refreshDecisions,
+  resetDecisions,
+  useOpenDecisions,
+} from "../src/features/decisions/useDecisions";
 
 const iso = "2026-11-02T10:00:00.000Z";
 
@@ -126,5 +139,106 @@ describe("DecisionCard", () => {
     fireEvent.click(screen.getByTestId("decision-choice-no"));
     expect((await screen.findByRole("alert")).textContent).toBe("Boom");
     expect((screen.getByTestId("decision-choice-no") as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("useOpenDecisions after an answer", () => {
+  /** Lists answer `open` until released; later lists answer `after`. */
+  function slowPoll(after: () => DecisionRequest[]) {
+    const gate: { release: (() => void) | null } = { release: null };
+    let polls = 0;
+    fetcher.mockImplementation(async (_url, init) => {
+      if (init?.method === "POST") return Response.json(decision({ state: "answered" }));
+      polls++;
+      if (polls === 2) {
+        await new Promise<void>((r) => {
+          gate.release = r;
+        });
+        return Response.json({ decisions: [decision()] });
+      }
+      return Response.json({ decisions: polls === 1 ? [decision()] : after() });
+    });
+    return gate;
+  }
+
+  it("drops a poll that was in flight when the answer landed", async () => {
+    const gate = slowPoll(() => []);
+    const { result } = renderHook(() => useOpenDecisions());
+    await waitFor(() => expect(result.current.decisions).toHaveLength(1));
+    const slow = refreshDecisions();
+    await waitFor(() => expect(gate.release).not.toBeNull());
+    await act(async () => {
+      await answerDecision("dec_1", { choice: "ship" });
+    });
+    expect(result.current.decisions).toHaveLength(0);
+    await act(async () => {
+      gate.release?.();
+      await slow;
+    });
+    expect(result.current.decisions).toHaveLength(0);
+    // The answer reloaded with a request of its own instead of waiting on the stale one.
+    expect(
+      fetcher.mock.calls.filter(([u]) => String(u).startsWith("/api/decisions?")),
+    ).toHaveLength(3);
+  });
+
+  it("keeps an answered request hidden while a later list still has it open", async () => {
+    // What each list answers, in order: before the answer, a lagging read, then gone.
+    const lists = [[decision()], [decision()], [], [decision()]];
+    fetcher.mockImplementation(async (_url, init) =>
+      init?.method === "POST"
+        ? Response.json(decision({ state: "answered" }))
+        : Response.json({ decisions: lists.shift() ?? [] }),
+    );
+    const { result } = renderHook(() => useOpenDecisions());
+    await waitFor(() => expect(result.current.decisions).toHaveLength(1));
+    await act(async () => {
+      await answerDecision("dec_1", { choice: "ship" });
+      await refreshDecisions();
+    });
+    // The lagging read, after the answer, still lists it open: it stays hidden.
+    expect(lists).toHaveLength(2);
+    expect(result.current.decisions).toHaveLength(0);
+    await act(async () => {
+      await refreshDecisions();
+    });
+    expect(result.current.decisions).toHaveLength(0);
+    // Once a list no longer had it, it is not held back any more.
+    await act(async () => {
+      await refreshDecisions();
+    });
+    expect(result.current.decisions).toHaveLength(1);
+  });
+
+  it("hides a request answered elsewhere (409) and reloads past a stale poll", async () => {
+    const gate: { release: (() => void) | null } = { release: null };
+    let polls = 0;
+    fetcher.mockImplementation(async (_url, init) => {
+      if (init?.method === "POST")
+        return Response.json(
+          { error: { code: "conflict", message: "Already answered" } },
+          { status: 409 },
+        );
+      polls++;
+      if (polls === 2) {
+        await new Promise<void>((r) => {
+          gate.release = r;
+        });
+        return Response.json({ decisions: [decision()] });
+      }
+      return Response.json({ decisions: polls === 1 ? [decision()] : [] });
+    });
+    const { result } = renderHook(() => useOpenDecisions());
+    await waitFor(() => expect(result.current.decisions).toHaveLength(1));
+    const slow = refreshDecisions();
+    await waitFor(() => expect(gate.release).not.toBeNull());
+    await act(async () => {
+      await answerDecision("dec_1", { choice: "ship" }).catch(() => {});
+    });
+    await act(async () => {
+      gate.release?.();
+      await slow;
+    });
+    expect(result.current.decisions).toHaveLength(0);
   });
 });
