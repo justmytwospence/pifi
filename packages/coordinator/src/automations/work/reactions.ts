@@ -431,7 +431,7 @@ export class Reactions {
           return this.waiting(item.id, ev.event, `Next update after ${at} UTC`, next.toISOString());
         }
       }
-      if (core.gated(a, "refresh")) {
+      if (core.gated(a, "refresh") && item.gateStage !== "refresh") {
         core.ask(item, "refresh", {
           body: `Its base, ${ontoOf(item)}, has moved. Update the branch from it and publish it again?`,
           patch: { resumeState: item.state },
@@ -493,6 +493,9 @@ export class Reactions {
     if (!STANDING.includes(item.state) || !item.branch || !onto) return;
     const a = store.automations.require(item.automationId);
     const project = store.projects.require(item.projectId);
+    // One writer per worktree, whoever asked for the update and however long ago.
+    const taken = core.occupied(item);
+    if (taken) return this.waiting(itemId, "base_moved", taken);
     const resume = item.state;
     const branch = item.branch;
     const published = isPublished(item);
@@ -548,6 +551,7 @@ export class Reactions {
         state: resume,
         resumeState: null,
         restoreHead: null,
+        gateStage: null,
         pending: rest,
         ...patch,
       });
@@ -640,10 +644,13 @@ export class Reactions {
       const ended =
         this.item(itemId).state !== "refreshing" ||
         (item.pullRequest !== null && (await this.followPullRequest(this.item(itemId))));
-      if (!ended && !core.mayPublish(item)) {
+      // Someone started working in the worktree while the checks ran: nothing is pushed
+      // from under them.
+      const busy = ended ? null : !core.mayPublish(item) ? NOT_ALLOWED : core.occupied(item);
+      if (busy) {
         await restore();
-        settle({ pending: item.pending });
-        return this.waiting(itemId, "base_moved", NOT_ALLOWED);
+        settle({ pending: item.pending, gateStage: item.gateStage });
+        return this.waiting(itemId, "base_moved", busy);
       }
       if (ended || this.item(itemId).state !== "refreshing") {
         await restore().catch((err) =>
@@ -717,7 +724,14 @@ export class Reactions {
     if (!STANDING.includes(item.state) || !item.branch) return;
     const a = store.automations.require(item.automationId);
     store.setSetting(fixKey(itemId), info);
-    if (!pastGate && core.gated(a, "fix")) {
+    // One writer per worktree. A fix that follows an update runs inside it and already holds it.
+    const taken = pastGate || info.base === null ? core.occupied(item) : null;
+    if (taken) {
+      if (info.base !== null) return void (await this.fixFailed(itemId, taken));
+      this.addPending(item, "checks_failed");
+      return this.waiting(itemId, "checks_failed", taken);
+    }
+    if (!pastGate && item.gateStage !== "fix" && core.gated(a, "fix")) {
       core.ask(item, "fix", {
         body: `${info.cause ? `After ${info.cause}, its` : "Its"} checks fail. Let the agent fix them?`,
         patch: { resumeState: item.state },
@@ -757,6 +771,7 @@ export class Reactions {
         state: "running",
         stage: "fix",
         resumeState: cur.resumeState ?? cur.state,
+        gateStage: null,
         // A fix that does not make it is put back: after an update to before the update, else
         // to what is published, so its commits are never published by a later update.
         restoreHead: cur.restoreHead ?? (isPublished(cur) ? cur.head : null),

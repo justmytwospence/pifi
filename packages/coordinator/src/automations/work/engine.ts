@@ -469,9 +469,11 @@ export class AutomationEngine {
       return;
     }
     // Stages on standing work: it stands again, and the stage starts from there.
+    // Your go-ahead is kept as the passed gate: the stage still waits for a free worktree.
     const standing = core.putItem(item, {
       state: item.resumeState ?? standingState(item),
       resumeState: null,
+      gateStage: stage,
     });
     if (stage === "refresh") void this.reactions.refresh(standing.id);
     else {

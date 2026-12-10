@@ -861,6 +861,31 @@ describe("automation items: events and reactions", () => {
     expect(task(h, item.taskId!).state).toBe("canceled");
   });
 
+  it("does not push from under a session that started during the update's checks", async () => {
+    const { h, world } = await setup({ checks: ["pnpm test"] });
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    let release = () => {};
+    world.checksGate = new Promise((r) => {
+      release = r;
+    });
+    await later(h);
+    await until(() => commandsOf(h.host, "checks.run").length > 0, 5000);
+    const { store } = h.t.c;
+    store.putSession({ ...store.sessions.require(item.sessionId!), runtime: "running" });
+    release();
+    const back = await untilItem(h, item.id, (i) => i.state === "pr_open");
+    expect(back).toMatchObject({
+      head: HEAD,
+      pending: [{ event: "base_moved", message: "A session is working in its worktree" }],
+    });
+    expect(world.pushes).toHaveLength(1);
+    expect(world.head).toBe(HEAD);
+  });
+
   it("checks the pull request itself right before it publishes an update", async () => {
     const { h, world } = await setup();
     world.issues = [issue(9)];
@@ -924,8 +949,26 @@ describe("automation items: events and reactions", () => {
     world.heads.main = sha("2");
     await later(h);
     const [next] = await decisions(h);
+    // You answer hours later, with its session at work again: the go-ahead is kept, and the
+    // update still waits for the worktree instead of rebasing under the session.
+    store.putSession({ ...store.sessions.require(session.id), runtime: "running" });
+    const rebases = commandsOf(h.host, "workspace.rebase").length;
     await answer(h, next!.id, { choice: "continue" });
-    await untilItem(h, item.id, (i) => i.head === sha("d") && i.state === "pr_open");
+    await untilItem(h, item.id, (i) => i.state === "pr_open");
+    await later(h);
+    expect(commandsOf(h.host, "workspace.rebase")).toHaveLength(rebases);
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "pr_open",
+      head: HEAD,
+      gateStage: "refresh",
+      pending: [{ event: "base_moved", message: "A session is working in its worktree" }],
+    });
+    expect(await decisions(h)).toEqual([]);
+    store.putSession({ ...store.sessions.require(session.id), runtime: "idle" });
+    await later(h);
+    const done = await untilItem(h, item.id, (i) => i.head === sha("d") && i.state === "pr_open");
+    expect(done.gateStage).toBeNull();
+    expect(await decisions(h)).toEqual([]);
   });
 
   it("has the agent fix checks that fail after an update", async () => {
