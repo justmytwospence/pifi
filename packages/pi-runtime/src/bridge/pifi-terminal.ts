@@ -29,6 +29,7 @@ import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
 import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from "./enroll.js";
 import { freshBridgeCopy, tryBridgeFingerprint } from "./fingerprint.js";
+import { launchEnv } from "./launch-env.js";
 import { LineSplitter } from "./lines.js";
 import { mcpStateReporter } from "./mcp-state.js";
 import { createMessageDelivery } from "./message-delivery.js";
@@ -176,12 +177,16 @@ export default function pifiTerminal(
 ): void | Promise<void> {
   const g = globalThis as any;
   if (g[LOADED]) return;
-  const socketPath = process.env.PIFI_CONTROL_SOCKET;
+  const env = launchEnv();
+  const socketPath = env.PIFI_CONTROL_SOCKET;
   // Inside a holder, only the copy the holder loaded with -e runs (or the fresh copy it hands to).
-  if (socketPath && !opts?.fresh && !isCopy(process.env.PIFI_TERMINAL_EXTENSION)) return;
+  if (socketPath && !opts?.fresh && !isCopy(env.PIFI_TERMINAL_EXTENSION)) return;
   const enrollDir = socketPath
     ? null
-    : enrollRuntimeDir(process.env, process.stdin.isTTY === true && process.stdout.isTTY === true);
+    : enrollRuntimeDir(
+        { ...process.env, ...env },
+        process.stdin.isTTY === true && process.stdout.isTTY === true,
+      );
   if (!socketPath && !enrollDir) return;
   // Node keeps the module Pi first loaded, so a reload hands over to the current build.
   const fresh = opts?.fresh || opts?.stale ? null : freshCopy();
@@ -270,7 +275,7 @@ export default function pifiTerminal(
       // A reload loads the current build (freshFactory), so it picks up PiFi updates.
       freshReload: true,
     }),
-    policyRequired: process.env.PIFI_POLICY_REQUIRED === "1",
+    policyRequired: env.PIFI_POLICY_REQUIRED === "1",
   });
   const removeSnapshot = channel.registerCommand("resources.snapshot", () => {
     if (!ctx) throw new Error("Session is not ready");

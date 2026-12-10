@@ -10,6 +10,7 @@
 import { createConnection, type Socket } from "node:net";
 import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
+import { launchEnv } from "./launch-env.js";
 import { LineSplitter } from "./lines.js";
 import { mcpStateReporter } from "./mcp-state.js";
 import { createMessageDelivery } from "./message-delivery.js";
@@ -31,7 +32,8 @@ export interface BridgeMessage {
 }
 
 export default function pifiBridge(pi: any): void {
-  const socketPath = process.env.PIFI_BRIDGE_SOCKET;
+  const env = launchEnv();
+  const socketPath = env.PIFI_BRIDGE_SOCKET;
   if (!socketPath) return;
 
   let socket: Socket | null = null;
@@ -64,7 +66,7 @@ export default function pifiBridge(pi: any): void {
       toolPolicy,
       resourceSnapshot: snapshotRegistered,
     }),
-    policyRequired: process.env.PIFI_POLICY_REQUIRED === "1",
+    policyRequired: env.PIFI_POLICY_REQUIRED === "1",
   });
   const removeSnapshot = channel.registerCommand("resources.snapshot", () => {
     if (!ctx) throw new Error("Session is not ready");
@@ -72,11 +74,7 @@ export default function pifiBridge(pi: any): void {
   });
   snapshotRegistered = true;
   toolPolicy = installPolicyHooks(pi, channel);
-  registerAgentTools(
-    pi,
-    channel,
-    process.env.PIFI_BRIDGE_TOOLSET === "overseer" ? "overseer" : "worker",
-  );
+  registerAgentTools(pi, channel, env.PIFI_BRIDGE_TOOLSET === "overseer" ? "overseer" : "worker");
   const delivery = createMessageDelivery(pi, {
     channel,
     getContext: () => ctx,
