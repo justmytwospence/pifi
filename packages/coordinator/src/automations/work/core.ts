@@ -111,6 +111,11 @@ export class ItemCore {
     const { store } = this.ctx;
     return store.tx(() => {
       const cur = store.automationItems.get(item.id) ?? item;
+      // An item that ended stays ended: a stage that was still running when its pull request was
+      // merged or closed must not bring it back.
+      if (isTerminal(cur.state) && patch.state !== undefined && !isTerminal(patch.state)) {
+        return cur;
+      }
       const next: AutomationItem = { ...cur, ...patch, updatedAt: store.nowIso() };
       if (isTerminal(next.state)) {
         next.endedAt ??= next.updatedAt;

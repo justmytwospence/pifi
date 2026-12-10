@@ -167,25 +167,47 @@ export class Reactions {
       });
       if (c.state === "fail") item = this.addPending(item, "checks_failed");
     }
-    if (
-      item.pullRequest &&
-      item.branch &&
-      repo.provider.prView &&
-      core.due(item.id, "pr", PR_EVERY_MS)
-    ) {
-      const view = await repo.provider.prView(repo.connectionId, {
-        repository: repo.repository,
-        branch: item.branch,
-      });
-      const state = view.snapshot.pullRequest?.state;
-      if (state === "MERGED") await this.landed(item);
-      else if (state === "CLOSED") {
-        core.putItem(item, { state: "rejected" });
-        if (task && task.state !== "done" && task.state !== "canceled") {
-          await applyMove(this.ctx, task.id, "canceled", { confirm: true });
-        }
-      }
+    if (item.pullRequest && item.branch && core.due(item.id, "pr", PR_EVERY_MS)) {
+      await this.followPullRequest(item);
     }
+  }
+
+  /**
+   * The state of an item's own pull request now (null: not known). The pull request is found by
+   * its branch and must be the item's by number: another one on a branch of the same name (a
+   * fork's, an older closed one) says nothing about this item.
+   */
+  private async pullRequestNow(
+    item: AutomationItem,
+  ): Promise<{ state: "OPEN" | "MERGED" | "CLOSED"; base: string } | null> {
+    const repo = this.core.repository(this.ctx.store.projects.get(item.projectId));
+    if (!repo?.provider.prView || !item.pullRequest || !item.branch) return null;
+    const view = await repo.provider.prView(repo.connectionId, {
+      repository: repo.repository,
+      branch: item.branch,
+    });
+    const pr = view.snapshot.pullRequest;
+    if (!pr || (pr.number !== undefined && pr.number !== item.pullRequest.number)) return null;
+    return { state: pr.state, base: pr.baseRefName };
+  }
+
+  /** End an item whose pull request was merged or closed. Returns whether it ended. */
+  private async followPullRequest(item: AutomationItem): Promise<boolean> {
+    const { store } = this.ctx;
+    const pr = await this.pullRequestNow(item);
+    if (pr?.state === "MERGED") {
+      await this.landed(item);
+      return true;
+    }
+    if (pr?.state === "CLOSED") {
+      this.core.putItem(item, { state: "rejected" });
+      const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
+      if (task && task.state !== "done" && task.state !== "canceled") {
+        await applyMove(this.ctx, task.id, "canceled", { confirm: true });
+      }
+      return true;
+    }
+    return false;
   }
 
   /** An item's work is in its base: it is finished, and what was stacked on it moves down. */
@@ -513,14 +535,18 @@ export class Reactions {
     );
     const rest = item.pending.filter((p) => p.event !== "base_moved");
     /** Back to where it stood, with what the update found. */
-    const settle = (patch: Partial<AutomationItem>) =>
-      core.putItem(this.item(itemId), {
+    const settle = (patch: Partial<AutomationItem>) => {
+      const cur = this.item(itemId);
+      // It ended meanwhile (its pull request was merged or closed): nothing is written back.
+      if (cur.state !== "refreshing") return cur;
+      return core.putItem(cur, {
         state: resume,
         resumeState: null,
         restoreHead: null,
         pending: rest,
         ...patch,
       });
+    };
     const block = (code: ItemBlockCode, message: string, files: string[] = []) => {
       store.setSetting(settledKey(itemId), { tip: result.base, head: item.head } satisfies Settled);
       settle({ blocked: { code, message: message.slice(0, 300), files: files.slice(0, 50) } });
@@ -546,9 +572,20 @@ export class Reactions {
     };
     const asideNote = `Follows the local ${onto}, which differs from the remote`;
     const note = aside ? (item.note ?? asideNote) : item.note === asideNote ? null : item.note;
-    if (result.landed && !item.pullRequest) {
-      settle({ baseHead: result.base });
-      return this.landed(this.item(itemId));
+    if (result.landed) {
+      // Everything it has is already in its base. Without a pull request that is landing. With
+      // one, the pull request says so itself; a branch reduced to its base is never pushed over it.
+      if (result.status === "rebased") await restore();
+      if (!item.pullRequest) {
+        settle({ baseHead: result.base });
+        return this.landed(this.item(itemId));
+      }
+      if (await this.followPullRequest(this.item(itemId))) return;
+      store.setSetting(settledKey(itemId), { tip: result.base, head: item.head } satisfies Settled);
+      settle({
+        note: `Its commits are already in ${onto}: close its pull request if it has landed`,
+      });
+      return;
     }
     const updated = { blocked: null, baseHead: result.base, refreshedAt: store.nowIso(), note };
     if (result.status === "current") {
@@ -586,6 +623,16 @@ export class Reactions {
       }
     }
     if (published) {
+      // The checks may have run for a long time: publish only what is still open and waiting.
+      const ended =
+        this.item(itemId).state !== "refreshing" ||
+        (item.pullRequest !== null && (await this.followPullRequest(this.item(itemId))));
+      if (ended || this.item(itemId).state !== "refreshing") {
+        await restore().catch((err) =>
+          this.ctx.log.warn({ err: String(err), itemId }, "automation item restore failed"),
+        );
+        return;
+      }
       try {
         await hostHub.request(
           hostId,

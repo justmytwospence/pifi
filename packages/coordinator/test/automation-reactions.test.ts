@@ -62,6 +62,13 @@ interface World {
   pushes: { branch: string; lease?: string | undefined }[];
   retargets: { number: number; base: string }[];
   head: string;
+  /** Holds the project's checks on the host until it resolves. */
+  checksGate: Promise<void> | null;
+  /** The pull request `prView` finds on a branch: its number (default: the item's own). */
+  prNumber: number | null;
+  prBase: string;
+  /** Runs when the host has rebased (something that happens during an update). */
+  onRebase: (() => void) | null;
 }
 
 async function setup(opts: { checks?: string[] } = {}) {
@@ -77,6 +84,10 @@ async function setup(opts: { checks?: string[] } = {}) {
     pushes: [],
     retargets: [],
     head: HEAD,
+    checksGate: null,
+    prNumber: null,
+    prBase: "main",
+    onRebase: null,
   };
   let prs = 40;
   const provider = new FakeRepositoryProvider(
@@ -115,7 +126,14 @@ async function setup(opts: { checks?: string[] } = {}) {
       prView: (_c, input) =>
         ({
           github: { available: true, reason: null },
-          snapshot: { branch: input.branch, pullRequest: { state: world.prState } },
+          snapshot: {
+            branch: input.branch,
+            pullRequest: {
+              state: world.prState,
+              baseRefName: world.prBase,
+              ...(world.prNumber === null ? {} : { number: world.prNumber }),
+            },
+          },
         }) as never,
     },
   );
@@ -142,7 +160,11 @@ async function setup(opts: { checks?: string[] } = {}) {
     automationEnabled: true,
     delivery: { ceiling: "pr" },
   });
-  h.override = (cmd: HostCommand) => {
+  h.override = async (cmd: HostCommand) => {
+    if (cmd.type === "checks.run" && world.checksGate) {
+      await world.checksGate;
+      return undefined;
+    }
     if (cmd.type === "workspace.status") {
       return {
         path: cmd.path,
@@ -163,6 +185,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     if (cmd.type === "workspace.rebase") {
       const r = { before: world.head, head: world.head, files: [], landed: false, ...world.rebase };
       if (r.status === "rebased") world.head = r.head as string;
+      world.onRebase?.();
       return r;
     }
     if (cmd.type === "workspace.restore") {
@@ -548,6 +571,64 @@ describe("automation items: events and reactions", () => {
     await later(h);
     expect(commandsOf(h.host, "workspace.rebase")).toHaveLength(calls);
     expect(itemOf(h, item.id).pending).toEqual([]);
+  });
+
+  it("does not push or come back when its pull request ends during an update", async () => {
+    const { h, world } = await setup({ checks: ["pnpm test"] });
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    let release = () => {};
+    world.checksGate = new Promise((r) => {
+      release = r;
+    });
+    await later(h);
+    await untilItem(h, item.id, (i) => i.state === "refreshing");
+    await until(() => commandsOf(h.host, "checks.run").length > 0, 5000);
+    // You close the pull request while the project's checks still run.
+    world.prState = "CLOSED";
+    await later(h, 16 * MIN);
+    expect(itemOf(h, item.id).state).toBe("rejected");
+    release();
+    await until(() => commandsOf(h.host, "workspace.restore").length > 0, 5000);
+    expect(commandsOf(h.host, "workspace.restore").at(-1)).toMatchObject({ to: HEAD });
+    await later(h);
+    expect(world.pushes).toHaveLength(1);
+    expect(itemOf(h, item.id)).toMatchObject({ state: "rejected", head: HEAD });
+    expect(task(h, item.taskId!).state).toBe("canceled");
+  });
+
+  it("checks the pull request itself right before it publishes an update", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    // Merged a moment ago: the 15-minute poll has not seen it, the update would push over it.
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    world.onRebase = () => {
+      world.prState = "MERGED";
+    };
+    await later(h);
+    await untilItem(h, item.id, (i) => i.state === "merged");
+    expect(world.pushes).toHaveLength(1);
+    expect(commandsOf(h.host, "workspace.restore")).toHaveLength(1);
+  });
+
+  it("ignores another pull request on a branch of the same name", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    world.prNumber = 7;
+    world.prState = "CLOSED";
+    await later(h, 16 * MIN);
+    expect(itemOf(h, item.id).state).toBe("pr_open");
+    world.prNumber = item.pullRequest!.number;
+    await later(h, 16 * MIN);
+    expect(itemOf(h, item.id).state).toBe("rejected");
   });
 
   it("waits while someone is in the worktree, and asks first when told to", async () => {
