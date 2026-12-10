@@ -1048,7 +1048,8 @@ describe("message and inbox integration", () => {
     installMessages();
     const subscribe = vi.fn(() => "sub_1");
     let supported = true;
-    options.replyReturn = { supported: () => supported, subscribe };
+    let connected = true;
+    options.replyReturn = { supported: () => supported, connected: () => connected, subscribe };
     store.putSession({
       ...store.sessions.require("ses_target"),
       runtime: "idle",
@@ -1088,6 +1089,20 @@ describe("message and inbox integration", () => {
       error: { code: "unsupported_capability" },
     });
     expect(options.messages!.send).toHaveBeenCalledTimes(2);
+    // An offline host is not an old one: the error is transient, so a retry can succeed.
+    connected = false;
+    expect(await send("m3b", { awaitReply: true })).toMatchObject({
+      ok: false,
+      error: { code: "host_unreachable" },
+    });
+    connected = true;
+    supported = true;
+    expect(await send("m3b", { awaitReply: true })).toMatchObject({
+      ok: true,
+      result: { replyReturns: true },
+    });
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    supported = false;
     // Not its child and no host support: an ordinary message.
     expect(await send("m4")).toMatchObject({ ok: true, result: { replyReturns: false } });
     // A stopped recipient cannot answer: the message is still sent, but nothing waits on it.
@@ -1101,7 +1116,7 @@ describe("message and inbox integration", () => {
       ok: false,
       error: { code: "invalid_request" },
     });
-    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(2);
   });
 
   it("starts a session through the spawn handler with the caller's causal depth", async () => {

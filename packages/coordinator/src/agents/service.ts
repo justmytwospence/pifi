@@ -160,7 +160,10 @@ export interface AgentServiceOptions {
   stopStarted?: (caller: Session, args: StopAgentSession) => unknown;
   /** Reply return for awaited messages. */
   replyReturn?: {
+    /** The host is connected and returns replies. */
     supported(hostId: string): boolean;
+    /** The host is connected (an offline host's support is unknown until it is back). */
+    connected(hostId: string): boolean;
     subscribe(input: SessionSubscriptionInput): string;
   };
   policyRequest?: (
@@ -845,6 +848,13 @@ export class AgentService {
     const own = target.startedBy?.kind === "session" && target.startedBy.sessionId === caller.id;
     const supported = this.options.replyReturn?.supported(target.hostId) === true;
     if (input.awaitReply === true && !supported) {
+      // Transient, so the receipt is not stored: the same call works once the host is back.
+      if (this.options.replyReturn && !this.options.replyReturn.connected(target.hostId)) {
+        throw new PiFiError(
+          "host_unreachable",
+          "The recipient's host is offline, so no reply can be awaited now. Try again later, or send without awaitReply (it is delivered when the host is back).",
+        );
+      }
       throw new PiFiError(
         "unsupported_capability",
         "The recipient's host cannot return replies yet; update its PiFi.",

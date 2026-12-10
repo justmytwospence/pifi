@@ -159,6 +159,7 @@ export function installBuiltins(
     stopStarted: (caller, args) => stopStartedSession(ctx, caller, args),
     replyReturn: {
       supported: (hostId) => ctx.hostHub.supportsSessionSpawn(hostId),
+      connected: (hostId) => ctx.hostHub.isConnected(hostId),
       subscribe: (input) => subscribeToSession(ctx.store, input),
     },
     onUnbind: (sessionId, runtimeId) => policies.cancelForSession(sessionId, runtimeId),
