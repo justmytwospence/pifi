@@ -951,6 +951,39 @@ export function presetDraft(preset: Preset, base: AutomationDraft): AutomationDr
   }
 }
 
+/**
+ * The draft a new automation opens with: the unsaved one stored in this tab (`raw`, JSON) over
+ * the defaults, then a chosen preset over that. A preset sets only its own fields, and keeps a
+ * name the user already typed.
+ */
+export function newDraft(
+  base: AutomationDraft,
+  raw: string | null,
+  preset: string | null,
+): AutomationDraft {
+  const draft = restoreDraft(base, raw);
+  if (!isPreset(preset)) return draft;
+  const next = presetDraft(preset, draft);
+  return draft.name.trim() ? { ...next, name: draft.name } : next;
+}
+
+function restoreDraft(base: AutomationDraft, raw: string | null): AutomationDraft {
+  if (!raw) return base;
+  try {
+    const saved = JSON.parse(raw) as Partial<AutomationDraft> | null;
+    if (!saved || typeof saved !== "object") return base;
+    // A draft stored by an older web app lacks the newer fields: the defaults fill them.
+    return {
+      ...base,
+      ...saved,
+      filters: Array.isArray(saved.filters) ? saved.filters : [],
+      targetProjectIds: Array.isArray(saved.targetProjectIds) ? saved.targetProjectIds : [],
+    };
+  } catch {
+    return base;
+  }
+}
+
 function reactionDraft(
   deliver: AutomationDeliver,
 ): Pick<AutomationDraft, "baseMoved" | "checksFailed"> {

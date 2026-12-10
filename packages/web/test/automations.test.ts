@@ -15,6 +15,7 @@ import {
   isoToLocalInput,
   localInputToIso,
   mergeOccurrences,
+  newDraft,
   normalizeHistory,
   PRESETS,
   presetDraft,
@@ -308,6 +309,22 @@ describe("automation work drafts", () => {
     const back = draftFromAutomation(stored(parsed), { timezone: "UTC" });
     expect(pick(back)).toEqual(pick(draft));
     expect(draftFromAutomation(parsed, { timezone: "UTC" })).toEqual(back);
+  });
+
+  it("applies a preset over the unsaved draft, keeping what the preset does not set", () => {
+    const typed = { ...base, name: "My night run", objective: "Fix what is asked", hostId: "h1" };
+    const draft = newDraft(base, JSON.stringify(typed), "issues-overnight");
+    expect(draft.name).toBe("My night run");
+    expect(draft.objective).toBe("Fix what is asked");
+    expect(draft.hostId).toBe("h1");
+    expect(draft.deliver).toBe("pr");
+    expect(draft.activeHours).toBe(true);
+    // Nothing typed yet: the preset's name, as before.
+    expect(newDraft(base, JSON.stringify(base), "issues-overnight").name).toBe("Overnight issues");
+    expect(newDraft(base, null, "issues-now")).toEqual(presetDraft("issues-now", base));
+    // Without a preset the stored draft comes back; unreadable storage gives the defaults.
+    expect(newDraft(base, JSON.stringify(typed), null)).toEqual(typed);
+    expect(newDraft(base, "{", null)).toEqual(base);
   });
 
   it("sends a draft's limits as numbers and the hours as a window", () => {

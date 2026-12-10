@@ -68,14 +68,13 @@ import {
   GATE_CHECKBOX_LABELS,
   GATES_HINT,
   ITEM_TEMPLATE_VARIABLES,
-  isPreset,
   itemTitleImplied,
   localInputToIso,
   localTimezone,
   MISSED_OPTIONS,
   MODE_OPTIONS,
+  newDraft,
   OVERLAP_OPTIONS,
-  presetDraft,
   RECIPE_OPTIONS,
   SINCE_OPTIONS,
   SOURCE_OPTIONS,
@@ -167,23 +166,13 @@ function AutomationRoute({ automationId }: { automationId: string }) {
 /* ------------------------------------------------------------------ */
 
 function loadNewDraft(projectId: string | undefined, preset: string | null): AutomationDraft {
-  const base = emptyDraft({ projectId, timezone: localTimezone() });
-  if (isPreset(preset)) return presetDraft(preset, base);
+  let raw: string | null = null;
   try {
-    const raw = sessionStorage.getItem(DRAFT_KEY);
-    if (!raw) return base;
-    const saved = JSON.parse(raw) as Partial<AutomationDraft>;
-    if (!saved || typeof saved !== "object") return base;
-    // A draft stored by an older web app lacks the newer fields: the defaults fill them.
-    return {
-      ...base,
-      ...saved,
-      filters: Array.isArray(saved.filters) ? saved.filters : [],
-      targetProjectIds: Array.isArray(saved.targetProjectIds) ? saved.targetProjectIds : [],
-    };
+    raw = sessionStorage.getItem(DRAFT_KEY);
   } catch {
-    return base;
+    // Storage unavailable: start from the defaults.
   }
+  return newDraft(emptyDraft({ projectId, timezone: localTimezone() }), raw, preset);
 }
 
 function saveNewDraft(draft: AutomationDraft | null) {
