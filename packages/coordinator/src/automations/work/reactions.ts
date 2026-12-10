@@ -409,29 +409,49 @@ export class Reactions {
     }
   }
 
-  /** Answer an item's first pending event with its reaction's stage, if its workspace is free. */
+  /**
+   * Answer an item's pending events, oldest first. One that only waits (for the project's update
+   * interval, say) does not hold up the next; the first that starts something ends the round.
+   */
   private async react(item: AutomationItem, tip: string | null): Promise<void> {
+    for (const ev of item.pending) {
+      const cur = this.ctx.store.automationItems.get(item.id);
+      const still = cur?.pending.find((p) => p.event === ev.event);
+      if (!cur || !still || !STANDING.includes(cur.state) || this.working.has(item.id)) return;
+      if (await this.reactTo(cur, still, tip)) return;
+    }
+  }
+
+  /** Answer one event. Returns false when it only waits. */
+  private async reactTo(
+    item: AutomationItem,
+    ev: AutomationItem["pending"][number],
+    tip: string | null,
+  ): Promise<boolean> {
     const { store } = this.ctx;
     const { core } = this;
-    const ev = item.pending[0];
-    if (!ev || this.working.has(item.id)) return;
+    const wait = (message: string, until: string | null = null) => {
+      this.waiting(item.id, ev.event, message, until);
+      return false;
+    };
     const a = store.automations.get(item.automationId);
     const project = store.projects.get(item.projectId);
-    if (!a?.enabled || !project) return;
+    if (!a?.enabled || !project) return true;
     const reactions = automationWork(a).reactions;
     const rest = item.pending.filter((p) => p.event !== ev.event);
     // Both answers end in a push of published work: not while the project forbids publishing.
-    if (isPublished(item) && !core.mayPublish(item)) {
-      return this.waiting(item.id, ev.event, NOT_ALLOWED);
-    }
+    if (isPublished(item) && !core.mayPublish(item)) return wait(NOT_ALLOWED);
     if (ev.event === "base_moved") {
-      if (reactions.baseMoved === "off") return void core.putItem(item, { pending: rest });
+      if (reactions.baseMoved === "off") {
+        core.putItem(item, { pending: rest });
+        return true;
+      }
       const parent = item.parent?.itemId ? store.automationItems.get(item.parent.itemId) : null;
       if (parent?.state === "refreshing" || parent?.pending.some((p) => p.event === ev.event)) {
-        return this.waiting(item.id, ev.event, "Waiting for the work it is stacked on");
+        return wait("Waiting for the work it is stacked on");
       }
       const busy = core.occupied(item);
-      if (busy) return this.waiting(item.id, ev.event, busy);
+      if (busy) return wait(busy);
       // A base that moves all day is followed at the project's pace; a stack follows at once.
       const every = deliveryOf(project).refreshEveryHours * 3_600_000;
       const last = item.refreshedAt ? Date.parse(item.refreshedAt) : null;
@@ -440,7 +460,7 @@ export class Reactions {
           // The time is also given as an instant: a reader shows it in its own time zone.
           const next = new Date(last + every);
           const at = dateTimeIn(next, "UTC").time;
-          return this.waiting(item.id, ev.event, `Next update after ${at} UTC`, next.toISOString());
+          return wait(`Next update after ${at} UTC`, next.toISOString());
         }
       }
       if (core.gated(a, "refresh") && item.gateStage !== "refresh") {
@@ -449,13 +469,11 @@ export class Reactions {
           patch: { resumeState: item.state },
           data: { tip },
         });
-        return;
+        return true;
       }
-      if (this.working.size >= MAX_UPDATES) {
-        return this.waiting(item.id, ev.event, "Waiting for another update to finish");
-      }
+      if (this.working.size >= MAX_UPDATES) return wait("Waiting for another update to finish");
       void this.refresh(item.id);
-      return;
+      return true;
     }
     const exhausted = item.fixes >= MAX_FIXES;
     if (reactions.checksFailed === "off" || exhausted) {
@@ -467,10 +485,10 @@ export class Reactions {
           files: [],
         },
       });
-      return;
+      return true;
     }
     const busy = core.occupied(item) ?? this.hooks.pace(a);
-    if (busy) return this.waiting(item.id, ev.event, busy);
+    if (busy) return wait(busy);
     const c = item.checks;
     void this.startFix(item.id, {
       cause: null,
@@ -480,6 +498,7 @@ export class Reactions {
       base: null,
       lease: null,
     });
+    return true;
   }
 
   // ---- the refresh stage -----------------------------------------------------------------

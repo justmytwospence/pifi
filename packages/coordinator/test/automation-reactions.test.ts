@@ -1149,6 +1149,27 @@ describe("automation items: events and reactions", () => {
     expect(world.pushes).toHaveLength(1);
   });
 
+  it("fixes failing checks while an update waits for the project's interval", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 1);
+    world.heads = { main: sha("1"), "1-issue-1": HEAD };
+    world.rebase = { status: "current", base: sha("1") };
+    await later(h);
+    await untilItem(h, item.id, (i) => i.baseHead === sha("1"));
+    // The base moves again inside the interval (the update waits), then the checks fail.
+    world.heads.main = sha("2");
+    world.conflicts = [];
+    await later(h);
+    expect(itemOf(h, item.id).pending).toMatchObject([{ event: "base_moved" }]);
+    world.checks = "fail";
+    h.t.c.store.setSetting(`automationChecked:checks:${item.id}`, null);
+    await later(h);
+    const fixing = await untilItem(h, item.id, (i) => i.stage === "fix" && i.state === "running");
+    expect(fixing.pending).toMatchObject([{ event: "base_moved" }]);
+  });
+
   it("fixes red checks on the pushed commit, or flags them when told not to", async () => {
     const { h, world } = await setup();
     world.issues = [issue(1), issue(2)];
