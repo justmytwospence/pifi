@@ -547,42 +547,50 @@ describe("automation items: cursor, gates and grouping", () => {
   it("combines issues the plan proposes, or that you choose", async () => {
     const { h, world } = await setup();
     await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 1 });
-    world.issues = [issue(1), issue(2), issue(3), issue(4)];
+    world.issues = [issue(1), issue(2), issue(3), issue(4), issue(5)];
     const a = await automation(h, { limits: { maxConcurrent: 1 }, deliver: "commit" });
     await engine(h).tick();
     const one = byNumber(h, a.id, 1)!;
     await untilRun(h, one.taskId!, "running");
     expect(task(h, one.taskId!).objective).toContain("- #2 Issue 2");
-    review(h, one.taskId!, "Plan\nPIFI_COMBINE: #2 #9 same module\nPIFI_OUTCOME: ready");
+    const combine = (from: string) =>
+      h.t.admin("POST", `/api/automations/items/${one.id}/combine`, { from });
+    // Not by hand while its plan is being written: that plan would not cover the new issue.
+    const live = await combine(byNumber(h, a.id, 4)!.id);
+    expect(live.status).toBe(400);
+    expect(live.body.error.message).toMatch(/being written/);
+    expect(byNumber(h, a.id, 4)).toBeTruthy();
+    review(h, one.taskId!, "Plan\nPIFI_COMBINE: #2 #3 #9 same module\nPIFI_OUTCOME: ready");
     const gated = itemOf(h, one.id);
     expect(gated).toMatchObject({
       state: "gated",
       gateStage: "implement",
-      proposal: { combine: [{ number: 2 }], reason: "same module" },
+      proposal: { combine: [{ number: 2 }, { number: 3 }], reason: "same module" },
     });
     const [d] = await decisions(h);
     expect(d!.choices[0]).toMatchObject({ id: "combine", kind: "custom" });
     await answer(h, d!.id, { choice: "combine" });
     const again = await untilItem(h, one.id, (i) => i.state === "running");
     expect(again).toMatchObject({ stage: "assess", proposal: null });
-    expect(again.subject).toMatchObject({ number: 1, also: [{ number: 2 }] });
+    // Both issues are taken in first, and the plan is written once for all of them.
+    expect(again.subject).toMatchObject({ number: 1, also: [{ number: 2 }, { number: 3 }] });
     expect(byNumber(h, a.id, 2)).toBeUndefined();
-    await until(() => task(h, one.taskId!).objective.includes("Also issue me/app#2"), 5000);
-    // The issue it took in is not selected again.
+    await until(() => task(h, one.taskId!).objective.includes("Also issue me/app#3"), 5000);
+    expect(task(h, one.taskId!).objective).toContain("Also issue me/app#2");
+    expect(task(h, one.taskId!).objective).toContain("Also issue me/app#3");
+    // The issues it took in are not selected again.
     await later(h, 16 * MIN);
     expect(byNumber(h, a.id, 2)).toBeUndefined();
-    // By hand, before the plan is implemented.
-    const four = byNumber(h, a.id, 4)!;
-    expect(four.state).toBe("queued");
-    const r = await h.t.admin("POST", `/api/automations/items/${one.id}/combine`, {
-      from: four.id,
-    });
-    expect(r.body.subject.also.map((x: { number: number }) => x.number)).toEqual([2, 4]);
-    const started = byNumber(h, a.id, 3)!;
-    const late = await h.t.admin("POST", `/api/automations/items/${one.id}/combine`, {
-      from: started.id,
-    });
-    expect(late.body.error.message).toMatch(/has started/);
+    expect(byNumber(h, a.id, 3)).toBeUndefined();
+    // Issue 4 took the slot while the first one waited for your answer; issue 5 still waits.
+    const five = byNumber(h, a.id, 5)!;
+    expect(five.state).toBe("queued");
+    // Once the plan is there, it is taken in and the plan is written again.
+    review(h, one.taskId!, "Plan\nPIFI_OUTCOME: plan");
+    expect(itemOf(h, one.id).state).toBe("needs_you");
+    const r = await combine(five.id);
+    expect(r.body.subject.also.map((x: { number: number }) => x.number)).toEqual([2, 3, 5]);
+    await untilItem(h, one.id, (i) => i.state === "running" && i.stage === "assess");
     const bad = await h.t.admin("POST", `/api/automations/items/${one.id}/combine`, {
       from: one.id,
     });

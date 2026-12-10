@@ -31,6 +31,7 @@ import { putTaskState, shortError } from "../../tasks/common.js";
 import { isLiveRun } from "../../tasks/state.js";
 import { dateTimeIn, zoneOf } from "../describe.js";
 import type { TemplateVars } from "../service.js";
+import { automationProjects } from "../targets.js";
 import {
   ACTIVE,
   AWAITING,
@@ -288,6 +289,14 @@ export class AutomationEngine {
 
   /** Take another unstarted issue item's issues into this one (same automation and project). */
   async combine(intoId: string, fromId: string): Promise<AutomationItem> {
+    this.absorb(intoId, fromId);
+    // A plan already written did not cover the new issues: assess again.
+    await this.reassess(intoId);
+    return this.ctx.store.automationItems.require(intoId);
+  }
+
+  /** Move one unstarted issue item's issues into another item. Throws when it is not allowed. */
+  private absorb(intoId: string, fromId: string): void {
     const { store } = this.ctx;
     const into = store.automationItems.require(intoId);
     const from = store.automationItems.require(fromId);
@@ -300,7 +309,9 @@ export class AutomationEngine {
     }
     const a = into.subject;
     const b = from.subject;
-    if (a.kind !== "issue" || b.kind !== "issue") return refuse("Only issues can be combined");
+    if (a.kind !== "issue" || b.kind !== "issue") {
+      throw new PiFiError("invalid_request", "Only issues can be combined");
+    }
     if (from.taskId || !UNSTARTED.includes(from.state)) {
       refuse("Work that has started cannot be taken into another item");
     }
@@ -308,6 +319,11 @@ export class AutomationEngine {
     if (!planning || isTerminal(into.state) || STANDING.includes(into.state)) {
       refuse("This item is past its plan: combine before it is implemented");
     }
+    // A plan being written right now would not cover the added issues, and nothing would
+    // write it again: the pull request would close issues the agent never read.
+    const task = into.taskId ? store.tasks.get(into.taskId) : undefined;
+    const run = task?.currentRunId ? store.runs.get(task.currentRunId) : undefined;
+    if (isLiveRun(run)) refuse("Its plan is being written: combine when the plan is ready");
     const { also: moved, kind: _kind, ...primary } = b;
     const also: IssueRef[] = [...a.also, primary, ...moved];
     if (also.length > 5) refuse("An item holds at most six issues");
@@ -320,9 +336,6 @@ export class AutomationEngine {
         combined: [...new Set([...(into.combined ?? []), ...keysOf(from)])],
       });
     });
-    // A plan already written did not cover the new issues: assess again.
-    if (into.taskId) await this.reassess(into.id);
-    return store.automationItems.require(into.id);
   }
 
   private async reassess(itemId: string): Promise<void> {
@@ -527,11 +540,13 @@ export class AutomationEngine {
         .list("automation_id = ? AND project_id = ?", [item.automationId, item.projectId])
         .find((i) => keysOf(i).includes(`issue:${ref.nodeId}`) && !i.taskId && i.id !== itemId);
       if (!other || !UNSTARTED.includes(other.state)) continue;
-      await this.combine(itemId, other.id);
+      this.absorb(itemId, other.id);
       combined++;
     }
+    // Every issue is taken in first, then the plan is written once for all of them.
+    if (combined > 0) await this.reassess(itemId);
     // Nothing was left to take in: the plan stands, and it goes on as if you had continued.
-    if (combined === 0) await this.proceed(store.automationItems.require(itemId), stage);
+    else await this.proceed(store.automationItems.require(itemId), stage);
   }
 
   // ---- starting --------------------------------------------------------------------------
@@ -635,7 +650,20 @@ export class AutomationEngine {
       for (const i of store.automationItems.list("automation_id = ? AND state = 'gated'", [a.id])) {
         for (const ref of i.proposal?.combine ?? []) proposed.set(`issue:${ref.nodeId}`, i.title);
       }
+      const targets = new Set(automationProjects(this.ctx, a).map((p) => p.id));
       for (const q of queued) {
+        if (!targets.has(q.projectId)) {
+          // Its project was taken out of the automation's target (or its scope) meanwhile.
+          this.core.putItem(q, {
+            state: "held",
+            hold: {
+              code: "out_of_target",
+              message: "Its project is no longer one of this automation's",
+            },
+            waitReason: null,
+          });
+          continue;
+        }
         if (q.gateStage === "implement" && q.taskId) {
           // A plan you let go ahead while every slot was taken: it goes on when one is free.
           await this.proceed(q, "implement").catch((err) =>

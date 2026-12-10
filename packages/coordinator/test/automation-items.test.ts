@@ -662,6 +662,21 @@ describe("automation items", () => {
     h.t.clock.now = Date.parse("2026-12-02T12:00:00Z");
     await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
     await until(() => items(h, a.id).some((i) => i.hold?.code === "plan_only"), 5000);
+    // What waits to start in a project taken out of the target is held, not started.
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { ceiling: "commit" } });
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    h.t.clock.now = Date.parse("2026-12-03T12:00:00Z");
+    await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
+    await until(() => items(h, a.id).some((i) => i.state === "queued"), 5000);
+    const { store } = h.t.c;
+    store.putAutomation({
+      ...store.automations.require(a.id),
+      target: { kind: "projects", projectIds: ["prj_gone"] },
+    });
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: false });
+    await engine(h).tick();
+    expect(items(h, a.id).filter((i) => i.state === "queued")).toEqual([]);
+    expect(items(h, a.id).some((i) => i.hold?.code === "out_of_target" && !i.taskId)).toBe(true);
   });
 
   it("holds keys whose attempts did not land, until allowed again", async () => {
