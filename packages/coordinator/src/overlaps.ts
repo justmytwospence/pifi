@@ -91,7 +91,9 @@ function pairsOf(store: Store, projectId: string): Pair[] {
     for (let j = i + 1; j < workspaces.length; j++) {
       const b = workspaces[j]!;
       const eb = entries.get(b.id);
-      if (!eb) continue;
+      // Files measured against different bases (a stacked branch, a host whose default lags)
+      // count different commits as each branch's own: their intersection means nothing.
+      if (!eb || eb.base !== ea.base) continue;
       const files = eb.files.filter((f) => inA.has(f)).sort();
       if (files.length === 0) continue;
       const key = `${a.id}|${b.id}`;

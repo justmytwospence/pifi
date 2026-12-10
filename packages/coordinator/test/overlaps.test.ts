@@ -251,6 +251,20 @@ describe("overlap notices", () => {
     expect(overlapFiles(t.c.store, "wa")).toBeNull(); // measured against a base it no longer has
   });
 
+  it("does not pair branches measured against different bases", async () => {
+    t.c.store.putWorkspace({ ...t.c.store.workspaces.require("wb"), baseBranch: "dev" });
+    const a = await session("sa", "wa");
+    const b = await session("sb", "wb");
+    const overlaps = requireService(t.c.ctx, "overlaps");
+    files.wa = ["y.ts"];
+    files.wb = ["y.ts"];
+    await overlaps.measure(a);
+    await overlaps.measure(b);
+    expect(overlapFiles(t.c.store, "wb")).toMatchObject({ base: "dev" });
+    expect(listOverlaps(t.c.store, ["project"])).toEqual([]);
+    expect(notices()).toHaveLength(0);
+  });
+
   it("ignores the main checkout and stores nothing when the host fails", async () => {
     const m = await session("sm", "wm");
     const a = await session("sa", "wa");
