@@ -528,6 +528,40 @@ describe("pifi_start_session", () => {
     ).toThrow(expect.objectContaining({ code: "rate_limited" }));
   });
 
+  it("counts stopped and interrupted children that can be resumed toward the six", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      ids.push(
+        spawnSession(h.t.c.ctx, caller, args(`feat/r${i}`), { chainId: null, depth: -1 }).session
+          .id,
+      );
+    }
+    await until(() => commandsOf(h.host, "session.start").length === 7);
+    // A host restart leaves them stopped or interrupted, each one message from running again.
+    for (const [i, id] of ids.entries()) {
+      store().putSession({
+        ...store().sessions.require(id),
+        runtime: i % 2 ? "stopped" : "interrupted",
+        nativeHandle: { sessionId: `n-${id}`, sessionFile: `/s/${id}.jsonl` },
+      });
+    }
+    expect(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/r6"), { chainId: null, depth: -1 }),
+    ).toThrow(expect.objectContaining({ code: "rate_limited" }));
+    // A start that failed with no conversation frees its place.
+    store().putSession({
+      ...store().sessions.require(ids[0]!),
+      runtime: "failed",
+      nativeHandle: null,
+    });
+    expect(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/r6"), { chainId: null, depth: -1 }),
+    ).not.toThrow();
+  });
+
   it("forks the caller's conversation and says so", async () => {
     const caller = await parent();
     await h.host.close();

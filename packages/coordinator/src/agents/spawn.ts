@@ -13,7 +13,11 @@ import { requireService } from "../services.js";
 import { archiveSession, stopSession } from "../sessions/control.js";
 import { messageSenderTitle } from "./messages.js";
 
-/** Live sessions one session may have started at once. */
+/**
+ * Open sessions one session may have started at once: live, or stopped or interrupted with a
+ * conversation that can be resumed (a host restart stops them all, and resuming them is one
+ * message away). Only closing one (archiving it) or a start that failed outright frees a place.
+ */
 export const MAX_LIVE_CHILDREN = 6;
 
 export interface SpawnResult {
@@ -85,18 +89,18 @@ export function spawnSession(
       "A session started by another session cannot start sessions. Ask the session that started you, or the user.",
     );
   }
-  const live = store.sessions
+  const open = store.sessions
     .list("project_id = ? AND archived_at IS NULL", [caller.projectId])
     .filter(
       (s) =>
         s.startedBy?.kind === "session" &&
         s.startedBy.sessionId === caller.id &&
-        isLiveRuntime(s.runtime),
+        (isLiveRuntime(s.runtime) || !!s.nativeHandle),
     );
-  if (live.length >= MAX_LIVE_CHILDREN) {
+  if (open.length >= MAX_LIVE_CHILDREN) {
     throw new PiFiError(
       "rate_limited",
-      `This session already has ${MAX_LIVE_CHILDREN} live sessions it started. Stop or archive one first.`,
+      `This session already has ${MAX_LIVE_CHILDREN} open sessions it started. Close one first (pifi_stop_session with action close).`,
     );
   }
   if (causal.depth + 1 > 4) {
