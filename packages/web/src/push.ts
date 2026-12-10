@@ -1,5 +1,6 @@
 import { type FormFactor, PUSH_FEATURE } from "@pifi/protocol";
 import { writeBadgeRev } from "./badgeRev";
+import { type FamilyMember, NOTIFICATION_BADGE, NOTIFICATION_ICON, pruneFamily } from "./swPush";
 import { api, apiGet, apiPost } from "./sync/api";
 
 /** Web push helpers (Settings > Notifications). */
@@ -139,12 +140,52 @@ export async function refreshPushSubscription(): Promise<void> {
   }
 }
 
+/**
+ * Closes this device's notifications for sessions that no longer need you: those `closing` selects
+ * as a whole, and sessions inside a family's collapsed notification (`drop`), which is closed when
+ * none are left and otherwise shown again quietly for the rest.
+ */
+async function closeFromTray(
+  closing: (n: Notification) => boolean,
+  drop: (m: FamilyMember) => boolean,
+): Promise<void> {
+  const reg = await navigator.serviceWorker.getRegistration();
+  for (const n of (await reg?.getNotifications()) ?? []) {
+    const r = pruneFamily(
+      {
+        title: n.title,
+        body: n.body,
+        tag: n.tag,
+        data: n.data as unknown,
+        timestamp: (n as Notification & { timestamp?: number }).timestamp,
+      },
+      drop,
+    );
+    if (r.action === "keep") {
+      if (closing(n)) n.close();
+    } else if (r.action === "close") n.close();
+    else {
+      await reg?.showNotification(r.note.title, {
+        ...r.note.options,
+        icon: NOTIFICATION_ICON,
+        badge: NOTIFICATION_BADGE,
+      } as NotificationOptions);
+      for (const tag of r.close) {
+        for (const old of (await reg?.getNotifications({ tag })) ?? []) old.close();
+      }
+    }
+  }
+}
+
 /** Close the notification for a session (it is on screen now). */
 export async function closeSessionNotifications(sessionId: string): Promise<void> {
   if (!pushSupported()) return;
+  const tag = `session-${sessionId}`;
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    for (const n of (await reg?.getNotifications({ tag: `session-${sessionId}` })) ?? []) n.close();
+    await closeFromTray(
+      (n) => n.tag === tag,
+      (m) => m.tag === tag,
+    );
   } catch {
     // best effort
   }
@@ -169,9 +210,11 @@ export function setAppBadge(count: number): void {
 export async function closeNotifications(tags: readonly string[]): Promise<void> {
   if (!pushSupported() || tags.length === 0) return;
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
     const wanted = new Set(tags);
-    for (const n of (await reg?.getNotifications()) ?? []) if (wanted.has(n.tag)) n.close();
+    await closeFromTray(
+      (n) => wanted.has(n.tag),
+      (m) => wanted.has(m.tag),
+    );
   } catch {
     // no service worker
   }
@@ -180,10 +223,10 @@ export async function closeNotifications(tags: readonly string[]): Promise<void>
 /** Close notifications that no longer need you, left quietly by clear pushes (called when the app is in the foreground). */
 export async function closeResolvedNotifications(): Promise<void> {
   if (!pushSupported()) return;
-  const reg = await navigator.serviceWorker.getRegistration();
-  for (const n of (await reg?.getNotifications()) ?? []) {
-    if ((n.data as { resolved?: boolean } | null)?.resolved) n.close();
-  }
+  await closeFromTray(
+    (n) => (n.data as { resolved?: boolean } | null)?.resolved === true,
+    (m) => m.resolved === true,
+  );
 }
 
 export function sendTestNotification(): Promise<unknown> {

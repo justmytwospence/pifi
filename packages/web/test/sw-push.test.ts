@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   FALLBACK_PUSH,
+  groupedShow,
   isNewerBadge,
   parsePushData,
+  pruneFamily,
   refreshNotice,
   settledNotice,
+  settleInFamily,
+  type TrayNotice,
 } from "../src/swPush";
 
 const json = (v: unknown) => ({
@@ -225,5 +229,190 @@ describe("badge pushes", () => {
       { title: "PiFi", body: "old text", tag: "pifi-summary", data: null, timestamp: 9 },
     ]);
     expect(n.options.body).toBe("2 waiting on you");
+  });
+});
+
+describe("grouped notifications", () => {
+  const show = (tag: string, extra: Record<string, unknown> = {}) => ({
+    type: "show" as const,
+    title: `Shop \u00b7 ${tag}`,
+    body: `Needs input: ${tag}`,
+    tag,
+    url: `/code/${tag}`,
+    renotify: true,
+    timestamp: Number(extra.timestamp ?? 1),
+    ...extra,
+  });
+  const family = { group: "root", groupTitle: "Shop \u00b7 Planner" };
+  /** What the tray holds after the worker showed these options. */
+  const tray = (n: ReturnType<typeof groupedShow>): TrayNotice => ({
+    title: n.title,
+    body: n.options.body as string,
+    tag: n.options.tag as string,
+    data: n.options.data,
+    timestamp: n.options.timestamp as number | undefined,
+  });
+
+  it("parses group and groupTitle, and ignores them when absent or not strings", () => {
+    expect(
+      parsePushData(json({ ...show("a"), group: "root", groupTitle: "Planner" })),
+    ).toMatchObject({ group: "root", groupTitle: "Planner" });
+    expect(parsePushData(json({ ...show("a"), group: 5 }))).not.toHaveProperty("group");
+    expect(parsePushData(json(show("a")))).not.toHaveProperty("group");
+  });
+
+  it("shows a push without a group exactly as before", () => {
+    const n = groupedShow(parsePushData(json(show("a"))) as ReturnType<typeof show>, [
+      { title: "x", body: "y", tag: "other", data: { url: "/", group: "root" } },
+    ]);
+    expect(n).toEqual({
+      title: "Shop \u00b7 a",
+      options: {
+        body: "Needs input: a",
+        tag: "a",
+        data: { url: "/code/a" },
+        renotify: true,
+        timestamp: 1,
+      },
+      close: [],
+    });
+  });
+
+  it("shows the first of a family as itself, with the family in its data", () => {
+    const n = groupedShow(show("a", family), []);
+    expect(n.title).toBe("Shop \u00b7 a");
+    expect(n.options).toMatchObject({
+      tag: "a",
+      body: "Needs input: a",
+      renotify: true,
+      data: { url: "/code/a", group: "root", groupTitle: "Shop \u00b7 Planner" },
+    });
+    expect(n.close).toEqual([]);
+  });
+
+  it("collapses a second and third session into one notification under the newest's tag", () => {
+    const first = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const second = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(first)]);
+    expect(second.title).toBe("Shop \u00b7 Planner");
+    expect(second.options).toMatchObject({
+      tag: "b",
+      body: "2 sessions \u00b7 2 updates\nShop \u00b7 b: Needs input: b",
+      renotify: true,
+      timestamp: 2,
+      data: { url: "/code/b", group: "root", updates: 2 },
+    });
+    expect(second.close).toEqual(["a"]);
+    const third = groupedShow(show("c", { ...family, timestamp: 3 }), [tray(second)]);
+    expect(third.options).toMatchObject({
+      tag: "c",
+      body: "3 sessions \u00b7 3 updates\nShop \u00b7 c: Needs input: c",
+      data: { url: "/code/c" },
+    });
+    expect(
+      (third.options.data as { members: { tag: string }[] }).members.map((m) => m.tag),
+    ).toEqual(["a", "b", "c"]);
+    expect(third.close).toEqual(["b"]);
+  });
+
+  it("an update to a member keeps the family together and counts the update", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);
+    const again = groupedShow(show("a", { ...family, timestamp: 3, body: "Failed: x" }), [tray(b)]);
+    expect(again.options).toMatchObject({
+      tag: "a",
+      body: "2 sessions \u00b7 3 updates\nShop \u00b7 a: Failed: x",
+      data: { url: "/code/a", updates: 3 },
+    });
+    expect(again.close).toEqual(["b"]);
+  });
+
+  it("a quiet update does not alert, and other families and plain notifications are untouched", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const other = { title: "o", body: "o", tag: "o", data: { url: "/o", group: "elsewhere" } };
+    const plain = { title: "p", body: "p", tag: "p", data: { url: "/p" } };
+    const n = groupedShow(show("b", { ...family, timestamp: 2, renotify: false }), [
+      tray(a),
+      other,
+      plain,
+    ]);
+    expect(n.options).toMatchObject({ tag: "b", renotify: false, silent: true });
+    expect(n.close).toEqual(["a"]);
+  });
+
+  it("taking a session out of a collapsed notification shows the rest, a single one as itself", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);
+    const c = groupedShow(show("c", { ...family, timestamp: 3 }), [tray(b)]);
+    const r = pruneFamily(tray(c), (m) => m.tag === "c");
+    expect(r).toMatchObject({
+      action: "replace",
+      close: ["c"],
+      note: { options: { tag: "b", silent: true, renotify: false } },
+    });
+    const left = pruneFamily(tray(c), (m) => m.tag === "a");
+    expect(left).toMatchObject({ action: "replace", close: [], note: { options: { tag: "c" } } });
+    const one = pruneFamily(tray(b), (m) => m.tag === "b");
+    expect(one).toMatchObject({
+      action: "replace",
+      note: {
+        title: "Shop \u00b7 a",
+        options: { tag: "a", body: "Needs input: a", data: { url: "/code/a", group: "root" } },
+      },
+    });
+    expect(pruneFamily(tray(b), () => true)).toEqual({ action: "close", tag: "b" });
+    expect(pruneFamily(tray(b), () => false)).toEqual({ action: "keep" });
+    expect(pruneFamily(tray(a), () => true)).toEqual({ action: "keep" });
+  });
+
+  it("a member that no longer needs you stays in the family quietly, or is dropped with a window open", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);
+    const open = [tray(b)];
+    const settled = settleInFamily(
+      "a",
+      open,
+      { title: "Shop \u00b7 a", body: "Last words" },
+      false,
+    );
+    expect(settled).toMatchObject({
+      action: "replace",
+      close: [],
+      note: { options: { tag: "b", silent: true } },
+    });
+    if (settled?.action !== "replace") throw new Error("expected a replacement");
+    const members = (
+      settled.note.options.data as { members: { tag: string; resolved?: boolean; body: string }[] }
+    ).members;
+    expect(members).toEqual([
+      expect.objectContaining({ tag: "a", body: "Last words", resolved: true }),
+      expect.objectContaining({ tag: "b" }),
+    ]);
+    expect(members[1]).not.toHaveProperty("resolved");
+    const dropped = settleInFamily("a", open, {}, true);
+    expect(dropped).toMatchObject({ action: "replace", note: { options: { tag: "b" } } });
+    // Not part of a collapsed notification: the worker's own handling applies.
+    expect(settleInFamily("zzz", open, {}, false)).toBeNull();
+    expect(settleInFamily("a", [tray(a)], {}, false)).toBeNull();
+  });
+
+  it("once every member is settled the collapsed notification is flagged resolved", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);
+    const once = settleInFamily("a", [tray(b)], {}, false);
+    if (once?.action !== "replace") throw new Error("expected a replacement");
+    expect(once.note.options.data).not.toHaveProperty("resolved");
+    const twice = pruneFamily(
+      { title: "t", body: "b", tag: "b", data: once.note.options.data },
+      (m) => m.tag === "zzz",
+    );
+    expect(twice).toEqual({ action: "keep" });
+    const both = settleInFamily(
+      "b",
+      [{ title: "t", body: "b", tag: "b", data: once.note.options.data }],
+      {},
+      false,
+    );
+    if (both?.action !== "replace") throw new Error("expected a replacement");
+    expect(both.note.options.data).toMatchObject({ resolved: true });
   });
 });

@@ -1,4 +1,5 @@
 // @module-tag slow
+import { createHash } from "node:crypto";
 import type { PushPayload } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { BADGE_SETTLE_MS } from "../src/attention/notifications.js";
@@ -34,6 +35,7 @@ function as(d: Dev, method: string, path: string, body?: unknown) {
 interface Sent {
   endpoint: string;
   payload: PushPayload;
+  topic: string;
 }
 
 const NAMES = ["phone", "legacyPhone", "androidTab", "laptop"] as const;
@@ -44,11 +46,11 @@ async function setup(
 ) {
   const sent: Sent[] = [];
   const calls: string[] = [];
-  const sender: PushSender = async (sub, payload) => {
+  const sender: PushSender = async (sub, payload, _vapid, options) => {
     calls.push(sub.endpoint);
     if (fail[sub.endpoint])
       throw Object.assign(new Error("push failed"), { statusCode: fail[sub.endpoint] });
-    sent.push({ endpoint: sub.endpoint, payload });
+    sent.push({ endpoint: sub.endpoint, payload, topic: options.topic });
   };
   t = await startCoordinator({ pushSender: sender });
   const now = new Date(t.clock.now).toISOString();
@@ -153,13 +155,66 @@ describe("notification reconciler", () => {
     raiseQuestion();
     await router.reconcile();
     expect(names(sent)).toHaveLength(4);
-    // There is no separate grouping key on a push, and the tag is the per-session identity
-    // (dedupe, delivery rows, closing), so the starter appears only in the text.
+    // The tag is the per-session identity (dedupe, delivery rows, closing); the family rides along
+    // in `group`, so the starter appears in the text and the family root in its own field.
     expect(sent[0]!.payload).toMatchObject({
       type: "show",
       body: "Needs input: Pick a database · Started by Planner",
       tag: "session-ses_n",
+      group: "ses_boss",
+      groupTitle: "Planner",
     });
+    await h.close();
+  });
+
+  it("a family's notifications carry the root's id as group; tag and topic stay per session", async () => {
+    const { sent, router } = await setup();
+    const creds = await enrollHost(t!);
+    const h = await FakeHost.connect(t!, creds);
+    for (const [id, title] of [
+      ["ses_boss", "Planner"],
+      ["ses_n", "Helper"],
+      ["ses_grand", "Sub-helper"],
+      ["ses_lone", "Alone"],
+    ] as const) {
+      await h.event("session.updated", hostSession(id, { title }));
+    }
+    const link = (id: string, starter: string) =>
+      t!.c.store.putSession({
+        ...t!.c.store.sessions.require(id),
+        startedBy: { kind: "session", sessionId: starter },
+      });
+    link("ses_n", "ses_boss");
+    link("ses_grand", "ses_n");
+    for (const id of ["ses_n", "ses_grand", "ses_lone", "ses_boss"]) {
+      t!.c.attention.raise({
+        reason: "needs_input",
+        sessionId: id,
+        projectId: "prj_n",
+        interactionId: `int_${id}`,
+        summary: "Pick one",
+      });
+    }
+    await router.reconcile();
+    const laptop = sent
+      .filter((s) => s.endpoint.endsWith("/laptop"))
+      .map((s) => s.payload)
+      .filter((p): p is Extract<PushPayload, { type: "show" }> => p.type === "show");
+    const by = (tag: string) => laptop.find((p) => p.tag === tag)!;
+    for (const tag of ["session-ses_n", "session-ses_grand", "session-ses_boss"]) {
+      expect(by(tag)).toMatchObject({ group: "ses_boss", groupTitle: "Planner" });
+    }
+    expect(by("session-ses_lone")).not.toHaveProperty("group");
+    expect(by("session-ses_lone")).not.toHaveProperty("groupTitle");
+    // One push per session, each with its own topic (replacement and queueing are per session).
+    const topics = sent.filter((s) => s.endpoint.endsWith("/laptop")).map((s) => s.topic);
+    expect(new Set(topics).size).toBe(4);
+    const grand = sent.find(
+      (s) => s.endpoint.endsWith("/laptop") && s.payload.tag === "session-ses_grand",
+    );
+    expect(grand?.topic).toBe(
+      createHash("sha256").update("session-ses_grand").digest("base64url").slice(0, 32),
+    );
     await h.close();
   });
 

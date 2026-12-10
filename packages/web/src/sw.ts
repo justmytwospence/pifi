@@ -1,12 +1,22 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from "workbox-precaching";
 import { readBadgeRev, writeBadgeRev } from "./badgeRev";
-import { isNewerBadge, parsePushData, refreshNotice, settledNotice } from "./swPush";
+import {
+  groupedShow,
+  isNewerBadge,
+  NOTIFICATION_BADGE,
+  NOTIFICATION_ICON,
+  parsePushData,
+  refreshNotice,
+  settledNotice,
+  settleInFamily,
+  type TrayNotice,
+} from "./swPush";
 
 /**
  * Service worker: precache the app shell, serve it for offline navigations,
- * show/clear push notifications (one tag per session) and route
- * notification clicks to the exact deep link.
+ * show/clear push notifications (one tag per session; a family of sessions that started one
+ * another collapses into one notification) and route notification clicks to the exact deep link.
  */
 
 declare const self: ServiceWorkerGlobalScope & {
@@ -67,9 +77,8 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-const ICON = "/icon-192.png";
-/** Monochrome, for the Android status bar. */
-const BADGE = "/badge-96.png";
+const ICON = NOTIFICATION_ICON;
+const BADGE = NOTIFICATION_BADGE;
 
 self.addEventListener("push", (event) => {
   const p = parsePushData(event.data);
@@ -78,32 +87,39 @@ self.addEventListener("push", (event) => {
       if (p.type === "clear") await clearTag(p.tag, p);
       else if (p.type === "badge") await refreshBadge(p);
       else {
-        await self.registration.showNotification(p.title, {
-          body: p.body,
-          tag: p.tag,
-          data: { url: p.url },
-          renotify: p.renotify,
-          timestamp: p.timestamp,
+        const n = groupedShow(p, p.group ? await tray() : []);
+        await self.registration.showNotification(n.title, {
+          ...n.options,
           icon: ICON,
           badge: BADGE,
         } as NotificationOptions);
+        for (const tag of n.close) await closeByTag(tag);
       }
       await updateBadge(p.badge, p.badgeRev);
     })(),
   );
 });
 
-/** A quiet refresh: the newest notification again (or a summary), unless a window is visible. */
-async function refreshBadge(p: Extract<ReturnType<typeof parsePushData>, { type: "badge" }>) {
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  if (windows.some((c) => c.visibilityState === "visible")) return;
-  const open = (await self.registration.getNotifications()).map((n) => ({
+/** The notifications showing now. */
+async function tray(): Promise<TrayNotice[]> {
+  return (await self.registration.getNotifications()).map((n) => ({
     title: n.title,
     body: n.body,
     tag: n.tag,
     data: n.data as unknown,
     timestamp: (n as Notification & { timestamp?: number }).timestamp,
   }));
+}
+
+async function closeByTag(tag: string): Promise<void> {
+  for (const n of await self.registration.getNotifications({ tag })) n.close();
+}
+
+/** A quiet refresh: the newest notification again (or a summary), unless a window is visible. */
+async function refreshBadge(p: Extract<ReturnType<typeof parsePushData>, { type: "badge" }>) {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  if (windows.some((c) => c.visibilityState === "visible")) return;
+  const open = await tray();
   const n = refreshNotice(p, open);
   await self.registration.showNotification(n.title, {
     ...n.options,
@@ -144,9 +160,24 @@ async function clearTag(
   tag: string,
   next: { title?: string; body?: string; url?: string },
 ): Promise<void> {
-  const open = await self.registration.getNotifications({ tag });
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  if (windows.some((c) => c.visibilityState === "visible")) {
+  const visible = windows.some((c) => c.visibilityState === "visible");
+  // A session inside a family's collapsed notification is taken out of it, or settled within it.
+  const inFamily = settleInFamily(tag, await tray(), next, visible);
+  if (inFamily) {
+    if (inFamily.action === "close") await closeByTag(inFamily.tag);
+    if (inFamily.action === "replace") {
+      await self.registration.showNotification(inFamily.note.title, {
+        ...inFamily.note.options,
+        icon: ICON,
+        badge: BADGE,
+      } as NotificationOptions);
+      for (const t of inFamily.close) await closeByTag(t);
+    }
+    return;
+  }
+  const open = await self.registration.getNotifications({ tag });
+  if (visible) {
     for (const n of open) n.close();
     return;
   }

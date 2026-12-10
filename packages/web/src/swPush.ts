@@ -14,6 +14,10 @@ export const FALLBACK_PUSH: Show = {
   renotify: false,
 };
 
+export const NOTIFICATION_ICON = "/icon-192.png";
+/** Monochrome, for the Android status bar. */
+export const NOTIFICATION_BADGE = "/badge-96.png";
+
 const isString = (v: unknown): v is string => typeof v === "string";
 
 /** Always returns something to show or clear: every push must be user-visible. */
@@ -85,6 +89,8 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
       ...(num(v.timestamp) === undefined ? {} : { timestamp: num(v.timestamp) }),
       ...(num(v.badge) === undefined ? {} : { badge: num(v.badge) }),
       ...rev(),
+      ...(isString(v.group) && v.group ? { group: v.group } : {}),
+      ...(isString(v.groupTitle) && v.groupTitle ? { groupTitle: v.groupTitle } : {}),
     };
   }
   return FALLBACK_PUSH;
@@ -156,4 +162,241 @@ export function refreshNotice(p: BadgePush, open: readonly TrayNotice[]) {
       ...(newest.timestamp === undefined ? {} : { timestamp: newest.timestamp }),
     },
   };
+}
+
+/** One session's notification, as kept inside a family's collapsed notification. */
+export interface FamilyMember {
+  tag: string;
+  title: string;
+  body: string;
+  url: string;
+  timestamp?: number;
+  /** No longer needs you: left in place until the app next opens (see `settledNotice`). */
+  resolved?: boolean;
+}
+
+/** The most sessions one collapsed notification tracks (a family is a root and two levels). */
+const MAX_MEMBERS = 12;
+
+interface FamilyData {
+  url?: unknown;
+  group?: unknown;
+  groupTitle?: unknown;
+  members?: unknown;
+  updates?: unknown;
+  resolved?: unknown;
+}
+
+const dataOf = (n: TrayNotice): FamilyData => (n.data as FamilyData | null) ?? {};
+
+/** The family a tray notification belongs to, if it is in one. */
+export const groupOf = (n: TrayNotice): string | null => {
+  const g = dataOf(n).group;
+  return isString(g) && g ? g : null;
+};
+
+/**
+ * The sessions a tray notification stands for: the ones it collapses, else itself. A notification
+ * that collapses several keeps them in `data.members`; the notification's own tag is the newest's.
+ */
+export function membersOf(n: TrayNotice): FamilyMember[] {
+  const d = dataOf(n);
+  if (Array.isArray(d.members)) {
+    const out: FamilyMember[] = [];
+    for (const m of d.members as Partial<FamilyMember>[]) {
+      if (m && isString(m.tag) && isString(m.title) && isString(m.body) && isString(m.url)) {
+        out.push({
+          tag: m.tag,
+          title: m.title,
+          body: m.body,
+          url: m.url,
+          ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
+          ...(m.resolved === true ? { resolved: true } : {}),
+        });
+      }
+    }
+    if (out.length) return out;
+  }
+  return [
+    {
+      tag: n.tag,
+      title: n.title,
+      body: n.body,
+      url: isString(d.url) ? d.url : "/attention",
+      ...(n.timestamp === undefined ? {} : { timestamp: n.timestamp }),
+      ...(d.resolved === true ? { resolved: true } : {}),
+    },
+  ];
+}
+
+/** Whether a tray notification collapses several sessions (so its tag is not the whole story). */
+export const isCollapsed = (n: TrayNotice): boolean =>
+  Array.isArray(dataOf(n).members) && membersOf(n).length > 1;
+
+export interface FamilyNote {
+  title: string;
+  options: {
+    body: string;
+    tag: string;
+    renotify: boolean;
+    silent?: boolean;
+    timestamp?: number;
+    data: Record<string, unknown>;
+  };
+}
+
+/**
+ * The one notification for a family. A single member is shown as itself (with the family in its
+ * data so later ones find it). Several collapse: the family's title, how many sessions and updates,
+ * and the newest member's text; its tag is the newest member's, and a click opens the newest.
+ * `members` run oldest to newest.
+ */
+export function composeFamily(
+  group: string,
+  groupTitle: string | undefined,
+  members: readonly FamilyMember[],
+  updates: number,
+  renotify: boolean,
+): FamilyNote {
+  const kept = members.slice(-MAX_MEMBERS);
+  const last = kept[kept.length - 1] as FamilyMember;
+  const settled = kept.every((m) => m.resolved);
+  const common = {
+    group,
+    ...(groupTitle ? { groupTitle } : {}),
+    ...(settled ? { resolved: true } : {}),
+  };
+  const alert = renotify ? { renotify: true } : { renotify: false, silent: true };
+  const stamp = last.timestamp === undefined ? {} : { timestamp: last.timestamp };
+  if (kept.length === 1) {
+    return {
+      title: last.title,
+      options: {
+        body: last.body,
+        tag: last.tag,
+        ...alert,
+        ...stamp,
+        data: { url: last.url, ...common },
+      },
+    };
+  }
+  const u = Math.max(updates, kept.length);
+  return {
+    title: groupTitle ?? last.title,
+    options: {
+      body: `${kept.length} sessions \u00b7 ${u} updates\n${last.title}: ${last.body}`,
+      tag: last.tag,
+      ...alert,
+      ...stamp,
+      data: { url: last.url, ...common, members: kept, updates: u },
+    },
+  };
+}
+
+/**
+ * What a `show` push displays, given the notifications already in the tray. Without a `group` it is
+ * the notification itself, as always. With one, the family's notifications in the tray (and the
+ * sessions they collapse) merge with this one into a single notification; `close` lists the tags of
+ * the notifications it replaces. `tag` stays the session's, so replacement still works per session.
+ */
+export function groupedShow(p: Show, open: readonly TrayNotice[]) {
+  if (!p.group) {
+    return {
+      title: p.title,
+      options: {
+        body: p.body,
+        tag: p.tag,
+        data: { url: p.url },
+        renotify: p.renotify,
+        timestamp: p.timestamp,
+      } as Record<string, unknown>,
+      close: [] as string[],
+    };
+  }
+  const mine = open.filter((n) => groupOf(n) === p.group);
+  const members: FamilyMember[] = [];
+  let updates = 1;
+  for (const n of mine) {
+    const d = dataOf(n);
+    updates += typeof d.updates === "number" ? d.updates : 1;
+    for (const m of membersOf(n)) if (m.tag !== p.tag) members.push(m);
+  }
+  members.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
+  members.push({
+    tag: p.tag,
+    title: p.title,
+    body: p.body,
+    url: p.url,
+    ...(p.timestamp === undefined ? {} : { timestamp: p.timestamp }),
+  });
+  const note = composeFamily(p.group, p.groupTitle, members, updates, p.renotify);
+  return {
+    title: note.title,
+    options: note.options as unknown as Record<string, unknown>,
+    close: mine.map((n) => n.tag).filter((t) => t !== note.options.tag),
+  };
+}
+
+/**
+ * Takes sessions out of a collapsed notification (they were seen, or no longer need you). Nothing
+ * to do for a notification that does not collapse several. Else it closes when none are left, and
+ * otherwise is shown again, quietly, for the rest (a single one as itself).
+ */
+export function pruneFamily(
+  n: TrayNotice,
+  drop: (m: FamilyMember) => boolean,
+):
+  | { action: "keep" }
+  | { action: "close"; tag: string }
+  | { action: "replace"; note: FamilyNote; close: string[] } {
+  if (!isCollapsed(n)) return { action: "keep" };
+  const members = membersOf(n);
+  const rest = members.filter((m) => !drop(m));
+  if (rest.length === members.length) return { action: "keep" };
+  if (rest.length === 0) return { action: "close", tag: n.tag };
+  const d = dataOf(n);
+  const note = composeFamily(
+    isString(d.group) ? d.group : "",
+    isString(d.groupTitle) ? d.groupTitle : undefined,
+    rest,
+    typeof d.updates === "number" ? d.updates : rest.length,
+    false,
+  );
+  return { action: "replace", note, close: note.options.tag === n.tag ? [] : [n.tag] };
+}
+
+/**
+ * A session's notification that no longer needs you, when it lives inside a collapsed one: with a
+ * window visible it is dropped from it; otherwise it stays in it, quietly, as the session's name
+ * and the last thing it said. Null when the tag is not in a collapsed notification.
+ */
+export function settleInFamily(
+  tag: string,
+  open: readonly TrayNotice[],
+  next: { title?: string; body?: string; url?: string },
+  windowVisible: boolean,
+): ReturnType<typeof pruneFamily> | null {
+  const n = open.find((x) => isCollapsed(x) && membersOf(x).some((m) => m.tag === tag));
+  if (!n) return null;
+  if (windowVisible) return pruneFamily(n, (m) => m.tag === tag);
+  const d = dataOf(n);
+  const members = membersOf(n).map((m) =>
+    m.tag === tag
+      ? {
+          ...m,
+          title: next.title ?? m.title,
+          body: next.body ?? m.body,
+          url: next.url ?? m.url,
+          resolved: true as const,
+        }
+      : m,
+  );
+  const note = composeFamily(
+    isString(d.group) ? d.group : "",
+    isString(d.groupTitle) ? d.groupTitle : undefined,
+    members,
+    typeof d.updates === "number" ? d.updates : members.length,
+    false,
+  );
+  return { action: "replace", note, close: note.options.tag === n.tag ? [] : [n.tag] };
 }

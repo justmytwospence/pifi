@@ -24,6 +24,8 @@ const SEEN_KEY = "notifications.seen";
 /** Delivery rows of waits shown in the app instead of as a notification carry this digest prefix. */
 const IN_APP = "inapp:";
 const CAPABILITY = "notifications.inapp.v1";
+/** How many starter links up the family root is looked for (a root, a child, a grandchild). */
+const FAMILY_DEPTH = 4;
 
 const WATCHED_EVENTS = new Set([
   "session.updated",
@@ -42,7 +44,10 @@ function digest(n: Notice): string {
 
 /**
  * Projects what is waiting on you (`waitingNotices`) onto OS notifications: one per session per
- * push subscription, updated in place and cleared when the wait ends. It compares what each
+ * push subscription, updated in place and cleared when the wait ends. A session in a family
+ * (started by another session, or having started one) also carries its root's id as `group`, which
+ * the service worker uses to collapse the family into one notification; tag and delivery rows stay
+ * per session. It compares what each
  * subscription should show with what it last received (`notification_deliveries`) and sends the
  * difference. Desktops always receive; phones and tablets only while nobody is at a desktop (also
  * for a new wait replacing one a phone still shows), and nothing new for a session someone is
@@ -149,6 +154,34 @@ export class NotificationReconciler {
     };
   }
 
+  /**
+   * The family a session's notification belongs to: the root session (the first ancestor without a
+   * session starter, found by walking `startedBy` up the store) and its notification title. Null for
+   * a session that neither was started by a session nor started one. Per-session delivery tracking
+   * is unaffected: the family only rides along in the payload.
+   */
+  private family(sessionId: string): { group: string; groupTitle: string } | null {
+    const { store } = this.ctx;
+    const own = store.sessions.get(sessionId);
+    if (!own) return null;
+    let root = own;
+    for (let i = 0; i < FAMILY_DEPTH && root.startedBy?.kind === "session"; i++) {
+      const up = store.sessions.get(root.startedBy.sessionId);
+      if (!up || up.id === own.id) break;
+      root = up;
+    }
+    const inFamily =
+      own.startedBy?.kind === "session" ||
+      store.sessions.list(
+        "archived_at IS NULL AND json_extract(json, '$.startedBy.kind') = 'session' AND json_extract(json, '$.startedBy.sessionId') = ?",
+        [root.id],
+      ).length > 0;
+    if (!inFamily) return null;
+    const project = root.projectId ? store.projects.get(root.projectId) : undefined;
+    const name = root.title || "PiFi";
+    return { group: root.id, groupTitle: project ? `${project.name} · ${name}` : name };
+  }
+
   async reconcile(): Promise<void> {
     if (this.running) {
       this.again = true;
@@ -180,6 +213,12 @@ export class NotificationReconciler {
     const away = !presence.isAtDesktop(now);
     const viewed = (n: Notice) => n.sessionId !== null && presence.isViewed(n.sessionId, now);
     const tags = new Set(all.map((n) => n.tag));
+    const families = new Map<string, { group: string; groupTitle: string } | null>();
+    const familyOf = (n: Notice) => {
+      if (n.sessionId === null) return null;
+      if (!families.has(n.sessionId)) families.set(n.sessionId, this.family(n.sessionId));
+      return families.get(n.sessionId) ?? null;
+    };
 
     const stored = store.getSetting<Record<string, string>>(SEEN_KEY, {});
     const seenIds: Record<string, string> = {};
@@ -289,6 +328,7 @@ export class NotificationReconciler {
             timestamp: Date.parse(n.at),
             badge,
             ...rev,
+            ...familyOf(n),
           };
           const record = () =>
             store.putDelivery({

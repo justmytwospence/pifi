@@ -629,6 +629,14 @@ export const PushPayload = z.union([
     timestamp: z.number().int().optional(),
     badge: z.number().int().nonnegative().optional(),
     badgeRev: z.number().int().nonnegative().optional(),
+    /**
+     * The id of the root session of the family this session belongs to (it, a session it started
+     * and the sessions those started), absent for any other session. The service worker collapses
+     * a family's notifications into one; `tag` and the Topic stay per session. Old workers ignore it.
+     */
+    group: z.string().optional(),
+    /** The root session's notification title (`Project · session`), shown as the family's title. */
+    groupTitle: z.string().optional(),
   }),
   z.object({
     type: z.literal("clear"),

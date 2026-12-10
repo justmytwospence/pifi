@@ -14,6 +14,15 @@ A notification means a session is waiting on you. There is at most one per sessi
 
 A notification for a session that another session started ends with `Started by <that session>`, and on the Attention page its item reads `for <that session>`, or `blocking <that session>` (listed first) when the starter is waiting on its reply.
 
+### Families of sessions
+
+Sessions that start one another form a family: a root session, the sessions it started with `pifi_start_session`, and the sessions those started. When several of them wait on you, the notifications collapse into one instead of stacking up.
+
+- The coordinator walks `startedBy` up from a session (a few levels) to the first ancestor with no session starter, the family root. Every push for a session in a family (the root too, once it has started one) carries two optional fields: `group`, the root's session id, and `groupTitle`, the root's notification title. They are absent for any other session. Delivery tracking is unchanged: the `tag` (`session-<id>`), the Web Push Topic and the delivery rows stay per session, so replacement, clearing, seen-everywhere and badge counts work as above.
+- The service worker keeps a family as one notification. The first member shows as itself. When another arrives, they collapse: the title is the root session's, the body reads `3 sessions · 5 updates` over the newest member's `Project · session: text`, and the notification takes the newest member's tag and URL, so a tap opens the newest session. The members are kept in the notification's data, and the ones it replaced are closed. A collapse that is not new input (a quiet update) does not alert.
+- A member that no longer needs you leaves the collapsed notification when a window is open (or the app closes it); with no window open it stays in it, quietly, as that session's name and last words, like any other ended notification, and the app clears it when it next opens. When one member is left, it is shown as itself again.
+- Workers from before this ignore `group` and show one notification per session. Safari's Declarative Web Push still carries the per-session notification, so a family there is collapsed once the worker runs.
+
 A session with several waits shows the most urgent (the order above). Task sessions notify through their task, so an automation does not buzz you on every run. Titles read `Project · session`, and the app icon badge counts the sessions waiting on you (needs input or failed). Finished and ready-for-review sessions notify but are not in that number; the Sessions item in the app shows them as a second count beside it, since an icon can show only one number.
 
 ## Where they go
