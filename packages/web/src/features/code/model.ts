@@ -35,6 +35,7 @@ import {
   sessionsNeedingAttention,
 } from "../../sync/selectors";
 import type { StreamBuffer } from "../../sync/store";
+import { starterOf } from "../families/model";
 import {
   liveHostIds,
   type RowWhere,
@@ -349,6 +350,10 @@ export interface NavRow {
   issue: { number: number; url: string; title: string } | null;
   leaves: boolean;
   outside: NavOutside | null;
+  /** The session that started this one, when it did (`pifi_start_session`): the row's marker. */
+  startedBy: string | null;
+  /** 1 when listed under its starter, one level in; 0 otherwise. */
+  startedDepth: 0 | 1;
 }
 export type NavOutside = "scope" | "where" | "status";
 export interface NavSection {
@@ -421,6 +426,44 @@ function projectLabel(projectId: string | null, project: Project | null): string
 function branchFor(e: NavEntry): string | null {
   if (e.ws) return e.ws.provenance === "main" ? null : workspaceLabel(e.ws);
   return e.projectId === null ? lastSegment(e.session.cwd) : null;
+}
+
+/**
+ * Rows with each started session moved under the session that started it, one level in, when
+ * both are in `rows` (a section, or the whole flat list); several come in creation order. A
+ * started session whose starter is elsewhere keeps its place. Everything else keeps its order.
+ */
+export function nestStarted(rows: NavRow[]): NavRow[] {
+  const here = new Set(rows.map((r) => r.session.id));
+  const under = new Map<string, NavRow[]>();
+  for (const r of rows) {
+    if (!r.startedBy || r.startedBy === r.session.id || !here.has(r.startedBy)) continue;
+    const list = under.get(r.startedBy);
+    if (list) list.push(r);
+    else under.set(r.startedBy, [r]);
+  }
+  if (under.size === 0) return rows;
+  for (const list of under.values()) {
+    list.sort(
+      (a, b) =>
+        a.session.createdAt.localeCompare(b.session.createdAt) ||
+        a.session.id.localeCompare(b.session.id),
+    );
+  }
+  const out: NavRow[] = [];
+  const placed = new Set<string>();
+  // Children of children stay one level in: a deeper tree would not fit a phone's row.
+  const place = (row: NavRow, depth: 0 | 1) => {
+    if (placed.has(row.session.id)) return;
+    placed.add(row.session.id);
+    out.push(depth === row.startedDepth ? row : { ...row, startedDepth: depth });
+    for (const child of under.get(row.session.id) ?? []) place(child, 1);
+  };
+  const nested = new Set([...under.values()].flatMap((l) => l.map((r) => r.session.id)));
+  for (const row of rows) if (!nested.has(row.session.id)) place(row, 0);
+  // A starting loop (A started B, B started A) has no top; list what is left where it was.
+  for (const row of rows) place(row, 0);
+  return out;
 }
 
 /** One row per eligible session; grouping changes headings, not membership. */
@@ -536,9 +579,13 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
     issue: e.issue ? { number: e.issue.number, url: e.issue.url, title: e.issue.title } : null,
     leaves: e.leaves,
     outside: e.outside,
+    startedBy: starterOf(e.session),
+    startedDepth: 0,
   });
-  // The queue is one list, like herdr's agent panel: grouping would split it.
-  if (groupBy === "none" || sort === "queue") return { rows: entries.map(row), sections: [] };
+  // The queue is one list, like herdr's agent panel: grouping would split it, and its order
+  // is the order the keyboard cycles in, so started sessions are marked there but not moved.
+  if (sort === "queue") return { rows: entries.map(row), sections: [] };
+  if (groupBy === "none") return { rows: nestStarted(entries.map(row)), sections: [] };
   const sections = new Map<string, NavSection>();
   for (const e of entries) {
     const key =
@@ -579,6 +626,7 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
     section.rows.push(row(e));
   }
   const ordered = [...sections.values()];
+  for (const section of ordered) section.rows = nestStarted(section.rows);
   ordered.sort((a, b) => {
     if (groupBy === "status") {
       return (

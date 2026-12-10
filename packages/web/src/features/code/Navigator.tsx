@@ -63,6 +63,8 @@ import {
   useSyncStore,
 } from "../../sync/store";
 import { githubRepository } from "../discovery/model";
+import { type Waiting, waitingOf } from "../families/familyWaiting";
+import { useFamilies } from "../families/useFamilies";
 import { useNavState } from "../keymap/navState";
 import { useAltHeld } from "../keymap/overlays";
 import { isMac } from "../keymap/platform";
@@ -392,6 +394,9 @@ export function Navigator({
           : "Not active";
   const badges = useSessionBadges();
   const pending = useMemo(() => pendingTitles(interactions), [interactions]);
+  // One shared poll for every row; a reply usually lands as sessions settle, so sessions is the signal.
+  const families = useFamilies(sessions);
+  const waiting = useMemo(() => waitingOf(families, sessions), [families, sessions]);
   const [collapsed, setCollapsed] = useFilter<string[]>("navigator-collapsed", []);
   const [rowActions, setRowActions] = useState<{
     id: string;
@@ -406,6 +411,7 @@ export function Navigator({
     outsideLabel,
     badges,
     pendingTitles: pending,
+    waiting,
     onRowActions: screen
       ? (id: string, intent: RowIntent) =>
           setRowActions((r) => ({ id, open: intent === "sheet", intent, n: r.n + 1 }))
@@ -915,6 +921,8 @@ interface RowProps {
   badges: ReturnType<typeof useSessionBadges>;
   /** The oldest pending question of each session. */
   pendingTitles: Map<string, string>;
+  /** Per session, the replies it waits on and the titles of the sessions that owe them. */
+  waiting: Map<string, Waiting>;
   /** Phone: open a session's actions sheet, or run one of them (long-press and swipe actions). */
   onRowActions?: (sessionId: string, intent: RowIntent) => void;
 }
@@ -1058,11 +1066,14 @@ function SessionRowContent({
   scopeName,
   outsideLabel,
   activity,
+  waiting,
 }: {
   row: NavRow;
   groupBy: NavGrouping;
   pending: string | null;
   badges: typeof NO_BADGES;
+  /** The replies this session waits on, with the sessions that owe them. */
+  waiting: Waiting | null;
   scopeName: string | null;
   outsideLabel: RowProps["outsideLabel"];
   /** The last-activity time, beside the title. */
@@ -1100,6 +1111,16 @@ function SessionRowContent({
       </span>
       <span className="flex min-w-0 flex-1 flex-col justify-center">
         <span className="flex min-w-0 items-baseline gap-2">
+          {row.startedBy && (
+            <span
+              aria-hidden
+              data-testid="row-started"
+              title="Started by another session"
+              className="-mr-1 shrink-0 text-subtle"
+            >
+              ↳
+            </span>
+          )}
           <span
             data-testid="session-title"
             className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm"
@@ -1109,7 +1130,7 @@ function SessionRowContent({
           </span>
           {activity}
         </span>
-        {(previewOnLine2 || meta || row.leaves || row.outside || badges.length > 0) && (
+        {(previewOnLine2 || meta || row.leaves || row.outside || waiting || badges.length > 0) && (
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
             {previewOnLine2 ? (
               <span
@@ -1129,6 +1150,15 @@ function SessionRowContent({
                 title={`In ${scopeName ?? "this scope"} only while it is live. Pin it or link an issue to keep it.`}
               >
                 No issue
+              </span>
+            )}
+            {waiting && (
+              <span
+                data-testid="row-waiting"
+                title={`Waiting on a reply from ${waiting.on}`}
+                className="max-w-[40%] shrink-0 truncate rounded bg-surface-2 px-1.5"
+              >
+                waiting on {waiting.count}
               </span>
             )}
             {row.outside && (
@@ -1323,6 +1353,7 @@ function SessionRow({
           badges={badges}
           scopeName={scopeName}
           outsideLabel={outsideLabel}
+          waiting={rowProps.waiting.get(session.id) ?? null}
           activity={
             <time
               data-testid="row-activity"
@@ -1348,7 +1379,7 @@ function SessionRow({
     </div>
   );
   return (
-    <li data-flip-id={session.id} className="min-w-0">
+    <li data-flip-id={session.id} className={cn("min-w-0", row.startedDepth === 1 && "ml-4")}>
       {swipeable ? (
         <SwipeRow leading={leading} trailing={trailing} className="rounded-lg">
           {line}
