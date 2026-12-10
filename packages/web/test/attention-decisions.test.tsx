@@ -3,6 +3,7 @@ import type { AttentionItem, DecisionRequest, Session } from "@pifi/protocol";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NavBadge } from "../src/app/NavBadge";
 import AttentionView from "../src/features/attention";
 import { resetDecisions } from "../src/features/decisions/useDecisions";
 import { useSyncStore } from "../src/sync/store";
@@ -159,5 +160,19 @@ describe("Attention page with decision requests", () => {
     const group = await screen.findByTestId("attention-group-decisions");
     expect(within(group).getByTestId("decision-dcn_gone")).toBeTruthy();
     expect(screen.queryByText("Nothing needs your attention")).toBeNull();
+  });
+
+  it("counts the same on the Open tab as on the nav badge", async () => {
+    open = [decision("dcn_free"), decision("dcn_item", { sessionId: "ses_solo" })];
+    show([attention("att_plain", { sessionId: "ses_solo" })], [session("ses_solo")]);
+    render(
+      <MemoryRouter>
+        <NavBadge kind="attention" compact={false} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("attention-group-decisions");
+    expect(screen.getByTitle("2 need attention")).toBeTruthy();
+    const tab = screen.getByText("Open").closest("button");
+    expect(tab?.textContent).toBe("Open2");
   });
 });

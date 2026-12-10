@@ -7,6 +7,7 @@ import type {
   SessionFamilies,
   Task,
 } from "@pifi/protocol";
+import { isSnoozed } from "../decisions/useDecisions";
 import { starterOf } from "../families/model";
 
 export const ATTENTION_GROUPS: AttentionReason[] = [
@@ -72,6 +73,23 @@ export function attachDecisions<T extends AttentionItem>(
     else taken.set(item.id, [...(taken.get(item.id) ?? []), d]);
   }
   return { items: items.map((a) => ({ ...a, decisions: taken.get(a.id) ?? [] })), loose };
+}
+
+/**
+ * What needs you now, as the nav badge and the Attention page's Open tab both count it: open,
+ * unacknowledged items, plus the decisions that are not snoozed and sit with none of them.
+ */
+export function openAttentionCount(
+  attention: AttentionItem[],
+  decisions: DecisionRequest[],
+  now = Date.now(),
+): number {
+  const open = visibleAttention(attention, "open");
+  const { loose } = attachDecisions(
+    open,
+    decisions.filter((d) => !isSnoozed(d, now)),
+  );
+  return open.length + loose.length;
 }
 
 /**

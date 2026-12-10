@@ -56,6 +56,7 @@ import {
   type FamilyAttentionItem,
   groupAttention,
   normalizeShow,
+  openAttentionCount,
   visibleAttention,
 } from "./logic";
 import { HISTORY_LIMIT, useAttentionHistory } from "./useAttentionHistory";
@@ -104,7 +105,8 @@ export default function AttentionView() {
     const snoozed = show === "open" ? decisions.filter((d) => isSnoozed(d, now)) : [];
     return { items: split.items, loose: [...split.loose, ...snoozed] };
   }, [all, show, sessions, families, decisions]);
-  const openCount = useMemo(() => visibleAttention(all, "open").length, [all]);
+  // The same count as the nav badge: open items and the decisions that sit with none of them.
+  const openCount = useMemo(() => openAttentionCount(all, decisions), [all, decisions]);
   const dismissedCount = useMemo(() => visibleAttention(all, "dismissed").length, [all]);
   const groups = useMemo(() => groupAttention(items), [items]);
   const history = useAttentionHistory(show === "history");

@@ -10,6 +10,7 @@ import {
   annotateAttention,
   attachDecisions,
   groupAttention,
+  openAttentionCount,
 } from "../src/features/attention/logic";
 import { familyPills } from "../src/features/families/attentionFamily";
 
@@ -129,6 +130,26 @@ describe("decision requests in the queue", () => {
       ["other", []],
     ]);
     expect(loose.map((d) => d.id)).toEqual(["free", "gone"]);
+  });
+
+  it("counts open items plus the awake decisions that sit with none of them", () => {
+    const now = Date.parse("2026-11-02T10:00:00.000Z");
+    const items = [
+      item("a", "k1"),
+      item("seen", "k2", { acknowledgedAt: "2026-11-02T09:00:00.000Z" }),
+    ];
+    const asleep = {
+      ...decision("later", null),
+      snoozedUntil: "2026-11-02T11:00:00.000Z",
+    } as DecisionRequest;
+    // "d1" sits with item a; "seen" is acknowledged, so its decision and "free" are loose.
+    expect(
+      openAttentionCount(
+        items,
+        [decision("d1", "k1"), decision("d2", "k2"), decision("free", null), asleep],
+        now,
+      ),
+    ).toBe(3);
   });
 
   it("orders a group by one rule: what blocks something else first", () => {
