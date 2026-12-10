@@ -218,11 +218,13 @@ describe.each(["rpc", "terminal"] as const)("delivery regressions through %s ext
   );
 
   it.each(dialogKinds)(
-    "queues at exactly ten minutes without answering the %s dialog",
+    "queues at exactly ten minutes without answering the %s dialog of a working session",
     async (kind) => {
       // The delivery helper captures Date.now when the extension is loaded.
       const clock = vi.spyOn(Date, "now");
       const f = await fixture(mode);
+      // A working session takes the follow-up after its turn; an idle one keeps holding (below).
+      f.ctx.isIdle.mockReturnValue(false);
       f.emit("ui_prompt_start", { kind });
       clock.mockReturnValue(f.createdAt + tenMinutes - 1);
       expect(await f.accept()).toMatchObject({

@@ -206,8 +206,10 @@ export function createMessageDelivery(
       fence(envelope, true);
       // A draft holds only an idle session: starting a turn would run under the user's hands.
       // A working session takes the message into (or after) its turn, which leaves the editor
-      // alone. A dialog holds either way, until the hold expires.
-      if (!expired && (dialog || (draft && idle))) {
+      // alone. A dialog holds a working session until the hold expires (the turn takes the
+      // message in later), and an idle one for as long as it is open: appended under it, the
+      // message would only be a follow-up nothing ever acts on.
+      if ((dialog && idle) || (!expired && (dialog || (draft && idle)))) {
         const result = evidence(
           offer.deliveryId,
           args.attempt,

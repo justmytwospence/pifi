@@ -184,6 +184,26 @@ describe("message delivery", () => {
     f.delivery.close();
     f.channel.close();
   });
+  it("holds past expiry while a dialog is open on an idle session, then starts a turn", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    f.setIdle(true);
+    f.setDialog(true);
+    f.setClock(10_000);
+    const args = { offer: f.offer, offerHash: f.offerHash, attempt: f.attempt };
+    expect((await f.send("delivery.accept", args)).result).toMatchObject({
+      state: "held",
+      reason: "dialog",
+    });
+    expect(f.pi.sendMessage).not.toHaveBeenCalled();
+    f.setDialog(false);
+    await f.send("delivery.accept", args);
+    expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      triggerTurn: true,
+    });
+    f.delivery.close();
+    f.channel.close();
+  });
   it("proves not_seen only for the same runtime and rejects changed offers", async () => {
     const f = fixture();
     await f.configure("b1");
