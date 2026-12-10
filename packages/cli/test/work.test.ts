@@ -291,6 +291,29 @@ describe("automation items", () => {
   });
 });
 
+describe("automations activity --since", () => {
+  it.each(["abc", "0", "-3", "", "12h"])("rejects %j before any request", async (since) => {
+    const { fetch, calls } = stubFetch({});
+    const ctx = testCtx(fetch);
+    await expect(
+      buildProgram(ctx).parseAsync(
+        [
+          "automations",
+          "activity",
+          "--since",
+          since,
+          "--coordinator",
+          "http://coord",
+          "--credential",
+          "cred",
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("--since takes a number of hours");
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("sessions import", () => {
   it("resolves --host by name", async () => {
     const { fetch, calls } = stubFetch({

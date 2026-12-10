@@ -261,8 +261,9 @@ export async function automationsActivity(
   ctx: Ctx,
   flags: ListFlags & { since?: number },
 ): Promise<void> {
-  const { api } = connect(ctx, flags);
   const hours = flags.since ?? 24;
+  if (!Number.isFinite(hours) || hours <= 0) throw new CliError("--since takes a number of hours");
+  const { api } = connect(ctx, flags);
   const since = new Date(Date.now() - hours * 3_600_000).toISOString();
   const res = await api.get<AutomationActivity>(
     `/api/automations/activity?since=${encodeURIComponent(since)}`,

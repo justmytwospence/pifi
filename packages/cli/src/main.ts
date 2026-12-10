@@ -716,7 +716,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   connectionOptions(
     automations.command("activity").description("What automations took on, across all of them"),
   )
-    .option("--since <hours>", "Hours back (default 24)", (v) => Number.parseFloat(v))
+    .option("--since <hours>", "Hours back (default 24)", (v) => Number(v))
     .option("--json", "JSON output")
     .action((o) => automationsActivity(ctx, { ...connFlags(o), json: o.json, since: o.since }));
 
