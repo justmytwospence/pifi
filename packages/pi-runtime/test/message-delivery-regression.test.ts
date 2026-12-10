@@ -359,7 +359,7 @@ describe.each(["rpc", "terminal"] as const)("delivery regressions through %s ext
 
 describe("terminal-only draft and dialog guards", () => {
   it.each(["unfinished prompt", " \t\n"])(
-    "queues at exactly ten minutes without modifying draft %j",
+    "delivers at exactly ten minutes, starting a turn, without modifying draft %j",
     async (draft) => {
       const clock = vi.spyOn(Date, "now");
       const f = await fixture("terminal");
@@ -373,8 +373,9 @@ describe("terminal-only draft and dialog guards", () => {
         effectiveMode: "queue",
         safeToRetry: false,
       });
+      // An idle session starts a turn on it: a follow-up to an idle Pi is only appended.
       expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.any(Object), {
-        deliverAs: "followUp",
+        triggerTurn: true,
       });
       expect(f.ui.getEditorText()).toBe(draft);
       expect(f.ui.setEditorText).not.toHaveBeenCalled();

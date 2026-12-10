@@ -38,7 +38,7 @@ When two branches of a project change the same files, the coordinator puts an ov
 How the tools behave:
 - **Idempotency:** every call that changes something carries an idempotency key, the tool-call id. A retried call returns the first result instead of creating a second task or message.
 - **Delivery:** messages arrive as a short header line that points at the inbox, not as the full body.
-- **Holding:** a message is held while the target's terminal editor has a draft (`ctx.ui.getEditorText()` is not empty) or while a dialog is open. It waits at most 10 minutes, then is delivered as queued.
+- **Holding:** a message is held while an idle target's terminal editor has a draft (`ctx.ui.getEditorText()` is not empty) or while a dialog is open; a working target is never held for a draft. It waits at most 10 minutes, then is delivered: an idle target with a stale draft starts a turn on it.
 - **Limits:** messages are rate-limited per session pair, and a reply chain has a maximum depth (default 4), so agents cannot loop.
 - **Permissions:** the coordinator checks every call against the session's control mode. A session under human control can still use the tools; the policy engine (3.3) decides.
 

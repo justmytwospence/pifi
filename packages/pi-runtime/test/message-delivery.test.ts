@@ -8,6 +8,8 @@ function fixture() {
   const entries: any[] = [];
   let draft = "";
   let dialog = false;
+  let idle = false;
+  let clock = 0;
   const ctx = {
     sessionManager: {
       getSessionId: () => "native",
@@ -16,7 +18,7 @@ function fixture() {
       getEntries: () => entries,
     },
     ui: { getEditorText: () => draft },
-    isIdle: () => false,
+    isIdle: () => idle,
   };
   const channel = createAgentChannel({
     send: (r) => {
@@ -71,7 +73,7 @@ function fixture() {
     getContext: () => ctx,
     isDialogOpen: () => dialog,
     mode: "terminal",
-    now: () => 0,
+    now: () => clock,
   });
   const offer = {
     deliveryId: "message",
@@ -102,6 +104,12 @@ function fixture() {
     setDialog: (v: boolean) => {
       dialog = v;
     },
+    setIdle: (v: boolean) => {
+      idle = v;
+    },
+    setClock: (v: number) => {
+      clock = v;
+    },
   };
 }
 
@@ -109,6 +117,7 @@ describe("message delivery", () => {
   it("holds drafts, retries once, and deduplicates after binding rotation", async () => {
     const f = fixture();
     await f.configure("b1");
+    f.setIdle(true);
     f.setDraft(" ");
     expect(
       (
@@ -140,6 +149,38 @@ describe("message delivery", () => {
       ).result.state,
     ).toBe("queued");
     expect(f.pi.sendMessage).toHaveBeenCalledTimes(1);
+    f.delivery.close();
+    f.channel.close();
+  });
+  it("does not hold a working session for a draft: the message goes into its turn", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    f.setDraft("half a thought");
+    const accepted = await f.send("delivery.accept", {
+      offer: f.offer,
+      offerHash: f.offerHash,
+      attempt: f.attempt,
+    });
+    expect(accepted.result.state).toBe("queued");
+    expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      deliverAs: "steer",
+    });
+    f.delivery.close();
+    f.channel.close();
+  });
+  it("starts a turn on an idle session once the hold expires, instead of only appending", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    f.setIdle(true);
+    f.setDraft("left for ten minutes");
+    const args = { offer: f.offer, offerHash: f.offerHash, attempt: f.attempt };
+    expect((await f.send("delivery.accept", args)).result).toMatchObject({ state: "held" });
+    expect(f.pi.sendMessage).not.toHaveBeenCalled();
+    f.setClock(10_000);
+    await f.send("delivery.accept", args);
+    expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      triggerTurn: true,
+    });
     f.delivery.close();
     f.channel.close();
   });

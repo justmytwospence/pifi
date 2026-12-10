@@ -18,7 +18,7 @@ A session started with `pifi_start_session`, or sent a message with a reply awai
 
 With `gate: "checks"`, a reply only counts once the project's configured checks pass in the new session's worktree. When they fail, the session is told which failed and asked to fix them, at most twice; after that the reply comes back with the failures attached. A project without checks returns the reply at once.
 
-The board nests subtasks, and parent cycles are rejected. Finish subscriptions survive restarts. A child reaching Review, Done or Failed generates a bounded notice with its title, outcome, last reply and open permission IDs; it is also in the inbox. Messages wait while the terminal has a draft or dialog; after ten minutes they are queued.
+The board nests subtasks, and parent cycles are rejected. Finish subscriptions survive restarts. A child reaching Review, Done or Failed generates a bounded notice with its title, outcome, last reply and open permission IDs; it is also in the inbox. Messages wait while an idle terminal has a draft, or while a dialog is open; a working session takes them into or after its turn whatever is in the editor. After ten minutes a held message is delivered anyway: an idle session with a stale draft starts a turn on it (the draft stays in the editor), and one with a dialog still open only gets it appended.
 
 Tool-call identity deduplicates task and message creation, and completion notices are captured durably. Confirmed delivery IDs are deduplicated, but if Pi enqueue is ambiguous, delivery is marked uncertain and is not automatically retried. This is not exactly-once Pi execution; inspect the inbox and session before acting on uncertainty.
 

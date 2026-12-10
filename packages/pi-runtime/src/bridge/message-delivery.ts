@@ -204,7 +204,10 @@ export function createMessageDelivery(
       // Guard/context reads may expose a changed binding or connection. Recheck after them;
       // keep this final readiness/identity fence synchronous through the send invocation.
       fence(envelope, true);
-      if (!expired && (dialog || draft)) {
+      // A draft holds only an idle session: starting a turn would run under the user's hands.
+      // A working session takes the message into (or after) its turn, which leaves the editor
+      // alone. A dialog holds either way, until the hold expires.
+      if (!expired && (dialog || (draft && idle))) {
         const result = evidence(
           offer.deliveryId,
           args.attempt,
@@ -240,7 +243,11 @@ export function createMessageDelivery(
               attemptId: args.attempt.id,
             },
           },
-          idle && !dialog && !draft && !expired
+          // A draft left past the hold no longer protects an idle session: it starts a turn on
+          // the message (the draft stays in the editor). Pi only appends a follow-up to an idle
+          // session, so the message would never be acted on, and whoever awaits its reply would
+          // get the user's next, unrelated turn. An open dialog still never gets a turn under it.
+          idle && !dialog && (!draft || expired)
             ? { triggerTurn: true }
             : { deliverAs: mode === "steer" ? "steer" : "followUp" },
         );
