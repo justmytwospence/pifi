@@ -18,6 +18,7 @@ import {
   itemGroup,
   PiFiError,
   type PreviewItem,
+  type Project,
   type Run,
   renderWorkBranch,
   type Task,
@@ -657,6 +658,24 @@ export class AutomationEngine {
       .some((i) => i.branch === branch && !isTerminal(i.state));
   }
 
+  /** Why a branch cannot be used for new work as far as the remote goes, if it cannot. */
+  private async onRemote(project: Project, branch: string, declared: boolean) {
+    const repo = this.core.repository(project);
+    if (!repo?.provider.branchHeads) return null;
+    try {
+      const { heads } = await repo.provider.branchHeads(repo.connectionId, {
+        repository: repo.repository,
+        branches: [branch],
+      });
+      return heads[branch] ? `Branch ${branch} already exists on the remote` : null;
+    } catch (err) {
+      // A name PiFi made up is almost surely free; one an issue names is not trusted unchecked.
+      return declared
+        ? `Branch ${branch} could not be checked on the remote: ${shortError(err).message}`
+        : null;
+    }
+  }
+
   /**
    * What a queued item is stacked on, now: the open work that owns that branch once it is
    * committed (`wait` until then), nothing once that work has ended, or the bare branch.
@@ -768,6 +787,17 @@ export class AutomationEngine {
       }
       branch = free;
     }
+
+    // Work is done on a branch of its own: never on a base branch, and never on one that
+    // already exists on the remote (an issue's `**Branch:**` line can name anything).
+    if ([base, checkout.defaultBranch, parent?.branch].includes(branch)) {
+      return void hold(
+        "branch_conflict",
+        `Branch ${branch} is a base branch: nothing is done on it`,
+      );
+    }
+    const remote = await this.onRemote(project, branch, item.declaredBranch !== null);
+    if (remote) return void hold("branch_conflict", remote);
 
     const first: ItemStage = w.recipe.kind === "staged" ? "assess" : "prompt";
     if (!pastGate && core.gated(a, first)) {

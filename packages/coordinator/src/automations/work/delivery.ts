@@ -156,6 +156,10 @@ export class Delivery {
             path,
             branch: item.branch,
             ...(fix?.lease ? { lease: fix.lease } : {}),
+            // A branch published for the first time must be new on the remote.
+            ...(!published && !fix?.lease && hostHub.supportsRebase(hostId)
+              ? { absent: true }
+              : {}),
           },
           { timeoutMs: 180_000 },
         ),

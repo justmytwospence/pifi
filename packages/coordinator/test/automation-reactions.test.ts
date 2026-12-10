@@ -59,7 +59,7 @@ interface World {
   /** What the host answers `workspace.rebase` with. */
   rebase: Record<string, unknown>;
   conflicts: string[] | null;
-  pushes: { branch: string; lease?: string | undefined }[];
+  pushes: { branch: string; lease?: string | undefined; absent?: boolean | undefined }[];
   retargets: { number: number; base: string }[];
   head: string;
   /** Holds the project's checks on the host until it resolves. */
@@ -179,7 +179,11 @@ async function setup(opts: { checks?: string[] } = {}) {
       };
     }
     if (cmd.type === "workspace.push") {
-      world.pushes.push({ branch: cmd.branch, lease: cmd.lease });
+      world.pushes.push({
+        branch: cmd.branch,
+        lease: cmd.lease,
+        ...(cmd.absent ? { absent: true } : {}),
+      });
       return { head: world.head, branch: cmd.branch };
     }
     if (cmd.type === "workspace.rebase") {
@@ -477,6 +481,45 @@ describe("automation items: cursor, gates and grouping", () => {
       from: one.id,
     });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("automation items: where work may be done", () => {
+  it("never works on a base branch or an existing remote branch an issue names", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2), issue(3), issue(4)];
+    // The project's base is not checked out anywhere, so only the rule itself can refuse it.
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { base: "develop" } });
+    world.bodies[1] = "**Branch:** `develop`\n\nPlease.";
+    world.bodies[2] = "**Branch:** `release`\n\nPlease.";
+    world.bodies[3] = "**Branch:** `fresh-work`\n\nPlease.";
+    world.heads = { release: sha("9") };
+    const a = await automation(h, { recipe: { kind: "prompt" } });
+    await h.t.admin("PUT", "/api/settings/automations", { maxConcurrent: 8 });
+    await engine(h).tick();
+    expect(byNumber(h, a.id, 1)).toMatchObject({
+      state: "held",
+      taskId: null,
+      hold: {
+        code: "branch_conflict",
+        message: "Branch develop is a base branch: nothing is done on it",
+      },
+    });
+    expect(byNumber(h, a.id, 2)).toMatchObject({
+      state: "held",
+      taskId: null,
+      hold: { code: "branch_conflict", message: "Branch release already exists on the remote" },
+    });
+    // A new name is fine, and its first push refuses to extend a branch that appeared meanwhile.
+    const three = byNumber(h, a.id, 3)!;
+    expect(three).toMatchObject({ state: "running", branch: "fresh-work" });
+    await untilRun(h, three.taskId!, "running");
+    review(h, three.taskId!, "Done\nPIFI: DONE");
+    await untilItem(h, three.id, (i) => i.state === "pr_open");
+    expect(world.pushes).toEqual([{ branch: "fresh-work", lease: undefined, absent: true }]);
+    // A branch PiFi names itself is checked the same way.
+    world.heads["4-issue-4"] = sha("8");
+    expect(byNumber(h, a.id, 4)!.branch).toBe("4-issue-4");
   });
 });
 
