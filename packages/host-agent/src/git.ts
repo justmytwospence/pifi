@@ -1584,9 +1584,15 @@ export async function rebaseBranch(
     };
   }
   const fetchEnv = await networkEnv(path);
-  await runGit(path, ["fetch", "origin", "--", onto], { timeoutMs: 120_000, env: fetchEnv });
+  // Explicit refspecs: a single-branch or narrowed clone's configured one would not update the
+  // remote-tracking refs read below.
+  const track = (name: string) => `+refs/heads/${name}:refs/remotes/origin/${name}`;
+  await runGit(path, ["fetch", "origin", "--", track(onto)], {
+    timeoutMs: 120_000,
+    env: fetchEnv,
+  });
   // A branch that was never pushed has no remote ref.
-  await runGit(path, ["fetch", "origin", "--", branch], {
+  await runGit(path, ["fetch", "origin", "--", track(branch)], {
     timeoutMs: 120_000,
     allowFail: true,
     env: fetchEnv,

@@ -150,6 +150,26 @@ describe("rebaseBranch", () => {
     expect(existsSync(join(repo.path, "private.txt"))).toBe(false);
   });
 
+  it("sees origin's moved base from a single-branch clone", async () => {
+    await pushBranch(repo.path, "7-fix");
+    const clone = realpathSync(mkdtempSync(join(tmpdir(), "pifi-single-")));
+    try {
+      git(clone, ["clone", "-q", "--single-branch", "-b", "7-fix", origin, "."]);
+      git(clone, ["config", "user.name", "t"]);
+      git(clone, ["config", "user.email", "t@example.com"]);
+      // It has seen main once; its configured refspec only covers 7-fix.
+      git(clone, ["fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
+      advanceMain("m.txt", "m\n");
+      const res = await rebaseBranch(clone, "7-fix", "main");
+      expect(res.status).toBe("rebased");
+      expect(res.remote).toBe(remoteHead("main"));
+      expect(res.base).toBe(remoteHead("main"));
+      expect(git(clone, ["rev-parse", "refs/remotes/origin/main"])).toBe(remoteHead("main"));
+    } finally {
+      rmSync(clone, { recursive: true, force: true });
+    }
+  });
+
   it("aborts on a conflict and leaves the branch as it was", async () => {
     advanceMain("a.txt", "from main\n");
     const before = head();
