@@ -366,6 +366,34 @@ describe("session reply return", () => {
     ).toEqual([]);
   });
 
+  it("returns a recorded reply when the session ends before it is returned", async () => {
+    const h = setup({ checks: ["pnpm test"], exits: [0] });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      gate: "checks",
+    });
+    h.outcomes.stop();
+    noteSettle(h.store, {
+      session: h.store.sessions.require("child"),
+      previousRuntime: "running",
+      aborted: false,
+      lastAssistantText: "Finished the task",
+      runText: "Finished the task",
+      deliveryIds: [],
+    });
+    // Closed while the coordinator was away: the sweep sees an ended session first.
+    h.store.putSession({ ...h.store.sessions.require("child"), archivedAt: h.store.nowIso() });
+    h.outcomes.start();
+    await h.flush();
+    const replies = h.notices().filter((n) => n.recipient === "parent");
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.text).toContain("Outcome: Replied");
+    expect(replies[0]!.text).toContain("Finished the task");
+    expect(replies[0]!.text).toContain("Checks not run: the session ended");
+  });
+
   it("keeps the reply for a starter that was archived meanwhile", async () => {
     const h = setup();
     subscribeToSession(h.store, {

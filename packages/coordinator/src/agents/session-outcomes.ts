@@ -291,6 +291,19 @@ export class SessionOutcomeService {
   }
 
   private endFor(row: SubscriptionRow, session: Session | undefined): Promise<void> {
+    // A settle being returned (its checks running) finishes on its own.
+    if (this.driving.has(row.id)) return Promise.resolve();
+    // The run that answers the wait settled before the session ended: that is its reply.
+    const pending = this.ctx.store.getSetting<PendingSettle | null>(pendingKey(row.id), null);
+    if (pending) {
+      const text = pending.runText !== undefined ? pending.runText : pending.lastAssistantText;
+      if (pending.aborted) return this.resolve(row, "aborted", text, null, null);
+      if (text !== null) {
+        const note =
+          row.gate === "checks" ? "Checks not run: the session ended before they could." : null;
+        return this.resolve(row, "replied", text, note, null);
+      }
+    }
     if (session?.runtime === "failed" && !session.archivedAt) {
       return this.resolve(row, "failed", null, session.runtimeDetail, null);
     }
