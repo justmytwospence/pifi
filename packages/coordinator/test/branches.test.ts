@@ -668,6 +668,11 @@ describe("pifi_start_session", () => {
     expect(() =>
       stopStartedSession(h.t.c.ctx, child(), { sessionId: caller.id, action: "close" }),
     ).toThrow(expect.objectContaining({ code: "forbidden" }));
+    // Still starting: nothing to interrupt yet, and saying it worked would be wrong.
+    store().putSession({ ...child(), runtime: "starting" });
+    expect(() =>
+      stopStartedSession(h.t.c.ctx, caller, { sessionId: session.id, action: "interrupt" }),
+    ).toThrow(expect.objectContaining({ code: "conflict" }));
     store().putSession({ ...child(), runtime: "running" });
     expect(
       stopStartedSession(h.t.c.ctx, caller, { sessionId: session.id, action: "interrupt" }),

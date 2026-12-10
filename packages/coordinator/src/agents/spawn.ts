@@ -171,6 +171,13 @@ export function stopStartedSession(
     throw new PiFiError("forbidden", "You can only stop sessions you started.");
   }
   if (target.archivedAt) throw new PiFiError("conflict", "That session is already closed.");
+  // A starting session has no turn yet: an interrupt would do nothing, and its task would run.
+  if (args.action === "interrupt" && target.runtime === "starting") {
+    throw new PiFiError(
+      "conflict",
+      "That session is still starting, so it has no turn to interrupt yet. Close it (action close) to stop it, or interrupt it once it is running.",
+    );
+  }
   const run = async () => {
     if (busy(store.sessions.get(target.id))) await stopSession(ctx, target.id);
     if (args.action !== "close") return;
