@@ -128,9 +128,17 @@ export function noteSettle(store: Store, event: SessionSettled): void {
   }
 }
 
-/** No run of this session can still answer: it failed, was stopped, or was archived. */
+/**
+ * No run of this session can still answer: it failed, was stopped or archived, or its host
+ * restarted mid-turn (interrupted: that run is gone, and a resumed one never takes its message).
+ */
 function ended(session: Session): boolean {
-  return !!session.archivedAt || session.runtime === "failed" || session.runtime === "stopped";
+  return (
+    !!session.archivedAt ||
+    session.runtime === "failed" ||
+    session.runtime === "stopped" ||
+    session.runtime === "interrupted"
+  );
 }
 
 function subscriberOf(row: SubscriptionRow): SessionSubscriber | null {
@@ -251,11 +259,9 @@ export class SessionOutcomeService {
         void this.endFor(row, session);
         continue;
       }
-      if (
-        row.trigger_kind === "message" &&
-        row.message_id &&
-        this.messages.get(row.message_id)?.deliveryState === "failed"
-      ) {
+      // The message the wait is for: a gate round's request, else the message it was sent.
+      const waitFor = row.gate_message_id ?? row.message_id;
+      if (waitFor && this.messages.get(waitFor)?.deliveryState === "failed") {
         void this.resolve(row, "failed", null, "The message could not be delivered", null);
         continue;
       }
@@ -306,6 +312,9 @@ export class SessionOutcomeService {
     }
     if (session?.runtime === "failed" && !session.archivedAt) {
       return this.resolve(row, "failed", null, session.runtimeDetail, null);
+    }
+    if (session?.runtime === "interrupted" && !session.archivedAt) {
+      return this.resolve(row, "aborted", null, "The host restarted during its turn.", null);
     }
     const detail =
       session && !session.archivedAt && session.runtime === "stopped"

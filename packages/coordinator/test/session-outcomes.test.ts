@@ -409,6 +409,37 @@ describe("session reply return", () => {
     expect(h.notices()[0]).toMatchObject({ recipient: "parent", sender: "child" });
   });
 
+  it("ends a wait as interrupted when the host restarted during the turn", async () => {
+    const h = setup();
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+    });
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "interrupted" });
+    await h.flush();
+    expect(h.notices()[0]!.text).toContain("Outcome: Turn interrupted before it finished");
+    expect(h.notices()[0]!.text).toContain("The host restarted during its turn.");
+  });
+
+  it("reports an undelivered gate request on the next sweep", async () => {
+    const h = setup({ checks: ["pnpm test"], exits: [1] });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      gate: "checks",
+    });
+    h.settle();
+    await h.flush();
+    const gate = h.notices().find((n) => n.recipient === "child")!;
+    h.db.prepare("UPDATE agent_messages SET delivery_state = 'failed' WHERE id = ?").run(gate.id);
+    h.hub.emit("host.connected", { hostId: "host", reconnect: true });
+    await h.flush();
+    const reply = h.notices().find((n) => n.recipient === "parent")!;
+    expect(reply.text).toContain("Outcome: Failed: The message could not be delivered");
+  });
+
   it("reports an undeliverable message on the next sweep", async () => {
     const h = setup();
     const message = h.messages.send("parent", { sessionId: "child", body: "Hi", mode: "queue" });
