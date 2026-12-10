@@ -36,6 +36,7 @@ Every adapter is a directory with a `pifi-adapter.json`:
 | `server` | ESM module, relative to the manifest, whose default export is a `ServerAdapter` or a factory `({manifest, dir}) => ServerAdapter`. A `.ts` file works too: Node (24 or later) strips its types on import, so it may use only erasable syntax (see [Shipping an adapter with your Pi package](#shipping-an-adapter-with-your-pi-package)). |
 | `webRenderer` | Relative path to an HTML file for the custom web renderer, or `null`. |
 | `capabilities` | Informational: any of `toolCards`, `interactions`, `panels`, `progress`, `subagents`, `attention`, `state`, shown in Settings › Adapters and session details. The host does not enforce them. `commands` is retired: accepted and ignored. |
+| `ledger` | Optional `{ "work": [...] }`: entries of the plugin that count as agent work on the [Time page](time.md). See [Agent work in the Time ledger](#agent-work-in-the-time-ledger-ledgerwork). |
 
 `parseManifest()` and `loadManifest()` validate it and list every problem. Unknown keys are rejected.
 
@@ -302,6 +303,35 @@ onPluginState(key, value, ctx) {
 ```
 
 The key matches `^[a-z0-9][a-z0-9._-]{0,63}$` and the JSON value is at most 64 KiB; anything else is dropped. Both of PiFi's Pi bridges (RPC and terminal sessions) keep the latest value per key and resend all of them whenever they reconnect, and the host replays the latest values to adapters on every load, so an adapter that loads late, reloads or outlives a host-agent restart still sees the current state. Emit inside the same guards as `setStatus`, deduplicate values that tick, and clear the key when the plugin stops.
+
+### Agent work in the Time ledger (`ledger.work`)
+
+The [Time page](time.md) counts a Pi turn as agent time. Work a plugin runs outside a turn (a background job that outlives it, a pipeline) is invisible to it, unless the plugin's adapter declares which of its session entries describe such work. The declaration is data in the manifest, not a hook: the host's ledger scanner reads every session file (terminal sessions and history included, where no adapter runs) and never loads plugin code for it.
+
+```json
+"ledger": {
+  "work": [{
+    "name": "Background jobs",
+    "customType": "pi-bg:task",
+    "key": "id",
+    "label": "name",
+    "startedAt": "startedAt",
+    "endedAt": "endedAt",
+    "where": { "kind": "job", "origin": "agent" }
+  }]
+}
+```
+
+The plugin writes entries with `pi.appendEntry(customType, data)`, as snapshots of one work item at each change. A rule reads them like this:
+
+- `customType` selects the `custom` entries; `where` (optional) keeps those whose `data` fields equal the given strings, numbers or booleans (`origin` above). Field names are dotted paths of at most four names into `data`, through own properties only.
+- `key` is an id that stays the same across one item's records. `label` names the item and is kept with it.
+- `startedAt` and `endedAt` are epoch milliseconds or ISO strings. A record whose `startedAt` is missing or 0 (queued) is ignored. The item runs from `startedAt` until a record carries `endedAt`; later records of an ended item are ignored. An item that never ends (Pi was killed) stops counting six hours after its last record.
+- `name` is what the Time page calls the work ("incl. Background jobs").
+
+How it counts, per Pi session: agents running at once are the larger of 1 while a turn runs and the number of running items. One job awaited with a tool counts once; three jobs count three times, in agent-hours (and so in leverage). Wall-clock counts any time something ran. A wait on you starts when the session's declared work has finished, and there is none if it runs to the next prompt.
+
+Rules are read from the owner adapter directory and the user's Pi packages, whether or not the adapter is enabled in a session; project adapters are not read. Changing the rules reads every session file again. Do not declare work that is itself a Pi session (a subagent): those are counted as their own sessions already. Core never names a plugin: any adapter may declare rules.
 
 ### Outcomes and shortcuts (`adapter.ui.v4`)
 
