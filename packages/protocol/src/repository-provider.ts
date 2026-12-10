@@ -49,6 +49,8 @@ export interface DirectCreatePullRequestInput {
   title: string;
   body: string;
   draft: boolean;
+  /** Issue numbers of the same repository this pull request closes. */
+  closes?: number[];
 }
 
 export interface DirectBranchHeadsInput {

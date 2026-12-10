@@ -1199,6 +1199,21 @@ async function restErrorMessages(response: Response): Promise<string[]> {
 }
 
 /**
+ * Append a `Closes #n` line for each issue the body does not already close with one of GitHub's
+ * closing keywords, after a blank line.
+ */
+function withClosingKeywords(body: string, closes: number[]): string {
+  const missing = [...new Set(closes)].filter(
+    (n) =>
+      !new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\\s+#${n}\\b`, "i").test(body),
+  );
+  if (missing.length === 0) return body;
+  const lines = missing.map((n) => `Closes #${n}`).join("\n");
+  const trimmed = body.trimEnd();
+  return trimmed ? `${trimmed}\n\n${lines}` : lines;
+}
+
+/**
  * Open a pull request as the connected account. Never retried: a 422 because one is already open
  * for the head returns that one (`existing: true`).
  */
@@ -1216,7 +1231,18 @@ export async function createPullRequest(
   if (!base || base.length > 255) bad("Invalid base branch");
   const title = typeof input.title === "string" ? input.title.trim() : "";
   if (!title || title.length > 256) bad("The pull request title must be 1-256 characters");
-  const body = typeof input.body === "string" ? input.body : "";
+  const closes: unknown = input.closes ?? [];
+  if (
+    !Array.isArray(closes) ||
+    closes.length > 50 ||
+    closes.some((n) => !Number.isSafeInteger(n) || n <= 0)
+  ) {
+    bad("Invalid list of issues to close");
+  }
+  const body = withClosingKeywords(
+    typeof input.body === "string" ? input.body : "",
+    closes as number[],
+  );
   if (body.length > 60_000) bad("The pull request body is too long");
   const response = await client.restRaw(
     `/repos/${repository}/pulls`,

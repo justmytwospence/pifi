@@ -1020,6 +1020,20 @@ describe("pull request creation and commit checks", () => {
     });
   });
 
+  it("appends a closing keyword for each issue the body does not close", async () => {
+    const created = () =>
+      jsonResponse(
+        { number: 42, html_url: "https://github.com/acme/app/pull/42", draft: true },
+        201,
+      );
+    let { client, calls } = mockClient(created);
+    await createPullRequest(client, { ...input, body: "Fixes #12\n", closes: [9, 12] });
+    expect(JSON.parse(String(calls[0]!.init.body)).body).toBe("Fixes #12\n\nCloses #9");
+    ({ client, calls } = mockClient(created));
+    await createPullRequest(client, { ...input, body: "Some text\n" });
+    expect(JSON.parse(String(calls[0]!.init.body)).body).toBe("Some text\n");
+  });
+
   it("returns the open pull request when one already exists", async () => {
     const { client } = mockClient((url, init) => {
       if (url.pathname.endsWith("/pulls")) {
