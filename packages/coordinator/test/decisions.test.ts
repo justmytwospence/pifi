@@ -98,5 +98,14 @@ describe("decision requests", () => {
     const late = await t.admin("POST", `/api/decisions/${d.id}/answer`, { choice: "continue" });
     expect(late.status).toBe(409);
     expect(late.body.error.message).toBe("This no longer needs an answer");
+    // Settled requests are forgotten after a while; open ones never.
+    const open = ask(t);
+    expect(svc.prune(90)).toBe(0);
+    t.clock.advance(91 * 86_400_000);
+    expect(svc.prune(90)).toBe(1);
+    expect(svc.list("all").map((x) => x.id)).toEqual([open.id]);
+    expect((await t.admin("GET", "/api/decisions?state=all&limit=1")).body.decisions).toHaveLength(
+      1,
+    );
   });
 });

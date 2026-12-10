@@ -431,6 +431,13 @@ describe("automation items", () => {
     await engine(h).tick();
     expect(itemOf(h, item.id).state).toBe("merged");
     expect(task(h, t.id).state).toBe("done");
+    // What was kept for the item while it was open, and for the automation, goes with them.
+    const { store } = h.t.c;
+    expect(store.getSetting(`automationChecked:pushedAt:${item.id}`, null)).toBeNull();
+    expect(store.getSetting(`automationPoll:${a.id}`, null)).not.toBeNull();
+    await h.t.admin("DELETE", `/api/automations/${a.id}`);
+    expect(store.getSetting(`automationPoll:${a.id}`, null)).toBeNull();
+    expect(store.getSetting(`automationBaseline:${a.id}:issues:${h.project.id}`, null)).toBeNull();
   });
 
   it("takes the lower level, and stops before publishing what it must not", async () => {

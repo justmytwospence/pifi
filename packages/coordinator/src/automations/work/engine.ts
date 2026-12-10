@@ -140,6 +140,7 @@ export class AutomationEngine {
       await this.admit();
       this.recoverDecisions();
       this.resumeDeliveries();
+      this.pruneDaily();
       await this.reactions.recover();
       await this.reactions.reconcile();
     } catch (err) {
@@ -147,6 +148,15 @@ export class AutomationEngine {
     } finally {
       this.ticking = false;
     }
+  }
+
+  /** Once a day: decision requests settled long ago are forgotten. */
+  private pruneDaily(): void {
+    const { store } = this.ctx;
+    const last = store.getSetting<string | null>("automationsPrunedAt", null);
+    if (last && store.now().getTime() - Date.parse(last) < DAY_MS) return;
+    store.setSetting("automationsPrunedAt", store.nowIso());
+    getService(this.ctx, "decisions")?.prune();
   }
 
   /** Publishing that was interrupted, or waited for dispatch to resume, goes on. */

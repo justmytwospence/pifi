@@ -289,6 +289,12 @@ export class AutomationService {
         if (item.decisionId) decisions?.withdraw(item.decisionId);
       }
       store.st.get("DELETE FROM automation_items WHERE automation_id = ?").run(id);
+      // What the engine kept for it (when it last checked, where "from now on" started, ...).
+      for (const prefix of ["Poll", "Errors", "Baseline", "RetryAfter"]) {
+        store.st
+          .get("DELETE FROM settings WHERE key LIKE ? ESCAPE '!'")
+          .run(`automation${prefix}:${id}%`);
+      }
       store.appendEvent("automation.deleted", { projectId: a.projectId }, { id });
     });
   }

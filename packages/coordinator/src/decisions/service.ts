@@ -53,7 +53,23 @@ export class DecisionService {
 
   list(state: "open" | "all", limit = 100): DecisionRequest[] {
     if (state === "open") return this.open({ includeSnoozed: true }).slice(0, limit);
-    return this.ctx.store.decisions.list(undefined, [], "created_at DESC").slice(0, limit);
+    // Only the newest are read, not every request ever made.
+    return this.ctx.store.decisions.list(
+      undefined,
+      [],
+      `created_at DESC LIMIT ${Math.max(1, Math.floor(limit))}`,
+    );
+  }
+
+  /** Forget requests that were answered or withdrawn long ago. Returns how many. */
+  prune(olderThanDays = 90): number {
+    const { store } = this.ctx;
+    const before = new Date(store.now().getTime() - olderThanDays * 86_400_000).toISOString();
+    const old = store.decisions.list("state != 'open' AND updated_at < ?", [before]);
+    store.tx(() => {
+      for (const d of old) store.decisions.delete(d.id);
+    });
+    return old.length;
   }
 
   /**

@@ -33,6 +33,8 @@ import { matchesGlob } from "./pure.js";
 import type { RecipeContext, TaskSpec } from "./recipes.js";
 import { issueBody } from "./sources.js";
 
+// Keys of one automation start with `automation<What>:<automationId>` (deleted with it); keys of
+// one item are deleted when the item ends.
 export const pollKey = (id: string) => `automationPoll:${id}`;
 export const errorsKey = (id: string) => `automationErrors:${id}`;
 export const retryKey = (id: string, key: string) => `automationRetryAfter:${id}:${key}`;
@@ -136,6 +138,14 @@ export class ItemCore {
               store.deleteIssueWork(next.projectId, ref.nodeId);
             }
           }
+        }
+        // What was kept for the item while it was open is not kept for ever.
+        if (!isTerminal(cur.state)) {
+          for (const what of ["pushedAt", "checks", "pr"]) {
+            store.deleteSetting(checkedKey(next.id, what));
+          }
+          store.deleteSetting(fixKey(next.id));
+          store.deleteSetting(settledKey(next.id));
         }
         next.endedAt ??= next.updatedAt;
         next.pending = [];
