@@ -320,3 +320,59 @@ describe("selecting: combined by hand", () => {
     expect(after[0]!.id).not.toBe(g!.id);
   });
 });
+
+describe("selecting: work started elsewhere", () => {
+  it("takes over your pull request for a queued issue instead of starting it", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1)];
+    const a = await automation(h, {
+      sources: [{ kind: "issues", since: "all", statuses: ["Todo"] }, { kind: "branches" }],
+    });
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    expect(one.state).toBe("queued");
+    const pr: OpenPullRequest = {
+      number: 7,
+      title: "fix: one",
+      url: "https://github.com/me/app/pull/7",
+      headRefName: "my-fix",
+      headRefOid: sha("7"),
+      baseRefName: "main",
+      isDraft: false,
+      closes: [{ nodeId: "I_1", number: 1, title: "Issue 1", url: "https://x/1" }],
+    };
+    world.mine = [pr];
+    world.issues = [issue(1, { branches: ["my-fix"] })];
+    await later(h, 16 * MIN);
+    expect(items(h, a.id)).toHaveLength(1);
+    expect(itemOf(h, one.id)).toMatchObject({
+      state: "pr_open",
+      reached: "pr",
+      hold: null,
+      branch: "my-fix",
+      head: sha("7"),
+      pullRequest: { number: 7 },
+    });
+    expect(itemOf(h, one.id).startedAt).not.toBeNull();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: false });
+    await engine(h).tick();
+    expect(itemOf(h, one.id)).toMatchObject({ state: "pr_open", taskId: null });
+  });
+
+  it("holds a queued issue that got a branch elsewhere", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    expect(one.state).toBe("queued");
+    world.issues = [issue(1, { branches: ["someone-else"] })];
+    await later(h, 16 * MIN);
+    expect(itemOf(h, one.id)).toMatchObject({ state: "held", hold: { code: "exists" } });
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: false });
+    await engine(h).tick();
+    expect(itemOf(h, one.id)).toMatchObject({ state: "held", taskId: null });
+  });
+});

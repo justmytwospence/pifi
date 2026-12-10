@@ -174,12 +174,18 @@ export const issuesSource: WorkSource<IssuesSource> = {
       cursor = res.nextCursor;
     }
     const candidates: Candidate[] = [];
-    const picked: { issue: RepoIssueItem; rank: number | null; number: number }[] = [];
+    const picked: {
+      issue: RepoIssueItem;
+      rank: number | null;
+      number: number;
+      elsewhere: boolean;
+    }[] = [];
     for (const issue of all) {
       const tracked = trackedIssueLinks(ctx.store, project.id, issue.itemId)[0];
       if (!isCandidate(issue, tracked?.board?.status ?? null, source, account)) continue;
       const key = `issue:${issue.itemId}`;
-      if (startedElsewhere(issue) && !open.has(key)) {
+      const elsewhere = startedElsewhere(issue);
+      if (elsewhere && !open.has(key)) {
         // Left alone, but it was there: it counts for where "from now on" starts.
         candidates.push({
           key,
@@ -194,7 +200,12 @@ export const issuesSource: WorkSource<IssuesSource> = {
         });
         continue;
       }
-      picked.push({ issue, rank: tracked?.board?.priority?.rank ?? null, number: issue.number });
+      picked.push({
+        issue,
+        rank: tracked?.board?.priority?.rank ?? null,
+        number: issue.number,
+        elsewhere,
+      });
     }
     const fresh: {
       issue: RepoIssueItem;
@@ -203,7 +214,7 @@ export const issuesSource: WorkSource<IssuesSource> = {
       number: number;
     }[] = [];
     let described = 0;
-    for (const { issue } of orderCandidates(picked)) {
+    for (const { issue, elsewhere } of orderCandidates(picked)) {
       const key = `issue:${issue.itemId}`;
       const item = open.get(key);
       const base: Candidate = {
@@ -216,6 +227,14 @@ export const issuesSource: WorkSource<IssuesSource> = {
         hold: null,
         existing: null,
       };
+      if (elsewhere && (item?.state === "queued" || item?.state === "held")) {
+        // Not started yet, and someone started on it: it is not started a second time.
+        candidates.push({
+          ...base,
+          hold: { code: "exists", message: "Work on this already exists elsewhere" },
+        });
+        continue;
+      }
       if (item?.settled) {
         // Started, or held until you lift it: keep it as it is, without reading it again.
         candidates.push(base);

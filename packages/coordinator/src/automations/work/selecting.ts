@@ -317,6 +317,35 @@ export class Selecting {
             current = undefined;
           }
         }
+        if (current && (current.state === "held" || current.state === "queued") && c.existing) {
+          // Your own pull request (or branch) for it was found: that work is taken over as it is.
+          const branch = c.existing.branch;
+          const owned = list().some(
+            (i) => i.id !== current!.id && i.branch === branch && !isTerminal(i.state),
+          );
+          if (!owned) {
+            const e = this.newItem(a, project, { ...c, hold: null }, current.attempt);
+            core.putItem(current, {
+              state: e.state,
+              level: e.level,
+              reached: e.reached,
+              branch: e.branch,
+              base: e.base,
+              head: e.head,
+              pullRequest: e.pullRequest,
+              startedAt: e.startedAt,
+              hold: null,
+              waitReason: null,
+              title: c.title,
+              declaredBranch: c.declaredBranch,
+              aliases: [...new Set([...current.aliases, ...keys])].filter(
+                (k) => k !== current!.key,
+              ),
+              ...(current.parent ? {} : this.parentOf(project, c)),
+            });
+            continue;
+          }
+        }
         if (current && (current.state === "held" || current.state === "queued")) {
           const sticky = current.hold && STICKY.includes(current.hold.code) ? current.hold : null;
           const hold: Hold | null =
