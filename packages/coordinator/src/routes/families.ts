@@ -9,6 +9,8 @@ import type { CoordinatorContext } from "../context.js";
 import { canWorkOnProject } from "../work-projects.js";
 
 const MAX_OUTCOMES = 200;
+/** The list carries the start of each reply; a reply card fetches the whole one by id. */
+const PREVIEW_CHARS = 300;
 
 interface WaitRow {
   id: string;
@@ -66,7 +68,16 @@ export function registerFamilyRoutes(app: FastifyInstance, ctx: CoordinatorConte
       }[]
     )
       .filter((row) => visible(row.session_id))
-      .map(reply);
+      .map(reply)
+      .map((r): ReturnedReply => {
+        const text = Array.from(r.snapshot.lastReply);
+        if (text.length <= PREVIEW_CHARS) return r;
+        return {
+          ...r,
+          snapshot: { ...r.snapshot, lastReply: `${text.slice(0, PREVIEW_CHARS).join("")}…` },
+          replyPreview: true,
+        };
+      });
     return { waits, outcomes };
   });
 

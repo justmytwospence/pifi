@@ -16,6 +16,16 @@ const useFamiliesStore = create<FamiliesState>(() => ({ families: NO_FAMILIES, l
 let watchers = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
 let inFlight: Promise<void> | null = null;
+/** One early refresh for every component whose signal changed, not one each. */
+let soon: ReturnType<typeof setTimeout> | null = null;
+
+function refreshSoon(): void {
+  if (soon) clearTimeout(soon);
+  soon = setTimeout(() => {
+    soon = null;
+    void refreshFamilies();
+  }, 800);
+}
 
 /** Fetch now (one request at a time). A coordinator without the route leaves the last value. */
 export function refreshFamilies(): Promise<void> {
@@ -49,11 +59,9 @@ export function useFamilies(signal?: unknown): SessionFamilies {
       }
     };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the signal's change is the trigger
+  // The signal's change is the trigger.
   useEffect(() => {
-    if (signal === undefined) return;
-    const t = setTimeout(() => void refreshFamilies(), 800);
-    return () => clearTimeout(t);
+    if (signal !== undefined) refreshSoon();
   }, [signal]);
   return families;
 }

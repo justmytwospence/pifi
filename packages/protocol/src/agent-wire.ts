@@ -469,6 +469,11 @@ export type SessionWait = z.infer<typeof SessionWait>;
 export const ReturnedReply = z.object({
   subscriberSessionId: Id,
   snapshot: SessionOutcomeSnapshot,
+  /**
+   * The list (`GET /api/session-families`) shortens a long reply: `snapshot.lastReply` is only its
+   * beginning. `GET /api/session-outcomes/:id` returns the whole snapshot.
+   */
+  replyPreview: z.boolean().optional(),
 });
 export type ReturnedReply = z.infer<typeof ReturnedReply>;
 /** Who waits on whom, and the newest replies that came back (newest first). */

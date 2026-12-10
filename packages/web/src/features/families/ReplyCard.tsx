@@ -43,10 +43,14 @@ export function resetReplyCacheForTest(): void {
   inFlight.clear();
 }
 
-/** The snapshot of a returned reply: from the shared families, else fetched once; null until then. */
+/**
+ * The snapshot of a returned reply: from the shared families when it is whole there, else fetched
+ * once (the list's preview shows meanwhile); null until one is known.
+ */
 function useReplySnapshot(outcomeId: string): SessionOutcomeSnapshot | null {
   const { outcomes } = useFamilies();
-  const known = outcomes.find((o) => o.snapshot.outcomeId === outcomeId)?.snapshot ?? null;
+  const listed = outcomes.find((o) => o.snapshot.outcomeId === outcomeId);
+  const known = listed && !listed.replyPreview ? listed.snapshot : null;
   const [loaded, setLoaded] = useState(() => fetched.get(outcomeId) ?? null);
   useEffect(() => {
     if (known || fetched.has(outcomeId) || failed.has(outcomeId)) {
@@ -59,7 +63,7 @@ function useReplySnapshot(outcomeId: string): SessionOutcomeSnapshot | null {
       live = false;
     };
   }, [outcomeId, known]);
-  return known ?? loaded;
+  return known ?? loaded ?? listed?.snapshot ?? null;
 }
 
 const FOLD_LINES = 8;

@@ -491,21 +491,26 @@ describe("pifi_start_session", () => {
       previousRuntime: "running",
       aborted: false,
       lastAssistantText: "All done",
-      runText: "All done",
+      runText: `All done. ${"Details. ".repeat(500)}`,
       deliveryIds: [],
     });
     await until(
       async () => (await h.t.admin("GET", "/api/session-families")).body.waits.length === 0,
     );
+    // The list, polled often, carries the start of each reply; the reply by id is whole.
     const after = await h.t.admin("GET", "/api/session-families");
     expect(after.body.outcomes).toMatchObject([
-      { subscriberSessionId: caller.id, snapshot: { sessionId: child.id, lastReply: "All done" } },
+      { subscriberSessionId: caller.id, snapshot: { sessionId: child.id }, replyPreview: true },
     ]);
+    expect(after.body.outcomes[0].snapshot.lastReply).toMatch(/^All done\. Details\./);
+    expect(after.body.outcomes[0].snapshot.lastReply.length).toBe(301);
     const one = await h.t.admin(
       "GET",
       `/api/session-outcomes/${after.body.outcomes[0].snapshot.outcomeId}`,
     );
     expect(one.body.snapshot.outcome).toBe("replied");
+    expect(one.body.snapshot.lastReply).toBe(`All done. ${"Details. ".repeat(500)}`);
+    expect(one.body.replyPreview).toBeUndefined();
     expect((await h.t.admin("GET", "/api/session-outcomes/out_missing")).status).toBe(404);
     // A child cannot start sessions of its own.
     expect(() =>

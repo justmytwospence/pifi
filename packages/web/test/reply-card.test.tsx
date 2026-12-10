@@ -3,7 +3,7 @@ import type { SessionOutcomeSnapshot } from "@pifi/protocol";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getReturnedReply } from "../src/features/families/api";
+import { getFamilies, getReturnedReply } from "../src/features/families/api";
 import { NO_FAMILIES } from "../src/features/families/model";
 import { ReplyCard, resetReplyCacheForTest } from "../src/features/families/ReplyCard";
 import { evidenceChips, outcomeWords } from "../src/features/families/replyModel";
@@ -67,6 +67,7 @@ beforeEach(() => {
   resetReplyCacheForTest();
   setFamiliesForTest(NO_FAMILIES);
   vi.mocked(getReturnedReply).mockReset();
+  vi.mocked(getFamilies).mockResolvedValue(NO_FAMILIES);
 });
 afterEach(cleanup);
 
@@ -90,6 +91,31 @@ describe("ReplyCard", () => {
     expect(pr.textContent).toContain("4 passed, 1 failed, 2 pending");
     expect(card.textContent).toContain("I fixed the login redirect.");
     expect(getReturnedReply).not.toHaveBeenCalled();
+  });
+
+  it("shows a listed preview, then the whole reply fetched by id", async () => {
+    const families = {
+      waits: [],
+      outcomes: [
+        {
+          subscriberSessionId: "ses_parent",
+          snapshot: snapshot({ lastReply: "The start of it…" }),
+          replyPreview: true,
+        },
+      ],
+    };
+    setFamiliesForTest(families);
+    vi.mocked(getFamilies).mockResolvedValue(families);
+    vi.mocked(getReturnedReply).mockResolvedValue({
+      subscriberSessionId: "ses_parent",
+      snapshot: snapshot({ lastReply: "The start of it, and the whole conclusion." }),
+    });
+    renderCard();
+    expect(screen.getByTestId("reply-card").textContent).toContain("The start of it…");
+    await waitFor(() =>
+      expect(screen.getByTestId("reply-card").textContent).toContain("the whole conclusion"),
+    );
+    expect(getReturnedReply).toHaveBeenCalledWith(ID);
   });
 
   it("fetches a reply that is not among the newest", async () => {
