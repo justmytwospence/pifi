@@ -6,7 +6,9 @@ import {
   NEW_SESSION_GRACE_MS,
   PENDING_MS,
   scopedSessions,
+  startedMark,
   wantedSessions,
+  withoutStartedMark,
 } from "../mirror/state.js";
 
 export const WINDOW_OPTION = "@pifi_session";
@@ -70,13 +72,13 @@ export function windowName(
   st: MirrorState,
   overrides: Record<string, string> = {},
 ): string {
-  return cap(`${prefixOf(s, st)} · ${overrides[s.id] ?? s.title}`);
+  return cap(`${prefixOf(s, st)} · ${startedMark(s)}${overrides[s.id] ?? s.title}`);
 }
 
 /** The session title a window name stands for: the name without its `<project> · ` prefix. */
 export function titleFromWindowName(name: string, s: Session, st: MirrorState): string {
   const prefix = `${prefixOf(s, st)} · `;
-  return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  return withoutStartedMark(name.startsWith(prefix) ? name.slice(prefix.length) : name);
 }
 
 /**

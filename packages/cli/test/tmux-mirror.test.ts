@@ -124,6 +124,14 @@ describe("planTmux", () => {
     const s = st.sessions[0]!;
     expect(titleFromWindowName("pifi · Fix it", s, st)).toBe("Fix it");
     expect(titleFromWindowName("Fix it", s, st)).toBe("Fix it");
+    // A started session's window carries a mark that is not part of its title.
+    const child = session("ses_c", {
+      title: "Fix it",
+      startedBy: { kind: "session", sessionId: "ses_1" },
+    });
+    const withChild = state({ sessions: [child] });
+    expect(windowName(child, withChild)).toBe("pifi · ↳ Fix it");
+    expect(titleFromWindowName("pifi · ↳ Renamed", child, withChild)).toBe("Renamed");
   });
 });
 

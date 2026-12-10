@@ -16,6 +16,18 @@ import type { Ctx } from "../context.js";
 
 /** How long a typed pane command may take to claim its pane before we try again. */
 export const PENDING_MS = 15_000;
+/** Marks the tab or window of a session that another session started. */
+export const STARTED_MARK = "↳ ";
+
+/** The mark for a session started by another session, else nothing. */
+export function startedMark(s: Session): string {
+  return s.startedBy?.kind === "session" ? STARTED_MARK : "";
+}
+
+/** A label as the user would have typed it: without the mark the mirror adds. */
+export function withoutStartedMark(label: string): string {
+  return label.startsWith(STARTED_MARK) ? label.slice(STARTED_MARK.length) : label;
+}
 /** A new session gets this long to be claimed by the tab that created it (the picker). */
 export const NEW_SESSION_GRACE_MS = 5_000;
 export interface MirrorState {

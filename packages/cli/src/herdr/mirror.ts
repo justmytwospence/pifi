@@ -12,6 +12,7 @@ import {
   scopedSessions,
   spaceKey,
   spaceLabel,
+  startedMark,
   wantedSessions,
 } from "../mirror/state.js";
 
@@ -136,8 +137,9 @@ export function projectOfKey(key: string, st: MirrorState): string | null {
   return st.sessions.find((s) => spaceKey(s) === key)?.projectId ?? null;
 }
 
+/** The session's title; a session started by another session is marked, so its tab reads as a child. */
 export function tabLabel(s: Session, overrides: Record<string, string> = {}): string {
-  return cap(overrides[s.id] ?? s.title);
+  return cap(`${startedMark(s)}${overrides[s.id] ?? s.title}`);
 }
 
 export function claimedSession(p: HerdrPane): string | null {

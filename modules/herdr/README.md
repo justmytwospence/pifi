@@ -5,7 +5,7 @@ The herdr client module: a [herdr](https://herdr.dev) plugin that makes each her
 | PiFi | herdr |
 |---|---|
 | Workspace (main checkout or worktree) | Space, labelled `project` or `project · branch` (plus `· host` when the project has checkouts on several hosts) |
-| Branch, while active | Tab with its primary session, labelled with the session title |
+| Branch, while active | Tab with its primary session, labelled with the session title (`↳ title` when another session started it with `pifi_start_session`) |
 | Extra session on a branch | A tab you open from the new-tab picker |
 | Terminal session | Pi's own TUI in the tab |
 | RPC session (its host cannot run a terminal session) | Not shown; use the web app |

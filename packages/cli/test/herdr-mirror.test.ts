@@ -475,6 +475,20 @@ describe("labels", () => {
   it("caps labels and adds the host only for projects on several hosts", () => {
     const st = state();
     expect(tabLabel(session("ses_1", { title: "a".repeat(60) }))).toHaveLength(40);
+    // A session another session started reads as its child in the tab bar.
+    expect(
+      tabLabel(
+        session("ses_c", {
+          title: "Fix login",
+          startedBy: { kind: "session", sessionId: "ses_1" },
+        }),
+      ),
+    ).toBe("↳ Fix login");
+    expect(
+      tabLabel(
+        session("ses_d", { title: "Desk", startedBy: { kind: "overseer", sessionId: "ses_o" } }),
+      ),
+    ).toBe("Desk");
     expect(spaceLabel("wsp_main", st)).toBe("pifi");
     const two = state({
       checkouts: [

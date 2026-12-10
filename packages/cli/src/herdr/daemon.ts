@@ -3,7 +3,13 @@ import { join } from "node:path";
 import type { ApiClient } from "@pifi/terminal";
 import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
-import { closedPaneSession, LIVE_RUNTIMES, primaryIds, scopedSessions } from "../mirror/state.js";
+import {
+  closedPaneSession,
+  LIVE_RUNTIMES,
+  primaryIds,
+  scopedSessions,
+  withoutStartedMark,
+} from "../mirror/state.js";
 import { type HerdrCall, type HerdrSubscription, type herdrSubscribe, nextSeq } from "./client.js";
 import {
   claimedSession,
@@ -489,12 +495,14 @@ export class MirrorDaemon {
       }
       case "tab_renamed": {
         const tabId = String(data.tab_id);
-        const label = String(data.label ?? "");
-        if (this.renamingByUs.get(tabId)?.label === label) return;
+        const raw = String(data.label ?? "");
+        if (this.renamingByUs.get(tabId)?.label === raw) return;
+        // The mark on a started session's tab is ours, not part of the title the user typed.
+        const label = withoutStartedMark(raw);
         const owners = this.sessionsOfTab.get(tabId) ?? [];
         if (new Set(owners).size !== 1) return;
         const s = mirrored.get(owners[0]!);
-        if (!s || !label || label === tabLabel(s, this.mem.titleOverrides)) return;
+        if (!s || !label || raw === tabLabel(s, this.mem.titleOverrides)) return;
         this.mem.titleOverrides[s.id] = label;
         this.overrideAt.set(s.id, this.now());
         try {
