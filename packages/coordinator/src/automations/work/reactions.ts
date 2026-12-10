@@ -238,7 +238,11 @@ export class Reactions {
   private async toBase(child: AutomationItem): Promise<void> {
     const { store } = this.ctx;
     const repo = this.core.repository(store.projects.get(child.projectId));
-    if (child.pullRequest && child.base && repo?.provider.retargetPullRequest) {
+    // Only a pull request that still points at what it was stacked on is moved: one you
+    // pointed elsewhere yourself is left alone.
+    const now = child.pullRequest && child.parent ? await this.pullRequestNow(child) : null;
+    const stale = now?.state === "OPEN" && now.base === child.parent?.branch;
+    if (stale && child.pullRequest && child.base && repo?.provider.retargetPullRequest) {
       await repo.provider
         .retargetPullRequest(repo.connectionId, {
           repository: repo.repository,

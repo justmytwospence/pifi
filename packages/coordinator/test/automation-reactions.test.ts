@@ -79,6 +79,8 @@ interface World {
   /** The pull request `prView` finds on a branch: its number (default: the item's own). */
   prNumber: number | null;
   prBase: string;
+  /** Per branch, what `prView` answers instead of `prState` and `prBase`. */
+  prFor: Record<string, { state?: "OPEN" | "MERGED" | "CLOSED"; base?: string }>;
   /** Runs when the host has rebased (something that happens during an update). */
   onRebase: (() => void) | null;
   /** The files `workspace.diff` reports, and the bases it was asked for. */
@@ -102,6 +104,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     checksGate: null,
     prNumber: null,
     prBase: "main",
+    prFor: {},
     onRebase: null,
     diffFiles: ["src/a.ts"],
     diffBases: [],
@@ -146,8 +149,8 @@ async function setup(opts: { checks?: string[] } = {}) {
           snapshot: {
             branch: input.branch,
             pullRequest: {
-              state: world.prState,
-              baseRefName: world.prBase,
+              state: world.prFor[input.branch]?.state ?? world.prState,
+              baseRefName: world.prFor[input.branch]?.base ?? world.prBase,
               ...(world.prNumber === null ? {} : { number: world.prNumber }),
             },
           },
@@ -1303,7 +1306,8 @@ describe("automation items: events and reactions", () => {
     expect(new Set(asked.flat()).size).toBe(56);
   });
 
-  it("stacks work on other work, and moves it down when that lands", async () => {
+  /** Issue 2 stacked on issue 1, both with an open pull request. */
+  async function stack() {
     const { h, world } = await setup();
     world.issues = [issue(1), issue(2)];
     world.bodies[2] = "**Base:** `1-issue-1`\n\nBuilds on the first.";
@@ -1328,17 +1332,30 @@ describe("automation items: events and reactions", () => {
     review(h, child.taskId!, "Plan\nPIFI_OUTCOME: ready");
     review(h, child.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
     const stacked = await untilItem(h, two.id, (i) => i.state === "pr_open");
+    return { h, world, one, stacked };
+  }
+
+  it("stacks work on other work, and moves it down when that lands", async () => {
+    const { h, world, one, stacked } = await stack();
     // The parent lands: the child points at the base and is rebuilt on it.
-    world.prState = "MERGED";
+    world.prFor = { "1-issue-1": { state: "MERGED" }, "2-issue-2": { base: "1-issue-1" } };
     world.heads = { main: sha("1"), "2-issue-2": HEAD };
     world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
-    h.t.c.store.setSetting(`automationChecked:pr:${two.id}`, new Date(h.t.clock.now + 60 * MIN));
     await later(h, 16 * MIN);
     expect(itemOf(h, one.id).state).toBe("merged");
     expect(world.retargets).toEqual([{ number: stacked.pullRequest!.number, base: "main" }]);
-    world.prState = "OPEN";
-    const moved = await untilItem(h, two.id, (i) => i.head === sha("d"));
+    world.prFor["2-issue-2"] = { base: "main" };
+    const moved = await untilItem(h, stacked.id, (i) => i.head === sha("d"));
     expect(moved).toMatchObject({ parent: null, state: "pr_open", baseHead: sha("1") });
     expect(commandsOf(h.host, "workspace.rebase").at(-1)).toMatchObject({ onto: "main" });
+  });
+
+  it("leaves a pull request you pointed elsewhere yourself where it points", async () => {
+    const { h, world, one, stacked } = await stack();
+    world.prFor = { "1-issue-1": { state: "MERGED" }, "2-issue-2": { base: "release" } };
+    await later(h, 16 * MIN);
+    await untilItem(h, one.id, (i) => i.state === "merged");
+    await untilItem(h, stacked.id, (i) => i.parent === null);
+    expect(world.retargets).toEqual([]);
   });
 });
