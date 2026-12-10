@@ -106,7 +106,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const errors: { checkoutId: string; code: string; message: string }[] = [];
     for (const c of ctx.store.checkouts.list("project_id = ?", [id])) {
       try {
-        await refreshCheckoutWorkspaces(ctx, c);
+        await refreshCheckoutWorkspaces(ctx, c, { refreshDefault: true });
       } catch (err) {
         const e = err instanceof PiFiError ? err : new PiFiError("internal", String(err));
         errors.push({ checkoutId: c.id, code: e.code, message: e.message });
@@ -117,7 +117,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: CoordinatorCont
 
   app.post("/api/checkouts/:id/refresh", async (req) => {
     const checkout = ctx.store.checkouts.require((req.params as { id: string }).id);
-    return refreshCheckoutWorkspaces(ctx, checkout);
+    return refreshCheckoutWorkspaces(ctx, checkout, { refreshDefault: true });
   });
 }
 

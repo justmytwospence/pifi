@@ -47,7 +47,7 @@ export class WorkspaceLifecycleService {
         continue;
       }
       this.rescanning.add(checkout.id);
-      void refreshCheckoutWorkspaces(this.ctx, checkout)
+      void refreshCheckoutWorkspaces(this.ctx, checkout, { refreshDefault: true })
         .catch((err) => {
           this.ctx.log.debug({ err, checkoutId: checkout.id }, "workspace discovery failed");
         })
@@ -104,7 +104,7 @@ export class WorkspaceLifecycleService {
           if (!canWorkOnProject(this.ctx, p.id)) break;
           if (!this.ctx.hostHub.isConnected(checkout.hostId)) continue;
           try {
-            await refreshCheckoutWorkspaces(this.ctx, checkout);
+            await refreshCheckoutWorkspaces(this.ctx, checkout, { refreshDefault: true });
           } catch (err) {
             this.ctx.log.warn({ err, checkoutId: checkout.id }, "workspace discovery failed");
             continue;

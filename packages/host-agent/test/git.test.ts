@@ -162,6 +162,44 @@ describe("inspectCheckout", () => {
     expect((await inspectCheckout(r.path)).defaultBranch).toBe("trunk");
   });
 
+  it("follows origin's default branch when asked, which git fetch never moves", async () => {
+    const r = repo();
+    const remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "origin", remote]);
+    git(r.path, ["push", "-q", "origin", "main", "main:dev"]);
+    git(r.path, ["fetch", "-q", "origin"]);
+    git(r.path, ["remote", "set-head", "origin", "main"]);
+    // Upstream switches its default branch; a fetch leaves origin/HEAD where it was.
+    git(remote, ["symbolic-ref", "HEAD", "refs/heads/dev"]);
+    git(r.path, ["fetch", "-q", "origin"]);
+    expect((await inspectCheckout(r.path)).defaultBranch).toBe("main");
+    expect((await inspectCheckout(r.path, { refreshDefault: true })).defaultBranch).toBe("dev");
+    expect(git(r.path, ["symbolic-ref", "refs/remotes/origin/HEAD"]).trim()).toBe(
+      "refs/remotes/origin/dev",
+    );
+  });
+
+  it("keeps the stored default when origin names a branch never fetched or cannot be reached", async () => {
+    const r = repo();
+    const remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "origin", remote]);
+    git(r.path, ["push", "-q", "origin", "main", "main:next"]);
+    git(r.path, ["fetch", "-q", "origin"]);
+    git(r.path, ["remote", "set-head", "origin", "main"]);
+    git(r.path, ["update-ref", "-d", "refs/remotes/origin/next"]);
+    git(remote, ["symbolic-ref", "HEAD", "refs/heads/next"]);
+    expect((await inspectCheckout(r.path, { refreshDefault: true })).defaultBranch).toBe("main");
+    const offline = repo();
+    git(offline.path, ["remote", "add", "origin", join(tempDir(), "missing")]);
+    git(offline.path, ["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+    git(offline.path, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]);
+    expect((await inspectCheckout(offline.path, { refreshDefault: true })).defaultBranch).toBe(
+      "trunk",
+    );
+  });
+
   it("rejects non-repositories and missing directories", async () => {
     const dir = tempDir();
     const err = await expectCode(inspectCheckout(dir), "not_a_git_repo");

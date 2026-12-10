@@ -116,6 +116,14 @@ describe("ensure sessions", () => {
   });
 });
 
+describe("rescans", () => {
+  it("ask the host to refresh the default branch from origin", async () => {
+    expect((await patch({ ensureSessions: true })).status).toBe(200);
+    await lifecycle().tick();
+    expect(commandsOf(h.host, "checkout.inspect").at(-1)).toMatchObject({ refreshDefault: true });
+  });
+});
+
 describe("remove landed", () => {
   beforeEach(async () => {
     expect((await patch({ removeLanded: true })).status).toBe(200);

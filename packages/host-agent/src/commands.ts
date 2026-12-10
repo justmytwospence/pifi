@@ -547,7 +547,7 @@ export class CommandRouter {
       case "session.compact":
         return sup.compact(c.sessionId, c.instructions);
       case "checkout.inspect":
-        return inspectCheckout(c.path);
+        return inspectCheckout(c.path, { refreshDefault: c.refreshDefault === true });
       case "checkout.preview":
         return previewCheckout(c.root, c.folderName);
       case "checkout.provision":

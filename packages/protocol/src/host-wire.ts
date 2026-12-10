@@ -227,7 +227,12 @@ export const HostCommand = z.discriminatedUnion("type", [
     sessionId: z.string(),
     instructions: z.string().nullable(),
   }),
-  z.object({ type: z.literal("checkout.inspect"), path: z.string() }),
+  z.object({
+    type: z.literal("checkout.inspect"),
+    path: z.string(),
+    /** Ask origin for its current default branch first (a bounded network query); older hosts ignore it. */
+    refreshDefault: z.boolean().optional(),
+  }),
   z.strictObject({
     type: z.literal("checkout.preview"),
     root: z.string().min(1).max(4096),

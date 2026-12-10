@@ -46,8 +46,13 @@ export async function inspectCheckout(
   ctx: CoordinatorContext,
   hostId: string,
   path: string,
+  opts: { refreshDefault?: boolean } = {},
 ): Promise<CheckoutInfo> {
-  const r = await ctx.hostHub.request(hostId, { type: "checkout.inspect", path });
+  const r = await ctx.hostHub.request(hostId, {
+    type: "checkout.inspect",
+    path,
+    ...(opts.refreshDefault ? { refreshDefault: true } : {}),
+  });
   return CheckoutInfo.parse(r);
 }
 
@@ -157,11 +162,18 @@ function rehomeSessions(ctx: CoordinatorContext, checkout: Checkout, active: Wor
 export async function refreshCheckoutWorkspaces(
   ctx: CoordinatorContext,
   checkout: Checkout,
-  opts: { beforeRecord?: () => void; requiredWorktreePath?: string } = {},
+  opts: {
+    beforeRecord?: () => void;
+    requiredWorktreePath?: string;
+    /** Ask origin for its current default branch: `git fetch` never moves origin/HEAD. */
+    refreshDefault?: boolean;
+  } = {},
 ): Promise<Workspace[]> {
   // The default branch can change (origin/HEAD moved); worktrees follow the checkout's current one.
   try {
-    const info = await inspectCheckout(ctx, checkout.hostId, checkout.path);
+    const info = await inspectCheckout(ctx, checkout.hostId, checkout.path, {
+      refreshDefault: opts.refreshDefault === true,
+    });
     if (info.root === checkout.path) {
       checkout = recordInspectedCheckout(ctx, checkout.projectId, checkout.hostId, info);
     }

@@ -217,8 +217,65 @@ function notARepo(path: string): PiFiError {
   return new PiFiError("not_a_git_repo", `${path} is not a git repository`);
 }
 
-/** Describe the checkout containing `path`: root, common git dir, repository identity, default branch. */
-export async function inspectCheckout(path: string): Promise<CheckoutInfo> {
+/** How long a network query of origin may take, and how often a checkout's default is refreshed. */
+const REMOTE_HEAD_TIMEOUT_MS = 5_000;
+const REMOTE_HEAD_INTERVAL_MS = 10 * 60_000;
+const remoteHeadCheckedAt = new Map<string, number>();
+
+/** Environment for git commands that reach a remote: an unreachable SSH host fails fast. */
+function networkEnv(): NodeJS.ProcessEnv {
+  return process.env.GIT_SSH_COMMAND
+    ? {}
+    : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=5" };
+}
+
+/** Whether the checkout has ever fetched from origin (a remote added and never used has not). */
+async function fetchedFromOrigin(root: string): Promise<boolean> {
+  const tracked = await runGit(
+    root,
+    ["for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/origin"],
+    { allowFail: true },
+  );
+  return tracked.code === 0 && tracked.stdout.trim() !== "";
+}
+
+/**
+ * Point `origin/HEAD` at origin's current default branch, best effort and bounded: `git fetch`
+ * creates a missing `origin/HEAD` but never moves an existing one, so a default branch switched
+ * upstream after the clone would otherwise never be seen. Only a branch already fetched is
+ * adopted. At most once per `REMOTE_HEAD_INTERVAL_MS` per repository.
+ */
+async function refreshRemoteHead(root: string, commonDir: string): Promise<void> {
+  const now = Date.now();
+  const last = remoteHeadCheckedAt.get(commonDir);
+  if (last !== undefined && now - last < REMOTE_HEAD_INTERVAL_MS) return;
+  remoteHeadCheckedAt.set(commonDir, now);
+  if (!(await fetchedFromOrigin(root))) return;
+  const res = await runGit(root, ["ls-remote", "--symref", "origin", "HEAD"], {
+    allowFail: true,
+    timeoutMs: REMOTE_HEAD_TIMEOUT_MS,
+    env: networkEnv(),
+  });
+  if (res.code !== 0) return;
+  const named = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(res.stdout)?.[1];
+  if (!named) return;
+  const target = `refs/remotes/origin/${named}`;
+  if (!(await refResolves(root, target))) return;
+  const current = await runGit(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], {
+    allowFail: true,
+  });
+  if (current.code === 0 && current.stdout.trim() === target) return;
+  await runGit(root, ["symbolic-ref", "refs/remotes/origin/HEAD", target], { allowFail: true });
+}
+
+/**
+ * Describe the checkout containing `path`: root, common git dir, repository identity, default
+ * branch. `refreshDefault` first asks origin for its current default branch (a network query).
+ */
+export async function inspectCheckout(
+  path: string,
+  opts: { refreshDefault?: boolean } = {},
+): Promise<CheckoutInfo> {
   try {
     if (!(await stat(path)).isDirectory()) throw notARepo(path);
   } catch {
@@ -244,6 +301,7 @@ export async function inspectCheckout(path: string): Promise<CheckoutInfo> {
     repoIdentity = first ? `local:${first}` : `local:${root}`;
   }
 
+  if (opts.refreshDefault) await refreshRemoteHead(root, commonDir);
   let defaultBranch = "main";
   const head = await runGit(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
     allowFail: true,
@@ -558,12 +616,7 @@ async function fetchBranch(root: string, name: string): Promise<"ok" | "missing"
   if (name === "" || name.startsWith("-") || name.includes("..")) return "failed";
   // A checkout that never fetched from origin (no remote, or one added and never used) has
   // nothing to refresh, and is not worth a network round trip.
-  const tracked = await runGit(
-    root,
-    ["for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/origin"],
-    { allowFail: true },
-  );
-  if (tracked.code !== 0 || tracked.stdout.trim() === "") return "failed";
+  if (!(await fetchedFromOrigin(root))) return "failed";
   const branch = name.startsWith("origin/") ? name.slice("origin/".length) : name;
   const res = await runGit(
     root,
@@ -578,9 +631,7 @@ async function fetchBranch(root: string, name: string): Promise<"ok" | "missing"
     {
       allowFail: true,
       timeoutMs: FETCH_TIMEOUT_MS,
-      env: process.env.GIT_SSH_COMMAND
-        ? {}
-        : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=5" },
+      env: networkEnv(),
     },
   );
   if (res.code === 0) return "ok";
