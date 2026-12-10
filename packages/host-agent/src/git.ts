@@ -1608,9 +1608,27 @@ export async function rebaseBranch(
   return { ...result, status: "rebased", head, landed: await landed() };
 }
 
+/** Whether a rebase of `branch` is in progress in this worktree. */
+async function rebasingBranch(path: string, branch: string): Promise<boolean> {
+  for (const dir of ["rebase-merge", "rebase-apply"]) {
+    const p = await runGit(path, ["rev-parse", "--path-format=absolute", "--git-path", dir], {
+      allowFail: true,
+    });
+    if (p.code !== 0) continue;
+    try {
+      const name = (await readFile(join(p.stdout.trim(), "head-name"), "utf8")).trim();
+      if (name === `refs/heads/${branch}`) return true;
+    } catch {
+      // no rebase of this kind in progress
+    }
+  }
+  return false;
+}
+
 /**
  * Put a worktree's branch back on a commit it was on before (undo a rebase): aborts any rebase in
- * progress, then hard-resets. The worktree must be on `branch`.
+ * progress (one left by a crash detaches HEAD), then hard-resets. The worktree must then be on
+ * `branch` and clean: uncommitted changes are never discarded.
  */
 export async function restoreBranch(
   path: string,
@@ -1618,8 +1636,14 @@ export async function restoreBranch(
   to: string,
 ): Promise<{ head: string }> {
   await validateBranch(branch);
+  if (await rebasingBranch(path, branch)) {
+    await runGit(path, ["rebase", "--abort"], { allowFail: true });
+  }
   await requireOnBranch(path, branch);
-  await runGit(path, ["rebase", "--abort"], { allowFail: true });
+  const status = await runGit(path, ["status", "--porcelain"]);
+  if (status.stdout.trim()) {
+    throw new PiFiError("conflict", "Uncommitted changes are in the worktree: not put back");
+  }
   if (!(await resolveCommit(path, to))) {
     throw new PiFiError("conflict", `Commit ${to.slice(0, 8)} is not in this repository`);
   }

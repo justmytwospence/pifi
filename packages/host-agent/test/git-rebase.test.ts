@@ -1,6 +1,13 @@
 // @module-tag slow
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PiFiError } from "@pifi/protocol";
@@ -273,6 +280,39 @@ describe("restoreBranch", () => {
     expect(res.status).toBe("rebased");
     expect(await restoreBranch(repo.path, "7-fix", res.before)).toEqual({ head: res.before });
     expect(git(repo.path, ["rev-parse", "HEAD"])).toBe(res.before);
+  });
+
+  it("refuses a dirty tree and keeps its uncommitted changes", async () => {
+    const before = git(repo.path, ["rev-parse", "HEAD"]);
+    writeFileSync(join(repo.path, "b.txt"), "b\n");
+    git(repo.path, ["add", "b.txt"]);
+    git(repo.path, ["commit", "-q", "-m", "feat: b"]);
+    const committed = git(repo.path, ["rev-parse", "HEAD"]);
+    writeFileSync(join(repo.path, "a.txt"), "edit in progress\n");
+    await expect(restoreBranch(repo.path, "7-fix", before)).rejects.toSatisfy(
+      (e: unknown) =>
+        e instanceof PiFiError && e.code === "conflict" && /Uncommitted changes/.test(e.message),
+    );
+    expect(git(repo.path, ["rev-parse", "HEAD"])).toBe(committed);
+    expect(readFileSync(join(repo.path, "a.txt"), "utf8")).toBe("edit in progress\n");
+  });
+
+  it("aborts a rebase left in progress, then puts the branch back", async () => {
+    writeFileSync(join(repo.path, "f.txt"), "branch\n");
+    git(repo.path, ["add", "f.txt"]);
+    git(repo.path, ["commit", "-q", "-m", "feat: f"]);
+    const before = git(repo.path, ["rev-parse", "HEAD"]);
+    git(repo.path, ["checkout", "-q", "main"]);
+    writeFileSync(join(repo.path, "f.txt"), "main\n");
+    git(repo.path, ["add", "f.txt"]);
+    git(repo.path, ["commit", "-q", "-m", "feat: f on main"]);
+    git(repo.path, ["checkout", "-q", "7-fix"]);
+    expect(() => git(repo.path, ["rebase", "main"])).toThrow();
+    expect(existsSync(join(repo.path, ".git", "rebase-merge"))).toBe(true);
+    expect(await restoreBranch(repo.path, "7-fix", before)).toEqual({ head: before });
+    expect(git(repo.path, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("7-fix");
+    expect(existsSync(join(repo.path, ".git", "rebase-merge"))).toBe(false);
+    expect(git(repo.path, ["status", "--porcelain"])).toBe("");
   });
 
   it("refuses an unknown commit", async () => {
