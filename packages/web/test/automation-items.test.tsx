@@ -1,10 +1,20 @@
 // @vitest-environment happy-dom
-import type { AutomationItem, AutomationItemView } from "@pifi/protocol";
-import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import type { AutomationItem, AutomationItemView, DecisionRequest } from "@pifi/protocol";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ActivityView from "../src/features/automations/Activity";
 import { GROUP_ORDER, GROUP_TITLE, ITEM_STATUS, ItemList } from "../src/features/automations/items";
+import { resetDecisions } from "../src/features/decisions/useDecisions";
 import { useGlobalItems } from "../src/features/palette/useGlobalItems";
 import { useSyncStore } from "../src/sync/store";
 
@@ -24,6 +34,18 @@ function item(id: string, patch: Partial<AutomationItemView> = {}): AutomationIt
     level: "pr",
     reached: "none",
     declaredBranch: null,
+    aliases: [],
+    parent: null,
+    baseHead: null,
+    decisionId: null,
+    gateStage: null,
+    pending: [],
+    blocked: null,
+    resumeState: null,
+    restoreHead: null,
+    refreshedAt: null,
+    fixes: 0,
+    proposal: null,
     hold: null,
     waitReason: null,
     note: null,
@@ -56,6 +78,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetDecisions();
   useSyncStore.getState().reset();
   vi.unstubAllGlobals();
 });
@@ -64,7 +87,7 @@ const show = (ui: React.ReactNode) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 describe("ItemList", () => {
   it("has a status for every group's states", () => {
-    expect(Object.keys(ITEM_STATUS)).toHaveLength(14);
+    expect(Object.keys(ITEM_STATUS)).toHaveLength(16);
     expect(GROUP_ORDER).toEqual([
       "ready",
       "needs_you",
@@ -214,6 +237,217 @@ describe("ItemList", () => {
     const { projectName: _name, automationName: _auto, ...plain } = item("1");
     show(<ItemList items={[plain as AutomationItem]} />);
     expect(screen.getByText("Unknown project")).toBeTruthy();
+  });
+});
+
+const issue = (number: number, title: string) => ({
+  nodeId: `node-${number}`,
+  repository: "acme/alpha",
+  number,
+  title,
+  url: `https://github.com/acme/alpha/issues/${number}`,
+});
+
+function decisionRequest(id: string): DecisionRequest {
+  return {
+    id,
+    requester: { kind: "automation", id: "a1" },
+    projectId: "alpha",
+    title: "Start implementing?",
+    body: "The plan is ready.",
+    evidence: [],
+    choices: [{ id: "go", kind: "custom", label: "Go ahead", description: null }],
+    state: "open",
+    snoozedUntil: null,
+    answer: null,
+    delivery: { kind: "internal" },
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+describe("ItemList work that stays open", () => {
+  it("lists a blocked pr_open item under Needs you with its message and files", () => {
+    show(
+      <ItemList
+        items={[
+          item("1", {
+            state: "pr_open",
+            blocked: {
+              code: "conflict",
+              message: "It conflicts with main",
+              files: ["src/a.ts", "src/b.ts"],
+            },
+          }),
+        ]}
+      />,
+    );
+    const section = document.querySelector<HTMLElement>("section[data-group=needs_you]");
+    expect(section).toBeTruthy();
+    expect(document.querySelector("section[data-group=ready]")).toBeNull();
+    const row = within(section as HTMLElement);
+    expect(row.getByText("Pull request open")).toBeTruthy();
+    expect(row.getByText("It conflicts with main")).toBeTruthy();
+    const summary = row.getByText("2 conflicting files");
+    expect(summary.closest("details")?.open).toBe(false);
+    expect(row.getByText("src/a.ts")).toBeTruthy();
+    expect(row.getByText("src/b.ts")).toBeTruthy();
+  });
+
+  it("shows a pending event with its message, and the branch it is stacked on", () => {
+    show(
+      <ItemList
+        items={[
+          item("1", {
+            state: "pr_open",
+            branch: "12-fix",
+            parent: { itemId: null, branch: "feature/base" },
+            pending: [
+              { event: "base_moved", since: now, message: "Next update after 14:00" },
+              { event: "checks_failed", since: now, message: null },
+            ],
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Base moved · Next update after 14:00")).toBeTruthy();
+    expect(screen.getByText("Checks failed")).toBeTruthy();
+    expect(screen.getByText("feature/base").parentElement?.textContent).toBe(
+      "Stacked on feature/base",
+    );
+  });
+
+  it("renders a branch subject and the other issues of an issue", () => {
+    show(
+      <ItemList
+        items={[
+          item("1", { title: "Take over", subject: { kind: "branch", branch: "fix/login" } }),
+          item("2", {
+            title: "Title",
+            subject: {
+              kind: "issue",
+              ...issue(12, "Title"),
+              also: [issue(15, "B"), issue(18, "C")],
+            },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("fix/login")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "#12 Title" }).parentElement?.textContent).toBe(
+      "#12 Title (+ #15, #18)",
+    );
+  });
+
+  it("embeds the decision card of a gated item with its proposal, then reloads on answer", async () => {
+    const onChanged = vi.fn();
+    fetcher.mockImplementation(async (url) =>
+      String(url).startsWith("/api/decisions?")
+        ? Response.json({ decisions: [decisionRequest("dec_9")] })
+        : Response.json(decisionRequest("dec_9")),
+    );
+    show(
+      <ItemList
+        onChanged={onChanged}
+        items={[
+          item("1", {
+            state: "gated",
+            decisionId: "dec_9",
+            gateStage: "implement",
+            proposal: { combine: [issue(15, "Sibling")], reason: "They touch the same code" },
+          }),
+        ]}
+      />,
+    );
+    expect(await screen.findByTestId("decision-dec_9")).toBeTruthy();
+    expect(screen.getByText("Proposes doing these together:")).toBeTruthy();
+    expect(screen.getByText("#15 Sibling")).toBeTruthy();
+    expect(screen.getByText("They touch the same code")).toBeTruthy();
+    expect(document.querySelector("section[data-group=needs_you]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Go ahead/ }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows no decision card while the request is not loaded", async () => {
+    fetcher.mockResolvedValue(Response.json({ decisions: [] }));
+    show(<ItemList items={[item("1", { state: "gated", decisionId: "dec_9" })]} />);
+    await waitFor(() => expect(fetcher).toHaveBeenCalled());
+    expect(screen.queryByTestId("decision-dec_9")).toBeNull();
+  });
+
+  it("starts an item held with backlog", async () => {
+    const onChanged = vi.fn();
+    fetcher.mockImplementation(async (url) =>
+      String(url).startsWith("/api/decisions?")
+        ? Response.json({ decisions: [] })
+        : Response.json({}),
+    );
+    show(
+      <ItemList
+        onChanged={onChanged}
+        items={[
+          item("b1", {
+            state: "held",
+            hold: { code: "backlog", message: "It matched before you turned this on" },
+          }),
+        ]}
+      />,
+    );
+    await act(async () => screen.getByRole("button", { name: "Start it" }).click());
+    const call = fetcher.mock.calls.find(([u]) => String(u).endsWith("/release"));
+    expect(call?.[0]).toBe("/api/automations/items/b1/release");
+    expect(call?.[1]?.method).toBe("POST");
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it("combines with another issue item of the same automation and project", async () => {
+    const onChanged = vi.fn();
+    fetcher.mockResolvedValue(Response.json({}));
+    const issueItem = (id: string, n: number, patch: Partial<AutomationItemView> = {}) =>
+      item(id, {
+        title: `Issue ${n}`,
+        state: "queued",
+        subject: { kind: "issue", ...issue(n, `Issue ${n}`), also: [] },
+        ...patch,
+      });
+    show(
+      <ItemList
+        onChanged={onChanged}
+        items={[
+          issueItem("i1", 1),
+          issueItem("i2", 2),
+          issueItem("i3", 3, { automationId: "other" }),
+          issueItem("i4", 4, { projectId: "beta" }),
+          issueItem("i5", 5, { taskId: "t1" }),
+          issueItem("i6", 6, { state: "pr_open" }),
+        ]}
+      />,
+    );
+    const rows = screen.getAllByTestId("automation-item");
+    const first = rows.find((r) => r.textContent?.includes("Issue 1")) as HTMLElement;
+    fireEvent.click(within(first).getByRole("button", { name: "Combine with…" }));
+    const options = screen.getAllByRole("menuitem");
+    expect(options.map((o) => o.textContent)).toEqual(["#2 Issue 2"]);
+    await act(async () => fireEvent.click(options[0] as HTMLElement));
+    const call = fetcher.mock.calls.find(([u]) => String(u).endsWith("/combine"));
+    expect(call?.[0]).toBe("/api/automations/items/i1/combine");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ from: "i2" });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it("hides Combine with… when there is nothing to combine with", () => {
+    fetcher.mockResolvedValue(Response.json({ decisions: [] }));
+    show(
+      <ItemList
+        items={[
+          item("1", {
+            state: "queued",
+            subject: { kind: "issue", ...issue(1, "Only"), also: [] },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Combine with…" })).toBeNull();
   });
 });
 

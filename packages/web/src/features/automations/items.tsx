@@ -3,8 +3,8 @@ import {
   type AutomationItemGroup,
   type AutomationItemState,
   type AutomationItemView,
-  ITEM_GROUP,
   ITEM_LABEL,
+  itemGroup,
   STAGE_LABEL,
 } from "@pifi/protocol";
 import {
@@ -13,6 +13,7 @@ import {
   ExternalLink,
   GitBranch,
   GitCommitHorizontal,
+  GitMerge,
   GitPullRequest,
   ListTodo,
   Loader,
@@ -20,17 +21,21 @@ import {
   MessageCircleQuestion,
   Minus,
   PauseCircle,
+  Play,
   RotateCcw,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../app/routes";
-import { Badge, type Tone } from "../../components/ui/Badge";
+import { Badge, TONE_TEXT, type Tone } from "../../components/ui/Badge";
 import { Button, buttonClasses } from "../../components/ui/Button";
+import { Menu } from "../../components/ui/Menu";
 import { toast } from "../../components/ui/Toast";
 import { formatRelative } from "../../lib/time";
 import { apiPost, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { DecisionCard } from "../decisions/DecisionCard";
+import { useDecision } from "../decisions/useDecisions";
 
 /* Automation items (the pieces of work an automation took on), grouped as in the report. */
 
@@ -38,6 +43,8 @@ export const ITEM_STATUS: Record<AutomationItemState, { icon: LucideIcon; tone: 
   queued: { icon: Loader, tone: "info" },
   running: { icon: Loader, tone: "info" },
   delivering: { icon: Loader, tone: "info" },
+  refreshing: { icon: Loader, tone: "info" },
+  gated: { icon: MessageCircleQuestion, tone: "warning" },
   waiting: { icon: MessageCircleQuestion, tone: "warning" },
   prepared: { icon: MessageCircleQuestion, tone: "warning" },
   needs_you: { icon: MessageCircleQuestion, tone: "warning" },
@@ -79,18 +86,18 @@ export function itemLabel(item: Pick<AutomationItem, "state" | "stage">): string
 
 /** Item counts per report group. */
 export function groupCounts(
-  items: Pick<AutomationItem, "state">[],
+  items: Pick<AutomationItem, "state" | "blocked">[],
 ): Record<AutomationItemGroup, number> {
   const out = Object.fromEntries(GROUP_ORDER.map((g) => [g, 0])) as Record<
     AutomationItemGroup,
     number
   >;
-  for (const i of items) out[ITEM_GROUP[i.state]] += 1;
+  for (const i of items) out[itemGroup(i)] += 1;
   return out;
 }
 
 /** "2 ready to review · 1 needs you" (non-zero groups in report order), or "" for none. */
-export function countsLine(items: Pick<AutomationItem, "state">[]): string {
+export function countsLine(items: Pick<AutomationItem, "state" | "blocked">[]): string {
   const counts = groupCounts(items);
   return GROUP_ORDER.filter((g) => counts[g] > 0)
     .map((g) => `${counts[g]} ${GROUP_TITLE[g].toLowerCase()}`)
@@ -130,7 +137,7 @@ export function ItemList({
   const projects = useSyncStore((s) => s.projects);
   const groups = GROUP_ORDER.map((g) => ({
     group: g,
-    items: items.filter((i) => ITEM_GROUP[i.state] === g),
+    items: items.filter((i) => itemGroup(i) === g),
   })).filter((g) => g.items.length > 0);
   return (
     <div data-keyboard-scope className="flex min-w-0 flex-col gap-4" data-testid="item-list">
@@ -151,6 +158,7 @@ export function ItemList({
             <ItemRow
               key={item.id}
               item={item}
+              siblings={items}
               projectName={
                 "projectName" in item
                   ? item.projectName
@@ -195,18 +203,96 @@ function checksText(c: NonNullable<AutomationItem["checks"]>): string | null {
   }
 }
 
+const PENDING_LABEL: Record<AutomationItem["pending"][number]["event"], string> = {
+  base_moved: "Base moved",
+  checks_failed: "Checks failed",
+};
+
+/** An issue item still at its plan can take another not yet started issue into it. */
+function canCombine(item: ListItem): boolean {
+  if (item.subject.kind !== "issue") return false;
+  if (item.state === "queued" || item.state === "held" || item.state === "gated") return true;
+  return (
+    (item.state === "running" || item.state === "prepared") &&
+    (item.stage === null || item.stage === "assess")
+  );
+}
+
+function combineCandidates(item: ListItem, siblings: ListItem[]): ListItem[] {
+  if (!canCombine(item)) return [];
+  return siblings.filter(
+    (o) =>
+      o.id !== item.id &&
+      o.automationId === item.automationId &&
+      o.projectId === item.projectId &&
+      o.subject.kind === "issue" &&
+      o.taskId === null &&
+      (o.state === "queued" || o.state === "held" || o.state === "gated"),
+  );
+}
+
+function issueLabel(item: ListItem): string {
+  return item.subject.kind === "issue" ? `#${item.subject.number} ${item.title}` : item.title;
+}
+
+/** The open decision a gated item waits on, with the plan's proposal above it. */
+function ItemDecision({ item, onChanged }: { item: ListItem; onChanged?: () => void }) {
+  if (item.state === "gated" && item.decisionId)
+    return <GatedDecision item={item} decisionId={item.decisionId} onChanged={onChanged} />;
+  return item.proposal ? <Proposal proposal={item.proposal} /> : null;
+}
+
+function Proposal({ proposal }: { proposal: NonNullable<AutomationItem["proposal"]> }) {
+  return (
+    <div className="min-w-0 text-sm" data-testid="item-proposal">
+      <p className="font-medium">Proposes doing these together:</p>
+      <ul className="list-disc pl-5">
+        {proposal.combine.map((i) => (
+          <li key={i.nodeId} className="break-words">
+            #{i.number} {i.title}
+          </li>
+        ))}
+      </ul>
+      {proposal.reason && <p className="break-words text-muted">{proposal.reason}</p>}
+    </div>
+  );
+}
+
+function GatedDecision({
+  item,
+  decisionId,
+  onChanged,
+}: {
+  item: ListItem;
+  decisionId: string;
+  onChanged?: () => void;
+}) {
+  const decision = useDecision(decisionId);
+  if (!item.proposal && !decision) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {item.proposal && <Proposal proposal={item.proposal} />}
+      {decision && <DecisionCard decision={decision} compact onAnswered={() => onChanged?.()} />}
+    </div>
+  );
+}
+
 function ItemRow({
   item,
+  siblings = [],
   projectName,
   automationName,
   onChanged,
 }: {
   item: ListItem;
+  /** The other items of the list, for "Combine with…". */
+  siblings?: ListItem[];
   projectName: string;
   automationName: string | null;
   onChanged?: () => void;
 }) {
   const [retrying, setRetrying] = useState(false);
+  const [starting, setStarting] = useState(false);
   const status = ITEM_STATUS[item.state];
   const Icon = status.icon;
   const label = itemLabel(item);
@@ -218,6 +304,12 @@ function ItemRow({
     facts.push(
       <span key="branch" className="font-mono">
         {item.branch}
+      </span>,
+    );
+  if (item.parent)
+    facts.push(
+      <span key="parent">
+        Stacked on <span className="font-mono">{item.parent.branch}</span>
       </span>,
     );
   if (item.pullRequest)
@@ -247,6 +339,8 @@ function ItemRow({
   if (item.costUsd !== null) facts.push(<span key="cost">${item.costUsd.toFixed(2)}</span>);
 
   const message = item.hold?.message ?? item.waitReason?.message ?? item.note;
+  const candidates = combineCandidates(item, siblings);
+  const startable = item.hold?.code === "backlog";
 
   const retry = async () => {
     setRetrying(true);
@@ -258,6 +352,31 @@ function ItemRow({
       toast.error(`Could not allow another attempt: ${errorMessage(e)}`);
     } finally {
       setRetrying(false);
+    }
+  };
+
+  const start = async () => {
+    setStarting(true);
+    try {
+      await apiPost(`/api/automations/items/${encodeURIComponent(item.id)}/release`);
+      toast.success("It will start soon");
+      onChanged?.();
+    } catch (e) {
+      toast.error(`Could not start it: ${errorMessage(e)}`);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const combine = async (from: ListItem) => {
+    try {
+      await apiPost(`/api/automations/items/${encodeURIComponent(item.id)}/combine`, {
+        from: from.id,
+      });
+      toast.success("Combined into this one");
+      onChanged?.();
+    } catch (e) {
+      toast.error(`Could not combine them: ${errorMessage(e)}`);
     }
   };
 
@@ -291,10 +410,12 @@ function ItemRow({
             {subject.also.length > 0 && (
               <span className="font-normal text-muted">
                 {" "}
-                +{subject.also.map((a) => `#${a.number}`).join(", ")}
+                (+ {subject.also.map((a) => `#${a.number}`).join(", ")})
               </span>
             )}
           </>
+        ) : subject.kind === "branch" ? (
+          <span className="font-mono">{subject.branch}</span>
         ) : (
           item.title
         )}
@@ -310,8 +431,41 @@ function ItemRow({
           ))}
         </p>
       )}
+      {item.blocked && (
+        <div className="flex min-w-0 flex-col gap-1" data-testid="item-blocked">
+          <p className={`min-w-0 text-sm font-medium break-words ${TONE_TEXT.warning}`}>
+            {item.blocked.message}
+          </p>
+          {item.blocked.files.length > 0 && (
+            <details className="min-w-0 text-xs text-muted">
+              <summary className="cursor-pointer">
+                {item.blocked.files.length}{" "}
+                {item.blocked.files.length === 1 ? "conflicting file" : "conflicting files"}
+              </summary>
+              <ul className="mt-1 flex flex-col gap-0.5 font-mono">
+                {item.blocked.files.map((f) => (
+                  <li key={f} className="break-all">
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+      {item.pending.map((p) => (
+        <p key={p.event} className="min-w-0 text-xs break-words text-muted">
+          {PENDING_LABEL[p.event]}
+          {p.message ? ` · ${p.message}` : ""}
+        </p>
+      ))}
       {message && <p className="min-w-0 text-sm break-words text-muted">{message}</p>}
-      {(item.sessionId || item.taskId || item.hold?.code === "retry_blocked") && (
+      <ItemDecision item={item} onChanged={onChanged} />
+      {(item.sessionId ||
+        item.taskId ||
+        item.hold?.code === "retry_blocked" ||
+        startable ||
+        candidates.length > 0) && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {item.sessionId && (
             <Link to={ROUTES.session(item.sessionId)} className={buttonClasses("ghost", "sm")}>
@@ -324,6 +478,35 @@ function ItemRow({
               <ListTodo aria-hidden className="size-3.5" />
               Task
             </Link>
+          )}
+          {startable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              busy={starting}
+              icon={<Play className="size-3.5" />}
+              onClick={() => void start()}
+            >
+              Start it
+            </Button>
+          )}
+          {candidates.length > 0 && (
+            <Menu
+              label="Combine with"
+              align="start"
+              presentation="dropdown"
+              floating
+              items={candidates.map((c) => ({
+                id: c.id,
+                label: issueLabel(c),
+                onSelect: () => void combine(c),
+              }))}
+              trigger={(p) => (
+                <Button {...p} variant="ghost" size="sm" icon={<GitMerge className="size-3.5" />}>
+                  Combine with…
+                </Button>
+              )}
+            />
           )}
           {item.hold?.code === "retry_blocked" && (
             <Button
