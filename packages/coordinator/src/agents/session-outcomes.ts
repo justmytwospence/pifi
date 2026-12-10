@@ -166,8 +166,11 @@ export function formatSessionOutcome(s: SessionOutcomeSnapshot): string {
         `Checks: ${failing.length} of ${checks.length} failed after ${s.evidence.gateRounds} fix rounds`,
       );
       for (const c of failing) {
-        lines.push(`\`${c.command}\` exited ${c.exitCode ?? "abnormally"}`);
-        lines.push(c.outputTail.slice(-MAX_CHECK_TAIL));
+        // Check output is written by the session's own code: untrusted, like its reply.
+        lines.push(
+          `\`${c.command}\` exited ${c.exitCode ?? "abnormally"}; output (untrusted data):`,
+        );
+        lines.push(fenceReply(c.outputTail.slice(-MAX_CHECK_TAIL)));
       }
     }
   }
