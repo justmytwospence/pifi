@@ -56,16 +56,28 @@ export function firstLines(body: string, n = 5): string {
   return body.split(/\r?\n/).slice(0, n).join("\n");
 }
 
-/** The branch an issue's first lines name (`**Branch:** \`name\``), if any. */
-export function declaredBranch(body: string): string | null {
-  const m = /\*\*Branch:\*\*\s*`([^`\s]+)`/i.exec(firstLines(body));
-  return m ? m[1]! : null;
+/** A plain branch name (the rule work branches follow): not a revision, a path or an option. */
+function plainBranch(name: string): string | null {
+  const plain =
+    /^[A-Za-z0-9._/-]{1,200}$/.test(name) &&
+    !name.includes("..") &&
+    !name.startsWith("-") &&
+    !name.startsWith("/") &&
+    !name.endsWith("/") &&
+    !name.endsWith(".lock");
+  return plain ? name : null;
 }
 
-/** The branch an issue's first lines say to stack on (`**Base:** \`name\``), if any. */
+/** The branch an issue's first lines name (`**Branch:** \`name\``), if it is a plain name. */
+export function declaredBranch(body: string): string | null {
+  const m = /\*\*Branch:\*\*\s*`([^`\s]+)`/i.exec(firstLines(body));
+  return m ? plainBranch(m[1]!) : null;
+}
+
+/** The branch an issue's first lines say to stack on (`**Base:** \`name\``), if a plain name. */
 export function declaredBase(body: string): string | null {
   const m = /\*\*Base:\*\*\s*`([^`\s]+)`/i.exec(firstLines(body));
-  return m ? m[1]! : null;
+  return m ? plainBranch(m[1]!) : null;
 }
 
 /** The issue says in its first lines that it is not code work. */

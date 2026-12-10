@@ -161,6 +161,28 @@ describe("replies", () => {
     expect(declaredBase("text\n\n\n\n\n\n**Base:** `late`")).toBeNull();
   });
 
+  it("takes only a plain branch name as a declared branch or base", () => {
+    for (const read of [declaredBranch, declaredBase]) {
+      const label = read === declaredBranch ? "Branch" : "Base";
+      const named = (name: string) => read(`**${label}:** \`${name}\`\nText`);
+      expect(named("feature/a-1.2_b")).toBe("feature/a-1.2_b");
+      for (const bad of [
+        "x~3",
+        "HEAD^",
+        "-f",
+        "--force",
+        "/abs",
+        "dir/",
+        "a..b",
+        "x.lock",
+        "a:b",
+      ]) {
+        expect(named(bad)).toBeNull();
+      }
+      expect(named("x".repeat(201))).toBeNull();
+    }
+  });
+
   it("takes the last outcome line and ignores decorations", () => {
     expect(parseOutcome("PIFI_OUTCOME: plan\n...\n`PIFI_OUTCOME: ready`")).toBe("ready");
     expect(parseOutcome("**PIFI_OUTCOME: no_change**\nPIFI: DONE")).toBe("no_change");
