@@ -43,6 +43,35 @@ const relativePath = z
   .min(1)
   .refine((p) => !isAbsolute(p), "must be a path relative to the manifest");
 
+const FIELD_PATH = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*){0,3}$/;
+const fieldPath = z.string().regex(FIELD_PATH, "a dotted field path of at most four names");
+
+/**
+ * Declares that a plugin's own session entries describe agent work (a background job, a
+ * pipeline run) which PiFi's Time ledger counts as agent time. Pure data: the host reads session
+ * files itself and never runs plugin code for it.
+ */
+export const LedgerWorkRuleSchema = z
+  .object({
+    /** Shown as the source of the work, such as "Background jobs". */
+    name: z.string().min(1).max(60),
+    /** The `customType` of the session entries that carry the work's state. */
+    customType: z.string().min(1).max(200),
+    /** Path in the entry's `data` to an id that stays the same across the work's records. */
+    key: fieldPath,
+    label: fieldPath.optional(),
+    /** Epoch milliseconds or an ISO string; 0 or absent means it has not started. */
+    startedAt: fieldPath,
+    /** Epoch milliseconds or an ISO string; absent while the work runs. */
+    endedAt: fieldPath,
+    /** Only entries whose fields equal these values count. */
+    where: z
+      .record(z.string().regex(FIELD_PATH), z.union([z.string(), z.number(), z.boolean()]))
+      .optional(),
+  })
+  .strict();
+export type LedgerWorkRule = z.infer<typeof LedgerWorkRuleSchema>;
+
 export const AdapterManifestSchema = z
   .object({
     id: z
@@ -67,6 +96,10 @@ export const AdapterManifestSchema = z
           (x): x is AdapterCapability => !(RETIRED_CAPABILITIES as readonly string[]).includes(x),
         ),
       ),
+    ledger: z
+      .object({ work: z.array(LedgerWorkRuleSchema).max(16) })
+      .strict()
+      .optional(),
   })
   .strict();
 export type AdapterManifest = z.infer<typeof AdapterManifestSchema>;
