@@ -203,10 +203,13 @@ export class OverlapService {
     // The stored git state is as old as the last scan: the session that just settled may have
     // committed or left work uncommitted, and the prediction below depends on both.
     const ws = await refreshWorkspaceStatus(this.ctx, stored).catch(() => stored);
+    // The base the files are measured against, read once: the checkout's default can move while
+    // the diff runs, and the stored list must name the base it was measured against.
+    const base = baseFor(this.ctx, ws);
     const raw = await hostHub.request<unknown>(ws.hostId, {
       type: "workspace.diff",
       path: ws.path,
-      base: baseFor(this.ctx, ws),
+      base,
       file: null,
     });
     const diff = DiffResult.parse(raw);
@@ -219,7 +222,7 @@ export class OverlapService {
       head: ws.git.head ?? null,
       files: diff.files.map((f) => f.path).slice(0, MAX_STORED_FILES),
       at: store.nowIso(),
-      base: baseFor(this.ctx, ws),
+      base,
     };
     store.setSetting(filesKey(ws.id), entry);
     await this.predict(ws);

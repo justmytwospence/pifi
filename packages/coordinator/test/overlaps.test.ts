@@ -229,6 +229,28 @@ describe("overlap notices", () => {
     expect(overlapFiles(t.c.store, "wb")).toBeNull();
   });
 
+  it("stamps the base the files were measured against when the default moves meanwhile", async () => {
+    t.c.store.putWorkspace({ ...t.c.store.workspaces.require("wa"), baseBranch: null });
+    const a = await session("sa", "wa");
+    const overlaps = requireService(t.c.ctx, "overlaps");
+    files.wa = ["y.ts"];
+    const handler = host.handler;
+    host.handler = (command, id) => {
+      if (command.type === "workspace.diff") {
+        // The default branch moves while the host measures against the old one.
+        t.c.store.putCheckout({ ...t.c.store.checkouts.require("checkout"), defaultBranch: "dev" });
+      }
+      return handler(command, id);
+    };
+    await overlaps.measure(a);
+    const sent = host.commands.find(({ command }) => command.type === "workspace.diff");
+    expect(sent?.command).toMatchObject({ base: "main" });
+    expect(t.c.store.getSetting<{ base?: string } | null>("overlap.files:wa", null)?.base).toBe(
+      "main",
+    );
+    expect(overlapFiles(t.c.store, "wa")).toBeNull(); // measured against a base it no longer has
+  });
+
   it("ignores the main checkout and stores nothing when the host fails", async () => {
     const m = await session("sm", "wm");
     const a = await session("sa", "wa");
