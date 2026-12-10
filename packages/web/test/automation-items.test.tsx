@@ -87,7 +87,7 @@ const show = (ui: React.ReactNode) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 describe("ItemList", () => {
   it("has a status for every group's states", () => {
-    expect(Object.keys(ITEM_STATUS)).toHaveLength(16);
+    expect(Object.keys(ITEM_STATUS)).toHaveLength(17);
     expect(GROUP_ORDER).toEqual([
       "ready",
       "needs_you",
@@ -393,6 +393,34 @@ describe("ItemList work that stays open", () => {
     show(<ItemList items={[item("1", { state: "gated", decisionId: "dec_9" })]} />);
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     expect(screen.queryByTestId("decision-dec_9")).toBeNull();
+  });
+
+  it("shows an accepted item as landed, like a merged one", () => {
+    show(<ItemList items={[item("1", { state: "accepted" })]} />);
+    expect(document.querySelector("section[data-group=landed]")).toBeTruthy();
+    expect(screen.getByText("Accepted")).toBeTruthy();
+    expect(ITEM_STATUS.accepted).toEqual(ITEM_STATUS.merged);
+  });
+
+  it("starts an item held because it was skipped at its start", async () => {
+    const onChanged = vi.fn();
+    fetcher.mockImplementation(async (url) =>
+      String(url).startsWith("/api/decisions?")
+        ? Response.json({ decisions: [] })
+        : Response.json({}),
+    );
+    show(
+      <ItemList
+        onChanged={onChanged}
+        items={[
+          item("s1", { state: "held", hold: { code: "skipped", message: "You skipped it" } }),
+        ]}
+      />,
+    );
+    await act(async () => screen.getByRole("button", { name: "Start it" }).click());
+    const call = fetcher.mock.calls.find(([u]) => String(u).endsWith("/release"));
+    expect(call?.[0]).toBe("/api/automations/items/s1/release");
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   });
 
   it("starts an item held with backlog", async () => {

@@ -55,6 +55,7 @@ export const ITEM_STATUS: Record<AutomationItemState, { icon: LucideIcon; tone: 
   no_change: { icon: Minus, tone: "neutral" },
   failed: { icon: CircleAlert, tone: "danger" },
   merged: { icon: Check, tone: "success" },
+  accepted: { icon: Check, tone: "success" },
   rejected: { icon: Check, tone: "neutral" },
 };
 
@@ -340,7 +341,8 @@ function ItemRow({
 
   const message = item.hold?.message ?? item.waitReason?.message ?? item.note;
   const candidates = combineCandidates(item, siblings);
-  const startable = item.hold?.code === "backlog";
+  // Held from the start (an old match, or skipped at its start): you start it by hand.
+  const startable = item.hold?.code === "backlog" || item.hold?.code === "skipped";
 
   const retry = async () => {
     setRetrying(true);
