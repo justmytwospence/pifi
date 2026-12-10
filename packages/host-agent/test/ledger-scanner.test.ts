@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LEDGER_FEATURE } from "@pifi/protocol";
+import { LEDGER_FEATURE, LEDGER_WORK_FEATURE } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { HostDb, MIGRATIONS } from "../src/index.js";
 import { LedgerScanner } from "../src/ledger/scanner.js";
@@ -28,7 +28,30 @@ const msg = (id: string, n: number, role: string, extra = {}) =>
     },
   });
 
-function setup(features: string[] = [LEDGER_FEATURE]) {
+const bgRule = {
+  adapterId: "bg",
+  name: "Background jobs",
+  customType: "x:task",
+  key: "id",
+  label: "name",
+  startedAt: "startedAt",
+  endedAt: "endedAt",
+  where: { kind: "job" },
+};
+const task = (n: number, data: Record<string, unknown>) =>
+  JSON.stringify({
+    type: "custom",
+    customType: "x:task",
+    id: `t${n}`,
+    parentId: null,
+    timestamp: T(n),
+    data: { id: "j1", name: "build", kind: "job", startedAt: 0, ...data },
+  });
+
+function setup(
+  features: string[] = [LEDGER_FEATURE, LEDGER_WORK_FEATURE],
+  workSet = { rules: [] as any[], fingerprint: "" },
+) {
   const d = tempDir("pifi-ledger-");
   dirs.push(d);
   const root = join(d.path, "sessions");
@@ -48,12 +71,44 @@ function setup(features: string[] = [LEDGER_FEATURE]) {
     link: link as never,
     log: createLogger({ level: "silent" }),
     sessionsRoot: root,
+    workRules: async () => workSet,
   });
   const file = join(root, "--w--", "2026-01-01T00-00-00-000Z_s1.jsonl");
-  return { d, root, db, emitted, scanner, file };
+  return { d, root, db, emitted, scanner, file, workSet, link };
 }
 
 describe("LedgerScanner", () => {
+  it("backfills work on upgrade and replaces an active source even with no matches", async () => {
+    const s = setup([LEDGER_FEATURE], { rules: [bgRule], fingerprint: "one" });
+    writeFileSync(s.file, `${[hdr, task(1, { startedAt: Date.parse(T(1)) })].join("\n")}\n`);
+    await s.scanner.scan();
+    expect(s.emitted).toHaveLength(0);
+    s.link.negotiatedFeatures.add(LEDGER_WORK_FEATURE);
+    await s.scanner.scan();
+    expect(s.emitted.at(-1)!.data.sessions[0].work).toHaveLength(1);
+    expect(s.emitted.at(-1)!.data.sessions[0].replaceWorkSources).toEqual(["bg"]);
+    s.workSet.rules = [{ ...bgRule, where: { kind: "other" } }];
+    s.workSet.fingerprint = "two";
+    await s.scanner.scan();
+    expect(s.emitted.at(-1)!.data.sessions[0]).toMatchObject({
+      runs: [],
+      replaceWorkSources: ["bg"],
+    });
+    expect(s.emitted.at(-1)!.data.sessions[0].work).toBeUndefined();
+  });
+  it("does not advance a work cursor when capability changes mid-scan", async () => {
+    const s = setup([LEDGER_FEATURE, LEDGER_WORK_FEATURE], { rules: [bgRule], fingerprint: "one" });
+    writeFileSync(s.file, `${[hdr, task(1, { startedAt: Date.parse(T(1)) })].join("\n")}\n`);
+    const scanning = s.scanner.scan();
+    s.link.negotiatedFeatures.delete(LEDGER_WORK_FEATURE);
+    await scanning;
+    expect(s.emitted).toEqual([]);
+    expect(s.db.get("SELECT offset FROM ledger_files WHERE path = ?", [s.file])).toBeUndefined();
+    s.link.negotiatedFeatures.add(LEDGER_WORK_FEATURE);
+    await s.scanner.scan();
+    expect(s.emitted.at(-1)!.data.sessions[0].work).toHaveLength(1);
+  });
+
   it("emits one fact with the closed runs and writes a cursor", async () => {
     const s = setup();
     writeFileSync(s.file, `${[hdr, msg("u1", 1, "user"), msg("a1", 2, "assistant")].join("\n")}\n`);
@@ -180,5 +235,40 @@ describe("LedgerScanner", () => {
       facts.find((f: { nativeSessionId: string }) => f.nativeSessionId === "c1").runs[0].prompts[0]
         .origin,
     ).toBe("agent");
+  });
+
+  it("emits a fact with only work for a file with only plugin task records", async () => {
+    const s = setup([LEDGER_FEATURE, LEDGER_WORK_FEATURE], { rules: [bgRule], fingerprint: "f1" });
+    writeFileSync(
+      s.file,
+      `${[hdr, task(1, { startedAt: Date.parse(T(1)) }), task(5, { startedAt: Date.parse(T(1)), endedAt: Date.parse(T(5)) })].join("\n")}\n`,
+    );
+    await s.scanner.scan();
+    expect(s.emitted).toHaveLength(1);
+    const fact = s.emitted[0]!.data.sessions[0];
+    expect(fact.runs).toEqual([]);
+    expect(fact.work).toHaveLength(1);
+    expect(fact.work[0]).toMatchObject({
+      source: "bg",
+      sourceLabel: "Background jobs",
+      label: "build",
+      startedAt: T(1),
+      endedAt: T(5),
+    });
+  });
+
+  it("reads every file again when the rules change, and not otherwise", async () => {
+    const s = setup([LEDGER_FEATURE, LEDGER_WORK_FEATURE], { rules: [], fingerprint: "" });
+    writeFileSync(s.file, `${[hdr, task(1, { startedAt: Date.parse(T(1)) })].join("\n")}\n`);
+    await s.scanner.scan();
+    expect(s.emitted).toHaveLength(0);
+    expect(await s.scanner.scan()).toEqual({ files: 0, runs: 0 });
+    s.workSet.rules = [bgRule];
+    s.workSet.fingerprint = "f1";
+    const r = await s.scanner.scan();
+    expect(r.files).toBe(1);
+    expect(s.emitted).toHaveLength(1);
+    expect(s.emitted[0]!.data.sessions[0].work[0].endedAt).toBeNull();
+    expect(await s.scanner.scan()).toEqual({ files: 0, runs: 0 });
   });
 });

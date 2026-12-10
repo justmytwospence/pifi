@@ -267,6 +267,40 @@ describe("agent request transport", () => {
       }),
     );
 
+  it.each([[[]], [["ledger.v1"]]])(
+    "invalidates queued work on downgrade to %j",
+    async (features) => {
+      db.setMeta("ledger.workRules", "work:old");
+      link.emit({
+        type: "ledger.facts",
+        data: {
+          v: 1,
+          sessions: [
+            {
+              nativeSessionId: "s",
+              sessionFile: "/s",
+              cwd: "/",
+              startedAt: "2026-01-01T00:00:00.000Z",
+              parentSessionFile: null,
+              root: "sessions",
+              name: null,
+              runs: [],
+              replaceWorkSources: ["bg"],
+            },
+          ],
+        },
+      });
+      (link as unknown as { advertisedFeatures: Set<string> }).advertisedFeatures.add("ledger.v1");
+      await welcome(features);
+      await waitFor(() => db.getMeta("ledger.workRules") === "invalidated");
+      if (features.length) {
+        await waitFor(() => frames.some((f) => f.type === "event"));
+        const frame = frames.find((f) => f.type === "event") as any;
+        expect(frame.event.data.sessions[0].replaceWorkSources).toBeUndefined();
+      }
+    },
+  );
+
   it("advertises optional features but sends no agent frames before negotiation or to old coordinators", async () => {
     expect(frames[0]).toMatchObject({
       type: "hello",

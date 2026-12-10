@@ -1,18 +1,26 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve, sep } from "node:path";
+import type { LedgerWorkRuleSet } from "@pifi/adapter-sdk";
 import { findJsonl } from "@pifi/pi-runtime";
-import { LEDGER_FEATURE, type LedgerRunFact, type LedgerSessionFact } from "@pifi/protocol";
+import {
+  LEDGER_FEATURE,
+  LEDGER_WORK_FEATURE,
+  type LedgerRunFact,
+  type LedgerSessionFact,
+} from "@pifi/protocol";
 import type { HostDb } from "../db/index.js";
 import type { CoordinatorLink } from "../link.js";
 import type { Logger } from "../logger.js";
-import { emptyState, type FileState, feedLine } from "./parse.js";
+import { emptyState, type FileState, feedLine, indexWorkRules } from "./parse.js";
 
 export interface LedgerScannerOptions {
   db: HostDb;
   link: Pick<CoordinatorLink, "emit" | "negotiatedFeatures">;
   log: Logger;
   sessionsRoot: string;
+  /** The agent-work rules adapters declare; default none. */
+  workRules?: () => Promise<LedgerWorkRuleSet>;
   intervalMs?: number;
   firstDelayMs?: number;
 }
@@ -20,7 +28,10 @@ export interface LedgerScannerOptions {
 const ROOTS_META = "ledger.roots";
 /** Bump when `parse.ts` changes what it reads from a file: every file is read again. */
 const PARSER_META = "ledger.parser";
-const PARSER_VERSION = "5";
+const PARSER_VERSION = "6";
+/** The fingerprint of the agent-work rules the files were read with: new rules read every file again. */
+const WORK_RULES_META = "ledger.workRules";
+const MAX_WORK_PER_FACT = 200;
 const MAX_ROOTS = 16;
 const MAX_RUNS_PER_FACT = 100;
 const FLUSH_RUNS = 100;
@@ -122,12 +133,27 @@ export class LedgerScanner {
 
   private async pass(): Promise<{ files: number; runs: number }> {
     const { db, log } = this.opts;
-    if (db.getMeta(PARSER_META) !== PARSER_VERSION) {
+    const supportsWork = this.opts.link.negotiatedFeatures.has(LEDGER_WORK_FEATURE);
+    let available = true;
+    let set: LedgerWorkRuleSet = { rules: [], fingerprint: "" };
+    try {
+      if (supportsWork && this.opts.workRules) set = await this.opts.workRules();
+    } catch (err) {
+      available = false;
+      log.warn({ err: (err as Error).message }, "ledger work rules unavailable");
+    }
+    const fingerprint = supportsWork ? `work:${set.fingerprint}` : "legacy";
+    if (
+      db.getMeta(PARSER_META) !== PARSER_VERSION ||
+      (available && db.getMeta(WORK_RULES_META) !== fingerprint)
+    ) {
       db.tx(() => {
         db.run("DELETE FROM ledger_files");
         db.setMeta(PARSER_META, PARSER_VERSION);
+        db.setMeta(WORK_RULES_META, available ? fingerprint : "invalidated");
       });
     }
+    const rules = indexWorkRules(set.rules);
     const found: { path: string; root: "sessions" | "extra" }[] = [];
     const main: string[] = [];
     await findJsonl(this.opts.sessionsRoot, 2, main);
@@ -146,6 +172,14 @@ export class LedgerScanner {
     let bufferedRuns = 0;
     const flush = () => {
       if (cursors.length === 0) return;
+      if (
+        this.opts.link.negotiatedFeatures.has(LEDGER_WORK_FEATURE) !== supportsWork ||
+        !this.opts.link.negotiatedFeatures.has(LEDGER_FEATURE)
+      ) {
+        facts = [];
+        cursors = [];
+        return;
+      }
       const sessions = facts;
       const rows = cursors;
       facts = [];
@@ -163,8 +197,11 @@ export class LedgerScanner {
             [c.path, c.root, c.size, c.mtimeMs, c.offset, JSON.stringify(c.state), now],
           );
         }
-        if (sessions.length > 0) {
-          this.opts.link.emit({ type: "ledger.facts", data: { v: 1, sessions } });
+        for (let i = 0; i < sessions.length; i += 100) {
+          this.opts.link.emit({
+            type: "ledger.facts",
+            data: { v: 1, sessions: sessions.slice(i, i + 100) },
+          });
         }
       });
     };
@@ -181,13 +218,18 @@ export class LedgerScanner {
           offset = 0;
           state = emptyState();
         }
+        const replay = offset === 0 && supportsWork && available;
         const closed: LedgerRunFact[] = [];
         offset = await readFrom(file.path, offset, (line) => {
-          closed.push(...feedLine(state, line, file.root));
+          closed.push(...feedLine(state, line, file.root, rules));
         });
         for (const ref of state.refs ?? []) this.noteSessionFile(ref);
         delete state.refs;
+        const work = state.touchedWork ?? [];
+        delete state.touchedWork;
         const all = state.open ? [...closed, structuredClone(state.open)] : closed;
+        // A missing header cannot identify a session for reconciliation; retry from zero later.
+        if (!state.header) continue;
         cursors.push({
           path: file.path,
           root: file.root,
@@ -197,8 +239,12 @@ export class LedgerScanner {
           state,
         });
         files++;
-        if (state.header && all.length > 0) {
-          for (let i = 0; i < all.length; i += MAX_RUNS_PER_FACT) {
+        const sources = replay ? [...new Set(set.rules.map((r) => r.adapterId))] : [];
+        if (state.header && (all.length > 0 || work.length > 0 || sources.length > 0)) {
+          let w = 0;
+          for (let i = 0; i < Math.max(all.length, 1); i += MAX_RUNS_PER_FACT) {
+            const chunk = work.slice(w, w + MAX_WORK_PER_FACT);
+            w += chunk.length;
             facts.push({
               nativeSessionId: state.header.nativeSessionId,
               sessionFile: file.path,
@@ -208,10 +254,28 @@ export class LedgerScanner {
               root: file.root,
               name: state.name,
               runs: all.slice(i, i + MAX_RUNS_PER_FACT),
+              ...(chunk.length > 0 ? { work: chunk } : {}),
+              ...(i === 0 && sources.length > 0 ? { replaceWorkSources: sources } : {}),
+            });
+          }
+          // Work beyond the runs' chunks goes in facts of its own.
+          while (w < work.length) {
+            const chunk = work.slice(w, w + MAX_WORK_PER_FACT);
+            w += chunk.length;
+            facts.push({
+              nativeSessionId: state.header.nativeSessionId,
+              sessionFile: file.path,
+              cwd: state.header.cwd,
+              startedAt: state.header.startedAt,
+              parentSessionFile: state.header.parentSessionFile,
+              root: file.root,
+              name: state.name,
+              runs: [],
+              work: chunk,
             });
           }
           runs += all.length;
-          bufferedRuns += all.length;
+          bufferedRuns += all.length + work.length;
         }
         if (bufferedRuns >= FLUSH_RUNS || facts.length >= FLUSH_SESSIONS) flush();
       } catch (err) {
@@ -220,6 +284,7 @@ export class LedgerScanner {
       await new Promise((r) => setImmediate(r));
     }
     flush();
+    if (!available && supportsWork) db.setMeta(WORK_RULES_META, "invalidated");
     if (runs > 0) log.info({ files, runs }, "ledger scan");
     return { files, runs };
   }

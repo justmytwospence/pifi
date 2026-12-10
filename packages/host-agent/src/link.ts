@@ -21,6 +21,8 @@ import {
   type HostToCoordinator,
   type HostToolPolicyContext,
   LEDGER_FEATURE,
+  LEDGER_WORK_FEATURE,
+  LedgerFacts,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
@@ -474,6 +476,7 @@ export class CoordinatorLink {
             f === HOST_ACTIVITY_FEATURE ||
             f === PI_KEYMAP_FEATURE ||
             f === LEDGER_FEATURE ||
+            f === LEDGER_WORK_FEATURE ||
             AGENT_FEATURES.some((known) => known === f),
         ),
       );
@@ -689,15 +692,43 @@ export class CoordinatorLink {
     if (!this.ready) return;
     const rows = this.pending(this.sentUpTo, FLUSH_PAGE);
     for (const row of rows) {
+      // Invalidate before either dropping or projecting a queued work replay.
+      const ledgerFacts =
+        row.event.type === "ledger.facts" ? LedgerFacts.safeParse(row.event.data) : null;
+      if (
+        ledgerFacts?.success &&
+        (!this.features.has(LEDGER_WORK_FEATURE) || !this.features.has(LEDGER_FEATURE)) &&
+        ledgerFacts.data.sessions.some((s) => s.work || s.replaceWorkSources)
+      ) {
+        this.db.setMeta("ledger.workRules", "invalidated");
+      }
       // An older coordinator rejects event types it does not know: drop ledger events for it.
       if (row.event.type.startsWith("ledger.") && !this.features.has(LEDGER_FEATURE)) {
         this.sentUpTo = row.hostSeq;
         continue;
       }
       // A coordinator from before contract v2 gets each event in the shape it can parse.
-      const event = this.features.has(ADAPTER_CONTRACT_FEATURE)
+      let event = this.features.has(ADAPTER_CONTRACT_FEATURE)
         ? row.event
         : projectHostEvent(row.event);
+      if (
+        ledgerFacts?.success &&
+        event.type === "ledger.facts" &&
+        !this.features.has(LEDGER_WORK_FEATURE)
+      ) {
+        if (ledgerFacts.data.sessions.some((s) => s.work || s.replaceWorkSources)) {
+          event = {
+            ...event,
+            data: {
+              ...ledgerFacts.data,
+              sessions: ledgerFacts.data.sessions.map((s) => {
+                const { work: _work, replaceWorkSources: _replace, ...basic } = s;
+                return basic;
+              }),
+            },
+          };
+        }
+      }
       if (!this.send({ type: "event", hostSeq: row.hostSeq, event })) return;
       this.sentUpTo = row.hostSeq;
     }
