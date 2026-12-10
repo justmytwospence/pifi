@@ -39,6 +39,11 @@ export class Delivery {
     try {
       await this.deliverOnce(itemId);
     } catch (err) {
+      // A host that went away (a restart, a sleeping laptop) is not a failure: the item stays
+      // in `delivering` and a later tick publishes it.
+      const item = this.core.ctx.store.automationItems.get(itemId);
+      const place = item ? this.core.placeOf(item) : null;
+      if (place && !this.core.ctx.hostHub.isConnected(place.hostId)) return;
       await this.stop(itemId, shortError(err).message.slice(0, 500));
     } finally {
       this.working.delete(itemId);
@@ -68,6 +73,7 @@ export class Delivery {
     const place = core.placeOf(item);
     if (!place) return this.stop(itemId, "The worktree is gone");
     const { hostId, path } = place;
+    if (!hostHub.isConnected(hostId)) return;
     const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
     const session = task?.sessionId ? store.sessions.get(task.sessionId) : undefined;
     const project = store.projects.require(item.projectId);

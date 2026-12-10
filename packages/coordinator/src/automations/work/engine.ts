@@ -95,7 +95,7 @@ export class AutomationEngine {
   }
 
   start(): void {
-    const { hub, store } = this.ctx;
+    const { hub } = this.ctx;
     const taskChanged = ({ task }: { task: Task | null }) => {
       if (task) this.onTaskChanged(task);
     };
@@ -113,11 +113,8 @@ export class AutomationEngine {
       this.timer = setInterval(() => void this.tick(), this.opts.tickMs);
       this.timer.unref();
     }
-    // Mechanical stages a restart interrupted: publishing goes on, an update is put back.
-    this.resumeDeliveries();
-    for (const item of store.automationItems.list("state = 'refreshing'")) {
-      void this.reactions.abandonRefresh(item.id, "PiFi restarted");
-    }
+    // Mechanical stages a restart interrupted (publishing goes on, an update is put back) are
+    // picked up by the first ticks, once their host is connected again: none is at start.
   }
 
   stop(): void {
@@ -137,6 +134,7 @@ export class AutomationEngine {
       await this.admit();
       this.recoverDecisions();
       this.resumeDeliveries();
+      await this.reactions.recover();
       await this.reactions.reconcile();
     } catch (err) {
       this.ctx.log.warn({ err: String(err) }, "automation engine tick failed");

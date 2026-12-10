@@ -679,30 +679,60 @@ export class Reactions {
     });
   }
 
-  /** An update could not finish: the branch goes back as it was, and the event stays pending. */
+  /** Updates a restart interrupted are put back once their host is connected again. */
+  async recover(): Promise<void> {
+    for (const item of this.ctx.store.automationItems.list("state = 'refreshing'")) {
+      if (this.working.has(item.id)) continue;
+      await this.abandonRefresh(item.id, "PiFi restarted").catch(() => {});
+    }
+  }
+
+  /**
+   * An update could not finish: the branch goes back as it was, and the event stays pending.
+   * While its host is away the item stays as it is, with its restore point, for a later try.
+   */
   async abandonRefresh(itemId: string, reason: string): Promise<void> {
     const { store, hostHub } = this.ctx;
     const item = store.automationItems.get(itemId);
     if (item?.state !== "refreshing") return;
     const place = this.core.placeOf(item);
-    if (item.restoreHead && place && item.branch) {
-      await hostHub
-        .request(place.hostId, {
-          type: "workspace.restore",
-          path: place.path,
-          branch: item.branch,
-          to: item.restoreHead,
-        })
-        .catch((err) =>
-          this.ctx.log.warn({ err: String(err), itemId }, "automation item restore failed"),
-        );
-    }
-    this.core.putItem(this.item(itemId), {
+    const back = {
       state: item.resumeState ?? standingState(item),
       resumeState: null,
       restoreHead: null,
       refreshedAt: store.nowIso(),
-    });
+    };
+    if (item.restoreHead && place && item.branch) {
+      if (!hostHub.isConnected(place.hostId)) return;
+      try {
+        await hostHub.request(place.hostId, {
+          type: "workspace.restore",
+          path: place.path,
+          branch: item.branch,
+          to: item.restoreHead,
+        });
+      } catch (err) {
+        if (!hostHub.isConnected(place.hostId)) return;
+        // It cannot be put back (uncommitted changes are in the way): that needs you.
+        this.ctx.log.warn({ err: String(err), itemId }, "automation item restore failed");
+        store.setSetting(settledKey(itemId), { tip: null, head: item.head } satisfies Settled);
+        this.core.putItem(this.item(itemId), {
+          ...back,
+          pending: item.pending.filter((p) => p.event !== "base_moved"),
+          blocked: {
+            code: "diverged",
+            message:
+              `An update did not finish and its worktree could not be put back: ${shortError(err).message}`.slice(
+                0,
+                300,
+              ),
+            files: [],
+          },
+        });
+        return;
+      }
+    }
+    this.core.putItem(this.item(itemId), back);
     this.waiting(itemId, "base_moved", `The last update did not finish: ${reason}`.slice(0, 300));
   }
 

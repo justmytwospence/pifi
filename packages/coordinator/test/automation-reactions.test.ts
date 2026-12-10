@@ -886,6 +886,47 @@ describe("automation items: events and reactions", () => {
     expect(world.head).toBe(HEAD);
   });
 
+  it("picks up publishing and updates a restart interrupted once the host is back", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    const a = await automation(h, { recipe: { kind: "prompt" } });
+    const one = await (async () => {
+      await engine(h).tick();
+      const i = byNumber(h, a.id, 1)!;
+      await untilRun(h, i.taskId!, "running");
+      await untilRun(h, byNumber(h, a.id, 2)!.taskId!, "running");
+      review(h, i.taskId!, "Done\nPIFI: DONE");
+      return untilItem(h, i.id, (x) => x.state === "pr_open");
+    })();
+    const two = byNumber(h, a.id, 2)!;
+    const { store } = h.t.c;
+    // As a restart leaves them: one mid-publish, one mid-update, and the host not connected yet.
+    await h.host.close();
+    review(h, two.taskId!, "Done\nPIFI: DONE");
+    expect(itemOf(h, two.id).state).toBe("delivering");
+    store.automationItems.upsert({
+      ...itemOf(h, one.id),
+      state: "refreshing",
+      resumeState: "pr_open",
+      restoreHead: sha("a"),
+      pending: [{ event: "base_moved", since: store.nowIso(), message: null, until: null }],
+    });
+    await engine(h).tick();
+    await engine(h).tick();
+    expect(itemOf(h, two.id)).toMatchObject({ state: "delivering", note: null });
+    expect(itemOf(h, one.id)).toMatchObject({ state: "refreshing", restoreHead: sha("a") });
+    // The host is back: the update is put back from its restore point, publishing goes on.
+    await h.host.open({ features: FEATURES });
+    await engine(h).tick();
+    await untilItem(h, two.id, (i) => i.state === "pr_open");
+    const back = await untilItem(h, one.id, (i) => i.state === "pr_open");
+    expect(commandsOf(h.host, "workspace.restore")).toMatchObject([{ to: sha("a") }]);
+    expect(back).toMatchObject({ restoreHead: null, blocked: null });
+    // The update is tried again at the project's pace.
+    expect(back.pending[0]).toMatchObject({ event: "base_moved" });
+    expect(back.refreshedAt).toBeTruthy();
+  });
+
   it("checks the pull request itself right before it publishes an update", async () => {
     const { h, world } = await setup();
     world.issues = [issue(9)];
