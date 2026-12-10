@@ -270,3 +270,53 @@ describe("selecting: from now on", () => {
     expect(byNumber(h, a.id, 2)).toMatchObject({ state: "held", hold: { code: "backlog" } });
   });
 });
+
+describe("selecting: combined by hand", () => {
+  it("keeps two queued items combined by hand over the next polls", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1), issue(2)];
+    const a = await automation(h);
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    const two = byNumber(h, a.id, 2)!;
+    const r = await h.t.admin("POST", `/api/automations/items/${one.id}/combine`, { from: two.id });
+    expect(r.status).toBe(200);
+    for (let i = 0; i < 2; i++) {
+      await later(h, 16 * MIN);
+      const after = items(h, a.id);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({
+        id: one.id,
+        key: "issue:I_1",
+        aliases: ["issue:I_2"],
+        combined: ["issue:I_2"],
+        state: "queued",
+        subject: { number: 1, also: [{ number: 2 }] },
+      });
+    }
+  });
+
+  it("makes a new item when the first issue of a declared group leaves", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1), issue(2)];
+    world.bodies[1] = "**Branch:** `shared`\nOne";
+    world.bodies[2] = "**Branch:** `shared`\nTwo";
+    const a = await automation(h);
+    await engine(h).tick();
+    const [g] = items(h, a.id);
+    expect(g).toMatchObject({ key: "issue:I_1", aliases: ["issue:I_2"] });
+    world.issues = [issue(2)];
+    await later(h, 16 * MIN);
+    const after = items(h, a.id);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({
+      key: "issue:I_2",
+      aliases: [],
+      state: "queued",
+      subject: { number: 2, also: [] },
+    });
+    expect(after[0]!.id).not.toBe(g!.id);
+  });
+});

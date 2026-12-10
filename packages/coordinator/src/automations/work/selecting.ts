@@ -288,39 +288,76 @@ export class Selecting {
     const { store } = this.ctx;
     const core = this.core;
     let created = 0;
+    const list = () =>
+      store.automationItems.list("automation_id = ? AND project_id = ?", [a.id, project.id]);
+    /** An unstarted item goes away (its request to you is withdrawn). */
+    const drop = (i: AutomationItem) => {
+      if (i.decisionId) core.putItem(i, { decisionId: null, gateStage: null, state: "held" });
+      store.automationItems.delete(i.id);
+    };
     store.tx(() => {
-      const mine = store.automationItems.list("automation_id = ? AND project_id = ?", [
-        a.id,
-        project.id,
-      ]);
       const taken = new Set<string>();
       for (const c of candidates) {
         const keys = keysOf(c);
         for (const k of keys) taken.add(k);
         // Not looked at this time: whatever stands for it stays as it is.
         if (c.deferred) continue;
-        const attempts = mine
+        // Read inside the loop: an earlier candidate may have changed what stands.
+        let attempts = list()
           .filter((i) => overlaps(keysOf(i), keys))
           .sort((x, y) => x.attempt - y.attempt);
-        const current = attempts.find((i) => !isTerminal(i.state));
+        let current = attempts.find((i) => !isTerminal(i.state));
+        if (current && (current.state === "held" || current.state === "queued")) {
+          // Taken into that item by hand, or by a proposal you confirmed: it is part of it.
+          if (current.combined.includes(c.key)) continue;
+          if (!keys.includes(current.key)) {
+            // It answers to another issue now (the first of a group left): a new item for it.
+            drop(current);
+            attempts = attempts.filter((i) => i.id !== current!.id);
+            current = undefined;
+          }
+        }
         if (current && (current.state === "held" || current.state === "queued")) {
           const sticky = current.hold && STICKY.includes(current.hold.code) ? current.hold : null;
           const hold: Hold | null =
             c.hold?.code === "backlog" ? (sticky ?? c.hold) : (c.hold ?? sticky);
           const next: AutomationItemState = hold ? "held" : "queued";
+          // The issues combined into it stay with it.
+          const combined = current.combined;
+          const kept =
+            current.subject.kind === "issue"
+              ? current.subject.also.filter((x) => combined.includes(`issue:${x.nodeId}`))
+              : [];
+          const subject =
+            c.subject.kind === "issue"
+              ? {
+                  ...c.subject,
+                  also: [
+                    ...c.subject.also,
+                    ...kept.filter(
+                      (x) =>
+                        c.subject.kind === "issue" &&
+                        !c.subject.also.some((y) => y.nodeId === x.nodeId),
+                    ),
+                  ],
+                }
+              : c.subject;
+          const key = current.key;
+          const aliases = [...new Set([...c.aliases, ...combined])].filter((k) => k !== key);
           if (
             next !== current.state ||
             JSON.stringify(hold) !== JSON.stringify(current.hold) ||
-            JSON.stringify(c.subject) !== JSON.stringify(current.subject)
+            JSON.stringify(subject) !== JSON.stringify(current.subject) ||
+            JSON.stringify(aliases) !== JSON.stringify(current.aliases)
           ) {
             core.putItem(current, {
               state: next,
               hold,
               waitReason: null,
-              subject: c.subject,
+              subject,
               title: c.title,
               declaredBranch: c.declaredBranch,
-              aliases: c.aliases,
+              aliases,
               ...(current.parent ? {} : this.parentOf(project, c)),
             });
           }
@@ -363,12 +400,11 @@ export class Selecting {
         store.automationItems.upsert(this.newItem(a, project, { ...c, hold }, attempt));
         created++;
       }
-      for (const i of mine) {
+      for (const i of list()) {
         if (i.taskId || !UNSTARTED.includes(i.state)) continue;
         if (!replace.some((p) => i.key.startsWith(p))) continue;
         if (keysOf(i).some((k) => taken.has(k))) continue;
-        if (i.decisionId) core.putItem(i, { decisionId: null, gateStage: null, state: "held" });
-        store.automationItems.delete(i.id);
+        drop(i);
       }
     });
     return created;
