@@ -71,6 +71,7 @@ describe("decision requests", () => {
     ]);
     const again = await t.admin("POST", `/api/decisions/${d.id}/answer`, { choice: "continue" });
     expect(again.status).toBe(409);
+    expect(again.body.error.message).toBe("Already answered");
     expect((await t.admin("GET", "/api/decisions")).body.decisions).toEqual([]);
     expect((await t.admin("GET", "/api/decisions?state=all")).body.decisions).toHaveLength(1);
   });
@@ -96,5 +97,6 @@ describe("decision requests", () => {
     expect(svc.get(d.id).state).toBe("withdrawn");
     const late = await t.admin("POST", `/api/decisions/${d.id}/answer`, { choice: "continue" });
     expect(late.status).toBe(409);
+    expect(late.body.error.message).toBe("This no longer needs an answer");
   });
 });

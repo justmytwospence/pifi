@@ -65,7 +65,11 @@ export class DecisionService {
     return store.tx(() => {
       const d = store.decisions.require(id);
       if (d.state !== "open") {
-        throw new PiFiError("conflict", "Already answered", { answer: d.answer });
+        throw new PiFiError(
+          "conflict",
+          d.state === "withdrawn" ? "This no longer needs an answer" : "Already answered",
+          { answer: d.answer },
+        );
       }
       const choice = d.choices.find((c) => c.id === body.choice);
       if (!choice) throw new PiFiError("invalid_request", "That is not one of the choices");
