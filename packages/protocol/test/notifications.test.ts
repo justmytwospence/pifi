@@ -73,6 +73,24 @@ describe("waitingNotices", () => {
     });
   });
 
+  it("names the starter in the body of a started session's notice, with the session's own tag", () => {
+    const started = ses({ startedBy: { kind: "session", sessionId: "ses_0" } });
+    const [n] = run([att()], [started, ses({ id: "ses_0", title: "Planner" })]);
+    expect(n).toMatchObject({
+      tag: "session-ses_1",
+      body: "Needs input: Pick a database · Started by Planner",
+    });
+    // A starter that is not synced, a long title, and a session nobody started.
+    expect(run([att()], [started])[0]!.body).toBe(
+      "Needs input: Pick a database · Started by another session",
+    );
+    const long = "x".repeat(60);
+    expect(run([att()], [started, ses({ id: "ses_0", title: long })])[0]!.body).toBe(
+      `Needs input: Pick a database · Started by ${"x".repeat(39)}…`,
+    );
+    expect(run([att()], [ses()])[0]!.body).toBe("Needs input: Pick a database");
+  });
+
   it("orders by rank and excludes resolved, acknowledged, archived and running", () => {
     const n = run(
       [

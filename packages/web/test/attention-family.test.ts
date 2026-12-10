@@ -1,0 +1,171 @@
+import type { AttentionItem, Session, SessionFamilies, SessionWait } from "@pifi/protocol";
+import { describe, expect, it } from "vitest";
+import { annotateAttention, groupAttention } from "../src/features/attention/logic";
+import { familyPills } from "../src/features/families/attentionFamily";
+
+const ses = (id: string, over: Record<string, unknown> = {}) =>
+  ({
+    id,
+    title: `Title ${id}`,
+    archivedAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...over,
+  }) as unknown as Session;
+const startedBy = (sessionId: string) => ({ startedBy: { kind: "session", sessionId } });
+const item = (id: string, sessionId: string, over: Partial<AttentionItem> = {}): AttentionItem => ({
+  id,
+  sessionId,
+  taskId: null,
+  projectId: null,
+  reason: "needs_input",
+  severity: "warning",
+  summary: "Pick one",
+  interactionId: null,
+  deepLink: `/code/${sessionId}`,
+  acknowledgedAt: null,
+  resolvedAt: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  ...over,
+});
+const wait = (sessionId: string, subscriberSessionId: string) =>
+  ({ sessionId, subscriberSessionId }) as unknown as SessionWait;
+const fam = (...waits: SessionWait[]): SessionFamilies => ({ waits, outcomes: [] });
+const byId = (...list: Session[]) => Object.fromEntries(list.map((s) => [s.id, s]));
+
+describe("annotateAttention", () => {
+  const sessions = byId(ses("boss"), ses("kid", startedBy("boss")), ses("solo"));
+
+  it("names the starter of a started session's item", () => {
+    const [a] = annotateAttention([item("a", "kid")], sessions, fam());
+    expect(a).toMatchObject({ starter: { id: "boss", title: "Title boss" }, awaited: false });
+  });
+
+  it("is awaited only when the starter waits on that session", () => {
+    expect(
+      annotateAttention([item("a", "kid")], sessions, fam(wait("kid", "boss")))[0]!.awaited,
+    ).toBe(true);
+    // Someone else waits on it, or the starter waits on another session.
+    expect(
+      annotateAttention([item("a", "kid")], sessions, fam(wait("kid", "solo")))[0]!.awaited,
+    ).toBe(false);
+    expect(
+      annotateAttention([item("a", "kid")], sessions, fam(wait("solo", "boss")))[0]!.awaited,
+    ).toBe(false);
+  });
+
+  it("has a null title when the starter is not in the store", () => {
+    const [a] = annotateAttention([item("a", "kid")], byId(ses("kid", startedBy("gone"))), fam());
+    expect(a!.starter).toEqual({ id: "gone", title: null });
+  });
+
+  it("leaves an item for a session nobody started, or without a session, unchanged", () => {
+    const items = [item("a", "solo"), item("b", "nope"), item("c", null as unknown as string)];
+    expect(annotateAttention(items, sessions, fam(wait("solo", "boss")))).toEqual(
+      items.map((a) => ({ ...a, starter: null, awaited: false })),
+    );
+  });
+
+  it("ignores a session started by the Desk rather than a session", () => {
+    const desk = byId(ses("kid", { startedBy: { kind: "overseer", sessionId: "desk" } }));
+    expect(annotateAttention([item("a", "kid")], desk, fam())[0]!.starter).toBeNull();
+  });
+});
+
+describe("groupAttention with awaited items", () => {
+  it("puts awaited items first within each reason, keeping the rest in order", () => {
+    const sessions = byId(ses("boss"), ses("k1", startedBy("boss")), ses("k2", startedBy("boss")));
+    const items = annotateAttention(
+      [
+        item("plain1", "solo"),
+        item("kid1", "k1"),
+        item("fail", "k2", { reason: "failed" }),
+        item("kid2", "k2"),
+        item("plain2", "solo"),
+      ],
+      sessions,
+      fam(wait("k2", "boss")),
+    );
+    const groups = groupAttention(items);
+    expect(groups.needs_input.map((a) => a.id)).toEqual(["kid2", "plain1", "kid1", "plain2"]);
+    expect(groups.failed.map((a) => a.id)).toEqual(["fail"]);
+  });
+
+  it("keeps plain items in their input order", () => {
+    const items = [item("b", "x"), item("a", "y")];
+    expect(groupAttention(items).needs_input.map((a) => a.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("familyPills", () => {
+  const sessions = byId(
+    ses("boss"),
+    ses("k1", { ...startedBy("boss"), createdAt: "2026-01-01T00:00:01.000Z" }),
+    ses("k2", { ...startedBy("boss"), createdAt: "2026-01-01T00:00:02.000Z" }),
+    ses("k3", { ...startedBy("boss"), createdAt: "2026-01-01T00:00:03.000Z", archivedAt: "x" }),
+  );
+  const att = (...list: AttentionItem[]) => Object.fromEntries(list.map((a) => [a.id, a]));
+
+  it("shows nothing for a session with no family activity", () => {
+    expect(familyPills(sessions.boss!, sessions, fam(), {})).toEqual({
+      waitingOn: null,
+      childNeedsInput: null,
+    });
+  });
+
+  it("links the one session it waits on, and counts several", () => {
+    const one = familyPills(sessions.boss!, sessions, fam(wait("k1", "boss")), {});
+    expect(one.waitingOn).toEqual({
+      label: "Waiting on Title k1",
+      title: "Title k1",
+      to: "/code/k1",
+    });
+    const two = familyPills(
+      sessions.boss!,
+      sessions,
+      fam(wait("k1", "boss"), wait("k2", "boss")),
+      {},
+    );
+    expect(two.waitingOn).toEqual({
+      label: "Waiting on 2 sessions",
+      title: "Title k1\nTitle k2",
+      to: null,
+    });
+    // Two waits on one session still read as one.
+    const twice = familyPills(
+      sessions.boss!,
+      sessions,
+      fam(wait("k1", "boss"), wait("k1", "boss")),
+      {},
+    );
+    expect(twice.waitingOn?.label).toBe("Waiting on Title k1");
+  });
+
+  it("names the first child with an open question, plus how many more", () => {
+    const q = (id: string, sessionId: string, over: Partial<AttentionItem> = {}) =>
+      item(id, sessionId, over);
+    expect(familyPills(sessions.boss!, sessions, fam(), att(q("a", "k2"))).childNeedsInput).toEqual(
+      {
+        label: "Title k2 needs you",
+        title: "Title k2",
+        to: "/code/k2",
+      },
+    );
+    const both = familyPills(sessions.boss!, sessions, fam(), att(q("a", "k2"), q("b", "k1")));
+    expect(both.childNeedsInput).toMatchObject({ label: "Title k1 needs you +1", to: "/code/k1" });
+  });
+
+  it("ignores resolved items, other reasons, archived children and the session's own items", () => {
+    const pills = familyPills(
+      sessions.boss!,
+      sessions,
+      fam(),
+      att(
+        item("a", "k1", { resolvedAt: "x" }),
+        item("b", "k1", { reason: "failed" }),
+        item("c", "k3"),
+        item("d", "boss"),
+      ),
+    );
+    expect(pills.childNeedsInput).toBeNull();
+  });
+});

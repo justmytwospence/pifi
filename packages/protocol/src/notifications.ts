@@ -81,6 +81,19 @@ function labelled(label: string, line: string | null): string {
   return line ? `${label}: ${line}` : label;
 }
 
+/** The longest starter title shown in a notice, so the suffix cannot crowd out the question. */
+const STARTER_TITLE_MAX = 40;
+
+/** " · Started by <title>" for a session another session started, else "". */
+function startedBySuffix(session: Session | undefined, src: NoticeSources): string {
+  if (session?.startedBy?.kind !== "session") return "";
+  const title = src.session(session.startedBy.sessionId)?.title?.trim();
+  if (!title) return " · Started by another session";
+  const clipped =
+    title.length > STARTER_TITLE_MAX ? `${title.slice(0, STARTER_TITLE_MAX - 1)}…` : title;
+  return ` · Started by ${clipped}`;
+}
+
 export function waitingNotices(src: NoticeSources): Notice[] {
   const out: Notice[] = [];
   const titleOf = (projectId: string | null, session?: Session, task?: Task): string => {
@@ -122,7 +135,7 @@ export function waitingNotices(src: NoticeSources): Notice[] {
       id: a.id,
       kind,
       title: titleOf(a.projectId ?? session?.projectId ?? task?.projectId ?? null, session, task),
-      body,
+      body: `${body}${startedBySuffix(session, src)}`,
       url: a.deepLink,
       at: a.createdAt,
     });

@@ -42,12 +42,15 @@ import { useFilter } from "../../prefs";
 import { apiPost, errorMessage } from "../../sync/api";
 import { useOpenAttention, useSyncStore } from "../../sync/store";
 import { dismissAttentionItem } from "../code/SessionActions";
+import { useFamilies } from "../families/useFamilies";
 import { UnfilteredNote } from "../scopes/UnfilteredNote";
 import {
   ATTENTION_ACTION_HELP,
   ATTENTION_GROUPS,
   type AttentionShow,
+  annotateAttention,
   attentionMeta,
+  type FamilyAttentionItem,
   groupAttention,
   normalizeShow,
   visibleAttention,
@@ -86,7 +89,12 @@ export default function AttentionView() {
   const [stored, setStored] = useFilter<AttentionShow | "all">("attentionShow", "open");
   const show = normalizeShow(stored);
   const setShow = (v: AttentionShow) => setStored(v);
-  const items = useMemo(() => visibleAttention(all, show), [all, show]);
+  const sessions = useSyncStore((s) => s.sessions);
+  const families = useFamilies();
+  const items = useMemo(
+    () => annotateAttention(visibleAttention(all, show), sessions, families),
+    [all, show, sessions, families],
+  );
   const openCount = useMemo(() => visibleAttention(all, "open").length, [all]);
   const dismissedCount = useMemo(() => visibleAttention(all, "dismissed").length, [all]);
   const groups = useMemo(() => groupAttention(items), [items]);
@@ -321,7 +329,7 @@ function AttentionListRow({
   selected,
   onOpen,
 }: {
-  item: AttentionItem;
+  item: FamilyAttentionItem;
   selected: boolean;
   onOpen: () => void;
 }) {
@@ -340,7 +348,7 @@ function AttentionListRow({
   ]
     .filter(Boolean)
     .join(" · ");
-  const row = (
+  const button = (
     <button
       type="button"
       data-testid="attention-row"
@@ -362,9 +370,20 @@ function AttentionListRow({
             {formatRelative(item.createdAt)}
           </time>
         </span>
-        <span className="truncate text-xs leading-4 text-muted">{meta}</span>
+        <span
+          className={cn("truncate text-xs leading-4 text-muted", item.starter && "pr-[10.5rem]")}
+        >
+          {meta}
+        </span>
       </span>
     </button>
+  );
+  // The context is a link, which cannot sit inside the row's button: it overlays the meta line.
+  const row = (
+    <div className="relative min-w-0">
+      {button}
+      {item.starter && <StarterContext starter={item.starter} awaited={item.awaited} />}
+    </div>
   );
   if (!phone) return <li className="min-w-0">{row}</li>;
   return (
@@ -380,6 +399,33 @@ function AttentionListRow({
         {row}
       </SwipeRow>
     </li>
+  );
+}
+
+/** "for <starter>" under a started session's item; "blocking <starter>" when the starter waits on it. */
+function StarterContext({
+  starter,
+  awaited,
+}: {
+  starter: NonNullable<FamilyAttentionItem["starter"]>;
+  awaited: boolean;
+}) {
+  const name = starter.title ?? "another session";
+  return (
+    <Link
+      to={ROUTES.session(starter.id)}
+      data-testid={awaited ? "attention-blocking" : "attention-starter"}
+      title={awaited ? `${name} is waiting on this session's reply` : `Started by ${name}`}
+      className={cn(
+        // The meta line leaves exactly this much room (its padding above), so the two never overlap.
+        "absolute right-2 bottom-1 max-w-[10rem] truncate text-xs leading-4",
+        awaited
+          ? "rounded-full bg-warning-soft px-1.5 font-medium text-warning"
+          : "text-muted hover:text-text",
+      )}
+    >
+      {awaited ? "blocking" : "for"} {name}
+    </Link>
   );
 }
 

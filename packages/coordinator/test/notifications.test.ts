@@ -139,6 +139,30 @@ describe("notification reconciler", () => {
     expect(sent).toHaveLength(4); // nothing changed: nothing re-sent
   });
 
+  it("a started session's notification names its starter; the tag stays the session's own", async () => {
+    const { sent, router } = await setup();
+    const creds = await enrollHost(t!);
+    const h = await FakeHost.connect(t!, creds);
+    await h.event("session.updated", hostSession("ses_boss", { title: "Planner" }));
+    await h.event("session.updated", hostSession("ses_n", { title: "Helper" }));
+    const helper = t!.c.store.sessions.require("ses_n");
+    t!.c.store.putSession({
+      ...helper,
+      startedBy: { kind: "session", sessionId: "ses_boss" },
+    });
+    raiseQuestion();
+    await router.reconcile();
+    expect(names(sent)).toHaveLength(4);
+    // There is no separate grouping key on a push, and the tag is the per-session identity
+    // (dedupe, delivery rows, closing), so the starter appears only in the text.
+    expect(sent[0]!.payload).toMatchObject({
+      type: "show",
+      body: "Needs input: Pick a database · Started by Planner",
+      tag: "session-ses_n",
+    });
+    await h.close();
+  });
+
   it("while you are at a desktop only computers are notified; phones follow once you step away", async () => {
     const { sent, devices, router } = await setup();
     presence(devices.laptop.deviceId, { interactedAgoMs: 1000 });

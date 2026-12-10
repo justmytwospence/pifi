@@ -1,4 +1,12 @@
-import type { AttentionItem, AttentionReason, Project, Session, Task } from "@pifi/protocol";
+import type {
+  AttentionItem,
+  AttentionReason,
+  Project,
+  Session,
+  SessionFamilies,
+  Task,
+} from "@pifi/protocol";
+import { starterOf } from "../families/model";
 
 export const ATTENTION_GROUPS: AttentionReason[] = [
   "needs_input",
@@ -9,13 +17,51 @@ export const ATTENTION_GROUPS: AttentionReason[] = [
   "cache_expiring",
 ];
 
-/** Group open attention by reason, keeping the input order within a group. */
-export function groupAttention(items: AttentionItem[]): Record<AttentionReason, AttentionItem[]> {
-  const out = Object.fromEntries(ATTENTION_GROUPS.map((r) => [r, [] as AttentionItem[]])) as Record<
+/** An attention item with the session that started its session, and whether that one waits on it. */
+export interface FamilyAttentionItem extends AttentionItem {
+  starter: { id: string; title: string | null } | null;
+  /** The starter currently waits on this session's reply: an agent is blocked on the item. */
+  awaited: boolean;
+}
+
+/**
+ * Tie each item to the session that started its session. `title` is null when that session is
+ * not in the store. Keeps the input order.
+ */
+export function annotateAttention(
+  items: AttentionItem[],
+  sessions: Record<string, Session>,
+  families: SessionFamilies,
+): FamilyAttentionItem[] {
+  return items.map((a) => {
+    const session = a.sessionId ? sessions[a.sessionId] : undefined;
+    const starterId = session ? starterOf(session) : null;
+    if (!session || !starterId) return { ...a, starter: null, awaited: false };
+    return {
+      ...a,
+      starter: { id: starterId, title: sessions[starterId]?.title ?? null },
+      awaited: families.waits.some(
+        (w) => w.sessionId === session.id && w.subscriberSessionId === starterId,
+      ),
+    };
+  });
+}
+
+/**
+ * Group open attention by reason. Within a group the input order is kept, except that items an
+ * agent is blocked on (`awaited`) come first.
+ */
+export function groupAttention<T extends AttentionItem & { awaited?: boolean }>(
+  items: T[],
+): Record<AttentionReason, T[]> {
+  const out = Object.fromEntries(ATTENTION_GROUPS.map((r) => [r, [] as T[]])) as Record<
     AttentionReason,
-    AttentionItem[]
+    T[]
   >;
   for (const a of items) out[a.reason]?.push(a);
+  for (const r of ATTENTION_GROUPS) {
+    out[r] = [...out[r].filter((a) => a.awaited), ...out[r].filter((a) => !a.awaited)];
+  }
   return out;
 }
 

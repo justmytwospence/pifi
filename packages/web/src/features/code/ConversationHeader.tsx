@@ -17,6 +17,7 @@ import {
   SquareKanban,
   Unlink2,
 } from "lucide-react";
+import { useMemo } from "react";
 import { Link, useNavigate } from "react-router";
 import { ASK_LABEL } from "../../app/ask";
 import { buttonClasses } from "../../components/ui/Button";
@@ -24,14 +25,19 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip";
+import { cn } from "../../lib/cn";
 import { useSyncStore } from "../../sync/store";
 import { ATTENTION_ACTION_HELP } from "../attention/logic";
 import { startedByDesk, startedBySession } from "../desk/provenance";
+import { familyPills } from "../families/attentionFamily";
+import { useFamilies } from "../families/useFamilies";
 import { type SessionContext, useElementWidth } from "./hooks";
 import { AUTOMATION_LABEL, scopeNote } from "./model";
 import { useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
 import type { Surface } from "./surface";
+
+const PILL = "shrink-0 rounded-full border border-border px-2 py-0.5 text-xs";
 
 /** Automation-control state as icon + text. */
 export function ControlChip({ ctx, className }: { ctx: SessionContext; className?: string }) {
@@ -217,6 +223,13 @@ export function ConversationHeader({
   const parentTitle = useSyncStore((st) =>
     parentId ? (st.sessions[parentId]?.title ?? null) : null,
   );
+  const sessions = useSyncStore((st) => st.sessions);
+  const attention = useSyncStore((st) => st.attention);
+  const families = useFamilies(session.lastActivityAt);
+  const { waitingOn, childNeedsInput } = useMemo(
+    () => familyPills(session, sessions, families, attention),
+    [session, sessions, families, attention],
+  );
   // One row: what does not fit is in the inspector's Details and in Session info.
   const wide = (min: number) => width === 0 || width >= min;
   return (
@@ -252,6 +265,37 @@ export function ConversationHeader({
             className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
           >
             Started by {parentTitle ?? "another session"}
+          </Link>
+        )}
+        {/* Narrow headers keep it unless the more urgent "needs you" pill takes the room. */}
+        {waitingOn &&
+          (wide(760) || !childNeedsInput) &&
+          (waitingOn.to ? (
+            <Link
+              to={waitingOn.to}
+              data-testid="waiting-on"
+              title={waitingOn.title}
+              className={cn(PILL, "text-muted hover:text-text")}
+            >
+              {waitingOn.label}
+            </Link>
+          ) : (
+            <span
+              data-testid="waiting-on"
+              title={waitingOn.title}
+              className={cn(PILL, "text-muted")}
+            >
+              {waitingOn.label}
+            </span>
+          ))}
+        {childNeedsInput && (
+          <Link
+            to={childNeedsInput.to}
+            data-testid="child-needs-input"
+            title={childNeedsInput.title}
+            className="max-w-48 shrink-0 truncate rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning hover:underline"
+          >
+            {childNeedsInput.label}
           </Link>
         )}
       </div>
