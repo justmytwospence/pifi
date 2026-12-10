@@ -401,3 +401,31 @@ describe("selecting: turning it on", () => {
     expect(byNumber(h, a.id, 3)).toMatchObject({ state: "queued" });
   });
 });
+
+describe("selecting: target projects", () => {
+  it("removes what waits to start in a project taken out of the target", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    const { store } = h.t.c;
+    const app = store.projects.require(h.project.id);
+    const zeta = store.putProject({
+      ...app,
+      id: "prj_zeta",
+      name: "Zeta",
+      repoIdentity: "https://github.com/me/zeta",
+      catalog: { ...app.catalog!, externalId: "me/zeta", fullName: "me/zeta" },
+    });
+    world.issues = [issue(1)];
+    const a = await automation(h, { target: { kind: "projects", projectIds: [app.id, zeta.id] } });
+    await engine(h).tick();
+    const one = items(h, a.id).find((i) => i.projectId === app.id)!;
+    expect(one.state).toBe("queued");
+    const r = await h.t.admin("PATCH", `/api/automations/${a.id}`, {
+      target: { kind: "projects", projectIds: [zeta.id] },
+    });
+    expect(r.status).toBe(200);
+    await later(h, 16 * MIN);
+    expect(store.automationItems.get(one.id)).toBeUndefined();
+    expect(items(h, a.id).filter((i) => i.projectId === app.id)).toEqual([]);
+  });
+});

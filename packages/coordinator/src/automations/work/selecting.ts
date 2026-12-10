@@ -149,7 +149,16 @@ export class Selecting {
       store.setSetting(pollKey(a.id), store.nowIso());
       const replace = this.watched(a).map((s) => KEY_PREFIX[s.kind] ?? `${s.kind}:`);
       const errors: ProjectError[] = [];
-      for (const project of automationProjects(this.ctx, a)) {
+      const projects = automationProjects(this.ctx, a);
+      // What waits to start in a project it no longer works in goes away.
+      const targeted = new Set(projects.map((p) => p.id));
+      store.tx(() => {
+        for (const i of store.automationItems.list("automation_id = ?", [a.id])) {
+          if (i.taskId || !UNSTARTED.includes(i.state) || targeted.has(i.projectId)) continue;
+          this.drop(i);
+        }
+      });
+      for (const project of projects) {
         try {
           this.apply(a, project, await this.gather(a, project, false), replace);
         } catch (err) {
@@ -291,11 +300,7 @@ export class Selecting {
     let created = 0;
     const list = () =>
       store.automationItems.list("automation_id = ? AND project_id = ?", [a.id, project.id]);
-    /** An unstarted item goes away (its request to you is withdrawn). */
-    const drop = (i: AutomationItem) => {
-      if (i.decisionId) core.putItem(i, { decisionId: null, gateStage: null, state: "held" });
-      store.automationItems.delete(i.id);
-    };
+    const drop = (i: AutomationItem) => this.drop(i);
     store.tx(() => {
       const taken = new Set<string>();
       for (const c of candidates) {
@@ -438,6 +443,12 @@ export class Selecting {
       }
     });
     return created;
+  }
+
+  /** An unstarted item goes away (its request to you is withdrawn). */
+  private drop(i: AutomationItem): void {
+    if (i.decisionId) this.core.putItem(i, { decisionId: null, gateStage: null, state: "held" });
+    this.ctx.store.automationItems.delete(i.id);
   }
 
   private parentOf(project: Project, c: Candidate): Pick<AutomationItem, "parent"> {
