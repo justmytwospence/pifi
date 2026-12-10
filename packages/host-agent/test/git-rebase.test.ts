@@ -129,6 +129,20 @@ describe("rebaseBranch", () => {
     expect(other7.remote).toBe(other7.base);
   });
 
+  it("does not pull unpushed local base commits into a branch built on the remote", async () => {
+    // origin/main moves; local main has it plus an unpushed commit U the branch never saw.
+    advanceMain("m.txt", "m\n");
+    git(repo.path, ["checkout", "-q", "main"]);
+    commit("private.txt", "unpushed\n");
+    git(repo.path, ["checkout", "-q", "7-fix"]);
+    const res = await rebaseBranch(repo.path, "7-fix", "main");
+    expect(res.status).toBe("rebased");
+    expect(res.base).toBe(remoteHead("main"));
+    expect(res.remote).toBe(res.base);
+    expect(git(repo.path, ["log", "--format=%s", "origin/main..HEAD"])).toBe("feat: a.txt");
+    expect(existsSync(join(repo.path, "private.txt"))).toBe(false);
+  });
+
   it("aborts on a conflict and leaves the branch as it was", async () => {
     advanceMain("a.txt", "from main\n");
     const before = head();

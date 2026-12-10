@@ -1553,10 +1553,16 @@ export async function rebaseBranch(
   });
   const remote = await resolveCommit(path, `refs/remotes/origin/${onto}`);
   if (!remote) throw new PiFiError("conflict", `Base ${onto} is not on origin`);
-  // The base the branch follows is the one it was built on (resolveBaseRef): the remote one, or
-  // the local branch when that has commits the remote lacks and the work stands on them.
-  const baseRef = await resolveBaseRef(path, onto, "HEAD");
-  const base = (baseRef ? await resolveCommit(path, baseRef) : null) ?? remote;
+  // The base the branch follows is the remote one, unless HEAD already stands on a commit only
+  // the local base has (merge-base(HEAD, local) is not on the remote): then the local branch.
+  // Unpushed local base commits the work does not contain are never pulled into it.
+  let base = remote;
+  const localBase = await resolveCommit(path, `refs/heads/${onto}`);
+  if (localBase) {
+    const fork = await runGit(path, ["merge-base", "HEAD", localBase], { allowFail: true });
+    const forkSha = fork.code === 0 ? fork.stdout.trim() : "";
+    if (forkSha && !(await isAncestor(path, forkSha, remote))) base = localBase;
+  }
   const result = { before, base, remote, files: [] as string[] };
 
   const remoteBranch = await resolveCommit(path, `refs/remotes/origin/${branch}`);
