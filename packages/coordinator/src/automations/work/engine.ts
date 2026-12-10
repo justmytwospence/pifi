@@ -299,6 +299,7 @@ export class AutomationEngine {
       this.core.putItem(into, {
         subject: { ...a, also },
         aliases: [...new Set([...into.aliases, ...keysOf(from)])],
+        combined: [...new Set([...(into.combined ?? []), ...keysOf(from)])],
       });
     });
     // A plan already written did not cover the new issues: assess again.
