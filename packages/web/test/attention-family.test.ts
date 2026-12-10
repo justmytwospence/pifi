@@ -1,6 +1,16 @@
-import type { AttentionItem, Session, SessionFamilies, SessionWait } from "@pifi/protocol";
+import type {
+  AttentionItem,
+  DecisionRequest,
+  Session,
+  SessionFamilies,
+  SessionWait,
+} from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
-import { annotateAttention, groupAttention } from "../src/features/attention/logic";
+import {
+  annotateAttention,
+  attachDecisions,
+  groupAttention,
+} from "../src/features/attention/logic";
 import { familyPills } from "../src/features/families/attentionFamily";
 
 const ses = (id: string, over: Record<string, unknown> = {}) =>
@@ -93,6 +103,53 @@ describe("groupAttention with awaited items", () => {
   it("keeps plain items in their input order", () => {
     const items = [item("b", "x"), item("a", "y")];
     expect(groupAttention(items).needs_input.map((a) => a.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("decision requests in the queue", () => {
+  // Any requester: where a decision sits depends only on the session it concerns.
+  const decision = (id: string, sessionId: string | null) =>
+    ({ id, sessionId, requester: { kind: "some_tool", id }, title: id }) as DecisionRequest;
+
+  it("sits with the item of the session it concerns, in that session's earliest group", () => {
+    const items = [
+      item("review", "k1", { reason: "ready_for_review" }),
+      item("question", "k1"),
+      item("other", "solo"),
+    ];
+    const { items: out, loose } = attachDecisions(items, [
+      decision("d1", "k1"),
+      decision("d2", "k1"),
+      decision("free", null),
+      decision("gone", "no-item"),
+    ]);
+    expect(out.map((a) => [a.id, a.decisions.map((d) => d.id)])).toEqual([
+      ["review", []],
+      ["question", ["d1", "d2"]],
+      ["other", []],
+    ]);
+    expect(loose.map((d) => d.id)).toEqual(["free", "gone"]);
+  });
+
+  it("orders a group by one rule: what blocks something else first", () => {
+    const sessions = byId(ses("boss"), ses("k1", startedBy("boss")), ses("k2", startedBy("boss")));
+    const annotated = annotateAttention(
+      [item("plain", "solo"), item("asks", "k1"), item("awaited", "k2"), item("last", "solo")],
+      sessions,
+      fam(wait("k2", "boss")),
+    );
+    const { items } = attachDecisions(annotated, [decision("d", "k1")]);
+    expect(groupAttention(items).needs_input.map((a) => a.id)).toEqual([
+      "asks",
+      "awaited",
+      "plain",
+      "last",
+    ]);
+    // The decision keeps its family: the row still names the session that started it.
+    expect(items.find((a) => a.id === "asks")).toMatchObject({
+      starter: { id: "boss" },
+      decisions: [{ id: "d" }],
+    });
   });
 });
 

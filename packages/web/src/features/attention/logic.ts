@@ -1,6 +1,7 @@
 import type {
   AttentionItem,
   AttentionReason,
+  DecisionRequest,
   Project,
   Session,
   SessionFamilies,
@@ -48,19 +49,47 @@ export function annotateAttention(
 }
 
 /**
- * Group open attention by reason. Within a group the input order is kept, except that items an
- * agent is blocked on (`awaited`) come first.
+ * Put each decision request with the item of the session it concerns: a session that already
+ * asks for you carries its decision instead of listing it a second time. Of a session's items the
+ * one in the earliest group takes it. `loose` are the requests no item on the page stands for.
  */
-export function groupAttention<T extends AttentionItem & { awaited?: boolean }>(
+export function attachDecisions<T extends AttentionItem>(
   items: T[],
-): Record<AttentionReason, T[]> {
+  decisions: DecisionRequest[],
+): { items: (T & { decisions: DecisionRequest[] })[]; loose: DecisionRequest[] } {
+  const rank = (a: AttentionItem) => ATTENTION_GROUPS.indexOf(a.reason);
+  const host = new Map<string, T>();
+  for (const a of items) {
+    if (!a.sessionId) continue;
+    const cur = host.get(a.sessionId);
+    if (!cur || rank(a) < rank(cur)) host.set(a.sessionId, a);
+  }
+  const taken = new Map<string, DecisionRequest[]>();
+  const loose: DecisionRequest[] = [];
+  for (const d of decisions) {
+    const item = d.sessionId ? host.get(d.sessionId) : undefined;
+    if (!item) loose.push(d);
+    else taken.set(item.id, [...(taken.get(item.id) ?? []), d]);
+  }
+  return { items: items.map((a) => ({ ...a, decisions: taken.get(a.id) ?? [] })), loose };
+}
+
+/**
+ * Group open attention by reason. One rule orders a group: what blocks something else comes
+ * first (an item another session waits on, or one that carries a decision request), then the
+ * rest; the input order is kept within each.
+ */
+export function groupAttention<
+  T extends AttentionItem & { awaited?: boolean; decisions?: readonly unknown[] },
+>(items: T[]): Record<AttentionReason, T[]> {
   const out = Object.fromEntries(ATTENTION_GROUPS.map((r) => [r, [] as T[]])) as Record<
     AttentionReason,
     T[]
   >;
   for (const a of items) out[a.reason]?.push(a);
   for (const r of ATTENTION_GROUPS) {
-    out[r] = [...out[r].filter((a) => a.awaited), ...out[r].filter((a) => !a.awaited)];
+    const blocks = (a: T) => !!a.awaited || (a.decisions?.length ?? 0) > 0;
+    out[r] = [...out[r].filter(blocks), ...out[r].filter((a) => !blocks(a))];
   }
   return out;
 }

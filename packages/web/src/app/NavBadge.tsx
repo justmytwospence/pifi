@@ -1,7 +1,9 @@
 import { CountBadge } from "../components/ui/Badge";
+import { attachDecisions, visibleAttention } from "../features/attention/logic";
+import { isSnoozed, useOpenDecisions } from "../features/decisions/useDecisions";
 import { cn } from "../lib/cn";
 import { useNoticeCounts } from "../sync/notices";
-import { useAttentionCount } from "../sync/store";
+import { useAttentionCount, useOpenAttention } from "../sync/store";
 import { sessionsBadgeItems } from "./navigation";
 
 /**
@@ -22,7 +24,15 @@ export function NavBadge({
 }
 
 function AttentionBadge({ compact, className }: { compact: boolean; className?: string }) {
-  const count = useAttentionCount();
+  // A decision that sits with an open item is that item: only the others add to the count.
+  const open = useOpenAttention();
+  const { decisions } = useOpenDecisions();
+  const now = Date.now();
+  const { loose } = attachDecisions(
+    visibleAttention(open, "open"),
+    decisions.filter((d) => !isSnoozed(d, now)),
+  );
+  const count = useAttentionCount() + loose.length;
   return <CountBadge count={count} label="need attention" solid={compact} className={className} />;
 }
 

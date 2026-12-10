@@ -1,4 +1,4 @@
-import type { AttentionItem, AttentionReason } from "@pifi/protocol";
+import type { AttentionItem, AttentionReason, DecisionRequest } from "@pifi/protocol";
 import {
   Bell,
   BellOff,
@@ -42,6 +42,8 @@ import { useFilter } from "../../prefs";
 import { apiPost, errorMessage } from "../../sync/api";
 import { useOpenAttention, useSyncStore } from "../../sync/store";
 import { dismissAttentionItem } from "../code/SessionActions";
+import { DecisionCard } from "../decisions/DecisionCard";
+import { isSnoozed, useOpenDecisions } from "../decisions/useDecisions";
 import { useFamilies } from "../families/useFamilies";
 import { UnfilteredNote } from "../scopes/UnfilteredNote";
 import {
@@ -49,6 +51,7 @@ import {
   ATTENTION_GROUPS,
   type AttentionShow,
   annotateAttention,
+  attachDecisions,
   attentionMeta,
   type FamilyAttentionItem,
   groupAttention,
@@ -91,10 +94,16 @@ export default function AttentionView() {
   const setShow = (v: AttentionShow) => setStored(v);
   const sessions = useSyncStore((s) => s.sessions);
   const families = useFamilies();
-  const items = useMemo(
-    () => annotateAttention(visibleAttention(all, show), sessions, families),
-    [all, show, sessions, families],
-  );
+  const { decisions } = useOpenDecisions();
+  // A decision about a session sits with that session's item; the others form their own group.
+  const { items, loose } = useMemo(() => {
+    const now = Date.now();
+    const annotated = annotateAttention(visibleAttention(all, show), sessions, families);
+    const due = show === "open" ? decisions.filter((d) => !isSnoozed(d, now)) : [];
+    const split = attachDecisions(annotated, due);
+    const snoozed = show === "open" ? decisions.filter((d) => isSnoozed(d, now)) : [];
+    return { items: split.items, loose: [...split.loose, ...snoozed] };
+  }, [all, show, sessions, families, decisions]);
   const openCount = useMemo(() => visibleAttention(all, "open").length, [all]);
   const dismissedCount = useMemo(() => visibleAttention(all, "dismissed").length, [all]);
   const groups = useMemo(() => groupAttention(items), [items]);
@@ -143,6 +152,20 @@ export default function AttentionView() {
         ? () => select(ordered[index + 1]!.id, true)
         : undefined,
   };
+
+  const hasDecisions = loose.length > 0;
+  const decisionTarget = params.get("decision");
+  const decisionsGroup = hasDecisions ? (
+    <DecisionsGroup decisions={loose} targetId={decisionTarget} />
+  ) : null;
+  // A link to a decision that sits with an item opens that item.
+  const targetItemId = decisionTarget
+    ? (items.find((a) => a.decisions.some((d) => d.id === decisionTarget))?.id ?? null)
+    : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: select is rebuilt each render
+  useEffect(() => {
+    if (targetItemId && targetItemId !== selectedId) select(targetItemId, true);
+  }, [targetItemId]);
 
   const header = (
     <PageHeader
@@ -213,7 +236,7 @@ export default function AttentionView() {
     );
   } else if (!hydrated) {
     body = <ListLoading label="Loading attention…" rows={4} />;
-  } else if (items.length === 0) {
+  } else if (items.length === 0 && !hasDecisions) {
     body =
       show === "dismissed" ? (
         <EmptyState
@@ -244,7 +267,8 @@ export default function AttentionView() {
         />
       );
   } else {
-    body = ATTENTION_GROUPS.filter((r) => groups[r].length > 0).map((reason) => {
+    const section = (reason: AttentionReason) => {
+      if (groups[reason].length === 0) return null;
       const info = ATTENTION_STATUS[reason];
       return (
         <section
@@ -273,7 +297,17 @@ export default function AttentionView() {
           </ul>
         </section>
       );
-    });
+    };
+    // One order for the page: what waits on your answer first (questions in live sessions, then
+    // decisions), then failures, reviews and the rest; inside a group, what blocks something else.
+    const [first, ...rest] = ATTENTION_GROUPS;
+    body = (
+      <>
+        {section(first!)}
+        {decisionsGroup}
+        {rest.map(section)}
+      </>
+    );
   }
   const list = (
     <section
@@ -295,6 +329,7 @@ export default function AttentionView() {
         {list}
         <Sheet open={!!selected} onClose={() => select(null)} title="Attention item" fullHeight>
           {selected && <AttentionRow item={selected} nav={nav} />}
+          {selected && <ItemDecisions decisions={selected.decisions} />}
         </Sheet>
       </div>
     );
@@ -310,6 +345,7 @@ export default function AttentionView() {
         {selected && show !== "history" ? (
           <div className="mx-auto w-full max-w-[90ch] p-4">
             <AttentionRow item={selected} nav={nav} />
+            <ItemDecisions decisions={selected.decisions} />
           </div>
         ) : (
           <EmptyState
@@ -323,13 +359,111 @@ export default function AttentionView() {
   );
 }
 
+/** The decision requests that sit with an item, under it where the item is open. */
+function ItemDecisions({ decisions }: { decisions: DecisionRequest[] }) {
+  if (decisions.length === 0) return null;
+  return (
+    <ul data-testid="attention-item-decisions" className="flex min-w-0 flex-col gap-2 pt-3">
+      {decisions.map((d) => (
+        <li key={d.id} className="min-w-0">
+          <DecisionCard decision={d} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Open decision requests, any requester's, that no item on the page stands for, as cards: the
+ * ones to answer now (oldest first), then the snoozed ones in a disclosure. `?decision=<id>`
+ * scrolls to one and rings it briefly.
+ */
+function DecisionsGroup({
+  decisions,
+  targetId,
+}: {
+  decisions: DecisionRequest[];
+  targetId: string | null;
+}) {
+  const { due, snoozed } = useMemo(() => {
+    const now = Date.now();
+    const sorted = [...decisions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return {
+      due: sorted.filter((d) => !isSnoozed(d, now)),
+      snoozed: sorted.filter((d) => isSnoozed(d, now)),
+    };
+  }, [decisions]);
+  const targetSnoozed = snoozed.some((d) => d.id === targetId);
+  const [snoozedOpen, setSnoozedOpen] = useState(false);
+  const [ringed, setRinged] = useState<string | null>(null);
+  const present = decisions.some((d) => d.id === targetId);
+  const refs = useRef<Record<string, HTMLLIElement | null>>({});
+
+  useEffect(() => {
+    if (targetSnoozed) setSnoozedOpen(true);
+  }, [targetSnoozed]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: targetSnoozed opens the disclosure first
+  useEffect(() => {
+    if (!targetId || !present) return;
+    refs.current[targetId]?.scrollIntoView?.({ block: "center" });
+    setRinged(targetId);
+    const t = window.setTimeout(() => setRinged(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [targetId, present, snoozedOpen]);
+
+  const card = (d: DecisionRequest) => (
+    <li
+      key={d.id}
+      ref={(el) => {
+        refs.current[d.id] = el;
+      }}
+      className={cn(
+        "min-w-0 rounded-lg transition-shadow",
+        ringed === d.id && "ring-2 ring-accent",
+      )}
+    >
+      <DecisionCard decision={d} />
+    </li>
+  );
+  return (
+    <section
+      data-testid="attention-group-decisions"
+      aria-labelledby="att-decisions"
+      className="flex min-w-0 flex-col"
+    >
+      <h2
+        id="att-decisions"
+        title="Requests waiting for your decision."
+        className="flex items-center justify-between px-2 pt-2 pb-0.5 text-xs font-semibold text-subtle"
+      >
+        <span>Decisions</span>
+        <span className="tabular-nums">{due.length}</span>
+      </h2>
+      {due.length > 0 && <ul className="flex min-w-0 flex-col gap-2 pt-1">{due.map(card)}</ul>}
+      {snoozed.length > 0 && (
+        <details
+          data-testid="decisions-snoozed"
+          className="px-1 pt-2"
+          open={snoozedOpen}
+          onToggle={(e) => setSnoozedOpen(e.currentTarget.open)}
+        >
+          <summary className="cursor-pointer px-1 text-xs text-subtle">
+            {snoozed.length} snoozed
+          </summary>
+          <ul className="flex min-w-0 flex-col gap-2 pt-2">{snoozed.map(card)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 /** One fixed-height row of the queue. */
 function AttentionListRow({
   item,
   selected,
   onOpen,
 }: {
-  item: FamilyAttentionItem;
+  item: FamilyAttentionItem & { decisions: DecisionRequest[] };
   selected: boolean;
   onOpen: () => void;
 }) {
@@ -366,6 +500,15 @@ function AttentionListRow({
           <span className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm">
             {title}
           </span>
+          {item.decisions.length > 0 && (
+            <span
+              data-testid="attention-decision"
+              title={item.decisions.map((d) => d.title).join("\n")}
+              className="shrink-0 rounded-full bg-warning-soft px-1.5 text-xs leading-4 font-medium text-warning"
+            >
+              {item.decisions.length === 1 ? "decision" : `${item.decisions.length} decisions`}
+            </span>
+          )}
           <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle tabular-nums">
             {formatRelative(item.createdAt)}
           </time>
