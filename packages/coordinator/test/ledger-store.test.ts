@@ -30,7 +30,21 @@ const run = (key: string, at: number) => ({
   firstCall: null,
   outputTokensLast: 0,
 });
-const facts = (native: string, startedAt: number, runs: ReturnType<typeof run>[]): LedgerFacts => ({
+const work = (key: string, at: number) => ({
+  key,
+  source: "bg",
+  sourceLabel: "Background jobs",
+  label: "build",
+  startedAt: T(at),
+  endedAt: T(at + 10),
+  lastAt: T(at + 10),
+});
+const facts = (
+  native: string,
+  startedAt: number,
+  runs: ReturnType<typeof run>[],
+  w: ReturnType<typeof work>[] = [],
+): LedgerFacts => ({
   v: 1,
   sessions: [
     {
@@ -42,6 +56,7 @@ const facts = (native: string, startedAt: number, runs: ReturnType<typeof run>[]
       root: "sessions",
       name: null,
       runs,
+      ...(w.length > 0 ? { work: w } : {}),
     },
   ],
 });
@@ -185,5 +200,17 @@ describe("LedgerStore", () => {
     expect(ledger.getPlanFees()).toEqual({});
     ledger.setPlanFees({ anthropic: 200 });
     expect(ledger.getPlanFees()).toEqual({ anthropic: 200 });
+  });
+
+  it("keeps declared work once when a forked session file repeats it, under the earliest session", () => {
+    const { store, ledger } = make();
+    ledger.ingestFacts("h", facts("A", 0, [], [work("w1", 5)]), none);
+    ledger.ingestFacts("h", facts("B", 20, [], [work("w1", 5)]), none);
+    expect(count(store, "SELECT COUNT(*) AS n FROM ledger_work")).toBe(1);
+    expect(
+      (store.db.prepare("SELECT native_id FROM ledger_work").get() as { native_id: string })
+        .native_id,
+    ).toBe("A");
+    expect(ledger.load(Date.parse(T(0)), Date.parse(T(100))).work).toHaveLength(1);
   });
 });

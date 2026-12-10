@@ -90,3 +90,87 @@ export function percentile(values: readonly number[], p: number): number {
   const s = [...values].sort((x, y) => x - y);
   return s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)]!;
 }
+
+/**
+ * A stretch of one session's agent load: whether a turn ran (`run`) and how many declared
+ * background items ran, per source name (`work`).
+ */
+export interface LoadPiece {
+  from: number;
+  to: number;
+  run: 0 | 1;
+  work: Record<string, number>;
+}
+
+const sumWork = (w: Record<string, number>) => {
+  let n = 0;
+  for (const k in w) n += w[k]!;
+  return n;
+};
+
+/** Agents running at once in a piece: the larger of the turn and its background work. */
+export const pieceWeight = (p: LoadPiece): number => Math.max(p.run, sumWork(p.work));
+
+/** How much of a piece's agent time (`len * weight`) background work added, by source. */
+export function pieceBackground(p: LoadPiece, len: number): Record<string, number> {
+  const total = sumWork(p.work);
+  const bg = Math.max(0, total - p.run);
+  const out: Record<string, number> = {};
+  if (bg === 0 || total === 0) return out;
+  for (const k in p.work) out[k] = (len * bg * p.work[k]!) / total;
+  return out;
+}
+
+/**
+ * Sweep a session's turns and background work into pieces where something ran. Turns are merged
+ * first (they do not overlap within a session); work items may overlap freely.
+ */
+export function loadPieces(
+  runs: readonly Iv[],
+  work: readonly { from: number; to: number; source: string }[],
+): LoadPiece[] {
+  const events: { at: number; run: number; source: string | null; d: number }[] = [];
+  for (const [a, b] of mergeIvs(runs)) {
+    events.push({ at: a, run: 1, source: null, d: 1 }, { at: b, run: 1, source: null, d: -1 });
+  }
+  for (const w of work) {
+    if (w.to <= w.from) continue;
+    events.push(
+      { at: w.from, run: 0, source: w.source, d: 1 },
+      { at: w.to, run: 0, source: w.source, d: -1 },
+    );
+  }
+  events.sort((x, y) => x.at - y.at);
+  const out: LoadPiece[] = [];
+  let run = 0;
+  const counts: Record<string, number> = {};
+  let prev = 0;
+  let i = 0;
+  while (i < events.length) {
+    const at = events[i]!.at;
+    if (at > prev && (run > 0 || sumWork(counts) > 0)) {
+      const w: Record<string, number> = {};
+      for (const k in counts) if (counts[k]! > 0) w[k] = counts[k]!;
+      out.push({ from: prev, to: at, run: run > 0 ? 1 : 0, work: w });
+    }
+    while (i < events.length && events[i]!.at === at) {
+      const e = events[i]!;
+      if (e.source === null) run += e.d;
+      else counts[e.source] = (counts[e.source] ?? 0) + e.d;
+      i++;
+    }
+    prev = at;
+  }
+  return out;
+}
+
+export function clipPieces(ps: readonly LoadPiece[], from: number, to: number): LoadPiece[] {
+  const out: LoadPiece[] = [];
+  for (const p of ps) {
+    if (p.from >= to) break;
+    const lo = Math.max(p.from, from);
+    const hi = Math.min(p.to, to);
+    if (hi > lo) out.push({ ...p, from: lo, to: hi });
+  }
+  return out;
+}

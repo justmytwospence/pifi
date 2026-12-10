@@ -22,18 +22,22 @@ import {
   type DSession,
   type DVisit,
   type DWait,
+  type DWork,
   derive,
   PARAMS_V1,
   returnWaits,
 } from "./derive.js";
 import {
   clipIvs,
+  clipPieces,
   type Iv,
   lengthIvs,
   median,
   mergeIvs,
   overlapMs,
   percentile,
+  pieceBackground,
+  pieceWeight,
   subtractIvs,
 } from "./intervals.js";
 import { LedgerStore, type ResolveSession } from "./store.js";
@@ -50,6 +54,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export interface Built {
   sessions: Map<string, DSession>;
   runs: DRun[];
+  work: DWork[];
   runsBy: Map<string, DRun[]>;
   visitsBy: Map<string, DVisit[]>;
   waitsBy: Map<string, DWait[]>;
@@ -76,8 +81,13 @@ interface Measure {
   deciding: number;
   watching: number;
   estimated: number;
+  /** Where any agent ran: turns and declared background work. */
   agentIv: Iv[];
+  /** Agent time, each stretch weighted by how many agents ran at once. */
   agentMs: number;
+  /** The part of agentMs that declared background work added, and its sources by name. */
+  backgroundMs: number;
+  backgroundBySource: Map<string, number>;
   unattendedMs: number;
   modelMs: number;
   cost: number;
@@ -267,6 +277,16 @@ export class LedgerService {
         outputTokensLast: fact.outputTokensLast,
       });
     }
+    const work: DWork[] = loaded.work.map((w) => ({
+      sessionKey: `${w.host_id}:${w.native_id}`,
+      key: w.work_key,
+      source: w.source,
+      sourceLabel: w.source_label,
+      label: w.label,
+      startMs: Date.parse(w.started_at),
+      endMs: w.ended_at ? Date.parse(w.ended_at) : null,
+      lastMs: Date.parse(w.last_at),
+    }));
     const evidence: DEvidence[] = loaded.evidence.map((e) => {
       const fromMs = Date.parse(e.from_at);
       return {
@@ -294,6 +314,7 @@ export class LedgerService {
     const derived = derive({
       sessions: [...sessions.values()],
       runs,
+      work,
       evidence,
       blocks,
       now: this.store.now().getTime(),
@@ -311,6 +332,7 @@ export class LedgerService {
     const built: Built = {
       sessions,
       runs,
+      work,
       runsBy: group(runs, (r) => r.sessionKey),
       visitsBy: group(derived.visits, (v) => v.sessionKey),
       waitsBy: group(derived.waits, (w) => w.sessionKey),
@@ -345,6 +367,8 @@ export class LedgerService {
       estimated: 0,
       agentIv: [],
       agentMs: 0,
+      backgroundMs: 0,
+      backgroundBySource: new Map(),
       unattendedMs: 0,
       modelMs: 0,
       cost: 0,
@@ -378,10 +402,8 @@ export class LedgerService {
         m.watching += lengthIvs(clipIvs(v.classes.watching, from, to));
       }
     }
-    const runIvs: Iv[] = [];
     for (const r of b.runsBy.get(key) ?? []) {
       const end = b.derived.runEnd(r);
-      runIvs.push([r.startMs, end]);
       if (r.startMs >= from && r.startMs < to) {
         m.runs++;
         for (const u of r.usage) {
@@ -402,10 +424,21 @@ export class LedgerService {
         m.lastAt = Math.max(m.lastAt, Math.min(end, to));
       }
     }
-    m.agentIv = clipIvs(mergeIvs(runIvs), from, to);
-    m.agentMs = lengthIvs(m.agentIv);
     const visitIv = mergeIvs(visits.map((v): Iv => [v.from, v.to]));
-    m.unattendedMs = lengthIvs(subtractIvs(m.agentIv, visitIv));
+    const pieces = clipPieces(b.derived.loadBy.get(key) ?? [], from, to);
+    m.agentIv = mergeIvs(pieces.map((p): Iv => [p.from, p.to]));
+    for (const piece of pieces) {
+      const len = piece.to - piece.from;
+      const weight = pieceWeight(piece);
+      m.agentMs += len * weight;
+      m.unattendedMs += lengthIvs(subtractIvs([[piece.from, piece.to]], visitIv)) * weight;
+      for (const [src, ms] of Object.entries(pieceBackground(piece, len))) {
+        m.backgroundMs += ms;
+        m.backgroundBySource.set(src, (m.backgroundBySource.get(src) ?? 0) + ms);
+      }
+      m.firstAt = Math.min(m.firstAt, piece.from);
+      m.lastAt = Math.max(m.lastAt, piece.to);
+    }
     for (const w of b.waitsBy.get(key) ?? []) {
       const a = Math.max(w.from, from);
       const c = Math.min(w.to, to);
@@ -438,7 +471,10 @@ export class LedgerService {
       tokens: emptyTokens(),
       runs: 0,
       sessions: 0,
+      backgroundAgentMs: 0,
+      backgroundAgentMsBySource: {},
     };
+    const bySource = new Map<string, number>();
     const ivs: Iv[] = [];
     const cost = new Map<string, Use>();
     for (const { m } of parts) {
@@ -446,6 +482,9 @@ export class LedgerService {
       t.estimatedAttentionMs += m.estimated;
       t.watchingMs += m.watching;
       t.agentMs += m.agentMs;
+      t.backgroundAgentMs! += m.backgroundMs;
+      for (const [src, ms] of m.backgroundBySource)
+        bySource.set(src, (bySource.get(src) ?? 0) + ms);
       t.modelMs += m.modelMs;
       t.unattendedAgentMs += m.unattendedMs;
       t.contendedWaitMs += m.contended;
@@ -461,6 +500,10 @@ export class LedgerService {
       t.sessions++;
     }
     t.agentWallMs = lengthIvs(mergeIvs(ivs));
+    t.backgroundAgentMs = Math.round(t.backgroundAgentMs!);
+    t.backgroundAgentMsBySource = Object.fromEntries(
+      [...bySource].map(([k, v]) => [k, Math.round(v)]),
+    );
     t.subscriptionCostUsd = sub(cost);
     return t;
   }
@@ -586,6 +629,7 @@ export class LedgerService {
       agentMsByGroup: {} as Record<string, number>,
       agentWallMs: 0,
       agentWallMsByGroup: {} as Record<string, number>,
+      backgroundAgentMs: 0,
       contendedWaitMs: 0,
       apiCostUsd: 0,
       costByModel: {} as Record<string, number>,
@@ -626,24 +670,24 @@ export class LedgerService {
           rec[g] = (rec[g] ?? 0) + len;
         }
       }
-      for (const r of b.runsBy.get(s.key) ?? []) {
-        const end = b.derived.runEnd(r);
-        if (end > from && r.startMs < to) {
-          for (let i = idx(Math.max(r.startMs, from)); i <= idx(Math.min(end, to) - 1); i++) {
-            const len = Math.max(
-              0,
-              Math.min(end, bounds[i + 1]!) - Math.max(r.startMs, bounds[i]!),
-            );
-            buckets[i]!.agentMs += len;
-            const rec = buckets[i]!.agentMsByGroup;
-            rec[g] = (rec[g] ?? 0) + len;
-            if (len > 0) {
-              const ivs = runIvs[i]!.get(g) ?? [];
-              ivs.push([Math.max(r.startMs, bounds[i]!), Math.min(end, bounds[i + 1]!)]);
-              runIvs[i]!.set(g, ivs);
-            }
-          }
+      // Agent time: each stretch of the session's load, weighted by how many agents ran at once.
+      for (const piece of clipPieces(b.derived.loadBy.get(s.key) ?? [], from, to)) {
+        const weight = pieceWeight(piece);
+        for (let i = idx(piece.from); i <= idx(piece.to - 1); i++) {
+          const lo = Math.max(piece.from, bounds[i]!);
+          const hi = Math.min(piece.to, bounds[i + 1]!);
+          if (hi <= lo) continue;
+          const bk = buckets[i]!;
+          bk.agentMs += (hi - lo) * weight;
+          bk.agentMsByGroup[g] = (bk.agentMsByGroup[g] ?? 0) + (hi - lo) * weight;
+          for (const ms of Object.values(pieceBackground(piece, hi - lo)))
+            bk.backgroundAgentMs = (bk.backgroundAgentMs ?? 0) + ms;
+          const ivs = runIvs[i]!.get(g) ?? [];
+          ivs.push([lo, hi]);
+          runIvs[i]!.set(g, ivs);
         }
+      }
+      for (const r of b.runsBy.get(s.key) ?? []) {
         if (r.startMs >= from && r.startMs < to) {
           const bk = buckets[idx(r.startMs)]!;
           for (const u of r.usage) {
@@ -676,7 +720,10 @@ export class LedgerService {
         }
       }
     }
-    for (const bk of buckets) bk.contendedWaitMs = Math.round(bk.contendedWaitMs);
+    for (const bk of buckets) {
+      bk.contendedWaitMs = Math.round(bk.contendedWaitMs);
+      bk.backgroundAgentMs = Math.round(bk.backgroundAgentMs ?? 0);
+    }
     runIvs.forEach((byGroup, i) => {
       const bk = buckets[i]!;
       const all: Iv[] = [];
@@ -835,6 +882,12 @@ export class LedgerService {
         hostId: s.hostId,
         subagent: s.subagent,
         segments: segs,
+        load: clipPieces(b.derived.loadBy.get(s.key) ?? [], q.from, q.to).map((x) => ({
+          from: iso(x.from),
+          to: iso(x.to),
+          agents: pieceWeight(x),
+          background: pieceWeight(x) - x.run,
+        })),
         attentionMs: Math.round(m.composing + m.reviewing + m.deciding + m.estimated),
         agentMs: Math.round(m.agentMs),
         contendedWaitMs: Math.round(m.contended),
@@ -890,6 +943,10 @@ export class LedgerService {
         attentionMs: Math.round(m.composing + m.reviewing + m.deciding),
         estimatedAttentionMs: Math.round(m.estimated),
         agentMs: Math.round(m.agentMs),
+        backgroundAgentMs: Math.round(m.backgroundMs),
+        backgroundAgentMsBySource: Object.fromEntries(
+          [...m.backgroundBySource].map(([k, v]) => [k, Math.round(v)]),
+        ),
         contendedWaitMs: Math.round(m.contended),
         awayWaitMs: Math.round(m.away),
         apiCostUsd: m.cost,
