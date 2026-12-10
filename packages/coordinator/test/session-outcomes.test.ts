@@ -286,6 +286,21 @@ describe("session reply return", () => {
     expect(h.notices()[1]!.text).toContain("Outcome: Ended without replying");
   });
 
+  it("keeps the reply for a starter that was archived meanwhile", async () => {
+    const h = setup();
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+    });
+    // The user quit the parent's Pi: PiFi archives the session until that conversation resumes.
+    h.store.putSession({ ...h.store.sessions.require("parent"), archivedAt: h.store.nowIso() });
+    h.settle();
+    await h.flush();
+    expect(h.notices()).toHaveLength(1);
+    expect(h.notices()[0]).toMatchObject({ recipient: "parent", sender: "child" });
+  });
+
   it("reports an undeliverable message on the next sweep", async () => {
     const h = setup();
     const message = h.messages.send("parent", { sessionId: "child", body: "Hi", mode: "queue" });

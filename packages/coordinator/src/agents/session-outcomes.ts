@@ -378,8 +378,10 @@ export class SessionOutcomeService {
       let noticeId: string | null = null;
       const subscriber = subscriberOf(row);
       if (subscriber?.kind === "session") {
+        // An archived starter still gets the notice in its inbox: a Pi the user quit is
+        // archived, and resuming that conversation makes it live again and delivers it.
         const recipient = store.sessions.get(subscriber.sessionId);
-        if (recipient && !recipient.archivedAt) {
+        if (recipient) {
           noticeId = `msg_${randomUUID()}`;
           this.messages.captureCompletion({
             id: noticeId,
