@@ -1053,6 +1053,41 @@ describe("network git", () => {
     await vi.waitFor(() => expect(alive()).toBe(false), { timeout: 3_000 });
   });
 
+  it("stops a timed-out git with SIGTERM first, so it and its ssh can clean up", async () => {
+    const r = repo({ remote: "ssh://example.invalid/x.git" });
+    const ssh = fakeSsh(`trap 'echo term >> "$(dirname "$0")/log"; exit 1' TERM\nsleep 30 &\nwait`);
+    const res = await runGit(r.path, ["fetch", "origin", "main"], {
+      allowFail: true,
+      timeoutMs: 500,
+      env: { GIT_SSH_COMMAND: ssh.script },
+    });
+    expect(res.code).not.toBe(0);
+    await vi.waitFor(() => expect(lines(ssh.log)).toContain("term"));
+  });
+
+  it("fetches through the repository's own ssh command", async () => {
+    // origin is reached over ssh through core.sshCommand (a deploy key, say); the stand-in runs
+    // the remote command locally. A branch pushed there only is checked out, not recreated.
+    delete process.env.GIT_SSH_COMMAND;
+    const remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    const r = repo();
+    git(r.path, ["push", "-q", remote, "main", "main:pr-1"]);
+    git(r.path, ["remote", "add", "origin", `ssh://example.invalid${remote}`]);
+    git(r.path, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    const ssh = fakeSsh(
+      'echo "$@" >> "$(dirname "$0")/log"\nfor last; do :; done\nexec sh -c "$last"',
+    );
+    git(r.path, ["config", "core.sshCommand", `${ssh.script} -i deploy-key`]);
+    const { path } = await createWorktree(r.path, "pr-1", "main");
+    expect(
+      git(path, ["for-each-ref", "--format=%(upstream:short)", "refs/heads/pr-1"]).trim(),
+    ).toBe("origin/pr-1");
+    const used = lines(ssh.log).filter((l) => l !== String(Number(l)));
+    expect(used[0]).toContain("-i deploy-key");
+    expect(used[0]).toContain("ConnectTimeout=5");
+  });
+
   it("fetches a new branch's base only when origin has it and answered", async () => {
     const r = repo({ remote: "ssh://example.invalid/x.git" });
     git(r.path, ["update-ref", "refs/remotes/origin/main", "HEAD"]);

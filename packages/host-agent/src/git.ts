@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { appendFile, copyFile, lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   branchSlug,
   type CheckoutInfo,
@@ -82,7 +82,13 @@ export function runGit(
   }).then(settle);
 }
 
-/** git in its own process group, the whole group killed after `timeoutMs`. */
+/** How long a timed-out git has to clean up (lock files, its ssh) after SIGTERM before SIGKILL. */
+const KILL_GRACE_MS = 2_000;
+
+/**
+ * git in its own process group, the whole group stopped after `timeoutMs`: SIGTERM first, so git
+ * removes its lock files, then SIGKILL for whatever is left after a grace period.
+ */
 function runGitBounded(
   cwd: string,
   args: string[],
@@ -100,12 +106,21 @@ function runGitBounded(
     const err: Buffer[] = [];
     let bytes = 0;
     let failure: string | null = null;
-    const kill = () => {
+    let closed = false;
+    let grace: NodeJS.Timeout | undefined;
+    const signal = (sig: NodeJS.Signals) => {
       try {
-        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+        if (child.pid !== undefined) process.kill(-child.pid, sig);
       } catch {
         // The process group is already gone.
       }
+    };
+    const kill = () => {
+      if (closed || grace) return;
+      signal("SIGTERM");
+      // The group can outlive git itself (an ssh that ignores SIGTERM): kill it even after close.
+      grace = setTimeout(() => signal("SIGKILL"), KILL_GRACE_MS);
+      grace.unref();
     };
     const collect = (into: Buffer[]) => (chunk: Buffer) => {
       bytes += chunk.length;
@@ -126,6 +141,7 @@ function runGitBounded(
       failure ??= e.message;
     });
     child.on("close", (code) => {
+      closed = true;
       clearTimeout(timer);
       const stderr = Buffer.concat(err).toString("utf8");
       resolvePromise({
@@ -274,11 +290,24 @@ const REMOTE_HEAD_TIMEOUT_MS = 5_000;
 const REMOTE_HEAD_INTERVAL_MS = 10 * 60_000;
 const remoteHeadCheckedAt = new Map<string, number>();
 
-/** Environment for git commands that reach a remote: an unreachable SSH host fails fast. */
-function networkEnv(): NodeJS.ProcessEnv {
-  return process.env.GIT_SSH_COMMAND
-    ? {}
-    : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=5" };
+/**
+ * Environment for git commands that reach a remote, so an unreachable SSH host fails fast. An ssh
+ * command the user configured (`core.sshCommand`: a deploy key, a specific identity) keeps its
+ * options with the timeout added; a wrapper that is not ssh, or GIT_SSH_COMMAND / GIT_SSH in the
+ * environment, is left alone.
+ */
+async function networkEnv(root: string): Promise<NodeJS.ProcessEnv> {
+  if (process.env.GIT_SSH_COMMAND || process.env.GIT_SSH) return {};
+  const options = "-o BatchMode=yes -o ConnectTimeout=5";
+  const configured = await runGit(root, ["config", "--get", "core.sshCommand"], {
+    allowFail: true,
+  });
+  const command = configured.code === 0 ? configured.stdout.trim() : "";
+  if (command === "") return { GIT_SSH_COMMAND: `ssh ${options}` };
+  const program = command.split(/\s+/)[0]!.replace(/^['"]|['"]$/g, "");
+  if (basename(program) !== "ssh") return {};
+  // ssh keeps the first value it is given for an option, so the user's own settings win.
+  return { GIT_SSH_COMMAND: `${command} ${options}` };
 }
 
 /** Whether the checkout has ever fetched from origin (a remote added and never used has not). */
@@ -306,7 +335,7 @@ async function refreshRemoteHead(root: string, commonDir: string): Promise<void>
   const res = await runGit(root, ["ls-remote", "--symref", "origin", "HEAD"], {
     allowFail: true,
     timeoutMs: REMOTE_HEAD_TIMEOUT_MS,
-    env: networkEnv(),
+    env: await networkEnv(root),
   });
   if (res.code !== 0) return;
   const named = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(res.stdout)?.[1];
@@ -705,7 +734,7 @@ async function fetchBranch(
     {
       allowFail: true,
       timeoutMs,
-      env: networkEnv(),
+      env: await networkEnv(root),
     },
   );
   if (res.code === 0) return "ok";
@@ -1368,7 +1397,7 @@ export async function prepareTrackingBranch(
           `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
         ]
       : ["fetch", "--no-tags", "--no-recurse-submodules", "origin", "--", branch],
-    { timeoutMs: STRICT_FETCH_TIMEOUT_MS, env: networkEnv() },
+    { timeoutMs: STRICT_FETCH_TIMEOUT_MS, env: await networkEnv(info.root) },
   );
   const known = await runGit(
     info.root,
