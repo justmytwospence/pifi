@@ -582,6 +582,42 @@ describe("automation items", () => {
     await untilItem(h, items(h, one.id)[1]!.id, (i) => i.state === "running");
   });
 
+  it("frees the slot of an item whose task is shelved or deleted, and ends accepted work", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 4 });
+    world.issues = [issue(1), issue(2), issue(3)];
+    const a = await automation(h, { limits: { maxConcurrent: 1 } });
+    await engine(h).tick();
+    const [one, two, three] = items(h, a.id);
+    expect(one!.state).toBe("running");
+    // Its task goes to the Backlog: the item is held, and the next one gets the slot.
+    await untilRun(h, one!.taskId!, "running");
+    const moved = await h.t.admin("POST", `/api/tasks/${one!.taskId}/move`, {
+      to: "backlog",
+      onRunning: "stop",
+    });
+    expect(moved.body).toMatchObject({ state: "backlog" });
+    expect(itemOf(h, one!.id)).toMatchObject({ state: "held", hold: { code: "skipped" } });
+    await untilItem(h, two!.id, (i) => i.state === "running");
+    // The task is deleted: the item ends instead of holding its branch forever.
+    await h.t.admin("DELETE", `/api/tasks/${one!.taskId}`);
+    expect(itemOf(h, one!.id)).toMatchObject({ state: "rejected", note: "Its task was deleted" });
+    // Work committed locally ends when you accept its task: there is no pull request to follow.
+    const twoTask = itemOf(h, two!.id).taskId!;
+    await untilRun(h, twoTask, "running");
+    review(h, twoTask, "PIFI_OUTCOME: ready");
+    review(h, twoTask, "PIFI_OUTCOME: implemented\nPIFI: DONE");
+    await untilItem(h, two!.id, (i) => i.state === "committed");
+    await h.t.admin("POST", `/api/tasks/${twoTask}/move`, {
+      to: "done",
+      accepted: true,
+      confirm: true,
+    });
+    expect(itemOf(h, two!.id)).toMatchObject({ state: "accepted" });
+    expect(itemOf(h, two!.id).endedAt).toBeTruthy();
+    await untilItem(h, three!.id, (i) => i.state === "running");
+  });
+
   it("runs a chore across a scope's projects", async () => {
     const { h } = await setup();
     const scope = await h.t.admin("POST", "/api/scopes", {

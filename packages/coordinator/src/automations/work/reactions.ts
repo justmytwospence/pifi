@@ -270,12 +270,18 @@ export class Reactions {
       if (i.branch && isPublished(i)) branches.add(i.branch);
     }
     if (branches.size === 0) return null;
-    const { heads } = BranchHeads.parse(
-      await repo.provider.branchHeads(repo.connectionId, {
-        repository: repo.repository,
-        branches: [...branches].slice(0, 50),
-      }),
-    );
+    // The provider reads 50 at a time; every branch is watched, however many there are.
+    const all = [...branches];
+    const heads: Record<string, string | null> = {};
+    for (let i = 0; i < all.length; i += 50) {
+      const part = BranchHeads.parse(
+        await repo.provider.branchHeads(repo.connectionId, {
+          repository: repo.repository,
+          branches: all.slice(i, i + 50),
+        }),
+      );
+      Object.assign(heads, part.heads);
+    }
     return heads;
   }
 

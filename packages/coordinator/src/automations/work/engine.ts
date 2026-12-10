@@ -76,6 +76,8 @@ export class AutomationEngine {
   private ticking = false;
   private stopped = false;
   private admitScheduled = false;
+  /** Items whose task PiFi itself is sending back to the queue (allowed hours ended). */
+  private sendingBack = new Set<string>();
   private admitChain: Promise<void> = Promise.resolve();
   private unsubscribe: (() => void)[] = [];
   private readonly core: ItemCore;
@@ -96,8 +98,9 @@ export class AutomationEngine {
 
   start(): void {
     const { hub } = this.ctx;
-    const taskChanged = ({ task }: { task: Task | null }) => {
+    const taskChanged = ({ id, task }: { id: string; task: Task | null }) => {
       if (task) this.onTaskChanged(task);
+      else this.onTaskDeleted(id);
     };
     const runChanged = (run: Run) => this.onRunChanged(run);
     const answered = (d: DecisionRequest) => this.onDecision(d);
@@ -636,6 +639,7 @@ export class AutomationEngine {
       if (task?.state !== "ready" || item.stage === "fix") continue;
       const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
       if (isLiveRun(run)) continue;
+      this.sendingBack.add(item.id);
       void applyMove(this.ctx, task.id, "backlog", {})
         .then(() => {
           const cur = store.automationItems.get(item.id);
@@ -643,13 +647,14 @@ export class AutomationEngine {
             this.core.putItem(cur, { state: "queued", waitReason: null });
           }
         })
+        .finally(() => this.sendingBack.delete(item.id))
         .catch((err) =>
           this.ctx.log.warn({ err: String(err) }, "automation item send-back failed"),
         );
     }
   }
 
-  private branchTaken(projectId: string, branch: string, nodeIds: string[]): boolean {
+  private branchTaken(projectId: string, branch: string, nodeIds: string[], self = ""): boolean {
     const { store } = this.ctx;
     if (
       store.workspaces
@@ -665,7 +670,7 @@ export class AutomationEngine {
     }
     return store.automationItems
       .list("project_id = ?", [projectId])
-      .some((i) => i.branch === branch && !isTerminal(i.state));
+      .some((i) => i.id !== self && i.branch === branch && !isTerminal(i.state));
   }
 
   /** Why a branch cannot be used for new work as far as the remote goes, if it cannot. */
@@ -778,7 +783,7 @@ export class AutomationEngine {
           "The project's branch name template gives an invalid branch",
         );
       }
-      if (this.branchTaken(project.id, branch, nodeIds)) {
+      if (this.branchTaken(project.id, branch, nodeIds, item.id)) {
         return void hold(
           "branch_conflict",
           `Branch ${branch} already exists or belongs to other work`,
@@ -872,6 +877,20 @@ export class AutomationEngine {
     return item?.taskId === task.id ? item : undefined;
   }
 
+  /** An item's task was deleted: unpublished work ends with it, published work stands without. */
+  private onTaskDeleted(taskId: string): void {
+    for (const item of this.ctx.store.automationItems.list("task_id = ?", [taskId])) {
+      if (isTerminal(item.state)) continue;
+      if (isPublished(item)) {
+        this.core.putItem(item, {
+          taskId: null,
+          sessionId: null,
+          ...(STANDING.includes(item.state) ? {} : { state: standingState(item) }),
+        });
+      } else this.core.putItem(item, { state: "rejected", note: "Its task was deleted" });
+    }
+  }
+
   /** Stage transitions run here, synchronously, before Review's attention is announced. */
   onTaskChanged(task: Task): void {
     const item = this.itemOfTask(task);
@@ -892,6 +911,25 @@ export class AutomationEngine {
     }
     if (task.state === "review" && (item.state === "running" || item.state === "waiting")) {
       this.onReview(item, task);
+      return;
+    }
+    const working = item.state === "running" || item.state === "waiting";
+    const shelved = working || (item.state === "needs_you" && !isPublished(item));
+    if (task.state === "backlog" && shelved && !this.sendingBack.has(item.id)) {
+      // You took its task off the queue: it waits (and frees its slot) until you start it.
+      if (fixing) void this.reactions.fixFailed(item.id, "its task was moved to the Backlog");
+      else {
+        core.putItem(item, {
+          state: "held",
+          hold: { code: "skipped", message: "You moved its task to the Backlog" },
+        });
+      }
+      return;
+    }
+    if (task.state === "done" && !item.pullRequest) {
+      // You accepted the work (or finished it by hand): without a pull request to follow,
+      // that is where the item ends.
+      core.putItem(item, { state: "accepted" });
       return;
     }
     const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;

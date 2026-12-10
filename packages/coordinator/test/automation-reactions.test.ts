@@ -1194,6 +1194,33 @@ describe("automation items: events and reactions", () => {
     expect(itemOf(h, item!.id).state).toBe("merged");
   });
 
+  it("watches every branch of a project, however many there are", async () => {
+    const { h, world } = await setup();
+    world.mine = Array.from({ length: 55 }, (_, n) => ({
+      number: 100 + n,
+      title: `pr ${n}`,
+      url: `https://github.com/me/app/pull/${100 + n}`,
+      headRefName: `b-${n}`,
+      headRefOid: sha("7"),
+      baseRefName: "main",
+      isDraft: false,
+      closes: [],
+    }));
+    const asked: string[][] = [];
+    const provider = requireService(h.t.c.ctx, "catalog").provider!;
+    const real = provider.branchHeads!.bind(provider);
+    provider.branchHeads = async (c, input) => {
+      asked.push(input.branches);
+      return real(c, input);
+    };
+    const a = await automation(h, { sources: [{ kind: "branches" }] });
+    await engine(h).tick();
+    expect(items(h, a.id)).toHaveLength(55);
+    await later(h);
+    expect(asked.every((b) => b.length <= 50)).toBe(true);
+    expect(new Set(asked.flat()).size).toBe(56);
+  });
+
   it("stacks work on other work, and moves it down when that lands", async () => {
     const { h, world } = await setup();
     world.issues = [issue(1), issue(2)];
