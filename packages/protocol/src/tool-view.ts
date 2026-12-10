@@ -334,6 +334,75 @@ export function describeTool(data: ToolCall, cwd: string | null): ToolView {
         detail: { t: "search", query, where: null },
       };
     }
+    // PiFi's own agent tools: what one session did to or asked of another.
+    case "pifi_start_session": {
+      const fork = str(a.context) === "fork";
+      const model = str(a.model);
+      return {
+        ...base,
+        verb: "Started a session on",
+        activeVerb: "Starting a session on",
+        target: str(a.branch) ?? "",
+        meta: [
+          fork ? "carrying this conversation" : "fresh",
+          ...(str(a.gate) === "checks" ? ["checks must pass"] : []),
+          ...(model ? [cut(model, 40)] : []),
+        ],
+        detail: { t: "write", content: str(a.prompt) ?? "" },
+      };
+    }
+    case "pifi_stop_session": {
+      const close = str(a.action) === "close";
+      return {
+        ...base,
+        verb: close ? "Closed session" : "Interrupted session",
+        activeVerb: close ? "Closing session" : "Interrupting session",
+        target: str(a.sessionId) ?? "",
+      };
+    }
+    case "pifi_send": {
+      return {
+        ...base,
+        verb: "Messaged",
+        activeVerb: "Messaging",
+        target: str(a.sessionId) ?? "",
+        meta: [
+          str(a.mode) === "steer" ? "into its turn" : "after its turn",
+          ...(a.awaitReply === true ? ["awaiting its reply"] : []),
+        ],
+        detail: { t: "write", content: str(a.body) ?? "" },
+      };
+    }
+    case "pifi_inbox":
+      return { ...base, kind: "read", verb: "Read its inbox", activeVerb: "Reading its inbox" };
+    case "pifi_peers":
+      return {
+        ...base,
+        kind: "read",
+        verb: "Listed the project's sessions",
+        activeVerb: "Listing the project's sessions",
+      };
+    case "pifi_read_session": {
+      const query = str(a.query);
+      return {
+        ...base,
+        kind: "read",
+        verb: "Read session",
+        activeVerb: "Reading session",
+        target: str(a.sessionId) ?? "",
+        meta: query ? [`matching ${cut(oneLine(query), 40)}`] : [],
+      };
+    }
+    case "pifi_create_task": {
+      const objective = str(a.objective) ?? "";
+      return {
+        ...base,
+        verb: "Queued a task",
+        activeVerb: "Queueing a task",
+        target: cut(oneLine(objective.split("\n")[0] ?? ""), TARGET_MAX),
+        detail: { t: "write", content: objective },
+      };
+    }
     case "list_mcp_resources":
     case "list_mcp_resource_templates": {
       const templates = data.name === "list_mcp_resource_templates";
