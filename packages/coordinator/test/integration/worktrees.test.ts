@@ -29,7 +29,7 @@ describe("worktrees via the API", { timeout: 120_000 }, () => {
     featX = r.body;
     expect(featX.path).toBe(`${env.repo!.path}/.worktrees/feat-x`);
     expect(featX.branch).toBe("feat/x");
-    expect(featX.baseBranch).toBe("main");
+    expect(featX.baseBranch).toBeNull();
     expect(featX.provenance).toBe("managed");
     expect(existsSync(join(featX.path, "README.md"))).toBe(true);
     expect(worktreePaths(env.repo!.path)).toContain(featX.path);

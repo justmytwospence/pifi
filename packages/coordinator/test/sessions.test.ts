@@ -130,7 +130,7 @@ describe("projects and workspaces", () => {
     expect(ws.body).toMatchObject({
       path: `${ROOT}/.worktrees/feat-x`,
       provenance: "managed",
-      baseBranch: "main",
+      baseBranch: null,
     });
 
     const rm = await t!.admin("POST", `/api/workspaces/${ws.body.id}/remove`, {

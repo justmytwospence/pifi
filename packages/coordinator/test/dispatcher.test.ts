@@ -78,7 +78,7 @@ describe("dispatcher", () => {
     expect(ws).toMatchObject({
       path: `${ROOT}/.worktrees/pifi-fix-the-login-bug-${short}`,
       branch: `pifi/fix-the-login-bug-${short}`,
-      baseBranch: "main",
+      baseBranch: null,
       provenance: "managed",
     });
     expect(task(h, tk.id)).toMatchObject({ state: "in_progress", sessionId: session.id });
