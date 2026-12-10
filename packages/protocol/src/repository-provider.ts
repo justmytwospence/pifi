@@ -1,10 +1,12 @@
 import type { CatalogAvailableInventory, CatalogRepository, CatalogSelection } from "./catalog.js";
 import type {
+  BranchHeads,
   CommitChecks,
   CreatedPullRequest,
   GitHubLogs,
   GitHubMergeResult,
   GitHubViewResult,
+  OpenPullRequests,
 } from "./github.js";
 import type {
   IssueDescriptionRequest,
@@ -47,6 +49,18 @@ export interface DirectCreatePullRequestInput {
   title: string;
   body: string;
   draft: boolean;
+}
+
+export interface DirectBranchHeadsInput {
+  repository: string;
+  /** At most 50 branch names. */
+  branches: string[];
+}
+
+export interface DirectRetargetPullRequestInput {
+  repository: string;
+  number: number;
+  base: string;
 }
 
 export interface DirectCommitChecksInput {
@@ -108,6 +122,18 @@ export interface RepositoryProvider {
   ): Promise<CreatedPullRequest>;
   /** The check rollup of one commit. */
   commitChecks?(connectionId: string, input: DirectCommitChecksInput): Promise<CommitChecks>;
+  /** The current tips of some branches. */
+  branchHeads?(connectionId: string, input: DirectBranchHeadsInput): Promise<BranchHeads>;
+  /** The connected account's open pull requests with a head in the repository itself. */
+  myOpenPullRequests?(
+    connectionId: string,
+    input: { repository: string },
+  ): Promise<OpenPullRequests>;
+  /** Point an open pull request at another base branch. Never retried. */
+  retargetPullRequest?(
+    connectionId: string,
+    input: DirectRetargetPullRequestInput,
+  ): Promise<{ base: string }>;
   prFailedLogs?(connectionId: string, input: DirectPrLogsInput): Promise<GitHubLogs>;
   prMerge?(connectionId: string, input: DirectPrMergeInput): Promise<GitHubMergeResult>;
   repoIssuesPage?(

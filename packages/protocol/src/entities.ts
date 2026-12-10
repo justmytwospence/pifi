@@ -1,9 +1,11 @@
 import { z } from "zod";
 import {
   AutomationDeliver,
+  AutomationGates,
   AutomationLimits,
+  AutomationReactions,
   AutomationRecipe,
-  AutomationSource,
+  AutomationSources,
   AutomationTarget,
   ProjectDelivery,
 } from "./automation-work.js";
@@ -734,12 +736,15 @@ export const Automation = z.object({
   /** Where it works (absent: `projectId`). See docs/automations.md. */
   target: AutomationTarget.optional(),
   /** What work it takes on (absent: its task template). */
-  source: AutomationSource.optional(),
+  sources: AutomationSources.optional(),
   /** How each item runs (absent: one prompt). */
   recipe: AutomationRecipe.optional(),
   /** How far it asks to take each item (absent: local commits). */
   deliver: AutomationDeliver.optional(),
   limits: AutomationLimits.partial().optional(),
+  /** Stages that wait for you before they start. */
+  gates: AutomationGates.optional(),
+  reactions: AutomationReactions.partial().optional(),
   createdAt: Iso,
   updatedAt: Iso,
 });

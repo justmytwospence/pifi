@@ -56,6 +56,11 @@ export const SESSION_SPAWN_FEATURE = "sessionSpawn.v1";
 export const MEDIA_FEATURE = "media.v1";
 /** Host feature: the host answers `workspace.push` (push a worktree branch, never forced). */
 export const WORKSPACE_PUSH_FEATURE = "workspace.push.v1";
+/**
+ * Host feature: the host answers `workspace.rebase` and `workspace.restore`, and `workspace.push`
+ * with a `lease`.
+ */
+export const WORKSPACE_REBASE_FEATURE = "workspace.rebase.v1";
 /** A narrower diff: only uncommitted work, or one commit (full SHA) against its first parent. */
 export const DiffRev = z.string().regex(/^(uncommitted|[0-9a-f]{40})$/);
 export type DiffRev = z.infer<typeof DiffRev>;
@@ -277,6 +282,38 @@ export const HostCommand = z.discriminatedUnion("type", [
     type: z.literal("workspace.push"),
     path: z.string(),
     branch: z.string().min(1).max(255),
+    /**
+     * `workspace.rebase.v1`: the remote head this push may replace (force-with-lease). Absent: a
+     * plain push, which fails unless it fast-forwards.
+     */
+    lease: z
+      .string()
+      .regex(/^[0-9a-f]{40}$/)
+      .optional(),
+  }),
+  /**
+   * `workspace.rebase.v1`: bring a clean worktree's branch up to date with its base `onto`:
+   * fetch, fast-forward to the remote branch when it only moved ahead, then rebase onto the base
+   * as the host resolves it (the remote one, or the local branch when the work was built on
+   * that). `upstream` is the base commit the branch was last built on, for a base that was itself
+   * rewritten. A conflict aborts and leaves the branch as it was.
+   */
+  z.object({
+    type: z.literal("workspace.rebase"),
+    path: z.string(),
+    branch: z.string().min(1).max(255),
+    onto: z.string().min(1).max(255),
+    upstream: z
+      .string()
+      .regex(/^[0-9a-f]{40}$/)
+      .optional(),
+  }),
+  /** `workspace.rebase.v1`: put a clean worktree's branch back on a commit it was on before. */
+  z.object({
+    type: z.literal("workspace.restore"),
+    path: z.string(),
+    branch: z.string().min(1).max(255),
+    to: z.string().regex(/^[0-9a-f]{40}$/),
   }),
   z.object({
     type: z.literal("workspace.remove"),
@@ -518,6 +555,31 @@ export const WorkspacePushResult = z.object({
   branch: z.string(),
 });
 export type WorkspacePushResult = z.infer<typeof WorkspacePushResult>;
+
+/**
+ * `workspace.rebase` result. `before` is the head it started from. `base` is the tip of the base
+ * the branch follows: the remote one, or the local branch when that is what it was built on
+ * (unpushed base work, a patch stack on an upstream that moved); `remote` is the remote tip.
+ */
+export const WorkspaceRebaseResult = z.object({
+  status: z.enum(["rebased", "current", "conflict", "diverged", "dirty"]),
+  before: z.string().regex(/^[0-9a-f]{40}$/),
+  head: z.string().regex(/^[0-9a-f]{40}$/),
+  base: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .nullable(),
+  remote: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .nullable()
+    .default(null),
+  /** Conflicting files (status `conflict`). */
+  files: z.array(z.string()).max(200),
+  /** Whether every commit of the branch is already in the base (nothing left to land). */
+  landed: z.boolean(),
+});
+export type WorkspaceRebaseResult = z.infer<typeof WorkspaceRebaseResult>;
 
 export const DiffResult = z.object({
   base: z.string(),

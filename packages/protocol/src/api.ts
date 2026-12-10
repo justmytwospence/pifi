@@ -2,9 +2,11 @@ import { z } from "zod";
 import {
   AUTOMATION_WORK_DEFAULTS,
   AutomationDeliver,
+  AutomationGates,
   AutomationLimits,
+  AutomationReactions,
   AutomationRecipe,
-  AutomationSource,
+  AutomationSources,
   AutomationTarget,
   PreviewItem,
   ProjectDeliveryPatch,
@@ -567,10 +569,12 @@ export const AutomationInput = z.object({
   continuation: ContinuationPolicy.default({ enabled: false }),
   completion: CompletionPolicy.default({ checks: null, requireHumanReview: true }),
   target: AutomationTarget.default(AUTOMATION_WORK_DEFAULTS.target),
-  source: AutomationSource.default(AUTOMATION_WORK_DEFAULTS.source),
+  sources: AutomationSources.default(AUTOMATION_WORK_DEFAULTS.sources),
   recipe: AutomationRecipe.default(AUTOMATION_WORK_DEFAULTS.recipe),
   deliver: AutomationDeliver.default(AUTOMATION_WORK_DEFAULTS.deliver),
   limits: AutomationLimits.partial().default({}),
+  gates: AutomationGates.default({}),
+  reactions: AutomationReactions.partial().default({}),
 });
 export type AutomationInput = z.infer<typeof AutomationInput>;
 

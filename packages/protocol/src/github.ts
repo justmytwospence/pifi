@@ -180,6 +180,38 @@ export const CreatedPullRequest = z.object({
 });
 export type CreatedPullRequest = z.infer<typeof CreatedPullRequest>;
 
+/** The current tips of some branches of a repository (null: no such branch). */
+export const BranchHeads = z.object({ heads: z.record(z.string(), GitHubSha.nullable()) });
+export type BranchHeads = z.infer<typeof BranchHeads>;
+
+/** One of the connected account's open pull requests whose head is in the repository itself. */
+export const OpenPullRequest = z.object({
+  number: z.number().int().positive(),
+  title: z.string().max(1000),
+  url: z.string().url(),
+  headRefName: z.string().min(1).max(255),
+  headRefOid: GitHubSha,
+  baseRefName: z.string().min(1).max(255),
+  isDraft: z.boolean(),
+  /** The issues it closes (same repository only). */
+  closes: z
+    .array(
+      z.object({
+        nodeId: z.string().min(1),
+        number: z.number().int().positive(),
+        title: z.string().max(1000),
+        url: z.string(),
+      }),
+    )
+    .max(10),
+});
+export type OpenPullRequest = z.infer<typeof OpenPullRequest>;
+export const OpenPullRequests = z.object({
+  login: z.string().min(1),
+  items: z.array(OpenPullRequest).max(100),
+});
+export type OpenPullRequests = z.infer<typeof OpenPullRequests>;
+
 /** The check rollup of one commit. */
 export const CommitChecks = z.object({
   state: z.enum(["pending", "pass", "fail", "none"]),

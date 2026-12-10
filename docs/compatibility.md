@@ -92,7 +92,7 @@ The transcript, interaction and panel REST reads are not projected per client; a
 
 ## Automation targets and items
 
-An automation can work in several projects or a scope (`target`). Its `projectId` stays required and holds the first target project, because web apps before WEB_API_LEVEL 14 read one project; this is marked `COMPAT(automation-targets): remove after 2027-06-01` in the code. Item data reaches the web app over REST only (no new snapshot key or event), and every new entity field is optional. Hosts without `workspace.push.v1` stop items at local commits.
+An automation can work in several projects or a scope (`target`). Its `projectId` stays required and holds the first target project, because web apps before WEB_API_LEVEL 15 read one project; this is marked `COMPAT(automation-targets): remove after 2027-06-01` in the code. Item data reaches the web app over REST only (no new snapshot key or event), and every new entity field is optional. Hosts without `workspace.push.v1` stop items at local commits, and hosts without `workspace.rebase.v1` do not update a branch from its base (the item says so). Decision requests are a REST resource of their own (`/api/decisions`); they are not attention items, so an older web app does not show them and is not affected by them.
 
 ## Scopes and clients (0.21)
 

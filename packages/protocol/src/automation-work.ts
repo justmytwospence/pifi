@@ -20,11 +20,18 @@ export const AutomationTarget = z.discriminatedUnion("kind", [
 ]);
 export type AutomationTarget = z.infer<typeof AutomationTarget>;
 
+/**
+ * Where a watched source starts: `now` holds what already matched when the automation was enabled
+ * for your review; `all` takes it on too.
+ */
+export const SourceSince = z.enum(["now", "all"]);
+export type SourceSince = z.infer<typeof SourceSince>;
+
 export const IssuesSource = z
   .object({
     kind: z.literal("issues"),
     /** Issue statuses (repository status, else board column) that opt an issue in. */
-    statuses: z.array(z.string().min(1).max(200)).max(10).default(["Todo"]),
+    statuses: z.array(z.string().min(1).max(200)).max(10).default([]),
     /** Also take open issues assigned to the connection's account. */
     assigned: z.boolean().default(false),
     /** When not empty, an issue needs one of these labels. */
@@ -32,18 +39,60 @@ export const IssuesSource = z
     /** An issue with any of these labels is held. */
     skipLabels: z.array(Label).max(20).default([]),
     pollMinutes: z.number().int().min(5).max(1440).default(15),
+    since: SourceSince.default("now"),
   })
-  .refine((s) => s.statuses.length > 0 || s.assigned, {
-    message: "Choose a status that opts an issue in, or issues assigned to you",
+  .refine((s) => s.statuses.length > 0 || s.assigned || s.labels.length > 0, {
+    message: "Choose what opts an issue in: a status, a label, or issues assigned to you",
     path: ["statuses"],
   });
 export type IssuesSource = z.infer<typeof IssuesSource>;
 
+/** Your open pull requests in the target projects: existing work the automation takes over. */
+export const BranchesSource = z.object({
+  kind: z.literal("branches"),
+  pollMinutes: z.number().int().min(5).max(1440).default(15),
+  since: SourceSince.default("all"),
+});
+export type BranchesSource = z.infer<typeof BranchesSource>;
+
 export const AutomationSource = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("template") }),
   IssuesSource,
+  BranchesSource,
 ]);
 export type AutomationSource = z.infer<typeof AutomationSource>;
+
+/** One of each kind at most; a task you write stands alone. */
+export const AutomationSources = z
+  .array(AutomationSource)
+  .min(1)
+  .max(3)
+  .refine((list) => new Set(list.map((s) => s.kind)).size === list.length, {
+    message: "Use each kind of source once",
+  })
+  .refine((list) => list.length === 1 || list.every((s) => s.kind !== "template"), {
+    message: "A task you write cannot be combined with other sources",
+  });
+export type AutomationSources = z.infer<typeof AutomationSources>;
+
+/** The stages an item's work can go through, in its own workspace. */
+export const ItemStage = z.enum(["prompt", "assess", "implement", "fix", "deliver", "refresh"]);
+export type ItemStage = z.infer<typeof ItemStage>;
+
+/** Before a stage starts: go on by itself, or wait for you. */
+export const GateMode = z.enum(["auto", "ask"]);
+export type GateMode = z.infer<typeof GateMode>;
+export const AutomationGates = z.partialRecord(ItemStage, GateMode);
+export type AutomationGates = z.infer<typeof AutomationGates>;
+
+/** What happens on an item when something about its work changes. */
+export const AutomationReactions = z.object({
+  /** Its base (or the branch it is stacked on) moved. */
+  baseMoved: z.enum(["rebase", "off"]),
+  /** Its checks fail (after an update from its base, or on the pushed commit). */
+  checksFailed: z.enum(["fix", "off"]),
+});
+export type AutomationReactions = z.infer<typeof AutomationReactions>;
 
 export const AutomationRecipe = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("prompt") }),
@@ -70,17 +119,21 @@ export type AutomationLimits = z.infer<typeof AutomationLimits>;
 
 export interface AutomationWork {
   target: AutomationTarget;
-  source: AutomationSource;
+  sources: AutomationSource[];
   recipe: AutomationRecipe;
   deliver: AutomationDeliver;
   limits: AutomationLimits;
+  gates: AutomationGates;
+  reactions: AutomationReactions;
 }
 
 export const AUTOMATION_WORK_DEFAULTS: AutomationWork = {
   target: { kind: "project" },
-  source: { kind: "template" },
+  sources: [{ kind: "template" }],
   recipe: { kind: "prompt" },
   deliver: "commit",
+  gates: {},
+  reactions: { baseMoved: "off", checksFailed: "off" },
   limits: {
     maxConcurrent: null,
     maxStartsPerDay: null,
@@ -92,21 +145,31 @@ export const AUTOMATION_WORK_DEFAULTS: AutomationWork = {
 
 export interface AutomationWorkFields {
   target?: AutomationTarget | undefined;
-  source?: AutomationSource | undefined;
+  sources?: AutomationSource[] | undefined;
   recipe?: AutomationRecipe | undefined;
   deliver?: AutomationDeliver | undefined;
   limits?: Partial<AutomationLimits> | undefined;
+  gates?: AutomationGates | undefined;
+  reactions?: Partial<AutomationReactions> | undefined;
 }
 
 /** An automation's work parts with defaults filled (stored automations lack them). */
 export function automationWork(a: AutomationWorkFields): AutomationWork {
   const d = AUTOMATION_WORK_DEFAULTS;
   const l = a.limits ?? {};
+  const deliver = a.deliver ?? d.deliver;
+  // An automation that publishes keeps what it published current, unless told otherwise.
+  const publishes = deliver !== "commit";
   return {
     target: a.target ?? d.target,
-    source: a.source ?? d.source,
+    sources: a.sources?.length ? a.sources : d.sources,
     recipe: a.recipe ?? d.recipe,
-    deliver: a.deliver ?? d.deliver,
+    deliver,
+    gates: a.gates ?? {},
+    reactions: {
+      baseMoved: a.reactions?.baseMoved ?? (publishes ? "rebase" : "off"),
+      checksFailed: a.reactions?.checksFailed ?? (publishes ? "fix" : "off"),
+    },
     limits: {
       maxConcurrent: l.maxConcurrent ?? null,
       maxStartsPerDay: l.maxStartsPerDay ?? null,
@@ -122,10 +185,14 @@ export function usesItems(a: AutomationWorkFields): boolean {
   const w = automationWork(a);
   return (
     w.target.kind !== "project" ||
-    w.source.kind !== "template" ||
+    w.sources.length !== 1 ||
+    w.sources[0]!.kind !== "template" ||
     w.recipe.kind !== "prompt" ||
     w.deliver !== "commit" ||
-    Object.values(w.limits).some((v) => v !== null)
+    Object.values(w.limits).some((v) => v !== null) ||
+    Object.values(w.gates).some((g) => g === "ask") ||
+    w.reactions.baseMoved !== "off" ||
+    w.reactions.checksFailed !== "off"
   );
 }
 
@@ -167,6 +234,8 @@ export const deliveryFields = {
   draft: z.boolean(),
   previewUrl: PreviewUrl.nullable(),
   protectedPaths: z.array(z.string().min(1).max(300)).max(50),
+  /** Update a branch from its base at most this often, unless a conflict is predicted. */
+  refreshEveryHours: z.number().int().min(1).max(168),
 };
 
 export const ProjectDelivery = z.object({
@@ -176,6 +245,7 @@ export const ProjectDelivery = z.object({
   draft: deliveryFields.draft.default(true),
   previewUrl: deliveryFields.previewUrl.default(null),
   protectedPaths: deliveryFields.protectedPaths.default([]),
+  refreshEveryHours: deliveryFields.refreshEveryHours.default(6),
 });
 export type ProjectDelivery = z.infer<typeof ProjectDelivery>;
 export const ProjectDeliveryPatch = z.object(deliveryFields).partial().strict();
@@ -245,6 +315,8 @@ export const AutomationItemState = z.enum([
   "queued",
   "running",
   "delivering",
+  "refreshing",
+  "gated",
   "waiting",
   "prepared",
   "needs_you",
@@ -274,6 +346,8 @@ export const ITEM_GROUP: Record<AutomationItemState, AutomationItemGroup> = {
   queued: "in_progress",
   running: "in_progress",
   delivering: "in_progress",
+  refreshing: "in_progress",
+  gated: "needs_you",
   waiting: "needs_you",
   prepared: "needs_you",
   needs_you: "needs_you",
@@ -291,6 +365,8 @@ export const ITEM_LABEL: Record<AutomationItemState, string> = {
   queued: "Waiting to start",
   running: "Working",
   delivering: "Publishing",
+  refreshing: "Updating from its base",
+  gated: "Waiting for your go-ahead",
   waiting: "Waiting for your answer",
   prepared: "Plan ready",
   needs_you: "Needs you",
@@ -304,11 +380,32 @@ export const ITEM_LABEL: Record<AutomationItemState, string> = {
   rejected: "Closed without merging",
 };
 
-export const STAGE_LABEL = {
+export const STAGE_LABEL: Record<ItemStage, string> = {
   prompt: "Working",
   assess: "Reading the issue",
   implement: "Implementing",
-} as const;
+  fix: "Fixing checks",
+  deliver: "Publishing",
+  refresh: "Updating from its base",
+};
+
+/** What a gate before each stage asks. */
+export const GATE_LABEL: Record<ItemStage, string> = {
+  prompt: "Start it",
+  assess: "Start it",
+  implement: "Implement it",
+  fix: "Fix the checks",
+  deliver: "Publish it",
+  refresh: "Update it from its base",
+};
+
+/** The group an item shows under: one that needs you stays visible as such whatever its state. */
+export function itemGroup(item: {
+  state: AutomationItemState;
+  blocked?: unknown;
+}): AutomationItemGroup {
+  return item.blocked ? "needs_you" : ITEM_GROUP[item.state];
+}
 
 /** Terminal states: the item is finished and its key may be tried again (see the retry rule). */
 export const TERMINAL_ITEM_STATES: readonly AutomationItemState[] = [
@@ -327,6 +424,7 @@ export const AutomationHoldCode = z.enum([
   "auto_start_off",
   "no_checkout",
   "branch_conflict",
+  "backlog",
 ]);
 export type AutomationHoldCode = z.infer<typeof AutomationHoldCode>;
 
@@ -351,13 +449,33 @@ export const IssueRef = z.object({
 export type IssueRef = z.infer<typeof IssueRef>;
 
 export const ItemSubject = z.discriminatedUnion("kind", [
-  IssueRef.extend({ kind: z.literal("issue"), also: z.array(IssueRef).max(2) }),
+  IssueRef.extend({ kind: z.literal("issue"), also: z.array(IssueRef).max(5) }),
   z.object({ kind: z.literal("project") }),
+  /** Existing work taken over: a branch, usually with its pull request. */
+  z.object({ kind: z.literal("branch"), branch: z.string().min(1) }),
 ]);
 export type ItemSubject = z.infer<typeof ItemSubject>;
 
-export const ItemStage = z.enum(["prompt", "assess", "implement"]);
-export type ItemStage = z.infer<typeof ItemStage>;
+/** Something that happened to an item's work, which a reaction may answer with a stage. */
+export const ItemEvent = z.enum(["base_moved", "checks_failed"]);
+export type ItemEvent = z.infer<typeof ItemEvent>;
+
+/** Why an open item needs you although its work stands (its state is kept). */
+export const ItemBlockCode = z.enum(["conflict", "diverged", "checks_failed", "fix_failed"]);
+export type ItemBlockCode = z.infer<typeof ItemBlockCode>;
+
+/** Your answer at a gate. `always` also stops asking at this stage for the automation. */
+export const GateAnswer = z
+  .object({
+    answer: z.enum(["continue", "snooze", "skip", "always"]),
+    /** For `snooze`: how long (default 24). */
+    hours: z.number().int().min(1).max(720).optional(),
+  })
+  .strict();
+export type GateAnswer = z.infer<typeof GateAnswer>;
+
+export const CombineItems = z.object({ from: Id }).strict();
+export type CombineItems = z.infer<typeof CombineItems>;
 
 export const AutomationItem = z.object({
   id: Id,
@@ -372,6 +490,38 @@ export const AutomationItem = z.object({
   level: DeliveryCeiling,
   reached: z.enum(["none", "plan", "commit", "push", "pr"]),
   declaredBranch: z.string().nullable(),
+  /** Other keys this item answers to (its branch, the issues its pull request closes). */
+  aliases: z.array(z.string()).default([]),
+  /** The item or branch this one is stacked on; null means the project's base. */
+  parent: z.object({ itemId: Id.nullable(), branch: z.string().min(1) }).nullable().default(null),
+  /** The tip of its base (or parent) its branch was last built on. */
+  baseHead: z.string().nullable().default(null),
+  /** Waiting at a gate before `stage`. */
+  gate: z
+    .object({ stage: ItemStage, since: Iso, snoozedUntil: Iso.nullable() })
+    .nullable()
+    .default(null),
+  /** Events waiting for the workspace to be free (or for the project's update interval). */
+  pending: z
+    .array(z.object({ event: ItemEvent, since: Iso, message: z.string().nullable() }))
+    .default([]),
+  /** The work stands, but it needs you (a conflict with its base, checks that stay red). */
+  blocked: z
+    .object({ code: ItemBlockCode, message: z.string(), files: z.array(z.string()).max(50) })
+    .nullable()
+    .default(null),
+  /** The state to return to after an update or a fix. */
+  resumeState: AutomationItemState.nullable().default(null),
+  /** The branch head before an update in flight, restored if the update cannot finish. */
+  restoreHead: z.string().nullable().default(null),
+  refreshedAt: Iso.nullable().default(null),
+  /** Fix attempts for the current head. */
+  fixes: z.number().int().min(0).default(0),
+  /** The assess stage proposes taking these issues into this item, for you to confirm. */
+  proposal: z
+    .object({ combine: z.array(IssueRef).max(5), reason: z.string().max(1000) })
+    .nullable()
+    .default(null),
   hold: z.object({ code: AutomationHoldCode, message: z.string() }).nullable(),
   waitReason: z.object({ code: AutomationWaitCode, message: z.string() }).nullable(),
   note: z.string().nullable(),
