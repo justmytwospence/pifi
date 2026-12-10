@@ -280,7 +280,7 @@ Overlap policies: skip, queue one pending occurrence, or append to existing trac
 
 ### Items
 
-An automation that changes its target, source, recipe, delivery or limits works through items instead of one task per firing: each item has a stable key, runs as its own task on its own branch, and goes as far as the lower of the automation's request and the project's Unattended work setting. PiFi, not the agent, pushes and opens pull requests. See [automations.md](automations.md).
+An automation that changes its target, source, recipe, delivery or limits works through items instead of one task per firing: each item has a stable key, runs as its own task on its own branch, and goes as far as the lower of the automation's request and the project's Unattended work setting. PiFi, not the agent, pushes and opens pull requests, keeps published work up to date with its base, and asks before a step through a decision request when told to. See [automations.md](automations.md).
 
 ### Automation modes
 

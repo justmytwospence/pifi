@@ -169,7 +169,9 @@ Outbound calls are a new security surface: a destination allowlist, signed paylo
 
 Automations gained targets (several projects or a scope), sources of work (a task you write, watched GitHub issues), recipes (one prompt; assess, then implement), a requested delivery level, pace limits with allowed hours, and per-project Unattended work settings that cap how far unattended work goes. PiFi pushes and opens draft pull requests itself and follows them to merge ([automations.md](automations.md)).
 
-Later, each a new source or recipe on the same engine: your open pull requests with failing checks or review comments, failing checks on a base branch, items from a webhook payload (the shipshape hand-off), Linear issues; fixing a pull request with bounded attempts; an agent that proposes which issues to group or sequence. Also a one-tap Land per project, AgentBox boxes as hosts behind a host-provider contract, and notebook projects.
+Items then became long-lived work: several sources (issues opted in by status, assignment or label from the moment the automation starts; your own open pull requests, taken over), a go-ahead before any step as a general decision request (continue, later, always, skip), and answers to what happens to standing work (the base moved: rebase, checks and an exact-commit push at the project's pace; checks fail: a bounded fix step). Work can be stacked on other work, and issues combined into one item by declaration, by the plan's proposal or by hand.
+
+Later, each a new source, stage or event on the same engine: review comments and requested changes on a pull request, failing checks on a base branch, items from a webhook payload, Linear issues; steps after landing (deploy, verify, soak, revert on failure) and project commands as stages (previews, a land or promote script); an external decision API so outside tools such as shipshape can post decision requests and get the answer by callback, with push notifications for decisions. Also a one-tap Land per project, AgentBox boxes as hosts behind a host-provider contract, and notebook projects.
 
 ## Deferred and not planned
 
