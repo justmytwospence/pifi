@@ -327,6 +327,7 @@ export const AutomationItemState = z.enum([
   "no_change",
   "failed",
   "merged",
+  "accepted",
   "rejected",
 ]);
 export type AutomationItemState = z.infer<typeof AutomationItemState>;
@@ -358,6 +359,7 @@ export const ITEM_GROUP: Record<AutomationItemState, AutomationItemGroup> = {
   no_change: "nothing",
   failed: "failed",
   merged: "landed",
+  accepted: "landed",
   rejected: "landed",
 };
 
@@ -377,6 +379,7 @@ export const ITEM_LABEL: Record<AutomationItemState, string> = {
   no_change: "Nothing to change",
   failed: "Failed",
   merged: "Merged",
+  accepted: "Accepted",
   rejected: "Closed without merging",
 };
 
@@ -412,6 +415,7 @@ export const TERMINAL_ITEM_STATES: readonly AutomationItemState[] = [
   "no_change",
   "failed",
   "merged",
+  "accepted",
   "rejected",
 ];
 
@@ -425,6 +429,12 @@ export const AutomationHoldCode = z.enum([
   "no_checkout",
   "branch_conflict",
   "backlog",
+  /** You skipped it at its start; it starts when you release it. */
+  "skipped",
+  /** Work on it exists elsewhere (a branch, a session, a pull request that is not this item's). */
+  "exists",
+  /** Its project is no longer one of the automation's. */
+  "out_of_target",
 ]);
 export type AutomationHoldCode = z.infer<typeof AutomationHoldCode>;
 
@@ -463,7 +473,14 @@ export const ItemEvent = z.enum(["base_moved", "checks_failed"]);
 export type ItemEvent = z.infer<typeof ItemEvent>;
 
 /** Why an open item needs you although its work stands (its state is kept). */
-export const ItemBlockCode = z.enum(["conflict", "diverged", "checks_failed", "fix_failed"]);
+export const ItemBlockCode = z.enum([
+  "conflict",
+  "diverged",
+  "checks_failed",
+  "fix_failed",
+  /** Publishing it would publish a change to one of the project's protected paths. */
+  "protected",
+]);
 export type ItemBlockCode = z.infer<typeof ItemBlockCode>;
 
 export const CombineItems = z.object({ from: Id }).strict();
@@ -484,6 +501,8 @@ export const AutomationItem = z.object({
   declaredBranch: z.string().nullable(),
   /** Other keys this item answers to (its branch, the issues its pull request closes). */
   aliases: z.array(z.string()).default([]),
+  /** Keys taken into this item by you or a confirmed proposal: a source does not split them off. */
+  combined: z.array(z.string()).default([]),
   /** The item or branch this one is stacked on; null means the project's base. */
   parent: z
     .object({ itemId: Id.nullable(), branch: z.string().min(1) })
