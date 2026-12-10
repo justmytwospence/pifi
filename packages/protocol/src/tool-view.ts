@@ -37,6 +37,8 @@ export type ToolDetail =
   | { t: "command"; command: string }
   | { t: "edit"; files: ToolDiffFile[] }
   | { t: "write"; content: string }
+  /** Text a tool sent (a task, a message); its result is shown too, unlike a file write. */
+  | { t: "message"; text: string }
   | { t: "read"; range: string | null }
   | { t: "search"; query: string; where: string | null }
   | { t: "script"; code: string }
@@ -348,7 +350,7 @@ export function describeTool(data: ToolCall, cwd: string | null): ToolView {
           ...(str(a.gate) === "checks" ? ["checks must pass"] : []),
           ...(model ? [cut(model, 40)] : []),
         ],
-        detail: { t: "write", content: str(a.prompt) ?? "" },
+        detail: { t: "message", text: str(a.prompt) ?? "" },
       };
     }
     case "pifi_stop_session": {
@@ -370,7 +372,7 @@ export function describeTool(data: ToolCall, cwd: string | null): ToolView {
           str(a.mode) === "steer" ? "into its turn" : "after its turn",
           ...(a.awaitReply === true ? ["awaiting its reply"] : []),
         ],
-        detail: { t: "write", content: str(a.body) ?? "" },
+        detail: { t: "message", text: str(a.body) ?? "" },
       };
     }
     case "pifi_inbox":
@@ -400,7 +402,7 @@ export function describeTool(data: ToolCall, cwd: string | null): ToolView {
         verb: "Queued a task",
         activeVerb: "Queueing a task",
         target: cut(oneLine(objective.split("\n")[0] ?? ""), TARGET_MAX),
-        detail: { t: "write", content: objective },
+        detail: { t: "message", text: objective },
       };
     }
     case "list_mcp_resources":

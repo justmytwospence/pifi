@@ -682,6 +682,7 @@ function ToolDetailView({
       {d.t === "write" && d.content && (
         <CodeBlock text={d.content} lang={view.target || undefined} maxHeight="24rem" />
       )}
+      {d.t === "message" && d.text && <CodeBlock text={d.text} maxHeight="24rem" />}
       {d.t === "read" && d.range && <p className="text-xs text-muted">{d.range}</p>}
       {d.t === "search" && (
         <>

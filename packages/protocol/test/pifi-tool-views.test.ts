@@ -21,7 +21,7 @@ describe("describeTool for PiFi's agent tools", () => {
       activeVerb: "Starting a session on",
       target: "fix-login",
       meta: ["carrying this conversation", "checks must pass", "anthropic/claude-opus"],
-      detail: { t: "write", content: "Fix the retry" },
+      detail: { t: "message", text: "Fix the retry" },
     });
     expect(
       describeTool({ name: "pifi_start_session", args: { branch: "x", prompt: "p" } }, null).meta,
@@ -41,7 +41,7 @@ describe("describeTool for PiFi's agent tools", () => {
       verb: "Messaged",
       target: "ses_1",
       meta: ["after its turn", "awaiting its reply"],
-      detail: { t: "write", content: "Rebase please" },
+      detail: { t: "message", text: "Rebase please" },
     });
     expect(
       describeTool(
@@ -64,6 +64,10 @@ describe("describeTool for PiFi's agent tools", () => {
     ).toMatchObject({ verb: "Read session", target: "ses_2", meta: ["matching auth"] });
     expect(
       describeTool({ name: "pifi_create_task", args: { objective: "Ship it\nwith care" } }, null),
-    ).toMatchObject({ verb: "Queued a task", target: "Ship it" });
+    ).toMatchObject({
+      verb: "Queued a task",
+      target: "Ship it",
+      detail: { t: "message", text: "Ship it\nwith care" },
+    });
   });
 });

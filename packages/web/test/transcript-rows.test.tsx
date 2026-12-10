@@ -235,6 +235,26 @@ describe("transcript rows", () => {
     expect(two).toContain("1 more image not shown");
     expect(render(user({ images: 1 }))).toContain("1 image attached");
   });
+  it("shows what a PiFi agent tool sent and what came back, with no language label", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <ToolRow
+          data={tool({
+            name: "pifi_start_session",
+            args: { branch: "fix-login", prompt: "Fix the retry" },
+            summary: "pifi_start_session fix-login",
+            output: "Started ses_child on fix-login",
+            card: { t: "text", text: "opened" },
+          })}
+          stream={null}
+          sessionId="s"
+        />
+      </MemoryRouter>,
+    );
+    expect(html).toContain("Fix the retry");
+    expect(html).toContain("Started ses_child on fix-login");
+    expect(html).not.toContain('text-subtle">fix-login</div>');
+  });
   it("shows a finished command's last output lines at Comfortable", () => {
     const data = tool({ output: "a\nb\nc" });
     expect(renderToStaticMarkup(<ToolRow data={data} stream={null} sessionId="s" />)).not.toContain(
