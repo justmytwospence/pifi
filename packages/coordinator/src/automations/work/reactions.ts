@@ -254,7 +254,22 @@ export class Reactions {
         );
     }
     // Its recorded base tip (the parent's old head) stays: only its own commits are replayed.
-    const next = this.core.putItem(child, { parent: null });
+    // Work that was never measured against its parent is measured now, while it still can be.
+    let baseHead = child.baseHead;
+    const place = baseHead || !child.parent ? null : this.core.placeOf(child);
+    if (place && this.ctx.hostHub.isConnected(place.hostId)) {
+      try {
+        const status = await this.ctx.hostHub.request<{ git: unknown }>(place.hostId, {
+          type: "workspace.status",
+          path: place.path,
+          base: child.parent!.branch,
+        });
+        baseHead = GitState.parse(status.git).mergeBase ?? null;
+      } catch {
+        // Unknown: the update falls back to where the branch left the project's base.
+      }
+    }
+    const next = this.core.putItem(child, { parent: null, baseHead });
     if (next.branch && STANDING.includes(next.resumeState ?? next.state)) {
       this.addPending(next, "base_moved");
     }
@@ -573,7 +588,11 @@ export class Reactions {
           path,
           branch,
           onto,
-          ...(item.baseHead ? { upstream: item.baseHead } : {}),
+          // Only its own commits are replayed: those after the base tip it was built on, or,
+          // for work seen for the first time, after where it left its base.
+          ...((item.baseHead ?? git.mergeBase)
+            ? { upstream: (item.baseHead ?? git.mergeBase) as string }
+            : {}),
         },
         { timeoutMs: 360_000 },
       ),

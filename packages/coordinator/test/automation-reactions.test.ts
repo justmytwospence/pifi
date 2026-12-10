@@ -86,6 +86,8 @@ interface World {
   /** The files `workspace.diff` reports, and the bases it was asked for. */
   diffFiles: string[];
   diffBases: (string | null)[];
+  /** Per base asked, where the host says HEAD left it. */
+  mergeBases: Record<string, string>;
 }
 
 async function setup(opts: { checks?: string[] } = {}) {
@@ -108,6 +110,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     onRebase: null,
     diffFiles: ["src/a.ts"],
     diffBases: [],
+    mergeBases: {},
   };
   let prs = 40;
   const provider = new FakeRepositoryProvider(
@@ -183,6 +186,9 @@ async function setup(opts: { checks?: string[] } = {}) {
           ahead: 1,
           behind: 0,
           head: world.head,
+          ...(cmd.base && world.mergeBases[cmd.base]
+            ? { mergeBase: world.mergeBases[cmd.base] }
+            : {}),
         },
       };
     }
@@ -1347,6 +1353,7 @@ describe("automation items: events and reactions", () => {
       waitReason: { code: "stacked" },
     });
     const one = await opened(h, a.id, 1);
+    world.mergeBases = { "1-issue-1": sha("b") };
     await later(h, MIN);
     const child = await untilItem(h, two.id, (i) => i.state === "running");
     expect(child).toMatchObject({ base: "main", parent: { itemId: one.id, branch: "1-issue-1" } });
@@ -1364,6 +1371,8 @@ describe("automation items: events and reactions", () => {
 
   it("stacks work on other work, and moves it down when that lands", async () => {
     const { h, world, one, stacked } = await stack();
+    // Where it left its parent was remembered when it was published.
+    expect(stacked.baseHead).toBe(sha("b"));
     // The parent lands: the child points at the base and is rebuilt on it.
     world.prFor = { "1-issue-1": { state: "MERGED" }, "2-issue-2": { base: "1-issue-1" } };
     world.heads = { main: sha("1"), "2-issue-2": HEAD };
@@ -1374,7 +1383,11 @@ describe("automation items: events and reactions", () => {
     world.prFor["2-issue-2"] = { base: "main" };
     const moved = await untilItem(h, stacked.id, (i) => i.head === sha("d"));
     expect(moved).toMatchObject({ parent: null, state: "pr_open", baseHead: sha("1") });
-    expect(commandsOf(h.host, "workspace.rebase").at(-1)).toMatchObject({ onto: "main" });
+    // Only its own commits are replayed onto the base: not the parent's, which landed squashed.
+    expect(commandsOf(h.host, "workspace.rebase").at(-1)).toMatchObject({
+      onto: "main",
+      upstream: sha("b"),
+    });
   });
 
   it("leaves a pull request you pointed elsewhere yourself where it points", async () => {

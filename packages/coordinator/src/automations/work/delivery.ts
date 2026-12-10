@@ -100,6 +100,9 @@ export class Delivery {
       store.deleteSetting(fixKey(itemId));
       this.finish(itemId, {
         resumeState: null,
+        // Where the branch left its base (or the work it is stacked on) is remembered from the
+        // first time it is seen: a later update replays only what came after it.
+        ...(!item.baseHead && git.mergeBase ? { baseHead: git.mergeBase } : {}),
         ...(fix
           ? {
               restoreHead: null,
