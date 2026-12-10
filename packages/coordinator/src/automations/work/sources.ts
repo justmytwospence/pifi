@@ -54,6 +54,17 @@ export interface Candidate {
   parentBranch: string | null;
   hold: { code: AutomationHoldCode; message: string } | null;
   existing: ExistingWork | null;
+  /**
+   * Selected, but not looked at this time (its description waits for a later check): it counts
+   * for where "from now on" starts, and an item for it stays as it is.
+   */
+  deferred?: boolean;
+}
+
+/** An unfinished item's state, and whether it is settled: started, or held until you lift it. */
+export interface OpenItem {
+  state: AutomationItemState;
+  settled: boolean;
 }
 
 export interface Firing {
@@ -67,12 +78,12 @@ export interface WorkSource<S extends AutomationSource = AutomationSource> {
   watched: boolean;
   /**
    * Candidates for one project. `open` maps the keys (and aliases) of this automation's
-   * unfinished items there to their state.
+   * unfinished items there to their state; a settled one needs no new look.
    */
   select(
     c: SourceContext,
     source: S,
-    open: Map<string, AutomationItemState>,
+    open: Map<string, OpenItem>,
     firing: Firing | null,
   ): Promise<Candidate[]>;
 }
@@ -162,15 +173,29 @@ export const issuesSource: WorkSource<IssuesSource> = {
       if (!res.nextCursor) break;
       cursor = res.nextCursor;
     }
+    const candidates: Candidate[] = [];
     const picked: { issue: RepoIssueItem; rank: number | null; number: number }[] = [];
     for (const issue of all) {
       const tracked = trackedIssueLinks(ctx.store, project.id, issue.itemId)[0];
       if (!isCandidate(issue, tracked?.board?.status ?? null, source, account)) continue;
       const key = `issue:${issue.itemId}`;
-      if (startedElsewhere(issue) && !open.has(key)) continue;
+      if (startedElsewhere(issue) && !open.has(key)) {
+        // Left alone, but it was there: it counts for where "from now on" starts.
+        candidates.push({
+          key,
+          aliases: [],
+          title: issue.title,
+          subject: { kind: "issue", ...refOf(issue), also: [] },
+          declaredBranch: null,
+          parentBranch: null,
+          hold: null,
+          existing: null,
+          deferred: true,
+        });
+        continue;
+      }
       picked.push({ issue, rank: tracked?.board?.priority?.rank ?? null, number: issue.number });
     }
-    const candidates: Candidate[] = [];
     const fresh: {
       issue: RepoIssueItem;
       declared: string | null;
@@ -180,7 +205,7 @@ export const issuesSource: WorkSource<IssuesSource> = {
     let described = 0;
     for (const { issue } of orderCandidates(picked)) {
       const key = `issue:${issue.itemId}`;
-      const state = open.get(key);
+      const item = open.get(key);
       const base: Candidate = {
         key,
         aliases: [],
@@ -191,8 +216,8 @@ export const issuesSource: WorkSource<IssuesSource> = {
         hold: null,
         existing: null,
       };
-      if (state && state !== "queued" && state !== "held") {
-        // Already started: keep it as it is.
+      if (item?.settled) {
+        // Started, or held until you lift it: keep it as it is, without reading it again.
         candidates.push(base);
         continue;
       }
@@ -206,7 +231,10 @@ export const issuesSource: WorkSource<IssuesSource> = {
         });
         continue;
       }
-      if (described >= MAX_DESCRIPTIONS) continue;
+      if (described >= MAX_DESCRIPTIONS) {
+        candidates.push({ ...base, deferred: true });
+        continue;
+      }
       described++;
       const body = await issueBody(ctx, project.id, issue.number);
       if (!body) {

@@ -29,7 +29,7 @@ import {
   UNSTARTED,
 } from "./core.js";
 import { mayRetry } from "./pure.js";
-import { type Candidate, type Firing, SOURCES } from "./sources.js";
+import { type Candidate, type Firing, type OpenItem, SOURCES } from "./sources.js";
 
 type Hold = { code: AutomationHoldCode; message: string };
 
@@ -74,13 +74,16 @@ export class Selecting {
   }
 
   /** The keys (and other names) of an automation's unfinished items in a project. */
-  private openKeys(a: Automation, projectId: string): Map<string, AutomationItemState> {
-    const open = new Map<string, AutomationItemState>();
+  private openKeys(a: Automation, projectId: string): Map<string, OpenItem> {
+    const open = new Map<string, OpenItem>();
     for (const i of this.ctx.store.automationItems.list("automation_id = ? AND project_id = ?", [
       a.id,
       projectId,
     ])) {
-      if (!isTerminal(i.state)) for (const k of keysOf(i)) open.set(k, i.state);
+      if (isTerminal(i.state)) continue;
+      const started = i.state !== "queued" && i.state !== "held";
+      const sticky = i.state === "held" && !!i.hold && STICKY.includes(i.hold.code);
+      for (const k of keysOf(i)) open.set(k, { state: i.state, settled: started || sticky });
     }
     return open;
   }
@@ -104,21 +107,27 @@ export class Selecting {
       const key = baselineKey(a.id, source.kind, project.id);
       let baseline = store.getSetting<string[] | null>(key, null);
       if (baseline === null) {
+        // Everything the source picks counts, whatever its holds and whether it was read yet.
         const fromNow = "since" in source && source.since === "now";
         baseline = fromNow
-          ? list.filter((c) => !c.hold && !overlaps(keysOf(c), [...open.keys()])).flatMap(keysOf)
+          ? list.filter((c) => !overlaps(keysOf(c), [...open.keys()])).flatMap(keysOf)
           : [];
         if (!dry) store.setSetting(key, baseline);
       }
       for (const found of list) {
         const keys = keysOf(found);
-        const before = overlaps(keys, baseline) && !found.hold && !overlaps(keys, [...open.keys()]);
+        // An item held for another reason (its description was not read) is from before too.
+        const going = keys.some((k) => open.has(k) && open.get(k)!.state !== "held");
+        const before = overlaps(keys, baseline) && !found.hold && !going;
         const c: Candidate = before
           ? { ...found, hold: { code: "backlog", message: "Was already there when this started" } }
           : found;
         const same = out.find((o) => overlaps(keysOf(o), keys));
         if (!same) out.push(c);
-        else {
+        else if (same.deferred && !c.deferred) {
+          const aliases = [...new Set([...keysOf(same), ...c.aliases])].filter((k) => k !== c.key);
+          Object.assign(same, { ...c, aliases, deferred: false });
+        } else {
           same.aliases = [...new Set([...same.aliases, ...keys])].filter((k) => k !== same.key);
           same.existing ??= c.existing;
           same.parentBranch ??= c.parentBranch;
@@ -233,6 +242,7 @@ export class Selecting {
       reached: reached ?? "none",
       declaredBranch: c.declaredBranch,
       aliases: c.aliases,
+      combined: [],
       parent: c.parentBranch ? { itemId: parent?.id ?? null, branch: c.parentBranch } : null,
       baseHead: null,
       decisionId: null,
@@ -287,13 +297,16 @@ export class Selecting {
       for (const c of candidates) {
         const keys = keysOf(c);
         for (const k of keys) taken.add(k);
+        // Not looked at this time: whatever stands for it stays as it is.
+        if (c.deferred) continue;
         const attempts = mine
           .filter((i) => overlaps(keysOf(i), keys))
           .sort((x, y) => x.attempt - y.attempt);
         const current = attempts.find((i) => !isTerminal(i.state));
         if (current && (current.state === "held" || current.state === "queued")) {
           const sticky = current.hold && STICKY.includes(current.hold.code) ? current.hold : null;
-          const hold: Hold | null = c.hold?.code === "backlog" ? sticky : (c.hold ?? sticky);
+          const hold: Hold | null =
+            c.hold?.code === "backlog" ? (sticky ?? c.hold) : (c.hold ?? sticky);
           const next: AutomationItemState = hold ? "held" : "queued";
           if (
             next !== current.state ||
@@ -394,8 +407,9 @@ export class Selecting {
                 firing,
               );
         for (const c of candidates) {
+          if (c.deferred) continue;
           const state = keysOf(c)
-            .map((k) => open.get(k))
+            .map((k) => open.get(k)?.state)
             .find((s) => s !== undefined);
           const tracked = state !== undefined && state !== "queued" && state !== "held";
           const note = c.existing ? "Existing work: kept up to date as it is" : null;

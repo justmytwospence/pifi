@@ -1,0 +1,272 @@
+// @module-tag slow
+import type { AutomationItem, HostCommand, OpenPullRequest, SyncedIssue } from "@pifi/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
+import { afterEach, describe, expect, it } from "vitest";
+import { requireService } from "../src/index.js";
+import { putTaskState, saveRun } from "../src/tasks/common.js";
+import { until } from "./helpers.js";
+import { cleanupHarness, type Harness, setupHarness, task, untilRun } from "./task-helpers.js";
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await cleanupHarness(h);
+  h = undefined;
+});
+
+const sha = (c: string) => c.repeat(40);
+const HEAD = sha("c");
+const MIN = 60_000;
+
+function issue(n: number, over: Partial<SyncedIssue> = {}): SyncedIssue {
+  return {
+    itemId: `I_${n}`,
+    repository: "me/app",
+    number: n,
+    title: `Issue ${n}`,
+    url: `https://github.com/me/app/issues/${n}`,
+    assignees: [],
+    branches: [],
+    pullRequest: null,
+    board: null,
+    status: "Todo",
+    labels: [],
+    ...over,
+  };
+}
+
+interface World {
+  issues: SyncedIssue[];
+  bodies: Record<number, string>;
+  /** Remote branch tips. */
+  heads: Record<string, string | null>;
+  mine: OpenPullRequest[];
+  prState: "OPEN" | "MERGED" | "CLOSED";
+  checks: "pending" | "pass" | "fail";
+  /** What the host answers `workspace.rebase` with. */
+  rebase: Record<string, unknown>;
+  conflicts: string[] | null;
+  pushes: { branch: string; lease?: string | undefined }[];
+  retargets: { number: number; base: string }[];
+  head: string;
+}
+
+async function setup(opts: { checks?: string[] } = {}) {
+  const world: World = {
+    issues: [],
+    bodies: {},
+    heads: {},
+    mine: [],
+    prState: "OPEN",
+    checks: "pending",
+    rebase: {},
+    conflicts: null,
+    pushes: [],
+    retargets: [],
+    head: HEAD,
+  };
+  let prs = 40;
+  const provider = new FakeRepositoryProvider(
+    () => [fixtureRepository("me", "app")],
+    "github.com",
+    "pifi-fixture",
+    {
+      repoIssuesPage: () => ({ items: world.issues, nextCursor: null }),
+      describeIssue: (_c, input) => ({
+        body: world.bodies[input.number] ?? "Do the thing",
+        truncated: false,
+      }),
+      createPullRequest: (_c, input) => {
+        prs++;
+        return {
+          number: prs,
+          url: `https://github.com/me/app/pull/${prs}`,
+          draft: input.draft,
+          existing: false,
+        };
+      },
+      commitChecks: () => ({
+        state: world.checks,
+        total: 2,
+        failing: world.checks === "fail" ? 1 : 0,
+        url: "https://github.com/me/app/commit/x/checks",
+      }),
+      branchHeads: (_c, input) => ({
+        heads: Object.fromEntries(input.branches.map((b) => [b, world.heads[b] ?? null])),
+      }),
+      myOpenPullRequests: () => ({ login: "me", items: world.mine }),
+      retargetPullRequest: (_c, input) => {
+        world.retargets.push({ number: input.number, base: input.base });
+        return { base: input.base };
+      },
+      prView: (_c, input) =>
+        ({
+          github: { available: true, reason: null },
+          snapshot: { branch: input.branch, pullRequest: { state: world.prState } },
+        }) as never,
+    },
+  );
+  h = await setupHarness({
+    coordinator: { repositoryProvider: provider },
+    checks: opts.checks ?? [],
+    maxConcurrentRuns: 4,
+  });
+  await h.host.close();
+  await h.host.open({
+    features: [
+      "agentRequests.v1",
+      "policies.v1",
+      "trackers.v1",
+      "gitLog.v1",
+      "gitGraph.v1",
+      "gitConflicts.v1",
+      "fileIndex.v1",
+      "workspace.push.v1",
+      "workspace.rebase.v1",
+    ],
+  });
+  await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
+    automationEnabled: true,
+    delivery: { ceiling: "pr" },
+  });
+  h.override = (cmd: HostCommand) => {
+    if (cmd.type === "workspace.status") {
+      return {
+        path: cmd.path,
+        git: {
+          dirty: false,
+          unmerged: true,
+          changedFiles: 1,
+          ahead: 1,
+          behind: 0,
+          head: world.head,
+        },
+      };
+    }
+    if (cmd.type === "workspace.push") {
+      world.pushes.push({ branch: cmd.branch, lease: cmd.lease });
+      return { head: world.head, branch: cmd.branch };
+    }
+    if (cmd.type === "workspace.rebase") {
+      const r = { before: world.head, head: world.head, files: [], landed: false, ...world.rebase };
+      if (r.status === "rebased") world.head = r.head as string;
+      return r;
+    }
+    if (cmd.type === "workspace.restore") {
+      world.head = cmd.to;
+      return { head: cmd.to };
+    }
+    if (cmd.type === "workspace.conflicts") {
+      return {
+        results: cmd.pairs.map((p) => ({ ...p, conflicts: world.conflicts })),
+      };
+    }
+    return undefined;
+  };
+  return { h, world };
+}
+
+const base = {
+  name: "Issues",
+  trigger: { kind: "manual" },
+  template: { title: "{{item.title}}", objective: "", acceptanceCriteria: [], priority: 2 },
+  sources: [{ kind: "issues", since: "all", statuses: ["Todo"] }],
+  recipe: { kind: "staged" },
+  deliver: "pr",
+};
+
+async function automation(h: Harness, body: Record<string, unknown> = {}) {
+  const r = await h.t.admin("POST", "/api/automations", {
+    projectId: h.project.id,
+    ...base,
+    ...body,
+  });
+  if (r.status !== 201) throw new Error(JSON.stringify(r.body));
+  return r.body;
+}
+
+const engine = (h: Harness) => requireService(h.t.c.ctx, "automationEngine");
+const items = (h: Harness, id: string) =>
+  h.t.c.store.automationItems.list("automation_id = ?", [id], "created_at, rowid");
+const itemOf = (h: Harness, id: string) => h.t.c.store.automationItems.require(id);
+const byNumber = (h: Harness, id: string, n: number) =>
+  items(h, id).find((i) => i.subject.kind === "issue" && i.subject.number === n);
+
+async function untilItem(h: Harness, id: string, pred: (i: AutomationItem) => boolean) {
+  try {
+    await until(() => pred(itemOf(h, id)), 5000);
+  } catch (err) {
+    throw new Error(`${String(err)}: ${JSON.stringify(itemOf(h, id), null, 1)}`);
+  }
+  return itemOf(h, id);
+}
+
+/** Finish the task's current run under automation and put it in Review with a reply. */
+function review(h: Harness, taskId: string, text: string) {
+  const { store } = h.t.c;
+  const ctx = h.t.c.ctx;
+  store.tx(() => {
+    const t = store.tasks.require(taskId);
+    const session = store.sessions.require(t.sessionId!);
+    store.putSession({ ...session, runtime: "idle", lastAssistantText: text });
+    const run = store.runs.require(t.currentRunId!);
+    saveRun(ctx, run, {
+      state: "succeeded",
+      controlMode: "automation",
+      outcome: { kind: "review", summary: "Ready for review" },
+    });
+    putTaskState(ctx, store.tasks.require(taskId), "review", { blocked: null });
+  });
+}
+
+/** A tick later than every watch interval. */
+async function later(h: Harness, ms = 6 * MIN) {
+  h.t.clock.advance(ms);
+  await engine(h).tick();
+}
+
+const numbers = (list: AutomationItem[]) =>
+  list.map((i) => (i.subject.kind === "issue" ? i.subject.number : 0)).sort((x, y) => x - y);
+
+describe("selecting: from now on", () => {
+  it("holds a backlog larger than one poll reads, and still selects new issues", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = Array.from({ length: 25 }, (_, i) => issue(i + 1));
+    const a = await automation(h, { sources: [{ kind: "issues", statuses: ["Todo"] }] });
+    await engine(h).tick();
+    expect(items(h, a.id)).toHaveLength(20);
+    await later(h, 16 * MIN);
+    expect(items(h, a.id)).toHaveLength(25);
+    expect(items(h, a.id).every((i) => i.hold?.code === "backlog")).toBe(true);
+    // Five leave: the rest of the backlog stays held.
+    world.issues = world.issues.filter((i) => i.number > 5);
+    await later(h, 16 * MIN);
+    await later(h, 16 * MIN);
+    expect(items(h, a.id).filter((i) => i.state !== "held")).toEqual([]);
+    expect(numbers(items(h, a.id))).toEqual(Array.from({ length: 20 }, (_, i) => i + 6));
+    // An issue opted in later is selected, though twenty held ones rank ahead of it.
+    world.issues.push(issue(100));
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 100)).toMatchObject({ state: "queued", hold: null });
+  });
+
+  it("counts an issue whose description failed at turn-on as already there", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1), issue(2)];
+    const ok = world.bodies;
+    world.bodies = new Proxy(ok, {
+      get(t, p) {
+        if (p === "2") throw new Error("GitHub 502");
+        return Reflect.get(t, p);
+      },
+    });
+    const a = await automation(h, { sources: [{ kind: "issues", statuses: ["Todo"] }] });
+    await engine(h).tick();
+    expect(byNumber(h, a.id, 1)?.hold?.code).toBe("backlog");
+    expect(byNumber(h, a.id, 2)?.hold?.code).toBe("description_unavailable");
+    world.bodies = ok;
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 2)).toMatchObject({ state: "held", hold: { code: "backlog" } });
+  });
+});
