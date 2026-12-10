@@ -18,6 +18,7 @@ import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
 import { wrapSelect } from "./select-hint.js";
+import { loadBridgeSettings } from "./settings.js";
 
 export interface BridgeMessage {
   type: "hello" | "ui_prompt_start" | "ui_prompt_end" | "model_state";
@@ -76,6 +77,7 @@ export default function pifiBridge(pi: any): void {
     pi,
     channel,
     process.env.PIFI_BRIDGE_TOOLSET === "overseer" ? "overseer" : "worker",
+    loadBridgeSettings(process.cwd()),
   );
   const delivery = createMessageDelivery(pi, {
     channel,

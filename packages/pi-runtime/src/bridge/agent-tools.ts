@@ -156,11 +156,19 @@ async function requestAuthorizedTool(
   }
 }
 
+/** The tools that start, stop and message other sessions; the `orchestration` setting turns them off. */
+export const ORCHESTRATION_TOOLS: ReadonlySet<string> = new Set([
+  "pifi_start_session",
+  "pifi_stop_session",
+  "pifi_send",
+]);
+
 /** Register synchronously; readiness is checked on each invocation. */
 export function registerAgentTools(
   pi: any,
   channel: AgentChannel,
   toolset: "worker" | "overseer" = "worker",
+  options: { orchestration?: boolean } = {},
 ): void {
   const id = { type: "string", minLength: 1, maxLength: 200 };
   const worker = [
@@ -380,7 +388,9 @@ export function registerAgentTools(
     method: ToolMethod;
     description: string;
     parameters: unknown;
-  }[] = toolset === "overseer" ? overseer : worker;
+  }[] = (toolset === "overseer" ? overseer : worker).filter(
+    (d) => options.orchestration !== false || !ORCHESTRATION_TOOLS.has(d.name),
+  );
   for (const { method, ...definition } of definitions) {
     registerAgentToolMethod(channel, definition.name, method);
     pi.registerTool({
