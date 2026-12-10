@@ -495,7 +495,7 @@ export async function createWorktree(
   } else {
     // Start from the freshest base: the remote one unless the local branch is ahead of it.
     await runGit(info.root, ["fetch", "origin", "--", base], { allowFail: true });
-    const start = (await resolveBaseRef(info.root, base)) ?? base;
+    const start = (await resolveBaseRef(info.root, base, null)) ?? base;
     await runGit(info.root, ["worktree", "add", "--no-track", "-b", branch, "--", path, start]);
   }
 
@@ -536,28 +536,46 @@ async function refResolves(cwd: string, ref: string): Promise<boolean> {
 }
 
 /**
- * The ref a branch's base names: the remote-tracking `origin/<base>`, unless the local branch is
- * strictly ahead of it (unpushed base work), so a stale local branch never inflates a diff. Falls
- * back to whichever exists, then to `base` as git resolves it, else null.
+ * The ref a branch's base names. A base has a local branch and a remote-tracking one (its
+ * configured upstream, else `origin/<base>`), and they can differ:
+ * - local behind the remote (a stale local branch): the remote, so a diff is not inflated;
+ * - local ahead of it (unpushed base work): the local branch;
+ * - diverged (a fork's patch stack on top of an upstream that moved, a base rebased locally): the
+ *   one `head` was built on, i.e. whose merge base with `head` is the later commit; without a
+ *   `head` (a worktree about to be created), the local branch, which is what the user works on.
+ * Falls back to whichever exists, then to `base` as git resolves it, else null.
  */
-export async function resolveBaseRef(cwd: string, base: string): Promise<string | null> {
+export async function resolveBaseRef(
+  cwd: string,
+  base: string,
+  head: string | null = "HEAD",
+): Promise<string | null> {
   if (base === "" || base.startsWith("-")) return null;
-  const remote = `refs/remotes/origin/${base}`;
   const local = `refs/heads/${base}`;
-  const [hasRemote, hasLocal] = await Promise.all([
-    refResolves(cwd, remote),
-    refResolves(cwd, local),
-  ]);
-  if (hasRemote && hasLocal) {
-    const ancestor = await runGit(cwd, ["merge-base", "--is-ancestor", remote, local], {
+  const hasLocal = await refResolves(cwd, local);
+  let remote = `refs/remotes/origin/${base}`;
+  if (hasLocal) {
+    const upstream = await runGit(cwd, ["for-each-ref", "--format=%(upstream)", local], {
       allowFail: true,
     });
-    if (ancestor.code !== 0) return remote;
-    const [r, l] = await Promise.all([
-      runGit(cwd, ["rev-parse", "--verify", "--quiet", `${remote}^{commit}`], { allowFail: true }),
-      runGit(cwd, ["rev-parse", "--verify", "--quiet", `${local}^{commit}`], { allowFail: true }),
-    ]);
-    return r.stdout.trim() !== l.stdout.trim() ? local : remote;
+    const ref = upstream.stdout.trim();
+    if (upstream.code === 0 && ref.startsWith("refs/remotes/")) remote = ref;
+  }
+  const hasRemote = await refResolves(cwd, remote);
+  if (hasRemote && hasLocal) {
+    const isAncestor = async (a: string, b: string) =>
+      (await runGit(cwd, ["merge-base", "--is-ancestor", a, b], { allowFail: true })).code === 0;
+    if (await isAncestor(remote, local)) return local;
+    if (await isAncestor(local, remote)) return remote;
+    if (head === null || !(await refResolves(cwd, head))) return local;
+    const mergeBase = async (ref: string) => {
+      const res = await runGit(cwd, ["merge-base", ref, head], { allowFail: true });
+      return res.code === 0 ? res.stdout.trim() : "";
+    };
+    const [onLocal, onRemote] = await Promise.all([mergeBase(local), mergeBase(remote)]);
+    if (!onLocal || !onRemote) return onLocal ? local : remote;
+    if (onLocal !== onRemote && (await isAncestor(onRemote, onLocal))) return local;
+    return remote;
   }
   if (hasRemote) return remote;
   if (hasLocal) return local;

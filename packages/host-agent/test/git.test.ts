@@ -833,6 +833,79 @@ describe("base resolution", () => {
     expect((await worktreeStatus(path, "origin/main")).unmerged).toBe(false);
   });
 
+  it("keeps a fork's own base when it has diverged from the remote", async () => {
+    // A fork: local main carries a patch on top of an upstream that has moved since.
+    writeFileSync(join(r.path, "patch.txt"), "ours\n");
+    git(r.path, ["add", "patch.txt"]);
+    git(r.path, ["commit", "-q", "-m", "feat: our patch"]);
+    const upstream = tempDir();
+    git(upstream, ["clone", "-q", remote, "."]);
+    writeFileSync(join(upstream, "theirs.txt"), "t\n");
+    git(upstream, ["add", "theirs.txt"]);
+    git(upstream, [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "-m",
+      "test: upstream moves",
+    ]);
+    git(upstream, ["push", "-q", "origin", "HEAD:main"]);
+    git(r.path, ["fetch", "-q", "origin"]);
+
+    // A new worktree starts from the fork's main, patch included.
+    const { path } = await createWorktree(r.path, "feat/x", "main");
+    expect(existsSync(join(path, "patch.txt"))).toBe(true);
+    expect(existsSync(join(path, "theirs.txt"))).toBe(false);
+    writeFileSync(join(path, "work.txt"), "w\n");
+    git(path, ["add", "work.txt"]);
+    git(path, ["commit", "-q", "-m", "test: work"]);
+    // Its own change is one file, not the patch stack too.
+    expect((await diffWorkspace(path, "main", null)).files.map((f) => f.path)).toEqual([
+      "work.txt",
+    ]);
+    // A branch merged into the fork's main is not reported as unmerged.
+    git(r.path, ["merge", "-q", "--ff-only", "feat/x"]);
+    expect((await worktreeStatus(path, "main")).unmerged).toBe(false);
+
+    // A branch cut from the remote side of the divergence is measured against the remote.
+    git(r.path, [
+      "worktree",
+      "add",
+      "-q",
+      "--no-track",
+      "-b",
+      "up",
+      join(r.path, ".worktrees", "up"),
+      "origin/main",
+    ]);
+    const up = join(r.path, ".worktrees", "up");
+    writeFileSync(join(up, "u.txt"), "u\n");
+    git(up, ["add", "u.txt"]);
+    git(up, ["commit", "-q", "-m", "test: on upstream"]);
+    expect((await diffWorkspace(up, "main", null)).files.map((f) => f.path)).toEqual(["u.txt"]);
+  });
+
+  it("measures against the base's configured upstream, not a remote that happens to be origin", async () => {
+    // origin is the upstream project; the fork's main tracks the remote named fork.
+    const mine = tempDir();
+    git(mine, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "fork", mine]);
+    writeFileSync(join(r.path, "patch.txt"), "ours\n");
+    git(r.path, ["add", "patch.txt"]);
+    git(r.path, ["commit", "-q", "-m", "feat: our patch"]);
+    git(r.path, ["push", "-q", "-u", "fork", "main"]);
+    const { path } = await createWorktree(r.path, "feat/y", "main");
+    writeFileSync(join(path, "work.txt"), "w\n");
+    git(path, ["add", "work.txt"]);
+    git(path, ["commit", "-q", "-m", "test: work"]);
+    expect((await diffWorkspace(path, "main", null)).files.map((f) => f.path)).toEqual([
+      "work.txt",
+    ]);
+  });
+
   it("uses the local branch without a remote", async () => {
     git(r.path, ["remote", "remove", "origin"]);
     const { path } = await createWorktree(r.path, "feat/x", "main");
