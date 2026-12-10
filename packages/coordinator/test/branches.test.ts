@@ -90,6 +90,60 @@ describe("rescan", () => {
     expect(at("y").baseBranch).toBe("release");
   });
 
+  it("keeps a chosen base through rescans and default moves, even when it equals the default", async () => {
+    const checkout = store().checkouts.list()[0]!;
+    const wt = (name: string) => ({
+      path: `${ROOT}/.worktrees/${name}`,
+      head: "def",
+      branch: `refs/heads/${name}`,
+      bare: false,
+      detached: false,
+      locked: false,
+      prunable: false,
+      provenance: "managed",
+      git: null,
+    });
+    let defaultBranch = "main";
+    h.override = (cmd) => {
+      if (cmd.type === "checkout.inspect") {
+        return {
+          root: ROOT,
+          commonDir: `${ROOT}/.git`,
+          repoIdentity: "https://github.com/me/app",
+          defaultBranch,
+        };
+      }
+      if (cmd.type === "workspace.discover") {
+        return [
+          { ...wt("x"), path: ROOT, branch: "refs/heads/main", provenance: "main" },
+          wt("hotfix"),
+          wt("feature"),
+        ];
+      }
+      if (cmd.type === "workspace.create") {
+        return { path: `${ROOT}/.worktrees/${cmd.branch}`, branch: cmd.branch };
+      }
+      return undefined;
+    };
+    await h.t.admin("POST", "/api/workspaces", {
+      checkoutId: checkout.id,
+      branch: "hotfix",
+      base: "main",
+    });
+    await h.t.admin("POST", "/api/workspaces", { checkoutId: checkout.id, branch: "feature" });
+    const at = (name: string) => store().workspaceByPath(h.creds.hostId, wt(name).path)!;
+    expect(at("hotfix")).toMatchObject({ baseBranch: "main", baseExplicit: true });
+    expect(at("feature").baseBranch).toBeNull();
+
+    await refreshCheckoutWorkspaces(h.t.c.ctx, store().checkouts.require(checkout.id));
+    expect(at("hotfix").baseBranch).toBe("main");
+    defaultBranch = "dev";
+    await refreshCheckoutWorkspaces(h.t.c.ctx, store().checkouts.require(checkout.id));
+    expect(store().checkouts.require(checkout.id).defaultBranch).toBe("dev");
+    expect(at("hotfix").baseBranch).toBe("main");
+    expect(at("feature").baseBranch).toBeNull();
+  });
+
   it("rescans a host's checkouts when it connects", async () => {
     await h.t.cleanup();
     h = await setupHarness({ coordinator: { workspaceLifecycleTickMs: 3_600_000 } });

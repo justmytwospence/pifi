@@ -205,6 +205,11 @@ export const Workspace = z.object({
   path: z.string(),
   branch: z.string().nullable(),
   baseBranch: z.string().nullable(),
+  /**
+   * Coordinator-owned: `baseBranch` was chosen when the worktree was created, so it is kept even
+   * when it equals the checkout's default branch or the default moves. Absent on older records.
+   */
+  baseExplicit: z.boolean().optional(),
   provenance: z.enum(["managed", "discovered", "main"]),
   git: GitState,
   setup: z.object({

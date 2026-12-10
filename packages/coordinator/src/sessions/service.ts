@@ -263,7 +263,8 @@ export async function createWorkspace(
 ): Promise<Workspace> {
   const project = requireWorkProject(ctx, checkout.projectId);
   requireConnected(ctx, checkout.hostId);
-  const baseBranch = base ?? checkout.defaultBranch;
+  const chosen = base ?? null;
+  const baseBranch = chosen ?? checkout.defaultBranch;
   const result = await ctx.hostHub.request<Record<string, unknown> | undefined>(
     checkout.hostId,
     {
@@ -284,7 +285,8 @@ export async function createWorkspace(
   return recordCreatedWorkspace(ctx, project, checkout, {
     path: typeof result?.path === "string" ? result.path : predicted,
     branch: typeof result?.branch === "string" ? result.branch : branch,
-    baseBranch,
+    // Only a chosen base is stored; without one the worktree follows the default branch.
+    baseBranch: chosen,
     git: result?.git,
     setup: result?.setup,
   });

@@ -75,6 +75,7 @@ export function recordInspectedCheckout(
       // ever the default follows the new one. Worktrees under the managed folder count as
       // managed whoever made them, so provenance cannot tell a chosen base from a recorded default.
       for (const ws of ctx.store.workspaces.list("checkout_id = ?", [existing.id])) {
+        if (ws.baseExplicit) continue;
         if (ws.baseBranch === existing.defaultBranch || ws.baseBranch === info.defaultBranch) {
           ctx.store.putWorkspace({ ...ws, baseBranch: null, updatedAt: ctx.store.nowIso() });
         }
@@ -101,7 +102,14 @@ export function recordCreatedWorkspace(
   ctx: CoordinatorContext,
   project: Project,
   checkout: Checkout,
-  info: { path: string; branch: string; baseBranch: string; git?: unknown; setup?: unknown },
+  info: {
+    path: string;
+    branch: string;
+    /** The base chosen for this worktree; null follows the checkout's default branch. */
+    baseBranch: string | null;
+    git?: unknown;
+    setup?: unknown;
+  },
 ): Workspace {
   return ctx.store.tx(() => {
     const existing = ctx.store.workspaceByPath(checkout.hostId, info.path);
@@ -116,6 +124,7 @@ export function recordCreatedWorkspace(
       path: info.path,
       branch: info.branch,
       baseBranch: info.baseBranch,
+      ...(info.baseBranch !== null ? { baseExplicit: true } : {}),
       provenance: "managed",
       git: git.success ? git.data : (existing?.git ?? ZERO_GIT),
       setup: setup.success ? setup.data : (existing?.setup ?? NO_SETUP),
@@ -217,11 +226,14 @@ export async function refreshCheckoutWorkspaces(
         hostId: checkout.hostId,
         path: wt.path,
         branch: stripRef(wt.branch),
-        // A base that is just the checkout's default is not stored: the worktree follows it.
-        baseBranch:
-          existing?.baseBranch && existing.baseBranch !== checkout.defaultBranch
+        // A chosen base is kept. Otherwise a base that is just the checkout's default is not
+        // stored: the worktree follows it.
+        baseBranch: existing?.baseExplicit
+          ? existing.baseBranch
+          : existing?.baseBranch && existing.baseBranch !== checkout.defaultBranch
             ? existing.baseBranch
             : null,
+        ...(existing?.baseExplicit ? { baseExplicit: true } : {}),
         provenance: existing?.provenance === "managed" ? "managed" : wt.provenance,
         git: wt.git ?? existing?.git ?? ZERO_GIT,
         setup: existing?.setup ?? NO_SETUP,

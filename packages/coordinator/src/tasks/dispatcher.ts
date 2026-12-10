@@ -1259,10 +1259,12 @@ export class Dispatcher {
     if (!checkout) return null;
     const target = this.newWorktree(task, project, session.hostId);
     if ("error" in target) return null;
+    const policy = task.policy.workspace.mode === "new_worktree" ? task.policy.workspace : null;
     return recordCreatedWorkspace(this.ctx, project, checkout, {
       path,
       branch: target.branch,
-      baseBranch: target.base,
+      // Only a chosen base is stored; without one the worktree follows the default branch.
+      baseBranch: policy?.base ?? null,
     }).id;
   }
 
