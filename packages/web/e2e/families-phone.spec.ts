@@ -273,6 +273,26 @@ test.describe("session families at phone width", () => {
     await expectNoPageOverflow(page);
   });
 
+  test("the Sessions tab is reachable and lists who started it and what it started", async ({
+    page,
+  }) => {
+    await page.goto(`/code/${family.child}`);
+    await page.getByTestId("session-panel-button").click();
+    const tabs = page.getByTestId("session-panel-tabs");
+    await tabs.getByRole("radio", { name: "Sessions" }).click();
+    const panel = page.getByTestId("family-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(`Started by ${family.rootTitle}`);
+    await expect(panel.getByTestId("family-child")).toHaveCount(1);
+    await expect(panel.getByTestId("family-child")).toContainText(family.grandTitle);
+    // The switcher fits the phone: every option whole.
+    for (const radio of await tabs.getByRole("radio").all()) await expectWhole(page, radio);
+    await expectNoPageOverflow(page);
+    // A link from the Board's or the inspector's `?tab=sessions` opens it too.
+    await page.goto(`/code/${family.root}?tab=sessions`);
+    await expect(page.getByTestId("family-panel")).toContainText(family.childTitle);
+  });
+
   test("a returned reply shows as a card that fits", async ({ page }) => {
     await page.goto(`/code/${family.root}`);
     const card = page.getByTestId("reply-card");

@@ -26,6 +26,8 @@ import { cn } from "../../lib/cn";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { FamilyPanel } from "../families/FamilyPanel";
+import { hasFamily } from "../families/panelModel";
 import { useProvideCommands } from "../keymap/commands";
 import { CLOSE_DOCUMENT_EVENT, TOGGLE_TERMINAL_EVENT } from "../keymap/events";
 import { useContributePalette } from "../palette/registry";
@@ -314,15 +316,15 @@ export function Conversation({
   );
 }
 
-type MobileTab = "chat" | "changes" | "details" | "terminal" | "pr";
+type MobileTab = "chat" | "changes" | "details" | "terminal" | "pr" | "sessions";
 
-/** Mobile surface for a requested inspector tab (`?tab=`): PR, Changes, else Details. */
+/** Mobile surface for a requested inspector tab (`?tab=`): PR, Changes, Sessions, else Details. */
 function mobileTabFor(tab: InspectorTab | null | undefined): MobileTab {
   if (!tab) return "chat";
-  return tab === "pr" ? "pr" : tab === "changes" ? "changes" : "details";
+  return tab === "pr" || tab === "changes" || tab === "sessions" ? tab : "details";
 }
 
-const MOBILE_TABS: readonly string[] = ["changes", "details", "terminal", "pr"];
+const MOBILE_TABS: readonly string[] = ["changes", "details", "terminal", "pr", "sessions"];
 
 /** The surface a history entry opened over the chat (`location.state.syPanel`), if any. */
 function panelOf(state: unknown): MobileTab | null {
@@ -411,12 +413,19 @@ export function MobileSession({
   );
 
   const changed = ctx.workspace?.git.changedFiles ?? 0;
+  // The Sessions tab (who started this session and what it started) shows for a family only.
+  const family = useSyncStore((st) => hasFamily(st.sessions, session.id));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the family and the tab matter
+  useEffect(() => {
+    if (tab === "sessions" && !family) latest.current("changes");
+  }, [tab, family]);
   // Swipe between the chat and the panel's tabs, in the order of the switcher.
   const swipeIds: MobileTab[] = [
     "chat",
     "changes",
     ...(github.snapshot?.pullRequest || tab === "pr" ? (["pr"] as const) : []),
     "details",
+    ...(family ? (["sessions"] as const) : []),
   ];
   const swipe = useSwipeTabs(
     swipeIds,
@@ -588,6 +597,7 @@ export function MobileSession({
                         ? [{ value: "pr" as const, label: "PR" }]
                         : []),
                       { value: "details", label: "Details" },
+                      ...(family ? [{ value: "sessions" as const, label: "Sessions" }] : []),
                     ]}
                   />
                 </div>
@@ -675,6 +685,15 @@ export function MobileSession({
             >
               {mounted("details") && <MobileDetails ctx={ctx} actions={actions} github={github} />}
             </section>
+            {family && (
+              <section
+                aria-label="Sessions"
+                {...swipe.pane("sessions")}
+                className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3"
+              >
+                {mounted("sessions") && <FamilyPanel session={session} />}
+              </section>
+            )}
           </div>
         </div>
         {tab === "terminal" && (
