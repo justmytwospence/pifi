@@ -337,6 +337,8 @@ describe("automation items", () => {
     });
     expect(t.title).toBe("#7 Issue 7");
     expect(t.objective).toContain("<<<ISSUE\nDo the thing\nISSUE>>>");
+    // The plan is about the change; publishing is PiFi's.
+    expect(t.objective).toContain("Leave publishing out of the plan");
     expect(t.origin).toMatchObject({ kind: "automation", automationId: a.id, itemId: item.id });
     const occ = h.t.c.store.occurrences.require(item.occurrenceId!);
     expect(occ).toMatchObject({ key: `item:${item.id}:1`, taskId: t.id });

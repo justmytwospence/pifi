@@ -66,7 +66,7 @@ Read the repository's AGENTS.md or CLAUDE.md and the code this touches. Do not e
 
 Write your reply as a plan Spencer can act on:
 - What is being asked, in your own words, and what you found in the code.
-- The change you would make, file by file, and how you would verify it.
+- The change you would make, file by file, and how you would verify it. Leave publishing out of the plan: PiFi pushes the branch and opens the pull request itself once the work is committed.
 - Questions only Spencer can answer, if any.${othersBlock(others)}
 
 End your reply with exactly one of these lines:
