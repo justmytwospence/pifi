@@ -628,6 +628,13 @@ export class Reactions {
       }
     }
     if (published) {
+      // What an update publishes is the item's whole change again: never over a protected path
+      // (work that was taken over was not checked before).
+      const hits = await core.protectedHits(project, hostId, path, onto);
+      if (hits.length > 0) {
+        await restore();
+        return block("protected", `Touches protected paths (${hits.slice(0, 3).join(", ")})`);
+      }
       // The checks may have run for a long time: publish only what is still open and waiting,
       // and only if the project still allows it.
       const ended =

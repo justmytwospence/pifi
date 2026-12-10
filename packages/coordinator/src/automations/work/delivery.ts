@@ -1,7 +1,6 @@
 import {
   type AutomationItem,
   CreatedPullRequest,
-  DiffResult,
   deliveryOf,
   GitState,
   renderPreviewUrl,
@@ -18,13 +17,7 @@ import {
   ontoOf,
   standingState,
 } from "./core.js";
-import {
-  matchesGlob,
-  type Outcome,
-  parseOutcome,
-  parsePullRequestText,
-  withClosing,
-} from "./pure.js";
+import { type Outcome, parseOutcome, parsePullRequestText, withClosing } from "./pure.js";
 
 /**
  * The deliver stage: publish an item's committed work as far as its level allows. PiFi publishes,
@@ -118,21 +111,13 @@ export class Delivery {
       return done({ state: standingState(item) });
     }
 
-    // What PiFi publishes for the first time is checked against the project's protected paths.
-    if (!published && delivery.protectedPaths.length > 0) {
-      const diff = DiffResult.parse(
-        await hostHub.request(hostId, { type: "workspace.diff", path, base: onto, file: null }),
-      );
-      const hits = diff.files
-        .flatMap((f) => [f.path, f.oldPath])
-        .filter((p): p is string => !!p && delivery.protectedPaths.some((g) => matchesGlob(p, g)));
-      if (hits.length > 0) {
-        return done({
-          ...committed,
-          state: "committed",
-          note: `Touches protected paths (${[...new Set(hits)].slice(0, 3).join(", ")}): not published`,
-        });
-      }
+    // Every push is checked against the project's protected paths: the whole change the first
+    // time, and afterwards the commits added since what was published (a fix, requested changes).
+    const hits = await core.protectedHits(project, hostId, path, published ? item.head : onto);
+    if (hits.length > 0) {
+      const note = `Touches protected paths (${hits.slice(0, 3).join(", ")}): not published`;
+      if (published) return this.stop(itemId, note);
+      return done({ ...committed, state: "committed", note });
     }
     // The level is read now, not as it was when the item started.
     const level = core.allowedLevel(item);

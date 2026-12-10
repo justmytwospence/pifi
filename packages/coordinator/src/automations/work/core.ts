@@ -5,6 +5,7 @@ import {
   automationWork,
   type DecisionChoice,
   type DeliveryCeiling,
+  DiffResult,
   deliveryOf,
   effectiveLevel,
   GATE_LABEL,
@@ -28,6 +29,7 @@ import { isLiveRun } from "../../tasks/state.js";
 import { dateTimeIn, zoneOf } from "../describe.js";
 import { renderTemplate, type TemplateVars } from "../service.js";
 import type { IssueBody } from "./prompts.js";
+import { matchesGlob } from "./pure.js";
 import type { RecipeContext, TaskSpec } from "./recipes.js";
 import { issueBody } from "./sources.js";
 
@@ -192,6 +194,24 @@ export class ItemCore {
   mayPublish(item: Pick<AutomationItem, "level" | "projectId" | "automationId">): boolean {
     const level = this.allowedLevel(item);
     return level === "push" || level === "pr";
+  }
+
+  /** The protected paths of a project that a worktree's changes since `base` touch. */
+  async protectedHits(
+    project: Project,
+    hostId: string,
+    path: string,
+    base: string | null,
+  ): Promise<string[]> {
+    const globs = deliveryOf(project).protectedPaths;
+    if (globs.length === 0) return [];
+    const diff = DiffResult.parse(
+      await this.ctx.hostHub.request(hostId, { type: "workspace.diff", path, base, file: null }),
+    );
+    const hits = diff.files
+      .flatMap((f) => [f.path, f.oldPath])
+      .filter((p): p is string => !!p && globs.some((g) => matchesGlob(p, g)));
+    return [...new Set(hits)];
   }
 
   // ---- workspaces ------------------------------------------------------------------------

@@ -69,6 +69,9 @@ interface World {
   prBase: string;
   /** Runs when the host has rebased (something that happens during an update). */
   onRebase: (() => void) | null;
+  /** The files `workspace.diff` reports, and the bases it was asked for. */
+  diffFiles: string[];
+  diffBases: (string | null)[];
 }
 
 async function setup(opts: { checks?: string[] } = {}) {
@@ -88,6 +91,8 @@ async function setup(opts: { checks?: string[] } = {}) {
     prNumber: null,
     prBase: "main",
     onRebase: null,
+    diffFiles: ["src/a.ts"],
+    diffBases: [],
   };
   let prs = 40;
   const provider = new FakeRepositoryProvider(
@@ -176,6 +181,20 @@ async function setup(opts: { checks?: string[] } = {}) {
           behind: 0,
           head: world.head,
         },
+      };
+    }
+    if (cmd.type === "workspace.diff") {
+      world.diffBases.push(cmd.base);
+      return {
+        base: cmd.base ?? "main",
+        files: world.diffFiles.map((p) => ({
+          path: p,
+          oldPath: null,
+          added: 1,
+          deleted: 0,
+          status: "modified",
+        })),
+        patch: null,
       };
     }
     if (cmd.type === "workspace.push") {
@@ -605,6 +624,54 @@ describe("automation items: the project's limit is read when it matters", () => 
     await later(h);
     expect(commandsOf(h.host, "workspace.rebase")).toEqual([]);
     expect(world.pushes).toEqual([]);
+  });
+});
+
+describe("automation items: protected paths", () => {
+  it("checks what a fix adds before pushing it, and puts the branch back", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
+      delivery: { protectedPaths: [".github/"] },
+    });
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 1);
+    expect(world.diffBases).toEqual(["main"]);
+    world.checks = "fail";
+    await later(h);
+    await untilItem(h, item.id, (i) => i.stage === "fix");
+    // The fix "makes the checks pass" by editing the workflow.
+    world.diffFiles = [".github/workflows/ci.yml"];
+    world.head = sha("f");
+    review(h, item.taskId!, "Fixed\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    const left = await untilItem(h, item.id, (i) => i.blocked !== null);
+    // Only the commits added since what was published are looked at.
+    expect(world.diffBases.at(-1)).toBe(HEAD);
+    expect(left).toMatchObject({ state: "pr_open", head: HEAD, blocked: { code: "fix_failed" } });
+    expect(left.blocked!.message).toContain("Touches protected paths (.github/workflows/ci.yml)");
+    expect(world.pushes).toHaveLength(1);
+  });
+
+  it("does not publish an update of work that touches them", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 1);
+    // Protected after it was published (or work that was taken over and never checked).
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
+      delivery: { protectedPaths: ["src/"] },
+    });
+    world.heads = { main: sha("1"), "1-issue-1": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    await later(h);
+    const blocked = await untilItem(h, item.id, (i) => i.blocked !== null);
+    expect(blocked).toMatchObject({
+      state: "pr_open",
+      head: HEAD,
+      blocked: { code: "protected", message: "Touches protected paths (src/a.ts)" },
+    });
+    expect(world.pushes).toHaveLength(1);
+    expect(world.head).toBe(HEAD);
   });
 });
 
