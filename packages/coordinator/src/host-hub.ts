@@ -56,6 +56,7 @@ import {
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
 import { z } from "zod";
+import { noteSettle } from "./agents/session-outcomes.js";
 import type { AttentionService } from "./attention.js";
 import { safeEqualHex, sha256 } from "./auth.js";
 import { COORDINATOR_VERSION } from "./context.js";
@@ -1407,6 +1408,8 @@ export class HostHub {
       // Durable with the projection: a coordinator restart before the run is evaluated finds
       // an unevaluated settle (see RunsService.recover).
       if (next.runId) this.store.noteRunSettle(next.runId);
+      // Durable too: a reply being returned (its checks can run for hours) survives a restart.
+      noteSettle(this.store, payload);
       this.store.afterCommit(() => this.hub.emit("session.settled", payload));
     }
   }

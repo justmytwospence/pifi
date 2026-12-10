@@ -74,6 +74,44 @@ export function subscribeToSession(store: Store, input: SessionSubscriptionInput
   return id;
 }
 
+const pendingKey = (subscriptionId: string) => `sessionOutcome.pending:${subscriptionId}`;
+
+/** A settle that answers a wait, kept until the wait is resolved (or asked to fix its checks). */
+interface PendingSettle {
+  aborted: boolean;
+  lastAssistantText: string | null;
+  runText?: string | null;
+}
+
+function matches(row: SubscriptionRow, deliveryIds: readonly string[]): boolean {
+  const waitFor = row.gate_message_id ?? row.message_id;
+  return waitFor !== null ? deliveryIds.includes(waitFor) : row.trigger_kind === "launch";
+}
+
+function openRows(store: Store, sessionId: string): SubscriptionRow[] {
+  return store.st
+    .get(`SELECT * FROM session_subscriptions WHERE session_id = ? AND resolved_at IS NULL
+      ORDER BY created_at, id`)
+    .all(sessionId) as unknown as SubscriptionRow[];
+}
+
+/**
+ * Record a settle on every wait it answers. The host hub calls this inside the transaction that
+ * projects the settle, so a coordinator that stops before the reply is returned (checks can run
+ * for hours) finds it again when it starts: the in-process event alone would be lost.
+ */
+export function noteSettle(store: Store, event: SessionSettled): void {
+  if (event.deliveryIds == null) return;
+  for (const row of openRows(store, event.session.id)) {
+    if (!matches(row, event.deliveryIds)) continue;
+    store.setSetting(pendingKey(row.id), {
+      aborted: event.aborted,
+      lastAssistantText: event.lastAssistantText,
+      ...(event.runText !== undefined ? { runText: event.runText } : {}),
+    } satisfies PendingSettle);
+  }
+}
+
 /** No run of this session can still answer: it failed, was stopped, or was archived. */
 function ended(session: Session): boolean {
   return !!session.archivedAt || session.runtime === "failed" || session.runtime === "stopped";
@@ -155,21 +193,26 @@ export function formatSessionOutcome(s: SessionOutcomeSnapshot): string {
  */
 export class SessionOutcomeService {
   private running = false;
-  /** Subscriptions whose checks are running, so a later settle does not run them again. */
-  private readonly gating = new Set<string>();
+  /** Subscriptions being settled (their checks may be running), so nothing settles them twice. */
+  private readonly driving = new Set<string>();
 
   private readonly onSettled = (event: SessionSettled) => {
-    if (event.deliveryIds == null) return;
-    for (const row of this.open(event.session.id)) {
-      const waitFor = row.gate_message_id ?? row.message_id;
-      const matches =
-        waitFor !== null ? event.deliveryIds.includes(waitFor) : row.trigger_kind === "launch";
-      if (!matches) continue;
-      void this.settle(row, event).catch((err) =>
-        this.ctx.log.debug({ err, subscriptionId: row.id }, "session reply failed"),
-      );
-    }
+    // Already noted with the projection in production; direct emitters (tests) note it here.
+    noteSettle(this.ctx.store, event);
+    for (const row of this.open(event.session.id)) this.drive(row);
   };
+
+  /** Settle a wait from its noted settle, if it has one. */
+  private drive(row: SubscriptionRow): void {
+    const { store } = this.ctx;
+    const pending = store.getSetting<PendingSettle | null>(pendingKey(row.id), null);
+    const session = store.sessions.get(row.session_id);
+    if (!pending || !session || this.driving.has(row.id)) return;
+    this.driving.add(row.id);
+    void this.settle(row, { session, previousRuntime: "running", ...pending })
+      .catch((err) => this.ctx.log.debug({ err, subscriptionId: row.id }, "session reply failed"))
+      .finally(() => this.driving.delete(row.id));
+  }
 
   private readonly onEvent = (event: EventEnvelope) => {
     if (event.type !== "session.updated") return;
@@ -195,7 +238,10 @@ export class SessionOutcomeService {
         this.messages.get(row.message_id)?.deliveryState === "failed"
       ) {
         void this.resolve(row, "failed", null, "The message could not be delivered", null);
+        continue;
       }
+      // A settle noted before a restart, not yet returned.
+      this.drive(row);
     }
   };
 
@@ -222,10 +268,7 @@ export class SessionOutcomeService {
   }
 
   private open(sessionId: string): SubscriptionRow[] {
-    return this.ctx.store.st
-      .get(`SELECT * FROM session_subscriptions WHERE session_id = ? AND resolved_at IS NULL
-        ORDER BY created_at, id`)
-      .all(sessionId) as unknown as SubscriptionRow[];
+    return openRows(this.ctx.store, sessionId);
   }
 
   private endFor(row: SubscriptionRow, session: Session | undefined): Promise<void> {
@@ -260,13 +303,7 @@ export class SessionOutcomeService {
     }
     const outcome: SessionOutcomeKind = event.aborted ? "aborted" : "replied";
     if (outcome === "replied" && row.gate === "checks") {
-      if (this.gating.has(row.id)) return;
-      this.gating.add(row.id);
-      try {
-        await this.gate(row, event);
-      } finally {
-        this.gating.delete(row.id);
-      }
+      await this.gate(row, event);
       return;
     }
     await this.resolve(row, outcome, text, null, null);
@@ -325,6 +362,8 @@ export class SessionOutcomeService {
       store.st
         .get("UPDATE session_subscriptions SET gate_rounds = ?, gate_message_id = ? WHERE id = ?")
         .run(round, id, row.id);
+      // This settle is spent: the wait is now for the run that takes the gate message in.
+      store.deleteSetting(pendingKey(row.id));
       store.afterCommit(() => this.messages.wake());
     });
   }
@@ -433,6 +472,7 @@ export class SessionOutcomeService {
       store.st
         .get("UPDATE session_subscriptions SET resolved_at = ? WHERE id = ?")
         .run(now, row.id);
+      store.deleteSetting(pendingKey(row.id));
       store.afterCommit(() => {
         if (subscriber) this.ctx.hub.emit("session.outcome", { subscriber, snapshot });
         this.messages.wake();

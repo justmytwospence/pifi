@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type MessageDeliveryTransport, MessageService } from "../src/agents/messages.js";
 import {
   formatSessionOutcome,
+  noteSettle,
   SessionOutcomeService,
   subscribeToSession,
 } from "../src/agents/session-outcomes.js";
@@ -329,6 +330,40 @@ describe("session reply return", () => {
     h.settle();
     await h.flush();
     expect(h.notices()).toHaveLength(1);
+  });
+
+  it("returns a reply whose settle was projected before a coordinator restart", async () => {
+    const h = setup({ checks: ["pnpm test"], exits: [0] });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      gate: "checks",
+    });
+    // The coordinator projected the settle, then stopped before the reply was returned.
+    h.outcomes.stop();
+    noteSettle(h.store, {
+      session: h.store.sessions.require("child"),
+      previousRuntime: "running",
+      aborted: false,
+      lastAssistantText: "Done before the restart",
+      runText: "Done before the restart",
+      deliveryIds: [],
+    });
+    await h.flush();
+    expect(h.notices()).toHaveLength(0);
+    // The next start finds the noted settle, runs the gate and returns the reply once.
+    h.outcomes.start();
+    await h.flush();
+    h.outcomes.start();
+    await h.flush();
+    const replies = h.notices().filter((n) => n.recipient === "parent");
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.text).toContain("Done before the restart");
+    expect(replies[0]!.text).toContain("Checks: all 1 passed");
+    expect(
+      h.db.prepare("SELECT key FROM settings WHERE key LIKE 'sessionOutcome.pending:%'").all(),
+    ).toEqual([]);
   });
 
   it("keeps the reply for a starter that was archived meanwhile", async () => {
