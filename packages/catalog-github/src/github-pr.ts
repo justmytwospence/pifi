@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 import {
+  BranchHeads,
   CommitChecks,
   CreatedPullRequest,
+  type DirectBranchHeadsInput,
   type DirectCommitChecksInput,
   type DirectCreatePullRequestInput,
   type DirectPrLogsInput,
   type DirectPrMergeInput,
   type DirectPrViewInput,
+  type DirectRetargetPullRequestInput,
   GitHubCheck,
   type GitHubJobLog,
   GitHubLogs,
@@ -17,6 +20,7 @@ import {
   type GitHubThread,
   GitHubViewResult,
   type HostGitHub,
+  OpenPullRequests,
   PiFiError,
   type WorkspaceGitHub,
 } from "@pifi/protocol";
@@ -1294,4 +1298,142 @@ export async function commitChecks(
     failing,
     url,
   });
+}
+
+/** The tips of some branches: one aliased query, names passed as variables. */
+export async function branchHeads(
+  client: GitHubApiClient,
+  input: DirectBranchHeadsInput,
+): Promise<BranchHeads> {
+  const repository = GitHubRepository.parse(input.repository);
+  const branches: unknown = input.branches;
+  if (
+    !Array.isArray(branches) ||
+    branches.length > 50 ||
+    branches.some((b) => typeof b !== "string" || b.length < 1 || b.length > 255)
+  ) {
+    throw new PiFiError("invalid_request", "Invalid branch list");
+  }
+  if (branches.length === 0) return BranchHeads.parse({ heads: {} });
+  const [owner, name] = repository.split("/");
+  const vars: Record<string, string> = { owner, name };
+  const decls = ["$owner:String!", "$name:String!"];
+  const fields: string[] = [];
+  branches.forEach((branch: string, i) => {
+    vars[`b${i}`] = `refs/heads/${branch}`;
+    decls.push(`$b${i}:String!`);
+    fields.push(`b${i}: ref(qualifiedName:$b${i}){target{oid}}`);
+  });
+  const query = `query(${decls.join(",")}){repository(owner:$owner,name:$name){ ${fields.join(" ")} }}`;
+  const data = await client.graphql(query, vars);
+  const repo = data?.repository;
+  if (!repo) throw new PiFiError("not_found", "Repository not found");
+  const heads: Record<string, string | null> = {};
+  branches.forEach((branch: string, i) => {
+    const oid = repo[`b${i}`]?.target?.oid;
+    heads[branch] = typeof oid === "string" ? oid : null;
+  });
+  return BranchHeads.parse({ heads });
+}
+
+const MY_OPEN_PULL_REQUESTS_QUERY = `query($owner:String!,$name:String!){
+  viewer{ login }
+  repository(owner:$owner,name:$name){
+    pullRequests(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){
+      nodes{
+        number
+        title
+        url
+        isDraft
+        headRefName
+        headRefOid
+        baseRefName
+        author{ login }
+        headRepository{ nameWithOwner }
+        closingIssuesReferences(first:10){
+          nodes{ id number title url repository{ nameWithOwner } }
+        }
+      }
+    }
+  }
+}`;
+
+/** The connected account's open pull requests whose head is in the repository itself. */
+export async function myOpenPullRequests(
+  client: GitHubApiClient,
+  input: { repository: string },
+): Promise<OpenPullRequests> {
+  const repository = GitHubRepository.parse(input.repository);
+  const [owner, name] = repository.split("/");
+  const data = await client.graphql(MY_OPEN_PULL_REQUESTS_QUERY, { owner, name });
+  const login = data?.viewer?.login;
+  if (typeof login !== "string" || !login) {
+    throw new PiFiError("internal", "GitHub did not return the signed-in account");
+  }
+  if (!data?.repository) throw new PiFiError("not_found", "Repository not found");
+  const lower = repository.toLowerCase();
+  const nodes: any[] = Array.isArray(data.repository.pullRequests?.nodes)
+    ? data.repository.pullRequests.nodes
+    : [];
+  const items = nodes
+    .filter(
+      (n) =>
+        n &&
+        typeof n.author?.login === "string" &&
+        n.author.login.toLowerCase() === login.toLowerCase() &&
+        typeof n.headRepository?.nameWithOwner === "string" &&
+        n.headRepository.nameWithOwner.toLowerCase() === lower,
+    )
+    .map((n) => ({
+      number: n.number,
+      title: n.title,
+      url: n.url,
+      headRefName: n.headRefName,
+      headRefOid: n.headRefOid,
+      baseRefName: n.baseRefName,
+      isDraft: n.isDraft === true,
+      closes: (Array.isArray(n.closingIssuesReferences?.nodes)
+        ? n.closingIssuesReferences.nodes
+        : []
+      )
+        .filter(
+          (i: any) =>
+            i &&
+            typeof i.repository?.nameWithOwner === "string" &&
+            i.repository.nameWithOwner.toLowerCase() === lower,
+        )
+        .map((i: any) => ({ nodeId: i.id, number: i.number, title: i.title, url: i.url })),
+    }));
+  return OpenPullRequests.parse({ login, items });
+}
+
+/** Point an open pull request at another base branch. Never retried. */
+export async function retargetPullRequest(
+  client: GitHubApiClient,
+  input: DirectRetargetPullRequestInput,
+): Promise<{ base: string }> {
+  const repository = GitHubRepository.parse(input.repository);
+  const number = input.number;
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new PiFiError("invalid_request", "Invalid pull request number");
+  }
+  const base = typeof input.base === "string" ? input.base.trim() : "";
+  if (!base || base.length > 255) throw new PiFiError("invalid_request", "Invalid base branch");
+  const response = await client.restRaw(
+    `/repos/${repository}/pulls/${number}`,
+    { method: "PATCH", redirect: "error", body: JSON.stringify({ base }) },
+    { retryRateLimit: false },
+  );
+  if (response.ok) {
+    const updated = object(await response.json());
+    return { base: String(updated.base?.ref ?? base) };
+  }
+  if (response.status === 422) {
+    const messages = await restErrorMessages(response);
+    throw new PiFiError(
+      "invalid_request",
+      sanitizeMessage(new Error(messages[0] ?? "GitHub refused the new base branch")),
+    );
+  }
+  throw await buildApiError(response);
 }

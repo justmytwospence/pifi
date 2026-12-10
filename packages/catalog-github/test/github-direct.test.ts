@@ -16,10 +16,13 @@ import {
   syncIssues,
 } from "../src/github-issues.js";
 import {
+  branchHeads,
   commitChecks,
   createPullRequest,
   failedPullRequestLogs,
   mergePullRequest,
+  myOpenPullRequests,
+  retargetPullRequest,
   viewPullRequest,
 } from "../src/github-pr.js";
 
@@ -1117,5 +1120,101 @@ describe("pull request creation and commit checks", () => {
     expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("pending");
     c = mockClient(rollup([run("SUCCESS"), run("SKIPPED")])).client;
     expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("pass");
+  });
+});
+
+describe("branchHeads", () => {
+  it("sends names as variables and maps a missing ref to null", async () => {
+    const { client, calls } = mockClient(() =>
+      jsonResponse({ data: { repository: { b0: { target: { oid: HEAD_SHA } }, b1: null } } }),
+    );
+    const out = await branchHeads(client, {
+      repository: "acme/app",
+      branches: ["main", 'we"ird'],
+    });
+    expect(out).toEqual({ heads: { main: HEAD_SHA, 'we"ird': null } });
+    const body = JSON.parse(String(calls[0]?.init.body));
+    expect(body.variables).toMatchObject({
+      owner: "acme",
+      name: "app",
+      b0: "refs/heads/main",
+      b1: 'refs/heads/we"ird',
+    });
+    expect(body.query).not.toContain("we");
+  });
+
+  it("makes no request for an empty list", async () => {
+    const { client, calls } = mockClient(() => jsonResponse({}));
+    expect(await branchHeads(client, { repository: "acme/app", branches: [] })).toEqual({
+      heads: {},
+    });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("myOpenPullRequests", () => {
+  it("keeps the viewer's same-repository pull requests and maps closes", async () => {
+    const pr = (n: number, author: string, head: string) => ({
+      number: n,
+      title: `t${n}`,
+      url: `https://github.com/acme/app/pull/${n}`,
+      isDraft: false,
+      headRefName: `b${n}`,
+      headRefOid: HEAD_SHA,
+      baseRefName: "main",
+      author: { login: author },
+      headRepository: { nameWithOwner: head },
+      closingIssuesReferences: {
+        nodes: [
+          {
+            id: "I_1",
+            number: 5,
+            title: "x",
+            url: "u1",
+            repository: { nameWithOwner: "Acme/App" },
+          },
+          { id: "I_2", number: 6, title: "y", url: "u2", repository: { nameWithOwner: "o/other" } },
+        ],
+      },
+    });
+    const { client } = mockClient(() =>
+      jsonResponse({
+        data: {
+          viewer: { login: "Me" },
+          repository: {
+            pullRequests: {
+              nodes: [pr(1, "me", "acme/app"), pr(2, "someone", "acme/app"), pr(3, "me", "me/app")],
+            },
+          },
+        },
+      }),
+    );
+    const out = await myOpenPullRequests(client, { repository: "acme/app" });
+    expect(out.login).toBe("Me");
+    expect(out.items.map((i) => i.number)).toEqual([1]);
+    expect(out.items[0]?.closes).toEqual([{ nodeId: "I_1", number: 5, title: "x", url: "u1" }]);
+  });
+});
+
+describe("retargetPullRequest", () => {
+  it("sends the PATCH body and returns the new base", async () => {
+    const { client, calls } = mockClient(() => jsonResponse({ base: { ref: "dev" } }));
+    expect(
+      await retargetPullRequest(client, { repository: "acme/app", number: 7, base: "dev" }),
+    ).toEqual({
+      base: "dev",
+    });
+    expect(calls[0]?.url.pathname).toBe("/repos/acme/app/pulls/7");
+    expect(calls[0]?.init.method).toBe("PATCH");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ base: "dev" });
+  });
+
+  it("maps a 422 to invalid_request", async () => {
+    const { client } = mockClient(() =>
+      jsonResponse({ message: "Validation Failed", errors: [{ message: "Base is invalid" }] }, 422),
+    );
+    await expect(
+      retargetPullRequest(client, { repository: "acme/app", number: 7, base: "nope" }),
+    ).rejects.toSatisfy((e) => e instanceof PiFiError && e.code === "invalid_request");
   });
 });

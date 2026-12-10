@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   type AuthStart,
+  type BranchHeads,
   type CatalogAvailableInventory,
   type CatalogRepository,
   type CatalogSelection,
@@ -11,12 +12,14 @@ import {
   DEFAULT_GITHUB_AUTHORITY,
   type DeviceAuthPoll,
   type DeviceAuthStart,
+  type DirectBranchHeadsInput,
   type DirectCommitChecksInput,
   type DirectCreateLinkedBranchInput,
   type DirectCreatePullRequestInput,
   type DirectPrLogsInput,
   type DirectPrMergeInput,
   type DirectPrViewInput,
+  type DirectRetargetPullRequestInput,
   ErrorCode,
   GitAuthority,
   type GitHubLogs,
@@ -28,6 +31,7 @@ import {
   type IssueHostSyncRequest,
   type IssueSetStatusResult,
   type IssueSyncResult,
+  type OpenPullRequests,
   PiFiError,
   type RepoIssueRequest,
   type RepoIssueResult,
@@ -232,6 +236,18 @@ export class CatalogBridge implements RepositoryProvider {
   }
   commitChecks(id: string, input: DirectCommitChecksInput): Promise<CommitChecks> {
     return this.call("commitChecks", id, input);
+  }
+  branchHeads(id: string, input: DirectBranchHeadsInput): Promise<BranchHeads> {
+    return this.call("branchHeads", id, input);
+  }
+  myOpenPullRequests(id: string, input: { repository: string }): Promise<OpenPullRequests> {
+    return this.call("myOpenPullRequests", id, input);
+  }
+  retargetPullRequest(
+    id: string,
+    input: DirectRetargetPullRequestInput,
+  ): Promise<{ base: string }> {
+    return this.call("retargetPullRequest", id, input);
   }
   stop(): void {
     this.stopped = true;

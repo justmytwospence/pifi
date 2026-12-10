@@ -29,10 +29,13 @@ export {
   syncIssues,
 } from "./github-issues.js";
 export {
+  branchHeads,
   commitChecks,
   createPullRequest,
   failedPullRequestLogs,
   mergePullRequest,
+  myOpenPullRequests,
+  retargetPullRequest,
   viewPullRequest,
 } from "./github-pr.js";
 export { runCatalogWorker } from "./worker.js";

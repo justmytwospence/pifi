@@ -1,11 +1,14 @@
 import {
+  type BranchHeads,
   type CatalogAvailableInventory,
   type CatalogRepository,
   type CatalogSelection,
   type CommitChecks,
   type CreatedPullRequest,
+  type DirectBranchHeadsInput,
   type DirectCommitChecksInput,
   type DirectCreatePullRequestInput,
+  type DirectRetargetPullRequestInput,
   type GitHubLogs,
   type GitHubMergeResult,
   type GitHubViewResult,
@@ -15,6 +18,7 @@ import {
   type IssueHostSyncRequest,
   type IssueSetStatusResult,
   type IssueSyncResult,
+  type OpenPullRequests,
   PiFiError,
   type RepoIssueRequest,
   type RepoIssueResult,
@@ -97,6 +101,18 @@ export interface FakeRepositoryProviderHandlers {
     connectionId: string,
     input: DirectCommitChecksInput,
   ) => Promise<CommitChecks> | CommitChecks;
+  branchHeads?: (
+    connectionId: string,
+    input: DirectBranchHeadsInput,
+  ) => Promise<BranchHeads> | BranchHeads;
+  myOpenPullRequests?: (
+    connectionId: string,
+    input: { repository: string },
+  ) => Promise<OpenPullRequests> | OpenPullRequests;
+  retargetPullRequest?: (
+    connectionId: string,
+    input: DirectRetargetPullRequestInput,
+  ) => Promise<{ base: string }> | { base: string };
 }
 
 /** The catalog and Git's inspected origin use the same HTTPS identity. */
@@ -296,6 +312,31 @@ export class FakeRepositoryProvider {
   async commitChecks(connectionId: string, input: DirectCommitChecksInput): Promise<CommitChecks> {
     if (this.handlers.commitChecks) return this.handlers.commitChecks(connectionId, input);
     return { state: "none", total: 0, failing: 0, url: null };
+  }
+
+  async branchHeads(connectionId: string, input: DirectBranchHeadsInput): Promise<BranchHeads> {
+    if (this.handlers.branchHeads) return this.handlers.branchHeads(connectionId, input);
+    return { heads: Object.fromEntries(input.branches.map((b) => [b, null])) };
+  }
+
+  async myOpenPullRequests(
+    connectionId: string,
+    input: { repository: string },
+  ): Promise<OpenPullRequests> {
+    if (this.handlers.myOpenPullRequests) {
+      return this.handlers.myOpenPullRequests(connectionId, input);
+    }
+    return { login: this.account, items: [] };
+  }
+
+  async retargetPullRequest(
+    connectionId: string,
+    input: DirectRetargetPullRequestInput,
+  ): Promise<{ base: string }> {
+    if (this.handlers.retargetPullRequest) {
+      return this.handlers.retargetPullRequest(connectionId, input);
+    }
+    return { base: input.base };
   }
 }
 

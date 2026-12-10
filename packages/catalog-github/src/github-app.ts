@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import {
   type AuthStart,
+  type BranchHeads,
   type CatalogAvailableInventory,
   type CatalogAvailableOwner,
   type CatalogConnectionKind,
@@ -13,12 +14,14 @@ import {
   DEFAULT_GITHUB_AUTHORITY,
   type DeviceAuthPoll,
   type DeviceAuthStart,
+  type DirectBranchHeadsInput,
   type DirectCommitChecksInput,
   type DirectCreateLinkedBranchInput,
   type DirectCreatePullRequestInput,
   type DirectPrLogsInput,
   type DirectPrMergeInput,
   type DirectPrViewInput,
+  type DirectRetargetPullRequestInput,
   GitAuthority,
   GitHubLogs,
   type GitHubMergeResult,
@@ -31,6 +34,7 @@ import {
   type IssueHostSyncRequest,
   type IssueSetStatusResult,
   type IssueSyncResult,
+  type OpenPullRequests,
   parseRepoIdentity,
   type RepoIssueRequest,
   type RepoIssueResult,
@@ -54,10 +58,13 @@ import {
   syncIssues,
 } from "./github-issues.js";
 import {
+  branchHeads,
   commitChecks,
   createPullRequest,
   failedPullRequestLogs,
   mergePullRequest,
+  myOpenPullRequests,
+  retargetPullRequest,
   viewPullRequest,
 } from "./github-pr.js";
 
@@ -1082,5 +1089,23 @@ export class GitHubApp implements RepositoryProvider {
   async commitChecks(id: string, input: DirectCommitChecksInput): Promise<CommitChecks> {
     const { client } = await this.clientFor(id);
     return commitChecks(client, input);
+  }
+
+  async branchHeads(id: string, input: DirectBranchHeadsInput): Promise<BranchHeads> {
+    const { client } = await this.clientFor(id);
+    return branchHeads(client, input);
+  }
+
+  async myOpenPullRequests(id: string, input: { repository: string }): Promise<OpenPullRequests> {
+    const { client } = await this.clientFor(id);
+    return myOpenPullRequests(client, input);
+  }
+
+  async retargetPullRequest(
+    id: string,
+    input: DirectRetargetPullRequestInput,
+  ): Promise<{ base: string }> {
+    const { client } = await this.clientFor(id);
+    return retargetPullRequest(client, input);
   }
 }
