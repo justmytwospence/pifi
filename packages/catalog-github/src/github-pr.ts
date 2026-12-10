@@ -1325,7 +1325,11 @@ export async function commitChecks(
     totalCount >= checks.length
       ? totalCount
       : checks.length;
-  let failing = checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel").length;
+  // A cancelled run did not fail: a newer push to the branch cancels the runs of the commit
+  // before it, and GitHub then rolls that commit up as FAILURE.
+  let failing = checks.filter((c) => c.bucket === "fail").length;
+  const cancelled = checks.filter((c) => c.bucket === "cancel").length;
+  const superseded = failing === 0 && cancelled > 0 && checks.length >= total;
   const pending = checks.some((c) => c.bucket === "pending" || c.bucket === "unknown");
   // GitHub's rollup state covers every context, not only the first 100 read: trust it when it is
   // conclusive, and fall back to the contexts read otherwise.
@@ -1333,8 +1337,12 @@ export async function commitChecks(
   switch (rollup.state) {
     case "FAILURE":
     case "ERROR":
-      state = "fail";
-      failing = Math.max(failing, 1);
+      // Nothing failed and nothing more will come: there is nothing to wait for or to fix.
+      if (superseded) state = "none";
+      else {
+        state = "fail";
+        failing = Math.max(failing, 1);
+      }
       break;
     case "PENDING":
     case "EXPECTED":
@@ -1344,7 +1352,8 @@ export async function commitChecks(
       state = "pass";
       break;
     default:
-      state = failing > 0 ? "fail" : pending ? "pending" : total === 0 ? "none" : "pass";
+      state =
+        failing > 0 ? "fail" : pending ? "pending" : total === 0 || superseded ? "none" : "pass";
   }
   if (total === 0 && checks.length === 0 && state === "pass") state = "none";
   return CommitChecks.parse({ state, total, failing, url });

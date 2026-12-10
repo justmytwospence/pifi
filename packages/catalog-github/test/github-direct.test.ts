@@ -1165,6 +1165,28 @@ describe("pull request creation and commit checks", () => {
       total: 2,
     });
   });
+
+  it("does not count runs a newer push cancelled as failures", async () => {
+    const sha = HEAD_SHA;
+    // The commit before a new push: its runs were cancelled, and GitHub rolls it up as FAILURE.
+    let c = mockClient(
+      rollup([run("CANCELLED"), run("CANCELLED"), run("SUCCESS")], "FAILURE"),
+    ).client;
+    expect(await commitChecks(c, { repository: "acme/app", sha })).toMatchObject({
+      state: "none",
+      failing: 0,
+      total: 3,
+    });
+    // A real failure next to cancelled runs is still a failure, counted once.
+    c = mockClient(rollup([run("CANCELLED"), run("FAILURE")], "FAILURE")).client;
+    expect(await commitChecks(c, { repository: "acme/app", sha })).toMatchObject({
+      state: "fail",
+      failing: 1,
+    });
+    // Contexts that were not read may hold the failure: then it stays one.
+    c = mockClient(rollup([run("CANCELLED")], "FAILURE", 130)).client;
+    expect((await commitChecks(c, { repository: "acme/app", sha })).state).toBe("fail");
+  });
 });
 
 describe("branchHeads", () => {
