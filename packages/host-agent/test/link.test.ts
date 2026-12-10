@@ -707,6 +707,13 @@ describe("command router", () => {
     writeFileSync(`${created.path}/scratch.txt`, "wip\n");
     const status = await h.coord.ok({ type: "workspace.status", path: created.path, base: "main" });
     expect(status.git).toMatchObject({ dirty: true, changedFiles: 1 });
+    // A worktree removed under its sessions is missing, not a stale clean state.
+    const gone = await h.coord.command({
+      type: "workspace.status",
+      path: `${created.path}-removed`,
+      base: "main",
+    });
+    expect(gone).toMatchObject({ ok: false, error: { code: "not_found" } });
     const refused = await h.coord.command({
       type: "workspace.remove",
       path: created.path,

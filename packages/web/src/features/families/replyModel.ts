@@ -62,7 +62,10 @@ function checkCounts(c: { pass: number; fail: number; pending: number }): string
 /** The evidence chips that apply, in reading order; nothing is shown for what PiFi did not observe. */
 export function evidenceChips(evidence: SessionOutcomeSnapshot["evidence"]): ReplyChip[] {
   const chips: ReplyChip[] = [];
-  if (evidence.dirty === true) {
+  if (evidence.worktreeMissing === true) {
+    // Its git fields are the last known state of a worktree that is gone: not "clean".
+    chips.push({ key: "missing", text: "worktree missing", tone: "danger" });
+  } else if (evidence.dirty === true) {
     const n = evidence.changedFiles;
     chips.push({
       key: "dirty",

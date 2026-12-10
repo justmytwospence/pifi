@@ -1366,6 +1366,7 @@ export class HostHub {
       lastAssistantText?: string;
       watermark?: unknown;
       deliveryIds?: unknown;
+      endReason?: unknown;
     } | null;
     const completed = CompletedUsageWatermark.safeParse(settled?.watermark);
     const watermark =
@@ -1423,6 +1424,10 @@ export class HostHub {
         aborted: settled?.aborted ?? next.runtimeDetail === "aborted",
         lastAssistantText: settled?.lastAssistantText ?? next.lastAssistantText,
         ...(settled ? { runText: settled.lastAssistantText ?? null } : {}),
+        // Why the run ended, when it ended on a failure (newer hosts only).
+        ...(typeof settled?.endReason === "string" && settled.endReason
+          ? { endReason: settled.endReason.slice(0, 2000) }
+          : {}),
         // Only a host that reports deliveries says which messages a run took in.
         deliveryIds:
           settled && Array.isArray(settled.deliveryIds)

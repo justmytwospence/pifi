@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import {
   type ErrorBody,
   HostCommand,
@@ -587,6 +588,9 @@ export class CommandRouter {
       case "workspace.restore":
         return restoreBranch(c.path, c.branch, c.to);
       case "workspace.status":
+        // A worktree removed under its sessions is reported as missing, never as a stale state.
+        if (!existsSync(c.path))
+          throw new PiFiError("not_found", `The worktree ${c.path} no longer exists`);
         return { path: c.path, git: await worktreeStatus(c.path, c.base) };
       case "workspace.remove":
         return workspaces.remove(c.path, c.checkoutPath, c.base, c.force, c.deleteBranch === true);

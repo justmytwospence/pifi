@@ -29,6 +29,11 @@ export interface SessionSettled {
   runText?: string | null;
   /** PiFi message ids that entered this run; null when the host did not say. */
   deliveryIds?: string[] | null;
+  /**
+   * Why the run ended when it ended on a failure: its last tool error, or the provider's error
+   * or abort reason. Absent when it ended on a reply or the host did not say.
+   */
+  endReason?: string | null;
 }
 
 /**

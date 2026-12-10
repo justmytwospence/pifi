@@ -1,5 +1,11 @@
 // @module-tag slow
-import type { Session, SessionOutcomeSnapshot, SessionSubscriber, Workspace } from "@pifi/protocol";
+import {
+  PiFiError,
+  type Session,
+  type SessionOutcomeSnapshot,
+  type SessionSubscriber,
+  type Workspace,
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type MessageDeliveryTransport, MessageService } from "../src/agents/messages.js";
 import {
@@ -312,6 +318,72 @@ describe("session reply return", () => {
     expect(h.notices()[1]!.text).toContain("Outcome: Ended without replying");
     expect(h.notices()[1]!.text).toContain("The run ended without a reply.");
     expect(h.notices()[1]!.text).not.toContain("An older answer");
+  });
+
+  it("says why a run ended without a reply: its last tool error", async () => {
+    const h = setup();
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+    });
+    h.settle({
+      runText: null,
+      endReason: "bash failed: Policy binding changed or coordinator communication was lost.",
+    });
+    await h.flush();
+    const text = h.notices()[0]!.text!;
+    expect(text).toContain("Outcome: Ended without replying");
+    expect(text).toContain(
+      "Note: The run ended without a reply. The run ended on: bash failed: Policy binding changed",
+    );
+  });
+
+  it("carries an abort reason, and a cause noted before a restart", async () => {
+    const h = setup();
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+    });
+    h.outcomes.stop();
+    noteSettle(h.store, {
+      session: h.store.sessions.require("child"),
+      previousRuntime: "running",
+      aborted: true,
+      lastAssistantText: null,
+      runText: null,
+      endReason: "Aborted: Request was aborted",
+      deliveryIds: [],
+    });
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "stopped" });
+    h.outcomes.start();
+    await h.flush();
+    const text = h.notices()[0]!.text!;
+    expect(text).toContain("Outcome: Turn interrupted before it finished");
+    expect(text).toContain("Note: The run ended on: Aborted: Request was aborted");
+  });
+
+  it("reports a removed worktree as missing, not as its last known clean state", async () => {
+    const h = setup();
+    h.request.mockImplementation(async (_hostId: string, command: { type: string }) => {
+      if (command.type === "workspace.status")
+        throw new PiFiError("not_found", "The worktree no longer exists");
+      throw new Error(`unexpected ${command.type}`);
+    });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+    });
+    h.settle({ runText: null, endReason: "bash failed: Cannot verify workspace boundary" });
+    await h.flush();
+    const text = h.notices()[0]!.text!;
+    expect(text).toContain("Observed by PiFi: worktree missing (removed while the session ran)");
+    expect(text).not.toContain("clean tree");
+    expect(h.seen[0]!.snapshot.evidence.worktreeMissing).toBe(true);
+    // Archived as a rescan would, so the session shows its worktree is gone.
+    expect(h.store.workspaces.require("wsp_child").archivedAt).not.toBeNull();
   });
 
   it("fails the wait when the task never reached the new session", async () => {

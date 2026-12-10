@@ -168,6 +168,11 @@ export interface SettledInfo {
   lastAssistantText: string | null;
   /** PiFi message ids (`pifi-inbox` / `pifi-completion`) that entered this run. */
   deliveryIds: string[];
+  /**
+   * Why the run ended, when it ended on a failure rather than a reply: the last tool error with
+   * nothing after it (a blocked tool call ends the run), or the provider's error or abort reason.
+   */
+  endReason?: string | null;
 }
 
 export interface QueueState {
@@ -342,6 +347,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private readonly items = new Map<string, TranscriptItem>();
   private readonly partialToolOutput = new Map<string, string>();
   private runAssistantText: string | null = null;
+  /** See {@link SettledInfo.endReason}; reset when a run starts. */
+  private runEndReason: string | null = null;
   /** Delivery ids of PiFi messages since the last settle (one appended while idle joins the next run). */
   private runDeliveryIds: string[] = [];
   private _model: SessionModel | null = null;
@@ -767,7 +774,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       if (this.busy && !text.startsWith("/")) {
         throw new PiFiError("invalid_request", RUNNING_MESSAGE);
       }
-      if (!this.busy) this.runAssistantText = null;
+      if (!this.busy) {
+        this.runAssistantText = null;
+        this.runEndReason = null;
+      }
       // An RPC slash command can wait on a dialog (an answer that takes as long as a person
       // does), so it has no timeout; the terminal bridge answers at once.
       const timeoutMs = this.transport === "rpc" && text.startsWith("/") ? 0 : 60000;
@@ -1432,7 +1442,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     switch (ev.type) {
       case "agent_start":
         // A run not started through prompt() (e.g. an extension message) resets the run text here.
-        if (!this.busy) this.runAssistantText = null;
+        if (!this.busy) {
+          this.runAssistantText = null;
+          this.runEndReason = null;
+        }
         this.busy = true;
         this.setRuntime();
         break;
@@ -1445,7 +1458,14 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         this.setRuntime();
         const deliveryIds = this.runDeliveryIds;
         this.runDeliveryIds = [];
-        this.emit("settled", { aborted, lastAssistantText: this.runAssistantText, deliveryIds });
+        const endReason = this.runEndReason ?? (aborted ? "The run was aborted." : null);
+        this.runEndReason = null;
+        this.emit("settled", {
+          aborted,
+          lastAssistantText: this.runAssistantText,
+          deliveryIds,
+          ...(endReason ? { endReason } : {}),
+        });
         break;
       }
       case "message_start":
@@ -1546,6 +1566,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         this.partialToolOutput.delete(tool.data.toolCallId);
         tool.data.status = ev.isError ? "error" : "ok";
         tool.data.output = toolOutputText(ev.result);
+        // The run may end on this error (a blocked call ends it); anything after clears it.
+        this.runEndReason = ev.isError
+          ? `${tool.data.name} failed: ${tool.data.output.trim().slice(0, 1000) || "no output"}`
+          : null;
         const media = imageRefs(
           (ev.result as { content?: unknown } | undefined)?.content,
           this.opts.media,
@@ -1805,6 +1829,16 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     });
     this.lastAssistantBlocks = emittedBlocks.size > 0 ? emittedBlocks : null;
     if (texts.length > 0) this.runAssistantText = texts.join("\n");
+    const failedEnd = message.stopReason === "error" || message.stopReason === "aborted";
+    if (failedEnd) {
+      const why = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
+      this.runEndReason =
+        message.stopReason === "aborted"
+          ? `Aborted${why ? `: ${why.slice(0, 1000)}` : ""}`
+          : `Provider error: ${why.slice(0, 1000) || "unknown error"}`;
+    } else if (content.length > 0) {
+      this.runEndReason = null;
+    }
     const usage = message.usage;
     if (usage && typeof usage === "object") {
       const n = (v: unknown) => (typeof v === "number" ? v : 0);

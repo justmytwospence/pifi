@@ -128,6 +128,44 @@ describe("ManagedSession settled deliveries", () => {
     expect(settled.map((s) => s.deliveryIds)).toEqual([["msg_idle", "msg_run"], []]);
     expect(delivered).toEqual(["msg_idle", "msg_run"]);
   });
+
+  const toolEnd = (isError: boolean, text: string) => ({
+    type: "tool_execution_end",
+    toolCallId: `call-${text}`,
+    toolName: "bash",
+    isError,
+    result: { content: [{ type: "text", text }] },
+  });
+  const assistant = (message: Record<string, unknown>) => ({
+    type: "message_end",
+    message: { role: "assistant", content: [], ...message },
+  });
+
+  it("says why a run ended: on a tool error, a provider error or an abort, not after a reply", async () => {
+    const { session, proc } = await startSession();
+    const reasons: (string | null | undefined)[] = [];
+    session.on("settled", (info) => reasons.push(info.endReason));
+    // A blocked tool call ends the run on its error.
+    proc.emit("event", { type: "agent_start" });
+    proc.emit("event", toolEnd(true, "Cannot verify workspace boundary"));
+    proc.emit("event", { type: "agent_settled" });
+    // An error the run went on from is not why it ended.
+    proc.emit("event", { type: "agent_start" });
+    proc.emit("event", toolEnd(true, "first try failed"));
+    proc.emit("event", assistant({ content: [{ type: "text", text: "Done." }] }));
+    proc.emit("event", { type: "agent_settled" });
+    proc.emit("event", { type: "agent_start" });
+    proc.emit("event", assistant({ stopReason: "error", errorMessage: "overloaded" }));
+    proc.emit("event", { type: "agent_settled" });
+    proc.emit("event", { type: "agent_start" });
+    proc.emit("event", { type: "agent_settled", aborted: true });
+    expect(reasons).toEqual([
+      "bash failed: Cannot verify workspace boundary",
+      undefined,
+      "Provider error: overloaded",
+      "The run was aborted.",
+    ]);
+  });
 });
 
 describe("ManagedSession agent bridge contract", () => {

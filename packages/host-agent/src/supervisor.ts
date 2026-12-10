@@ -2947,6 +2947,7 @@ export class SessionSupervisor {
           aborted: info.aborted,
           lastAssistantText: info.lastAssistantText,
           deliveryIds,
+          ...(info.endReason ? { endReason: info.endReason } : {}),
           ...(stats ? { watermark } : {}),
         },
       }),

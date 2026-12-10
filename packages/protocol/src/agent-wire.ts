@@ -451,6 +451,8 @@ export const SessionOutcomeEvidence = z.object({
   /** The completion gate's last results; null when no gate ran. */
   checks: z.array(CheckResult).nullable(),
   gateRounds: z.number().int(),
+  /** Its worktree no longer exists (removed while it ran): the git fields are its last known state. */
+  worktreeMissing: z.boolean().optional(),
 });
 export type SessionOutcomeEvidence = z.infer<typeof SessionOutcomeEvidence>;
 /** Frozen once per subscription; every subscriber kind consumes the same snapshot. */

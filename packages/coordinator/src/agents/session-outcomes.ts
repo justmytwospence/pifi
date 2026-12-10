@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type CheckResult,
   ChecksResult,
+  PiFiError,
   type EventEnvelope,
   isInputAttentionReason,
   type Session,
@@ -97,6 +98,7 @@ interface PendingSettle {
   aborted: boolean;
   lastAssistantText: string | null;
   runText?: string | null;
+  endReason?: string | null;
 }
 
 function matches(row: SubscriptionRow, deliveryIds: readonly string[]): boolean {
@@ -124,6 +126,7 @@ export function noteSettle(store: Store, event: SessionSettled): void {
       aborted: event.aborted,
       lastAssistantText: event.lastAssistantText,
       ...(event.runText !== undefined ? { runText: event.runText } : {}),
+      ...(event.endReason ? { endReason: event.endReason } : {}),
     } satisfies PendingSettle);
   }
 }
@@ -147,7 +150,17 @@ function subscriberOf(row: SubscriptionRow): SessionSubscriber | null {
     : null;
 }
 
+/** Why a run ended, as the notice's note: its last tool error or the provider's reason. */
+function endNote(endReason: string | null | undefined): string | null {
+  return endReason ? `The run ended on: ${endReason}` : null;
+}
+
 function observed(e: SessionOutcomeEvidence): string {
+  if (e.worktreeMissing) {
+    return `worktree missing (removed while the session ran)${
+      e.unmerged ? "; it had commits not in its base when last seen" : ""
+    }`;
+  }
   if (e.dirty === null) return "branch state unknown";
   const parts = [
     e.dirty ? `uncommitted changes in ${e.changedFiles ?? "some"} files` : "clean tree",
@@ -303,12 +316,27 @@ export class SessionOutcomeService {
     const pending = this.ctx.store.getSetting<PendingSettle | null>(pendingKey(row.id), null);
     if (pending) {
       const text = pending.runText !== undefined ? pending.runText : pending.lastAssistantText;
-      if (pending.aborted) return this.resolve(row, "aborted", text, null, null);
+      if (pending.aborted)
+        return this.resolve(row, "aborted", text, endNote(pending.endReason), null);
       if (text !== null) {
         const note =
           row.gate === "checks" ? "Checks not run: the session ended before they could." : null;
-        return this.resolve(row, "replied", text, note, null);
+        return this.resolve(
+          row,
+          "replied",
+          text,
+          [note, endNote(pending.endReason)].filter(Boolean).join(" ") || null,
+          null,
+        );
       }
+      if (pending.endReason)
+        return this.resolve(
+          row,
+          "ended",
+          null,
+          `The run ended without a reply. ${endNote(pending.endReason)}`,
+          null,
+        );
     }
     if (session?.runtime === "failed" && !session.archivedAt) {
       return this.resolve(row, "failed", null, session.runtimeDetail, null);
@@ -338,8 +366,15 @@ export class SessionOutcomeService {
     // What this run said, not what the session last said: a run that failed at the provider
     // has no reply, and an earlier turn's answer must not be returned as one.
     const text = event.runText !== undefined ? event.runText : event.lastAssistantText;
+    const note = endNote(event.endReason);
     if (!event.aborted && event.runText === null) {
-      await this.resolve(row, "ended", null, "The run ended without a reply.", null);
+      await this.resolve(
+        row,
+        "ended",
+        null,
+        note ? `The run ended without a reply. ${note}` : "The run ended without a reply.",
+        null,
+      );
       return;
     }
     const outcome: SessionOutcomeKind = event.aborted ? "aborted" : "replied";
@@ -347,7 +382,7 @@ export class SessionOutcomeService {
       await this.gate(row, event);
       return;
     }
-    await this.resolve(row, outcome, text, null, null);
+    await this.resolve(row, outcome, text, note, null);
   }
 
   /** The completion gate: the project's checks must pass before the reply counts. */
@@ -421,11 +456,18 @@ export class SessionOutcomeService {
     const { store } = this.ctx;
     const session = store.sessions.get(row.session_id);
     const ws = session?.workspaceId ? store.workspaces.get(session.workspaceId) : undefined;
+    let worktreeMissing = !!ws?.archivedAt && ws.provenance !== "main";
     if (ws && !ws.archivedAt) {
       try {
         await refreshWorkspaceStatus(this.ctx, ws);
-      } catch {
-        // the last known state stands
+      } catch (err) {
+        // The host says the worktree is gone: archive it (as a rescan would) so the session
+        // shows it, and report it missing rather than as its last known state.
+        if (err instanceof PiFiError && err.code === "not_found" && ws.provenance !== "main") {
+          worktreeMissing = true;
+          store.archiveWorkspace(ws);
+        }
+        // otherwise the last known state stands
       }
     }
     store.tx(() => {
@@ -485,6 +527,7 @@ export class SessionOutcomeService {
             .sort(),
           checks,
           gateRounds: current.gate_rounds,
+          ...(worktreeMissing ? { worktreeMissing: true } : {}),
         },
       };
       let noticeId: string | null = null;

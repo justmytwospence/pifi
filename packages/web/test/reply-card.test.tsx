@@ -202,6 +202,10 @@ describe("reply model", () => {
       pullRequest: null,
     };
     expect(evidenceChips(clean).map((c) => c.text)).toEqual(["clean tree"]);
+    // A removed worktree's last known state is not reported as clean.
+    expect(evidenceChips({ ...clean, worktreeMissing: true }).map((c) => c.text)).toEqual([
+      "worktree missing",
+    ]);
     const gated = {
       ...clean,
       dirty: null,
