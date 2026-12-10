@@ -650,6 +650,7 @@ describe("automation items: protected paths", () => {
     expect(left).toMatchObject({ state: "pr_open", head: HEAD, blocked: { code: "fix_failed" } });
     expect(left.blocked!.message).toContain("Touches protected paths (.github/workflows/ci.yml)");
     expect(world.pushes).toHaveLength(1);
+    expect(commandsOf(h.host, "workspace.restore").at(-1)).toMatchObject({ to: HEAD });
   });
 
   it("does not publish an update of work that touches them", async () => {
@@ -929,6 +930,30 @@ describe("automation items: events and reactions", () => {
     expect(commandsOf(h.host, "workspace.rebase")).toHaveLength(before);
   });
 
+  it("puts back a fix on the pushed commit that is canceled, so no update publishes it", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 1);
+    world.checks = "fail";
+    await later(h);
+    const fixing = await untilItem(h, item.id, (i) => i.stage === "fix");
+    expect(fixing.restoreHead).toBe(HEAD);
+    // The agent committed something, then you cancel the fix.
+    world.head = sha("f");
+    await h.t.admin("POST", `/api/tasks/${item.taskId}/move`, { to: "canceled", confirm: true });
+    const left = await untilItem(h, item.id, (i) => i.blocked !== null);
+    expect(left).toMatchObject({
+      state: "pr_open",
+      head: HEAD,
+      restoreHead: null,
+      blocked: { code: "fix_failed" },
+    });
+    expect(commandsOf(h.host, "workspace.restore").at(-1)).toMatchObject({ to: HEAD });
+    expect(world.head).toBe(HEAD);
+    expect(world.pushes).toHaveLength(1);
+  });
+
   it("fixes red checks on the pushed commit, or flags them when told not to", async () => {
     const { h, world } = await setup();
     world.issues = [issue(1), issue(2)];
@@ -946,7 +971,7 @@ describe("automation items: events and reactions", () => {
     world.checks = "fail";
     await later(h);
     const fixing = await untilItem(h, one.id, (i) => i.stage === "fix");
-    expect(fixing).toMatchObject({ state: "running", fixes: 1, restoreHead: null });
+    expect(fixing).toMatchObject({ state: "running", fixes: 1, restoreHead: HEAD });
     expect(task(h, one.taskId!).objective).toContain("1 of 2 checks fail on commit");
     // A flaky failure is run again, and is not called passing before it has passed.
     expect(task(h, one.taskId!).objective).toContain("run the failed job again");

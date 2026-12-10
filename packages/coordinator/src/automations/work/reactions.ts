@@ -757,6 +757,9 @@ export class Reactions {
         state: "running",
         stage: "fix",
         resumeState: cur.resumeState ?? cur.state,
+        // A fix that does not make it is put back: after an update to before the update, else
+        // to what is published, so its commits are never published by a later update.
+        restoreHead: cur.restoreHead ?? (isPublished(cur) ? cur.head : null),
         fixes: cur.fixes + 1,
         hostId: place.hostId,
         pending: cur.pending.filter((p) => p.event !== "checks_failed"),
