@@ -12,6 +12,11 @@ import { builtinPolicyRules } from "./builtins.js";
 
 export type PolicyLaunchInput = {
   sessionId: string | null;
+  /**
+   * The session that started this one, when one did: its session-scope rules bind what it
+   * starts too, or starting a session would be a way out of them.
+   */
+  starterSessionId?: string | null;
   profileId: string;
   continuation: ContinuationPolicy;
 };
@@ -38,8 +43,9 @@ export function policyLaunchRequirement(
         (rule.scope === "server" ||
           (rule.scope === "profile" && rule.scopeId === input.profileId) ||
           (rule.scope === "session" &&
-            input.sessionId !== null &&
-            rule.scopeId === input.sessionId)),
+            rule.scopeId !== null &&
+            (rule.scopeId === input.sessionId ||
+              rule.scopeId === (input.starterSessionId ?? null)))),
     )
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const budgetAccountingRequired =
@@ -92,6 +98,13 @@ export function policyLaunchRequirement(
     ruleIds,
     policyStamp,
   };
+}
+
+/** The session whose session-scope rules also bind this one: the session that started it. */
+export function starterSessionId(session: {
+  startedBy?: { kind: string; sessionId?: string } | undefined;
+}): string | null {
+  return session.startedBy?.kind === "session" ? (session.startedBy.sessionId ?? null) : null;
 }
 
 /** Missing/uninitialized policies are unavailable, never an empty-rules exemption. */

@@ -72,6 +72,7 @@ import {
   type PolicyLaunchInput,
   type PolicyLaunchRequirement,
   policyLaunchRequirement,
+  starterSessionId,
 } from "./launch.js";
 
 /** Injectable evaluator for isolated service tests; production uses the bounded worker pool. */
@@ -802,12 +803,14 @@ export class PolicyService {
     if (Buffer.byteLength(json({ ...context, counters: {} })) > 65536)
       throw new PiFiError("invalid_request", "Policy input is too large to evaluate.");
     parse(PolicyContext, { ...context, counters: {} });
+    // A session's own rules also bind the sessions it starts.
+    const starter = starterSessionId(session);
     const rules = this.listRules().filter(
       (r) =>
         r.enabled &&
         r.phases.includes(context.phase) &&
         (r.scope === "server" ||
-          (r.scope === "session" && r.scopeId === session.id) ||
+          (r.scope === "session" && (r.scopeId === session.id || r.scopeId === starter)) ||
           (r.scope === "profile" && r.scopeId === session.profileSnapshot.id)),
     );
     if (rules.length > 128)
@@ -1004,7 +1007,12 @@ export class PolicyService {
     if (bridge.policyState !== "active")
       return { state: "defer", reason: "Waiting for policy enforcement to reconnect." };
     const requirement = policyLaunchRequirement(
-      { sessionId: session.id, profileId: session.profileSnapshot.id, continuation: run.limits },
+      {
+        sessionId: session.id,
+        starterSessionId: starterSessionId(session),
+        profileId: session.profileSnapshot.id,
+        continuation: run.limits,
+      },
       this.listRules(),
       this.store.getSetting("policySettings", { revision: 1 }).revision,
     );

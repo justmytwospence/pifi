@@ -25,6 +25,7 @@ import { buildOverview } from "./overseer/overview.js";
 import { OverseerService } from "./overseer/service.js";
 import { buildTime } from "./overseer/time.js";
 import type { PolicyOwner } from "./policies/contracts.js";
+import { starterSessionId } from "./policies/launch.js";
 import { PolicyService, type PolicyServiceOptions } from "./policies/service.js";
 import { ProjectCatalog, type RepositoryProvider } from "./project-catalog.js";
 import { type PushSender, PushService } from "./push.js";
@@ -148,6 +149,7 @@ export function installBuiltins(
     launchRequirement: (caller) =>
       policies.launchRequirement({
         sessionId: caller.id,
+        starterSessionId: starterSessionId(caller),
         profileId: caller.profileSnapshot.id,
         continuation: ctx.store.runForSession(caller)?.limits ?? { enabled: false },
       }),

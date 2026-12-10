@@ -158,6 +158,10 @@ describe("static policy launch predicate", () => {
       "other-profile",
     ]);
     expect(requirement([{ ...rule, enabled: false }]).required).toBe(false);
+    // A session started by ses_test launches under ses_test's rules too.
+    expect(
+      requirement(rules, { sessionId: "ses_child", starterSessionId: "ses_test" }).ruleIds,
+    ).toEqual(["profile", "session"]);
   });
 
   it("count/time-only continuation is exempt, token/USD caps always require accounting", () => {

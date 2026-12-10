@@ -15,7 +15,11 @@ import {
   type Workspace,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
-import { assertPolicyLaunchHost, currentPolicyLaunchRequirement } from "../policies/launch.js";
+import {
+  assertPolicyLaunchHost,
+  currentPolicyLaunchRequirement,
+  starterSessionId,
+} from "../policies/launch.js";
 import { getService } from "../services.js";
 import { requireWorkProject } from "../work-projects.js";
 import { predictedWorktreePath, recordCreatedWorkspace, worktreeDirOf } from "../workspaces.js";
@@ -149,6 +153,7 @@ export async function startOnHost(
   const run = ctx.store.runForSession(session);
   const computed = currentPolicyLaunchRequirement(ctx, {
     sessionId: session.id,
+    starterSessionId: starterSessionId(session),
     profileId: session.profileSnapshot.id,
     continuation: run?.limits ?? { enabled: false },
   });
@@ -353,6 +358,7 @@ export function createSession(
     hostId,
     currentPolicyLaunchRequirement(ctx, {
       sessionId,
+      starterSessionId: input.startedBy ? starterSessionId({ startedBy: input.startedBy }) : null,
       profileId: profile.id,
       continuation: { enabled: false },
     }),

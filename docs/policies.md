@@ -24,7 +24,7 @@ Tool-call identity deduplicates task and message creation, and completion notice
 
 ## Rules and approvals
 
-Settings > Policies manages and tests CEL rules at session, profile and server scope. Rules can return ALLOW, ASK or DENY and maintain bounded counters. Session rules are considered before profile and server rules; a session ALLOW can override a profile ASK, not a DENY or server ASK. Evaluation errors fail closed. The enforced phases are `tool_call` before a Pi tool and `request` for agent actions. Built-in guardrails cover destructive shell actions and continuation budgets; shell classification is conservative, not a complete security boundary.
+Settings > Policies manages and tests CEL rules at session, profile and server scope. Rules can return ALLOW, ASK or DENY and maintain bounded counters. A session's own rules also bind the sessions it starts with `pifi_start_session`, so starting a session is not a way around them (a run's token and cost budget is not yet shared with them). Session rules are considered before profile and server rules; a session ALLOW can override a profile ASK, not a DENY or server ASK. Evaluation errors fail closed. The enforced phases are `tool_call` before a Pi tool and `request` for agent actions. Built-in guardrails cover destructive shell actions and continuation budgets; shell classification is conservative, not a complete security boundary.
 
 ASK creates an interaction answered through the existing PiFi interaction flow. Pi shows the approval URL and waits. A grant is scoped to the root task (or session without a task), rule revision and normalized action fingerprint: it may apply to the matching action in a child, but is not blanket permission. Changes to a rule or action do not inherit that grant.
 

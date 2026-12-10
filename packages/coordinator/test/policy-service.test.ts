@@ -277,6 +277,37 @@ describe("policy migration and trusted runtime boundaries", () => {
     expect(await service.authorize(toolInput())).toEqual({ verdict: "ALLOW" });
   });
 
+  it("applies a session's own rules to the sessions it started", async () => {
+    store.putSession(
+      session({
+        id: "ses_parent",
+        nativeHandle: { sessionId: "native-parent", sessionFile: "/sessions/parent.jsonl" },
+      }),
+    );
+    await service.createRule({
+      scope: "session",
+      scopeId: "ses_parent",
+      priority: 0,
+      enabled: true,
+      phases: ["tool_call", "request"],
+      name: "parent-only",
+      expression: "parent-only",
+    });
+    behavior = (r) =>
+      r.name === "parent-only" ? { verdict: "DENY", reason: "parent says no" } : null;
+    // An unrelated session is not bound by it.
+    expect(await service.authorize(toolInput())).toEqual({ verdict: "ALLOW" });
+    // A session the parent started is: starting a session is no way out of its rules.
+    store.putSession({
+      ...store.sessions.require(owner.sessionId),
+      startedBy: { kind: "session", sessionId: "ses_parent" },
+    });
+    expect(await service.authorize(toolInput("call-child"))).toEqual({
+      verdict: "DENY",
+      reason: "parent says no",
+    });
+  });
+
   it("pins authenticated host attestations idempotently and rejects repinning", () => {
     service.bindBoundary(owner, boundary);
     expect(rows("policy_runtime_boundaries")).toHaveLength(1);
