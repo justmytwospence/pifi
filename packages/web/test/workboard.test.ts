@@ -251,6 +251,16 @@ describe("work board", () => {
         ]),
       ),
     ).toEqual({ label: "Conflicts with feat/a", title: "feat/a: y.ts" });
+    // A branch that only overlaps is not said to conflict.
+    expect(
+      overlapChipOf(
+        card([
+          { branch: "feat/a", files: ["y.ts"], conflicts: ["y.ts"] },
+          { branch: "feat/b", files: ["x.ts"], conflicts: null },
+          { branch: "feat/c", files: ["z.ts"], conflicts: ["z.ts"] },
+        ]),
+      )?.label,
+    ).toBe("Conflicts with feat/a, feat/c; overlaps feat/b");
   });
 
   it("shows a main checkout only when it has a session", () => {

@@ -394,15 +394,24 @@ export function canDrop(
 }
 
 /**
- * The card's overlap chip: branches that change the same files, or would conflict when merged
- * ("Conflicts with"). A pair predicted to merge cleanly is left out; null when nothing is left.
+ * The card's overlap chip: branches that would conflict when merged ("Conflicts with"), then
+ * branches that only change the same files ("overlaps"). A pair predicted to merge cleanly is left
+ * out; null when nothing is left.
  */
 export function overlapChipOf(card: BoardCard): { label: string; title: string } | null {
   const shown = (card.overlaps ?? []).filter((o) => o.conflicts?.length !== 0);
   if (shown.length === 0) return null;
-  const conflicts = shown.some((o) => !!o.conflicts?.length);
+  const names = (list: typeof shown) => list.map((o) => o.branch ?? "another branch").join(", ");
+  const conflicting = shown.filter((o) => !!o.conflicts?.length);
+  const overlapping = shown.filter((o) => !o.conflicts?.length);
+  const parts = [
+    ...(conflicting.length > 0 ? [`Conflicts with ${names(conflicting)}`] : []),
+    ...(overlapping.length > 0
+      ? [`${conflicting.length > 0 ? "overlaps" : "Overlaps"} ${names(overlapping)}`]
+      : []),
+  ];
   return {
-    label: `${conflicts ? "Conflicts with" : "Overlaps"} ${shown.map((o) => o.branch ?? "another branch").join(", ")}`,
+    label: parts.join("; "),
     title: shown
       .map(
         (o) =>
