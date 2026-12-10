@@ -110,4 +110,31 @@ test.describe("sessions that start sessions", () => {
     ).toBeVisible();
     await page.screenshot({ path: info.outputPath("board.png") });
   });
+
+  test("every inspector tab stays reachable when the strip is full", async ({ page, state }) => {
+    await family(page, state.sessions.long, state.sessions.question);
+    await page.goto(`/code/${state.sessions.long}`);
+    const inspector = page.getByTestId("inspector");
+    await expect(inspector).toBeVisible();
+    // The narrowest inspector, with the Sessions tab the last of a full strip.
+    const separator = page.getByRole("separator", { name: "Resize inspector" });
+    await separator.focus();
+    await page.keyboard.press("Home");
+    const list = inspector.getByRole("tablist", { name: "Inspector" });
+    const sessions = list.getByRole("tab", { name: "Sessions" });
+    await expect(sessions).toBeAttached();
+    expect(await list.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
+    // The strip says it goes on, and a wheel or trackpad over it moves it sideways.
+    await expect(list).toHaveAttribute("data-overflow-end", "true");
+    await list.hover();
+    await page.mouse.wheel(0, 400);
+    await expect(sessions).toBeInViewport({ ratio: 1 });
+    await expect(list).not.toHaveAttribute("data-overflow-end", "true");
+    await expect(list).toHaveAttribute("data-overflow-start", "true");
+    await sessions.click();
+    await expect(page.getByTestId("family-panel")).toBeVisible();
+    // Selecting a tab brings it into view whichever way it was chosen.
+    await list.getByRole("tab", { name: "Changes" }).click();
+    await expect(list.getByRole("tab", { name: "Changes" })).toBeInViewport({ ratio: 1 });
+  });
 });

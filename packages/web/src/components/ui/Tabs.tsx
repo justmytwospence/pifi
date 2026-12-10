@@ -35,6 +35,13 @@ export function panelId(prefix: string, id: string) {
   return `${prefix}-panel-${id}`;
 }
 
+/** Record on a scrolling list whether tabs lie beyond its start and its end. */
+function markOverflow(list: HTMLElement) {
+  const max = list.scrollWidth - list.clientWidth;
+  list.dataset.overflowStart = String(list.scrollLeft > 1);
+  list.dataset.overflowEnd = String(list.scrollLeft < max - 1);
+}
+
 /** WAI-ARIA tabs (automatic activation with arrow keys, Home, End). */
 export function Tabs({
   tabs,
@@ -64,6 +71,34 @@ export function Tabs({
         behavior: reduced ? "auto" : "smooth",
       });
   }, [value, scrollable]);
+  // A scrolling list shows which side has more tabs (a fade, `data-overflow-*`), and a vertical
+  // wheel or trackpad over it moves it sideways: its scrollbar is hidden, so without either a
+  // tab past the edge, such as an inspector's Sessions, could not be found by a pointer.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!scrollable || !list) return;
+    const measure = () => markOverflow(list);
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY) || e.ctrlKey) return;
+      const before = list.scrollLeft;
+      list.scrollLeft += e.deltaY;
+      if (list.scrollLeft !== before) e.preventDefault();
+    };
+    list.addEventListener("scroll", measure, { passive: true });
+    list.addEventListener("wheel", wheel, { passive: false });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(list);
+    for (const tab of list.children) ro?.observe(tab);
+    return () => {
+      list.removeEventListener("scroll", measure);
+      list.removeEventListener("wheel", wheel);
+      ro?.disconnect();
+    };
+  }, [scrollable]);
+  // Tabs come and go (a Sessions tab, a PR): measure again after each render.
+  useEffect(() => {
+    if (scrollable && listRef.current) markOverflow(listRef.current);
+  });
   const move = (dir: number | "first" | "last") => {
     const idx = enabled.findIndex((t) => t.id === value);
     const next =
@@ -93,6 +128,9 @@ export function Tabs({
         // Sideways only: a tab reaching past the list (below) would make it wobble up and down.
         scrollable &&
           "overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]",
+        // Fade the edge that has more tabs behind it.
+        scrollable &&
+          "[--fade-end:0px] [--fade-start:0px] [mask-image:linear-gradient(to_right,transparent,#000_var(--fade-start),#000_calc(100%-var(--fade-end)),transparent)] data-[overflow-end=true]:[--fade-end:1.5rem] data-[overflow-start=true]:[--fade-start:1.5rem]",
         className,
       )}
       onKeyDown={(e) => {
