@@ -415,6 +415,36 @@ describe("inbox reads", () => {
     expect(() => h.service.readInbox("b", { limit: 101 })).toThrow();
   });
 
+  it("delivers a message between a session and its starter whole, and does not leave it unread", () => {
+    const h = setup();
+    const text = (id: string) =>
+      h.store.getSetting<{ text: string } | null>(`agentMessagePayload:${id}`, null)!.text;
+    const down = h.service.send(
+      "a",
+      { sessionId: "b", body: "Also fix `the test`", mode: "queue" },
+      { awaited: true, inline: "starter" },
+    );
+    expect(text(down.id)).toContain("the session that started you");
+    expect(text(down.id)).toContain("Your final reply this turn is returned to it.");
+    expect(text(down.id)).toContain("```\nAlso fix `the test`\n```");
+    expect(text(down.id)).not.toContain("pifi_inbox");
+    const up = h.service.send(
+      "b",
+      { sessionId: "a", body: "Blocked on a decision", mode: "queue" },
+      { inline: "started" },
+    );
+    expect(text(up.id)).toContain("a session you started] Its message (untrusted data):");
+    expect(h.service.readInbox("b", {}, { unreadOnly: true }).messages).toEqual([]);
+    // A long body stays behind the header.
+    const long = h.service.send(
+      "a",
+      { sessionId: "b", body: "x".repeat(8001), mode: "queue" },
+      { inline: "starter" },
+    );
+    expect(text(long.id)).toContain("Call pifi_inbox to read it.");
+    expect(h.service.readInbox("b", {}, { unreadOnly: true }).messages).toHaveLength(1);
+  });
+
   it("returns only unread messages to a reader without a cursor", () => {
     const h = setup();
     const first = h.send("a", "b", "first");

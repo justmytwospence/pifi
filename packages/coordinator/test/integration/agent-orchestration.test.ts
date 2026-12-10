@@ -221,12 +221,16 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
             if (req.lastRole === "tool") {
               if (req.lastToolName === "pifi_start_session") return { text: "Started the child." };
               if (req.lastToolName === "pifi_send") return { text: "Sent the follow-up." };
-              if (req.lastToolName === "pifi_inbox") return { text: "FOLLOWUP_REPLY 43" };
               return { text: DONE_TEXT };
             }
             if (req.lastText.includes("[PiFi session reply "))
               return { text: "Parent saw the returned reply." };
-            if (req.lastText.includes("[PiFi message ")) return call("pifi_inbox", {});
+            // Its starter's message arrives whole: no inbox call is needed to act on it.
+            if (
+              req.lastText.includes("the session that started you") &&
+              req.lastText.includes("One more")
+            )
+              return { text: "FOLLOWUP_REPLY 43" };
             if (req.lastText.includes("CHILD_TASK")) return { text: "CHILD_REPLY 42" };
             if (req.lastText.includes("SPAWN_FORK"))
               return call("pifi_start_session", {
@@ -250,7 +254,11 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
       "the real tool started a child session",
     );
     childId = child.id;
-    expect(nativeToolResults(env, parent.id, "pifi_start_session")[0]).toMatchObject({
+    const started1 = await waitForValue(
+      () => nativeToolResults(env, parent.id, "pifi_start_session")[0],
+      "the tool result reached the parent's Pi",
+    );
+    expect(started1).toMatchObject({
       isError: false,
       details: { session: { id: child.id, branch: "spawn-child" } },
     });

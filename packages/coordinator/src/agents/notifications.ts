@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Run, Task } from "@pifi/protocol";
 import type { Store } from "../store.js";
-import { captureCompletionMessage, messageSenderTitle } from "./messages.js";
+import { captureCompletionMessage, fenceReply, messageSenderTitle } from "./messages.js";
 
 export type CompletionOutcome = "review" | "done" | "failed";
 
@@ -23,12 +23,7 @@ export interface TaskCompletionSnapshot {
   failure: Run["outcome"];
 }
 
-/** Choose a fence longer than every backtick run in the untrusted reply. */
-export function fenceReply(reply: string): string {
-  const longest = Math.max(2, ...Array.from(reply.matchAll(/`+/g), (match) => match[0].length));
-  const fence = "`".repeat(longest + 1);
-  return `${fence}\n${reply}\n${fence}`;
-}
+export { fenceReply };
 
 export function formatTaskCompletion(snapshot: TaskCompletionSnapshot): string {
   const outcome = { review: "Review", done: "Done", failed: "Failed" }[snapshot.outcome];

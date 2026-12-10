@@ -80,7 +80,11 @@ type StoredResult = { ok: true; result: unknown } | { ok: false; error: ErrorBod
 export interface AgentMessages {
   /** Validate/persist trusted human and causal IDs; never accept model-supplied ancestry. */
   recordContext(sessionId: string, context: AgentRequestFrame["context"]): void;
-  send(callerSessionId: string, args: SendAgentMessage, opts?: { awaited?: boolean }): AgentMessage;
+  send(
+    callerSessionId: string,
+    args: SendAgentMessage,
+    opts?: { awaited?: boolean; inline?: "starter" | "started" },
+  ): AgentMessage;
   /** The chain and depth of the message the session is acting on (depth -1: none). */
   causalFor(sessionId: string): { chainId: string | null; depth: number };
   /** Enforce the 120 KiB page limit and mark returned rows read atomically. */
@@ -854,7 +858,16 @@ export class AgentService {
       );
     }
     const awaited = supported && live && (input.awaitReply ?? own);
-    const message = this.options.messages.send(caller.id, input, { awaited });
+    // Between a session and the one that started it, the body goes in whole.
+    const inline = own
+      ? ("starter" as const)
+      : caller.startedBy?.kind === "session" && caller.startedBy.sessionId === target.id
+        ? ("started" as const)
+        : undefined;
+    const message = this.options.messages.send(caller.id, input, {
+      awaited,
+      ...(inline ? { inline } : {}),
+    });
     if (awaited) {
       this.options.replyReturn!.subscribe({
         sessionId: target.id,

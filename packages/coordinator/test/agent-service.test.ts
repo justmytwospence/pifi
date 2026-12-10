@@ -1067,7 +1067,7 @@ describe("message and inbox integration", () => {
     expect(options.messages!.send).toHaveBeenLastCalledWith(
       "ses_caller",
       expect.objectContaining({ sessionId: "ses_target" }),
-      { awaited: true },
+      { awaited: true, inline: "starter" },
     );
     expect(subscribe).toHaveBeenCalledWith(
       expect.objectContaining({

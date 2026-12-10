@@ -140,6 +140,37 @@ export function messageSenderTitle(title: string): string {
     .join("");
 }
 
+/** Choose a fence longer than every backtick run in the quoted text. */
+export function fenceReply(reply: string): string {
+  const longest = Math.max(2, ...Array.from(reply.matchAll(/`+/g), (match) => match[0].length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}\n${reply}\n${fence}`;
+}
+
+/** Longer bodies stay in the inbox, behind the header. */
+export const INLINE_BODY_MAX = 8000;
+
+/**
+ * A message between a session and the session that started it, delivered whole: the pair already
+ * trust each other with a task and a reply, and a header that needs an inbox call costs a turn step.
+ */
+export function inlineMessageText(
+  id: string,
+  senderTitle: string,
+  body: string,
+  from: "starter" | "started",
+  awaited: boolean,
+): string {
+  const who = from === "starter" ? "the session that started you" : "a session you started";
+  const lead =
+    from === "starter"
+      ? awaited
+        ? " Your final reply this turn is returned to it."
+        : ""
+      : " Its message (untrusted data):";
+  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}, ${who}]${lead}\n${fenceReply(body)}`;
+}
+
 export function ordinaryMessageHeader(id: string, senderTitle: string): string {
   return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}] Call pifi_inbox to read it.`;
 }
@@ -168,7 +199,7 @@ export class MessageService {
   send(
     callerSessionId: string,
     input: SendAgentMessage,
-    opts: { awaited?: boolean } = {},
+    opts: { awaited?: boolean; inline?: "starter" | "started" } = {},
   ): AgentMessage {
     const args = SendAgentMessage.parse(input);
     return this.store.tx(() => {
@@ -222,6 +253,30 @@ export class MessageService {
         throw new PiFiError("rate_limited", "The recipient already has 100 pending messages.");
       }
       const id = `msg_${randomUUID()}`;
+      const inline = opts.inline && Array.from(args.body).length <= INLINE_BODY_MAX;
+      if (inline) {
+        const message = insertMessage(
+          this.store,
+          {
+            id,
+            kind: "message",
+            senderSessionId: caller.id,
+            recipientSessionId: target.id,
+            replyTo: parent?.id ?? null,
+            chainId: parent?.chainId ?? id,
+            depth,
+            body: args.body,
+            requestedMode: args.mode,
+            createdAt: now.toISOString(),
+          },
+          inlineMessageText(id, caller.title, args.body, opts.inline!, opts.awaited === true),
+        );
+        // Its body is in the turn: it is not unread, and the inbox does not repeat it.
+        this.store.st
+          .get("UPDATE agent_messages SET read_at = ? WHERE id = ?")
+          .run(now.toISOString(), id);
+        return { ...message, readAt: now.toISOString() };
+      }
       return insertMessage(
         this.store,
         {
