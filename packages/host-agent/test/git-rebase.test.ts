@@ -182,6 +182,21 @@ describe("rebaseBranch", () => {
     expect(git(repo.path, ["status", "--porcelain"])).toBe("");
   });
 
+  it("reports the fast-forwarded head on a conflict", async () => {
+    await pushBranch(repo.path, "7-fix");
+    const mine = head();
+    commit("b.txt", "b\n");
+    const ahead = head();
+    await pushBranch(repo.path, "7-fix");
+    git(repo.path, ["reset", "-q", "--hard", mine]);
+    advanceMain("a.txt", "from main\n");
+    const res = await rebaseBranch(repo.path, "7-fix", "main");
+    expect(res.status).toBe("conflict");
+    expect(res.before).toBe(mine);
+    expect(head()).toBe(ahead);
+    expect(res.head).toBe(ahead);
+  });
+
   it("reports a dirty tree without touching it", async () => {
     writeFileSync(join(repo.path, "b.txt"), "b\n");
     const res = await rebaseBranch(repo.path, "7-fix", "main");

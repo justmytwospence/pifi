@@ -1559,7 +1559,7 @@ async function isAncestor(path: string, ancestor: string, descendant: string): P
  * Bring a clean worktree's branch up to date with `origin/<onto>`: fetch, fast-forward to the
  * remote branch when it only moved ahead, then rebase. `upstream` is the base commit the branch
  * was last built on, for a base that was itself rewritten (`git rebase --onto`). A conflict aborts
- * and leaves the branch as it was.
+ * the rebase and reports the branch's head (the remote branch's, when it fast-forwarded).
  */
 export async function rebaseBranch(
   path: string,
@@ -1648,7 +1648,9 @@ export async function rebaseBranch(
       .filter(Boolean)
       .slice(0, 200);
     await runGit(path, ["rebase", "--abort"], { allowFail: true });
-    return { ...result, status: "conflict", head: before, files, landed: false };
+    // HEAD is back where the rebase started, which a fast-forward above may have moved.
+    const head = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
+    return { ...result, status: "conflict", head, files, landed: false };
   }
   const head = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
   return { ...result, status: "rebased", head, landed: await landed() };
