@@ -24,6 +24,15 @@ export interface MessageCausalContext {
   causalMessageId: string | null;
 }
 
+/**
+ * The stored context also keeps the deepest message the session acted on since its last human
+ * input: a message on a new chain (an overlap notice, a gate request) must not reset the hop
+ * budget, or two sessions could keep exchanging turns without a human.
+ */
+interface StoredCausalContext extends MessageCausalContext {
+  depth?: number;
+}
+
 export interface MessagePayload {
   deliveryId: string;
   kind: AgentMessage["kind"];
@@ -220,14 +229,15 @@ export class MessageService {
           "The recipient must be live or resumable and writable.",
         );
       }
-      const causalId = this.context(caller.id).causalMessageId;
+      const context = this.context(caller.id);
+      const causalId = context.causalMessageId;
       const causal = causalId ? this.requireCausalMessage(caller.id, causalId) : undefined;
       const parentId = args.replyTo ?? causalId;
       const parent = parentId ? this.requireCausalMessage(caller.id, parentId) : undefined;
       if (causal && parent && causal.chainId !== parent.chainId) {
         throw new PiFiError("conflict", "A reply cannot substitute another causal message chain.");
       }
-      const depth = causal || parent ? Math.max(causal?.depth ?? -1, parent?.depth ?? -1) + 1 : 0;
+      const depth = Math.max(causal?.depth ?? -1, parent?.depth ?? -1, context.depth ?? -1) + 1;
       if (depth > 4) {
         throw new PiFiError(
           "invalid_request",
@@ -300,11 +310,13 @@ export class MessageService {
 
   /** The chain and depth of the message this session is acting on, or none (depth -1). */
   causalFor(sessionId: string): { chainId: string | null; depth: number } {
-    const id = this.context(sessionId).causalMessageId;
+    const context = this.context(sessionId);
+    const id = context.causalMessageId;
     const message = id ? this.get(id) : undefined;
-    return message
-      ? { chainId: message.chainId, depth: message.depth }
-      : { chainId: null, depth: -1 };
+    return {
+      chainId: message?.chainId ?? null,
+      depth: Math.max(message?.depth ?? -1, context.depth ?? -1),
+    };
   }
 
   /** For captureTaskCompletion's outer transaction; bypasses ordinary rate/pending limits. */
@@ -336,10 +348,17 @@ export class MessageService {
         prior && (!incoming || (prior.chainId === incoming.chainId && prior.depth > incoming.depth))
           ? prior.id
           : (incoming?.id ?? null);
+      // Only human input resets the hop budget: switching to a shallower chain keeps it.
+      const depth = Math.max(
+        sameHuman ? (previous.depth ?? -1) : -1,
+        prior?.depth ?? -1,
+        incoming?.depth ?? -1,
+      );
       this.store.setSetting(this.contextKey(sessionId), {
         humanInputId: context.humanInputId,
         causalMessageId,
-      } satisfies MessageCausalContext);
+        depth,
+      } satisfies StoredCausalContext);
     });
   }
 
@@ -580,7 +599,7 @@ export class MessageService {
     return message;
   }
 
-  private context(sessionId: string): MessageCausalContext {
+  private context(sessionId: string): StoredCausalContext {
     return this.store.getSetting(this.contextKey(sessionId), {
       humanInputId: null,
       causalMessageId: null,

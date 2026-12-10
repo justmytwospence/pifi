@@ -376,6 +376,23 @@ describe("causal context", () => {
     expect(root).toMatchObject({ depth: 0, chainId: root.id });
   });
 
+  it("keeps the hop budget when an automated message starts a new chain", () => {
+    const h = setup();
+    let message = h.send();
+    for (let depth = 1; depth <= 4; depth++) {
+      message = h.send(message.recipientSessionId, message.senderSessionId, "reply", message.id);
+    }
+    h.service.recordContext("b", { humanInputId: "human", causalMessageId: message.id });
+    // An overlap notice or gate request arrives at depth 0 on a chain of its own.
+    const notice = h.completion("notice");
+    h.service.recordContext("b", { humanInputId: "human", causalMessageId: notice.id });
+    expect(h.service.causalFor("b")).toEqual({ chainId: notice.chainId, depth: 4 });
+    expect(() => h.send("b", "a")).toThrow("Reply limit reached");
+    expect(() => h.send("b", "a", "reply", notice.id)).toThrow("Reply limit reached");
+    h.service.recordContext("b", { humanInputId: "next-human", causalMessageId: notice.id });
+    expect(h.send("b", "a")).toMatchObject({ replyTo: notice.id, depth: 1 });
+  });
+
   it("rejects substitution of another chain until a real human reset", () => {
     const h = setup();
     const original = h.send();
