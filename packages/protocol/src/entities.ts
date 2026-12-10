@@ -206,6 +206,14 @@ export const GitState = z.object({
     .string()
     .regex(/^[0-9a-f]{40}$/)
     .optional(),
+  /**
+   * Where HEAD left its base: the merge base of HEAD and the base it was measured against.
+   * Absent without a base, when they share no history, and from older hosts.
+   */
+  mergeBase: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .optional(),
 });
 export type GitState = z.infer<typeof GitState>;
 

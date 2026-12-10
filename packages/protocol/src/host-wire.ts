@@ -290,6 +290,12 @@ export const HostCommand = z.discriminatedUnion("type", [
       .string()
       .regex(/^[0-9a-f]{40}$/)
       .optional(),
+    /**
+     * `workspace.rebase.v1`: the first publish of a new branch. The push is refused when the
+     * remote already has a branch of that name (a lease that expects no ref), so an existing
+     * branch is never extended. Not combined with `lease`.
+     */
+    absent: z.boolean().optional(),
   }),
   /**
    * `workspace.rebase.v1`: bring a clean worktree's branch up to date with its base `onto`:
