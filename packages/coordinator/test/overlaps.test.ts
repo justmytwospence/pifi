@@ -19,9 +19,19 @@ let conflicts: Record<string, string[]>;
 /** What the host reports for a workspace's git state right now; absent: the host cannot say. */
 let status: Record<string, { head: string; dirty: boolean }>;
 
+/** Changed paths; `new <- old` is a rename. */
 const diff = (paths: string[]): DiffResult => ({
   base: "main",
-  files: paths.map((path) => ({ path, oldPath: null, added: 1, deleted: 0, status: "modified" })),
+  files: paths.map((p) => {
+    const [path, oldPath = null] = p.split(" <- ");
+    return {
+      path: path!,
+      oldPath,
+      added: 1,
+      deleted: 0,
+      status: oldPath ? ("renamed" as const) : ("modified" as const),
+    };
+  }),
   patch: null,
 });
 
@@ -431,6 +441,23 @@ describe("overlap notices", () => {
       }
       expect(notices()).toHaveLength(2);
       expect(texts().at(-1)).toContain("[PiFi overlap notice]");
+    });
+
+    it("predicts conflicts that share no path: a rename against a delete, a file against a folder", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      heads("a", "b");
+      conflicts[`${head("a")}|${head("b")}`] = ["x.ts", "y.ts"];
+      files.wa = ["y.ts <- x.ts", "lib/util.ts"];
+      files.wb = ["x.ts", "lib"];
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(listOverlaps(t.c.store, ["project"])).toMatchObject([
+        { files: ["lib", "lib/util.ts", "x.ts"], conflicts: ["x.ts", "y.ts"] },
+      ]);
+      expect(conflictRequests()).toHaveLength(1);
+      expect(texts()[0]).toContain("[PiFi conflict notice]");
     });
 
     it("stays quiet for a pair that merges cleanly", async () => {

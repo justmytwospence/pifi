@@ -60,6 +60,18 @@ function fresh(store: Store, workspaceId: string): WorkspaceFiles | null {
   return store.now().getTime() - Date.parse(entry.at) <= FILES_TTL_MS ? entry : null;
 }
 
+/** The directories above a path (`a/b/c.ts`: `a`, `a/b`). */
+function ancestorsOf(path: string): string[] {
+  const dirs: string[] = [];
+  for (let i = path.indexOf("/"); i > 0; i = path.indexOf("/", i + 1)) dirs.push(path.slice(0, i));
+  return dirs;
+}
+
+/** Every directory that holds one of the files. */
+function dirsOf(files: readonly string[]): Set<string> {
+  return new Set(files.flatMap(ancestorsOf));
+}
+
 interface Pair {
   key: string;
   projectId: string;
@@ -88,13 +100,24 @@ function pairsOf(store: Store, projectId: string): Pair[] {
     const ea = entries.get(a.id);
     if (!ea) continue;
     const inA = new Set(ea.files);
+    const dirsA = dirsOf(ea.files);
     for (let j = i + 1; j < workspaces.length; j++) {
       const b = workspaces[j]!;
       const eb = entries.get(b.id);
       // Files measured against different bases (a stacked branch, a host whose default lags)
       // count different commits as each branch's own: their intersection means nothing.
       if (!eb || eb.base !== ea.base) continue;
-      const files = eb.files.filter((f) => inA.has(f)).sort();
+      // The same path, or a file on one side where the other has a directory (both sides' paths).
+      const inB = new Set(eb.files);
+      const dirsB = dirsOf(eb.files);
+      const clashes = (f: string, files: Set<string>, dirs: Set<string>) =>
+        files.has(f) || dirs.has(f) || ancestorsOf(f).some((d) => files.has(d));
+      const files = [
+        ...new Set([
+          ...eb.files.filter((f) => clashes(f, inA, dirsA)),
+          ...ea.files.filter((f) => clashes(f, inB, dirsB)),
+        ]),
+      ].sort();
       if (files.length === 0) continue;
       const key = `${a.id}|${b.id}`;
       const predicted = store.getSetting<PairConflicts | null>(conflictsKey(key), null);
@@ -215,14 +238,18 @@ export class OverlapService {
       file: null,
     });
     const diff = DiffResult.parse(raw);
-    if (diff.files.length > MAX_STORED_FILES) {
+    // A rename touches its old path too: another branch editing or deleting it conflicts.
+    const paths = [
+      ...new Set(diff.files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))),
+    ];
+    if (paths.length > MAX_STORED_FILES) {
       store.deleteSetting(filesKey(ws.id));
       this.notify(ws.projectId);
       return;
     }
     const entry: WorkspaceFiles = {
       head: ws.git.head ?? null,
-      files: diff.files.map((f) => f.path).slice(0, MAX_STORED_FILES),
+      files: paths,
       at: store.nowIso(),
       base,
     };
