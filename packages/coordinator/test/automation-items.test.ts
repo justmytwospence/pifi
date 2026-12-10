@@ -343,9 +343,10 @@ describe("automation items", () => {
     const occ = h.t.c.store.occurrences.require(item.occurrenceId!);
     expect(occ).toMatchObject({ key: `item:${item.id}:1`, taskId: t.id });
     const start = commandsOf(h.host, "dispatch.start")[0]!;
+    // It starts from what the remote has: unpushed commits on the local base are not its own.
     expect("createFrom" in start.workspace && start.workspace.createFrom).toMatchObject({
       branch: "7-issue-7",
-      base: "main",
+      base: "origin/main",
     });
     expect(h.t.c.store.getIssueWork(h.project.id, "I_7")).toMatchObject({
       branch: "7-issue-7",

@@ -830,7 +830,9 @@ export class AutomationEngine {
       }
       const { task, occurrenceId } = core.createItemTask(a, cur, spec, {
         hostId,
-        workspace: { mode: "new_worktree", branch, base: parent?.branch ?? base },
+        // New work starts from what the remote has: commits that exist only on the local base
+        // (your unpushed work) are not the item's to publish.
+        workspace: { mode: "new_worktree", branch, base: parent?.branch ?? `origin/${base}` },
       });
       core.putItem(cur, {
         state: "running",
