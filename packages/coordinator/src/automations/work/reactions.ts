@@ -1,4 +1,5 @@
 import {
+  type Automation,
   type AutomationItem,
   automationWork,
   BranchHeads,
@@ -78,7 +79,11 @@ export class Reactions {
   /** The remote head of a published item's branch, as last seen. */
   private remote = new Map<string, string>();
 
-  constructor(private readonly core: ItemCore) {}
+  constructor(
+    private readonly core: ItemCore,
+    /** Why an agent stage on standing work cannot start now under the automation's limits. */
+    private readonly hooks: { pace(a: Automation): string | null },
+  ) {}
 
   private get ctx() {
     return this.core.ctx;
@@ -348,8 +353,9 @@ export class Reactions {
     const settled = store.getSetting<Settled | null>(settledKey(item.id), null);
     if (settled) {
       if (settled.tip === tip && settled.head === item.head) return item;
+      // (The fix count is not reset here: a branch whose checks stay red is not fixed again
+      // for every move of its base.)
       store.deleteSetting(settledKey(item.id));
-      item = this.core.putItem(item, { fixes: 0 });
     }
     return this.addPending(item, "base_moved");
   }
@@ -463,7 +469,7 @@ export class Reactions {
       });
       return;
     }
-    const busy = core.occupied(item);
+    const busy = core.occupied(item) ?? this.hooks.pace(a);
     if (busy) return this.waiting(item.id, ev.event, busy);
     const c = item.checks;
     void this.startFix(item.id, {
@@ -619,6 +625,14 @@ export class Reactions {
       const failing = ChecksResult.parse(raw).results.filter((r) => r.exitCode !== 0);
       if (failing.length > 0) {
         const fixes = this.item(itemId).fixes;
+        const full = this.hooks.pace(a);
+        if (automationWork(a).reactions.checksFailed === "fix" && fixes < MAX_FIXES && full) {
+          // The fix would take a slot that is not free: the update is put back and tried again
+          // at the project's pace.
+          await restore();
+          settle({ pending: item.pending, refreshedAt: store.nowIso() });
+          return this.waiting(itemId, "base_moved", `Its checks fail after the update: ${full}`);
+        }
         if (automationWork(a).reactions.checksFailed === "fix" && fixes < MAX_FIXES) {
           // The fix stage takes over the rewritten branch; it is put back if the fix fails.
           settle({ restoreHead: git.head });

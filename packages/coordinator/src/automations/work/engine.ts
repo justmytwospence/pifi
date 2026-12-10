@@ -92,7 +92,9 @@ export class AutomationEngine {
     this.core = new ItemCore(ctx);
     this.core.onChange = () => this.scheduleAdmit();
     this.selecting = new Selecting(this.core);
-    this.reactions = new Reactions(this.core);
+    this.reactions = new Reactions(this.core, {
+      pace: (a) => this.pace(a, true)?.message ?? null,
+    });
     this.delivery = new Delivery(this.core, this.reactions);
   }
 
@@ -446,6 +448,13 @@ export class AutomationEngine {
       return;
     }
     if (stage === "implement") {
+      // Implementing takes a slot like starting does: without one it waits in the queue,
+      // with your go-ahead kept.
+      const stop = this.pace(a, true);
+      if (stop) {
+        core.putItem(item, { state: "queued", gateStage: "implement", waitReason: stop });
+        return;
+      }
       const project = store.projects.require(item.projectId);
       const task = store.tasks.require(item.taskId ?? "");
       const step = RECIPES.get(automationWork(a).recipe.kind)?.onReview(
@@ -458,7 +467,13 @@ export class AutomationEngine {
         return;
       }
       store.tx(() => {
-        core.putItem(item, { state: "running", stage: step.spec.stage, note: null });
+        core.putItem(item, {
+          state: "running",
+          stage: step.spec.stage,
+          gateStage: null,
+          waitReason: null,
+          note: null,
+        });
         core.readyTask(task, step.spec);
       });
       getService(this.ctx, "dispatcher")?.schedule();
@@ -538,11 +553,15 @@ export class AutomationEngine {
   }
 
   /** The first limit that stops this automation from starting another item, if any. */
-  private pace(a: Automation): { code: AutomationWaitCode; message: string } | null {
+  private pace(
+    a: Automation,
+    /** A later agent stage of work that already started: the slot and cost limits only. */
+    followUp = false,
+  ): { code: AutomationWaitCode; message: string } | null {
     const { store } = this.ctx;
     const l = automationWork(a).limits;
     const now = store.now();
-    if (l.activeHours && !insideHours(now, l.activeHours)) {
+    if (!followUp && l.activeHours && !insideHours(now, l.activeHours)) {
       return { code: "outside_hours", message: `Starts at ${l.activeHours.start}` };
     }
     const mine = store.automationItems.list("automation_id = ?", [a.id]);
@@ -558,13 +577,13 @@ export class AutomationEngine {
     const dayAgo = now.getTime() - DAY_MS;
     // Work that was taken over as it stood was not started by this automation.
     const today = mine.filter((i) => i.taskId && i.startedAt && Date.parse(i.startedAt) >= dayAgo);
-    if (l.maxStartsPerDay !== null && today.length >= l.maxStartsPerDay) {
+    if (!followUp && l.maxStartsPerDay !== null && today.length >= l.maxStartsPerDay) {
       return {
         code: "daily_cap",
         message: `Today's limit of ${l.maxStartsPerDay} starts was reached`,
       };
     }
-    if (l.maxAwaitingReview !== null) {
+    if (!followUp && l.maxAwaitingReview !== null) {
       const waiting = mine.filter(
         (i) =>
           AWAITING.includes(i.state) && i.taskId && store.tasks.get(i.taskId)?.state === "review",
@@ -574,7 +593,11 @@ export class AutomationEngine {
       }
     }
     if (l.maxCostUsdPerDay !== null) {
-      const cost = today.reduce((s, i) => s + (i.costUsd ?? 0), 0);
+      // Everything that ran in the last day counts, also a fix on work started before it. (A
+      // run that reports no cost counts as nothing: the limit needs cost data to mean anything.)
+      const cost = mine
+        .filter((i) => i.taskId && Date.parse(i.updatedAt) >= dayAgo)
+        .reduce((s, i) => s + (i.costUsd ?? 0), 0);
       if (cost >= l.maxCostUsdPerDay) {
         return { code: "cost_cap", message: "Today's cost limit was reached" };
       }
@@ -601,6 +624,13 @@ export class AutomationEngine {
         for (const ref of i.proposal?.combine ?? []) proposed.set(`issue:${ref.nodeId}`, i.title);
       }
       for (const q of queued) {
+        if (q.gateStage === "implement" && q.taskId) {
+          // A plan you let go ahead while every slot was taken: it goes on when one is free.
+          await this.proceed(q, "implement").catch((err) =>
+            this.ctx.log.warn({ err: String(err), itemId: q.id }, "automation implement failed"),
+          );
+          continue;
+        }
         const into = proposed.get(q.key);
         if (into) {
           const message = `Proposed as part of "${into.slice(0, 80)}"`;

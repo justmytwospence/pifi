@@ -692,6 +692,52 @@ describe("automation items: the project's limit is read when it matters", () => 
   });
 });
 
+describe("automation items: later stages keep to the limits", () => {
+  it("has a fix and a confirmed plan wait for a free slot", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h, { gates: { implement: "ask" }, limits: { maxConcurrent: 1 } });
+    // One published item, then a second that keeps the only slot busy.
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    await untilRun(h, one.taskId!, "running");
+    review(h, one.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    const [d1] = await decisions(h);
+    await answer(h, d1!.id, { choice: "continue" });
+    await untilItem(h, one.id, (i) => i.stage === "implement" && i.state === "running");
+    review(h, one.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    await untilItem(h, one.id, (i) => i.state === "pr_open");
+    world.issues.push(issue(2), issue(3));
+    await later(h, 16 * MIN);
+    const two = byNumber(h, a.id, 2)!;
+    const three = byNumber(h, a.id, 3)!;
+    await untilRun(h, two.taskId!, "running");
+    // Its plan is ready and waits for you: the slot goes to the next item.
+    review(h, two.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    await untilItem(h, three.id, (i) => i.state === "running");
+    // You let the plan go ahead while the slot is taken: it waits, with your go-ahead kept.
+    const d2 = (await decisions(h)).find((d) => d.requester.id === two.id)!;
+    await answer(h, d2.id, { choice: "continue" });
+    await untilItem(h, two.id, (i) => i.state === "queued");
+    expect(itemOf(h, two.id)).toMatchObject({
+      gateStage: "implement",
+      waitReason: { code: "concurrency" },
+    });
+    // The published item's checks fail: the fix waits for a slot too.
+    world.checks = "fail";
+    await later(h);
+    expect(itemOf(h, one.id)).toMatchObject({
+      state: "pr_open",
+      pending: [{ event: "checks_failed", message: "Waiting for a free slot" }],
+    });
+    // The slot frees: the confirmed plan is implemented on its own task, not asked again.
+    await untilRun(h, itemOf(h, three.id).taskId!, "running");
+    review(h, itemOf(h, three.id).taskId!, "Nothing\nPIFI_OUTCOME: no_change");
+    const implementing = await untilItem(h, two.id, (i) => i.state === "running");
+    expect(implementing).toMatchObject({ stage: "implement", gateStage: null, taskId: two.taskId });
+  });
+});
+
 describe("automation items: protected paths", () => {
   it("checks what a fix adds before pushing it, and puts the branch back", async () => {
     const { h, world } = await setup();
