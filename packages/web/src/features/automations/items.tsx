@@ -245,7 +245,12 @@ const PENDING_LABEL: Record<AutomationItem["pending"][number]["event"], string> 
 /** An issue item still at its plan can take another not yet started issue into it. */
 function canCombine(item: ListItem): boolean {
   if (item.subject.kind !== "issue") return false;
-  if (item.state === "queued" || item.state === "held" || item.state === "gated") return true;
+  if (item.state === "queued" || item.state === "held") return true;
+  // A gate before publishing, an update or a fix is past its plan.
+  if (item.state === "gated")
+    return (
+      item.gateStage === "prompt" || item.gateStage === "assess" || item.gateStage === "implement"
+    );
   return (
     (item.state === "running" || item.state === "prepared") &&
     (item.stage === null || item.stage === "assess")

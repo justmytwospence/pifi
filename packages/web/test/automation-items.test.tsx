@@ -553,6 +553,36 @@ describe("ItemList work that stays open", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   });
 
+  it("offers Combine with… on a gated item only while it is at its plan", () => {
+    fetcher.mockResolvedValue(Response.json({ decisions: [] }));
+    const issueItem = (id: string, n: number, patch: Partial<AutomationItemView> = {}) =>
+      item(id, {
+        title: `Issue ${n}`,
+        subject: { kind: "issue", ...issue(n, `Issue ${n}`), also: [] },
+        ...patch,
+      });
+    show(
+      <ItemList
+        items={[
+          issueItem("plan", 1, { state: "gated", stage: "assess", gateStage: "implement" }),
+          issueItem("deliver", 2, {
+            state: "gated",
+            stage: "implement",
+            gateStage: "deliver",
+            taskId: "t2",
+          }),
+          issueItem("refresh", 3, { state: "gated", stage: "deliver", gateStage: "refresh" }),
+          issueItem("fix", 4, { state: "gated", stage: "deliver", gateStage: "fix" }),
+          issueItem("free", 5, { state: "queued" }),
+        ]}
+      />,
+    );
+    const offered = screen
+      .getAllByRole("button", { name: "Combine with…" })
+      .map((b) => b.closest("article")?.querySelector("a")?.textContent);
+    expect(offered).toEqual(["#1 Issue 1", "#5 Issue 5"]);
+  });
+
   it("hides Combine with… when there is nothing to combine with", () => {
     fetcher.mockResolvedValue(Response.json({ decisions: [] }));
     show(
