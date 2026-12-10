@@ -1005,10 +1005,21 @@ describe("message and inbox integration", () => {
     const request = frame({ method: "inbox.read", args: {} });
     const first = await service.handle("hst_test", request);
     expect(await service.handle("hst_test", request)).toEqual(first);
-    expect(options.messages!.readInbox).toHaveBeenCalledExactlyOnceWith("ses_caller", {
-      after: 0,
-      limit: 20,
-    });
+    // No cursor: the tool asks for what the session has not read yet.
+    expect(options.messages!.readInbox).toHaveBeenCalledExactlyOnceWith(
+      "ses_caller",
+      { limit: 20 },
+      { unreadOnly: true },
+    );
+    await service.handle(
+      "hst_test",
+      frame({ toolCallId: "page", method: "inbox.read", args: { after: 3 } }),
+    );
+    expect(options.messages!.readInbox).toHaveBeenLastCalledWith(
+      "ses_caller",
+      { after: 3, limit: 20 },
+      { unreadOnly: false },
+    );
   });
 
   it.each([

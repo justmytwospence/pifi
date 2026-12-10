@@ -292,13 +292,16 @@ export class MessageService {
   readInbox(
     callerSessionId: string,
     input: Partial<ReadAgentInbox> = {},
-    options: { markRead?: boolean } = {},
+    options: { markRead?: boolean; unreadOnly?: boolean } = {},
   ): AgentInbox {
-    const args = ReadAgentInbox.parse(input);
+    const parsed = ReadAgentInbox.parse(input);
+    const args = { ...parsed, after: parsed.after ?? 0 };
+    // The agent's default view: a long-lived session must not page from its first message on.
+    const unread = options.unreadOnly === true ? "AND read_at IS NULL" : "";
     return this.store.tx(() => {
       this.store.sessions.require(callerSessionId);
       const rows = this.store.st
-        .get(`SELECT * FROM agent_messages WHERE recipient_session_id = ? AND seq > ?
+        .get(`SELECT * FROM agent_messages WHERE recipient_session_id = ? AND seq > ? ${unread}
           ORDER BY seq LIMIT ?`)
         .all(callerSessionId, args.after, args.limit + 1) as unknown as MessageRow[];
       const page: AgentInbox = { messages: [], nextAfter: args.after, hasMore: false };

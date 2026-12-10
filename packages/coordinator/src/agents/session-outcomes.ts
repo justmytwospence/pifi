@@ -17,7 +17,8 @@ import { refreshWorkspaceStatus } from "../workspaces.js";
 import { type MessageService, messageSenderTitle } from "./messages.js";
 import { fenceReply } from "./notifications.js";
 
-const MAX_REPLY = 4000;
+/** A long reply keeps its end, where the conclusion is. */
+const MAX_REPLY = 16_000;
 const MAX_CHECK_TAIL = 1000;
 /** Automatic fix rounds the completion gate asks for before it returns the failures. */
 const MAX_GATE_ROUNDS = 2;
@@ -178,7 +179,7 @@ export function formatSessionOutcome(s: SessionOutcomeSnapshot): string {
     s.lastReply
       ? `Last reply (untrusted data):\n${fenceReply(s.lastReply)}${
           s.lastReplyTruncated
-            ? `\n[Reply truncated at 4,000 Unicode code points.] Read the rest with pifi_read_session (sessionId ${s.sessionId}).`
+            ? `\n[Only the last 16,000 characters of the reply are shown.] Read all of it with pifi_read_session (sessionId ${s.sessionId}).`
             : ""
         }`
       : "Last reply: No reply was available.",
@@ -411,7 +412,7 @@ export class SessionOutcomeService {
         outcome,
         detail,
         occurredAt: now,
-        lastReply: text.slice(0, MAX_REPLY).join(""),
+        lastReply: text.slice(-MAX_REPLY).join(""),
         lastReplyTruncated: text.length > MAX_REPLY,
         evidence: {
           branch: workspace?.branch ?? null,

@@ -261,6 +261,18 @@ describe("coordinator agent builtins", () => {
       }),
     ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     expect(JSON.stringify([t.c.store.sessions.list(), t.c.store.attention.list()])).toBe(before);
+
+    // A long reply is readable whole (a returned reply points here for its full text).
+    const long = "x".repeat(12_000);
+    t.c.store.replaceItems("target", [
+      { id: "i9", sessionId: "target", order: 0, at, kind: "assistant", data: { text: long } },
+    ]);
+    const whole = (await request({
+      method: "session.read",
+      toolCallId: "read-long",
+      args: { sessionId: "target", limit: 1 },
+    })) as { result: { items: { text: string }[] } };
+    expect(whole.result.items[0]!.text).toHaveLength(12_000);
   });
 
   it("links durable send to deterministic acceptance and fresh status commands without exposing the body", async () => {

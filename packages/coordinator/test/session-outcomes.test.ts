@@ -428,7 +428,8 @@ describe("session reply return", () => {
       },
     });
     expect(text).toContain("Observed by PiFi: branch state unknown");
-    expect(text).toContain("Read the rest with pifi_read_session (sessionId child)");
+    expect(text).toContain("Only the last 16,000 characters");
+    expect(text).toContain("pifi_read_session (sessionId child)");
   });
 
   describe("completion gate", () => {

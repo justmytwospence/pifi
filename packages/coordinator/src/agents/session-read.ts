@@ -7,6 +7,8 @@ import type {
 import type { Store } from "../store.js";
 
 const ITEM_CHARS = 2_000;
+/** A reply is what a reader comes for (a returned reply points here for its full text). */
+const ASSISTANT_CHARS = 16_000;
 const EXCERPT_BYTES = 32 * 1024;
 const TOOL_OUTPUT_CHARS = 300;
 const SCAN_ITEMS = 400;
@@ -14,7 +16,10 @@ const SCAN_ITEMS = 400;
 type Entry = AgentSessionExcerpt["items"][number];
 
 function entryOf(item: TranscriptItem): Entry | null {
-  if (item.kind === "user" || item.kind === "assistant") {
+  if (item.kind === "assistant") {
+    return { kind: item.kind, text: item.data.text.slice(0, ASSISTANT_CHARS), at: item.at };
+  }
+  if (item.kind === "user") {
     return { kind: item.kind, text: item.data.text.slice(0, ITEM_CHARS), at: item.at };
   }
   if (item.kind === "tool") {
@@ -56,6 +61,15 @@ export function readSessionExcerpt(
     bytes += Buffer.byteLength(JSON.stringify(entry));
     if (bytes > EXCERPT_BYTES) {
       truncated = true;
+      // Never return nothing: the newest entry alone is cut to fit.
+      if (kept.length === 0) {
+        kept.push({
+          ...entry,
+          text: Buffer.from(entry.text)
+            .subarray(0, EXCERPT_BYTES - 1024)
+            .toString(),
+        });
+      }
       break;
     }
     kept.push(entry);

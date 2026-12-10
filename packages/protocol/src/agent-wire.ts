@@ -83,7 +83,8 @@ export const SendAgentMessage = z.object({
 });
 export type SendAgentMessage = z.infer<typeof SendAgentMessage>;
 export const ReadAgentInbox = z.object({
-  after: z.number().int().nonnegative().default(0),
+  /** Page through everything after this seq. Omitted (the agent tool): only what is unread. */
+  after: z.number().int().nonnegative().optional(),
   limit: z.number().int().min(1).max(100).default(20),
 });
 export type ReadAgentInbox = z.infer<typeof ReadAgentInbox>;

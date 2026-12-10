@@ -81,7 +81,11 @@ export interface AgentMessages {
   /** The chain and depth of the message the session is acting on (depth -1: none). */
   causalFor(sessionId: string): { chainId: string | null; depth: number };
   /** Enforce the 120 KiB page limit and mark returned rows read atomically. */
-  readInbox(callerSessionId: string, args: ReadAgentInbox): AgentInbox;
+  readInbox(
+    callerSessionId: string,
+    args: ReadAgentInbox,
+    opts?: { unreadOnly?: boolean },
+  ): AgentInbox;
   /** Wake delivery only; must not wait for the recipient or launch/resume it. */
   wake(): void;
 }
@@ -812,8 +816,13 @@ export class AgentService {
     if (!this.options.messages) {
       throw new PiFiError("unsupported_capability", "Agent messages are not installed");
     }
-    if (method === "inbox.read")
-      return this.options.messages.readInbox(caller.id, args as ReadAgentInbox);
+    if (method === "inbox.read") {
+      const page = args as ReadAgentInbox;
+      // Without a cursor the tool returns what the session has not read yet.
+      return this.options.messages.readInbox(caller.id, page, {
+        unreadOnly: page.after === undefined,
+      });
+    }
     const input = args as SendAgentMessage;
     const target = this.store.sessions.require(input.sessionId);
     const own = target.startedBy?.kind === "session" && target.startedBy.sessionId === caller.id;

@@ -257,7 +257,7 @@ const tools = [
     args: { sessionId: "target", body: "Hello", mode: "queue" },
     normalized: { mode: "queue", body: "Hello", sessionId: "target" },
   },
-  { method: "inbox.read", args: {}, normalized: { limit: 20, after: 0 } },
+  { method: "inbox.read", args: {}, normalized: { limit: 20 } },
 ] as const;
 
 describe("D.9 restricted receipt lookup and replay", () => {

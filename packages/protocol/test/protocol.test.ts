@@ -187,7 +187,7 @@ describe("agent wire", () => {
     expect(SendAgentMessage.safeParse({ sessionId: "s", body: "", mode: "steer" }).success).toBe(
       false,
     );
-    expect(ReadAgentInbox.parse({})).toEqual({ after: 0, limit: 20 });
+    expect(ReadAgentInbox.parse({})).toEqual({ limit: 20 });
   });
   it("parses success and error replies", () => {
     expect(

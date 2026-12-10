@@ -104,7 +104,7 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
     expect(schemas.pifi_inbox).toEqual({
       type: "object",
       properties: {
-        after: { type: "integer", minimum: 0, default: 0 },
+        after: { type: "integer", minimum: 0 },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
       },
       additionalProperties: false,

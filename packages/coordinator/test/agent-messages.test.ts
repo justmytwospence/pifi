@@ -415,6 +415,23 @@ describe("inbox reads", () => {
     expect(() => h.service.readInbox("b", { limit: 101 })).toThrow();
   });
 
+  it("returns only unread messages to a reader without a cursor", () => {
+    const h = setup();
+    const first = h.send("a", "b", "first");
+    h.send("a", "b", "second");
+    expect(h.service.readInbox("b", { limit: 1 }, { unreadOnly: true }).messages).toMatchObject([
+      { id: first.id },
+    ]);
+    const third = h.send("a", "b", "third");
+    // The read one is skipped; the rest come oldest first, and then nothing is left.
+    const rest = h.service.readInbox("b", {}, { unreadOnly: true }).messages;
+    expect(rest.map((m) => m.body)).toEqual(["second", "third"]);
+    expect(rest.at(-1)!.id).toBe(third.id);
+    expect(h.service.readInbox("b", {}, { unreadOnly: true }).messages).toEqual([]);
+    // A cursor still pages through everything.
+    expect(h.service.readInbox("b", { after: 0 }).messages).toHaveLength(3);
+  });
+
   it("bounds UTF-8 serialized page bytes and advances only over returned records", () => {
     const h = setup();
     for (let i = 0; i < 5; i++) h.send("a", "b", "界".repeat(16_000));
