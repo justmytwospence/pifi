@@ -990,6 +990,21 @@ describe("automation items: events and reactions", () => {
     expect(commandsOf(h.host, "workspace.restore")).toHaveLength(1);
   });
 
+  it("ends nothing and moves no task while dispatch is paused", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.prState = "MERGED";
+    await later(h, 16 * MIN);
+    expect(itemOf(h, item.id).state).toBe("pr_open");
+    expect(task(h, item.taskId!).state).toBe("review");
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: false });
+    await later(h, 16 * MIN);
+    expect(itemOf(h, item.id).state).toBe("merged");
+  });
+
   it("ignores another pull request on a branch of the same name", async () => {
     const { h, world } = await setup();
     world.issues = [issue(9)];

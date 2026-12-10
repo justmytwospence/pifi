@@ -150,6 +150,8 @@ export class Reactions {
       }
       if (Object.keys(patch).length) item = core.putItem(item, patch);
     }
+    // What follows reads the provider and can end items and move tasks: not in a paused copy.
+    if (store.dispatchPaused) return;
     const repo = core.repository(store.projects.get(item.projectId));
     if (!repo) return;
     const pushedAt = store.getSetting<string | null>(checkedKey(item.id, "pushedAt"), null);
