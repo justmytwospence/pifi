@@ -196,8 +196,9 @@ const RETRY_GAP_MS = 20 * 3_600_000;
 
 /**
  * Whether a key may get a new attempt: `retry` when its latest attempt ended at least 20 hours ago;
- * `never` once something merged or was found to need no change; `blocked` when two attempts failed
- * or were rejected since `retryAfter` (when Spencer last allowed another attempt); else `wait`.
+ * `never` once something merged, was accepted or was found to need no change; `blocked` when two
+ * attempts failed or were rejected. Both count only since `retryAfter` (when Spencer last allowed
+ * another attempt). Else `wait`.
  */
 export function mayRetry(
   attempts: { state: AutomationItemState; endedAt: string | null }[],
@@ -205,8 +206,13 @@ export function mayRetry(
   retryAfter: string | null,
 ): "retry" | "wait" | "blocked" | "never" {
   if (attempts.length === 0) return "retry";
-  if (attempts.some((a) => a.state === "merged" || a.state === "no_change")) return "never";
   const since = retryAfter ? Date.parse(retryAfter) : Number.NEGATIVE_INFINITY;
+  const finished = attempts.some(
+    (a) =>
+      (a.state === "merged" || a.state === "accepted" || a.state === "no_change") &&
+      (a.endedAt === null || Date.parse(a.endedAt) >= since),
+  );
+  if (finished) return "never";
   const bad = attempts.filter(
     (a) =>
       (a.state === "rejected" || a.state === "failed") &&

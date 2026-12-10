@@ -202,4 +202,13 @@ describe("retry", () => {
     expect(mayRetry(two, now, null)).toBe("blocked");
     expect(mayRetry(two, now, "2026-12-03T00:00:00Z")).toBe("retry");
   });
+
+  it("finished work is not tried again until you allow it", () => {
+    for (const state of ["merged", "accepted", "no_change"] as const) {
+      const done = [{ state, endedAt: "2026-12-01T00:00:00Z" }];
+      expect(mayRetry(done, now, null)).toBe("never");
+      expect(mayRetry(done, now, "2026-11-30T00:00:00Z")).toBe("never");
+      expect(mayRetry(done, now, "2026-12-02T00:00:00Z")).toBe("retry");
+    }
+  });
 });

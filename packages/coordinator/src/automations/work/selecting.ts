@@ -34,7 +34,7 @@ import { type Candidate, type Firing, type OpenItem, SOURCES } from "./sources.j
 type Hold = { code: AutomationHoldCode; message: string };
 
 /** Holds that stay until you lift them, whatever the source says later. */
-const STICKY: AutomationHoldCode[] = ["backlog", "retry_blocked"];
+const STICKY: AutomationHoldCode[] = ["backlog", "retry_blocked", "skipped"];
 const KEY_PREFIX: Record<string, string> = { issues: "issue:", branches: "branch:" };
 
 const overlaps = (a: string[], b: string[]) => a.some((k) => b.includes(k));
@@ -426,7 +426,11 @@ export class Selecting {
             store.now(),
             store.getSetting<string | null>(retryKey(a.id, c.key), null),
           );
-          if (decision === "never" || decision === "wait") continue;
+          if (decision === "wait") continue;
+          if (decision === "never") {
+            // Shown, so that you can allow another attempt.
+            hold = { code: "retry_blocked", message: "Was finished, or needed no change, before" };
+          }
           if (decision === "blocked") {
             hold = { code: "retry_blocked", message: "Earlier attempts at this did not land" };
           }
@@ -523,12 +527,16 @@ export class Selecting {
     if (a && this.watched(a).length > 0) void this.poll(a.id);
   }
 
-  /** Start work that was already there when its automation started. */
+  /** Start work that was already there when its automation started, or that you skipped. */
   releaseItem(id: string): AutomationItem {
     const { store } = this.ctx;
     const item = store.automationItems.require(id);
-    if (item.state !== "held" || item.hold?.code !== "backlog") {
-      throw new PiFiError("invalid_request", "Only work held from before can be released");
+    const code = item.hold?.code;
+    if (item.state !== "held" || (code !== "backlog" && code !== "skipped")) {
+      throw new PiFiError(
+        "invalid_request",
+        "Only work held from before, or skipped at its start, can be released",
+      );
     }
     const next = store.tx(() => {
       for (const kind of Object.keys(KEY_PREFIX)) {

@@ -3,9 +3,8 @@ import type { AutomationItem, HostCommand, OpenPullRequest, SyncedIssue } from "
 import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/index.js";
-import { putTaskState, saveRun } from "../src/tasks/common.js";
 import { until } from "./helpers.js";
-import { cleanupHarness, type Harness, setupHarness, task, untilRun } from "./task-helpers.js";
+import { cleanupHarness, type Harness, setupHarness } from "./task-helpers.js";
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -190,33 +189,6 @@ const items = (h: Harness, id: string) =>
 const itemOf = (h: Harness, id: string) => h.t.c.store.automationItems.require(id);
 const byNumber = (h: Harness, id: string, n: number) =>
   items(h, id).find((i) => i.subject.kind === "issue" && i.subject.number === n);
-
-async function untilItem(h: Harness, id: string, pred: (i: AutomationItem) => boolean) {
-  try {
-    await until(() => pred(itemOf(h, id)), 5000);
-  } catch (err) {
-    throw new Error(`${String(err)}: ${JSON.stringify(itemOf(h, id), null, 1)}`);
-  }
-  return itemOf(h, id);
-}
-
-/** Finish the task's current run under automation and put it in Review with a reply. */
-function review(h: Harness, taskId: string, text: string) {
-  const { store } = h.t.c;
-  const ctx = h.t.c.ctx;
-  store.tx(() => {
-    const t = store.tasks.require(taskId);
-    const session = store.sessions.require(t.sessionId!);
-    store.putSession({ ...session, runtime: "idle", lastAssistantText: text });
-    const run = store.runs.require(t.currentRunId!);
-    saveRun(ctx, run, {
-      state: "succeeded",
-      controlMode: "automation",
-      outcome: { kind: "review", summary: "Ready for review" },
-    });
-    putTaskState(ctx, store.tasks.require(taskId), "review", { blocked: null });
-  });
-}
 
 /** A tick later than every watch interval. */
 async function later(h: Harness, ms = 6 * MIN) {
@@ -427,5 +399,58 @@ describe("selecting: target projects", () => {
     await later(h, 16 * MIN);
     expect(store.automationItems.get(one.id)).toBeUndefined();
     expect(items(h, a.id).filter((i) => i.projectId === app.id)).toEqual([]);
+  });
+});
+
+describe("selecting: earlier attempts", () => {
+  it("shows an issue that needed no change before as held, and allows another attempt", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1)];
+    const a = await automation(h, { deliver: "commit" });
+    await engine(h).tick();
+    // Its first attempt ended with nothing to change (skipped, or found done).
+    const first = byNumber(h, a.id, 1)!;
+    const { store } = h.t.c;
+    store.automationItems.upsert({ ...first, state: "no_change", endedAt: store.nowIso() });
+    await later(h, 3 * 24 * 60 * MIN);
+    const held = items(h, a.id).find((i) => i.id !== first.id)!;
+    expect(held).toMatchObject({
+      key: "issue:I_1",
+      attempt: 2,
+      state: "held",
+      hold: { code: "retry_blocked", message: "Was finished, or needed no change, before" },
+    });
+    // It stays one held item over later polls.
+    await later(h, 16 * MIN);
+    expect(items(h, a.id)).toHaveLength(2);
+    const r = await h.t.admin("POST", `/api/automations/items/${held.id}/retry`, {});
+    expect(r.status).toBe(200);
+    await until(() => items(h, a.id).some((i) => i.state === "queued"), 5000);
+    expect(items(h, a.id).find((i) => i.state === "queued")).toMatchObject({
+      key: "issue:I_1",
+      hold: null,
+    });
+  });
+
+  it("keeps an item skipped at its start held until you release it", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1)];
+    const a = await automation(h);
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    const { store } = h.t.c;
+    store.automationItems.upsert({
+      ...one,
+      state: "held",
+      hold: { code: "skipped", message: "Skipped at its start" },
+    });
+    await later(h, 16 * MIN);
+    expect(itemOf(h, one.id)).toMatchObject({ state: "held", hold: { code: "skipped" } });
+    const r = await h.t.admin("POST", `/api/automations/items/${one.id}/release`, {});
+    expect(r.status).toBe(200);
+    await later(h, 16 * MIN);
+    expect(itemOf(h, one.id)).toMatchObject({ state: "queued", hold: null });
   });
 });
