@@ -143,7 +143,7 @@ export async function loadAdapterFromDir(
   };
 }
 
-async function subdirsWithManifest(root: string): Promise<string[]> {
+export async function subdirsWithManifest(root: string): Promise<string[]> {
   if (!existsSync(root)) return [];
   if (existsSync(join(root, MANIFEST_FILE))) return [root];
   const entries = await readdir(root, { withFileTypes: true });

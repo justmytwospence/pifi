@@ -1,5 +1,6 @@
 export * from "./discovery.js";
 export * from "./generic.js";
+export * from "./ledger-work.js";
 export * from "./manifest.js";
 export * from "./pi-ui.js";
 export * from "./preview.js";
