@@ -387,6 +387,8 @@ describe("automation items", () => {
     review(h, t.id, "Already done.\nPIFI_OUTCOME: no_change");
     expect(itemOf(h, item.id).state).toBe("no_change");
     expect(task(h, t.id)).toMatchObject({ state: "done", hiddenFromBoard: true });
+    // The issue is free again: this attempt no longer counts as work started on it.
+    expect(h.t.c.store.getIssueWork(h.project.id, "I_1")).toBeFalsy();
   });
 
   it("pushes and opens a draft pull request, then follows it", async () => {

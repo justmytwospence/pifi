@@ -525,6 +525,25 @@ describe("automation items: cursor, gates and grouping", () => {
     expect(itemOf(h, two.id)).toMatchObject({ state: "queued", taskId: null, decisionId: null });
   });
 
+  it("holds what you skip at its start until you start it, without asking again", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h, { gates: { assess: "ask" } });
+    await engine(h).tick();
+    const item = byNumber(h, a.id, 1)!;
+    const [d] = await decisions(h);
+    await answer(h, d!.id, { choice: "skip" });
+    await untilItem(h, item.id, (i) => i.state === "held");
+    expect(itemOf(h, item.id)).toMatchObject({ hold: { code: "skipped" }, endedAt: null });
+    await later(h, 16 * MIN);
+    expect(itemOf(h, item.id).state).toBe("held");
+    expect(await decisions(h)).toEqual([]);
+    const r = await h.t.admin("POST", `/api/automations/items/${item.id}/release`);
+    expect(r.body).toMatchObject({ state: "queued", gateStage: "assess" });
+    await untilItem(h, item.id, (i) => i.state === "running");
+    expect(await decisions(h)).toEqual([]);
+  });
+
   it("combines issues the plan proposes, or that you choose", async () => {
     const { h, world } = await setup();
     await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 1 });

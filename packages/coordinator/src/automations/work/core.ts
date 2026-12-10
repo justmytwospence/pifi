@@ -127,6 +127,16 @@ export class ItemCore {
       }
       const next: AutomationItem = { ...cur, ...patch, updatedAt: store.nowIso() };
       if (isTerminal(next.state)) {
+        // Work that ended unpublished no longer claims its issues: they can be taken up again
+        // (by another attempt, or by you) instead of counting as started elsewhere.
+        if (!isTerminal(cur.state) && !isPublished(next) && next.subject.kind === "issue") {
+          for (const ref of [next.subject, ...next.subject.also]) {
+            const link = store.getIssueWork(next.projectId, ref.nodeId);
+            if (link && link.branch === next.branch && !link.remote) {
+              store.deleteIssueWork(next.projectId, ref.nodeId);
+            }
+          }
+        }
         next.endedAt ??= next.updatedAt;
         next.pending = [];
         next.blocked = null;

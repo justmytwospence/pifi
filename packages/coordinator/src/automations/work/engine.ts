@@ -262,7 +262,14 @@ export class AutomationEngine {
   }
 
   releaseItem(id: string): AutomationItem {
-    return this.selecting.releaseItem(id);
+    const { store } = this.ctx;
+    const before = store.automationItems.require(id);
+    const next = this.selecting.releaseItem(id);
+    if (before.hold?.code !== "skipped" || before.taskId) return next;
+    // Starting what you skipped is your go-ahead: it is not asked for again.
+    const a = store.automations.get(next.automationId);
+    const first = a && automationWork(a).recipe.kind === "staged" ? "assess" : "prompt";
+    return this.core.putItem(next, { gateStage: first });
   }
 
   /** An automation was turned off: its sources start afresh when it is turned on again. */
@@ -409,7 +416,12 @@ export class AutomationEngine {
     const { store } = this.ctx;
     const clear = { decisionId: null, gateStage: null, proposal: null };
     if (stage === "assess" || stage === "prompt") {
-      this.core.putItem(item, { ...clear, state: "no_change", note: "Skipped" });
+      // Not now, not never: it waits, held, until you start it.
+      this.core.putItem(item, {
+        ...clear,
+        state: "held",
+        hold: { code: "skipped", message: "You skipped it" },
+      });
     } else if (stage === "implement") {
       this.core.putItem(item, { ...clear, state: "prepared", note: "Left as a plan" });
     } else if (stage === "deliver") {
