@@ -14,6 +14,7 @@ export interface DeliveryFlags extends ConnectionFlags {
   branchTemplate?: string;
   draft?: boolean;
   previewUrl?: string;
+  refreshHours?: number;
 }
 
 /** Show or change how far unattended work may go in a project, and how it is delivered. */
@@ -26,6 +27,7 @@ export async function projectsDelivery(ctx: Ctx, ref: string, flags: DeliveryFla
     ...(flags.branchTemplate ? { branchTemplate: flags.branchTemplate } : {}),
     ...(flags.draft !== undefined ? { draft: flags.draft } : {}),
     ...(flags.previewUrl ? { previewUrl: flags.previewUrl } : {}),
+    ...(flags.refreshHours !== undefined ? { refreshEveryHours: flags.refreshHours } : {}),
   };
   if (Object.keys(patch).length === 0) {
     const d = deliveryOf(project);
@@ -35,6 +37,7 @@ export async function projectsDelivery(ctx: Ctx, ref: string, flags: DeliveryFla
     ctx.out(`draft: ${d.draft ? "yes" : "no"}`);
     ctx.out(`preview URL: ${d.previewUrl ?? "-"}`);
     ctx.out(`protected paths: ${d.protectedPaths.join(", ") || "-"}`);
+    ctx.out(`update from the base: at most every ${d.refreshEveryHours} h`);
     return;
   }
   await api.request<Project>("PATCH", `/api/projects/${encodeURIComponent(project.id)}`, {

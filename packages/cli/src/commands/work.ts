@@ -278,7 +278,7 @@ export async function automationsActivity(
       i.projectName,
       i.subject.kind === "issue" ? `#${i.subject.number} ${i.title}` : i.title,
       i.pullRequest?.url ?? i.previewUrl ?? "-",
-      i.note ?? i.waitReason?.message ?? "-",
+      i.blocked?.message ?? i.note ?? i.waitReason?.message ?? i.pending?.[0]?.message ?? "-",
     ]),
     "No automation activity.",
   );

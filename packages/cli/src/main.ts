@@ -12,6 +12,7 @@ import {
   coordinatorRestore,
   coordinatorStart,
 } from "./commands/coordinator.js";
+import { decisionsAnswer, decisionsList } from "./commands/decisions.js";
 import { defaultDoctorDeps, printDoctor, runDoctor } from "./commands/doctor.js";
 import { herdrDaemon, herdrNew, herdrPair, herdrPane, herdrStatus } from "./commands/herdr.js";
 import { hostBackup, hostEnroll, hostPiExtension, hostRun, hostStatus } from "./commands/host.js";
@@ -731,6 +732,9 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .option("--draft", "Open pull requests as drafts")
     .option("--no-draft", "Open pull requests ready for review")
     .option("--preview-url <template>", "Preview URL ({branch}, {slug})")
+    .option("--refresh-hours <hours>", "Update branches from the base at most this often", (v) =>
+      Number.parseInt(v, 10),
+    )
     .action((ref, o) =>
       projectsDelivery(ctx, ref, {
         ...connFlags(o),
@@ -739,7 +743,24 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
         branchTemplate: o.branchTemplate,
         draft: o.draft,
         previewUrl: o.previewUrl,
+        refreshHours: o.refreshHours,
       }),
+    );
+
+  const decisions = program
+    .command("decisions")
+    .description("Decisions waiting for you, from anything that asks");
+  connectionOptions(decisions.command("list", { isDefault: true }).description("Open decisions"))
+    .option("--json", "JSON output")
+    .action((o) => decisionsList(ctx, { ...connFlags(o), json: o.json }));
+  connectionOptions(
+    decisions
+      .command("answer <decisionId> <choice>")
+      .description("Answer a decision with one of its choices"),
+  )
+    .option("--hours <hours>", "For a snooze: how long (default 24)", (v) => Number.parseInt(v, 10))
+    .action((id, choice, o) =>
+      decisionsAnswer(ctx, id, choice, { ...connFlags(o), hours: o.hours }),
     );
 
   return program;
