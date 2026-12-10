@@ -1,5 +1,11 @@
 // @module-tag slow
-import type { Interaction, LedgerFacts, LedgerSummary, LedgerWaiting } from "@pifi/protocol";
+import type {
+  Interaction,
+  LedgerFacts,
+  LedgerSummary,
+  LedgerTimeline,
+  LedgerWaiting,
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   enrollHost,
@@ -395,5 +401,76 @@ describe("ledger routes", () => {
     const s = await get<LedgerSummary>(`/api/ledger/summary?bounds=${encodeURIComponent(bounds)}`);
     expect(s.body.totals.subscriptionCostUsd).toBeCloseTo(1);
     expect(s.body.groups.find((g) => g.key === "p1")!.totals.subscriptionCostUsd).toBeCloseTo(0.75);
+  });
+
+  it("counts declared background work in agent-hours, wall-clock and the timeline", async () => {
+    const { bounds, at, base, byCwd } = await seed();
+    const job = (key: string, from: number, to: number) => ({
+      key,
+      source: "bg",
+      sourceLabel: "Background jobs",
+      label: key,
+      startedAt: at(from),
+      endedAt: at(to),
+      lastAt: at(to),
+    });
+    // Session C: one 10 minute turn at 5h, and three jobs that outlive it by 10 minutes.
+    const start = 5 * HOUR;
+    t!.c.ctx.ledger.rows.ingestFacts(
+      "h1",
+      {
+        v: 1,
+        sessions: [
+          {
+            nativeSessionId: "C",
+            sessionFile: "/f/C.jsonl",
+            cwd: "/a",
+            startedAt: at(start),
+            parentSessionFile: null,
+            root: "sessions",
+            name: "C",
+            runs: [
+              {
+                key: "C-r",
+                startedAt: at(start),
+                endedAt: at(start + 600_000),
+                lastAt: at(start + 600_000),
+                outcome: "settled",
+                prompts: [{ at: at(start), origin: "human" }],
+                usage: [],
+                firstCall: null,
+                outputTokensLast: 0,
+              },
+            ],
+            work: [
+              job("j1", start + 60_000, start + 1_200_000),
+              job("j2", start + 60_000, start + 1_200_000),
+              job("j3", start + 60_000, start + 1_200_000),
+            ],
+          },
+        ],
+      },
+      byCwd,
+    );
+    const { body } = await get<LedgerSummary>(
+      `/api/ledger/summary?bounds=${encodeURIComponent(bounds)}&project=p1`,
+    );
+    // 60s turn only, then 3 agents for 1140s: 60 + 3 * 1140 = 3480s, plus session A's 600s.
+    expect(body.totals.agentMs).toBe(600_000 + 60_000 + 3 * 1_140_000);
+    // Union: A's 10 minutes and C's 20 minutes.
+    expect(body.totals.agentWallMs).toBe(600_000 + 1_200_000);
+    // Background added what the turn alone would not: 3 * 1140s - 540s (turn's remaining part).
+    expect(body.totals.backgroundAgentMs).toBe(3 * 1_140_000 - 540_000);
+    expect(body.totals.backgroundAgentMsBySource).toEqual({
+      "Background jobs": 3 * 1_140_000 - 540_000,
+    });
+    expect(body.buckets[0]!.backgroundAgentMs).toBe(3 * 1_140_000 - 540_000);
+    const tl = await get<LedgerTimeline>(
+      `/api/ledger/timeline?from=${encodeURIComponent(at(0))}&to=${encodeURIComponent(at(DAY))}`,
+    );
+    const lane = tl.body.lanes.find((l) => l.title === "C")!;
+    expect(lane.segments.some((x) => x.state === "work")).toBe(true);
+    expect(Math.max(...lane.load!.map((x) => x.agents))).toBe(3);
+    void base;
   });
 });

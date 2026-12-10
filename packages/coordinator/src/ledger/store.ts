@@ -30,6 +30,18 @@ export interface LedgerRunRowDb {
   origin: string;
   json: string;
 }
+export interface LedgerWorkRowDb {
+  host_id: string;
+  work_key: string;
+  native_id: string;
+  session_started_at: string;
+  source: string;
+  source_label: string;
+  label: string;
+  started_at: string;
+  ended_at: string | null;
+  last_at: string;
+}
 export interface LedgerEvidenceRowDb {
   id: number;
   source: string;
@@ -98,7 +110,22 @@ export class LedgerStore {
            outcome = excluded.outcome, origin = excluded.origin, json = excluded.json
          WHERE excluded.session_started_at <= ledger_runs.session_started_at`,
       );
+      const upWork = this.db.prepare(
+        `INSERT INTO ledger_work (host_id, work_key, native_id, session_started_at, source, source_label, label, started_at, ended_at, last_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(host_id, work_key) DO UPDATE SET
+           native_id = excluded.native_id, session_started_at = excluded.session_started_at,
+           source = excluded.source, source_label = excluded.source_label, label = excluded.label,
+           started_at = excluded.started_at, ended_at = excluded.ended_at, last_at = excluded.last_at
+         WHERE excluded.session_started_at <= ledger_work.session_started_at`,
+      );
+      const deleteWork = this.db.prepare(
+        "DELETE FROM ledger_work WHERE host_id = ? AND native_id = ? AND session_started_at = ? AND source = ?",
+      );
       for (const s of facts.sessions) {
+        for (const source of s.replaceWorkSources ?? []) {
+          deleteWork.run(hostId, s.nativeSessionId, s.startedAt, source);
+        }
         const r = resolve(hostId, s.cwd, s.sessionFile);
         upSession.run(
           hostId,
@@ -126,6 +153,20 @@ export class LedgerStore {
             run.outcome,
             run.prompts[0]?.origin ?? "agent",
             JSON.stringify(run),
+          );
+        }
+        for (const w of s.work ?? []) {
+          upWork.run(
+            hostId,
+            w.key,
+            s.nativeSessionId,
+            s.startedAt,
+            w.source,
+            w.sourceLabel,
+            w.label,
+            w.startedAt,
+            w.endedAt,
+            w.lastAt,
           );
         }
       }
@@ -239,6 +280,16 @@ export class LedgerStore {
         "SELECT * FROM ledger_runs WHERE started_at >= ? AND started_at < ? ORDER BY started_at",
       )
       .all(from, to) as unknown as LedgerRunRowDb[];
+    const work = this.db
+      .prepare(
+        `SELECT * FROM ledger_work WHERE started_at < ? AND
+         (ended_at > ? OR (ended_at IS NULL AND last_at >= ?)) ORDER BY started_at`,
+      )
+      .all(
+        new Date(toMs).toISOString(),
+        new Date(fromMs).toISOString(),
+        from,
+      ) as unknown as LedgerWorkRowDb[];
     const sessions = this.db
       .prepare("SELECT * FROM ledger_sessions")
       .all() as unknown as LedgerSessionRowDb[];
@@ -248,7 +299,7 @@ export class LedgerStore {
     const blocks = this.db
       .prepare("SELECT * FROM ledger_blocks WHERE opened_at >= ? AND opened_at < ?")
       .all(from, to) as unknown as LedgerBlockRowDb[];
-    return { sessions, runs, evidence, blocks };
+    return { sessions, runs, work, evidence, blocks };
   }
 
   reportingHostIds(): string[] {

@@ -26,6 +26,7 @@ import {
   isInputAttentionReason,
   isLiveRuntime,
   LEDGER_FEATURE,
+  LEDGER_WORK_FEATURE,
   LedgerEvidenceBatch,
   LedgerFacts,
   MCP_FEATURE,
@@ -727,8 +728,10 @@ export class HostHub {
         HOST_ACTIVITY_FEATURE,
         PI_KEYMAP_FEATURE,
         LEDGER_FEATURE,
+        LEDGER_WORK_FEATURE,
       ].filter((f) => hello.features?.includes(f)),
     );
+    if (!features.has(LEDGER_FEATURE)) features.delete(LEDGER_WORK_FEATURE);
     const checkoutProvision = hello.features?.includes(CHECKOUT_PROVISION_FEATURE) === true;
     // A clone grant or unresolved external merge must not be replayed, even on replacement.
     this.rejectConnectionBoundCommands(hostId);
@@ -1143,7 +1146,14 @@ export class HostHub {
       case "ledger.facts": {
         const ledger = this.opts.ledger;
         if (!ledger) return;
-        ledger.rows.ingestFacts(hostId, LedgerFacts.parse(raw), ledger.resolve);
+        const facts = LedgerFacts.parse(raw);
+        if (!this.negotiatedFeatures(hostId).has(LEDGER_WORK_FEATURE)) {
+          for (const session of facts.sessions) {
+            delete session.work;
+            delete session.replaceWorkSources;
+          }
+        }
+        ledger.rows.ingestFacts(hostId, facts, ledger.resolve);
         return;
       }
       case "ledger.evidence": {

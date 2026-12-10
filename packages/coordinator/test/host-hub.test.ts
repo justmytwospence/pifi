@@ -4,6 +4,7 @@ import {
   type AgentRequestFrame,
   type AgentResultFrame,
   type Interaction,
+  LEDGER_FEATURE,
   PiFiError,
   type Session,
 } from "@pifi/protocol";
@@ -147,6 +148,50 @@ describe("host link", () => {
     expect([...t.c.hostHub.negotiatedFeatures(creds.hostId)]).toEqual([]);
     const empty = await connectAgent(t, creds, ["unknown.v1"]);
     expect(empty.inbox.messages[0]).toMatchObject({ type: "welcome", features: [] });
+  });
+
+  it("negotiates ledger work separately from base accounting", async () => {
+    t = await startCoordinator();
+    const creds = await enrollHost(t);
+    const legacy = await connectAgent(t, creds, [LEDGER_FEATURE]);
+    expect(legacy.inbox.messages[0]).toMatchObject({ features: [LEDGER_FEATURE] });
+    const at = new Date(t.clock.now).toISOString();
+    const facts = {
+      v: 1,
+      sessions: [
+        {
+          nativeSessionId: "native_work",
+          sessionFile: "/f/work.jsonl",
+          cwd: "/repo",
+          startedAt: at,
+          parentSessionFile: null,
+          root: "sessions",
+          name: null,
+          runs: [],
+          work: [
+            {
+              key: "w",
+              source: "adapter",
+              sourceLabel: "Jobs",
+              label: "",
+              startedAt: at,
+              endedAt: null,
+              lastAt: at,
+            },
+          ],
+        },
+      ],
+    };
+    const rows = () => t!.c.store.db.prepare("SELECT work_key FROM ledger_work").all();
+    await legacy.event("ledger.facts", facts);
+    expect(rows()).toEqual([]);
+
+    const current = await connectAgent(t, creds, [LEDGER_FEATURE, "ledger.work.v1"]);
+    expect(current.inbox.messages[0]).toMatchObject({
+      features: [LEDGER_FEATURE, "ledger.work.v1"],
+    });
+    await current.event("ledger.facts", facts, { hostSeq: 2 });
+    expect(rows()).toEqual([{ work_key: "w" }]);
   });
 
   it("does not replay pending delivery commands to a legacy replacement", async () => {

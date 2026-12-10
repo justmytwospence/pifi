@@ -1,5 +1,12 @@
 import type { LedgerUsage } from "@pifi/protocol";
-import { type Iv, intersectIvs, mergeIvs, subtractIvs } from "./intervals.js";
+import {
+  type Iv,
+  intersectIvs,
+  type LoadPiece,
+  loadPieces,
+  mergeIvs,
+  subtractIvs,
+} from "./intervals.js";
 
 /** Parameters of the derivation (`LEDGER_PARAMS_VERSION` 1). Tune here only; history is recomputed. */
 export const PARAMS_V1 = {
@@ -23,6 +30,8 @@ export const PARAMS_V1 = {
   abandonAfterMs: 14 * 86_400_000,
   /** A run with no activity for this long is not running any more. */
   openRunFreshMs: 600_000,
+  /** An item of plugin-declared work no end was recorded for stops counting this long after its last record. */
+  openWorkMaxMs: 6 * 3_600_000,
   /** An active burst with at least this many non-scroll inputs is typing. */
   typingChunks: 3,
   webViewGraceMs: 25_000,
@@ -53,6 +62,17 @@ export interface DRun {
   usage: LedgerUsage[];
   firstCall: { cacheRead: number; cacheWrite: number; cacheWriteCostUsd: number } | null;
   outputTokensLast: number;
+}
+/** Agent work a plugin declared (a background job), kept apart from the runs. */
+export interface DWork {
+  sessionKey: string;
+  key: string;
+  source: string;
+  sourceLabel: string;
+  label: string;
+  startMs: number;
+  endMs: number | null;
+  lastMs: number;
 }
 export interface DEvidence {
   sessionKey: string | null;
@@ -91,7 +111,7 @@ export interface DWait {
   cacheCostUsd: number;
 }
 export interface DSegment {
-  state: "run" | "awaiting" | "blocked" | "machine" | "parked";
+  state: "run" | "awaiting" | "blocked" | "machine" | "parked" | "work";
   from: number;
   to: number;
 }
@@ -104,10 +124,16 @@ export interface Derived {
   segments: Map<string, DSegment[]>;
   /** Run end after the open-run rule. */
   runEnd(run: DRun): number;
+  /** Work end after the open-work rule. */
+  workEnd(work: DWork): number;
+  /** Per session, where agents ran: its turns and its declared work, as pieces. */
+  loadBy: Map<string, LoadPiece[]>;
 }
 export interface DeriveInput {
   sessions: DSession[];
   runs: DRun[];
+  /** Plugin-declared agent work; none when absent. */
+  work?: DWork[];
   evidence: DEvidence[];
   blocks: DBlock[];
   now: number;
@@ -147,6 +173,12 @@ export function derive(input: DeriveInput): Derived {
     if (r.endMs !== null) return r.endMs;
     return now - r.lastMs < p.openRunFreshMs ? now : r.lastMs;
   };
+  const workEnd = (w: DWork): number =>
+    Math.max(w.startMs, w.endMs ?? Math.min(now, w.lastMs + p.openWorkMaxMs));
+  const workBy = groupBy(input.work ?? [], (w) => w.sessionKey);
+  const workIvBy = new Map<string, Iv[]>();
+  for (const [k, list] of workBy)
+    workIvBy.set(k, mergeIvs(list.map((w): Iv => [w.startMs, workEnd(w)])));
   const blockIvs = (key: string): Iv[] =>
     mergeIvs(
       (blocksBy.get(key) ?? []).map((b): Iv => {
@@ -161,7 +193,7 @@ export function derive(input: DeriveInput): Derived {
       }),
     );
 
-  const keys = new Set<string>([...runsBy.keys(), ...evBy.keys()]);
+  const keys = new Set<string>([...runsBy.keys(), ...evBy.keys(), ...workBy.keys()]);
   const measured: DVisit[] = [];
   const humanPrompts: { key: string; t: number }[] = [];
 
@@ -389,15 +421,48 @@ export function derive(input: DeriveInput): Derived {
   };
   const measuredVisits = visits.filter((v) => v.confidence === "measured");
   const mvBy = groupBy(measuredVisits, (v) => v.sessionKey);
+  const loadBy = new Map<string, LoadPiece[]>();
   for (const key of keys) {
     const runs = runsBy.get(key) ?? [];
     const s = sessions.get(key);
     const bIv = blocksIvBy.get(key) ?? [];
+    const workIv = workIvBy.get(key) ?? [];
+    const runIv = mergeIvs(runs.map((r): Iv => [r.startMs, runEnd(r)]));
+    loadBy.set(
+      key,
+      loadPieces(
+        runIv,
+        (workBy.get(key) ?? []).map((w) => ({
+          from: w.startMs,
+          to: workEnd(w),
+          source: w.sourceLabel,
+        })),
+      ),
+    );
+    // Where the session's declared work has finished by `t`, or `t` when none was running.
+    const free = (t: number): number => workIv.find(([a, b]) => a <= t && t < b)?.[1] ?? t;
+    // Where the work ran and no turn did: those stretches are work, not waiting or parked.
+    const carveWork = () => {
+      const workOnly = subtractIvs(workIv, runIv);
+      if (workOnly.length === 0) return;
+      const out: DSegment[] = [];
+      for (const sg of segments.get(key) ?? []) {
+        if (sg.state === "machine" || sg.state === "awaiting" || sg.state === "parked") {
+          for (const [a, b] of subtractIvs([[sg.from, sg.to]], workOnly))
+            out.push({ state: sg.state, from: a, to: b });
+        } else out.push(sg);
+      }
+      for (const [a, b] of workOnly) out.push({ state: "work", from: a, to: b });
+      segments.set(key, out);
+    };
     for (const r of runs) {
       for (const [a, b] of subtractIvs([[r.startMs, runEnd(r)]], bIv))
         seg(key, { state: "run", from: a, to: b });
     }
-    if (!s || s.subagent) continue;
+    if (!s || s.subagent) {
+      carveWork();
+      continue;
+    }
     const mv = (mvBy.get(key) ?? []).sort((a, b) => a.from - b.from);
     runs.forEach((r, idx) => {
       if (r.outcome === "open") return;
@@ -407,30 +472,34 @@ export function derive(input: DeriveInput): Derived {
         seg(key, { state: "machine", from: end, to: n.startMs });
         return;
       }
-      const v = mv.find((x) => x.to > end && (!n || x.from < n.startMs));
+      // The turn is over, but declared background work may still be running: the agent is not
+      // waiting on you until it has finished, and not at all if it runs to the next prompt.
+      const w0 = free(end);
+      if (w0 >= (n ? n.startMs : now)) return;
+      const v = mv.find((x) => x.to > w0 && (!n || x.from < n.startMs));
       let wait: DWait | null = null;
-      const cap = end + p.waitCapMs;
+      const cap = w0 + p.waitCapMs;
       const make = (trueTo: number, endedBy: DWait["endedBy"], returnMs: number | null): DWait => ({
         sessionKey: key,
         kind: "awaiting",
-        from: end,
+        from: w0,
         to: Math.min(trueTo, cap),
         endedBy,
         returnMs,
         cacheCostUsd: 0,
       });
       if (v) {
-        const trueTo = Math.max(end, v.from);
-        wait = make(trueTo, "visit", trueTo - end);
+        const trueTo = Math.max(w0, v.from);
+        wait = make(trueTo, "visit", trueTo - w0);
         if (wait.to < trueTo) seg(key, { state: "parked", from: wait.to, to: trueTo });
         seg(key, { state: "parked", from: v.to, to: n ? Math.max(v.to, n.startMs) : now });
       } else if (n) {
-        wait = make(n.startMs, "prompt", n.startMs - end);
+        wait = make(n.startMs, "prompt", n.startMs - w0);
         if (wait.to < n.startMs) seg(key, { state: "parked", from: wait.to, to: n.startMs });
       } else {
-        wait = make(now, now - end <= p.waitCapMs ? "open" : "close", null);
+        wait = make(now, now - w0 <= p.waitCapMs ? "open" : "close", null);
         if (wait.to < now) seg(key, { state: "parked", from: wait.to, to: now });
-        if (now - end > p.abandonAfterMs) abandoned.push({ sessionKey: key, at: end });
+        if (now - w0 > p.abandonAfterMs) abandoned.push({ sessionKey: key, at: w0 });
       }
       if (wait) {
         const fc = n?.firstCall;
@@ -469,9 +538,10 @@ export function derive(input: DeriveInput): Derived {
         });
       });
     }
+    carveWork();
   }
   for (const list of segments.values()) list.sort((a, b) => a.from - b.from);
-  return { visits, sittings, bridges, waits, abandoned, segments, runEnd };
+  return { visits, sittings, bridges, waits, abandoned, segments, runEnd, workEnd, loadBy };
 }
 
 /**

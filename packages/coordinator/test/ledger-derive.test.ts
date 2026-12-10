@@ -4,10 +4,12 @@ import {
   type DEvidence,
   type DRun,
   type DSession,
+  type DWork,
   derive,
   PARAMS_V1,
   returnWaits,
 } from "../src/ledger/derive.js";
+import { loadPieces, pieceBackground, pieceWeight } from "../src/ledger/intervals.js";
 
 const NOW = 10_000_000;
 
@@ -67,6 +69,7 @@ const active = (
 const go = (o: {
   sessions?: DSession[];
   runs?: DRun[];
+  work?: DWork[];
   evidence?: DEvidence[];
   blocks?: DBlock[];
   now?: number;
@@ -74,6 +77,7 @@ const go = (o: {
   derive({
     sessions: o.sessions ?? [sess("s")],
     runs: o.runs ?? [],
+    work: o.work ?? [],
     evidence: o.evidence ?? [],
     blocks: o.blocks ?? [],
     now: o.now ?? NOW,
@@ -347,5 +351,139 @@ describe("waits", () => {
   it("does not treat a run that is still going as waiting", () => {
     const d = go({ runs: [run("s", 0, null, { lastMs: NOW - 1000 })] });
     expect(d.waits).toHaveLength(0);
+  });
+});
+
+const job = (
+  startMs: number,
+  endMs: number | null,
+  over: Partial<DWork> = {},
+  sessionKey = "s",
+): DWork => ({
+  sessionKey,
+  key: `j${startMs}`,
+  source: "bg",
+  sourceLabel: "Background jobs",
+  label: "build",
+  startMs,
+  endMs,
+  lastMs: endMs ?? startMs,
+  ...over,
+});
+
+describe("agent load", () => {
+  // Pieces split wherever anything starts or ends; join neighbours that weigh the same.
+  const weight = (rs: [number, number][], ws: [number, number][]) => {
+    const out: number[][] = [];
+    for (const p of loadPieces(
+      rs,
+      ws.map(([from, to]) => ({ from, to, source: "Background jobs" })),
+    )) {
+      const last = out[out.length - 1];
+      if (last && last[1] === p.from && last[2] === pieceWeight(p)) last[1] = p.to;
+      else out.push([p.from, p.to, pieceWeight(p)]);
+    }
+    return out;
+  };
+
+  it("counts the larger of the turn and the running jobs", () => {
+    expect(weight([[0, 100]], [[20, 60]])).toEqual([[0, 100, 1]]);
+    expect(
+      weight(
+        [[0, 100]],
+        [
+          [10, 90],
+          [20, 80],
+          [30, 70],
+        ],
+      ),
+    ).toEqual([
+      [0, 20, 1],
+      [20, 30, 2],
+      [30, 70, 3],
+      [70, 80, 2],
+      [80, 100, 1],
+    ]);
+    expect(
+      weight(
+        [],
+        [
+          [0, 100],
+          [50, 150],
+        ],
+      ),
+    ).toEqual([
+      [0, 50, 1],
+      [50, 100, 2],
+      [100, 150, 1],
+    ]);
+  });
+
+  it("splits the part jobs added by source", () => {
+    const [p] = loadPieces(
+      [],
+      [
+        { from: 0, to: 10, source: "A" },
+        { from: 0, to: 10, source: "A" },
+        { from: 0, to: 10, source: "B" },
+      ],
+    );
+    expect(pieceBackground(p!, 10)).toEqual({ A: 20, B: 10 });
+    const [q] = loadPieces([[0, 10]], [{ from: 0, to: 10, source: "A" }]);
+    expect(pieceBackground(q!, 10)).toEqual({});
+  });
+});
+
+describe("declared work in derive", () => {
+  it("shows work after a turn that ended with a job running, then machine time to an agent run", () => {
+    const d = go({
+      runs: [run("s", 0, 100_000), run("s", 400_000, 450_000, { origin: "agent" })],
+      work: [job(50_000, 300_000)],
+    });
+    const seg = d.segments
+      .get("s")!
+      .filter((x) => x.state === "work" || x.state === "machine")
+      .map((x) => [x.state, x.from, x.to]);
+    expect(seg).toEqual([
+      ["work", 100_000, 300_000],
+      ["machine", 300_000, 400_000],
+    ]);
+    expect(d.waits.filter((w) => w.from < 400_000)).toHaveLength(0);
+  });
+
+  it("starts the wait when the job ends, not when the turn does", () => {
+    const d = go({
+      runs: [run("s", 0, 100_000), run("s", 700_000, 750_000)],
+      work: [job(50_000, 300_000)],
+      now: 2_000_000,
+    });
+    expect(d.waits[0]).toMatchObject({
+      from: 300_000,
+      to: 700_000,
+      endedBy: "prompt",
+      returnMs: 400_000,
+    });
+  });
+
+  it("makes no wait for a job that runs to the next prompt", () => {
+    const d = go({
+      runs: [run("s", 0, 100_000), run("s", 400_000, 450_000)],
+      work: [job(50_000, 500_000)],
+      now: 2_000_000,
+    });
+    expect(d.waits.filter((w) => w.from < 400_000)).toHaveLength(0);
+  });
+
+  it("stops counting an open item six hours after its last record", () => {
+    const d = go({
+      runs: [],
+      work: [job(1_000, null, { lastMs: 2_000 })],
+      now: 100_000_000,
+    });
+    const ws = d.loadBy.get("s")!;
+    expect(ws).toHaveLength(1);
+    expect(ws[0]!.to).toBe(2_000 + PARAMS_V1.openWorkMaxMs);
+    const live = go({ runs: [], work: [job(1_000, null, { lastMs: 9_000_000 })], now: 9_500_000 });
+    expect(live.loadBy.get("s")![0]!.to).toBe(9_500_000);
   });
 });

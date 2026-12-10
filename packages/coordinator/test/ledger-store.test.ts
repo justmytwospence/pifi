@@ -30,7 +30,21 @@ const run = (key: string, at: number) => ({
   firstCall: null,
   outputTokensLast: 0,
 });
-const facts = (native: string, startedAt: number, runs: ReturnType<typeof run>[]): LedgerFacts => ({
+const work = (key: string, at: number) => ({
+  key,
+  source: "bg",
+  sourceLabel: "Background jobs",
+  label: "build",
+  startedAt: T(at),
+  endedAt: T(at + 10),
+  lastAt: T(at + 10),
+});
+const facts = (
+  native: string,
+  startedAt: number,
+  runs: ReturnType<typeof run>[],
+  w: ReturnType<typeof work>[] = [],
+): LedgerFacts => ({
   v: 1,
   sessions: [
     {
@@ -42,6 +56,7 @@ const facts = (native: string, startedAt: number, runs: ReturnType<typeof run>[]
       root: "sessions",
       name: null,
       runs,
+      ...(w.length > 0 ? { work: w } : {}),
     },
   ],
 });
@@ -49,6 +64,58 @@ const none = () => ({ sessionId: null, projectId: null });
 const count = (s: Store, sql: string) => (s.db.prepare(sql).get() as { n: number }).n;
 
 describe("LedgerStore", () => {
+  it("replaces only the authenticated session and active source", () => {
+    const { ledger } = make();
+    ledger.ingestFacts(
+      "h",
+      facts("s", 0, [], [work("old", 1), { ...work("other", 1), source: "other" }]),
+      none,
+    );
+    ledger.ingestFacts("h2", facts("s", 0, [], [work("elsewhere", 1)]), none);
+    const replacement = facts("s", 0, [], [work("new", 1)]);
+    replacement.sessions[0]!.replaceWorkSources = ["bg"];
+    ledger.ingestFacts("h", replacement, none);
+    expect(
+      ledger
+        .load(Date.parse(T(0)), Date.parse(T(20)))
+        .work.map((w) => w.work_key)
+        .sort(),
+    ).toEqual(["elsewhere", "new", "other"]);
+  });
+
+  it("replays a multi-chunk replacement after a partial delivery without duplicate work", () => {
+    const { ledger } = make();
+    ledger.ingestFacts("h", facts("s", 0, [], [work("obsolete", 1)]), none);
+    const first = facts("s", 0, [], [work("first", 1)]);
+    first.sessions[0]!.replaceWorkSources = ["bg"];
+    const next = facts("s", 0, [], [work("next", 2)]);
+    ledger.ingestFacts("h", first, none);
+    // Replaying the complete stream after a disconnect is safe; continuation chunks
+    // upsert without clearing anything from the replacement chunk.
+    for (const chunk of [first, next, next]) ledger.ingestFacts("h", chunk, none);
+    expect(ledger.load(Date.parse(T(0)), Date.parse(T(20))).work.map((w) => w.work_key)).toEqual([
+      "first",
+      "next",
+    ]);
+  });
+
+  it("loads old spanning work and open work updated after the window", () => {
+    const { ledger } = make();
+    const base = Date.parse(T(0));
+    const day = 86_400_000;
+    const data = facts("s", 0, [], [work("long", 1), work("open", 1), work("boundary", 1)]);
+    data.sessions[0]!.work![0]!.endedAt = new Date(base + 20 * day).toISOString();
+    data.sessions[0]!.work![1]!.endedAt = null;
+    data.sessions[0]!.work![1]!.lastAt = new Date(base + 25 * day).toISOString();
+    data.sessions[0]!.work![2]!.endedAt = new Date(base + 18 * day).toISOString();
+    ledger.ingestFacts("h", data, none);
+    expect(
+      ledger
+        .load(base + 18 * day, base + 19 * day)
+        .work.map((w) => w.work_key)
+        .sort(),
+    ).toEqual(["long", "open"]);
+  });
   it("upserts facts and keeps a linked session and project when later facts do not resolve", () => {
     const { store, ledger } = make();
     ledger.ingestFacts("h", facts("s1", 0, [run("r1", 1)]), () => ({
@@ -185,5 +252,17 @@ describe("LedgerStore", () => {
     expect(ledger.getPlanFees()).toEqual({});
     ledger.setPlanFees({ anthropic: 200 });
     expect(ledger.getPlanFees()).toEqual({ anthropic: 200 });
+  });
+
+  it("keeps declared work once when a forked session file repeats it, under the earliest session", () => {
+    const { store, ledger } = make();
+    ledger.ingestFacts("h", facts("A", 0, [], [work("w1", 5)]), none);
+    ledger.ingestFacts("h", facts("B", 20, [], [work("w1", 5)]), none);
+    expect(count(store, "SELECT COUNT(*) AS n FROM ledger_work")).toBe(1);
+    expect(
+      (store.db.prepare("SELECT native_id FROM ledger_work").get() as { native_id: string })
+        .native_id,
+    ).toBe("A");
+    expect(ledger.load(Date.parse(T(0)), Date.parse(T(100))).work).toHaveLength(1);
   });
 });
