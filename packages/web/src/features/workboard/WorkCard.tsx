@@ -1,3 +1,4 @@
+import type { Session } from "@pifi/protocol";
 import { ArrowRight, MoreHorizontal, Play } from "lucide-react";
 import {
   type CSSProperties,
@@ -7,6 +8,7 @@ import {
   type Ref,
   useState,
 } from "react";
+import { Link } from "react-router";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import { Reveal } from "../../components/ui/Reveal";
@@ -21,19 +23,25 @@ import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
-import { rowPreview } from "../code/model";
+import { rowPreview, type StatusBucket } from "../code/model";
 import { saveBoardAnchor } from "./BoardIssues";
-import { type BoardCard, type BoardColumn, overlapChipOf } from "./model";
+import { type BoardCard, type BoardColumn, overlapChipOf, type StartedRow } from "./model";
 import type { WorkBoard } from "./useWorkBoard";
+
+/** A session's status as a card draws it: the same for the primary and for the ones it started. */
+function sessionStatusOf(s: Session, bucket: StatusBucket | null, attention: boolean): StatusInfo {
+  if (attention) return RUNTIME_STATUS.waiting_input;
+  if (bucket === "review") return REVIEW_STATUS;
+  if (bucket === "failed") return RUNTIME_STATUS.failed;
+  const st = sessionRuntimeStatus(s);
+  return s.runtime === "interrupted" ? { ...st, tone: "neutral" } : st;
+}
 
 export function statusOf(card: BoardCard): StatusInfo | null {
   const s = card.branch?.primary;
   if (card.attention) return RUNTIME_STATUS.waiting_input;
   if (!s) return null;
-  if (card.bucket === "review") return REVIEW_STATUS;
-  if (card.bucket === "failed") return RUNTIME_STATUS.failed;
-  const st = sessionRuntimeStatus(s);
-  return s.runtime === "interrupted" ? { ...st, tone: "neutral" } : st;
+  return sessionStatusOf(s, card.bucket, false);
 }
 
 /** What a Board card or row shows and does; shared by the card and the List row. */
@@ -261,6 +269,18 @@ export function WorkCard({
             {formatRelative(card.lastActivityAt)}
           </span>
         </div>
+        {card.startedBy && (
+          <p data-testid="card-started-by" className="mt-1 truncate text-xs text-subtle">
+            Started by{" "}
+            <Link
+              to={`/code/${encodeURIComponent(card.startedBy.id)}`}
+              className="hover:underline"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {card.startedBy.title ?? "another session"}
+            </Link>
+          </p>
+        )}
         {board.actionError && card.issue && (
           <p role="alert" className="mt-1.5 text-xs text-danger">
             {board.actionError}
@@ -289,6 +309,18 @@ export function WorkCard({
               Assigned to {assignees.join(", ")}
             </p>
           </Reveal>
+        )}
+        {card.started && (
+          <ul data-testid="card-started" aria-label="Started sessions" className="mt-1.5 space-y-1">
+            {card.started.map((row) => (
+              <StartedItem key={row.session.id} row={row} />
+            ))}
+            {!!card.startedMore && (
+              <li data-testid="card-started-more" className="text-xs text-subtle">
+                +{card.startedMore} more
+              </li>
+            )}
+          </ul>
         )}
       </div>
       <div className="flex shrink-0 items-start gap-0.5">
@@ -356,5 +388,42 @@ function overlapChip(card: BoardCard) {
     >
       {chip.label}
     </span>
+  );
+}
+
+/** A session the card's primary started: status, title as a link, and what is true of its work. */
+function StartedItem({ row }: { row: StartedRow }) {
+  const { session } = row;
+  return (
+    <li data-testid="card-started-row" className="min-w-0 text-xs">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <StatusGlyph status={sessionStatusOf(session, row.bucket, row.attention)} size="sm" />
+        <Link
+          to={`/code/${encodeURIComponent(session.id)}`}
+          title={session.title}
+          className="min-w-0 flex-1 truncate font-medium hover:underline"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {session.title}
+        </Link>
+      </span>
+      {row.chips.length > 0 && (
+        // Under the title, so neither is clipped on a narrow card.
+        <span className="mt-0.5 flex min-w-0 flex-wrap gap-1 pl-5">
+          {row.chips.map((chip) => (
+            <span
+              key={chip}
+              data-testid="started-chip"
+              className={cn(
+                "rounded px-1 whitespace-nowrap",
+                chip === "needs you" ? "bg-warning-soft text-warning" : "bg-surface-2 text-muted",
+              )}
+            >
+              {chip}
+            </span>
+          ))}
+        </span>
+      )}
+    </li>
   );
 }

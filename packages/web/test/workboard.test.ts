@@ -19,9 +19,10 @@ import {
   canDrop,
   githubBoardOf,
   overlapChipOf,
+  STARTED_LIMIT,
 } from "../src/features/workboard/model";
 import { staleSources } from "../src/features/workboard/useWorkBoard";
-import { session } from "./fixtures";
+import { attention, session } from "./fixtures";
 
 const T0 = "2026-11-01T10:00:00.000Z";
 
@@ -554,5 +555,99 @@ describe("staleSources", () => {
       { id: "b", name: "vo", problem: "its GitHub source is turned off" },
       { id: "gone", name: "A scope", problem: "its GitHub source was removed" },
     ]);
+  });
+});
+
+describe("work board: started sessions", () => {
+  const opts = { scope: null, query: "", mode: "stage" as const, github: null };
+  const startedBy = (id: string) => ({ kind: "session" as const, sessionId: id });
+  const wait = (sessionId: string, subscriberSessionId: string) => ({
+    id: `w_${sessionId}`,
+    sessionId,
+    subscriberSessionId,
+    trigger: "launch" as const,
+    messageId: null,
+    gate: "none" as const,
+    gateRounds: 0,
+    createdAt: T0,
+  });
+  const cardOf = (data: BoardInput, sessionId: string) =>
+    buildBoard(data, opts)
+      .flatMap((c) => c.cards)
+      .find((c) => c.sessionId === sessionId);
+
+  function family(): BoardInput {
+    const base = input();
+    return input({
+      workspaces: {
+        ...base.workspaces,
+        w2: ws("w2", {
+          git: { dirty: true, changedFiles: 2, ahead: 0, behind: 0, unmerged: false },
+        }),
+        w3: ws("w3", {
+          git: { dirty: false, changedFiles: 0, ahead: 1, behind: 0, unmerged: true },
+          github: { pullRequest: { number: 12, state: "OPEN" } },
+        } as Partial<Workspace>),
+      },
+      sessions: {
+        a: session("a", { workspaceId: "w1", runtime: "running" }),
+        c1: session("c1", {
+          workspaceId: "w2",
+          startedBy: startedBy("a"),
+          createdAt: "2026-11-01T10:00:00.000Z",
+        }),
+        c2: session("c2", {
+          workspaceId: "w3",
+          startedBy: startedBy("a"),
+          createdAt: "2026-11-01T11:00:00.000Z",
+        }),
+      } as Record<string, Session>,
+      attention: { x: attention("x", { sessionId: "c2" }) },
+      families: { waits: [wait("c1", "a")], outcomes: [] },
+    });
+  }
+
+  it("lists what a card's session started, with chips for each one's work", () => {
+    const card = cardOf(family(), "a")!;
+    expect(card.started?.map((r) => [r.session.id, r.chips])).toEqual([
+      ["c1", ["awaited", "uncommitted"]],
+      ["c2", ["commits", "PR #12 open", "needs you"]],
+    ]);
+    expect(card.started?.map((r) => r.attention)).toEqual([false, true]);
+    expect(card.startedMore).toBeUndefined();
+    expect(card.startedBy).toBeUndefined();
+  });
+
+  it("shows no started rows before families load, except those with chips of their own", () => {
+    const { families: _, ...data } = family();
+    const card = cardOf(data, "a")!;
+    expect(card.started?.map((r) => r.chips)).toEqual([
+      ["uncommitted"],
+      ["commits", "PR #12 open", "needs you"],
+    ]);
+  });
+
+  it("names the starter on the card of a started session", () => {
+    expect(cardOf(family(), "c1")?.startedBy).toEqual({ id: "a", title: "Session a" });
+    const orphan = family();
+    delete orphan.sessions.a;
+    expect(cardOf(orphan, "c1")?.startedBy).toEqual({ id: "a", title: null });
+  });
+
+  it("skips archived started sessions and caps the rest", () => {
+    const base = family();
+    const many: Record<string, Session> = { ...base.sessions };
+    for (let n = 0; n < STARTED_LIMIT + 2; n++) {
+      many[`m${n}`] = session(`m${n}`, {
+        startedBy: startedBy("a"),
+        createdAt: `2026-11-02T10:0${n}:00.000Z`,
+      });
+    }
+    many.c1 = { ...many.c1!, archivedAt: T0 };
+    const card = cardOf({ ...base, sessions: many }, "a")!;
+    // c2 plus eight more, c1 archived: nine live, six shown.
+    expect(card.started).toHaveLength(STARTED_LIMIT);
+    expect(card.startedMore).toBe(3);
+    expect(card.started?.[0]?.session.id).toBe("c2");
   });
 });

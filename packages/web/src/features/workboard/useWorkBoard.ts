@@ -14,6 +14,7 @@ import {
   rememberIssueSession,
   useIssueInventory,
 } from "../discovery/useIssueInventory";
+import { useFamilies } from "../families/useFamilies";
 import { sourceProblem } from "../scopes/describe";
 import { useScopeDescriber } from "../scopes/ScopeSelect";
 import { currentScopeId, useSelectedScope } from "../scopes/selection";
@@ -148,13 +149,25 @@ export function useWorkBoard(): WorkBoard {
     if (selection && selection.key !== selectionKey) setSelection(null);
   }, [selectionKey, selection]);
   const overlaps = useOverlaps();
+  // A started session usually changes as sessions do, so sessions is the refresh signal.
+  const families = useFamilies(sessions);
   const githubBoard = useMemo(() => githubBoardOf(scope, Object.values(issues)), [scope, issues]);
   const mode: BoardMode = prefs.mode === "github" && githubBoard ? "github" : "stage";
   const github = githubBoard?.scope ?? null;
   const { columns, empty: emptyCount } = useMemo(
     () =>
       buildBoardWithEmpty(
-        { projects, workspaces, sessions, hosts, attention, interactions, issues, overlaps },
+        {
+          projects,
+          workspaces,
+          sessions,
+          hosts,
+          attention,
+          interactions,
+          issues,
+          overlaps,
+          families,
+        },
         { scope, query: prefs.query, mode, github, showEmpty: prefs.empty, projectId },
       ),
     [
@@ -166,6 +179,7 @@ export function useWorkBoard(): WorkBoard {
       interactions,
       issues,
       overlaps,
+      families,
       scope,
       prefs.query,
       prefs.empty,

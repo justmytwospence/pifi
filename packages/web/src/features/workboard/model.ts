@@ -8,6 +8,8 @@ import {
   issueBranchSet,
   type Overlap,
   type Scope,
+  type Session,
+  type SessionFamilies,
   sessionScopeReason,
   sourceBacklog,
   type TrackedIssue,
@@ -15,6 +17,7 @@ import {
 import { sessionsNeedingAttention } from "../../sync/selectors";
 import { type NavInput, type StatusBucket, statusBucket } from "../code/model";
 import { issueInventory } from "../discovery/model";
+import { familyOf, NO_FAMILIES, starterOf } from "../families/model";
 
 /**
  * The Board: branches as cards in columns, by stage (from facts: branch, pull request) or, for a
@@ -26,6 +29,19 @@ export type BoardMode = "stage" | "github";
 /** The board mode a browser stored; "tracker" is how 0.20 stored "github". */
 export function boardMode(stored: string | undefined): BoardMode {
   return stored === "github" || stored === "tracker" ? "github" : "stage";
+}
+
+/** The most started sessions a card lists; the rest are counted. */
+export const STARTED_LIMIT = 6;
+
+/** A session the card's primary session started, with what to know about its work. */
+export interface StartedRow {
+  session: Session;
+  bucket: StatusBucket;
+  /** Has an open attention item or a pending question. */
+  attention: boolean;
+  /** Small facts, in display order: awaited, uncommitted, commits, `PR #n state`, needs you. */
+  chips: string[];
 }
 
 export interface BoardCard {
@@ -48,6 +64,12 @@ export interface BoardCard {
   leaves: boolean;
   /** Other branches of the project that change the same files as this one. */
   overlaps?: { branch: string | null; files: string[]; conflicts?: string[] | null }[];
+  /** Sessions the primary session started (at most `STARTED_LIMIT`), oldest first. */
+  started?: StartedRow[];
+  /** How many more it started than `started` lists. */
+  startedMore?: number;
+  /** The session that started the primary one; `title` is null when it is not synced. */
+  startedBy?: { id: string; title: string | null };
   issueStage?: "not_started" | "working" | "in_review" | "merged";
   issueInspectable?: boolean;
 }
@@ -77,6 +99,8 @@ export interface BoardInput extends NavInput {
   issues: Record<string, TrackedIssue>;
   /** Branches that change the same files (`GET /api/overlaps`); absent until loaded. */
   overlaps?: Overlap[];
+  /** Who waits on whom (`GET /api/session-families`); absent until loaded. */
+  families?: SessionFamilies;
 }
 
 export const NOT_STARTED = "not_started";
@@ -133,6 +157,7 @@ function branchCard(b: Branch, input: BoardInput, attn: Set<string>, leaves: boo
     seenBranches.add(branch);
     return [{ branch, files: o.files, conflicts: o.conflicts ?? null }];
   });
+  const { started, startedMore, startedBy } = startedOf(b.primary, input, attn);
   return {
     key: b.key,
     branch: b,
@@ -149,6 +174,39 @@ function branchCard(b: Branch, input: BoardInput, attn: Set<string>, leaves: boo
     lastActivityAt: b.lastActivityAt,
     leaves,
     ...(overlaps.length > 0 ? { overlaps } : {}),
+    ...(started.length > 0 ? { started } : {}),
+    ...(startedMore > 0 ? { startedMore } : {}),
+    ...(startedBy ? { startedBy } : {}),
+  };
+}
+
+/** The sessions a primary session started, and the session that started it. */
+function startedOf(
+  primary: Session | null,
+  input: BoardInput,
+  attn: Set<string>,
+): { started: StartedRow[]; startedMore: number; startedBy: BoardCard["startedBy"] } {
+  if (!primary) return { started: [], startedMore: 0, startedBy: undefined };
+  const family = familyOf(primary, input.sessions, input.families ?? NO_FAMILIES);
+  const rows = family.children.map((child): StartedRow => {
+    const s = child.session;
+    const w = s.workspaceId ? input.workspaces[s.workspaceId] : undefined;
+    const needs = attn.has(s.id);
+    const pr = w?.github?.pullRequest;
+    const chips = [
+      child.awaited.length > 0 ? "awaited" : null,
+      w?.git.dirty ? "uncommitted" : null,
+      w?.git.unmerged ? "commits" : null,
+      pr ? `PR #${pr.number} ${pr.state.toLowerCase()}` : null,
+      needs ? "needs you" : null,
+    ].filter((c) => c !== null);
+    return { session: s, bucket: statusBucket(s, needs), attention: needs, chips };
+  });
+  const starterId = starterOf(primary);
+  return {
+    started: rows.slice(0, STARTED_LIMIT),
+    startedMore: Math.max(0, rows.length - STARTED_LIMIT),
+    startedBy: starterId ? { id: starterId, title: family.starter?.title ?? null } : undefined,
   };
 }
 
