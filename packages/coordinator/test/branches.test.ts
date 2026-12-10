@@ -562,6 +562,30 @@ describe("pifi_start_session", () => {
     ).not.toThrow();
   });
 
+  it("starts again on a branch whose earlier start failed", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const first = spawnSession(h.t.c.ctx, caller, args("feat/retry"), {
+      chainId: null,
+      depth: -1,
+    }).session.id;
+    await until(() => commandsOf(h.host, "session.start").length === 2);
+    const conflict = () =>
+      spawnSession(h.t.c.ctx, caller, args("feat/retry"), { chainId: null, depth: -1 });
+    expect(conflict).toThrow(expect.objectContaining({ code: "conflict" }));
+    store().putSession({
+      ...store().sessions.require(first),
+      runtime: "failed",
+      nativeHandle: null,
+    });
+    const second = conflict().session;
+    expect(second.id).not.toBe(first);
+    expect(store().sessions.require(second.id).workspaceId).toBe(
+      store().sessions.require(first).workspaceId,
+    );
+  });
+
   it("forks the caller's conversation and says so", async () => {
     const caller = await parent();
     await h.host.close();

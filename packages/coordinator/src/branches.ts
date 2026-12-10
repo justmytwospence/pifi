@@ -202,11 +202,14 @@ function starter(input: OpenBranchInput | OpenBranchRequest) {
 /**
  * Start a session on a branch from inside a transaction (an agent tool, the Desk, a scheduler):
  * no discovery and no remote preparation, and the host hears of it only after commit. A branch
- * that already has a session is refused: one writer per worktree.
+ * that already has a session is refused: one writer per worktree. A session whose start failed
+ * is no writer and cannot be messaged, so it does not hold the branch.
  */
 export function startSessionOnBranch(ctx: CoordinatorContext, input: OpenBranchInput): Session {
   const { project, checkout, workspace } = branchPlacement(ctx, input);
-  const primary = workspace ? primarySession(topSessions(ctx, workspace.id)) : null;
+  const primary = workspace
+    ? primarySession(topSessions(ctx, workspace.id).filter((s) => s.runtime !== "failed"))
+    : null;
   if (primary) {
     throw new PiFiError(
       "conflict",
