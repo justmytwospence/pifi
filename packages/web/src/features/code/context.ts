@@ -10,6 +10,8 @@ export type InspectorTab =
   | "extensions"
   | "pr"
   | "mcp"
+  /** The session's starter and the sessions it started. */
+  | "sessions"
   | `adapter:${string}`;
 
 /** Cross-pane wiring inside one session view. */

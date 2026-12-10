@@ -6,20 +6,25 @@ import {
   GitPullRequest,
   Info,
   type LucideIcon,
+  Network,
   Plug,
   Puzzle,
 } from "lucide-react";
 import { useMemo } from "react";
 import type { Tone } from "../../components/ui/Badge";
-import { useContributions } from "../../sync/store";
+import { useContributions, useSyncStore } from "../../sync/store";
+import { hasFamily } from "../families/panelModel";
 import { adapterTabId } from "./adapterIdentity";
 import type { InspectorTab } from "./context";
 import type { SessionContext } from "./hooks";
 import { hasMcp, mcpCounts } from "./Mcp";
 import type { PullRequestState } from "./usePullRequest";
 
+/** The tabs the inspector can show. */
+export type InspectorTabId = InspectorTab;
+
 export interface InspectorTabInfo {
-  id: InspectorTab;
+  id: InspectorTabId;
   label: string;
   icon: LucideIcon;
   /** Shown as a badge when above zero. */
@@ -29,19 +34,20 @@ export interface InspectorTabInfo {
 }
 
 /**
- * The inspector's tabs for this session: the fixed ones, the PR and MCP tabs when they apply, and
- * one per adapter panel. The tab strip and the collapsed icon rail both list these.
+ * The inspector's tabs for this session: the fixed ones, the PR, MCP and Sessions tabs when they
+ * apply, and one per adapter panel. The tab strip and the collapsed icon rail both list these.
  */
 export function useInspectorTabs(
   ctx: SessionContext,
   github: PullRequestState,
-): { tabs: InspectorTabInfo[]; contributions: Panel[]; mcp: boolean } {
+): { tabs: InspectorTabInfo[]; contributions: Panel[]; mcp: boolean; family: boolean } {
   const all = useContributions(ctx.session.id);
   const contributions = useMemo(
     () => all.filter((p) => p.contribution?.placement === "session.panel"),
     [all],
   );
   const mcp = hasMcp(ctx.session);
+  const family = useSyncStore((s) => hasFamily(s.sessions, ctx.session.id));
   const changed = ctx.workspace?.git.changedFiles ?? 0;
   const failedChecks =
     github.snapshot?.checks.filter((c) => c.bucket === "fail" || c.bucket === "cancel").length ?? 0;
@@ -84,9 +90,10 @@ export function useInspectorTabs(
             },
           ]
         : []),
+      ...(family ? [{ id: "sessions" as const, label: "Sessions", icon: Network }] : []),
       ...contributions.map((p) => ({ id: adapterTabId(p), label: p.title, icon: Puzzle })),
     ],
-    [changed, hasPr, failedChecks, mcp, mcpDown, contributions],
+    [changed, hasPr, failedChecks, mcp, mcpDown, family, contributions],
   );
-  return { tabs, contributions, mcp };
+  return { tabs, contributions, mcp, family };
 }

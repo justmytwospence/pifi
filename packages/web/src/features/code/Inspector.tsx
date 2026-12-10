@@ -5,6 +5,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { PaneSection } from "../../components/ui/PropertyGrid";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
 import { cn } from "../../lib/cn";
+import { FamilyPanel } from "../families/FamilyPanel";
 import { INSPECTOR_TAB_EVENT } from "../keymap/events";
 import { AdapterPanel } from "./AdapterPanel";
 import { adapterTabId } from "./adapterIdentity";
@@ -14,7 +15,7 @@ import { ExtensionsDisclosure, SessionFacts, TaskSection } from "./Details";
 import { FilesTab } from "./Files";
 import { HistoryTab } from "./History";
 import type { SessionContext } from "./hooks";
-import { useInspectorTabs } from "./inspectorTabs";
+import { type InspectorTabId, useInspectorTabs } from "./inspectorTabs";
 import { McpView } from "./Mcp";
 import { GitHubStatus, PullRequest } from "./PullRequest";
 import type { SessionActions } from "./SessionActions";
@@ -54,9 +55,9 @@ export function Inspector({
 }: InspectorProps) {
   const prefix = useId();
   // `?tab=extensions` (older links) is Details with its Extensions line open.
-  const shown: InspectorTab = tab === "extensions" ? "task" : tab;
-  const { tabs: tabInfo, contributions, mcp } = useInspectorTabs(ctx, github);
-  const [visited, setVisited] = useState<Set<InspectorTab>>(() => new Set([shown]));
+  const shown: InspectorTabId = tab === "extensions" ? "task" : tab;
+  const { tabs: tabInfo, contributions, mcp, family } = useInspectorTabs(ctx, github);
+  const [visited, setVisited] = useState<Set<InspectorTabId>>(() => new Set([shown]));
   useEffect(() => setVisited((v) => (v.has(shown) ? v : new Set(v).add(shown))), [shown]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: discard previously mounted panes when changing sessions
   useEffect(() => setVisited(new Set(["changes"])), [ctx.session.id]);
@@ -64,7 +65,8 @@ export function Inspector({
     if (tab.startsWith("adapter:") && !contributions.some((p) => adapterTabId(p) === tab))
       onTab("changes");
     if (tab === "mcp" && !mcp) onTab("changes");
-  }, [contributions, tab, onTab, mcp]);
+    if (tab === "sessions" && !family) onTab("changes");
+  }, [contributions, tab, onTab, mcp, family]);
   const tabs = tabInfo.map((t) => ({
     id: t.id,
     label: t.label,
@@ -86,7 +88,7 @@ export function Inspector({
     window.addEventListener(INSPECTOR_TAB_EVENT, step);
     return () => window.removeEventListener(INSPECTOR_TAB_EVENT, step);
   }, [visible, tabIds, shown, onTab]);
-  const panes: { id: InspectorTab; body: ReactNode; flush?: boolean }[] = [
+  const panes: { id: InspectorTabId; body: ReactNode; flush?: boolean }[] = [
     { id: "changes", body: <ChangesTab ctx={ctx} diff={diff} /> },
     { id: "history", body: <HistoryTab ctx={ctx} active={visible && shown === "history"} /> },
     { id: "files", body: <FilesTab ctx={ctx} diff={diff} reveal={reveal} />, flush: true },
@@ -111,6 +113,7 @@ export function Inspector({
     },
     { id: "pr", body: <PullRequest ctx={ctx} state={github} active={visible && tab === "pr"} /> },
     ...(mcp ? [{ id: "mcp" as const, body: <McpView ctx={ctx} /> }] : []),
+    ...(family ? [{ id: "sessions" as const, body: <FamilyPanel session={ctx.session} /> }] : []),
     ...contributions.map((panel) => ({
       id: adapterTabId(panel),
       body: <AdapterPanel ctx={ctx} panel={panel} allowFrame bare hideTitle />,

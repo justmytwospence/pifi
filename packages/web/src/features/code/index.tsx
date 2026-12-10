@@ -21,6 +21,7 @@ const INSPECTOR_TABS: readonly string[] = [
   "extensions",
   "pr",
   "mcp",
+  "sessions",
 ];
 
 /**
