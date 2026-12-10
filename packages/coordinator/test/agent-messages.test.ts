@@ -325,18 +325,19 @@ describe("causal context", () => {
     reattached.recordContext("b", { humanInputId: "human-2", causalMessageId: null });
     const root = reattached.send("b", { sessionId: "a", body: "after human", mode: "queue" });
     expect(root).toMatchObject({ replyTo: null, depth: 0, chainId: root.id });
-    expect(() =>
-      reattached.recordContext("a", {
-        humanInputId: null,
-        causalMessageId: original.id,
-      }),
-    ).toThrow("addressed to this session");
-    expect(() =>
-      reattached.recordContext("b", {
-        humanInputId: "human-2",
-        causalMessageId: "fake-chain",
-      }),
-    ).toThrow("addressed to this session");
+  });
+
+  it("ignores a causal message addressed to another session, as a forked conversation carries", () => {
+    const h = setup();
+    const original = h.send(); // a -> b
+    // A fork of b's conversation binds as another session with b's entries in its history.
+    h.service.recordContext("a", { humanInputId: null, causalMessageId: original.id });
+    expect(h.service.causalFor("a")).toEqual({ chainId: null, depth: -1 });
+    expect(h.send("a", "b")).toMatchObject({ depth: 0, replyTo: null });
+    h.service.recordContext("b", { humanInputId: "human-2", causalMessageId: "fake-chain" });
+    expect(h.service.causalFor("b")).toEqual({ chainId: null, depth: -1 });
+    // An explicit replyTo is still validated.
+    expect(() => h.send("a", "b", "reply", original.id)).toThrow("addressed to this session");
   });
 
   it("inherits trusted native context rather than delayed delivery receipts", async () => {

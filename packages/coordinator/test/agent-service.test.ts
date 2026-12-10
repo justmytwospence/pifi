@@ -378,7 +378,7 @@ describe("authenticated agent binding", () => {
     });
   });
 
-  it("validates broker binding args and causality before changing stored identity", async () => {
+  it("validates broker binding args, and binds a fork that carries another session's messages", async () => {
     expect(await bind({ args: { version: 1 } })).toMatchObject({
       ok: false,
       error: { code: "invalid_request" },
@@ -388,17 +388,22 @@ describe("authenticated agent binding", () => {
       accept: async () => ({ state: "accepted" }),
       status: async () => null,
     });
+    // A forked conversation carries its source's PiFi messages: a causal id addressed to
+    // another session is ignored, and the fork still binds.
     expect(
       await bind({
-        runtimeId: "forged-runtime",
+        runtimeId: "fork-runtime",
         context: {
           humanInputId: null,
           causalMessageId: "not-addressed-to-caller",
         },
       }),
-    ).toMatchObject({ ok: false, error: { code: "invalid_request" } });
-    expect(store.sessions.require("ses_caller").bridge?.runtimeId).toBe("runtime-1");
-    expect(await service.handle("hst_test", frame())).toMatchObject({ ok: true });
+    ).toMatchObject({ ok: true });
+    expect(store.sessions.require("ses_caller").bridge?.runtimeId).toBe("fork-runtime");
+    expect((options.messages as MessageService).causalFor("ses_caller")).toEqual({
+      chainId: null,
+      depth: -1,
+    });
   });
 
   it("fences old requests when native-handle projection changes before rebinding", async () => {

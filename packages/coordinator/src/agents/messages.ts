@@ -265,14 +265,17 @@ export class MessageService {
   recordContext(sessionId: string, context: MessageCausalContext): void {
     this.store.tx(() => {
       this.store.sessions.require(sessionId);
+      // A forked or cloned conversation carries the entries of the session it came from: a
+      // causal message addressed to another session is not this session's ancestry, so it is
+      // ignored, never an error (which would stop the fork from binding at all).
       const incoming = context.causalMessageId
-        ? this.requireCausalMessage(sessionId, context.causalMessageId)
+        ? this.addressedTo(sessionId, context.causalMessageId)
         : undefined;
       const previous = this.context(sessionId);
       const sameHuman = previous.humanInputId === context.humanInputId;
       const prior =
         sameHuman && previous.causalMessageId
-          ? this.requireCausalMessage(sessionId, previous.causalMessageId)
+          ? this.addressedTo(sessionId, previous.causalMessageId)
           : undefined;
       const causalMessageId =
         prior && (!incoming || (prior.chainId === incoming.chainId && prior.depth > incoming.depth))
@@ -501,6 +504,11 @@ export class MessageService {
         .get("UPDATE agent_messages SET delivery_state = ?, updated_at = ? WHERE id = ?")
         .run(state, this.store.nowIso(), id);
     });
+  }
+
+  private addressedTo(sessionId: string, id: string): AgentMessage | undefined {
+    const message = this.get(id);
+    return message?.recipientSessionId === sessionId ? message : undefined;
   }
 
   private requireCausalMessage(sessionId: string, id: string): AgentMessage {
