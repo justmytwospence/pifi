@@ -29,7 +29,7 @@ export const WeekStrip = memo(function WeekStrip({
   onPick: (day: number, window?: Iv) => void;
 }) {
   const keep = new Set(lanes.map((l) => l.key));
-  const runs = mergeIvs(lanes.flatMap((l) => l.runs));
+  const runs = mergeIvs(lanes.flatMap((l) => [...l.runs, ...l.work]));
   const drag = useRef<{ day: number; x: number; el: HTMLElement } | null>(null);
   const now = Date.now();
   return (

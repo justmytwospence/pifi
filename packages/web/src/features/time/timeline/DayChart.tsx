@@ -557,6 +557,12 @@ export function DayChart({
                   ),
                 )}
                 <Bars
+                  ivs={l.work}
+                  view={view}
+                  className="top-[10px] h-3 rounded-[3px]"
+                  style={{ background: c, opacity: 0.4 }}
+                />
+                <Bars
                   ivs={l.runs}
                   view={view}
                   className="top-[10px] h-3 rounded-[3px]"

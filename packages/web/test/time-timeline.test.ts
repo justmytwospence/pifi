@@ -7,6 +7,7 @@ import {
   concurrency,
   HOUR,
   lanesIn,
+  loadMs,
   projectLanes,
   sortLanes,
   windowStats,
@@ -126,5 +127,42 @@ describe("timeline model", () => {
   it("finds the active hours of a day", () => {
     const lanes = lanesIn(m, T0, T0 + 24 * HOUR, { ...all, subagents: false });
     expect(activeWindow(m, lanes, T0, T0 + 24 * HOUR)).toEqual([T0 + 9 * HOUR, T0 + 15 * HOUR]);
+  });
+
+  it("weights agent time by the load the coordinator sent and draws work apart from runs", () => {
+    const load = (a: number, b: number, agents: number, background: number) => ({
+      from: at(a),
+      to: at(b),
+      agents,
+      background,
+    });
+    const d: LedgerTimeline = {
+      ...data,
+      lanes: [
+        {
+          ...lane("w", "p1", [
+            ["run", 9, 10],
+            ["work", 10, 12],
+          ]),
+          load: [load(9, 10, 1, 0), load(10, 11, 3, 3), load(11, 12, 1, 1)],
+        },
+      ],
+    };
+    const wm = buildModel(d);
+    const l = wm.lanes[0]!;
+    expect(l.work).toEqual([[T0 + 10 * HOUR, T0 + 12 * HOUR]]);
+    expect(loadMs(l.load, T0, T0 + 24 * HOUR)).toBeCloseTo(5 * HOUR);
+    const s = windowStats(wm, [l], T0 + 9 * HOUR, T0 + 12 * HOUR);
+    expect(s.agentMs).toBeCloseTo(5 * HOUR);
+    expect(s.agentWallMs).toBeCloseTo(3 * HOUR);
+    expect(s.backgroundMs).toBeCloseTo(4 * HOUR);
+    expect(s.peakRunning).toBe(3);
+    expect(atInstant(wm, [l], T0 + 10.5 * HOUR).running).toBe(3);
+    expect(lanesIn(wm, T0 + 11 * HOUR, T0 + 13 * HOUR, all)).toHaveLength(1);
+  });
+
+  it("falls back to the runs as one agent each when no load was sent", () => {
+    const l = m.lanes.find((x) => x.key === "a")!;
+    expect(l.load).toEqual([{ from: T0 + 9 * HOUR, to: T0 + 10 * HOUR, n: 1, bg: 0 }]);
   });
 });

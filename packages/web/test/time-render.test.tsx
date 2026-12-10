@@ -48,7 +48,7 @@ const totals = (over: Partial<LedgerTotals> = {}): LedgerTotals => ({
 });
 
 const summary = (hosts: string[]): LedgerSummary => ({
-  paramsVersion: 1,
+  paramsVersion: 2,
   generatedAt: "2026-01-01T00:00:00.000Z",
   coverage: { reportingHostIds: hosts, measuredVisits: 3, estimatedVisits: 1 },
   totals: totals({

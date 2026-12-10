@@ -104,7 +104,7 @@ export function OverviewMobileBody({
     attention: focused
       ? `${fmtPct(ratio(att, all))} of your ${fmtHm(all)}`
       : `${fmtDelta(att, attentionOf(s.previous, time.estimated)) ?? "no change"} vs the range before \u00b7 ${measured}`,
-    agents: `${fmtHm(t.agentWallMs)} wall-clock \u00b7 ${fmtX(ratio(t.agentMs, t.agentWallMs))} parallel \u00b7 ${fmtPct(ratio(t.unattendedAgentMs, t.agentMs))} unattended`,
+    agents: `${fmtHm(t.agentWallMs)} wall-clock \u00b7 ${fmtX(ratio(t.agentMs, t.agentWallMs))} parallel \u00b7 ${fmtPct(ratio(t.unattendedAgentMs, t.agentMs))} unattended${(t.backgroundAgentMs ?? 0) > 0 ? ` \u00b7 ${fmtHm(t.backgroundAgentMs!)} background` : ""}`,
     waiting: `while you were in another Pi session \u00b7 ${fmtHm(t.awayWaitMs)} more while away from Pi`,
   };
   const of = (g: LedgerSummary["groups"][number]) =>

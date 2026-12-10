@@ -52,7 +52,7 @@ function Face({
   const keep = useMemo(() => new Set(lanes.map((l) => l.key)), [lanes]);
   const visits = useMemo(() => model.visits.filter((v) => keep.has(v.laneKey)), [model, keep]);
   const waits = useMemo(() => mergeIvs(lanes.flatMap((l) => [...l.waits, ...l.blocks])), [lanes]);
-  const runs = useMemo(() => mergeIvs(lanes.flatMap((l) => l.runs)), [lanes]);
+  const runs = useMemo(() => mergeIvs(lanes.flatMap((l) => [...l.runs, ...l.work])), [lanes]);
   const rings = useMemo(() => (single ? [days[sel]!] : days), [single, days, sel]);
   const hotProject = useTimeHover((h) => h.key);
   const [at, setAt] = useState<{ ring: number; t: number } | null>(null);

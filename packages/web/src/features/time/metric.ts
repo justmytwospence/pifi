@@ -34,6 +34,9 @@ export interface Amounts {
   attentionMs: number;
   estimatedAttentionMs: number;
   agentMs: number;
+  /** The part of agentMs plugin-declared background work added, and its sources by name. */
+  backgroundAgentMs?: number;
+  backgroundAgentMsBySource?: Record<string, number>;
   contendedWaitMs: number;
   apiCostUsd: number;
   tokens?: LedgerTokens;
@@ -47,11 +50,31 @@ export const ZERO: Amounts = {
   apiCostUsd: 0,
 };
 
+function addRecords(
+  a: Record<string, number> = {},
+  b: Record<string, number> = {},
+): Record<string, number> {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
+
 export function addAmounts(a: Amounts, b: Amounts): Amounts {
   return {
     attentionMs: a.attentionMs + b.attentionMs,
     estimatedAttentionMs: a.estimatedAttentionMs + b.estimatedAttentionMs,
     agentMs: a.agentMs + b.agentMs,
+    ...(a.backgroundAgentMs !== undefined || b.backgroundAgentMs !== undefined
+      ? { backgroundAgentMs: (a.backgroundAgentMs ?? 0) + (b.backgroundAgentMs ?? 0) }
+      : {}),
+    ...(a.backgroundAgentMsBySource || b.backgroundAgentMsBySource
+      ? {
+          backgroundAgentMsBySource: addRecords(
+            a.backgroundAgentMsBySource,
+            b.backgroundAgentMsBySource,
+          ),
+        }
+      : {}),
     contendedWaitMs: a.contendedWaitMs + b.contendedWaitMs,
     apiCostUsd: a.apiCostUsd + b.apiCostUsd,
     ...(a.tokens || b.tokens
