@@ -12,6 +12,8 @@ A notification means a session is waiting on you. There is at most one per sessi
 | Finished | a session that is not a task finished a turn you have not read | `Finished: <first line of the last reply>` |
 | Cache expiring | an opted-in session's prompt cache is about to lapse | `Prompt cache expires in N min…` |
 
+A notification for a session that another session started ends with `Started by <that session>`, and on the Attention page its item reads `for <that session>`, or `blocking <that session>` (listed first) when the starter is waiting on its reply.
+
 A session with several waits shows the most urgent (the order above). Task sessions notify through their task, so an automation does not buzz you on every run. Titles read `Project · session`, and the app icon badge counts the sessions waiting on you (needs input or failed). Finished and ready-for-review sessions notify but are not in that number; the Sessions item in the app shows them as a second count beside it, since an icon can show only one number.
 
 ## Where they go

@@ -37,6 +37,10 @@ A branch's base is the remote-tracking branch (`origin/<base>`) unless the local
 
 When both worktrees are clean and in the same checkout, PiFi also asks git (`git merge-tree`, which touches no checkout) whether merging the two branches would conflict. A pair that would merge cleanly drops its chip and sends no notice. A pair that would conflict shows **Conflicts with** instead, its tooltip names the conflicting files, and the inbox notice lists only those. Dirty worktrees, branches on different hosts, and hosts without this feature keep the plain overlap.
 
+## Sessions an agent started
+
+A card whose session started other sessions lists them under it: each one's state, title, and chips for what matters (`awaited` when the starter waits on its reply, `uncommitted`, `commits`, its pull request, `needs you`). A card whose session was started by another says **Started by** with a link.
+
 ## Tasks
 
 Dispatched work, such as an automation's run or a task you queue, has its own board at **Tasks**: Backlog, Ready, In progress, Review and Done. A task has an objective, acceptance criteria, dependencies (cycles are refused) and a priority, and opens as a property grid with an activity timeline. The **Queue** page explains why queued work waits (a dependency, a concurrency limit, a paused dispatch, an offline host). See [policies](policies.md) and [the specification](spec.md) for dispatch, and [Ask PiFi](overseer.md) for letting an agent queue tasks for you.

@@ -8,7 +8,8 @@ The transcript shows what Pi said and did: messages, the tools it ran (a command
 
 - **Images** Pi reads or produces show in the transcript and open in a zoomable viewer in their own tab; on a phone the full-screen view turns with the device even when rotation is locked. The host keeps the image and serves it on request, and the coordinator caches it.
 - **Questions and approvals** from Pi and its plugins are cards above the prompt box. Answer once, in any client: the same card shows the answer everywhere and the terminal dialog closes by itself. A plugin's [adapter](adapters.md) may draw its own form, panel or tool card instead of the plain dialog.
-- **Tool rows** are drawn by the plugin that owns the tool when it ships an adapter ("Updated the checklist, 2/4"), and by PiFi otherwise. Codemode scripts and their live call list, MCP calls and `tool_search` have their own views.
+- **Tool rows** are drawn by the plugin that owns the tool when it ships an adapter ("Updated the checklist, 2/4"), and by PiFi otherwise. Codemode scripts and their live call list, MCP calls and `tool_search` have their own views, and so do PiFi's own agent tools ("Started a session on fix-login", "Messaged Fix login, awaiting its reply").
+- **Sessions that start sessions.** A session an agent started with `pifi_start_session` shows **Started by** in its header, sits under its starter in the session list (marked `↳`), and carries the mark in a mirrored herdr or tmux tab. The starter's header says what it is **Waiting on**, and warns when a session it started needs you. A reply that comes back to the starter is a card in its conversation: who replied and how the turn ended, what PiFi saw on the branch (uncommitted changes, commits, the pull request and its checks, the completion gate's result), then the reply itself. See [agent tools](policies.md#replies-that-come-back).
 - **The conversation tree** (the icon beside the title) draws the session's branches of conversation as a graph, indenting only at forks.
 - **Chat and Terminal** switch the center between this view and Pi's own TUI for the session ([terminal sessions](terminal-sessions.md)).
 
@@ -35,6 +36,7 @@ Each tab belongs to the session's branch. `Alt+[` and `Alt+]` step between tabs,
 | **Details** | The session as a property grid: project, branch, path (both copyable), changed files, issue, host and its Pi version, model, context use, profile, who controls it, active policies, and the pull request at a glance. |
 | **PR** | Once the branch has a pull request: its state, status chips for review and merge, checks grouped by outcome, review threads grouped by file, and the actions that apply, such as a guarded squash merge. [GitHub](github.md) explains what it never does. |
 | **MCP** | When the session's Pi has MCP servers: one list of servers that open to their tools, with health, a search, Reconnect, and Sign in for servers that need it. The inspector tab and the footer chip show the same state. |
+| **Sessions** | When the session started other sessions, or was started by one: the starter, and each started session with its state, a peek at its latest output, whether its reply is awaited, and a box to answer or interrupt it without leaving. |
 | **Plugin panels** | Any panel an adapter adds ("Checklist"), as its own tab. |
 
 ## Signing in to a model provider
