@@ -401,6 +401,8 @@ describe("worktrees", () => {
       behind: 0,
       unmerged: false,
       head: git(path, ["rev-parse", "HEAD"]).trim(),
+      // Measured against the checkout's default branch, which it is on.
+      mergeBase: git(path, ["rev-parse", "HEAD"]).trim(),
     });
 
     writeFileSync(join(path, "README.md"), "# changed\n");
@@ -417,6 +419,24 @@ describe("worktrees", () => {
     });
     // An unknown base is never "unmerged".
     expect((await worktreeStatus(path, "nope")).unmerged).toBe(false);
+    expect(await worktreeStatus(path, "nope")).not.toHaveProperty("mergeBase");
+  });
+
+  it("reports where HEAD left its base", async () => {
+    const { path } = await createWorktree(r.path, "feat/x", "main");
+    const fork = git(r.path, ["rev-parse", "main"]).trim();
+    for (const f of ["a.txt", "b.txt"]) {
+      writeFileSync(join(path, f), `${f}\n`);
+      git(path, ["add", f]);
+      git(path, ["commit", "-q", "-m", `test: add ${f}`]);
+    }
+    expect((await worktreeStatus(path, "main")).mergeBase).toBe(fork);
+    // main moves on: the branch still left it at the fork commit.
+    writeFileSync(join(r.path, "m.txt"), "m\n");
+    git(r.path, ["add", "m.txt"]);
+    git(r.path, ["commit", "-q", "-m", "test: move main"]);
+    expect(git(r.path, ["rev-parse", "main"]).trim()).not.toBe(fork);
+    expect((await worktreeStatus(path, "main")).mergeBase).toBe(fork);
   });
 
   it("reports ahead/behind of the upstream", async () => {

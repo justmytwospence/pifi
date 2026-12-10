@@ -797,7 +797,10 @@ export async function resolveBaseRef(
   return (await refResolves(cwd, base)) ? base : null;
 }
 
-/** Dirty state, change count, upstream ahead/behind and whether HEAD has commits not in `base`. */
+/**
+ * Dirty state, change count, upstream ahead/behind, whether HEAD has commits not in `base`, and
+ * where HEAD left that base (`mergeBase`).
+ */
 export async function worktreeStatus(path: string, base: string | null): Promise<GitState> {
   const { stdout } = await runGit(path, ["status", "--porcelain=v2", "--branch", "-z"], {
     env: { GIT_OPTIONAL_LOCKS: "0" },
@@ -823,10 +826,13 @@ export async function worktreeStatus(path: string, base: string | null): Promise
 
   const baseRef = base ?? (await inspectCheckout(path)).defaultBranch;
   let unmerged = false;
+  let mergeBase = "";
   const resolvedBase = await resolveBaseRef(path, baseRef);
   if (resolvedBase !== null) {
     const cherry = await runGit(path, ["cherry", resolvedBase, "HEAD"], { allowFail: true });
     unmerged = cherry.code === 0 && cherry.stdout.split("\n").some((l) => l.startsWith("+"));
+    const fork = await runGit(path, ["merge-base", "HEAD", resolvedBase], { allowFail: true });
+    if (fork.code === 0) mergeBase = fork.stdout.trim();
   }
   const rev = await runGit(path, ["rev-parse", "--verify", "--quiet", "HEAD"], {
     allowFail: true,
@@ -839,6 +845,7 @@ export async function worktreeStatus(path: string, base: string | null): Promise
     behind,
     unmerged,
     ...(rev.code === 0 && /^[0-9a-f]{40}$/.test(head) ? { head } : {}),
+    ...(/^[0-9a-f]{40}$/.test(mergeBase) ? { mergeBase } : {}),
   };
 }
 
