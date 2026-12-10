@@ -906,7 +906,7 @@ export class AutomationEngine {
 
     const bodies = await core.bodies(item, project);
     if (!bodies) {
-      return void hold("description_unavailable", "GitHub did not return the issue description");
+      return void hold("description_unavailable", "The issue's description could not be read");
     }
     const planned = { ...item, level, branch, base, hostId, parent };
     const spec = recipe.start(core.recipeContext(a, project, planned, bodies));

@@ -17,7 +17,7 @@ import {
   ontoOf,
   standingState,
 } from "./core.js";
-import { type Outcome, parseOutcome, parsePullRequestText, withClosing } from "./pure.js";
+import { type Outcome, parseOutcome, parsePullRequestText } from "./pure.js";
 
 /**
  * The deliver stage: publish an item's committed work as far as its level allows. PiFi publishes,
@@ -186,7 +186,7 @@ export class Delivery {
       return done({
         ...afterPush,
         state: "pushed",
-        note: "Pull request not opened: GitHub is not connected for this project",
+        note: "Pull request not opened: this project has no repository connection",
       });
     }
     const text = parsePullRequestText(session?.lastAssistantText ?? null);
@@ -199,7 +199,9 @@ export class Delivery {
           head: item.branch,
           base: onto ?? "",
           title: text.title ?? item.title,
-          body: withClosing(text.body, numbers),
+          body: text.body,
+          // How "this closes that issue" is written is the provider's to know.
+          ...(numbers.length > 0 ? { closes: numbers } : {}),
           draft: delivery.draft,
         }),
       );

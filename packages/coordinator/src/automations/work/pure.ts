@@ -205,16 +205,6 @@ export function parsePullRequestText(text: string | null): { title: string | nul
   return { title, body };
 }
 
-/** Append `Closes #n` for each issue the body does not already close. */
-export function withClosing(body: string, numbers: number[]): string {
-  const missing = numbers.filter(
-    (n) => !new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\\s+#${n}\\b`, "i").test(body),
-  );
-  if (missing.length === 0) return body;
-  const lines = missing.map((n) => `Closes #${n}`).join("\n");
-  return body.trim() ? `${body.trimEnd()}\n\n${lines}` : lines;
-}
-
 const RETRY_GAP_MS = 20 * 3_600_000;
 
 /**

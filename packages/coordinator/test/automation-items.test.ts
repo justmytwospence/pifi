@@ -423,7 +423,9 @@ describe("automation items", () => {
         head: "9-issue-9",
         base: "main",
         title: "fix: nine",
-        body: "Why\n\nCloses #9",
+        body: "Why",
+        // The provider writes the closing keywords.
+        closes: [9],
         draft: true,
       },
     ]);

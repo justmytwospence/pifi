@@ -15,7 +15,6 @@ import {
   parsePullRequestText,
   startedElsewhere,
   takeTurns,
-  withClosing,
 } from "../src/automations/work/pure.js";
 import { assessFreeIssue } from "../src/automations/work/recipes.js";
 
@@ -240,12 +239,6 @@ describe("replies", () => {
       "report\n`PIFI_PR_TITLE: fix(x): y`\nPIFI_PR_BODY_BEGIN\nBody\n\nmore\nPIFI_PR_BODY_END\n";
     expect(parsePullRequestText(text)).toEqual({ title: "fix(x): y", body: "Body\n\nmore" });
     expect(parsePullRequestText("none")).toEqual({ title: null, body: "" });
-  });
-
-  it("adds only missing closing references", () => {
-    expect(withClosing("Fixes #3", [3, 4])).toBe("Fixes #3\n\nCloses #4");
-    expect(withClosing("", [1])).toBe("Closes #1");
-    expect(withClosing("closes #12", [1])).toBe("closes #12\n\nCloses #1");
   });
 });
 

@@ -151,7 +151,7 @@ function connectionOf(c: SourceContext) {
     return requireService(c.ctx, "repositoryIssues").connection(c.project.id);
   } catch (err) {
     if (err instanceof PiFiError && err.code === "unsupported_capability") {
-      throw new Error("GitHub is not connected for this project");
+      throw new Error("This project has no repository connection");
     }
     throw err;
   }
@@ -261,7 +261,7 @@ export const issuesSource: WorkSource<IssuesSource> = {
           ...base,
           hold: {
             code: "description_unavailable",
-            message: "GitHub did not return the issue description",
+            message: "The issue's description could not be read",
           },
         });
         continue;
@@ -303,7 +303,7 @@ export const branchesSource: WorkSource<BranchesSource> = {
     const { connectionId, repository } = connectionOf(c);
     const provider = getService(ctx, "catalog")?.provider;
     if (!provider?.myOpenPullRequests) {
-      throw new Error("GitHub is not connected for this project");
+      throw new Error("This project has no repository connection");
     }
     const { items } = OpenPullRequests.parse(
       await provider.myOpenPullRequests(connectionId, { repository }),
