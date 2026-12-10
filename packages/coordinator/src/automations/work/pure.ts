@@ -154,11 +154,22 @@ export function parseOutcome(text: string | null): Outcome | null {
   return null;
 }
 
-/** The issues a reply proposes to take into the same change (`PIFI_COMBINE: #12 #15`), with why. */
+/**
+ * The issues a reply proposes to take into the same change (`PIFI_COMBINE: #12 #15`), with why.
+ * A quoted line, or one in or before quoted issue text, is not the agent's own proposal.
+ */
 export function parseCombine(text: string | null): { numbers: number[]; reason: string } | null {
   if (!text) return null;
   const lines = text.split(/\r?\n/);
+  let after = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i]!.includes("ISSUE>>>")) {
+      after = i + 1;
+      break;
+    }
+  }
+  for (let i = lines.length - 1; i >= after; i--) {
+    if (/^\s*>/.test(lines[i]!)) continue;
     const m = /^PIFI_COMBINE:\s*(.+)$/i.exec(strip(lines[i]!));
     if (!m) continue;
     const numbers = [...m[1]!.matchAll(/#(\d+)/g)].map((x) => Number(x[1]));

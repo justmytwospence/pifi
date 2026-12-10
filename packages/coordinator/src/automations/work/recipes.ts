@@ -11,7 +11,13 @@ import type {
   Project,
   Task,
 } from "@pifi/protocol";
-import { assessPrompt, type IssueBody, implementPrompt, publishRules } from "./prompts.js";
+import {
+  assessPrompt,
+  type IssueBody,
+  implementPrompt,
+  publishRules,
+  quoteData,
+} from "./prompts.js";
 import type { Outcome } from "./pure.js";
 
 export interface TaskSpec {
@@ -111,10 +117,10 @@ export const promptRecipe: Recipe = {
 };
 
 /** A one-prompt issue item without instructions works on the issue itself. */
-function assessFreeIssue(r: RecipeContext): string {
+export function assessFreeIssue(r: Pick<RecipeContext, "item" | "bodies" | "rendered">): string {
   const s = r.item.subject;
   if (s.kind !== "issue") return r.rendered.objective;
-  const body = r.bodies.get(s.nodeId)?.body.trim() ?? "";
+  const body = quoteData(r.bodies.get(s.nodeId)?.body.trim() ?? "", "ISSUE");
   return [
     `Work on GitHub issue ${s.repository}#${s.number}: ${s.title}`,
     s.url,
