@@ -68,6 +68,10 @@ interface Pair {
   files: string[];
   /** Files a merge would conflict in at the current heads; [] merges cleanly; null: not predicted. */
   conflicts: string[] | null;
+  /** The pair's last prediction, current or not. */
+  last: PairConflicts | null;
+  /** Either side has uncommitted work, which no prediction sees. */
+  dirty: boolean;
   at: string;
 }
 
@@ -108,6 +112,8 @@ function pairsOf(store: Store, projectId: string): Pair[] {
         b,
         files,
         conflicts: current ? predicted.files : null,
+        last: predicted,
+        dirty: a.git.dirty || b.git.dirty,
         at: ea.at > eb.at ? ea.at : eb.at,
       });
     }
@@ -131,6 +137,22 @@ export function listOverlaps(store: Store, projectIds?: readonly string[]): Over
       }),
     ),
   );
+}
+
+/**
+ * What a pair's notice reports, or null when it needs none. Without a current prediction (a new
+ * head not predicted yet or whose prediction failed, uncommitted work) the last predicted conflict
+ * stands rather than flipping to an overlap notice and back on every measure; a pair last predicted
+ * clean stays quiet until it has uncommitted work, which no prediction sees.
+ */
+function noticeOf(pair: Pair): { conflict: boolean; reported: string[] } | null {
+  if (pair.conflicts !== null) {
+    return pair.conflicts.length > 0 ? { conflict: true, reported: pair.conflicts } : null;
+  }
+  const last = pair.last?.files ?? null;
+  if (last !== null && last.length > 0) return { conflict: true, reported: last };
+  if (last !== null && !pair.dirty) return null;
+  return { conflict: false, reported: pair.files };
 }
 
 function primaryLive(store: Store, workspaceId: string): Session | undefined {
@@ -253,18 +275,23 @@ export class OverlapService {
     const pairs = pairsOf(store, projectId);
     let sent = false;
     for (const pair of pairs) {
-      // A pair that merges cleanly needs no coordination, and a conflict that comes back later
-      // (even the same one) is news again.
-      if (pair.conflicts !== null && pair.conflicts.length === 0) {
-        store.deleteSetting(notifiedKey(pair.key));
+      const notice = noticeOf(pair);
+      const stored = store.getSetting<string | null>(notifiedKey(pair.key), null);
+      if (!notice) {
+        // A pair that merges cleanly needs no coordination, and a conflict that comes back later
+        // (even the same one) is news again. An overlap already told stays told.
+        if (stored !== null && !stored.startsWith("overlap:")) {
+          store.deleteSetting(notifiedKey(pair.key));
+        }
         continue;
       }
-      const conflict = pair.conflicts !== null;
-      const reported = pair.conflicts ?? pair.files;
+      const { conflict, reported } = notice;
+      const kind = conflict ? "conflict" : "overlap";
       const hash = createHash("sha256")
-        .update(`${pair.key}\n${conflict ? "conflict" : "overlap"}\n${reported.join("\n")}`)
+        .update(`${pair.key}\n${kind}\n${reported.join("\n")}`)
         .digest("hex");
-      if (store.getSetting<string | null>(notifiedKey(pair.key), null) === hash) continue;
+      // Older coordinators stored the bare hash.
+      if (stored === `${kind}:${hash}` || stored === hash) continue;
       store.tx(() => {
         let delivered = false;
         for (const [mine, other] of [
@@ -308,17 +335,20 @@ export class OverlapService {
           delivered = true;
         }
         // Remember only what reached someone: a pair with no live session notifies later.
-        if (delivered) store.setSetting(notifiedKey(pair.key), hash);
+        if (delivered) store.setSetting(notifiedKey(pair.key), `${kind}:${hash}`);
       });
     }
-    // A pair that stopped overlapping is forgotten, so a new collision notifies again.
+    // A pair that stopped overlapping is forgotten (what it was told and its last prediction), so
+    // a new collision notifies again and is not mistaken for an old conflict.
     const current = new Set(pairs.map((p) => p.key));
     const ids = new Set(store.workspaces.list("project_id = ?", [projectId]).map((w) => w.id));
-    const notified = store.st
-      .get("SELECT key FROM settings WHERE key LIKE 'overlap.notified:%'")
+    const remembered = store.st
+      .get(
+        "SELECT key FROM settings WHERE key LIKE 'overlap.notified:%' OR key LIKE 'overlap.conflicts:%'",
+      )
       .all() as { key: string }[];
-    for (const { key } of notified) {
-      const pair = key.slice("overlap.notified:".length);
+    for (const { key } of remembered) {
+      const pair = key.slice(key.indexOf(":") + 1);
       const [a, b] = pair.split("|");
       if (a && b && ids.has(a) && ids.has(b) && !current.has(pair)) store.deleteSetting(key);
     }

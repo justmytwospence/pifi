@@ -335,6 +335,68 @@ describe("overlap notices", () => {
       expect(notices()).toHaveLength(4);
     });
 
+    it("keeps the predicted kind while a prediction is pending, failed or blind to dirty work", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      files.wa = ["x.ts", "y.ts"];
+      files.wb = ["x.ts", "y.ts"];
+      status.wa = { head: head("a"), dirty: false };
+      status.wb = { head: head("b"), dirty: false };
+      conflicts[`${head("a")}|${head("b")}`] = ["y.ts"];
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(notices()).toHaveLength(2);
+      expect(texts().at(-1)).toContain("[PiFi conflict notice]");
+      // Uncommitted work at a new head, then a commit that conflicts the same way, then more
+      // uncommitted work: the same conflict all along, told once.
+      for (const [h, dirty] of [
+        ["c", true],
+        ["d", false],
+        ["e", true],
+      ] as const) {
+        t.clock.advance(1000);
+        status.wa = { head: head(h), dirty };
+        conflicts[`${head(h)}|${head("b")}`] = ["y.ts"];
+        await overlaps.measure(a);
+      }
+      expect(notices()).toHaveLength(2);
+      // A prediction that fails does not downgrade the notice either.
+      t.clock.advance(1000);
+      status.wa = { head: head("f"), dirty: false };
+      const handler = host.handler;
+      host.handler = (command) =>
+        command.type === "workspace.conflicts"
+          ? { __error: { code: "internal", message: "timed out" } }
+          : handler(command);
+      await overlaps.measure(a);
+      expect(notices()).toHaveLength(2);
+    });
+
+    it("tells an overlap of uncommitted work once across clean spells", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      files.wa = ["x.ts"];
+      files.wb = ["x.ts"];
+      status.wa = { head: head("a"), dirty: false };
+      status.wb = { head: head("b"), dirty: false };
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(notices()).toHaveLength(0); // predicted clean
+      for (const [h, dirty] of [
+        ["a", true],
+        ["c", false],
+        ["c", true],
+      ] as const) {
+        t.clock.advance(1000);
+        status.wa = { head: head(h), dirty };
+        await overlaps.measure(a);
+      }
+      expect(notices()).toHaveLength(2);
+      expect(texts().at(-1)).toContain("[PiFi overlap notice]");
+    });
+
     it("stays quiet for a pair that merges cleanly", async () => {
       const a = await session("sa", "wa");
       const b = await session("sb", "wb");
