@@ -171,7 +171,7 @@ const base = {
   name: "Issues",
   trigger: { kind: "manual" },
   template: { title: "{{item.title}}", objective: "", acceptanceCriteria: [], priority: 2 },
-  source: { kind: "issues", statuses: ["Todo"] },
+  sources: [{ kind: "issues", since: "all", statuses: ["Todo"] }],
   recipe: { kind: "staged" },
 };
 
@@ -279,7 +279,7 @@ describe("automation items", () => {
     ];
     world.bodies[3] = "Launch milestone. Not code, so no branch.";
     const a = await automation(h, {
-      source: { kind: "issues", statuses: ["todo"], skipLabels: ["wontfix"] },
+      sources: [{ kind: "issues", since: "all", statuses: ["todo"], skipLabels: ["wontfix"] }],
     });
     await engine(h).tick();
     const byNumber = (n: number) =>
@@ -317,7 +317,7 @@ describe("automation items", () => {
     world.issues = [issue(1), issue(2, { labels: ["skip"] })];
     const a = await automation(h, {
       enabled: false,
-      source: { kind: "issues", statuses: ["Todo"], skipLabels: ["skip"] },
+      sources: [{ kind: "issues", since: "all", statuses: ["Todo"], skipLabels: ["skip"] }],
     });
     const p = await h.t.admin("GET", `/api/automations/${a.id}/preview`);
     expect(p.body.items.map((i: { state: string }) => i.state)).toEqual(["held", "would_start"]);
@@ -511,6 +511,74 @@ describe("automation items", () => {
     );
   });
 
+  it("stops starting at the server-wide, review backlog and cost limits", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 4 });
+    await h.t.admin("PUT", "/api/settings/automations", { maxConcurrent: 1 });
+    const labelled = (label: string) => [
+      { kind: "issues", since: "all", statuses: ["Todo"], labels: [label] },
+    ];
+    world.issues = [issue(1, { labels: ["a"] }), issue(2, { labels: ["b"] })];
+    const one = await automation(h, {
+      sources: labelled("a"),
+      limits: { maxAwaitingReview: 1 },
+    });
+    const two = await automation(h, {
+      name: "Two",
+      sources: labelled("b"),
+      limits: { maxCostUsdPerDay: 1 },
+    });
+    // Across all automations one item runs at a time, whatever each automation allows.
+    await engine(h).tick();
+    const first = items(h, one.id)[0]!;
+    expect(first.state).toBe("running");
+    expect(items(h, two.id)[0]).toMatchObject({
+      state: "queued",
+      waitReason: { code: "concurrency", message: "Waiting for a free slot" },
+    });
+    // The first one is committed and awaits review: its slot is free for the other automation.
+    await untilRun(h, first.taskId!, "running");
+    review(h, first.taskId!, "PIFI_OUTCOME: ready");
+    review(h, first.taskId!, "PIFI_OUTCOME: implemented\nPIFI: DONE");
+    await untilItem(h, first.id, (i) => i.state === "committed");
+    const second = await untilItem(h, items(h, two.id)[0]!.id, (i) => i.state === "running");
+    await h.t.admin("PUT", "/api/settings/automations", { maxConcurrent: 3 });
+
+    // One item already awaits review: this automation starts nothing more.
+    world.issues.push(issue(3, { labels: ["a"] }));
+    await h.t.admin("POST", `/api/automations/${one.id}/run`, {});
+    await until(() => items(h, one.id).length === 2, 5000);
+    await engine(h).tick();
+    expect(items(h, one.id)[1]).toMatchObject({
+      state: "queued",
+      waitReason: { code: "review_backlog", message: "1 items already await your review" },
+    });
+
+    // What ran today already cost more than the day's limit.
+    await untilRun(h, second.taskId!, "running");
+    const { store } = h.t.c;
+    const run = store.runs.require(task(h, second.taskId!).currentRunId!);
+    saveRun(h.t.c.ctx, run, { usage: { ...run.usage, costUsd: 2 } });
+    await engine(h).tick();
+    expect(itemOf(h, second.id).costUsd).toBe(2);
+    world.issues.push(issue(4, { labels: ["b"] }));
+    await h.t.admin("POST", `/api/automations/${two.id}/run`, {});
+    await until(() => items(h, two.id).length === 2, 5000);
+    await engine(h).tick();
+    expect(items(h, two.id)[1]).toMatchObject({
+      state: "queued",
+      waitReason: { code: "cost_cap", message: "Today's cost limit was reached" },
+    });
+    // Accepting the reviewed work makes room again.
+    await h.t.admin("POST", `/api/tasks/${first.taskId}/move`, {
+      to: "done",
+      accepted: true,
+      confirm: true,
+    });
+    await engine(h).tick();
+    await untilItem(h, items(h, one.id)[1]!.id, (i) => i.state === "running");
+  });
+
   it("runs a chore across a scope's projects", async () => {
     const { h } = await setup();
     const scope = await h.t.admin("POST", "/api/scopes", {
@@ -520,7 +588,7 @@ describe("automation items", () => {
     });
     const a = await automation(h, {
       name: "Bump deps",
-      source: { kind: "template" },
+      sources: [{ kind: "template" }],
       recipe: { kind: "prompt" },
       target: { kind: "scope", scopeId: scope.body.id },
       template: {
@@ -639,7 +707,7 @@ describe("automation items", () => {
     });
     h.t.clock.now = Date.parse("2026-05-01T00:00:00Z");
     const a = await automation(h, {
-      source: { kind: "template" },
+      sources: [{ kind: "template" }],
       recipe: { kind: "prompt" },
       trigger: { kind: "cron", expr: "0 * * * *", timezone: "UTC" },
       target: { kind: "projects", projectIds: [app.id, zeta.id] },
@@ -673,6 +741,25 @@ describe("automation items", () => {
     expect(
       (await h.t.admin("PATCH", path, { delivery: { branchTemplate: "{slug}.." } })).status,
     ).toBe(400);
+    // The profile survives other settings being saved, a rename and a catalog refresh.
+    await h.t.admin("PATCH", path, {
+      delivery: { base: "develop", branchTemplate: "feature/{number}-{slug}" },
+    });
+    await h.t.admin("PATCH", path, { maxConcurrentRuns: 3, name: "Renamed" });
+    const catalog = requireService(h.t.c.ctx, "catalog");
+    for (const c of catalog.status().connections) await catalog.refresh(c.id);
+    expect(h.t.c.store.projects.require(h.project.id)).toMatchObject({
+      name: "Renamed",
+      maxConcurrentRuns: 3,
+      delivery: {
+        ceiling: "pr",
+        draft: false,
+        base: "develop",
+        branchTemplate: "feature/{number}-{slug}",
+        refreshEveryHours: 6,
+      },
+    });
+    expect((await h.t.admin("GET", "/api/projects")).body[0].delivery.base).toBe("develop");
     // An ordinary automation in a plans-only project records nothing to run.
     await h.t.admin("PATCH", path, { delivery: { ceiling: "plan" } });
     const plain = await h.t.admin("POST", "/api/automations", {

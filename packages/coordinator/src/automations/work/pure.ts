@@ -22,10 +22,12 @@ export function isCandidate(
     status !== null && status !== undefined && s.statuses.some((x) => same(x, status));
   const byAssignment =
     s.assigned && account !== null && issue.assignees.some((a) => same(a, account));
-  if (!byStatus && !byAssignment) return false;
-  if (s.labels.length === 0) return true;
   const labels = issue.labels ?? [];
-  return s.labels.some((want) => labels.some((l) => same(l, want)));
+  const byLabel = s.labels.some((want) => labels.some((l) => same(l, want)));
+  // A status or assignment opts an issue in, and labels then narrow it; labels alone opt in too.
+  if (s.statuses.length === 0 && !s.assigned) return byLabel;
+  if (!byStatus && !byAssignment) return false;
+  return s.labels.length === 0 || byLabel;
 }
 
 /** Work already exists for the issue: a branch, worktree, session or a pull request that is not closed. */
@@ -57,6 +59,12 @@ export function firstLines(body: string, n = 5): string {
 /** The branch an issue's first lines name (`**Branch:** \`name\``), if any. */
 export function declaredBranch(body: string): string | null {
   const m = /\*\*Branch:\*\*\s*`([^`\s]+)`/i.exec(firstLines(body));
+  return m ? m[1]! : null;
+}
+
+/** The branch an issue's first lines say to stack on (`**Base:** \`name\``), if any. */
+export function declaredBase(body: string): string | null {
+  const m = /\*\*Base:\*\*\s*`([^`\s]+)`/i.exec(firstLines(body));
   return m ? m[1]! : null;
 }
 
@@ -130,6 +138,24 @@ export function parseOutcome(text: string | null): Outcome | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const m = /^PIFI_OUTCOME:\s*(ready|implemented|plan|no_change)\b/i.exec(strip(lines[i]!));
     if (m) return m[1]!.toLowerCase() as Outcome;
+  }
+  return null;
+}
+
+/** The issues a reply proposes to take into the same change (`PIFI_COMBINE: #12 #15`), with why. */
+export function parseCombine(text: string | null): { numbers: number[]; reason: string } | null {
+  if (!text) return null;
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /^PIFI_COMBINE:\s*(.+)$/i.exec(strip(lines[i]!));
+    if (!m) continue;
+    const numbers = [...m[1]!.matchAll(/#(\d+)/g)].map((x) => Number(x[1]));
+    if (numbers.length === 0) return null;
+    const reason = m[1]!
+      .replace(/#\d+/g, "")
+      .replace(/^[\s,;:.-]+|[\s,;:-]+$/g, "")
+      .slice(0, 1000);
+    return { numbers: [...new Set(numbers)], reason };
   }
   return null;
 }

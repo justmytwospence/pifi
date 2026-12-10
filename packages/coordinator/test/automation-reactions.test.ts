@@ -1,0 +1,778 @@
+// @module-tag slow
+import type {
+  AutomationItem,
+  DecisionRequest,
+  HostCommand,
+  OpenPullRequest,
+  SyncedIssue,
+} from "@pifi/protocol";
+import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
+import { afterEach, describe, expect, it } from "vitest";
+import { requireService } from "../src/index.js";
+import { buildOverview, overviewSummary } from "../src/overseer/overview.js";
+import { putTaskState, saveRun } from "../src/tasks/common.js";
+import { until } from "./helpers.js";
+import {
+  cleanupHarness,
+  commandsOf,
+  type Harness,
+  setupHarness,
+  task,
+  untilRun,
+} from "./task-helpers.js";
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await cleanupHarness(h);
+  h = undefined;
+});
+
+const sha = (c: string) => c.repeat(40);
+const HEAD = sha("c");
+const MIN = 60_000;
+
+function issue(n: number, over: Partial<SyncedIssue> = {}): SyncedIssue {
+  return {
+    itemId: `I_${n}`,
+    repository: "me/app",
+    number: n,
+    title: `Issue ${n}`,
+    url: `https://github.com/me/app/issues/${n}`,
+    assignees: [],
+    branches: [],
+    pullRequest: null,
+    board: null,
+    status: "Todo",
+    labels: [],
+    ...over,
+  };
+}
+
+interface World {
+  issues: SyncedIssue[];
+  bodies: Record<number, string>;
+  /** Remote branch tips. */
+  heads: Record<string, string | null>;
+  mine: OpenPullRequest[];
+  prState: "OPEN" | "MERGED" | "CLOSED";
+  checks: "pending" | "pass" | "fail";
+  /** What the host answers `workspace.rebase` with. */
+  rebase: Record<string, unknown>;
+  conflicts: string[] | null;
+  pushes: { branch: string; lease?: string | undefined }[];
+  retargets: { number: number; base: string }[];
+  head: string;
+}
+
+async function setup(opts: { checks?: string[] } = {}) {
+  const world: World = {
+    issues: [],
+    bodies: {},
+    heads: {},
+    mine: [],
+    prState: "OPEN",
+    checks: "pending",
+    rebase: {},
+    conflicts: null,
+    pushes: [],
+    retargets: [],
+    head: HEAD,
+  };
+  let prs = 40;
+  const provider = new FakeRepositoryProvider(
+    () => [fixtureRepository("me", "app")],
+    "github.com",
+    "pifi-fixture",
+    {
+      repoIssuesPage: () => ({ items: world.issues, nextCursor: null }),
+      describeIssue: (_c, input) => ({
+        body: world.bodies[input.number] ?? "Do the thing",
+        truncated: false,
+      }),
+      createPullRequest: (_c, input) => {
+        prs++;
+        return {
+          number: prs,
+          url: `https://github.com/me/app/pull/${prs}`,
+          draft: input.draft,
+          existing: false,
+        };
+      },
+      commitChecks: () => ({
+        state: world.checks,
+        total: 2,
+        failing: world.checks === "fail" ? 1 : 0,
+        url: "https://github.com/me/app/commit/x/checks",
+      }),
+      branchHeads: (_c, input) => ({
+        heads: Object.fromEntries(input.branches.map((b) => [b, world.heads[b] ?? null])),
+      }),
+      myOpenPullRequests: () => ({ login: "me", items: world.mine }),
+      retargetPullRequest: (_c, input) => {
+        world.retargets.push({ number: input.number, base: input.base });
+        return { base: input.base };
+      },
+      prView: (_c, input) =>
+        ({
+          github: { available: true, reason: null },
+          snapshot: { branch: input.branch, pullRequest: { state: world.prState } },
+        }) as never,
+    },
+  );
+  h = await setupHarness({
+    coordinator: { repositoryProvider: provider },
+    checks: opts.checks ?? [],
+    maxConcurrentRuns: 4,
+  });
+  await h.host.close();
+  await h.host.open({
+    features: [
+      "agentRequests.v1",
+      "policies.v1",
+      "trackers.v1",
+      "gitLog.v1",
+      "gitGraph.v1",
+      "gitConflicts.v1",
+      "fileIndex.v1",
+      "workspace.push.v1",
+      "workspace.rebase.v1",
+    ],
+  });
+  await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
+    automationEnabled: true,
+    delivery: { ceiling: "pr" },
+  });
+  h.override = (cmd: HostCommand) => {
+    if (cmd.type === "workspace.status") {
+      return {
+        path: cmd.path,
+        git: {
+          dirty: false,
+          unmerged: true,
+          changedFiles: 1,
+          ahead: 1,
+          behind: 0,
+          head: world.head,
+        },
+      };
+    }
+    if (cmd.type === "workspace.push") {
+      world.pushes.push({ branch: cmd.branch, lease: cmd.lease });
+      return { head: world.head, branch: cmd.branch };
+    }
+    if (cmd.type === "workspace.rebase") {
+      const r = { before: world.head, head: world.head, files: [], landed: false, ...world.rebase };
+      if (r.status === "rebased") world.head = r.head as string;
+      return r;
+    }
+    if (cmd.type === "workspace.restore") {
+      world.head = cmd.to;
+      return { head: cmd.to };
+    }
+    if (cmd.type === "workspace.conflicts") {
+      return {
+        results: cmd.pairs.map((p) => ({ ...p, conflicts: world.conflicts })),
+      };
+    }
+    return undefined;
+  };
+  return { h, world };
+}
+
+const base = {
+  name: "Issues",
+  trigger: { kind: "manual" },
+  template: { title: "{{item.title}}", objective: "", acceptanceCriteria: [], priority: 2 },
+  sources: [{ kind: "issues", since: "all", statuses: ["Todo"] }],
+  recipe: { kind: "staged" },
+  deliver: "pr",
+};
+
+async function automation(h: Harness, body: Record<string, unknown> = {}) {
+  const r = await h.t.admin("POST", "/api/automations", {
+    projectId: h.project.id,
+    ...base,
+    ...body,
+  });
+  if (r.status !== 201) throw new Error(JSON.stringify(r.body));
+  return r.body;
+}
+
+const engine = (h: Harness) => requireService(h.t.c.ctx, "automationEngine");
+const items = (h: Harness, id: string) =>
+  h.t.c.store.automationItems.list("automation_id = ?", [id], "created_at, rowid");
+const itemOf = (h: Harness, id: string) => h.t.c.store.automationItems.require(id);
+const byNumber = (h: Harness, id: string, n: number) =>
+  items(h, id).find((i) => i.subject.kind === "issue" && i.subject.number === n);
+
+async function untilItem(h: Harness, id: string, pred: (i: AutomationItem) => boolean) {
+  try {
+    await until(() => pred(itemOf(h, id)), 5000);
+  } catch (err) {
+    throw new Error(`${String(err)}: ${JSON.stringify(itemOf(h, id), null, 1)}`);
+  }
+  return itemOf(h, id);
+}
+
+/** Finish the task's current run under automation and put it in Review with a reply. */
+function review(h: Harness, taskId: string, text: string) {
+  const { store } = h.t.c;
+  const ctx = h.t.c.ctx;
+  store.tx(() => {
+    const t = store.tasks.require(taskId);
+    const session = store.sessions.require(t.sessionId!);
+    store.putSession({ ...session, runtime: "idle", lastAssistantText: text });
+    const run = store.runs.require(t.currentRunId!);
+    saveRun(ctx, run, {
+      state: "succeeded",
+      controlMode: "automation",
+      outcome: { kind: "review", summary: "Ready for review" },
+    });
+    putTaskState(ctx, store.tasks.require(taskId), "review", { blocked: null });
+  });
+}
+
+/** A tick later than every watch interval. */
+async function later(h: Harness, ms = 6 * MIN) {
+  h.t.clock.advance(ms);
+  await engine(h).tick();
+}
+
+/** An issue taken to an open pull request. */
+async function opened(h: Harness, automationId: string, n: number) {
+  await engine(h).tick();
+  const item = byNumber(h, automationId, n)!;
+  await untilRun(h, item.taskId!, "running");
+  review(h, item.taskId!, "Plan\nPIFI_OUTCOME: ready");
+  review(h, item.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+  return untilItem(h, item.id, (i) => i.state === "pr_open");
+}
+
+const decisions = async (h: Harness): Promise<DecisionRequest[]> =>
+  (await h.t.admin("GET", "/api/decisions")).body.decisions;
+const answer = (h: Harness, id: string, body: Record<string, unknown>) =>
+  h.t.admin("POST", `/api/decisions/${id}/answer`, body);
+
+describe("automation items: cursor, gates and grouping", () => {
+  it("holds what was already opted in, and starts what is opted in from now on", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1), issue(2)];
+    const a = await automation(h, { sources: [{ kind: "issues", statuses: ["Todo"] }] });
+    // Preview reads the same thing without starting the cursor.
+    const p = await h.t.admin("GET", `/api/automations/${a.id}/preview`);
+    expect(p.body.items.map((i: { state: string }) => i.state)).toEqual(["held", "held"]);
+    await engine(h).tick();
+    expect(byNumber(h, a.id, 1)).toMatchObject({ state: "held", hold: { code: "backlog" } });
+    world.issues.push(issue(3));
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 3)?.state).toBe("queued");
+    expect(byNumber(h, a.id, 2)?.state).toBe("held");
+    const one = byNumber(h, a.id, 1)!;
+    const r = await h.t.admin("POST", `/api/automations/items/${one.id}/release`);
+    expect(r.body.state).toBe("queued");
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 1)?.state).toBe("queued");
+    expect(byNumber(h, a.id, 2)?.state).toBe("held");
+    // Turned off and on again, it starts from that moment.
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: false });
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: true });
+    world.issues = [issue(2), issue(4)];
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 4)).toMatchObject({ state: "held", hold: { code: "backlog" } });
+  });
+
+  it("labels or assignment alone opt an issue in", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [
+      issue(1, { status: null, assignees: ["pifi-fixture"] }),
+      issue(2, { status: null, labels: ["agent"] }),
+      issue(3, { status: null }),
+    ];
+    const none = await h.t.admin("POST", "/api/automations", {
+      projectId: h.project.id,
+      ...base,
+      sources: [{ kind: "issues" }],
+    });
+    expect(none.status).toBe(400);
+    const mine = await automation(h, {
+      sources: [{ kind: "issues", since: "all", assigned: true }],
+    });
+    const labelled = await automation(h, {
+      name: "Labelled",
+      sources: [{ kind: "issues", since: "all", labels: ["agent"] }],
+    });
+    await engine(h).tick();
+    expect(items(h, mine.id).map((i) => i.title)).toEqual(["Issue 1"]);
+    expect(items(h, labelled.id).map((i) => i.title)).toEqual(["Issue 2"]);
+  });
+
+  it("asks before a stage through a decision request, and reacts to the answer", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2), issue(3), issue(4)];
+    const a = await automation(h, { gates: { implement: "ask" }, deliver: "commit" });
+    await h.t.admin("PUT", "/api/settings/automations", { maxConcurrent: 8 });
+    await engine(h).tick();
+    for (const n of [1, 2, 3, 4]) {
+      const item = byNumber(h, a.id, n)!;
+      await untilRun(h, item.taskId!, "running");
+      review(h, item.taskId!, "Plan\nPIFI_OUTCOME: ready");
+      expect(itemOf(h, item.id)).toMatchObject({ state: "gated", gateStage: "implement" });
+    }
+    const open = await decisions(h);
+    expect(open).toHaveLength(4);
+    const of = (n: number) => open.find((d) => d.requester.id === byNumber(h, a.id, n)!.id)!;
+    expect(of(1)).toMatchObject({
+      requester: { kind: "automation_item" },
+      title: "Implement it: Issue 1",
+      state: "open",
+      delivery: { kind: "internal" },
+    });
+    expect(of(1).choices.map((c) => c.kind)).toEqual(["continue", "snooze", "always", "skip"]);
+    // It names the session it concerns, so it is shown with that session, not on its own.
+    expect(of(1).sessionId).toBe(itemOf(h, byNumber(h, a.id, 1)!.id).sessionId);
+    expect(of(1).evidence.map((e) => e.label)).toEqual([
+      "Automation",
+      "Project",
+      "Branch",
+      "Session",
+    ]);
+    // The Desk hears of them without knowing who asked.
+    const overview = buildOverview(h.t.c.ctx, {});
+    expect(overview.decisions).toHaveLength(4);
+    expect(overviewSummary(overview)).toContain("Waiting for Spencer's decision:");
+
+    // Continue: the same task goes on to implement.
+    const one = byNumber(h, a.id, 1)!;
+    expect((await answer(h, of(1).id, { choice: "continue" })).body.state).toBe("answered");
+    await untilItem(h, one.id, (i) => i.state === "running" && i.stage === "implement");
+    expect(itemOf(h, one.id).decisionId).toBeNull();
+    expect((await answer(h, of(1).id, { choice: "continue" })).status).toBe(409);
+
+    // Skip: it stays a plan.
+    await answer(h, of(2).id, { choice: "skip" });
+    await untilItem(h, byNumber(h, a.id, 2)!.id, (i) => i.state === "prepared");
+
+    // Snooze: still waiting, hidden until then.
+    const snoozed = await answer(h, of(3).id, { choice: "snooze", hours: 2 });
+    expect(snoozed.body).toMatchObject({ state: "open" });
+    expect(snoozed.body.snoozedUntil).toBeTruthy();
+    expect(itemOf(h, byNumber(h, a.id, 3)!.id).state).toBe("gated");
+    expect(buildOverview(h.t.c.ctx, {}).decisions).toHaveLength(1);
+    h.t.clock.advance(3 * 60 * MIN);
+    expect(buildOverview(h.t.c.ctx, {}).decisions).toHaveLength(2);
+
+    // Always: a standing rule on the automation, and this one goes on.
+    await answer(h, of(4).id, { choice: "always" });
+    await untilItem(h, byNumber(h, a.id, 4)!.id, (i) => i.stage === "implement");
+    expect(h.t.c.store.automations.require(a.id).gates).toEqual({ implement: "auto" });
+
+    // An item that ends withdraws its request.
+    const three = byNumber(h, a.id, 3)!;
+    await h.t.admin("POST", `/api/tasks/${three.taskId}/move`, { to: "canceled", confirm: true });
+    await untilItem(h, three.id, (i) => i.state === "rejected");
+    expect(h.t.c.store.decisions.require(of(3).id).state).toBe("withdrawn");
+  });
+
+  it("asks before starting, and before publishing", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h, {
+      recipe: { kind: "prompt" },
+      gates: { prompt: "ask", deliver: "ask" },
+    });
+    await engine(h).tick();
+    const item = byNumber(h, a.id, 1)!;
+    expect(item).toMatchObject({ state: "gated", gateStage: "prompt", taskId: null });
+    const [first] = await decisions(h);
+    expect(first!.title).toBe("Start it: Issue 1");
+    expect(first!.sessionId).toBeNull();
+    await answer(h, first!.id, { choice: "continue" });
+    const running = await untilItem(h, item.id, (i) => i.state === "running");
+    await untilRun(h, running.taskId!, "running");
+    review(h, running.taskId!, "Done\nPIFI: DONE");
+    expect(itemOf(h, item.id)).toMatchObject({ state: "gated", gateStage: "deliver" });
+    expect(world.pushes).toEqual([]);
+    const [second] = await decisions(h);
+    expect(second!.title).toBe("Publish it: Issue 1");
+    // While dispatch is paused nothing is published: the answer is kept until it resumes.
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    await answer(h, second!.id, { choice: "continue" });
+    await engine(h).tick();
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "gated",
+      waitReason: { code: "dispatch_paused" },
+    });
+    expect(world.pushes).toEqual([]);
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: false });
+    await engine(h).tick();
+    await untilItem(h, item.id, (i) => i.state === "pr_open");
+    expect(world.pushes).toHaveLength(1);
+  });
+
+  it("combines issues the plan proposes, or that you choose", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 1 });
+    world.issues = [issue(1), issue(2), issue(3), issue(4)];
+    const a = await automation(h, { limits: { maxConcurrent: 1 }, deliver: "commit" });
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    await untilRun(h, one.taskId!, "running");
+    expect(task(h, one.taskId!).objective).toContain("- #2 Issue 2");
+    review(h, one.taskId!, "Plan\nPIFI_COMBINE: #2 #9 same module\nPIFI_OUTCOME: ready");
+    const gated = itemOf(h, one.id);
+    expect(gated).toMatchObject({
+      state: "gated",
+      gateStage: "implement",
+      proposal: { combine: [{ number: 2 }], reason: "same module" },
+    });
+    const [d] = await decisions(h);
+    expect(d!.choices[0]).toMatchObject({ id: "combine", kind: "custom" });
+    await answer(h, d!.id, { choice: "combine" });
+    const again = await untilItem(h, one.id, (i) => i.state === "running");
+    expect(again).toMatchObject({ stage: "assess", proposal: null });
+    expect(again.subject).toMatchObject({ number: 1, also: [{ number: 2 }] });
+    expect(byNumber(h, a.id, 2)).toBeUndefined();
+    await until(() => task(h, one.taskId!).objective.includes("Also issue me/app#2"), 5000);
+    // The issue it took in is not selected again.
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 2)).toBeUndefined();
+    // By hand, before the plan is implemented.
+    const four = byNumber(h, a.id, 4)!;
+    expect(four.state).toBe("queued");
+    const r = await h.t.admin("POST", `/api/automations/items/${one.id}/combine`, {
+      from: four.id,
+    });
+    expect(r.body.subject.also.map((x: { number: number }) => x.number)).toEqual([2, 4]);
+    const started = byNumber(h, a.id, 3)!;
+    const late = await h.t.admin("POST", `/api/automations/items/${one.id}/combine`, {
+      from: started.id,
+    });
+    expect(late.body.error.message).toMatch(/has started/);
+    const bad = await h.t.admin("POST", `/api/automations/items/${one.id}/combine`, {
+      from: one.id,
+    });
+    expect(bad.status).toBe(400);
+  });
+});
+
+describe("automation items: events and reactions", () => {
+  it("updates a pull request when its base moves, at the project's pace", async () => {
+    const { h, world } = await setup({ checks: ["pnpm test"] });
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    expect(item.branch).toBe("9-issue-9");
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "current", base: sha("1") };
+    await later(h);
+    await untilItem(h, item.id, (i) => i.baseHead === sha("1"));
+    expect(world.pushes).toHaveLength(1);
+
+    // The base moves: inside the project's interval it waits, unless a conflict is predicted.
+    world.heads.main = sha("2");
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("2") };
+    world.conflicts = [];
+    await later(h);
+    expect(itemOf(h, item.id).pending).toMatchObject([
+      { event: "base_moved", message: expect.stringMatching(/^Next update after /) },
+    ]);
+    await later(h, 6 * 60 * MIN);
+    const updated = await untilItem(h, item.id, (i) => i.head === sha("d"));
+    expect(updated).toMatchObject({
+      state: "pr_open",
+      baseHead: sha("2"),
+      pending: [],
+      blocked: null,
+      checks: { state: "pending" },
+    });
+    const rebase = commandsOf(h.host, "workspace.rebase").at(-1)!;
+    expect(rebase).toMatchObject({ branch: "9-issue-9", onto: "main", upstream: sha("1") });
+    expect(commandsOf(h.host, "checks.run").at(-1)!.commands).toEqual(["pnpm test"]);
+    // It replaces exactly the head that was on the remote.
+    expect(world.pushes.at(-1)).toEqual({ branch: "9-issue-9", lease: HEAD });
+
+    world.heads = { main: sha("3"), "9-issue-9": sha("d") };
+    world.rebase = { status: "rebased", head: sha("e"), base: sha("3") };
+    world.conflicts = ["src/a.ts"];
+    await later(h);
+    await untilItem(h, item.id, (i) => i.head === sha("e"));
+  });
+
+  it("leaves a branch as it was when the update conflicts, and tries a new base", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "conflict", base: sha("1"), files: ["src/a.ts"] };
+    await later(h);
+    const blocked = await untilItem(h, item.id, (i) => i.blocked !== null);
+    expect(blocked).toMatchObject({
+      state: "pr_open",
+      head: HEAD,
+      baseHead: null,
+      pending: [],
+      blocked: { code: "conflict", message: "Conflicts with main", files: ["src/a.ts"] },
+    });
+    expect(world.pushes).toHaveLength(1);
+    const activity = engine(h).activity({ since: new Date(h.t.clock.now).toISOString() });
+    expect(activity.items.map((i) => i.id)).toContain(item.id);
+    const before = commandsOf(h.host, "workspace.rebase").length;
+    await later(h);
+    await later(h);
+    expect(commandsOf(h.host, "workspace.rebase")).toHaveLength(before);
+    // The base moved on: it is tried again.
+    world.heads.main = sha("2");
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("2") };
+    await later(h);
+    await untilItem(h, item.id, (i) => i.head === sha("d") && i.blocked === null);
+    // The host follows the local base when the work was built on it: the remote tip that moved is
+    // dealt with, is not raised again, and the item says which base it follows.
+    world.heads = { main: sha("3"), "9-issue-9": sha("d") };
+    world.rebase = { status: "current", base: sha("9"), remote: sha("3") };
+    await later(h, 7 * 60 * MIN);
+    const local = await untilItem(h, item.id, (i) => i.baseHead === sha("9"));
+    expect(local).toMatchObject({
+      pending: [],
+      blocked: null,
+      note: "Follows the local main, which differs from the remote",
+    });
+    const calls = commandsOf(h.host, "workspace.rebase").length;
+    await later(h);
+    await later(h);
+    expect(commandsOf(h.host, "workspace.rebase")).toHaveLength(calls);
+    expect(itemOf(h, item.id).pending).toEqual([]);
+  });
+
+  it("waits while someone is in the worktree, and asks first when told to", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h, { gates: { refresh: "ask" } });
+    const item = await opened(h, a.id, 9);
+    const { store } = h.t.c;
+    const session = store.sessions.require(item.sessionId!);
+    store.putSession({ ...session, runtime: "running" });
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    await later(h);
+    expect(itemOf(h, item.id).pending[0]).toMatchObject({
+      event: "base_moved",
+      message: "A session is working in its worktree",
+    });
+    store.putSession({ ...store.sessions.require(session.id), runtime: "idle" });
+    await later(h);
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "gated",
+      gateStage: "refresh",
+      resumeState: "pr_open",
+    });
+    const [d] = await decisions(h);
+    expect(d!.title).toBe("Update it from its base: Issue 9");
+    // Skip: not for this base; asked again when it moves on.
+    await answer(h, d!.id, { choice: "skip" });
+    await untilItem(h, item.id, (i) => i.state === "pr_open");
+    await later(h);
+    expect(itemOf(h, item.id)).toMatchObject({ state: "pr_open", pending: [] });
+    world.heads.main = sha("2");
+    await later(h);
+    const [next] = await decisions(h);
+    await answer(h, next!.id, { choice: "continue" });
+    await untilItem(h, item.id, (i) => i.head === sha("d") && i.state === "pr_open");
+  });
+
+  it("has the agent fix checks that fail after an update", async () => {
+    const { h, world } = await setup({ checks: ["pnpm test"] });
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    h.state.checkExit["pnpm test"] = 1;
+    await later(h);
+    const fixing = await untilItem(h, item.id, (i) => i.stage === "fix");
+    expect(fixing).toMatchObject({
+      state: "running",
+      resumeState: "pr_open",
+      restoreHead: HEAD,
+      fixes: 1,
+      head: HEAD,
+    });
+    expect(world.pushes).toHaveLength(1);
+    const t = task(h, item.taskId!);
+    expect(t.objective).toContain("it was rebased onto the new `main`");
+    expect(t.objective).toContain("pnpm test failed");
+    world.head = sha("f");
+    review(h, t.id, "Fixed\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    const fixed = await untilItem(h, item.id, (i) => i.state === "pr_open");
+    expect(fixed).toMatchObject({
+      head: sha("f"),
+      baseHead: sha("1"),
+      restoreHead: null,
+      blocked: null,
+    });
+    expect(world.pushes.at(-1)).toEqual({ branch: "9-issue-9", lease: HEAD });
+  });
+
+  it("puts the branch back when the fix does not make it", async () => {
+    const { h, world } = await setup({ checks: ["pnpm test"] });
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    h.state.checkExit["pnpm test"] = 1;
+    await later(h);
+    await untilItem(h, item.id, (i) => i.stage === "fix");
+    const { store } = h.t.c;
+    store.tx(() => {
+      const t = store.tasks.require(item.taskId!);
+      saveRun(h.t.c.ctx, store.runs.require(t.currentRunId!), { state: "failed" });
+      putTaskState(h.t.c.ctx, t, "in_progress", { blocked: { reason: "Checks still fail" } });
+    });
+    const left = await untilItem(h, item.id, (i) => i.blocked !== null);
+    expect(left).toMatchObject({
+      state: "pr_open",
+      head: HEAD,
+      baseHead: null,
+      restoreHead: null,
+      blocked: { code: "fix_failed" },
+    });
+    expect(left.blocked!.message).toContain("Not updated from its base");
+    expect(commandsOf(h.host, "workspace.restore").at(-1)).toMatchObject({ to: HEAD });
+    expect(world.head).toBe(HEAD);
+    expect(world.pushes).toHaveLength(1);
+    // The same base is not tried again.
+    const before = commandsOf(h.host, "workspace.rebase").length;
+    await later(h);
+    expect(commandsOf(h.host, "workspace.rebase")).toHaveLength(before);
+  });
+
+  it("fixes red checks on the pushed commit, or flags them when told not to", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    const fix = await automation(h, {
+      sources: [{ kind: "issues", since: "all", statuses: ["Todo"], labels: ["a"] }],
+    });
+    const flag = await automation(h, {
+      name: "Flag",
+      sources: [{ kind: "issues", since: "all", statuses: ["Todo"], labels: ["b"] }],
+      reactions: { checksFailed: "off", baseMoved: "off" },
+    });
+    world.issues = [issue(1, { labels: ["a"] }), issue(2, { labels: ["b"] })];
+    const one = await opened(h, fix.id, 1);
+    const two = await opened(h, flag.id, 2);
+    world.checks = "fail";
+    await later(h);
+    const fixing = await untilItem(h, one.id, (i) => i.stage === "fix");
+    expect(fixing).toMatchObject({ state: "running", fixes: 1, restoreHead: null });
+    expect(task(h, one.taskId!).objective).toContain("1 of 2 checks fail on commit");
+    expect(itemOf(h, two.id)).toMatchObject({
+      state: "pr_open",
+      blocked: { code: "checks_failed", message: "Its checks fail" },
+    });
+    // The fix is pushed as new commits, and the checks are read again.
+    world.head = sha("f");
+    world.checks = "pass";
+    review(h, one.taskId!, "Fixed\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    const fixed = await untilItem(h, one.id, (i) => i.state === "pr_open");
+    expect(fixed).toMatchObject({ head: sha("f"), checks: { state: "pending" } });
+    expect(world.pushes.at(-1)).toEqual({ branch: "1-issue-1", lease: undefined });
+    await later(h);
+    expect(itemOf(h, one.id)).toMatchObject({ checks: { state: "pass" }, fixes: 0 });
+  });
+
+  it("takes over your open pull requests and keeps them current", async () => {
+    const { h, world } = await setup();
+    world.mine = [
+      {
+        number: 7,
+        title: "feat: seven",
+        url: "https://github.com/me/app/pull/7",
+        headRefName: "seven",
+        headRefOid: sha("7"),
+        baseRefName: "main",
+        isDraft: false,
+        closes: [{ nodeId: "I_70", number: 70, title: "Seventy", url: "https://x/70" }],
+      },
+    ];
+    world.head = sha("7");
+    world.issues = [issue(70, { branches: ["seven"] })];
+    const a = await automation(h, {
+      sources: [{ kind: "issues", since: "all", statuses: ["Todo"] }, { kind: "branches" }],
+    });
+    expect(a.summary).toBe(
+      "When an issue is opted in or you have a pull request open (checked every 15 min)",
+    );
+    await engine(h).tick();
+    expect(engine(h).activity({ since: "1970-01-01T00:00:00Z" }).errors).toEqual([]);
+    const [item, ...rest] = items(h, a.id);
+    expect(rest).toEqual([]);
+    expect(item).toMatchObject({
+      key: "branch:seven",
+      aliases: ["issue:I_70"],
+      state: "pr_open",
+      level: "pr",
+      reached: "pr",
+      branch: "seven",
+      base: "main",
+      head: sha("7"),
+      taskId: null,
+      pullRequest: { number: 7, draft: false },
+      subject: { kind: "issue", number: 70 },
+    });
+    // The same pull request again is the same item.
+    await later(h, 16 * MIN);
+    expect(items(h, a.id)).toHaveLength(1);
+    world.heads = { main: sha("1"), seven: sha("7") };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    await later(h);
+    const updated = await untilItem(h, item!.id, (i) => i.head === sha("d"));
+    expect(updated).toMatchObject({ state: "pr_open", baseHead: sha("1") });
+    expect(commandsOf(h.host, "workspace.create").at(-1)).toMatchObject({ branch: "seven" });
+    expect(world.pushes).toEqual([{ branch: "seven", lease: sha("7") }]);
+    world.prState = "MERGED";
+    await later(h, 16 * MIN);
+    expect(itemOf(h, item!.id).state).toBe("merged");
+  });
+
+  it("stacks work on other work, and moves it down when that lands", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    world.bodies[2] = "**Base:** `1-issue-1`\n\nBuilds on the first.";
+    const a = await automation(h);
+    await engine(h).tick();
+    const two = byNumber(h, a.id, 2)!;
+    expect(itemOf(h, two.id)).toMatchObject({
+      state: "queued",
+      parent: { branch: "1-issue-1" },
+      waitReason: { code: "stacked" },
+    });
+    const one = await opened(h, a.id, 1);
+    await later(h, MIN);
+    const child = await untilItem(h, two.id, (i) => i.state === "running");
+    expect(child).toMatchObject({ base: "main", parent: { itemId: one.id, branch: "1-issue-1" } });
+    const start = commandsOf(h.host, "dispatch.start").at(-1)!;
+    expect("createFrom" in start.workspace && start.workspace.createFrom).toMatchObject({
+      branch: "2-issue-2",
+      base: "1-issue-1",
+    });
+    await untilRun(h, child.taskId!, "running");
+    review(h, child.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    review(h, child.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    const stacked = await untilItem(h, two.id, (i) => i.state === "pr_open");
+    // The parent lands: the child points at the base and is rebuilt on it.
+    world.prState = "MERGED";
+    world.heads = { main: sha("1"), "2-issue-2": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    h.t.c.store.setSetting(`automationChecked:pr:${two.id}`, new Date(h.t.clock.now + 60 * MIN));
+    await later(h, 16 * MIN);
+    expect(itemOf(h, one.id).state).toBe("merged");
+    expect(world.retargets).toEqual([{ number: stacked.pullRequest!.number, base: "main" }]);
+    world.prState = "OPEN";
+    const moved = await untilItem(h, two.id, (i) => i.head === sha("d"));
+    expect(moved).toMatchObject({ parent: null, state: "pr_open", baseHead: sha("1") });
+    expect(commandsOf(h.host, "workspace.rebase").at(-1)).toMatchObject({ onto: "main" });
+  });
+});

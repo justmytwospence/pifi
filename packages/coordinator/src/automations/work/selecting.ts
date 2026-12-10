@@ -1,0 +1,470 @@
+import {
+  type Automation,
+  type AutomationHoldCode,
+  type AutomationItem,
+  type AutomationItemState,
+  automationWork,
+  deliveryOf,
+  effectiveLevel,
+  newId,
+  PiFiError,
+  type PreviewItem,
+  type Project,
+  usesItems,
+} from "@pifi/protocol";
+import { shortError } from "../../tasks/common.js";
+import { dateTimeIn, zoneOf } from "../describe.js";
+import type { TemplateVars } from "../service.js";
+import { automationProjects } from "../targets.js";
+import {
+  baselineKey,
+  errorsKey,
+  type ItemCore,
+  isTerminal,
+  keysOf,
+  type ProjectError,
+  pollKey,
+  retryKey,
+  STANDING,
+  UNSTARTED,
+} from "./core.js";
+import { mayRetry } from "./pure.js";
+import { type Candidate, type Firing, SOURCES } from "./sources.js";
+
+type Hold = { code: AutomationHoldCode; message: string };
+
+/** Holds that stay until you lift them, whatever the source says later. */
+const STICKY: AutomationHoldCode[] = ["backlog", "retry_blocked"];
+const KEY_PREFIX: Record<string, string> = { issues: "issue:", branches: "branch:" };
+
+const overlaps = (a: string[], b: string[]) => a.some((k) => b.includes(k));
+
+/** Sources to items: what an automation's sources select becomes its items. */
+export class Selecting {
+  private polling = new Set<string>();
+
+  constructor(private readonly core: ItemCore) {}
+
+  private get ctx() {
+    return this.core.ctx;
+  }
+
+  automations(): Automation[] {
+    return this.ctx.store.automations
+      .list("enabled = 1", [], "created_at")
+      .filter((a) => usesItems(a));
+  }
+
+  /** An automation's sources that are polled (the others run once per trigger firing). */
+  watched(a: Automation) {
+    return automationWork(a).sources.filter((s) => SOURCES.get(s.kind)?.watched);
+  }
+
+  async pollDue(): Promise<void> {
+    const { store } = this.ctx;
+    const now = store.now().getTime();
+    for (const a of this.automations()) {
+      const watched = this.watched(a);
+      if (watched.length === 0) continue;
+      const every = Math.min(...watched.map((s) => ("pollMinutes" in s ? s.pollMinutes : 15)));
+      const last = store.getSetting<string | null>(pollKey(a.id), null);
+      if (last && now - Date.parse(last) < every * 60_000) continue;
+      await this.poll(a.id);
+    }
+  }
+
+  /** The keys (and other names) of an automation's unfinished items in a project. */
+  private openKeys(a: Automation, projectId: string): Map<string, AutomationItemState> {
+    const open = new Map<string, AutomationItemState>();
+    for (const i of this.ctx.store.automationItems.list("automation_id = ? AND project_id = ?", [
+      a.id,
+      projectId,
+    ])) {
+      if (!isTerminal(i.state)) for (const k of keysOf(i)) open.set(k, i.state);
+    }
+    return open;
+  }
+
+  /**
+   * One project's candidates from every watched source. What a source with `since: now` matched
+   * the first time it was checked is held for you to release, and the same work found by two
+   * sources (an issue and the pull request that closes it) is one candidate.
+   */
+  private async gather(a: Automation, project: Project, dry: boolean): Promise<Candidate[]> {
+    const { store } = this.ctx;
+    const open = this.openKeys(a, project.id);
+    const out: Candidate[] = [];
+    for (const source of this.watched(a)) {
+      const list = await SOURCES.get(source.kind)!.select(
+        { ctx: this.ctx, automation: a, project, now: store.now() },
+        source,
+        open,
+        null,
+      );
+      const key = baselineKey(a.id, source.kind, project.id);
+      let baseline = store.getSetting<string[] | null>(key, null);
+      if (baseline === null) {
+        const fromNow = "since" in source && source.since === "now";
+        baseline = fromNow
+          ? list.filter((c) => !c.hold && !overlaps(keysOf(c), [...open.keys()])).flatMap(keysOf)
+          : [];
+        if (!dry) store.setSetting(key, baseline);
+      }
+      for (const found of list) {
+        const keys = keysOf(found);
+        const before = overlaps(keys, baseline) && !found.hold && !overlaps(keys, [...open.keys()]);
+        const c: Candidate = before
+          ? { ...found, hold: { code: "backlog", message: "Was already there when this started" } }
+          : found;
+        const same = out.find((o) => overlaps(keysOf(o), keys));
+        if (!same) out.push(c);
+        else {
+          same.aliases = [...new Set([...same.aliases, ...keys])].filter((k) => k !== same.key);
+          same.existing ??= c.existing;
+          same.parentBranch ??= c.parentBranch;
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Check an automation's watched sources now, in every target project. */
+  async poll(automationId: string): Promise<void> {
+    if (this.polling.has(automationId)) return;
+    this.polling.add(automationId);
+    try {
+      const { store } = this.ctx;
+      const a = store.automations.get(automationId);
+      if (!a) return;
+      store.setSetting(pollKey(a.id), store.nowIso());
+      const replace = this.watched(a).map((s) => KEY_PREFIX[s.kind] ?? `${s.kind}:`);
+      const errors: ProjectError[] = [];
+      for (const project of automationProjects(this.ctx, a)) {
+        try {
+          this.apply(a, project, await this.gather(a, project, false), replace);
+        } catch (err) {
+          errors.push({
+            projectId: project.id,
+            message: shortError(err).message.slice(0, 500),
+            at: store.nowIso(),
+          });
+        }
+      }
+      store.setSetting(errorsKey(a.id), errors);
+    } finally {
+      this.polling.delete(automationId);
+    }
+    this.core.onChange();
+  }
+
+  /** A trigger fired: check the watched sources, or make one item per target project. */
+  onFired(automationId: string, occurrenceId: string, vars: TemplateVars): void {
+    const { store } = this.ctx;
+    const a = store.automations.get(automationId);
+    if (!a) return;
+    const run =
+      this.watched(a).length > 0 ? this.poll(a.id) : this.fanOut(a.id, occurrenceId, vars);
+    run.catch((err) => {
+      const message = shortError(err).message.slice(0, 500);
+      this.ctx.log.warn({ err: message, automationId }, "automation firing failed");
+      const occ = store.occurrences.get(occurrenceId);
+      if (occ) store.putOccurrence({ ...occ, state: "failed", reason: message });
+    });
+  }
+
+  private async fanOut(automationId: string, occurrenceId: string, vars: TemplateVars) {
+    const { store } = this.ctx;
+    const a = store.automations.require(automationId);
+    const occ = store.occurrences.require(occurrenceId);
+    const firing: Firing = { key: occ.key, vars };
+    const source = SOURCES.get("template")!;
+    const errors: ProjectError[] = [];
+    let n = 0;
+    for (const project of automationProjects(this.ctx, a)) {
+      try {
+        if (!project.automationEnabled) throw new Error("Auto-start is off for this project");
+        const candidates = await source.select(
+          { ctx: this.ctx, automation: a, project, now: store.now() },
+          { kind: "template" },
+          this.openKeys(a, project.id),
+          firing,
+        );
+        n += this.apply(a, project, candidates, []);
+      } catch (err) {
+        errors.push({
+          projectId: project.id,
+          message: shortError(err).message.slice(0, 500),
+          at: store.nowIso(),
+        });
+      }
+    }
+    store.setSetting(errorsKey(a.id), errors);
+    const cur = store.occurrences.get(occurrenceId);
+    if (cur) {
+      store.putOccurrence({ ...cur, reason: `Started work in ${n} project${n === 1 ? "" : "s"}` });
+    }
+    this.core.onChange();
+  }
+
+  private newItem(a: Automation, project: Project, c: Candidate, attempt: number): AutomationItem {
+    const { store } = this.ctx;
+    const now = store.nowIso();
+    const delivery = deliveryOf(project);
+    const e = c.existing;
+    // Work that was already published keeps the level it reached.
+    const reached = e ? (e.pullRequest ? ("pr" as const) : ("push" as const)) : null;
+    const parent = c.parentBranch
+      ? store.automationItems
+          .list("project_id = ?", [project.id])
+          .find((i) => i.branch === c.parentBranch && !isTerminal(i.state))
+      : undefined;
+    const checkout = store.checkouts.list("project_id = ?", [project.id])[0];
+    return {
+      id: newId("wki"),
+      automationId: a.id,
+      key: c.key,
+      attempt,
+      projectId: project.id,
+      title: c.title,
+      subject: c.subject,
+      state: c.hold ? "held" : e ? (e.pullRequest ? "pr_open" : "pushed") : "queued",
+      stage: null,
+      level: reached ?? effectiveLevel(automationWork(a).deliver, delivery.ceiling),
+      reached: reached ?? "none",
+      declaredBranch: c.declaredBranch,
+      aliases: c.aliases,
+      parent: c.parentBranch ? { itemId: parent?.id ?? null, branch: c.parentBranch } : null,
+      baseHead: null,
+      decisionId: null,
+      gateStage: null,
+      pending: [],
+      blocked: null,
+      resumeState: null,
+      restoreHead: null,
+      refreshedAt: null,
+      fixes: 0,
+      proposal: null,
+      hold: c.hold,
+      waitReason: null,
+      note: null,
+      occurrenceId: null,
+      taskId: null,
+      sessionId: null,
+      hostId: null,
+      branch: e?.branch ?? null,
+      // Stacked work's own base is still the project's: it goes back to it when its parent lands.
+      base: e
+        ? c.parentBranch
+          ? (delivery.base ?? checkout?.defaultBranch ?? e.base)
+          : e.base
+        : null,
+      head: e?.head ?? null,
+      pullRequest: e?.pullRequest ?? null,
+      previewUrl: null,
+      checks: null,
+      costUsd: null,
+      startedAt: e ? now : null,
+      endedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  /**
+   * Turn one project's candidates into items. Unstarted items whose key starts with one of
+   * `replace` go away when they are no longer candidates. Returns the number of new items.
+   */
+  private apply(a: Automation, project: Project, candidates: Candidate[], replace: string[]) {
+    const { store } = this.ctx;
+    const core = this.core;
+    let created = 0;
+    store.tx(() => {
+      const mine = store.automationItems.list("automation_id = ? AND project_id = ?", [
+        a.id,
+        project.id,
+      ]);
+      const taken = new Set<string>();
+      for (const c of candidates) {
+        const keys = keysOf(c);
+        for (const k of keys) taken.add(k);
+        const attempts = mine
+          .filter((i) => overlaps(keysOf(i), keys))
+          .sort((x, y) => x.attempt - y.attempt);
+        const current = attempts.find((i) => !isTerminal(i.state));
+        if (current && (current.state === "held" || current.state === "queued")) {
+          const sticky = current.hold && STICKY.includes(current.hold.code) ? current.hold : null;
+          const hold: Hold | null = c.hold?.code === "backlog" ? sticky : (c.hold ?? sticky);
+          const next: AutomationItemState = hold ? "held" : "queued";
+          if (
+            next !== current.state ||
+            JSON.stringify(hold) !== JSON.stringify(current.hold) ||
+            JSON.stringify(c.subject) !== JSON.stringify(current.subject)
+          ) {
+            core.putItem(current, {
+              state: next,
+              hold,
+              waitReason: null,
+              subject: c.subject,
+              title: c.title,
+              declaredBranch: c.declaredBranch,
+              aliases: c.aliases,
+              ...(current.parent ? {} : this.parentOf(project, c)),
+            });
+          }
+          continue;
+        }
+        if (current) {
+          // Started work keeps its course; a pull request found for it is remembered.
+          const aliases = [...new Set([...current.aliases, ...keys])].filter(
+            (k) => k !== current.key,
+          );
+          const pr = c.existing?.pullRequest;
+          const opened = !!pr && !current.pullRequest && STANDING.includes(current.state);
+          if (aliases.length !== current.aliases.length || opened) {
+            core.putItem(current, {
+              aliases,
+              ...(opened ? { pullRequest: pr, state: "pr_open", reached: "pr" } : {}),
+            });
+          }
+          continue;
+        }
+        let hold: Hold | null = c.hold;
+        if (c.existing) {
+          // A branch has one open item, whichever automation took it first.
+          const owned = store.automationItems
+            .list("project_id = ?", [project.id])
+            .some((i) => i.branch === c.existing!.branch && !isTerminal(i.state));
+          if (owned) continue;
+        } else if (attempts.length > 0) {
+          const decision = mayRetry(
+            attempts,
+            store.now(),
+            store.getSetting<string | null>(retryKey(a.id, c.key), null),
+          );
+          if (decision === "never" || decision === "wait") continue;
+          if (decision === "blocked") {
+            hold = { code: "retry_blocked", message: "Earlier attempts at this did not land" };
+          }
+        }
+        const attempt = (attempts.at(-1)?.attempt ?? 0) + 1;
+        store.automationItems.upsert(this.newItem(a, project, { ...c, hold }, attempt));
+        created++;
+      }
+      for (const i of mine) {
+        if (i.taskId || !UNSTARTED.includes(i.state)) continue;
+        if (!replace.some((p) => i.key.startsWith(p))) continue;
+        if (keysOf(i).some((k) => taken.has(k))) continue;
+        if (i.decisionId) core.putItem(i, { decisionId: null, gateStage: null, state: "held" });
+        store.automationItems.delete(i.id);
+      }
+    });
+    return created;
+  }
+
+  private parentOf(project: Project, c: Candidate): Pick<AutomationItem, "parent"> {
+    if (!c.parentBranch) return { parent: null };
+    const parent = this.ctx.store.automationItems
+      .list("project_id = ?", [project.id])
+      .find((i) => i.branch === c.parentBranch && !isTerminal(i.state));
+    return { parent: { itemId: parent?.id ?? null, branch: c.parentBranch } };
+  }
+
+  /** Read an automation's would-be work without writing anything. */
+  async preview(
+    a: Automation,
+  ): Promise<{ items: PreviewItem[]; errors: { projectName: string; message: string }[] }> {
+    const { store } = this.ctx;
+    const items: PreviewItem[] = [];
+    const errors: { projectName: string; message: string }[] = [];
+    const { date, time } = dateTimeIn(store.now(), zoneOf(a));
+    const firing: Firing = {
+      key: "preview",
+      vars: { date, time, occurrence: "preview", payload: {} },
+    };
+    for (const project of automationProjects(this.ctx, a)) {
+      try {
+        const open = this.openKeys(a, project.id);
+        const candidates =
+          this.watched(a).length > 0
+            ? await this.gather(a, project, true)
+            : await SOURCES.get("template")!.select(
+                { ctx: this.ctx, automation: a, project, now: store.now() },
+                { kind: "template" },
+                open,
+                firing,
+              );
+        for (const c of candidates) {
+          const state = keysOf(c)
+            .map((k) => open.get(k))
+            .find((s) => s !== undefined);
+          const tracked = state !== undefined && state !== "queued" && state !== "held";
+          const note = c.existing ? "Existing work: kept up to date as it is" : null;
+          items.push({
+            projectId: project.id,
+            projectName: project.name,
+            title: c.subject.kind === "issue" ? `#${c.subject.number} ${c.title}` : c.title,
+            state: tracked ? "tracked" : c.hold ? "held" : "would_start",
+            message: tracked ? null : (c.hold?.message ?? note),
+          });
+        }
+      } catch (err) {
+        errors.push({ projectName: project.name, message: shortError(err).message });
+      }
+    }
+    return { items: items.slice(0, 200), errors };
+  }
+
+  /** Let a key blocked by earlier attempts be tried again. */
+  async retryItem(id: string): Promise<void> {
+    const { store } = this.ctx;
+    const item = store.automationItems.require(id);
+    if (item.state !== "held" || item.hold?.code !== "retry_blocked") {
+      throw new PiFiError(
+        "invalid_request",
+        "Only an item held after earlier attempts can be retried",
+      );
+    }
+    store.tx(() => {
+      store.setSetting(retryKey(item.automationId, item.key), store.nowIso());
+      store.automationItems.delete(item.id);
+    });
+    const a = store.automations.get(item.automationId);
+    if (a && this.watched(a).length > 0) void this.poll(a.id);
+  }
+
+  /** Start work that was already there when its automation started. */
+  releaseItem(id: string): AutomationItem {
+    const { store } = this.ctx;
+    const item = store.automationItems.require(id);
+    if (item.state !== "held" || item.hold?.code !== "backlog") {
+      throw new PiFiError("invalid_request", "Only work held from before can be released");
+    }
+    const next = store.tx(() => {
+      for (const kind of Object.keys(KEY_PREFIX)) {
+        const key = baselineKey(item.automationId, kind, item.projectId);
+        const list = store.getSetting<string[] | null>(key, null);
+        if (list) {
+          store.setSetting(
+            key,
+            list.filter((k) => !keysOf(item).includes(k)),
+          );
+        }
+      }
+      return this.core.putItem(item, { state: "queued", hold: null });
+    });
+    this.core.onChange();
+    return next;
+  }
+
+  /** Forget where an automation's sources started (it is turned off): `since` applies afresh. */
+  forgetCursor(automationId: string): void {
+    const { store } = this.ctx;
+    const a = store.automations.get(automationId);
+    if (!a) return;
+    for (const project of automationProjects(this.ctx, a)) {
+      for (const kind of Object.keys(KEY_PREFIX)) {
+        store.deleteSetting(baselineKey(a.id, kind, project.id));
+      }
+    }
+  }
+}

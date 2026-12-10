@@ -24,7 +24,7 @@ test("coordinator: no push, dispatch paused, automations off, projects inert", (
     INSERT INTO settings VALUES ('overseer', '{"revision":1}');
     INSERT INTO push_subscriptions VALUES ('d', 'https://push', '{}', 't');
     INSERT INTO automations VALUES ('a', 'p', 1, NULL, '{"enabled":true,"name":"x"}', 't');
-    INSERT INTO automations VALUES ('w', 'p', 1, NULL, '{"enabled":true,"name":"watch","source":{"kind":"issues","statuses":["Todo"]}}', 't');
+    INSERT INTO automations VALUES ('w', 'p', 1, NULL, '{"enabled":true,"name":"watch","sources":[{"kind":"issues","statuses":["Todo"]}]}', 't');
     INSERT INTO projects VALUES ('p', 'r', '{"name":"p","ensureSessions":true,"removeLanded":true}', 't', 't');
   `);
   db.close();

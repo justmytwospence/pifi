@@ -3,107 +3,95 @@ import {
   type AutomationActivity,
   type AutomationHoldCode,
   type AutomationItem,
-  type AutomationItemState,
   type AutomationsSettings,
   AutomationsSettings as AutomationsSettingsSchema,
   type AutomationWaitCode,
   automationWork,
-  CommitChecks,
-  CreatedPullRequest,
-  DiffResult,
+  type DecisionRequest,
   deliveryOf,
   effectiveLevel,
-  GitState,
+  type IssueRef,
   ITEM_GROUP,
   ITEM_LABEL,
+  type ItemStage,
   issueSlug,
-  newId,
-  type Occurrence,
-  type Overview,
+  itemGroup,
   PiFiError,
   type PreviewItem,
-  type Project,
   type Run,
-  renderPreviewUrl,
   renderWorkBranch,
-  STAGE_LABEL,
   type Task,
-  TERMINAL_ITEM_STATES,
   type UpdateAutomationsSettings,
-  usesItems,
-  WorkspacePushResult,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../../context.js";
 import { applyMove } from "../../routes/tasks.js";
 import { getService, requireService } from "../../services.js";
 import { putTaskState, shortError } from "../../tasks/common.js";
-import { createTask } from "../../tasks/service.js";
 import { isLiveRun } from "../../tasks/state.js";
 import { dateTimeIn, zoneOf } from "../describe.js";
-import { renderTemplate, type TemplateVars } from "../service.js";
-import { automationProjects } from "../targets.js";
-import type { IssueBody } from "./prompts.js";
+import type { TemplateVars } from "../service.js";
 import {
-  insideHours,
-  matchesGlob,
-  mayRetry,
-  type Outcome,
-  parseOutcome,
-  parsePullRequestText,
-  takeTurns,
-  withClosing,
-} from "./pure.js";
-import { RECIPES, type RecipeContext } from "./recipes.js";
-import { type Firing, issueBody, SOURCES } from "./sources.js";
+  ACTIVE,
+  AWAITING,
+  DAY_MS,
+  errorsKey,
+  type FixInfo,
+  fixKey,
+  ITEM_REQUESTER,
+  ItemCore,
+  isPublished,
+  isTerminal,
+  keysOf,
+  type ProjectError,
+  SETTLED,
+  type Settled,
+  STANDING,
+  settledKey,
+  sqlList,
+  standingState,
+  UNSTARTED,
+} from "./core.js";
+import { Delivery } from "./delivery.js";
+import { insideHours, parseCombine, parseOutcome, takeTurns } from "./pure.js";
+import { Reactions } from "./reactions.js";
+import { RECIPES } from "./recipes.js";
+import { Selecting } from "./selecting.js";
+
+export type { ProjectError } from "./core.js";
+export { ITEM_REQUESTER } from "./core.js";
 
 const SETTINGS_KEY = "automations";
 const DEFAULT_SETTINGS: AutomationsSettings = { maxConcurrent: 3 };
-const pollKey = (id: string) => `automationPoll:${id}`;
-const errorsKey = (id: string) => `automationErrors:${id}`;
-const retryKey = (id: string, key: string) => `automationRetryAfter:${id}:${key}`;
-const checkedKey = (id: string, what: string) => `automationChecked:${what}:${id}`;
-
-const DAY_MS = 24 * 3_600_000;
-const WAITING_AFTER_MS = 10 * 60_000;
-const CHECKS_EVERY_MS = 2 * 60_000;
-const CHECKS_FOR_MS = 60 * 60_000;
-const PR_EVERY_MS = 15 * 60_000;
-const RECONCILE_WINDOW_MS = 14 * DAY_MS;
-
-const ACTIVE: AutomationItemState[] = ["running", "delivering"];
-const AWAITING: AutomationItemState[] = ["committed", "pushed", "pr_open", "prepared", "needs_you"];
-/** After the task reached Review: a new attempt (Request changes) puts the item back to work. */
-const SETTLED: AutomationItemState[] = [...AWAITING, "no_change"];
-
-export interface ProjectError {
-  projectId: string;
-  message: string;
-  at: string;
-}
-
-type Hold = { code: AutomationHoldCode; message: string };
-
-const isTerminal = (s: AutomationItemState) => TERMINAL_ITEM_STATES.includes(s);
-const sqlList = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(", ");
 
 /**
- * Automations that work through items: sources select work, items start as board tasks within
- * each automation's limits, recipes decide what happens at Review, and delivery publishes as far
- * as the automation asks and the project allows. See docs/automations.md.
+ * Automations that work through items. An item is long-lived work on a subject, in one branch and
+ * workspace: sources select it (selecting.ts), stages run in its workspace (agent stages as board
+ * tasks, `deliver` and `refresh` as host and provider operations), a gate asks you before a stage
+ * through a decision request, and reactions answer what happens to standing work with a stage
+ * (reactions.ts). See docs/automations.md.
  */
 export class AutomationEngine {
   private timer: NodeJS.Timeout | null = null;
   private ticking = false;
   private stopped = false;
   private admitScheduled = false;
-  private polling = new Set<string>();
-  private delivering = new Set<string>();
+  private admitChain: Promise<void> = Promise.resolve();
   private unsubscribe: (() => void)[] = [];
+  private readonly core: ItemCore;
+  private readonly selecting: Selecting;
+  private readonly reactions: Reactions;
+  private readonly delivery: Delivery;
 
   constructor(
     private readonly ctx: CoordinatorContext,
     private readonly opts: { tickMs: number },
-  ) {}
+  ) {
+    this.core = new ItemCore(ctx);
+    this.core.onChange = () => this.scheduleAdmit();
+    this.selecting = new Selecting(this.core);
+    this.reactions = new Reactions(this.core);
+    this.delivery = new Delivery(this.core, this.reactions);
+  }
 
   start(): void {
     const { hub, store } = this.ctx;
@@ -111,18 +99,23 @@ export class AutomationEngine {
       if (task) this.onTaskChanged(task);
     };
     const runChanged = (run: Run) => this.onRunChanged(run);
+    const answered = (d: DecisionRequest) => this.onDecision(d);
     hub.on("task.changed", taskChanged);
     hub.on("run.changed", runChanged);
+    hub.on("decision.answered", answered);
     this.unsubscribe.push(
       () => hub.off("task.changed", taskChanged),
       () => hub.off("run.changed", runChanged),
+      () => hub.off("decision.answered", answered),
     );
     if (this.opts.tickMs > 0) {
       this.timer = setInterval(() => void this.tick(), this.opts.tickMs);
       this.timer.unref();
     }
-    for (const item of store.automationItems.list("state = 'delivering'")) {
-      void this.deliver(item.id);
+    // Mechanical stages a restart interrupted: publishing goes on, an update is put back.
+    this.resumeDeliveries();
+    for (const item of store.automationItems.list("state = 'refreshing'")) {
+      void this.reactions.abandonRefresh(item.id, "PiFi restarted");
     }
   }
 
@@ -134,18 +127,29 @@ export class AutomationEngine {
     this.unsubscribe = [];
   }
 
-  /** Poll due sources, start what the limits allow, and follow published work. */
+  /** Poll due sources, start what the limits allow, and follow standing work. */
   async tick(): Promise<void> {
     if (this.ticking || this.stopped) return;
     this.ticking = true;
     try {
-      await this.pollDue();
+      await this.selecting.pollDue();
       await this.admit();
-      await this.reconcile();
+      this.recoverDecisions();
+      this.resumeDeliveries();
+      await this.reactions.reconcile();
     } catch (err) {
       this.ctx.log.warn({ err: String(err) }, "automation engine tick failed");
     } finally {
       this.ticking = false;
+    }
+  }
+
+  /** Publishing that was interrupted, or waited for dispatch to resume, goes on. */
+  private resumeDeliveries(): void {
+    const { store } = this.ctx;
+    if (store.dispatchPaused) return;
+    for (const item of store.automationItems.list("state = 'delivering'")) {
+      void this.delivery.deliver(item.id);
     }
   }
 
@@ -210,19 +214,21 @@ export class AutomationEngine {
   }
 
   /** The Desk's view: the last day of automation work. */
-  overviewBlock(): Overview["activity"] {
+  overviewBlock() {
     const since = new Date(this.ctx.store.now().getTime() - DAY_MS).toISOString();
     const { items } = this.activity({ since });
     const counts: Record<string, number> = {};
     for (const i of items) {
-      const g = ITEM_GROUP[i.state];
+      const g = itemGroup(i);
       counts[g] = (counts[g] ?? 0) + 1;
     }
     const shown = items
-      .filter((i) => ["ready", "needs_you", "failed", "held"].includes(ITEM_GROUP[i.state]))
+      .filter((i) => ["ready", "needs_you", "failed", "held"].includes(itemGroup(i)))
       .slice(0, 30)
       .map((i) => ({
-        state: i.state === "held" && i.hold ? i.hold.message : ITEM_LABEL[i.state],
+        state:
+          i.blocked?.message ??
+          (i.state === "held" && i.hold ? i.hold.message : ITEM_LABEL[i.state]),
         automation: i.automationName,
         project: i.projectName,
         title: i.title,
@@ -231,270 +237,260 @@ export class AutomationEngine {
     return { since, counts, items: shown };
   }
 
-  // ---- selecting -------------------------------------------------------------------------
+  // ---- selecting (selecting.ts) ----------------------------------------------------------
 
-  private itemAutomations(): Automation[] {
-    return this.ctx.store.automations
-      .list("enabled = 1", [], "created_at")
-      .filter((a) => usesItems(a));
+  poll(automationId: string): Promise<void> {
+    return this.selecting.poll(automationId);
   }
 
-  private async pollDue(): Promise<void> {
-    const now = this.ctx.store.now().getTime();
-    for (const a of this.itemAutomations()) {
-      const source = automationWork(a).source;
-      if (source.kind !== "issues" || !SOURCES.get(source.kind)?.watched) continue;
-      const last = this.ctx.store.getSetting<string | null>(pollKey(a.id), null);
-      if (last && now - Date.parse(last) < source.pollMinutes * 60_000) continue;
-      await this.poll(a.id);
-    }
-  }
-
-  /** Check a watched source now (every target project). */
-  async poll(automationId: string): Promise<void> {
-    if (this.polling.has(automationId)) return;
-    this.polling.add(automationId);
-    try {
-      const { store } = this.ctx;
-      const a = store.automations.get(automationId);
-      if (!a) return;
-      store.setSetting(pollKey(a.id), store.nowIso());
-      const errors: ProjectError[] = [];
-      for (const project of automationProjects(this.ctx, a)) {
-        try {
-          await this.selectProject(a, project, null);
-        } catch (err) {
-          errors.push({
-            projectId: project.id,
-            message: shortError(err).message.slice(0, 500),
-            at: store.nowIso(),
-          });
-        }
-      }
-      store.setSetting(errorsKey(a.id), errors);
-    } finally {
-      this.polling.delete(automationId);
-    }
-    this.scheduleAdmit();
-  }
-
-  /** A trigger fired an automation that works through items. */
   onFired(automationId: string, occurrenceId: string, vars: TemplateVars): void {
-    const a = this.ctx.store.automations.get(automationId);
-    if (!a) return;
-    const kind = automationWork(a).source.kind;
-    const run = SOURCES.get(kind)?.watched
-      ? this.poll(automationId)
-      : this.fanOut(automationId, occurrenceId, vars);
-    run.catch((err) => {
-      const message = shortError(err).message.slice(0, 500);
-      this.ctx.log.warn({ err: message, automationId }, "automation firing failed");
-      const { store } = this.ctx;
-      const occ = store.occurrences.get(occurrenceId);
-      if (occ) store.putOccurrence({ ...occ, state: "failed", reason: message });
-    });
+    this.selecting.onFired(automationId, occurrenceId, vars);
   }
 
-  private async fanOut(automationId: string, occurrenceId: string, vars: TemplateVars) {
-    const { store } = this.ctx;
-    const a = store.automations.require(automationId);
-    const occ = store.occurrences.require(occurrenceId);
-    const firing: Firing = { key: occ.key, vars };
-    const errors: ProjectError[] = [];
-    let n = 0;
-    for (const project of automationProjects(this.ctx, a)) {
-      try {
-        n += await this.selectProject(a, project, firing);
-      } catch (err) {
-        errors.push({
-          projectId: project.id,
-          message: shortError(err).message.slice(0, 500),
-          at: store.nowIso(),
-        });
-      }
-    }
-    store.setSetting(errorsKey(a.id), errors);
-    const cur = store.occurrences.get(occurrenceId);
-    if (cur) {
-      store.putOccurrence({
-        ...cur,
-        reason: `Started work in ${n} project${n === 1 ? "" : "s"}`,
-      });
-    }
-    this.scheduleAdmit();
-  }
-
-  /** Apply a source's candidates for one project. Returns the number of new items. */
-  private async selectProject(a: Automation, project: Project, firing: Firing | null) {
-    const { store } = this.ctx;
-    const w = automationWork(a);
-    const source = SOURCES.get(w.source.kind);
-    if (!source) throw new Error(`Unknown source ${w.source.kind}`);
-    const mine = store.automationItems.list("automation_id = ? AND project_id = ?", [
-      a.id,
-      project.id,
-    ]);
-    const open = new Map(mine.filter((i) => !isTerminal(i.state)).map((i) => [i.key, i.state]));
-    const { candidates, replace } = await source.select(
-      { ctx: this.ctx, automation: a, project, now: store.now() },
-      w.source as never,
-      open,
-      firing,
-    );
-    let created = 0;
-    store.tx(() => {
-      const now = store.nowIso();
-      const latest = store.automationItems.list("automation_id = ? AND project_id = ?", [
-        a.id,
-        project.id,
-      ]);
-      const keys = new Set(candidates.map((c) => c.key));
-      for (const c of candidates) {
-        const attempts = latest
-          .filter((i) => i.key === c.key)
-          .sort((x, y) => x.attempt - y.attempt);
-        const current = attempts.find((i) => !isTerminal(i.state));
-        if (current) {
-          if (current.state === "held" || current.state === "queued") {
-            const next: AutomationItemState = c.hold ? "held" : "queued";
-            if (
-              next !== current.state ||
-              JSON.stringify(c.hold) !== JSON.stringify(current.hold) ||
-              JSON.stringify(c.subject) !== JSON.stringify(current.subject)
-            ) {
-              this.putItem(current, {
-                state: next,
-                hold: c.hold,
-                waitReason: null,
-                subject: c.subject,
-                title: c.title,
-                declaredBranch: c.declaredBranch,
-              });
-            }
-          }
-          continue;
-        }
-        let hold: Hold | null = c.hold;
-        if (attempts.length > 0) {
-          const decision = mayRetry(
-            attempts,
-            store.now(),
-            store.getSetting<string | null>(retryKey(a.id, c.key), null),
-          );
-          if (decision === "never" || decision === "wait") continue;
-          if (decision === "blocked") {
-            hold = { code: "retry_blocked", message: "Earlier attempts at this did not land" };
-          }
-        }
-        const level = effectiveLevel(w.deliver, deliveryOf(project).ceiling);
-        const item: AutomationItem = {
-          id: newId("wki"),
-          automationId: a.id,
-          key: c.key,
-          attempt: (attempts.at(-1)?.attempt ?? 0) + 1,
-          projectId: project.id,
-          title: c.title,
-          subject: c.subject,
-          state: hold ? "held" : "queued",
-          stage: null,
-          level,
-          reached: "none",
-          declaredBranch: c.declaredBranch,
-          hold,
-          waitReason: null,
-          note: null,
-          occurrenceId: null,
-          taskId: null,
-          sessionId: null,
-          hostId: null,
-          branch: null,
-          base: null,
-          head: null,
-          pullRequest: null,
-          previewUrl: null,
-          checks: null,
-          costUsd: null,
-          startedAt: null,
-          endedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        };
-        store.automationItems.upsert(item);
-        created++;
-      }
-      if (replace) {
-        for (const i of latest) {
-          if ((i.state === "queued" || i.state === "held") && !keys.has(i.key)) {
-            store.automationItems.delete(i.id);
-          }
-        }
-      }
-    });
-    return created;
-  }
-
-  /** Read an automation's would-be work without writing anything. */
-  async preview(
+  preview(
     a: Automation,
   ): Promise<{ items: PreviewItem[]; errors: { projectName: string; message: string }[] }> {
-    const { store } = this.ctx;
-    const w = automationWork(a);
-    const source = SOURCES.get(w.source.kind);
-    const items: PreviewItem[] = [];
-    const errors: { projectName: string; message: string }[] = [];
-    if (!source) return { items, errors };
-    const { date, time } = dateTimeIn(store.now(), zoneOf(a));
-    const firing: Firing = {
-      key: "preview",
-      vars: { date, time, occurrence: "preview", payload: {} },
-    };
-    for (const project of automationProjects(this.ctx, a)) {
-      try {
-        const mine = store.automationItems.list("automation_id = ? AND project_id = ?", [
-          a.id,
-          project.id,
-        ]);
-        const open = new Map(mine.filter((i) => !isTerminal(i.state)).map((i) => [i.key, i.state]));
-        const { candidates } = await source.select(
-          { ctx: this.ctx, automation: a, project, now: store.now() },
-          w.source as never,
-          open,
-          firing,
-        );
-        for (const c of candidates) {
-          const state = open.get(c.key);
-          const tracked = state && state !== "queued" && state !== "held";
-          items.push({
-            projectId: project.id,
-            projectName: project.name,
-            title: c.subject.kind === "issue" ? `#${c.subject.number} ${c.title}` : c.title,
-            state: tracked ? "tracked" : c.hold ? "held" : "would_start",
-            message: tracked ? null : (c.hold?.message ?? null),
-          });
-        }
-      } catch (err) {
-        errors.push({ projectName: project.name, message: shortError(err).message });
-      }
-    }
-    return { items: items.slice(0, 200), errors };
+    return this.selecting.preview(a);
   }
 
-  /** Let a key blocked by earlier attempts be tried again. */
-  async retryItem(id: string): Promise<void> {
+  retryItem(id: string): Promise<void> {
+    return this.selecting.retryItem(id);
+  }
+
+  releaseItem(id: string): AutomationItem {
+    return this.selecting.releaseItem(id);
+  }
+
+  /** An automation was turned off: its sources start afresh when it is turned on again. */
+  onDisabled(automationId: string): void {
+    this.selecting.forgetCursor(automationId);
+  }
+
+  // ---- grouping --------------------------------------------------------------------------
+
+  /** Take another unstarted issue item's issues into this one (same automation and project). */
+  async combine(intoId: string, fromId: string): Promise<AutomationItem> {
     const { store } = this.ctx;
-    const item = store.automationItems.require(id);
-    if (item.state !== "held" || item.hold?.code !== "retry_blocked") {
-      throw new PiFiError(
-        "invalid_request",
-        "Only an item held after earlier attempts can be retried",
-      );
+    const into = store.automationItems.require(intoId);
+    const from = store.automationItems.require(fromId);
+    const refuse = (message: string): never => {
+      throw new PiFiError("invalid_request", message);
+    };
+    if (into.id === from.id) refuse("Choose two different items");
+    if (into.automationId !== from.automationId || into.projectId !== from.projectId) {
+      refuse("Only items of the same automation and project can be combined");
     }
+    const a = into.subject;
+    const b = from.subject;
+    if (a.kind !== "issue" || b.kind !== "issue") return refuse("Only issues can be combined");
+    if (from.taskId || !UNSTARTED.includes(from.state)) {
+      refuse("Work that has started cannot be taken into another item");
+    }
+    const planning = into.stage === null || into.stage === "assess";
+    if (!planning || isTerminal(into.state) || STANDING.includes(into.state)) {
+      refuse("This item is past its plan: combine before it is implemented");
+    }
+    const { also: moved, kind: _kind, ...primary } = b;
+    const also: IssueRef[] = [...a.also, primary, ...moved];
+    if (also.length > 5) refuse("An item holds at most six issues");
     store.tx(() => {
-      store.setSetting(retryKey(item.automationId, item.key), store.nowIso());
-      store.automationItems.delete(item.id);
+      if (from.decisionId) requireService(this.ctx, "decisions").withdraw(from.decisionId);
+      store.automationItems.delete(from.id);
+      this.core.putItem(into, {
+        subject: { ...a, also },
+        aliases: [...new Set([...into.aliases, ...keysOf(from)])],
+      });
     });
+    // A plan already written did not cover the new issues: assess again.
+    if (into.taskId) await this.reassess(into.id);
+    return store.automationItems.require(into.id);
+  }
+
+  private async reassess(itemId: string): Promise<void> {
+    const { store } = this.ctx;
+    const { core } = this;
+    const item = store.automationItems.require(itemId);
     const a = store.automations.get(item.automationId);
-    if (a && SOURCES.get(automationWork(a).source.kind)?.watched) void this.poll(a.id);
+    const project = store.projects.get(item.projectId);
+    const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
+    const recipe = a ? RECIPES.get(automationWork(a).recipe.kind) : undefined;
+    if (!a || !project || !task || !recipe) return;
+    const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
+    if (isLiveRun(run)) return;
+    const bodies = await core.bodies(item, project);
+    if (!bodies) return;
+    const spec = recipe.start(core.recipeContext(a, project, item, bodies));
+    if ("hold" in spec) return;
+    store.tx(() => {
+      core.putItem(store.automationItems.require(itemId), {
+        state: "running",
+        stage: spec.stage,
+        decisionId: null,
+        gateStage: null,
+        proposal: null,
+        note: null,
+      });
+      core.readyTask(task, spec);
+    });
+    getService(this.ctx, "dispatcher")?.schedule();
+  }
+
+  // ---- gates: your answers ---------------------------------------------------------------
+
+  /** Answers given while PiFi was not listening. */
+  private recoverDecisions(): void {
+    const { store } = this.ctx;
+    for (const item of store.automationItems.list("state = 'gated'")) {
+      const d = item.decisionId ? store.decisions.get(item.decisionId) : undefined;
+      if (d?.state === "answered") this.onDecision(d);
+    }
+  }
+
+  /** Your answer to a decision request: an item of ours reacts to it. */
+  private onDecision(d: DecisionRequest): void {
+    if (d.requester.kind !== ITEM_REQUESTER || !d.answer) return;
+    const { store } = this.ctx;
+    const item = store.automationItems.get(d.requester.id);
+    if (!item || item.decisionId !== d.id || item.state !== "gated") return;
+    const stage = item.gateStage ?? "prompt";
+    const { kind, choice } = d.answer;
+    // While dispatch is paused nothing starts or is published; the answer is kept for later.
+    if (store.dispatchPaused && kind !== "skip") {
+      if (item.waitReason?.code !== "dispatch_paused") {
+        this.core.putItem(item, {
+          waitReason: { code: "dispatch_paused", message: "Dispatch is paused" },
+        });
+      }
+      return;
+    }
+    const settle = async () => {
+      if (kind === "custom" && choice === "combine") return this.acceptProposal(item.id, stage);
+      if (kind === "skip") return this.skipStage(item, stage, d);
+      const a = store.automations.get(item.automationId);
+      if (kind === "always" && a) {
+        // A standing rule, kept by the automation: it stops asking before this stage.
+        const gates = { ...automationWork(a).gates, [stage]: "auto" as const };
+        store.putAutomation({ ...a, gates, updatedAt: store.nowIso() });
+      }
+      const cleared = this.core.putItem(item, {
+        decisionId: null,
+        gateStage: null,
+        proposal: null,
+      });
+      return this.proceed(cleared, stage);
+    };
+    settle().catch((err) => {
+      const cur = store.automationItems.get(item.id);
+      if (!cur || isTerminal(cur.state)) return;
+      this.core.putItem(cur, {
+        state: cur.resumeState ?? "needs_you",
+        resumeState: null,
+        decisionId: null,
+        gateStage: null,
+        note: shortError(err).message.slice(0, 500),
+      });
+    });
+  }
+
+  /** You said not to do `stage`: the item stays where it is, without it. */
+  private async skipStage(item: AutomationItem, stage: ItemStage, d: DecisionRequest) {
+    const { store } = this.ctx;
+    const clear = { decisionId: null, gateStage: null, proposal: null };
+    if (stage === "assess" || stage === "prompt") {
+      this.core.putItem(item, { ...clear, state: "no_change", note: "Skipped" });
+    } else if (stage === "implement") {
+      this.core.putItem(item, { ...clear, state: "prepared", note: "Left as a plan" });
+    } else if (stage === "deliver") {
+      this.core.putItem(item, {
+        ...clear,
+        state: "committed",
+        reached: "commit",
+        note: "Left unpublished",
+      });
+    } else if (stage === "refresh") {
+      // Not for this base tip; it is asked again when the base moves on.
+      const tip = (d.data as { tip?: string | null } | undefined)?.tip ?? null;
+      store.setSetting(settledKey(item.id), { tip, head: item.head } satisfies Settled);
+      this.core.putItem(item, {
+        ...clear,
+        state: item.resumeState ?? standingState(item),
+        resumeState: null,
+        pending: item.pending.filter((p) => p.event !== "base_moved"),
+      });
+    } else {
+      this.core.putItem(item, clear);
+      await this.reactions.fixFailed(item.id, "you chose not to fix them");
+    }
+  }
+
+  /** Go on with `stage` after its gate. */
+  private async proceed(item: AutomationItem, stage: ItemStage): Promise<void> {
+    const { store } = this.ctx;
+    const { core } = this;
+    const a = store.automations.require(item.automationId);
+    if (stage === "assess" || stage === "prompt") {
+      core.putItem(item, { state: "queued" });
+      await this.startItem(a, item.id, true);
+      return;
+    }
+    if (stage === "implement") {
+      const project = store.projects.require(item.projectId);
+      const task = store.tasks.require(item.taskId ?? "");
+      const step = RECIPES.get(automationWork(a).recipe.kind)?.onReview(
+        core.recipeContext(a, project, item, new Map()),
+        "assess",
+        "ready",
+      );
+      if (step?.kind !== "next") {
+        core.putItem(item, { state: "prepared", reached: "plan" });
+        return;
+      }
+      store.tx(() => {
+        core.putItem(item, { state: "running", stage: step.spec.stage, note: null });
+        core.readyTask(task, step.spec);
+      });
+      getService(this.ctx, "dispatcher")?.schedule();
+      return;
+    }
+    if (stage === "deliver") {
+      core.putItem(item, { state: "delivering" });
+      await this.delivery.deliver(item.id);
+      return;
+    }
+    // Stages on standing work: it stands again, and the stage starts from there.
+    const standing = core.putItem(item, {
+      state: item.resumeState ?? standingState(item),
+      resumeState: null,
+    });
+    if (stage === "refresh") void this.reactions.refresh(standing.id);
+    else {
+      const info = store.getSetting<FixInfo | null>(fixKey(item.id), null);
+      if (info) void this.reactions.startFix(standing.id, info, true);
+    }
+  }
+
+  /** You confirmed the grouping the assess stage proposed. */
+  private async acceptProposal(itemId: string, stage: ItemStage): Promise<void> {
+    const { store } = this.ctx;
+    const item = store.automationItems.require(itemId);
+    const refs = item.proposal?.combine ?? [];
+    this.core.putItem(item, {
+      decisionId: null,
+      gateStage: null,
+      proposal: null,
+      state: "prepared",
+    });
+    let combined = 0;
+    for (const ref of refs) {
+      const other = store.automationItems
+        .list("automation_id = ? AND project_id = ?", [item.automationId, item.projectId])
+        .find((i) => keysOf(i).includes(`issue:${ref.nodeId}`) && !i.taskId && i.id !== itemId);
+      if (!other || !UNSTARTED.includes(other.state)) continue;
+      await this.combine(itemId, other.id);
+      combined++;
+    }
+    // Nothing was left to take in: the plan stands, and it goes on as if you had continued.
+    if (combined === 0) await this.proceed(store.automationItems.require(itemId), stage);
   }
 
   // ---- starting --------------------------------------------------------------------------
@@ -509,8 +505,6 @@ export class AutomationEngine {
     });
   }
 
-  private admitChain: Promise<void> = Promise.resolve();
-
   /** Start what the limits allow (serialized: a call waits for one already running). */
   admit(): Promise<void> {
     const next = this.admitChain.catch(() => {}).then(() => this.admitOnce());
@@ -518,21 +512,19 @@ export class AutomationEngine {
     return next;
   }
 
-  private wait(a: Automation, code: AutomationWaitCode, message: string, from = 0): void {
+  private wait(a: Automation, code: AutomationWaitCode, message: string): void {
     const { store } = this.ctx;
-    const queued = takeTurns(
-      store.automationItems.list("automation_id = ? AND state = 'queued'", [a.id]),
-    );
+    const queued = store.automationItems.list("automation_id = ? AND state = 'queued'", [a.id]);
     store.tx(() => {
-      for (const i of queued.slice(from)) {
+      for (const i of queued) {
         if (i.waitReason?.code === code && i.waitReason.message === message) continue;
-        this.putItem(i, { waitReason: { code, message } });
+        this.core.putItem(i, { waitReason: { code, message } });
       }
     });
   }
 
   /** The first limit that stops this automation from starting another item, if any. */
-  private gate(a: Automation): { code: AutomationWaitCode; message: string } | null {
+  private pace(a: Automation): { code: AutomationWaitCode; message: string } | null {
     const { store } = this.ctx;
     const l = automationWork(a).limits;
     const now = store.now();
@@ -549,7 +541,8 @@ export class AutomationEngine {
       return { code: "concurrency", message: "Waiting for a free slot" };
     }
     const dayAgo = now.getTime() - DAY_MS;
-    const today = mine.filter((i) => i.startedAt && Date.parse(i.startedAt) >= dayAgo);
+    // Work that was taken over as it stood was not started by this automation.
+    const today = mine.filter((i) => i.taskId && i.startedAt && Date.parse(i.startedAt) >= dayAgo);
     if (l.maxStartsPerDay !== null && today.length >= l.maxStartsPerDay) {
       return {
         code: "daily_cap",
@@ -567,15 +560,16 @@ export class AutomationEngine {
     }
     if (l.maxCostUsdPerDay !== null) {
       const cost = today.reduce((s, i) => s + (i.costUsd ?? 0), 0);
-      if (cost >= l.maxCostUsdPerDay)
+      if (cost >= l.maxCostUsdPerDay) {
         return { code: "cost_cap", message: "Today's cost limit was reached" };
+      }
     }
     return null;
   }
 
   private async admitOnce(): Promise<void> {
     const { store } = this.ctx;
-    const automations = this.itemAutomations();
+    const automations = this.selecting.automations();
     if (store.dispatchPaused) {
       for (const a of automations) this.wait(a, "dispatch_paused", "Dispatch is paused");
       return;
@@ -586,18 +580,34 @@ export class AutomationEngine {
       const queued = takeTurns(
         store.automationItems.list("automation_id = ? AND state = 'queued'", [a.id]),
       );
-      for (let n = 0; n < queued.length; n++) {
-        const stop = this.gate(a);
+      // What an open proposal would take into other work waits for your answer to it.
+      const proposed = new Map<string, string>();
+      for (const i of store.automationItems.list("automation_id = ? AND state = 'gated'", [a.id])) {
+        for (const ref of i.proposal?.combine ?? []) proposed.set(`issue:${ref.nodeId}`, i.title);
+      }
+      for (const q of queued) {
+        const into = proposed.get(q.key);
+        if (into) {
+          const message = `Proposed as part of "${into.slice(0, 80)}"`;
+          if (q.waitReason?.message !== message) {
+            this.core.putItem(q, { waitReason: { code: "proposed", message } });
+          }
+          continue;
+        }
+        const stop = this.pace(a);
         if (stop) {
           this.wait(a, stop.code, stop.message);
           break;
         }
         try {
-          await this.startItem(a, queued[n]!.id);
+          await this.startItem(a, q.id, false);
         } catch (err) {
-          const cur = store.automationItems.get(queued[n]!.id);
+          const cur = store.automationItems.get(q.id);
           if (cur && cur.state === "queued") {
-            this.putItem(cur, { state: "failed", note: shortError(err).message.slice(0, 500) });
+            this.core.putItem(cur, {
+              state: "failed",
+              note: shortError(err).message.slice(0, 500),
+            });
           }
         }
       }
@@ -611,56 +621,20 @@ export class AutomationEngine {
       a.id,
     ])) {
       const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
-      if (task?.state !== "ready") continue;
+      if (task?.state !== "ready" || item.stage === "fix") continue;
       const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
       if (isLiveRun(run)) continue;
       void applyMove(this.ctx, task.id, "backlog", {})
         .then(() => {
           const cur = store.automationItems.get(item.id);
-          if (cur?.state === "running") this.putItem(cur, { state: "queued", waitReason: null });
+          if (cur?.state === "running") {
+            this.core.putItem(cur, { state: "queued", waitReason: null });
+          }
         })
         .catch((err) =>
           this.ctx.log.warn({ err: String(err) }, "automation item send-back failed"),
         );
     }
-  }
-
-  private recipeContext(
-    a: Automation,
-    project: Project,
-    item: AutomationItem,
-    bodies: Map<string, IssueBody>,
-  ): RecipeContext {
-    const { store } = this.ctx;
-    const s = item.subject;
-    const { date, time } = dateTimeIn(store.now(), zoneOf(a));
-    const body = s.kind === "issue" ? (bodies.get(s.nodeId)?.body ?? "") : "";
-    const vars: TemplateVars = {
-      date,
-      time,
-      occurrence: item.key,
-      payload: {},
-      item:
-        s.kind === "issue"
-          ? { title: s.title, url: s.url, number: s.number, repository: s.repository, body }
-          : { title: item.title },
-      project: { name: project.name, id: project.id },
-    };
-    const r = renderTemplate(a, vars);
-    return {
-      automation: a,
-      project,
-      item,
-      level: item.level,
-      branch: item.branch ?? "",
-      base: item.base ?? "",
-      rendered: {
-        title: r.title,
-        objective: r.objective,
-        acceptanceCriteria: r.acceptanceCriteria,
-      },
-      bodies,
-    };
   }
 
   private branchTaken(projectId: string, branch: string, nodeIds: string[]): boolean {
@@ -669,27 +643,57 @@ export class AutomationEngine {
       store.workspaces
         .list("project_id = ? AND archived_at IS NULL", [projectId])
         .some((w) => w.branch === branch)
-    )
+    ) {
       return true;
+    }
     if (
       store.listIssueWork(projectId).some((w) => w.branch === branch && !nodeIds.includes(w.nodeId))
-    )
+    ) {
       return true;
+    }
     return store.automationItems
       .list("project_id = ?", [projectId])
       .some((i) => i.branch === branch && !isTerminal(i.state));
   }
 
-  private async startItem(a: Automation, itemId: string): Promise<void> {
+  /**
+   * What a queued item is stacked on, now: the open work that owns that branch once it is
+   * committed (`wait` until then), nothing once that work has ended, or the bare branch.
+   */
+  private stackOn(item: AutomationItem): AutomationItem["parent"] | { wait: string } {
+    const { store } = this.ctx;
+    const parent = item.parent;
+    if (!parent) return null;
+    const owner = store.automationItems
+      .list("project_id = ?", [item.projectId])
+      .find(
+        (i) =>
+          i.id !== item.id &&
+          !isTerminal(i.state) &&
+          (i.id === parent.itemId ||
+            i.branch === parent.branch ||
+            i.declaredBranch === parent.branch),
+      );
+    if (owner) {
+      const there = owner.branch && (STANDING.includes(owner.state) || isPublished(owner));
+      return there ? { itemId: owner.id, branch: owner.branch! } : { wait: owner.title };
+    }
+    const ended = parent.itemId ? store.automationItems.get(parent.itemId) : undefined;
+    return ended ? null : parent;
+  }
+
+  private async startItem(a: Automation, itemId: string, pastGate: boolean): Promise<void> {
     const { store, hostHub } = this.ctx;
+    const { core } = this;
     const item = store.automationItems.require(itemId);
     if (item.state !== "queued") return;
     const hold = (code: AutomationHoldCode, message: string) =>
-      this.putItem(item, { state: "held", hold: { code, message }, waitReason: null });
+      core.putItem(item, { state: "held", hold: { code, message }, waitReason: null });
     const project = store.projects.get(item.projectId);
     if (!project) return void hold("no_checkout", "The project no longer exists");
-    if (!project.automationEnabled)
+    if (!project.automationEnabled) {
       return void hold("auto_start_off", "Auto-start is off for this project");
+    }
     const w = automationWork(a);
     const recipe = RECIPES.get(w.recipe.kind);
     if (!recipe) throw new Error(`Unknown recipe ${w.recipe.kind}`);
@@ -700,7 +704,7 @@ export class AutomationEngine {
       if (task && (task.state === "backlog" || task.state === "ready")) {
         store.tx(() => {
           putTaskState(this.ctx, task, "ready", { blocked: null });
-          this.putItem(item, { state: "running", waitReason: null, startedAt: store.nowIso() });
+          core.putItem(item, { state: "running", waitReason: null, startedAt: store.nowIso() });
         });
         getService(this.ctx, "dispatcher")?.schedule();
         return;
@@ -718,9 +722,17 @@ export class AutomationEngine {
     }
     if (!hostHub.isConnected(hostId)) {
       const name = store.hosts.get(hostId)?.name ?? hostId;
-      this.putItem(item, {
+      core.putItem(item, {
         waitReason: { code: "host_offline", message: `Host ${name} is offline` },
       });
+      return;
+    }
+    const parent = this.stackOn(item);
+    if (parent && "wait" in parent) {
+      const message = `Starts when "${parent.wait.slice(0, 80)}" is committed`;
+      if (item.waitReason?.message !== message) {
+        core.putItem(item, { waitReason: { code: "stacked", message } });
+      }
       return;
     }
     const base = delivery.base ?? checkout.defaultBranch;
@@ -747,30 +759,29 @@ export class AutomationEngine {
       const stem = `${issueSlug(a.name) || "automation"}-${date.slice(5, 7)}${date.slice(8, 10)}`;
       const options = [stem, ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${stem}-${n}`)];
       const free = options.find((b) => !this.branchTaken(project.id, b, []));
-      if (!free)
+      if (!free) {
         return void hold(
           "branch_conflict",
           `Branch ${stem} already exists or belongs to other work`,
         );
+      }
       branch = free;
     }
 
-    const bodies = new Map<string, IssueBody>();
-    if (s.kind === "issue") {
-      for (const ref of [s, ...s.also]) {
-        const body = await issueBody(this.ctx, project.id, ref.number);
-        if (!body) {
-          return void hold(
-            "description_unavailable",
-            "GitHub did not return the issue description",
-          );
-        }
-        bodies.set(ref.nodeId, body);
-      }
+    const first: ItemStage = w.recipe.kind === "staged" ? "assess" : "prompt";
+    if (!pastGate && core.gated(a, first)) {
+      core.ask(item, first, {
+        body: `${a.name} would start this in ${project.name}, on a new branch ${branch}.`,
+      });
+      return;
     }
 
-    const planned = { ...item, level, branch, base, hostId };
-    const spec = recipe.start(this.recipeContext(a, project, planned, bodies));
+    const bodies = await core.bodies(item, project);
+    if (!bodies) {
+      return void hold("description_unavailable", "GitHub did not return the issue description");
+    }
+    const planned = { ...item, level, branch, base, hostId, parent };
+    const spec = recipe.start(core.recipeContext(a, project, planned, bodies));
     if ("hold" in spec) return void hold(spec.hold.code, spec.hold.message);
 
     store.tx(() => {
@@ -786,46 +797,18 @@ export class AutomationEngine {
           );
         }
       }
-      const occurrenceId = newId("occ");
-      const task = createTask(
-        this.ctx,
-        {
-          projectId: project.id,
-          title: spec.title,
-          objective: spec.objective,
-          acceptanceCriteria: spec.acceptanceCriteria,
-          priority: spec.priority,
-          state: "ready",
-          policy: {
-            hostId,
-            profileId: a.profileId,
-            workspace: { mode: "new_worktree", branch, base },
-            continuation: spec.continuation,
-            completion: spec.completion,
-          },
-          groupingKey: null,
-        },
-        { kind: "automation", automationId: a.id, occurrenceId, routine: false, itemId: item.id },
-      );
-      const occ: Occurrence = {
-        id: occurrenceId,
-        automationId: a.id,
-        key: `item:${item.id}:${item.attempt}`,
-        scheduledFor: null,
-        state: "fired",
-        taskId: task.id,
-        reason: item.title.slice(0, 500),
-        outcome: null,
-        createdAt: store.nowIso(),
-      };
-      store.insertOccurrence(occ);
-      this.putItem(cur, {
+      const { task, occurrenceId } = core.createItemTask(a, cur, spec, {
+        hostId,
+        workspace: { mode: "new_worktree", branch, base: parent?.branch ?? base },
+      });
+      core.putItem(cur, {
         state: "running",
         stage: spec.stage,
         level,
         hostId,
         branch,
         base,
+        parent,
         taskId: task.id,
         occurrenceId,
         waitReason: null,
@@ -840,7 +823,8 @@ export class AutomationEngine {
 
   private itemOfTask(task: Task): AutomationItem | undefined {
     if (task.origin.kind !== "automation" || !task.origin.itemId) return undefined;
-    return this.ctx.store.automationItems.get(task.origin.itemId);
+    const item = this.ctx.store.automationItems.get(task.origin.itemId);
+    return item?.taskId === task.id ? item : undefined;
   }
 
   /** Stage transitions run here, synchronously, before Review's attention is announced. */
@@ -848,13 +832,17 @@ export class AutomationEngine {
     const item = this.itemOfTask(task);
     if (!item || isTerminal(item.state)) return;
     const { store } = this.ctx;
+    const { core } = this;
     if (item.sessionId !== task.sessionId && task.sessionId) {
-      this.putItem(item, { sessionId: task.sessionId });
+      core.putItem(item, { sessionId: task.sessionId });
       this.onTaskChanged(task);
       return;
     }
+    const fixing = item.stage === "fix" && (item.state === "running" || item.state === "waiting");
     if (task.state === "canceled") {
-      this.putItem(item, { state: "rejected" });
+      // Canceling a fix gives up the fix, not the work it was fixing.
+      if (fixing) void this.reactions.fixFailed(item.id, "the fix was canceled");
+      else core.putItem(item, { state: "rejected" });
       return;
     }
     if (task.state === "review" && (item.state === "running" || item.state === "waiting")) {
@@ -862,71 +850,131 @@ export class AutomationEngine {
       return;
     }
     const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
-    if (task.blocked && !isLiveRun(run) && item.state !== "needs_you" && item.state !== "queued") {
-      this.putItem(item, { state: "needs_you", note: task.blocked.reason });
+    if (task.blocked && !isLiveRun(run)) {
+      if (fixing) void this.reactions.fixFailed(item.id, task.blocked.reason);
+      else if (!["needs_you", "queued", "gated"].includes(item.state) && !item.blocked) {
+        core.putItem(item, { state: "needs_you", note: task.blocked.reason });
+      }
       return;
     }
     if (
       (task.state === "in_progress" || task.state === "ready") &&
-      (SETTLED.includes(item.state) || (item.state === "needs_you" && !task.blocked)) &&
+      SETTLED.includes(item.state) &&
       !task.blocked
     ) {
       // A new attempt (Request changes, Resume, Make ready): the item is at work again.
-      this.putItem(item, { state: "running", note: null });
+      core.putItem(item, {
+        state: "running",
+        note: null,
+        ...(item.stage === "fix" ? { stage: "implement" as const } : {}),
+      });
     }
   }
 
   private onReview(item: AutomationItem, task: Task): void {
     const { store } = this.ctx;
+    const { core } = this;
     const a = store.automations.get(item.automationId);
     const project = store.projects.get(item.projectId);
     const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
-    if (!a || !project) {
-      this.putItem(item, {
-        state: "committed",
-        note: "The automation is gone: publish it yourself",
+    const stage = item.stage ?? "prompt";
+    const byHand = run?.controlMode !== "automation" || run.outcome?.kind !== "review";
+    if (!a || !project || byHand) {
+      // What you finished yourself is yours to publish; nothing of it is put back or pushed.
+      store.deleteSetting(fixKey(item.id));
+      core.putItem(item, {
+        state: isPublished(item) ? standingState(item) : "committed",
+        resumeState: null,
+        restoreHead: null,
+        note: a && project ? "Finished by hand: publish it yourself" : "The automation is gone",
       });
       return;
     }
-    if (run?.controlMode !== "automation" || run.outcome?.kind !== "review") {
-      this.putItem(item, { state: "committed", note: "Finished by hand: publish it yourself" });
+    const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
+    const reply = session?.lastAssistantText ?? null;
+    const outcome = parseOutcome(reply);
+    if (stage === "fix") {
+      // Delivery publishes the fix, or puts the branch back when it cannot.
+      core.putItem(item, { state: "delivering" });
+      store.afterCommit(() => void this.delivery.deliver(item.id));
       return;
     }
     const recipe = RECIPES.get(automationWork(a).recipe.kind);
-    const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
-    const outcome = parseOutcome(session?.lastAssistantText ?? null);
     const step = recipe?.onReview(
-      this.recipeContext(a, project, item, new Map()),
-      item.stage ?? "prompt",
+      core.recipeContext(a, project, item, new Map()),
+      stage,
       outcome,
     ) ?? { kind: "deliver" as const };
     if (step.kind === "deliver") {
-      this.putItem(item, { state: "delivering" });
-      store.afterCommit(() => void this.deliver(item.id));
+      if (core.gated(a, "deliver") && !isPublished(item) && item.level !== "commit") {
+        core.ask(item, "deliver", {
+          body: "The work is committed on its branch and its checks pass. Publish it?",
+        });
+        return;
+      }
+      core.putItem(item, { state: "delivering" });
+      store.afterCommit(() => void this.delivery.deliver(item.id));
       return;
     }
     if (step.kind === "finish") {
       store.tx(() => {
-        this.putItem(item, { state: step.state, reached: step.reached, note: step.note });
-        if (step.hideTask)
+        core.putItem(item, { state: step.state, reached: step.reached, note: step.note });
+        if (step.hideTask) {
           putTaskState(this.ctx, task, "done", { blocked: null, hiddenFromBoard: true });
+        }
+      });
+      return;
+    }
+    // The next agent stage, after its gate; a grouping the plan proposes is always asked.
+    const proposal = stage === "assess" ? this.proposalFrom(item, reply) : null;
+    if (proposal) {
+      const list = proposal.combine.map((r) => `#${r.number} ${r.title}`).join("; ");
+      core.ask(item, step.spec.stage, {
+        body: `The plan is ready. It proposes doing these in the same change: ${list}.${proposal.reason ? ` Why: ${proposal.reason}` : ""}`,
+        extra: [
+          {
+            id: "combine",
+            kind: "custom",
+            label: "Combine them",
+            description: "Take those issues into this work and plan it again",
+          },
+        ],
+        patch: { proposal, reached: "plan" },
+      });
+      return;
+    }
+    if (core.gated(a, step.spec.stage)) {
+      core.ask(item, step.spec.stage, {
+        body: "The plan is ready in its session. Read it, and answer there first if you want it changed.",
+        patch: { reached: "plan" },
       });
       return;
     }
     store.tx(() => {
-      this.putItem(item, { state: "running", stage: step.spec.stage, note: null });
-      putTaskState(this.ctx, task, "ready", {
-        objective: step.spec.objective,
-        blocked: null,
-        review: { feedback: [], changesRequested: false },
-        policy: {
-          ...task.policy,
-          continuation: step.spec.continuation,
-          completion: step.spec.completion,
-        },
-      });
+      core.putItem(item, { state: "running", stage: step.spec.stage, note: null });
+      core.readyTask(task, step.spec);
     });
     store.afterCommit(() => getService(this.ctx, "dispatcher")?.schedule());
+  }
+
+  /** The unstarted issues of the same automation and project a plan proposes to take in. */
+  private proposalFrom(item: AutomationItem, reply: string | null): AutomationItem["proposal"] {
+    const parsed = parseCombine(reply);
+    const room = item.subject.kind === "issue" ? 5 - item.subject.also.length : 0;
+    if (!parsed || room <= 0) return null;
+    const combine: IssueRef[] = [];
+    for (const other of this.ctx.store.automationItems.list(
+      "automation_id = ? AND project_id = ?",
+      [item.automationId, item.projectId],
+    )) {
+      const s = other.subject;
+      if (other.id === item.id || other.taskId || s.kind !== "issue") continue;
+      if (!UNSTARTED.includes(other.state) || !parsed.numbers.includes(s.number)) continue;
+      if (s.also.length > 0) continue;
+      const { also: _also, kind: _kind, ...ref } = s;
+      combine.push(ref);
+    }
+    return combine.length > 0 ? { combine: combine.slice(0, room), reason: parsed.reason } : null;
   }
 
   private onRunChanged(run: Run): void {
@@ -936,280 +984,7 @@ export class AutomationEngine {
     const item = this.itemOfTask(task);
     if (!item) return;
     if (item.state === "waiting" && run.state !== "waiting_input") {
-      this.putItem(item, { state: "running" });
+      this.core.putItem(item, { state: "running" });
     }
-  }
-
-  // ---- delivering ------------------------------------------------------------------------
-
-  private finishDelivery(itemId: string, patch: Partial<AutomationItem>): void {
-    const cur = this.ctx.store.automationItems.get(itemId);
-    if (cur?.state === "delivering") this.putItem(cur, patch);
-  }
-
-  /** Publish an item as far as its level allows. Safe to run again. */
-  async deliver(itemId: string): Promise<void> {
-    if (this.delivering.has(itemId)) return;
-    this.delivering.add(itemId);
-    try {
-      await this.deliverOnce(itemId);
-    } catch (err) {
-      this.finishDelivery(itemId, {
-        state: "needs_you",
-        note: shortError(err).message.slice(0, 500),
-      });
-    } finally {
-      this.delivering.delete(itemId);
-    }
-  }
-
-  private async deliverOnce(itemId: string): Promise<void> {
-    const { store, hostHub } = this.ctx;
-    const item = store.automationItems.get(itemId);
-    if (item?.state !== "delivering" || !item.taskId || !item.hostId || !item.branch) return;
-    const task = store.tasks.require(item.taskId);
-    const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
-    const ws = session?.workspaceId ? store.workspaces.get(session.workspaceId) : undefined;
-    const path = ws?.path ?? session?.cwd;
-    if (!path)
-      return this.finishDelivery(itemId, { state: "needs_you", note: "The worktree is gone" });
-    const project = store.projects.require(item.projectId);
-    const delivery = deliveryOf(project);
-    const outcome: Outcome = parseOutcome(session?.lastAssistantText ?? null) ?? "implemented";
-
-    const status = await hostHub.request<{ git: unknown }>(item.hostId, {
-      type: "workspace.status",
-      path,
-      base: item.base,
-    });
-    const git = GitState.parse(status.git);
-    if (git.dirty) {
-      return this.finishDelivery(itemId, {
-        state: "needs_you",
-        note: "Uncommitted changes were left in the worktree",
-      });
-    }
-    if (!git.unmerged || outcome === "no_change")
-      return this.finishDelivery(itemId, { state: "no_change" });
-    if (outcome === "plan") {
-      return this.finishDelivery(itemId, {
-        state: "needs_you",
-        note: "Stopped before finishing: see the session",
-      });
-    }
-    const committed = { reached: "commit" as const, head: git.head ?? null };
-
-    if (delivery.protectedPaths.length > 0) {
-      const diff = DiffResult.parse(
-        await hostHub.request(item.hostId, {
-          type: "workspace.diff",
-          path,
-          base: item.base,
-          file: null,
-        }),
-      );
-      const hits = diff.files
-        .flatMap((f) => [f.path, f.oldPath])
-        .filter((p): p is string => !!p && delivery.protectedPaths.some((g) => matchesGlob(p, g)));
-      if (hits.length > 0) {
-        return this.finishDelivery(itemId, {
-          ...committed,
-          state: "committed",
-          note: `Touches protected paths (${[...new Set(hits)].slice(0, 3).join(", ")}): not published`,
-        });
-      }
-    }
-    if (item.level !== "push" && item.level !== "pr") {
-      return this.finishDelivery(itemId, { ...committed, state: "committed" });
-    }
-    if (!hostHub.supportsPush(item.hostId)) {
-      const name = store.hosts.get(item.hostId)?.name ?? item.hostId;
-      return this.finishDelivery(itemId, {
-        ...committed,
-        state: "committed",
-        note: `Host ${name} cannot push: update PiFi on it`,
-      });
-    }
-    let pushed: WorkspacePushResult;
-    try {
-      pushed = WorkspacePushResult.parse(
-        await hostHub.request(
-          item.hostId,
-          { type: "workspace.push", path, branch: item.branch },
-          { timeoutMs: 180_000 },
-        ),
-      );
-    } catch (err) {
-      return this.finishDelivery(itemId, {
-        ...committed,
-        state: "needs_you",
-        note: `Push failed: ${shortError(err).message}`.slice(0, 500),
-      });
-    }
-    const afterPush = {
-      reached: "push" as const,
-      head: pushed.head,
-      previewUrl: delivery.previewUrl ? renderPreviewUrl(delivery.previewUrl, item.branch) : null,
-      checks: { state: "pending" as const, total: 0, failing: 0, url: null, checkedAt: null },
-    };
-    store.setSetting(checkedKey(itemId, "pushedAt"), store.nowIso());
-    if (item.level !== "pr") return this.finishDelivery(itemId, { ...afterPush, state: "pushed" });
-
-    const catalog = getService(this.ctx, "catalog");
-    const resolved = catalog?.resolveProjectConnection(project);
-    const provider = catalog?.provider;
-    if (!resolved || !provider?.createPullRequest) {
-      return this.finishDelivery(itemId, {
-        ...afterPush,
-        state: "pushed",
-        note: "Pull request not opened: GitHub is not connected for this project",
-      });
-    }
-    const text = parsePullRequestText(session?.lastAssistantText ?? null);
-    const s = item.subject;
-    const numbers = s.kind === "issue" ? [s.number, ...s.also.map((x) => x.number)] : [];
-    try {
-      const pr = CreatedPullRequest.parse(
-        await provider.createPullRequest(resolved.connectionId, {
-          repository: resolved.repository,
-          head: item.branch,
-          base: item.base ?? "",
-          title: text.title ?? item.title,
-          body: withClosing(text.body, numbers),
-          draft: delivery.draft,
-        }),
-      );
-      return this.finishDelivery(itemId, {
-        ...afterPush,
-        state: "pr_open",
-        reached: "pr",
-        pullRequest: { number: pr.number, url: pr.url, draft: pr.draft },
-      });
-    } catch (err) {
-      return this.finishDelivery(itemId, {
-        ...afterPush,
-        state: "pushed",
-        note: `Pull request not opened: ${shortError(err).message}`.slice(0, 500),
-      });
-    }
-  }
-
-  // ---- following -------------------------------------------------------------------------
-
-  private due(itemId: string, what: string, everyMs: number): boolean {
-    const { store } = this.ctx;
-    const last = store.getSetting<string | null>(checkedKey(itemId, what), null);
-    if (last && store.now().getTime() - Date.parse(last) < everyMs) return false;
-    store.setSetting(checkedKey(itemId, what), store.nowIso());
-    return true;
-  }
-
-  async reconcile(): Promise<void> {
-    const { store } = this.ctx;
-    const now = store.now().getTime();
-    const since = new Date(now - RECONCILE_WINDOW_MS).toISOString();
-    const items = store.automationItems.list(
-      "updated_at >= ? OR state IN ('running','waiting','pr_open','pushed')",
-      [since],
-    );
-    for (const item of items) {
-      if (isTerminal(item.state) || this.stopped) continue;
-      try {
-        await this.follow(item, now);
-      } catch (err) {
-        this.ctx.log.warn(
-          { err: String(err), itemId: item.id },
-          "automation item reconcile failed",
-        );
-      }
-    }
-  }
-
-  private async follow(item: AutomationItem, now: number): Promise<void> {
-    const { store } = this.ctx;
-    const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
-    if (task) {
-      const runs = store.runs.list("task_id = ?", [task.id]);
-      const costs = runs.map((r) => r.usage.costUsd).filter((c): c is number => c !== null);
-      const costUsd = costs.length ? costs.reduce((x, y) => x + y, 0) : null;
-      const patch: Partial<AutomationItem> = {};
-      if (costUsd !== item.costUsd) patch.costUsd = costUsd;
-      const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
-      if (
-        item.state === "running" &&
-        run?.state === "waiting_input" &&
-        now - Date.parse(run.updatedAt) >= WAITING_AFTER_MS
-      ) {
-        patch.state = "waiting";
-      }
-      if (Object.keys(patch).length) item = this.putItem(item, patch);
-    }
-    const catalog = getService(this.ctx, "catalog");
-    const provider = catalog?.provider;
-    const project = store.projects.get(item.projectId);
-    const resolved = project ? catalog?.resolveProjectConnection(project) : null;
-    if (!provider || !resolved) return;
-    const pushedAt = store.getSetting<string | null>(checkedKey(item.id, "pushedAt"), null);
-    if (
-      item.head &&
-      item.checks?.state === "pending" &&
-      provider.commitChecks &&
-      pushedAt &&
-      now - Date.parse(pushedAt) <= CHECKS_FOR_MS &&
-      this.due(item.id, "checks", CHECKS_EVERY_MS)
-    ) {
-      const c = CommitChecks.parse(
-        await provider.commitChecks(resolved.connectionId, {
-          repository: resolved.repository,
-          sha: item.head,
-        }),
-      );
-      item = this.putItem(item, { checks: { ...c, checkedAt: store.nowIso() } });
-    }
-    if (
-      item.state === "pr_open" &&
-      item.branch &&
-      provider.prView &&
-      this.due(item.id, "pr", PR_EVERY_MS)
-    ) {
-      const view = await provider.prView(resolved.connectionId, {
-        repository: resolved.repository,
-        branch: item.branch,
-      });
-      const state = view.snapshot.pullRequest?.state;
-      if (state === "MERGED") {
-        this.putItem(item, { state: "merged" });
-        if (task?.state === "review")
-          await applyMove(this.ctx, task.id, "done", { accepted: true, confirm: true });
-      } else if (state === "CLOSED") {
-        this.putItem(item, { state: "rejected" });
-        if (task && task.state !== "done" && task.state !== "canceled") {
-          await applyMove(this.ctx, task.id, "canceled", { confirm: true });
-        }
-      }
-    }
-  }
-
-  // ---- writing ---------------------------------------------------------------------------
-
-  /** Every item write: timestamps, columns, and its occurrence's outcome. */
-  private putItem(item: AutomationItem, patch: Partial<AutomationItem>): AutomationItem {
-    const { store } = this.ctx;
-    return store.tx(() => {
-      const cur = store.automationItems.get(item.id) ?? item;
-      const next: AutomationItem = { ...cur, ...patch, updatedAt: store.nowIso() };
-      if (isTerminal(next.state) && !cur.endedAt) next.endedAt = next.updatedAt;
-      store.automationItems.upsert(next);
-      if (next.occurrenceId && (patch.state !== undefined || patch.note !== undefined)) {
-        const occ = store.occurrences.get(next.occurrenceId);
-        const label =
-          next.state === "running" && next.stage ? STAGE_LABEL[next.stage] : ITEM_LABEL[next.state];
-        const outcome = next.note ? `${label}: ${next.note}`.slice(0, 500) : label;
-        if (occ && occ.outcome !== outcome)
-          store.putOccurrence({ ...occ, outcome }, next.projectId);
-      }
-      if (patch.state && patch.state !== "queued") store.afterCommit(() => this.scheduleAdmit());
-      return next;
-    });
   }
 }

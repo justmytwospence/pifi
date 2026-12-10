@@ -185,15 +185,21 @@ export class AutomationService {
       bad("Automations that work through items always start fresh work");
     }
     if (!input.completion.requireHumanReview) bad("Items always stop for review");
-    if (input.source.kind === "issues") {
+    if (input.sources.some((s) => s.kind !== "template")) {
       if (input.trigger.kind !== "manual") {
         bad(
-          "An automation that watches issues runs when issues are opted in; its trigger must be Manual",
+          "An automation that watches for work runs when work appears; its trigger must be Manual",
         );
       }
       if (input.filters.length > 0 || input.groupingKey !== null) {
-        bad("An automation that watches issues has no payload filters or grouping key");
+        bad("An automation that watches for work has no payload filters or grouping key");
       }
+    }
+    if (
+      input.recipe.kind !== "staged" &&
+      (input.gates.assess === "ask" || input.gates.implement === "ask")
+    ) {
+      bad("Only an automation that assesses first can ask before assessing or implementing");
     }
     const target = input.target;
     if (target.kind === "projects") for (const id of target.projectIds) store.projects.require(id);
@@ -264,6 +270,9 @@ export class AutomationService {
         nextAt: this.nextAt(input, now),
         updatedAt: now.toISOString(),
       };
+      if (cur.enabled && !next.enabled) {
+        getService(this.ctx, "automationEngine")?.onDisabled(id);
+      }
       return store.putAutomation(next);
     });
   }
@@ -274,6 +283,10 @@ export class AutomationService {
       const a = store.automations.require(id);
       store.automations.delete(id);
       store.st.get("DELETE FROM occurrences WHERE automation_id = ?").run(id);
+      const decisions = getService(this.ctx, "decisions");
+      for (const item of store.automationItems.list("automation_id = ?", [id])) {
+        if (item.decisionId) decisions?.withdraw(item.decisionId);
+      }
       store.st.get("DELETE FROM automation_items WHERE automation_id = ?").run(id);
       store.appendEvent("automation.deleted", { projectId: a.projectId }, { id });
     });
@@ -305,9 +318,14 @@ export class AutomationService {
 
   describe(a: Automation): string {
     const w = automationWork(a);
-    if (w.source.kind === "issues") {
+    const watched = w.sources.filter((s) => s.kind !== "template");
+    if (watched.length > 0) {
       const hours = w.limits.activeHours;
-      return `When an issue is opted in (checked every ${w.source.pollMinutes} min)${hours ? `, ${hours.start}-${hours.end}` : ""}`;
+      const what = watched
+        .map((s) => (s.kind === "issues" ? "an issue is opted in" : "you have a pull request open"))
+        .join(" or ");
+      const every = Math.min(...watched.map((s) => s.pollMinutes));
+      return `When ${what} (checked every ${every} min)${hours ? `, ${hours.start}-${hours.end}` : ""}`;
     }
     const trigger = describeTrigger(a.trigger, (id) => this.ctx.store.tasks.get(id)?.title);
     if (w.target.kind === "project") return trigger;
@@ -381,7 +399,9 @@ export class AutomationService {
           scheduledFor: input.scheduledFor,
           state: "fired",
           taskId: null,
-          reason: automationWork(a).source.kind === "issues" ? "Checked for work" : null,
+          reason: automationWork(a).sources.some((s) => s.kind !== "template")
+            ? "Checked for work"
+            : null,
           outcome: null,
           createdAt: store.nowIso(),
         };

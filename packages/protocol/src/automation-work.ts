@@ -436,6 +436,8 @@ export const AutomationWaitCode = z.enum([
   "outside_hours",
   "host_offline",
   "dispatch_paused",
+  "stacked",
+  "proposed",
 ]);
 export type AutomationWaitCode = z.infer<typeof AutomationWaitCode>;
 
@@ -464,16 +466,6 @@ export type ItemEvent = z.infer<typeof ItemEvent>;
 export const ItemBlockCode = z.enum(["conflict", "diverged", "checks_failed", "fix_failed"]);
 export type ItemBlockCode = z.infer<typeof ItemBlockCode>;
 
-/** Your answer at a gate. `always` also stops asking at this stage for the automation. */
-export const GateAnswer = z
-  .object({
-    answer: z.enum(["continue", "snooze", "skip", "always"]),
-    /** For `snooze`: how long (default 24). */
-    hours: z.number().int().min(1).max(720).optional(),
-  })
-  .strict();
-export type GateAnswer = z.infer<typeof GateAnswer>;
-
 export const CombineItems = z.object({ from: Id }).strict();
 export type CombineItems = z.infer<typeof CombineItems>;
 
@@ -493,14 +485,15 @@ export const AutomationItem = z.object({
   /** Other keys this item answers to (its branch, the issues its pull request closes). */
   aliases: z.array(z.string()).default([]),
   /** The item or branch this one is stacked on; null means the project's base. */
-  parent: z.object({ itemId: Id.nullable(), branch: z.string().min(1) }).nullable().default(null),
-  /** The tip of its base (or parent) its branch was last built on. */
-  baseHead: z.string().nullable().default(null),
-  /** Waiting at a gate before `stage`. */
-  gate: z
-    .object({ stage: ItemStage, since: Iso, snoozedUntil: Iso.nullable() })
+  parent: z
+    .object({ itemId: Id.nullable(), branch: z.string().min(1) })
     .nullable()
     .default(null),
+  /** The tip of its base (or parent) its branch was last built on. */
+  baseHead: z.string().nullable().default(null),
+  /** Waiting for your decision before `gateStage` (state `gated`): its open decision request. */
+  decisionId: Id.nullable().default(null),
+  gateStage: ItemStage.nullable().default(null),
   /** Events waiting for the workspace to be free (or for the project's update interval). */
   pending: z
     .array(z.object({ event: ItemEvent, since: Iso, message: z.string().nullable() }))

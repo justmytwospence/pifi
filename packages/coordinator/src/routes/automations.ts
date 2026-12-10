@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   AutomationInput,
   type AutomationView,
+  CombineItems,
   newId,
   PiFiError,
   UpdateAutomationsSettings,
@@ -64,6 +65,14 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
     await engine().retryItem(idOf(req));
     return { ok: true };
   });
+
+  /** Start work that was already there when its automation started. */
+  app.post("/api/automations/items/:id/release", async (req) => engine().releaseItem(idOf(req)));
+
+  /** Take another unstarted item's issues into this one. */
+  app.post("/api/automations/items/:id/combine", async (req) =>
+    engine().combine(idOf(req), parse(CombineItems, req.body).from),
+  );
 
   app.get("/api/automations/:id/items", async (req) => {
     const q = parse(ItemsQuery, req.query, "query");

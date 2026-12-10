@@ -1,0 +1,419 @@
+import {
+  type Automation,
+  type AutomationItem,
+  type AutomationItemState,
+  automationWork,
+  type DecisionChoice,
+  GATE_LABEL,
+  ITEM_LABEL,
+  type ItemStage,
+  newId,
+  type Occurrence,
+  PiFiError,
+  type Project,
+  STAGE_LABEL,
+  STANDARD_CHOICES,
+  type Task,
+  TERMINAL_ITEM_STATES,
+} from "@pifi/protocol";
+import type { CoordinatorContext } from "../../context.js";
+import { getService, requireService } from "../../services.js";
+import { createWorkspace } from "../../sessions/service.js";
+import { putTaskState } from "../../tasks/common.js";
+import { createTask } from "../../tasks/service.js";
+import { isLiveRun } from "../../tasks/state.js";
+import { dateTimeIn, zoneOf } from "../describe.js";
+import { renderTemplate, type TemplateVars } from "../service.js";
+import type { IssueBody } from "./prompts.js";
+import type { RecipeContext, TaskSpec } from "./recipes.js";
+import { issueBody } from "./sources.js";
+
+export const pollKey = (id: string) => `automationPoll:${id}`;
+export const errorsKey = (id: string) => `automationErrors:${id}`;
+export const retryKey = (id: string, key: string) => `automationRetryAfter:${id}:${key}`;
+export const checkedKey = (id: string, what: string) => `automationChecked:${what}:${id}`;
+/** The keys a watched source matched when it was first checked (`since: now`). */
+export const baselineKey = (id: string, kind: string, projectId: string) =>
+  `automationBaseline:${id}:${kind}:${projectId}`;
+export const watchKey = (projectId: string) => `automationWatch:${projectId}`;
+export const fixKey = (itemId: string) => `automationFix:${itemId}`;
+/** The base tip and branch head an item's update is already settled for (blocked, or skipped). */
+export const settledKey = (itemId: string) => `automationSettled:${itemId}`;
+
+/** The requester kind of an item's decision requests. */
+export const ITEM_REQUESTER = "automation_item";
+
+export const DAY_MS = 24 * 3_600_000;
+
+export const ACTIVE: AutomationItemState[] = ["running", "delivering"];
+export const AWAITING: AutomationItemState[] = [
+  "committed",
+  "pushed",
+  "pr_open",
+  "prepared",
+  "needs_you",
+];
+/** After the task reached Review: a new attempt (Request changes) puts the item back to work. */
+export const SETTLED: AutomationItemState[] = [...AWAITING, "no_change"];
+/** Work that stands: watched for events on its base and its checks. */
+export const STANDING: AutomationItemState[] = ["committed", "pushed", "pr_open"];
+/** Not started: it can still be regrouped, replaced or removed. */
+export const UNSTARTED: AutomationItemState[] = ["queued", "held", "gated"];
+
+export interface ProjectError {
+  projectId: string;
+  message: string;
+  at: string;
+}
+
+/** What a fix stage in flight is fixing, and how its result is published. */
+export interface FixInfo {
+  /** What changed under the work, or null for red checks on the pushed commit. */
+  cause: string | null;
+  failures: string;
+  /** After an update from the base: the base tip the branch now stands on. */
+  base: string | null;
+  /** After an update from the base: the remote head the rewritten branch may replace. */
+  lease: string | null;
+}
+
+export interface Settled {
+  tip: string | null;
+  head: string | null;
+}
+
+export interface Place {
+  hostId: string;
+  path: string;
+  workspaceId: string | null;
+}
+
+export const isTerminal = (s: AutomationItemState) => TERMINAL_ITEM_STATES.includes(s);
+export const sqlList = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(", ");
+export const keysOf = (i: { key: string; aliases: string[] }) => [i.key, ...i.aliases];
+export const isPublished = (i: Pick<AutomationItem, "reached">) =>
+  i.reached === "push" || i.reached === "pr";
+/** The branch an item's work is built on. */
+export const ontoOf = (i: Pick<AutomationItem, "parent" | "base">) => i.parent?.branch ?? i.base;
+/** The standing state an item's reached level corresponds to. */
+export const standingState = (i: Pick<AutomationItem, "reached" | "pullRequest">) =>
+  i.pullRequest ? "pr_open" : i.reached === "push" ? "pushed" : "committed";
+
+/** What every part of the engine shares: item writes, workspaces, gates and stage tasks. */
+export class ItemCore {
+  /** Called after an item left the queue or stopped working (a slot may be free). */
+  onChange: () => void = () => {};
+
+  constructor(readonly ctx: CoordinatorContext) {}
+
+  /** Every item write: timestamps, its occurrence's outcome, and its decision request. */
+  putItem(item: AutomationItem, patch: Partial<AutomationItem>): AutomationItem {
+    const { store } = this.ctx;
+    return store.tx(() => {
+      const cur = store.automationItems.get(item.id) ?? item;
+      const next: AutomationItem = { ...cur, ...patch, updatedAt: store.nowIso() };
+      if (isTerminal(next.state)) {
+        next.endedAt ??= next.updatedAt;
+        next.pending = [];
+        next.blocked = null;
+        next.resumeState = null;
+      }
+      // A request is open only while the item waits for it.
+      if (cur.decisionId && (next.state !== "gated" || next.decisionId !== cur.decisionId)) {
+        requireService(this.ctx, "decisions").withdraw(cur.decisionId);
+        if (next.decisionId === cur.decisionId) {
+          next.decisionId = null;
+          next.gateStage = null;
+        }
+      }
+      store.automationItems.upsert(next);
+      const told = patch.state !== undefined || patch.note !== undefined || "blocked" in patch;
+      if (next.occurrenceId && told) {
+        const occ = store.occurrences.get(next.occurrenceId);
+        const label =
+          next.state === "running" && next.stage ? STAGE_LABEL[next.stage] : ITEM_LABEL[next.state];
+        const detail = next.blocked?.message ?? next.note;
+        const outcome = detail ? `${label}: ${detail}`.slice(0, 500) : label;
+        if (occ && occ.outcome !== outcome) {
+          store.putOccurrence({ ...occ, outcome }, next.projectId);
+        }
+      }
+      if (patch.state && patch.state !== "queued") store.afterCommit(() => this.onChange());
+      return next;
+    });
+  }
+
+  /** At most once per `everyMs` for one item and purpose. */
+  due(itemId: string, what: string, everyMs: number): boolean {
+    const { store } = this.ctx;
+    const last = store.getSetting<string | null>(checkedKey(itemId, what), null);
+    if (last && store.now().getTime() - Date.parse(last) < everyMs) return false;
+    store.setSetting(checkedKey(itemId, what), store.nowIso());
+    return true;
+  }
+
+  /** The project's repository connection, when it has one. */
+  repository(project: Project | undefined) {
+    const catalog = getService(this.ctx, "catalog");
+    const resolved = project ? catalog?.resolveProjectConnection(project) : null;
+    return catalog?.provider && resolved ? { provider: catalog.provider, ...resolved } : null;
+  }
+
+  // ---- workspaces ------------------------------------------------------------------------
+
+  /** Where an item's branch is checked out, if anywhere. */
+  placeOf(item: AutomationItem): Place | null {
+    const { store } = this.ctx;
+    const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
+    const session = task?.sessionId ? store.sessions.get(task.sessionId) : undefined;
+    const own = session?.workspaceId ? store.workspaces.get(session.workspaceId) : undefined;
+    const ws =
+      own && !own.archivedAt
+        ? own
+        : store.workspaces
+            .list("project_id = ? AND archived_at IS NULL", [item.projectId])
+            .filter((w) => w.branch === item.branch && w.provenance !== "main")
+            .sort((x, y) => Number(y.hostId === item.hostId) - Number(x.hostId === item.hostId))[0];
+    if (ws) return { hostId: ws.hostId, path: ws.path, workspaceId: ws.id };
+    if (session?.cwd && !session.archivedAt) {
+      return { hostId: session.hostId, path: session.cwd, workspaceId: null };
+    }
+    return null;
+  }
+
+  /** The workspace of an item's branch, made when it has none (work that was taken over). */
+  async ensurePlace(item: AutomationItem): Promise<Place> {
+    const { store } = this.ctx;
+    const found = this.placeOf(item);
+    if (found) return found;
+    const a = store.automations.get(item.automationId);
+    const project = store.projects.require(item.projectId);
+    const checkouts = store.checkouts.list("project_id = ?", [project.id]);
+    const hostId = item.hostId ?? a?.hostId ?? project.defaultHostId ?? checkouts[0]?.hostId;
+    const checkout = checkouts.find((c) => c.hostId === hostId);
+    if (!hostId || !checkout || !item.branch) {
+      throw new PiFiError("conflict", "No checkout of this project to work on the branch in");
+    }
+    // The host checks out a branch that exists only on the remote with its commits and upstream.
+    const ws = await createWorkspace(this.ctx, checkout, item.branch, ontoOf(item));
+    return { hostId, path: ws.path, workspaceId: ws.id };
+  }
+
+  /**
+   * One writer per workspace: why a stage cannot start in an item's workspace now, if anything.
+   * (Uncommitted changes are the host's to refuse: it reads the tree.)
+   */
+  occupied(item: AutomationItem): string | null {
+    const { store, presence } = this.ctx;
+    const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
+    const run = task?.currentRunId ? store.runs.get(task.currentRunId) : undefined;
+    if (run && isLiveRun(run)) {
+      return run.controlMode === "human" ? "You have taken over its run" : "Its task is running";
+    }
+    const place = this.placeOf(item);
+    if (!place?.workspaceId) return null;
+    const sessions = store.sessions
+      .list("workspace_id = ? AND archived_at IS NULL", [place.workspaceId])
+      .filter((s) => s.provenance !== "subagent");
+    if (sessions.some((s) => ["starting", "running", "waiting_input"].includes(s.runtime))) {
+      return "A session is working in its worktree";
+    }
+    if (sessions.some((s) => presence.isViewed(s.id))) {
+      return "You have a session in its worktree open";
+    }
+    return null;
+  }
+
+  // ---- gates -----------------------------------------------------------------------------
+
+  gated(a: Automation, stage: ItemStage): boolean {
+    return automationWork(a).gates[stage] === "ask";
+  }
+
+  /** Ask before `stage`: the item waits (state `gated`) on a decision request. */
+  ask(
+    item: AutomationItem,
+    stage: ItemStage,
+    opts: {
+      body: string;
+      extra?: DecisionChoice[];
+      patch?: Partial<AutomationItem>;
+      data?: Record<string, unknown>;
+    },
+  ): AutomationItem {
+    const { store } = this.ctx;
+    const a = store.automations.get(item.automationId);
+    const project = store.projects.get(item.projectId);
+    const merged = { ...item, ...opts.patch };
+    const choices = [
+      ...(opts.extra ?? []),
+      { ...STANDARD_CHOICES.continue, label: GATE_LABEL[stage] },
+      { ...STANDARD_CHOICES.snooze, label: "Ask me later" },
+      {
+        ...STANDARD_CHOICES.always,
+        label: "Always",
+        description: `Stop asking before this step in ${a?.name ?? "this automation"}`,
+      },
+      { ...STANDARD_CHOICES.skip, label: "Skip" },
+    ];
+    const evidence = [
+      { label: "Automation", value: a?.name ?? "", url: a ? `/automations/${a.id}` : null },
+      { label: "Project", value: project?.name ?? "" },
+      ...(merged.branch ? [{ label: "Branch", value: merged.branch }] : []),
+      ...(merged.sessionId
+        ? [{ label: "Session", value: "Open its session", url: `/code/${merged.sessionId}` }]
+        : []),
+      ...(merged.pullRequest
+        ? [
+            {
+              label: "Pull request",
+              value: `#${merged.pullRequest.number}`,
+              url: merged.pullRequest.url,
+            },
+          ]
+        : []),
+    ];
+    return store.tx(() => {
+      const d = requireService(this.ctx, "decisions").request({
+        requester: { kind: ITEM_REQUESTER, id: item.id },
+        projectId: item.projectId,
+        sessionId: merged.sessionId ?? null,
+        title: `${GATE_LABEL[stage]}: ${item.title}`.slice(0, 300),
+        body: opts.body.slice(0, 4000),
+        evidence,
+        choices,
+        data: { stage, ...opts.data },
+      });
+      // putItem withdraws a request this one replaces.
+      return this.putItem(item, {
+        ...opts.patch,
+        state: "gated",
+        decisionId: d.id,
+        gateStage: stage,
+        waitReason: null,
+      });
+    });
+  }
+
+  // ---- stage tasks -----------------------------------------------------------------------
+
+  /** Put an item's task to work on a stage (also a finished task: the same session goes on). */
+  readyTask(task: Task, spec: TaskSpec): void {
+    putTaskState(this.ctx, task, "ready", {
+      objective: spec.objective,
+      blocked: null,
+      hiddenFromBoard: false,
+      review: { feedback: [], changesRequested: false },
+      policy: { ...task.policy, continuation: spec.continuation, completion: spec.completion },
+    });
+  }
+
+  /** A board task for an item's agent stages, with its history row. Joins the caller's tx. */
+  createItemTask(
+    a: Automation,
+    item: AutomationItem,
+    spec: TaskSpec,
+    where: {
+      hostId: string;
+      workspace:
+        | { mode: "new_worktree"; branch: string; base: string }
+        | { mode: "existing"; workspaceId: string };
+    },
+  ): { task: Task; occurrenceId: string } {
+    const { store } = this.ctx;
+    const occurrenceId = newId("occ");
+    const task = createTask(
+      this.ctx,
+      {
+        projectId: item.projectId,
+        title: spec.title,
+        objective: spec.objective,
+        acceptanceCriteria: spec.acceptanceCriteria,
+        priority: spec.priority,
+        state: "ready",
+        policy: {
+          hostId: where.hostId,
+          profileId: a.profileId,
+          workspace: where.workspace,
+          continuation: spec.continuation,
+          completion: spec.completion,
+        },
+        groupingKey: null,
+      },
+      { kind: "automation", automationId: a.id, occurrenceId, routine: false, itemId: item.id },
+    );
+    const occ: Occurrence = {
+      id: occurrenceId,
+      automationId: a.id,
+      key: `item:${item.id}:${item.attempt}${item.taskId ? `:${task.id}` : ""}`,
+      scheduledFor: null,
+      state: "fired",
+      taskId: task.id,
+      reason: item.title.slice(0, 500),
+      outcome: null,
+      createdAt: store.nowIso(),
+    };
+    store.insertOccurrence(occ);
+    return { task, occurrenceId };
+  }
+
+  /** The current descriptions of an issue item's issues (null: GitHub did not return one). */
+  async bodies(item: AutomationItem, project: Project): Promise<Map<string, IssueBody> | null> {
+    const bodies = new Map<string, IssueBody>();
+    const s = item.subject;
+    if (s.kind !== "issue") return bodies;
+    for (const ref of [s, ...s.also]) {
+      const body = await issueBody(this.ctx, project.id, ref.number);
+      if (!body) return null;
+      bodies.set(ref.nodeId, body);
+    }
+    return bodies;
+  }
+
+  recipeContext(
+    a: Automation,
+    project: Project,
+    item: AutomationItem,
+    bodies: Map<string, IssueBody>,
+  ): RecipeContext {
+    const { store } = this.ctx;
+    const s = item.subject;
+    const { date, time } = dateTimeIn(store.now(), zoneOf(a));
+    const body = s.kind === "issue" ? (bodies.get(s.nodeId)?.body ?? "") : "";
+    const vars: TemplateVars = {
+      date,
+      time,
+      occurrence: item.key,
+      payload: {},
+      item:
+        s.kind === "issue"
+          ? { title: s.title, url: s.url, number: s.number, repository: s.repository, body }
+          : { title: item.title },
+      project: { name: project.name, id: project.id },
+    };
+    const r = renderTemplate(a, vars);
+    const others: { number: number; title: string }[] = [];
+    for (const i of store.automationItems.list("automation_id = ? AND project_id = ?", [
+      a.id,
+      project.id,
+    ])) {
+      if (i.id === item.id || i.taskId || !UNSTARTED.includes(i.state)) continue;
+      if (i.subject.kind === "issue") others.push({ number: i.subject.number, title: i.title });
+    }
+    return {
+      automation: a,
+      project,
+      item,
+      level: item.level,
+      branch: item.branch ?? "",
+      base: ontoOf(item) ?? "",
+      rendered: {
+        title: r.title,
+        objective: r.objective,
+        acceptanceCriteria: r.acceptanceCriteria,
+      },
+      bodies,
+      others: others.slice(0, 20),
+    };
+  }
+}

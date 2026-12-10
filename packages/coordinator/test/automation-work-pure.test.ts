@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  declaredBase,
   declaredBranch,
   groupByBranch,
   insideHours,
@@ -8,6 +9,7 @@ import {
   matchesGlob,
   mayRetry,
   orderCandidates,
+  parseCombine,
   parseOutcome,
   parsePullRequestText,
   startedElsewhere,
@@ -67,6 +69,18 @@ describe("candidates", () => {
     const s = { ...source, labels: ["agent"] };
     expect(isCandidate(issue(), null, s, null)).toBe(false);
     expect(isCandidate(issue({ labels: ["Agent"] }), null, s, null)).toBe(true);
+  });
+
+  it("by a label alone, when nothing else opts in", () => {
+    const s = { statuses: [], assigned: false, labels: ["agent"] };
+    expect(isCandidate(issue({ status: null, labels: ["Agent"] }), null, s, null)).toBe(true);
+    expect(isCandidate(issue({ labels: [] }), null, s, null)).toBe(false);
+    // Assignment alone: the status no longer matters.
+    const mine = { statuses: [], assigned: true, labels: [] };
+    expect(isCandidate(issue({ status: "Backlog", assignees: ["me"] }), null, mine, "me")).toBe(
+      true,
+    );
+    expect(isCandidate(issue(), null, mine, "me")).toBe(false);
   });
 
   it("work started elsewhere", () => {
@@ -137,6 +151,16 @@ describe("globs", () => {
 });
 
 describe("replies", () => {
+  it("reads a proposal to combine issues, and a declared base", () => {
+    expect(parseCombine("Plan\n`PIFI_COMBINE: #12, #15 same module`\nPIFI_OUTCOME: ready")).toEqual(
+      { numbers: [12, 15], reason: "same module" },
+    );
+    expect(parseCombine("PIFI_COMBINE: none")).toBeNull();
+    expect(parseCombine("no line")).toBeNull();
+    expect(declaredBase("**Branch:** `b`\n**Base:** `feature/a`\n")).toBe("feature/a");
+    expect(declaredBase("text\n\n\n\n\n\n**Base:** `late`")).toBeNull();
+  });
+
   it("takes the last outcome line and ignores decorations", () => {
     expect(parseOutcome("PIFI_OUTCOME: plan\n...\n`PIFI_OUTCOME: ready`")).toBe("ready");
     expect(parseOutcome("**PIFI_OUTCOME: no_change**\nPIFI: DONE")).toBe("no_change");

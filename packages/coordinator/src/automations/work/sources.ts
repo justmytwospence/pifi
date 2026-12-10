@@ -3,19 +3,23 @@ import {
   type AutomationHoldCode,
   type AutomationItemState,
   type AutomationSource,
+  type BranchesSource,
+  deliveryOf,
   type IssueRef,
   type IssuesSource,
   type ItemSubject,
+  OpenPullRequests,
   PiFiError,
   type Project,
   type RepoIssueItem,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../../context.js";
 import { trackedIssueLinks } from "../../issue-work.js";
-import { requireService } from "../../services.js";
+import { getService, requireService } from "../../services.js";
 import { renderTemplate, type TemplateVars } from "../service.js";
 import type { IssueBody } from "./prompts.js";
 import {
+  declaredBase,
   declaredBranch,
   groupByBranch,
   isCandidate,
@@ -31,12 +35,25 @@ export interface SourceContext {
   now: Date;
 }
 
+/** Work that already exists for a candidate: an item for it starts as delivered. */
+export interface ExistingWork {
+  branch: string;
+  base: string;
+  head: string;
+  pullRequest: { number: number; url: string; draft: boolean } | null;
+}
+
 export interface Candidate {
   key: string;
+  /** Other keys the same work answers to (the issues a pull request closes). */
+  aliases: string[];
   title: string;
   subject: ItemSubject;
   declaredBranch: string | null;
+  /** The branch to stack on instead of the project's base. */
+  parentBranch: string | null;
   hold: { code: AutomationHoldCode; message: string } | null;
+  existing: ExistingWork | null;
 }
 
 export interface Firing {
@@ -49,15 +66,15 @@ export interface WorkSource<S extends AutomationSource = AutomationSource> {
   /** Polled by the engine (true) or run once per trigger firing (false). */
   watched: boolean;
   /**
-   * Candidates for one project. `open` maps the keys of this automation's unfinished items there
-   * to their state. `replace`: queued and held items that are not candidates any more go away.
+   * Candidates for one project. `open` maps the keys (and aliases) of this automation's
+   * unfinished items there to their state.
    */
   select(
     c: SourceContext,
     source: S,
     open: Map<string, AutomationItemState>,
     firing: Firing | null,
-  ): Promise<{ candidates: Candidate[]; replace: boolean }>;
+  ): Promise<Candidate[]>;
 }
 
 export const SOURCES = new Map<string, WorkSource>();
@@ -72,23 +89,23 @@ export const templateSource: WorkSource<{ kind: "template" }> = {
   kind: "template",
   watched: false,
   async select(c, _source, _open, firing) {
-    if (!firing) return { candidates: [], replace: false };
+    if (!firing) return [];
     const rendered = renderTemplate(c.automation, {
       ...firing.vars,
       project: { name: c.project.name, id: c.project.id },
     });
-    return {
-      candidates: [
-        {
-          key: `${firing.key}:${c.project.id}`,
-          title: rendered.title,
-          subject: { kind: "project" },
-          declaredBranch: null,
-          hold: null,
-        },
-      ],
-      replace: false,
-    };
+    return [
+      {
+        key: `${firing.key}:${c.project.id}`,
+        aliases: [],
+        title: rendered.title,
+        subject: { kind: "project" },
+        declaredBranch: null,
+        parentBranch: null,
+        hold: null,
+        existing: null,
+      },
+    ];
   },
 };
 
@@ -117,23 +134,26 @@ export async function issueBody(
   }
 }
 
-/** Open issues a repository's own status, a board column, assignment or labels opt in. */
+function connectionOf(c: SourceContext) {
+  if (!c.project.automationEnabled) throw new Error("Auto-start is off for this project");
+  try {
+    return requireService(c.ctx, "repositoryIssues").connection(c.project.id);
+  } catch (err) {
+    if (err instanceof PiFiError && err.code === "unsupported_capability") {
+      throw new Error("GitHub is not connected for this project");
+    }
+    throw err;
+  }
+}
+
+/** Open issues that a status, a board column, assignment or labels opt in. */
 export const issuesSource: WorkSource<IssuesSource> = {
   kind: "issues",
   watched: true,
   async select(c, source, open) {
     const { ctx, project } = c;
-    if (!project.automationEnabled) throw new Error("Auto-start is off for this project");
+    const { account } = connectionOf(c);
     const issues = requireService(ctx, "repositoryIssues");
-    let account: string | null;
-    try {
-      account = issues.connection(project.id).account;
-    } catch (err) {
-      if (err instanceof PiFiError && err.code === "unsupported_capability") {
-        throw new Error("GitHub is not connected for this project");
-      }
-      throw err;
-    }
     const all: RepoIssueItem[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < PAGES; page++) {
@@ -151,20 +171,29 @@ export const issuesSource: WorkSource<IssuesSource> = {
       picked.push({ issue, rank: tracked?.board?.priority?.rank ?? null, number: issue.number });
     }
     const candidates: Candidate[] = [];
-    const fresh: { issue: RepoIssueItem; declared: string | null; number: number }[] = [];
+    const fresh: {
+      issue: RepoIssueItem;
+      declared: string | null;
+      base: string | null;
+      number: number;
+    }[] = [];
     let described = 0;
     for (const { issue } of orderCandidates(picked)) {
       const key = `issue:${issue.itemId}`;
       const state = open.get(key);
-      const base = {
+      const base: Candidate = {
         key,
+        aliases: [],
         title: issue.title,
-        subject: { kind: "issue" as const, ...refOf(issue), also: [] },
+        subject: { kind: "issue", ...refOf(issue), also: [] },
         declaredBranch: null,
+        parentBranch: null,
+        hold: null,
+        existing: null,
       };
       if (state && state !== "queued" && state !== "held") {
         // Already started: keep it as it is.
-        candidates.push({ ...base, hold: null });
+        candidates.push(base);
         continue;
       }
       const skip = source.skipLabels.find((l) =>
@@ -194,21 +223,78 @@ export const issuesSource: WorkSource<IssuesSource> = {
         candidates.push({ ...base, hold: { code: "not_code", message: "Marked as not code" } });
         continue;
       }
-      fresh.push({ issue, declared: declaredBranch(body.body), number: issue.number });
+      fresh.push({
+        issue,
+        declared: declaredBranch(body.body),
+        base: declaredBase(body.body),
+        number: issue.number,
+      });
     }
     for (const group of groupByBranch(fresh)) {
       const [primary, ...also] = group;
       candidates.push({
         key: `issue:${primary!.issue.itemId}`,
+        aliases: also.map((a) => `issue:${a.issue.itemId}`),
         title: primary!.issue.title,
         subject: { kind: "issue", ...refOf(primary!.issue), also: also.map((a) => refOf(a.issue)) },
         declaredBranch: primary!.declared,
+        parentBranch: primary!.base,
         hold: null,
+        existing: null,
       });
     }
-    return { candidates, replace: true };
+    return candidates;
+  },
+};
+
+/** Your open pull requests in the project: existing work the automation takes over. */
+export const branchesSource: WorkSource<BranchesSource> = {
+  kind: "branches",
+  watched: true,
+  async select(c) {
+    const { ctx, project } = c;
+    const { connectionId, repository } = connectionOf(c);
+    const provider = getService(ctx, "catalog")?.provider;
+    if (!provider?.myOpenPullRequests) {
+      throw new Error("GitHub is not connected for this project");
+    }
+    const { items } = OpenPullRequests.parse(
+      await provider.myOpenPullRequests(connectionId, { repository }),
+    );
+    const checkout = ctx.store.checkouts.list("project_id = ?", [project.id])[0];
+    const projectBase = deliveryOf(project).base ?? checkout?.defaultBranch ?? null;
+    return items.map((pr): Candidate => {
+      const [first, ...rest] = pr.closes;
+      const subject: ItemSubject = first
+        ? {
+            kind: "issue",
+            nodeId: first.nodeId,
+            repository,
+            number: first.number,
+            title: first.title,
+            url: first.url,
+            also: rest.slice(0, 5).map((r) => ({ ...r, repository })),
+          }
+        : { kind: "branch", branch: pr.headRefName };
+      return {
+        key: `branch:${pr.headRefName}`,
+        aliases: pr.closes.map((i) => `issue:${i.nodeId}`),
+        title: pr.title,
+        subject,
+        declaredBranch: pr.headRefName,
+        parentBranch: pr.baseRefName !== projectBase ? pr.baseRefName : null,
+        hold: null,
+        existing: {
+          branch: pr.headRefName,
+          base: pr.baseRefName,
+          head: pr.headRefOid,
+          pullRequest: { number: pr.number, url: pr.url, draft: pr.isDraft },
+        },
+      };
+    });
   },
 };
 
 registerSource(templateSource);
 registerSource(issuesSource);
+registerSource(branchesSource);

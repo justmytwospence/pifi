@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+  AnswerDecision,
   AUTOMATION_WORK_DEFAULTS,
   AutomationInput,
+  AutomationItem,
   AutomationItemState,
   automationWork,
   DELIVERY_CEILINGS,
+  DecisionRequest,
   deliveryOf,
   effectiveLevel,
   ITEM_GROUP,
   ITEM_LABEL,
+  itemGroup,
   ProjectDelivery,
   ProjectDeliveryPatch,
   renderPreviewUrl,
   renderWorkBranch,
+  STANDARD_CHOICES,
   usesItems,
 } from "../src/index.js";
 
@@ -26,16 +31,22 @@ describe("automation work parts", () => {
     expect(usesItems({ target: { kind: "scope", scopeId: "scp_1" } })).toBe(true);
     expect(
       usesItems({
-        source: {
-          kind: "issues",
-          statuses: ["Todo"],
-          assigned: false,
-          labels: [],
-          skipLabels: [],
-          pollMinutes: 15,
-        },
+        sources: [
+          {
+            kind: "issues",
+            statuses: ["Todo"],
+            assigned: false,
+            labels: [],
+            skipLabels: [],
+            pollMinutes: 15,
+            since: "now",
+          },
+        ],
       }),
     ).toBe(true);
+    expect(usesItems({ gates: { deliver: "ask" } })).toBe(true);
+    expect(usesItems({ gates: { deliver: "auto" } })).toBe(false);
+    expect(usesItems({ reactions: { baseMoved: "rebase" } })).toBe(true);
     expect(usesItems({ recipe: { kind: "staged" } })).toBe(true);
     expect(usesItems({ deliver: "push" })).toBe(true);
     expect(usesItems({ limits: { maxConcurrent: 2 } })).toBe(true);
@@ -50,28 +61,48 @@ describe("automation work parts", () => {
       template: { title: "t", objective: "", acceptanceCriteria: [], priority: 2 },
     });
     expect(input.target).toEqual({ kind: "project" });
-    expect(input.source).toEqual({ kind: "template" });
+    expect(input.sources).toEqual([{ kind: "template" }]);
+    expect(input.gates).toEqual({});
     expect(input.recipe).toEqual({ kind: "prompt" });
     expect(input.deliver).toBe("commit");
     expect(input.limits).toEqual({});
     expect(usesItems(input)).toBe(false);
   });
 
-  it("requires a status or assignment for issues", () => {
+  it("keeps what it published current, unless told otherwise", () => {
+    expect(automationWork({ deliver: "pr" }).reactions).toEqual({
+      baseMoved: "rebase",
+      checksFailed: "fix",
+    });
+    expect(automationWork({ deliver: "pr", reactions: { baseMoved: "off" } }).reactions).toEqual({
+      baseMoved: "off",
+      checksFailed: "fix",
+    });
+    expect(automationWork({}).reactions).toEqual({ baseMoved: "off", checksFailed: "off" });
+  });
+
+  it("requires something that opts an issue in, and one source of each kind", () => {
     const base = {
       name: "a",
       projectId: "prj_1",
       trigger: { kind: "manual" },
       template: { title: "t", objective: "", acceptanceCriteria: [], priority: 2 },
     };
-    expect(
-      AutomationInput.safeParse({ ...base, source: { kind: "issues", statuses: [] } }).success,
-    ).toBe(false);
+    const parse = (sources: unknown) => AutomationInput.safeParse({ ...base, sources });
+    expect(parse([{ kind: "issues" }]).success).toBe(false);
+    expect(parse([{ kind: "issues", labels: ["agent"] }]).success).toBe(true);
+    expect(parse([{ kind: "issues", assigned: true }, { kind: "branches" }]).success).toBe(true);
+    expect(parse([{ kind: "branches" }, { kind: "branches" }]).success).toBe(false);
+    expect(parse([{ kind: "template" }, { kind: "branches" }]).success).toBe(false);
     const ok = AutomationInput.parse({
       ...base,
-      source: { kind: "issues", statuses: [], assigned: true },
+      sources: [{ kind: "issues", assigned: true }, { kind: "branches" }],
     });
-    expect(ok.source).toMatchObject({ kind: "issues", pollMinutes: 15 });
+    // Issues start from now on; pull requests you already opened are all taken over.
+    expect(ok.sources).toMatchObject([
+      { kind: "issues", statuses: [], pollMinutes: 15, since: "now" },
+      { kind: "branches", since: "all" },
+    ]);
   });
 });
 
@@ -84,6 +115,7 @@ describe("delivery profile", () => {
       draft: true,
       previewUrl: null,
       protectedPaths: [],
+      refreshEveryHours: 6,
     });
   });
 
@@ -137,5 +169,93 @@ describe("items", () => {
       expect(ITEM_GROUP[s]).toBeTruthy();
       expect(ITEM_LABEL[s]).toBeTruthy();
     }
+  });
+
+  it("standing work that is blocked needs you, whatever its state", () => {
+    expect(itemGroup({ state: "pr_open" })).toBe("ready");
+    expect(itemGroup({ state: "pr_open", blocked: { code: "conflict" } })).toBe("needs_you");
+  });
+
+  it("reads items stored before they had the newer fields", () => {
+    const stored = {
+      id: "wki_1",
+      automationId: "aut_1",
+      key: "issue:I_1",
+      attempt: 1,
+      projectId: "prj_1",
+      title: "t",
+      subject: { kind: "project" },
+      state: "committed",
+      stage: null,
+      level: "commit",
+      reached: "commit",
+      declaredBranch: null,
+      hold: null,
+      waitReason: null,
+      note: null,
+      occurrenceId: null,
+      taskId: null,
+      sessionId: null,
+      hostId: null,
+      branch: "b",
+      base: "main",
+      head: null,
+      pullRequest: null,
+      previewUrl: null,
+      checks: null,
+      costUsd: null,
+      startedAt: null,
+      endedAt: null,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    };
+    expect(AutomationItem.parse(stored)).toMatchObject({
+      aliases: [],
+      parent: null,
+      decisionId: null,
+      pending: [],
+      blocked: null,
+      fixes: 0,
+    });
+  });
+});
+
+describe("decision requests", () => {
+  const request = {
+    id: "dcn_1",
+    requester: { kind: "some_tool", id: "release-42" },
+    projectId: null,
+    title: "Ship v2?",
+    body: "",
+    evidence: [{ label: "Notes", value: "v2", url: "https://example.com/v2" }],
+    choices: [{ ...STANDARD_CHOICES.continue, label: "Ship" }, STANDARD_CHOICES.snooze],
+    state: "open",
+    snoozedUntil: null,
+    answer: null,
+    delivery: { kind: "internal" },
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  };
+
+  it("holds any requester, and its own choices", () => {
+    const d = DecisionRequest.parse({
+      ...request,
+      choices: [...request.choices, { id: "rollback", kind: "custom", label: "Roll back" }],
+    });
+    expect(d.requester.kind).toBe("some_tool");
+    expect(d.choices.map((c) => c.description)).toEqual([null, null, null]);
+    expect(DecisionRequest.safeParse({ ...request, choices: [] }).success).toBe(false);
+    expect(
+      DecisionRequest.safeParse({ ...request, requester: { kind: "Bad Kind", id: "x" } }).success,
+    ).toBe(false);
+  });
+
+  it("an answer names a choice, with hours for a snooze", () => {
+    expect(AnswerDecision.parse({ choice: "snooze", hours: 4 })).toEqual({
+      choice: "snooze",
+      hours: 4,
+    });
+    expect(AnswerDecision.safeParse({ choice: "x", hours: 0 }).success).toBe(false);
+    expect(AnswerDecision.safeParse({ choice: "x", extra: 1 }).success).toBe(false);
   });
 });

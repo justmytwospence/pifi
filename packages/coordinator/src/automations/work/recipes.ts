@@ -45,6 +45,8 @@ export interface RecipeContext {
   /** The automation's template rendered for this item. */
   rendered: { title: string; objective: string; acceptanceCriteria: string[] };
   bodies: Map<string, IssueBody>;
+  /** Other issues waiting in the project, which an assess stage may propose to combine. */
+  others?: { number: number; title: string }[];
 }
 
 export interface Recipe {
@@ -127,7 +129,7 @@ export const stagedRecipe: Recipe = {
   start(r) {
     return {
       title: taskTitle(r),
-      objective: assessPrompt(r.item, r.bodies, r.rendered),
+      objective: assessPrompt(r.item, r.bodies, r.rendered, r.others ?? []),
       acceptanceCriteria: [],
       priority: r.automation.template.priority,
       continuation: { enabled: false },
