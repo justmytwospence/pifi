@@ -946,7 +946,12 @@ describe("automation items: events and reactions", () => {
     expect(commandsOf(h.host, "workspace.restore").at(-1)).toMatchObject({ to: HEAD });
     await later(h);
     expect(world.pushes).toHaveLength(1);
-    expect(itemOf(h, item.id)).toMatchObject({ state: "rejected", head: HEAD });
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "rejected",
+      head: HEAD,
+      restoreHead: null,
+      pending: [],
+    });
     expect(task(h, item.taskId!).state).toBe("canceled");
   });
 

@@ -151,6 +151,8 @@ export class ItemCore {
         next.pending = [];
         next.blocked = null;
         next.resumeState = null;
+        next.restoreHead = null;
+        next.gateStage = null;
       }
       // A request is open only while the item waits for it.
       if (cur.decisionId && (next.state !== "gated" || next.decisionId !== cur.decisionId)) {
