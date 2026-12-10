@@ -3,6 +3,7 @@ import {
   DELIVERY_CEILINGS,
   type DeliveryCeiling,
   type ProjectDelivery,
+  type ProjectDeliveryPatch,
 } from "@pifi/protocol";
 import { useId } from "react";
 import { Field, fieldControlProps } from "../../components/ui/Field";
@@ -53,6 +54,18 @@ export function deliveryFromDraft(d: DeliveryDraft): ProjectDelivery {
     // Only shown for a project that may publish; a hidden, unusable value falls back to the default.
     refreshEveryHours: refreshHours(d.refreshEveryHours) ?? 6,
   };
+}
+
+/**
+ * Only the fields edited since `initial`, so a save does not write back values that changed
+ * elsewhere (another card, the CLI, another device) while the form was open.
+ */
+export function deliveryPatch(initial: DeliveryDraft, d: DeliveryDraft): ProjectDeliveryPatch {
+  const next = deliveryFromDraft(d);
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(next) as (keyof DeliveryDraft)[])
+    if (d[key] !== initial[key]) patch[key] = next[key];
+  return patch as ProjectDeliveryPatch;
 }
 
 /** Friendly checks the server also makes; empty when the draft can be saved. */

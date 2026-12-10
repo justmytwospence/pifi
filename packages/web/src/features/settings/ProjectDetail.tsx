@@ -21,12 +21,7 @@ import { repoLabel } from "../../lib/repo";
 import { apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { isActiveProject, useHosts, useSyncStore } from "../../sync/store";
 import { CheckoutPrepare } from "./CheckoutPrepare";
-import {
-  DeliveryFields,
-  deliveryDraft,
-  deliveryFromDraft,
-  deliveryProblems,
-} from "./DeliveryFields";
+import { DeliveryFields, deliveryDraft, deliveryPatch, deliveryProblems } from "./DeliveryFields";
 import { PiSettingsCard } from "./PiSettingsCard";
 import { SectionPage, settingsPath, splitLines, useHydrated, validateAbsolutePath } from "./shared";
 import { WorkspacesCard } from "./WorkspacesCard";
@@ -381,6 +376,8 @@ function ProjectForm({
 /** How far automations may go in this project, and how their work is delivered. */
 function DeliveryCard({ project }: { project: Project }) {
   const [draft, setDraft] = useState(() => deliveryDraft(deliveryOf(project)));
+  // What the form started from (or last saved): a save sends only what differs from it.
+  const [saved, setSaved] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const invalid = Object.keys(deliveryProblems(draft)).length > 0;
@@ -392,8 +389,9 @@ function DeliveryCard({ project }: { project: Project }) {
     setError(null);
     try {
       await apiPatch(`/api/projects/${encodeURIComponent(project.id)}`, {
-        delivery: deliveryFromDraft(draft),
+        delivery: deliveryPatch(saved, draft),
       });
+      setSaved(draft);
       toast.success("Saved");
     } catch (err) {
       setError(err);

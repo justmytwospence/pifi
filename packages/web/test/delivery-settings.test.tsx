@@ -191,8 +191,28 @@ describe("Settings › project: Unattended work", () => {
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(patches()[0]).toEqual({
       url: "/api/projects/alpha",
-      body: { delivery: profile({ ceiling: "push", base: "develop" }) },
+      body: { delivery: { ceiling: "push", base: "develop" } },
     });
+  });
+
+  it("sends only the fields changed in the card, not values changed elsewhere", async () => {
+    mount();
+    const card = within(await screen.findByTestId("project-delivery"));
+    // Meanwhile the ceiling and the preview URL change elsewhere (the Scopes card, the CLI).
+    useSyncStore.setState({
+      projects: {
+        alpha: { ...alpha, delivery: profile({ ceiling: "pr", previewUrl: "https://x.example" }) },
+      },
+    });
+    fireEvent.change(card.getByLabelText(/Base branch/), { target: { value: "develop" } });
+    fireEvent.click(card.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]!.body).toEqual({ delivery: { base: "develop" } });
+    // A second save sends what changed since the first.
+    fireEvent.click(card.getByRole("switch", { name: /draft/i }));
+    fireEvent.click(card.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]!.body).toEqual({ delivery: { draft: false } });
   });
 
   it("saves how often a branch is updated from its base", async () => {
@@ -203,7 +223,7 @@ describe("Settings › project: Unattended work", () => {
     });
     fireEvent.click(card.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0]!.body).toEqual({ delivery: profile({ refreshEveryHours: 24 }) });
+    expect(patches()[0]!.body).toEqual({ delivery: { refreshEveryHours: 24 } });
   });
 
   it("does not send a profile with hours out of range", () => {
