@@ -264,7 +264,8 @@ export function ConversationHeader({
           <Link
             to={`/code/${parentId}`}
             data-testid="started-by-session"
-            className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
+            title={`Started by ${parentTitle ?? "another session"}`}
+            className="max-w-48 shrink-0 truncate rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
           >
             Started by {parentTitle ?? "another session"}
           </Link>
