@@ -114,7 +114,10 @@ describe("ManagedSession settled deliveries", () => {
   it("reports the PiFi messages each run took in, including one appended while idle", async () => {
     const { session, proc } = await startSession();
     const settled: { deliveryIds: string[] }[] = [];
+    const delivered: string[] = [];
     session.on("settled", (info) => settled.push(info));
+    // Each one as it arrives too, so the host can keep it past a lost settle.
+    session.on("delivery", (id) => delivered.push(id));
     proc.emit("event", inbox("msg_idle"));
     proc.emit("event", { type: "agent_start" });
     proc.emit("event", inbox("msg_run"));
@@ -123,6 +126,7 @@ describe("ManagedSession settled deliveries", () => {
     proc.emit("event", { type: "agent_start" });
     proc.emit("event", { type: "agent_settled" });
     expect(settled.map((s) => s.deliveryIds)).toEqual([["msg_idle", "msg_run"], []]);
+    expect(delivered).toEqual(["msg_idle", "msg_run"]);
   });
 });
 

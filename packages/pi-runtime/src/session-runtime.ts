@@ -235,6 +235,8 @@ export interface ManagedSessionEventMap {
   bridge_lost: [];
   runtime: [RuntimeChange];
   settled: [SettledInfo];
+  /** A PiFi message entered the conversation; its settle reports it in `deliveryIds` too. */
+  delivery: [string];
   queue: [QueueState];
   native: [NativeHandle];
   /** `session_info_changed`: the native display name changed. */
@@ -1715,8 +1717,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
             id.length <= 200 &&
             !this.runDeliveryIds.includes(id) &&
             this.runDeliveryIds.length < 100
-          )
+          ) {
             this.runDeliveryIds.push(id);
+            this.emit("delivery", id);
+          }
         }
         const show = this.opts.customMessageNotice
           ? this.opts.customMessageNotice(message)

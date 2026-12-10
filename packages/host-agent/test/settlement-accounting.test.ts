@@ -93,6 +93,59 @@ const flush = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 };
 
+describe("delivery reporting", () => {
+  it("reports a superseded settle's deliveries with the next settle", async () => {
+    const h = setup();
+    const first = deferred<SessionStats>();
+    h.process.stats.mockReturnValueOnce(first.promise);
+    h.process.emit("delivery", "msg_a");
+    h.settle();
+    // The next run starts (a delivery or a prompt) while the usage refresh is pending.
+    h.process.emit("runtime", { runtime: "running", detail: null });
+    first.resolve(totals(20));
+    await flush();
+    expect(h.emitted.some((event) => event.settled)).toBe(false);
+    h.process.stats.mockResolvedValueOnce(totals(30));
+    h.process.emit("delivery", "msg_b");
+    h.process.emit("runtime", { runtime: "idle", detail: null });
+    h.process.emit("settled", {
+      aborted: false,
+      lastAssistantText: "Next",
+      deliveryIds: ["msg_b"],
+    });
+    await flush();
+    const settled = h.emitted.filter((event) => event.settled);
+    expect(settled).toHaveLength(1);
+    expect(settled[0]!.settled.deliveryIds).toEqual(["msg_a", "msg_b"]);
+    expect(h.rec.unreportedDeliveryIds).toEqual([]);
+  });
+
+  it("keeps unreported deliveries with the record across a reattach", async () => {
+    const h = setup();
+    h.process.emit("delivery", "msg_a");
+    expect(
+      h.db.getJson<HostSessionRecord>("SELECT json FROM sessions WHERE id = ?", [h.rec.id])
+        ?.unreportedDeliveryIds,
+    ).toEqual(["msg_a"]);
+    // A new controller reattached mid-turn knows nothing of msg_a; the record does.
+    const again = Object.assign(new EventEmitter(), {
+      isAlive: true,
+      transport: "rpc",
+      stats: vi.fn(async () => totals(40)),
+    });
+    const live = h.supervisor["newLive"](h.rec);
+    live.ms = again as unknown as ManagedSession;
+    h.supervisor["live"].set(h.rec.id, live);
+    h.supervisor["wire"](live, again as unknown as ManagedSession);
+    h.rec.runtime = "running";
+    again.emit("runtime", { runtime: "idle", detail: null });
+    again.emit("settled", { aborted: false, lastAssistantText: "Done", deliveryIds: [] });
+    await flush();
+    const settled = h.emitted.filter((event) => event.settled);
+    expect(settled.at(-1)!.settled.deliveryIds).toEqual(["msg_a"]);
+  });
+});
+
 describe("completed settlement accounting", () => {
   it.each(["running", "waiting_input"] as const)(
     "holds %s until refreshed stats and idle commit together",

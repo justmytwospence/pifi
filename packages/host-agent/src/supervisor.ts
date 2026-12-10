@@ -232,6 +232,13 @@ export interface HostSessionRecord {
   promptedDispatchKey?: string | null;
   /** When the session last left a live runtime (pruning age). */
   endedAt?: string | null;
+  /**
+   * PiFi messages that entered the conversation and no emitted settle has reported yet. Kept
+   * with the record, so a settle that is superseded (a new run starts during its usage refresh)
+   * or a run the agent reattached to mid-turn still reports them: a reply awaited on one of them
+   * is returned only on a settle that names it.
+   */
+  unreportedDeliveryIds?: string[];
 }
 
 /** Pi flags for the Desk: no built-in, extension, skill, prompt or MCP tools; the bridge loads with -e. */
@@ -2720,6 +2727,12 @@ export class SessionSupervisor {
       this.db.tx(() => this.saveAndEmit(rec));
       if (runtime === "idle") this.opts.onDeliveryWake?.(rec.id);
     });
+    ms.on("delivery", (id) => {
+      const ids = rec.unreportedDeliveryIds ?? [];
+      if (ids.includes(id)) return;
+      rec.unreportedDeliveryIds = [...ids, id].slice(-100);
+      this.db.tx(() => this.saveRecord(rec));
+    });
     ms.on("settled", (info: SettledInfo) => {
       if (l.ms !== ms || this.live.get(rec.id) !== l) return;
       l.awaitingSettled = false;
@@ -2923,12 +2936,17 @@ export class SessionSupervisor {
     }
     if (info.lastAssistantText !== null) rec.lastAssistantText = info.lastAssistantText;
     rec.lastActivityAt = nowIso();
+    // With what earlier settles could not report (superseded, or before a reattach).
+    const deliveryIds = [
+      ...new Set([...(rec.unreportedDeliveryIds ?? []), ...(info.deliveryIds ?? [])]),
+    ].slice(-100);
+    rec.unreportedDeliveryIds = [];
     this.db.tx(() =>
       this.saveAndEmit(rec, {
         settled: {
           aborted: info.aborted,
           lastAssistantText: info.lastAssistantText,
-          deliveryIds: info.deliveryIds ?? [],
+          deliveryIds,
           ...(stats ? { watermark } : {}),
         },
       }),
