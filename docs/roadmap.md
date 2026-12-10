@@ -156,6 +156,15 @@ Each phase ships and is reviewed on a deployment on its own. A phase is a scope;
 
 Ownership ([plugin-boundaries.md](plugin-boundaries.md)): Pi and plugins stay the authority for workflows; tool views, trackers and badges are presentation derived by the host or an adapter and cached by the coordinator. With an adapter absent or failed, core shows the generic row (tool name, first argument, arguments and output), generic dialogs in the dock and unclaimed statuses in the Status tracker; nothing is answered automatically. Web and coordinator never branch on a plugin or adapter id; verbs exist only for Pi's own built-in tools.
 
+## Outside tools: decision requests and returned results
+
+Tools outside Pi, such as shipshape (container updates for a compose homelab), sometimes need a person's decision or an agent's work. PiFi integrates with them through general protocols, not by taking over their workflows: each tool stays the authority for its own pipeline and keeps working without PiFi, and core never branches on which tool it is. These are not adapters, which translate Pi extensions' UI inside the host agent ([adapters.md](adapters.md)).
+
+- **External decision requests.** Automation gates record a decision request in core: requester, title and evidence, the choices offered (continue, snooze until, always, skip, or the requester's own), the answer, who answered and when, and how the answer goes back. An authenticated API lets an outside tool create decision requests of its own with scoped client tokens. They appear in Attention, the Ask PiFi digest and on the phone like any other, and the answer is delivered back by callback or read by the tool's polling. Open questions: callback authentication and retries, how long an unanswered request lives, and whether a tool may withdraw one.
+- **Webhook subscribers.** An outside tool can already start agent work through an automation's webhook trigger. Finish subscriptions gain a `webhook` subscriber kind beside `session`, so the outcome of the work it started is posted back to the caller. Open questions: payload shape and signing, and delivery retries.
+
+Outbound calls are a new security surface: a destination allowlist, signed payloads and no credentials in URLs are prerequisites.
+
 ## Deferred and not planned
 
 - Server-side speech recognition: dictation stays on the browser's Web Speech API.
