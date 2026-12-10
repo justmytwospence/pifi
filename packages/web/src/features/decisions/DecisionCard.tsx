@@ -14,7 +14,10 @@ const SNOOZE_OPTIONS = [
   { hours: 72, label: "3 days" },
 ] as const;
 
-/** Evidence link: an absolute http(s) URL opens in a new tab, an in-app path uses the router. */
+/**
+ * Evidence link: an absolute http(s) URL opens in a new tab, an in-app path uses the router,
+ * and anything else is plain text.
+ */
 function EvidenceValue({ value, url }: { value: string; url: string | null }) {
   if (!url) return <>{value}</>;
   if (/^https?:\/\//i.test(url)) {
@@ -24,7 +27,8 @@ function EvidenceValue({ value, url }: { value: string; url: string | null }) {
       </a>
     );
   }
-  if (url.startsWith("/") && !url.startsWith("//")) {
+  // An in-app path: one "/", then neither "/" nor "\" (browsers read "/\x" as "//x").
+  if (/^\/[^/\\]/.test(url)) {
     return (
       <Link to={url} className="underline">
         {value}

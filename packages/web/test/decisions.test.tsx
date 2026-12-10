@@ -95,6 +95,23 @@ describe("DecisionCard", () => {
     expect(screen.getByTestId("decision-choice-ship").getAttribute("title")).toBe("Deploys now");
   });
 
+  it("links only http(s) URLs and in-app paths, and shows anything else as text", () => {
+    show(
+      decision({
+        evidence: [
+          { label: "A", value: "backslash", url: "/\\evil.example" },
+          { label: "B", value: "protocol-relative", url: "//evil.example" },
+          { label: "C", value: "script", url: "javascript:alert(1)" },
+          { label: "D", value: "root", url: "/" },
+          { label: "E", value: "session", url: "/sessions/s1" },
+        ],
+      }),
+    );
+    for (const text of ["backslash", "protocol-relative", "script", "root"])
+      expect(screen.getByText(text).closest("a")).toBeNull();
+    expect(screen.getByRole("link", { name: "session" }).getAttribute("href")).toBe("/sessions/s1");
+  });
+
   it("omits the title when compact", () => {
     show(decision(), { compact: true });
     expect(screen.queryByText("Deploy the thing?")).toBeNull();
