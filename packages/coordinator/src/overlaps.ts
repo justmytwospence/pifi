@@ -11,7 +11,7 @@ import type { CoordinatorContext } from "./context.js";
 import type { SessionSettled } from "./event-hub.js";
 import { LIVE_RUNTIMES } from "./sessions/service.js";
 import type { Store } from "./store.js";
-import { baseFor } from "./workspaces.js";
+import { baseFor, refreshWorkspaceStatus } from "./workspaces.js";
 
 /** Changed files older than this say nothing about a branch's current work. */
 const FILES_TTL_MS = 24 * 3_600_000;
@@ -92,8 +92,11 @@ function pairsOf(store: Store, projectId: string): Pair[] {
       if (files.length === 0) continue;
       const key = `${a.id}|${b.id}`;
       const predicted = store.getSetting<PairConflicts | null>(conflictsKey(key), null);
+      // A prediction compares two commits: it says nothing once either tree has uncommitted work.
       const current =
         predicted &&
+        !a.git.dirty &&
+        !b.git.dirty &&
         ea.head !== null &&
         eb.head !== null &&
         predicted.heads[0] === ea.head &&
@@ -173,8 +176,11 @@ export class OverlapService {
   async measure(session: Session): Promise<void> {
     const { store, hostHub } = this.ctx;
     if (!session.workspaceId || !session.projectId) return;
-    const ws = store.workspaces.get(session.workspaceId);
-    if (!ws || ws.archivedAt || ws.provenance === "main") return;
+    const stored = store.workspaces.get(session.workspaceId);
+    if (!stored || stored.archivedAt || stored.provenance === "main") return;
+    // The stored git state is as old as the last scan: the session that just settled may have
+    // committed or left work uncommitted, and the prediction below depends on both.
+    const ws = await refreshWorkspaceStatus(this.ctx, stored).catch(() => stored);
     const raw = await hostHub.request<unknown>(ws.hostId, {
       type: "workspace.diff",
       path: ws.path,
@@ -247,8 +253,12 @@ export class OverlapService {
     const pairs = pairsOf(store, projectId);
     let sent = false;
     for (const pair of pairs) {
-      // A pair that merges cleanly needs no coordination.
-      if (pair.conflicts !== null && pair.conflicts.length === 0) continue;
+      // A pair that merges cleanly needs no coordination, and a conflict that comes back later
+      // (even the same one) is news again.
+      if (pair.conflicts !== null && pair.conflicts.length === 0) {
+        store.deleteSetting(notifiedKey(pair.key));
+        continue;
+      }
       const conflict = pair.conflicts !== null;
       const reported = pair.conflicts ?? pair.files;
       const hash = createHash("sha256")

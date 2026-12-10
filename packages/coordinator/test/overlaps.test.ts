@@ -16,6 +16,8 @@ let host: FakeHost;
 let files: Record<string, string[]>;
 /** Predicted conflicts by `ours|theirs` head; absent: merges cleanly. */
 let conflicts: Record<string, string[]>;
+/** What the host reports for a workspace's git state right now; absent: the host cannot say. */
+let status: Record<string, { head: string; dirty: boolean }>;
 
 const diff = (paths: string[]): DiffResult => ({
   base: "main",
@@ -61,6 +63,7 @@ const notices = () =>
 beforeEach(async () => {
   files = {};
   conflicts = {};
+  status = {};
   t = await startCoordinator({ schedulerTickMs: 0, dispatcher: { tickMs: 0 } });
   const creds = await enrollHost(t);
   host = new FakeHost(t.c.localUrl.replace("http", "ws"), creds.hostId, creds.credential);
@@ -69,6 +72,20 @@ beforeEach(async () => {
       const name = command.path.split("/").pop()!;
       if (files[name] === undefined) return { __error: { code: "internal", message: "no diff" } };
       return diff(files[name]);
+    }
+    if (command.type === "workspace.status") {
+      const now = status[command.path.split("/").pop()!];
+      if (!now) return { __error: { code: "internal", message: "no status" } };
+      return {
+        git: {
+          dirty: now.dirty,
+          changedFiles: 0,
+          ahead: 1,
+          behind: 0,
+          unmerged: true,
+          head: now.head,
+        },
+      };
     }
     if (command.type === "workspace.conflicts") {
       return {
@@ -268,6 +285,54 @@ describe("overlap notices", () => {
       heads("a", "c");
       await overlaps.measure(b);
       expect(conflictRequests()).toHaveLength(2);
+    });
+
+    it("measures the head and dirty state fresh, so a clean prediction never hides new work", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      // Stored state is stale (no head at all); the host knows both are clean at a and b.
+      status.wa = { head: head("a"), dirty: false };
+      status.wb = { head: head("b"), dirty: false };
+      files.wa = ["x.ts"];
+      files.wb = ["x.ts"];
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(notices()).toHaveLength(0); // predicted clean at the real heads
+      expect(t.c.store.workspaces.require("wa").git.head).toBe(head("a"));
+      // wa leaves uncommitted work on a shared file: the old prediction no longer applies.
+      status.wa = { head: head("a"), dirty: true };
+      files.wa = ["x.ts", "z.ts"];
+      files.wb = ["x.ts", "z.ts"];
+      await overlaps.measure(b);
+      await overlaps.measure(a);
+      expect(texts().at(-1)).toContain("[PiFi overlap notice]");
+      // wa commits: a new head is predicted, and this time it conflicts.
+      status.wa = { head: head("c"), dirty: false };
+      conflicts[`${head("c")}|${head("b")}`] = ["z.ts"];
+      await overlaps.measure(a);
+      expect(texts().at(-1)).toContain("[PiFi conflict notice]");
+    });
+
+    it("notifies again when a conflict comes back after a clean spell", async () => {
+      const a = await session("sa", "wa");
+      const b = await session("sb", "wb");
+      const overlaps = requireService(t.c.ctx, "overlaps");
+      files.wa = ["y.ts"];
+      files.wb = ["y.ts"];
+      heads("a", "b");
+      conflicts[`${head("a")}|${head("b")}`] = ["y.ts"];
+      await overlaps.measure(a);
+      await overlaps.measure(b);
+      expect(notices()).toHaveLength(2);
+      heads("c", "b"); // resolved
+      await overlaps.measure(a);
+      expect(notices()).toHaveLength(2);
+      t.clock.advance(1000);
+      heads("d", "b"); // the same conflict again
+      conflicts[`${head("d")}|${head("b")}`] = ["y.ts"];
+      await overlaps.measure(a);
+      expect(notices()).toHaveLength(4);
     });
 
     it("stays quiet for a pair that merges cleanly", async () => {
