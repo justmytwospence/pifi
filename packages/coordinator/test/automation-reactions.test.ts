@@ -616,6 +616,13 @@ describe("automation items: where work may be done", () => {
     world.heads = { release: sha("9") };
     const a = await automation(h, { recipe: { kind: "prompt" } });
     await h.t.admin("PUT", "/api/settings/automations", { maxConcurrent: 8 });
+    // Preview already says so for a branch that is a base or checked out.
+    const preview = await h.t.admin("GET", `/api/automations/${a.id}/preview`);
+    expect(preview.body.items[0]).toMatchObject({
+      state: "held",
+      message: "Branch develop is a base branch or belongs to other work",
+    });
+    expect(preview.body.items[2]).toMatchObject({ state: "would_start" });
     await engine(h).tick();
     expect(byNumber(h, a.id, 1)).toMatchObject({
       state: "held",

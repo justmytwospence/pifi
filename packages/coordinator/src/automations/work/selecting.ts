@@ -487,6 +487,14 @@ export class Selecting {
                 open,
                 firing,
               );
+        const checkouts = store.checkouts.list("project_id = ?", [project.id]);
+        const taken = new Set<string>([
+          ...checkouts.map((c) => c.defaultBranch),
+          ...(deliveryOf(project).base ? [deliveryOf(project).base as string] : []),
+          ...store.workspaces
+            .list("project_id = ? AND archived_at IS NULL", [project.id])
+            .flatMap((w) => (w.branch ? [w.branch] : [])),
+        ]);
         for (const c of candidates) {
           if (c.deferred) continue;
           const state = keysOf(c)
@@ -494,12 +502,19 @@ export class Selecting {
             .find((s) => s !== undefined);
           const tracked = state !== undefined && state !== "queued" && state !== "held";
           const note = c.existing ? "Existing work: kept up to date as it is" : null;
+          // A branch an issue names is refused at its start when it is a base branch or is
+          // checked out: say so here, instead of "would start".
+          const refused =
+            !c.existing && c.declaredBranch && taken.has(c.declaredBranch)
+              ? `Branch ${c.declaredBranch} is a base branch or belongs to other work`
+              : null;
+          const hold = c.hold?.message ?? refused;
           items.push({
             projectId: project.id,
             projectName: project.name,
             title: c.subject.kind === "issue" ? `#${c.subject.number} ${c.title}` : c.title,
-            state: tracked ? "tracked" : c.hold ? "held" : "would_start",
-            message: tracked ? null : (c.hold?.message ?? note),
+            state: tracked ? "tracked" : hold ? "held" : "would_start",
+            message: tracked ? null : (hold ?? note),
           });
         }
       } catch (err) {
