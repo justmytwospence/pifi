@@ -36,7 +36,6 @@ import { modelInfo } from "./pi-model.js";
 import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
-import { loadBridgeSettings } from "./settings.js";
 import { shortSocketPath } from "./socket-paths.js";
 import { FOCUS_IN, FOCUS_OFF, FOCUS_ON, FOCUS_OUT, terminalEvidence } from "./terminal-evidence.js";
 
@@ -281,7 +280,7 @@ export default function pifiTerminal(
   // A Pi the user started gets the agent tools and messages, but no policy hooks: they would
   // block its tools whenever the coordinator is unreachable (docs/policies.md).
   toolPolicy = enrolled ? false : installPolicyHooks(pi, channel);
-  registerAgentTools(pi, channel, "worker", loadBridgeSettings(process.cwd()));
+  registerAgentTools(pi, channel);
   const delivery = createMessageDelivery(pi, {
     channel,
     getContext: () => ctx,
