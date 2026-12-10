@@ -74,6 +74,11 @@ export function subscribeToSession(store: Store, input: SessionSubscriptionInput
   return id;
 }
 
+/** No run of this session can still answer: it failed, was stopped, or was archived. */
+function ended(session: Session): boolean {
+  return !!session.archivedAt || session.runtime === "failed" || session.runtime === "stopped";
+}
+
 function subscriberOf(row: SubscriptionRow): SessionSubscriber | null {
   return row.subscriber_kind === "session"
     ? { kind: "session", sessionId: row.subscriber_id }
@@ -169,7 +174,7 @@ export class SessionOutcomeService {
   private readonly onEvent = (event: EventEnvelope) => {
     if (event.type !== "session.updated") return;
     const session = event.data as Session;
-    if (!session.archivedAt && session.runtime !== "failed") return;
+    if (!ended(session)) return;
     for (const row of this.open(session.id)) void this.endFor(row, session);
   };
 
@@ -180,7 +185,7 @@ export class SessionOutcomeService {
       .all() as unknown as SubscriptionRow[];
     for (const row of rows) {
       const session = this.ctx.store.sessions.get(row.session_id);
-      if (!session || session.archivedAt || session.runtime === "failed") {
+      if (!session || ended(session)) {
         void this.endFor(row, session);
         continue;
       }
@@ -224,13 +229,35 @@ export class SessionOutcomeService {
   }
 
   private endFor(row: SubscriptionRow, session: Session | undefined): Promise<void> {
-    return session?.runtime === "failed" && !session.archivedAt
-      ? this.resolve(row, "failed", session.lastAssistantText, session.runtimeDetail, null)
-      : this.resolve(row, "ended", session?.lastAssistantText ?? null, null, null);
+    if (session?.runtime === "failed" && !session.archivedAt) {
+      return this.resolve(row, "failed", null, session.runtimeDetail, null);
+    }
+    const detail =
+      session && !session.archivedAt && session.runtime === "stopped"
+        ? "The session was stopped before it replied."
+        : null;
+    return this.resolve(row, "ended", null, detail, null);
+  }
+
+  /** The session started, but its task never reached Pi: whoever waits on it is told now. */
+  failLaunch(sessionId: string, detail: string): void {
+    for (const row of this.open(sessionId)) {
+      if (row.trigger_kind !== "launch" || row.gate_message_id !== null) continue;
+      void this.resolve(row, "failed", null, detail, null).catch((err) =>
+        this.ctx.log.debug({ err, subscriptionId: row.id }, "session reply failed"),
+      );
+    }
   }
 
   /** The run that took in what the wait is for has settled. Exposed for tests. */
   async settle(row: SubscriptionRow, event: SessionSettled): Promise<void> {
+    // What this run said, not what the session last said: a run that failed at the provider
+    // has no reply, and an earlier turn's answer must not be returned as one.
+    const text = event.runText !== undefined ? event.runText : event.lastAssistantText;
+    if (!event.aborted && event.runText === null) {
+      await this.resolve(row, "ended", null, "The run ended without a reply.", null);
+      return;
+    }
     const outcome: SessionOutcomeKind = event.aborted ? "aborted" : "replied";
     if (outcome === "replied" && row.gate === "checks") {
       if (this.gating.has(row.id)) return;
@@ -242,14 +269,14 @@ export class SessionOutcomeService {
       }
       return;
     }
-    await this.resolve(row, outcome, event.lastAssistantText, null, null);
+    await this.resolve(row, outcome, text, null, null);
   }
 
   /** The completion gate: the project's checks must pass before the reply counts. */
   private async gate(row: SubscriptionRow, event: SessionSettled): Promise<void> {
     const { store, hostHub } = this.ctx;
     const session = event.session;
-    const reply = event.lastAssistantText;
+    const reply = event.runText !== undefined ? event.runText : event.lastAssistantText;
     const commands = session.projectId ? (store.projects.get(session.projectId)?.checks ?? []) : [];
     if (commands.length === 0) {
       await this.resolve(row, "replied", reply, null, []);

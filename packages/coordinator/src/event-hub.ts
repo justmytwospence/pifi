@@ -21,6 +21,11 @@ export interface SessionSettled {
   watermark?: CompletedUsageWatermark;
   aborted: boolean;
   lastAssistantText: string | null;
+  /**
+   * What this run itself said: null when it produced no reply (a provider error, for one).
+   * Undefined when the host did not report the settle; `lastAssistantText` may then be older.
+   */
+  runText?: string | null;
   /** PiFi message ids that entered this run; null when the host did not say. */
   deliveryIds?: string[] | null;
 }

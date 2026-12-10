@@ -1040,6 +1040,7 @@ describe("message and inbox integration", () => {
     options.replyReturn = { supported: () => supported, subscribe };
     store.putSession({
       ...store.sessions.require("ses_target"),
+      runtime: "idle",
       startedBy: { kind: "session", sessionId: "ses_caller" },
     });
     const send = (toolCallId: string, extra: Record<string, unknown> = {}) =>
@@ -1078,6 +1079,18 @@ describe("message and inbox integration", () => {
     expect(options.messages!.send).toHaveBeenCalledTimes(2);
     // Not its child and no host support: an ordinary message.
     expect(await send("m4")).toMatchObject({ ok: true, result: { replyReturns: false } });
+    // A stopped recipient cannot answer: the message is still sent, but nothing waits on it.
+    supported = true;
+    store.putSession({ ...store.sessions.require("ses_target"), runtime: "stopped" });
+    expect(await send("m5")).toMatchObject({
+      ok: true,
+      result: { replyReturns: false, recipientRuntime: "stopped" },
+    });
+    expect(await send("m6", { awaitReply: true })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_request" },
+    });
+    expect(subscribe).toHaveBeenCalledTimes(1);
   });
 
   it("starts a session through the spawn handler with the caller's causal depth", async () => {

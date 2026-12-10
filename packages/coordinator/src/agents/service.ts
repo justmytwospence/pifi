@@ -824,7 +824,14 @@ export class AgentService {
         "The recipient's host cannot return replies yet; update its PiFi.",
       );
     }
-    const awaited = supported && (input.awaitReply ?? own);
+    const live = (LIVE_RUNTIMES as readonly string[]).includes(target.runtime);
+    if (input.awaitReply === true && !live) {
+      throw new PiFiError(
+        "invalid_request",
+        `The recipient is ${target.runtime}, so no reply can be awaited. Send without awaitReply (it is delivered when the session is resumed), or ask the user to resume it.`,
+      );
+    }
+    const awaited = supported && live && (input.awaitReply ?? own);
     const message = this.options.messages.send(caller.id, input, { awaited });
     if (awaited) {
       this.options.replyReturn!.subscribe({
@@ -837,6 +844,6 @@ export class AgentService {
       });
     }
     this.store.afterCommit(() => this.options.messages!.wake());
-    return { message, replyReturns: awaited };
+    return { message, replyReturns: awaited, recipientRuntime: target.runtime };
   }
 }

@@ -182,13 +182,13 @@ export async function startOnHost(
       ? { policyRequired: requirement.required }
       : {}),
   };
-  let result: { nativeHandle?: NativeHandle | null } | undefined;
+  type StartReceipt = { nativeHandle?: NativeHandle | null; promptError?: string | null };
+  let result: StartReceipt | undefined;
   try {
-    result = await ctx.hostHub.request<{ nativeHandle?: NativeHandle | null } | undefined>(
-      session.hostId,
-      cmd,
-      { timeoutMs: ctx.config.sessionStartTimeoutMs, beforeSend: checkProject },
-    );
+    result = await ctx.hostHub.request<StartReceipt | undefined>(session.hostId, cmd, {
+      timeoutMs: ctx.config.sessionStartTimeoutMs,
+      beforeSend: checkProject,
+    });
   } catch (err) {
     if (err instanceof PiFiError && err.code === "timeout") {
       ctx.store.tx(() => {
@@ -203,6 +203,13 @@ export async function startOnHost(
       });
     }
     throw err;
+  }
+  if (typeof result?.promptError === "string" && result.promptError) {
+    // Pi is up but never got its first prompt: a session waiting on its reply must not wait.
+    getService(ctx, "sessionOutcomes")?.failLaunch(
+      session.id,
+      `Its task was not delivered: ${result.promptError}`,
+    );
   }
   return ctx.store.tx(() => {
     const s = ctx.store.sessions.require(session.id);

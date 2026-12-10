@@ -1397,6 +1397,7 @@ export class HostHub {
         previousRuntime: prev,
         aborted: settled?.aborted ?? next.runtimeDetail === "aborted",
         lastAssistantText: settled?.lastAssistantText ?? next.lastAssistantText,
+        ...(settled ? { runText: settled.lastAssistantText ?? null } : {}),
         // Only a host that reports deliveries says which messages a run took in.
         deliveryIds:
           settled && Array.isArray(settled.deliveryIds)

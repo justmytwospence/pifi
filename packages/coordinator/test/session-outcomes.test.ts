@@ -286,6 +286,51 @@ describe("session reply return", () => {
     expect(h.notices()[1]!.text).toContain("Outcome: Ended without replying");
   });
 
+  it("ends a wait when the session is stopped, and never returns an earlier turn's text", async () => {
+    const h = setup();
+    const sub = {
+      subscriber: { kind: "session" as const, sessionId: "parent" },
+      trigger: "launch" as const,
+    };
+    subscribeToSession(h.store, { ...sub, sessionId: "child" });
+    h.store.putSession({
+      ...h.store.sessions.require("child"),
+      runtime: "stopped",
+      lastAssistantText: "An older answer",
+    });
+    await h.flush();
+    expect(h.notices()[0]!.text).toContain("Outcome: Ended without replying");
+    expect(h.notices()[0]!.text).toContain("stopped before it replied");
+    expect(h.notices()[0]!.text).not.toContain("An older answer");
+
+    // A run that failed at the provider settles with no text of its own.
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "idle" });
+    subscribeToSession(h.store, { ...sub, sessionId: "child" });
+    h.settle({ runText: null, lastAssistantText: "An older answer" });
+    await h.flush();
+    expect(h.notices()[1]!.text).toContain("Outcome: Ended without replying");
+    expect(h.notices()[1]!.text).toContain("The run ended without a reply.");
+    expect(h.notices()[1]!.text).not.toContain("An older answer");
+  });
+
+  it("fails the wait when the task never reached the new session", async () => {
+    const h = setup();
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+    });
+    h.outcomes.failLaunch("child", "Its task was not delivered: bridge not ready");
+    await h.flush();
+    expect(h.notices()[0]!.text).toContain(
+      "Outcome: Failed: Its task was not delivered: bridge not ready",
+    );
+    // A human typing into it later is not the reply to the task.
+    h.settle();
+    await h.flush();
+    expect(h.notices()).toHaveLength(1);
+  });
+
   it("keeps the reply for a starter that was archived meanwhile", async () => {
     const h = setup();
     subscribeToSession(h.store, {

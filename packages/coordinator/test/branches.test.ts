@@ -368,6 +368,36 @@ describe("start a session on a branch", () => {
     });
   });
 
+  it("fails the starter's wait when the host could not deliver the first prompt", async () => {
+    h.override = (cmd) => {
+      if (cmd.type === "workspace.create") {
+        return { path: `${ROOT}/.worktrees/feat-np`, branch: cmd.branch };
+      }
+      if (cmd.type === "session.start") {
+        return {
+          nativeHandle: { sessionId: "n-np", sessionFile: "/s/np" },
+          promptError: "bridge not ready",
+        };
+      }
+      return undefined;
+    };
+    const child = startSessionOnBranch(h.t.c.ctx, {
+      projectId: h.project.id,
+      branch: "feat/np",
+      prompt: "Do it",
+      subscribe: { subscriber: { kind: "session", sessionId: "ses_parent" }, trigger: "launch" },
+    });
+    await until(
+      () =>
+        store()
+          .db.prepare("SELECT outcome FROM session_outcomes WHERE session_id = ?")
+          .all(child.id).length === 1,
+    );
+    expect(
+      store().db.prepare("SELECT outcome FROM session_outcomes WHERE session_id = ?").get(child.id),
+    ).toEqual({ outcome: "failed" });
+  });
+
   it("openBranch passes who started it through", async () => {
     const r = await openBranch(h.t.c.ctx, {
       projectId: h.project.id,
