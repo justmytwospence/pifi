@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { EventEnvelope, Project, Session, Workspace } from "@pifi/protocol";
+import type { Checkout, EventEnvelope, Project, Session, Workspace } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { requireService } from "./services.js";
 import { archiveSession } from "./sessions/control.js";
@@ -10,6 +10,9 @@ import {
   refreshWorkspaceStatus,
   removeWorkspace,
 } from "./workspaces.js";
+
+/** On-connect rescans in flight at once. */
+const RESCAN_CONCURRENCY = 2;
 
 /** A merged worktree must look landed this long before it is removed. */
 export const LANDED_GRACE_MS = 10 * 60_000;
@@ -40,20 +43,45 @@ export class WorkspaceLifecycleService {
     private readonly opts: { tickMs: number },
   ) {}
 
-  /** A host (re)connected: rescan its checkouts, so a moved default branch or new worktree is seen. */
+  /** Checkouts waiting for an on-connect rescan, and how many run now. */
+  private readonly queued: Checkout[] = [];
+  private active = 0;
+
+  /**
+   * A host (re)connected: rescan its checkouts, so a moved default branch or new worktree is seen.
+   * Every host reconnects together after a coordinator restart, so the rescans queue and run a
+   * few at a time instead of all at once.
+   */
   private readonly onHostConnected = ({ hostId }: { hostId: string }) => {
     for (const checkout of this.ctx.store.checkouts.list("host_id = ?", [hostId])) {
       if (this.rescanning.has(checkout.id) || !canWorkOnProject(this.ctx, checkout.projectId)) {
         continue;
       }
       this.rescanning.add(checkout.id);
+      this.queued.push(checkout);
+    }
+    this.drain();
+  };
+
+  private drain(): void {
+    while (this.active < RESCAN_CONCURRENCY && this.queued.length > 0) {
+      const checkout = this.queued.shift()!;
+      if (!this.ctx.hostHub.isConnected(checkout.hostId)) {
+        this.rescanning.delete(checkout.id);
+        continue;
+      }
+      this.active++;
       void refreshCheckoutWorkspaces(this.ctx, checkout, { refreshDefault: true })
         .catch((err) => {
           this.ctx.log.debug({ err, checkoutId: checkout.id }, "workspace discovery failed");
         })
-        .finally(() => this.rescanning.delete(checkout.id));
+        .finally(() => {
+          this.rescanning.delete(checkout.id);
+          this.active--;
+          this.drain();
+        });
     }
-  };
+  }
 
   start(): void {
     this.ctx.hub.on("event", this.onEvent);
@@ -69,6 +97,7 @@ export class WorkspaceLifecycleService {
     this.ctx.hub.off("host.connected", this.onHostConnected);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    for (const checkout of this.queued.splice(0)) this.rescanning.delete(checkout.id);
   }
 
   /** A hand-started session below the main checkout, in a folder that is no known worktree: rescan once. */

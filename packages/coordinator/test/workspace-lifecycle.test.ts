@@ -117,6 +117,35 @@ describe("ensure sessions", () => {
 });
 
 describe("rescans", () => {
+  it("run a few at a time when a host connects", async () => {
+    await h.t.cleanup();
+    h = await setupHarness({ coordinator: { workspaceLifecycleTickMs: 3_600_000 } });
+    for (let i = 0; i < 6; i++) {
+      store().putCheckout({
+        ...store().checkouts.list("project_id = ?", [h.project.id])[0]!,
+        id: `chk_extra${i}`,
+        path: `/repos/extra${i}`,
+        commonDir: `/repos/extra${i}/.git`,
+      });
+    }
+    let inFlight = 0;
+    let most = 0;
+    const seen = new Set<string>();
+    h.override = async (cmd: HostCommand) => {
+      if (cmd.type !== "checkout.inspect") return undefined;
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 30));
+      inFlight--;
+      seen.add(cmd.path);
+      return undefined;
+    };
+    await h.host.close();
+    await h.host.open();
+    await until(() => seen.size === 7);
+    expect(most).toBeLessThanOrEqual(2);
+  });
+
   it("ask the host to refresh the default branch from origin", async () => {
     expect((await patch({ ensureSessions: true })).status).toBe(200);
     await lifecycle().tick();
