@@ -13,7 +13,14 @@ import {
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ActivityView from "../src/features/automations/Activity";
-import { GROUP_ORDER, GROUP_TITLE, ITEM_STATUS, ItemList } from "../src/features/automations/items";
+import {
+  countsLine,
+  GROUP_ORDER,
+  GROUP_TITLE,
+  ITEM_STATUS,
+  ItemList,
+} from "../src/features/automations/items";
+import { PreviewItems } from "../src/features/automations/panels";
 import { resetDecisions } from "../src/features/decisions/useDecisions";
 import { useGlobalItems } from "../src/features/palette/useGlobalItems";
 import { useSyncStore } from "../src/sync/store";
@@ -237,6 +244,69 @@ describe("ItemList", () => {
     const { projectName: _name, automationName: _auto, ...plain } = item("1");
     show(<ItemList items={[plain as AutomationItem]} />);
     expect(screen.getByText("Unknown project")).toBeTruthy();
+  });
+});
+
+describe("ItemList from a newer backend", () => {
+  it("lists an unknown state under Needs you with its raw name", () => {
+    show(<ItemList items={[item("1", { state: "deploy_ready" as never })]} />);
+    const section = document.querySelector<HTMLElement>("section[data-group=needs_you]");
+    expect(within(section as HTMLElement).getByText("Deploy ready")).toBeTruthy();
+    expect(countsLine([{ state: "deploy_ready" as never, blocked: null }])).toBe("1 needs you");
+  });
+
+  it("renders a blocked item in an unknown state instead of throwing", () => {
+    show(
+      <ItemList
+        items={[
+          item("1", {
+            state: "deploying" as never,
+            blocked: { code: "frozen" as never, message: "It is frozen", files: [] },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Deploying")).toBeTruthy();
+    expect(screen.getByText("It is frozen")).toBeTruthy();
+  });
+
+  it("labels a running item in an unknown stage with its state, and unknown events raw", () => {
+    show(
+      <ItemList
+        items={[
+          item("1", {
+            state: "running",
+            stage: "review" as never,
+            hold: { code: "frozen" as never, message: "Frozen" },
+            waitReason: { code: "moon_phase" as never, message: "Waiting for the moon" },
+            pending: [{ event: "label_added" as never, since: now, message: null, until: null }],
+          }),
+        ]}
+      />,
+    );
+    const row = screen.getByTestId("automation-item");
+    expect(row.getAttribute("aria-label")).toBe("Working: Item 1");
+    expect(screen.getByText("Label added")).toBeTruthy();
+    expect(screen.getByText("Frozen")).toBeTruthy();
+  });
+
+  it("shows an unknown preview state as its raw text", () => {
+    show(
+      <PreviewItems
+        errors={[]}
+        items={[
+          {
+            projectId: "p",
+            projectName: "Alpha",
+            title: "One",
+            state: "deferred" as never,
+            message: null,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("One")).toBeTruthy();
+    expect(screen.getByText("deferred")).toBeTruthy();
   });
 });
 

@@ -10,6 +10,7 @@ import {
 import {
   CircleCheck,
   CircleDashed,
+  CircleDot,
   Copy,
   Eye,
   Inbox,
@@ -181,6 +182,17 @@ const PREVIEW_ITEM_STATUS: Record<
   tracked: { icon: Loader, className: "text-info", text: () => "In progress" },
 };
 
+/** A preview row's look; a state this app does not know shows as its raw text. */
+function previewStatus(state: string): (typeof PREVIEW_ITEM_STATUS)[PreviewItem["state"]] {
+  if (Object.hasOwn(PREVIEW_ITEM_STATUS, state))
+    return PREVIEW_ITEM_STATUS[state as PreviewItem["state"]];
+  return {
+    icon: CircleDot,
+    className: "text-muted",
+    text: (m) => (m ? `${state}: ${m}` : state),
+  };
+}
+
 /** What a firing or check would take on now: one row per item, then project errors. */
 export function PreviewItems({
   items,
@@ -206,7 +218,7 @@ export function PreviewItems({
       {items.length > 0 && (
         <ul className="flex min-w-0 flex-col divide-y divide-border rounded-md border border-border bg-surface-2">
           {items.map((item, i) => {
-            const s = PREVIEW_ITEM_STATUS[item.state];
+            const s = previewStatus(item.state);
             const Icon = s.icon;
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: preview rows have no id

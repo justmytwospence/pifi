@@ -3,13 +3,14 @@ import {
   type AutomationItemGroup,
   type AutomationItemState,
   type AutomationItemView,
+  ITEM_GROUP,
   ITEM_LABEL,
-  itemGroup,
   STAGE_LABEL,
 } from "@pifi/protocol";
 import {
   Check,
   CircleAlert,
+  CircleDot,
   ExternalLink,
   GitBranch,
   GitCommitHorizontal,
@@ -59,6 +60,38 @@ export const ITEM_STATUS: Record<AutomationItemState, { icon: LucideIcon; tone: 
   rejected: { icon: Check, tone: "neutral" },
 };
 
+/*
+ * The main web app runs against newer backends, so a state, stage or event it does not know
+ * must still show: under Needs you, with a neutral icon and its raw name as its label.
+ */
+
+/** "deploy_ready" -> "Deploy ready": the label of a name this app does not know. */
+export function rawLabel(name: string): string {
+  const text = String(name).replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function known<K extends string, V>(map: Record<K, V>, key: string): V | undefined {
+  return Object.hasOwn(map, key) ? map[key as K] : undefined;
+}
+
+const UNKNOWN_STATUS = { icon: CircleDot, tone: "neutral" as Tone };
+
+/** An item's icon and tone; a neutral one for a state this app does not know. */
+export function itemStatus(state: string): { icon: LucideIcon; tone: Tone } {
+  return known(ITEM_STATUS, state) ?? UNKNOWN_STATUS;
+}
+
+/** The group an item shows under; an unknown state needs you (it is never hidden). */
+export function itemGroup(item: { state: string; blocked?: unknown }): AutomationItemGroup {
+  if (item.blocked) return "needs_you";
+  return known(ITEM_GROUP, item.state) ?? "needs_you";
+}
+
+function stateLabel(state: string): string {
+  return known(ITEM_LABEL, state) ?? rawLabel(state);
+}
+
 export const GROUP_ORDER: AutomationItemGroup[] = [
   "ready",
   "needs_you",
@@ -81,8 +114,8 @@ export const GROUP_TITLE: Record<AutomationItemGroup, string> = {
 
 /** An item's status label: a running item says which stage it is in. */
 export function itemLabel(item: Pick<AutomationItem, "state" | "stage">): string {
-  if (item.state === "running" && item.stage) return STAGE_LABEL[item.stage];
-  return ITEM_LABEL[item.state];
+  const stage = item.state === "running" && item.stage ? known(STAGE_LABEL, item.stage) : undefined;
+  return stage ?? stateLabel(item.state);
 }
 
 /** Item counts per report group. */
@@ -294,7 +327,7 @@ function ItemRow({
 }) {
   const [retrying, setRetrying] = useState(false);
   const [starting, setStarting] = useState(false);
-  const status = ITEM_STATUS[item.state];
+  const status = itemStatus(item.state);
   const Icon = status.icon;
   const label = itemLabel(item);
   const subject = item.subject;
@@ -457,7 +490,7 @@ function ItemRow({
       )}
       {item.pending.map((p) => (
         <p key={p.event} className="min-w-0 text-xs break-words text-muted">
-          {PENDING_LABEL[p.event]}
+          {known(PENDING_LABEL, p.event) ?? rawLabel(p.event)}
           {p.until
             ? ` · Next update after ${formatTime(p.until)}`
             : p.message
