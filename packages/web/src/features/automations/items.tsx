@@ -341,14 +341,14 @@ function ItemRow({
   const facts: ReactNode[] = [];
   if (item.branch)
     facts.push(
-      <span key="branch" className="font-mono">
+      <span key="branch" className="min-w-0 font-mono break-all">
         {item.branch}
       </span>,
     );
   if (item.parent)
     facts.push(
-      <span key="parent">
-        Stacked on <span className="font-mono">{item.parent.branch}</span>
+      <span key="parent" className="min-w-0 break-words">
+        Stacked on <span className="font-mono break-all">{item.parent.branch}</span>
       </span>,
     );
   if (item.pullRequest)
@@ -455,7 +455,7 @@ function ItemRow({
             )}
           </>
         ) : subject.kind === "branch" ? (
-          <span className="font-mono">{subject.branch}</span>
+          <span className="font-mono break-all">{subject.branch}</span>
         ) : (
           item.title
         )}
@@ -463,8 +463,9 @@ function ItemRow({
       {facts.length > 0 && (
         <p className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted">
           {facts.map((f, i) => (
+            // A long branch name without hyphens wraps instead of widening the row on a phone.
             // biome-ignore lint/suspicious/noArrayIndexKey: separators are positional
-            <span key={i} className="inline-flex items-center gap-1">
+            <span key={i} className="inline-flex max-w-full min-w-0 items-center gap-1">
               {i > 0 && <span aria-hidden>·</span>}
               {f}
             </span>

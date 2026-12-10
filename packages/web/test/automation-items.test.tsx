@@ -407,6 +407,27 @@ describe("ItemList work that stays open", () => {
     );
   });
 
+  it("wraps branch names that have no hyphens to break at", () => {
+    const long = "spencer/very_long_branch_name_without_any_hyphens_at_all_to_break_at";
+    show(
+      <ItemList
+        items={[
+          item("1", {
+            state: "pr_open",
+            branch: long,
+            parent: { itemId: null, branch: `${long}_base` },
+            subject: { kind: "branch", branch: `${long}_subject` },
+          }),
+        ]}
+      />,
+    );
+    const fact = screen.getByText(long);
+    expect(fact.className).toContain("break-all");
+    expect(fact.parentElement?.className).toContain("min-w-0");
+    expect(screen.getByText(`${long}_base`).className).toContain("break-all");
+    expect(screen.getByText(`${long}_subject`).className).toContain("break-all");
+  });
+
   it("renders a branch subject and the other issues of an issue", () => {
     show(
       <ItemList
