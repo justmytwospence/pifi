@@ -23,6 +23,7 @@ import {
   type Receipt,
   SESSION_SPAWN_FEATURE,
   WORKSPACE_PUSH_FEATURE,
+  WORKSPACE_REBASE_FEATURE,
 } from "@pifi/protocol";
 import { AdapterCatalog } from "./adapters.js";
 import { AgentBroker } from "./agent-broker.js";
@@ -252,6 +253,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         CHECKOUT_PROVISION_FEATURE,
         MEDIA_FEATURE,
         WORKSPACE_PUSH_FEATURE,
+        WORKSPACE_REBASE_FEATURE,
         PROJECT_SETTINGS_FEATURE,
         SESSION_SPAWN_FEATURE,
         GIT_CONFLICTS_FEATURE,

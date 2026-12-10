@@ -41,6 +41,7 @@ import {
   type TermCoordinatorMsg,
   type TermServerToViewer,
   WORKSPACE_PUSH_FEATURE,
+  WORKSPACE_REBASE_FEATURE,
 } from "@pifi/protocol";
 import WebSocket from "ws";
 import { checkoutCommandType } from "./checkout-provision.js";
@@ -71,6 +72,7 @@ const HOST_FEATURES: readonly string[] = [
   SESSION_SPAWN_FEATURE,
   GIT_CONFLICTS_FEATURE,
   WORKSPACE_PUSH_FEATURE,
+  WORKSPACE_REBASE_FEATURE,
 ];
 
 export interface AgentRequestOptions {

@@ -52,6 +52,7 @@ import {
   validateContribution,
   validateContributionCard,
   WORKSPACE_PUSH_FEATURE,
+  WORKSPACE_REBASE_FEATURE,
   Workspace,
 } from "@pifi/protocol";
 import type { Logger } from "pino";
@@ -130,6 +131,8 @@ interface Conn {
   gitConflicts?: boolean;
   /** The host answers `workspace.push`. */
   push?: boolean;
+  /** The host answers `workspace.rebase`, `workspace.restore` and a leased push. */
+  rebase?: boolean;
 }
 
 export type AgentRequestHandler = (
@@ -316,6 +319,11 @@ export class HostHub {
   /** The host is connected and pushes worktree branches (`workspace.push`). */
   supportsPush(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.push === true;
+  }
+
+  /** The host is connected and rebases and restores worktree branches (`workspace.rebase`). */
+  supportsRebase(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.rebase === true;
   }
 
   connectedHostIds(): string[] {
@@ -532,7 +540,12 @@ export class HostHub {
     if (command.type === "media.read") return conn.media;
     if (command.type === "session.fork") return conn.sessionSpawn === true;
     if (command.type === "workspace.conflicts") return conn.gitConflicts === true;
-    if (command.type === "workspace.push") return conn.push === true;
+    if (command.type === "workspace.push") {
+      return command.lease === undefined ? conn.push === true : conn.rebase === true;
+    }
+    if (command.type === "workspace.rebase" || command.type === "workspace.restore") {
+      return conn.rebase === true;
+    }
     if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
@@ -717,6 +730,7 @@ export class HostHub {
       sessionSpawn: hello.features?.includes(SESSION_SPAWN_FEATURE) === true,
       gitConflicts: hello.features?.includes(GIT_CONFLICTS_FEATURE) === true,
       push: hello.features?.includes(WORKSPACE_PUSH_FEATURE) === true,
+      rebase: hello.features?.includes(WORKSPACE_REBASE_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");

@@ -9,6 +9,16 @@ describe("queueKey", () => {
     );
   });
 
+  it("serializes rebase and restore with the push of the same worktree", () => {
+    const path = "/r/.worktrees/a";
+    expect(queueKey({ type: "workspace.rebase", path, branch: "a", onto: "main" })).toBe(
+      `push:${path}`,
+    );
+    expect(queueKey({ type: "workspace.restore", path, branch: "a", to: "a".repeat(40) })).toBe(
+      `push:${path}`,
+    );
+  });
+
   it("runs image reads without a queue", () => {
     expect(queueKey({ type: "media.read", sha256: "a".repeat(64) })).toBeNull();
   });

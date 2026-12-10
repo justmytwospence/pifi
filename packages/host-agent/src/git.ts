@@ -20,6 +20,7 @@ import {
   type LogResult,
   type PathsResult,
   PiFiError,
+  type WorkspaceRebaseResult,
   WorktreeDir,
 } from "@pifi/protocol";
 import { spawnShell, tailBytes } from "./checks.js";
@@ -1448,11 +1449,14 @@ export async function predictConflicts(
 
 /**
  * Push a worktree's branch to `origin` with the host's own git credentials, setting it as the
- * upstream. Never forced: a non-fast-forward push fails. The worktree must be on `branch` and clean.
+ * upstream. Never forced: a non-fast-forward push fails, unless `lease` names the remote head the
+ * push may replace (`--force-with-lease`, never a plain force). The worktree must be on `branch`
+ * and clean.
  */
 export async function pushBranch(
   path: string,
   branch: string,
+  lease?: string,
 ): Promise<{ head: string; branch: string }> {
   await validateBranch(branch);
   const current = (await runGit(path, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
@@ -1465,12 +1469,15 @@ export async function pushBranch(
   }
   const pushed = await runGit(
     path,
-    ["push", "--porcelain", "--set-upstream", "origin", `HEAD:refs/heads/${branch}`],
-    {
-      timeoutMs: 120_000,
-      allowFail: true,
-      env: { GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" },
-    },
+    [
+      "push",
+      "--porcelain",
+      ...(lease ? [`--force-with-lease=refs/heads/${branch}:${lease}`] : []),
+      "--set-upstream",
+      "origin",
+      `HEAD:refs/heads/${branch}`,
+    ],
+    { timeoutMs: 120_000, allowFail: true, env: await networkEnv(path) },
   );
   if (pushed.code !== 0) {
     const line =
@@ -1483,4 +1490,133 @@ export async function pushBranch(
   }
   const head = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
   return { head, branch };
+}
+
+async function requireOnBranch(path: string, branch: string): Promise<void> {
+  const current = (await runGit(path, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+  if (current !== branch) {
+    throw new PiFiError("conflict", `The worktree is on ${current}, not ${branch}`);
+  }
+}
+
+async function resolveCommit(path: string, rev: string): Promise<string | null> {
+  if (rev.startsWith("-")) return null;
+  const res = await runGit(path, ["rev-parse", "--verify", "-q", `${rev}^{commit}`], {
+    allowFail: true,
+  });
+  const sha = res.stdout.trim();
+  return res.code === 0 && sha ? sha : null;
+}
+
+async function isAncestor(path: string, ancestor: string, descendant: string): Promise<boolean> {
+  const res = await runGit(path, ["merge-base", "--is-ancestor", ancestor, descendant], {
+    allowFail: true,
+  });
+  return res.code === 0;
+}
+
+/**
+ * Bring a clean worktree's branch up to date with `origin/<onto>`: fetch, fast-forward to the
+ * remote branch when it only moved ahead, then rebase. `upstream` is the base commit the branch
+ * was last built on, for a base that was itself rewritten (`git rebase --onto`). A conflict aborts
+ * and leaves the branch as it was.
+ */
+export async function rebaseBranch(
+  path: string,
+  branch: string,
+  onto: string,
+  upstream?: string,
+): Promise<WorkspaceRebaseResult> {
+  await validateBranch(branch);
+  await validateBranch(onto);
+  await requireOnBranch(path, branch);
+  const before = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
+  const status = await runGit(path, ["status", "--porcelain"]);
+  if (status.stdout.trim()) {
+    return {
+      status: "dirty",
+      before,
+      head: before,
+      base: null,
+      remote: null,
+      files: [],
+      landed: false,
+    };
+  }
+  const fetchEnv = await networkEnv(path);
+  await runGit(path, ["fetch", "origin", "--", onto], { timeoutMs: 120_000, env: fetchEnv });
+  // A branch that was never pushed has no remote ref.
+  await runGit(path, ["fetch", "origin", "--", branch], {
+    timeoutMs: 120_000,
+    allowFail: true,
+    env: fetchEnv,
+  });
+  const remote = await resolveCommit(path, `refs/remotes/origin/${onto}`);
+  if (!remote) throw new PiFiError("conflict", `Base ${onto} is not on origin`);
+  // The base the branch follows is the one it was built on (resolveBaseRef): the remote one, or
+  // the local branch when that has commits the remote lacks and the work stands on them.
+  const baseRef = await resolveBaseRef(path, onto, "HEAD");
+  const base = (baseRef ? await resolveCommit(path, baseRef) : null) ?? remote;
+  const result = { before, base, remote, files: [] as string[] };
+
+  const remoteBranch = await resolveCommit(path, `refs/remotes/origin/${branch}`);
+  if (remoteBranch && remoteBranch !== before) {
+    if (await isAncestor(path, "HEAD", remoteBranch)) {
+      await runGit(path, ["merge", "--ff-only", remoteBranch]);
+    } else if (!(await isAncestor(path, remoteBranch, "HEAD"))) {
+      return { ...result, status: "diverged", head: before, landed: false };
+    }
+  }
+
+  const landed = async (): Promise<boolean> => {
+    const cherry = await runGit(path, ["cherry", base, "HEAD"]);
+    return !cherry.stdout.split("\n").some((l) => l.startsWith("+"));
+  };
+  const current = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
+  if (await isAncestor(path, base, "HEAD")) {
+    return { ...result, status: "current", head: current, landed: await landed() };
+  }
+
+  const upstreamSha = upstream ? await resolveCommit(path, upstream) : null;
+  const args =
+    upstreamSha && (await isAncestor(path, upstreamSha, "HEAD"))
+      ? ["rebase", "--onto", base, upstreamSha]
+      : ["rebase", base];
+  const rebased = await runGit(path, args, {
+    allowFail: true,
+    timeoutMs: 300_000,
+    env: { GIT_EDITOR: "true" },
+  });
+  if (rebased.code !== 0) {
+    const files = (
+      await runGit(path, ["diff", "--name-only", "--diff-filter=U"], { allowFail: true })
+    ).stdout
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 200);
+    await runGit(path, ["rebase", "--abort"], { allowFail: true });
+    return { ...result, status: "conflict", head: before, files, landed: false };
+  }
+  const head = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
+  return { ...result, status: "rebased", head, landed: await landed() };
+}
+
+/**
+ * Put a worktree's branch back on a commit it was on before (undo a rebase): aborts any rebase in
+ * progress, then hard-resets. The worktree must be on `branch`.
+ */
+export async function restoreBranch(
+  path: string,
+  branch: string,
+  to: string,
+): Promise<{ head: string }> {
+  await validateBranch(branch);
+  await requireOnBranch(path, branch);
+  await runGit(path, ["rebase", "--abort"], { allowFail: true });
+  if (!(await resolveCommit(path, to))) {
+    throw new PiFiError("conflict", `Commit ${to.slice(0, 8)} is not in this repository`);
+  }
+  await runGit(path, ["reset", "--hard", to]);
+  return { head: (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim() };
 }

@@ -29,6 +29,8 @@ import {
   pathsWorkspace,
   predictConflicts,
   prepareTrackingBranch,
+  pushBranch,
+  rebaseBranch,
   removeWorktree,
   runGit,
   runSetup,
@@ -1086,6 +1088,30 @@ describe("network git", () => {
     const used = lines(ssh.log).filter((l) => l !== String(Number(l)));
     expect(used[0]).toContain("-i deploy-key");
     expect(used[0]).toContain("ConnectTimeout=5");
+  });
+
+  it("pushes and updates a branch through the repository's own ssh command", async () => {
+    delete process.env.GIT_SSH_COMMAND;
+    const remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    const r = repo();
+    git(r.path, ["push", "-q", remote, "main"]);
+    git(r.path, ["remote", "add", "origin", `ssh://example.invalid${remote}`]);
+    git(r.path, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    const ssh = fakeSsh(
+      'echo "$@" >> "$(dirname "$0")/log"\nfor last; do :; done\nexec sh -c "$last"',
+    );
+    git(r.path, ["config", "core.sshCommand", `${ssh.script} -i deploy-key`]);
+    git(r.path, ["checkout", "-q", "-b", "work"]);
+    writeFileSync(join(r.path, "w.txt"), "w\n");
+    git(r.path, ["add", "w.txt"]);
+    git(r.path, ["commit", "-q", "-m", "feat: w"]);
+    const pushed = await pushBranch(r.path, "work");
+    expect(git(remote, ["rev-parse", "refs/heads/work"]).trim()).toBe(pushed.head);
+    expect((await rebaseBranch(r.path, "work", "main")).status).toBe("current");
+    const used = lines(ssh.log).filter((l) => l !== String(Number(l)));
+    expect(used.length).toBeGreaterThanOrEqual(2);
+    for (const l of used) expect(l).toContain("-i deploy-key");
   });
 
   it("fetches a new branch's base only when origin has it and answered", async () => {
