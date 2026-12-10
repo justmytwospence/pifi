@@ -100,7 +100,7 @@ Details: [docs/auth.md](docs/auth.md) and the [privilege model](docs/deployment.
 
 ## Status
 
-PiFi is young and moving quickly. It is tested against Pi `>=1.4.0 <1.9.0` ([compatibility](docs/compatibility.md)), runs on macOS and Linux hosts, and is MIT licensed. What has and has not been verified is in [the acceptance report](docs/acceptance-report.md).
+PiFi is young and moving quickly. It is tested against Pi `>=1.4.0 <1.10.0` ([compatibility](docs/compatibility.md)), runs on macOS and Linux hosts, and is MIT licensed. What has and has not been verified is in [the acceptance report](docs/acceptance-report.md).
 
 ## Developing Pi plugins for PiFi
 

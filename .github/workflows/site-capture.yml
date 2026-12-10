@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
       # The demo drives real Pi against a scripted model.
-      - run: npm install -g @earendil-works/pi-coding-agent@1.8.0
+      - run: npm install -g @earendil-works/pi-coding-agent@1.9.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - uses: pnpm/action-setup@v4
