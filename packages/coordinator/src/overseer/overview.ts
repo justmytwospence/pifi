@@ -6,6 +6,7 @@ import { getService } from "../services.js";
 const MAX_SESSIONS = 200;
 const MAX_TASKS = 200;
 const MAX_ATTENTION = 100;
+const MAX_DECISIONS = 30;
 
 /** PiFi's own record across every project (or one), for the Desk. Reads only. */
 export function buildOverview(ctx: CoordinatorContext, args: ReadOverview): Overview {
@@ -80,6 +81,11 @@ export function buildOverview(ctx: CoordinatorContext, args: ReadOverview): Over
       conflicts: o.conflicts ?? null,
     })),
     activity: args.projectId ? undefined : getService(ctx, "automationEngine")?.overviewBlock(),
+    decisions: getService(ctx, "decisions")
+      ?.open()
+      .filter((d) => inProject(d.projectId))
+      .slice(0, MAX_DECISIONS)
+      .map((d) => ({ id: d.id, title: d.title, link: `/attention?decision=${d.id}` })),
     generatedAt: store.nowIso(),
   };
 }
@@ -98,6 +104,10 @@ export function overviewSummary(o: Overview): string {
       const link = a.sessionId ? `/code/${a.sessionId}` : a.taskId ? `/tasks/${a.taskId}` : "";
       lines.push(`- ${a.reason}: ${a.summary}${link ? ` (${link})` : ""}`);
     }
+  }
+  if (o.decisions?.length) {
+    lines.push("Waiting for Spencer's decision:");
+    for (const d of o.decisions) lines.push(`- ${d.title}${d.link ? ` (${d.link})` : ""}`);
   }
   const overlaps = o.overlaps.filter((x) => x.conflicts?.length !== 0);
   if (overlaps.length) {

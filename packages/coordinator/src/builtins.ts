@@ -17,6 +17,7 @@ import { AutomationEngine } from "./automations/work/engine.js";
 import { CacheAlertService } from "./cache-alerts.js";
 import { CheckoutProvisionService } from "./checkout-provision.js";
 import type { CoordinatorContext } from "./context.js";
+import { DecisionService } from "./decisions/service.js";
 import { GitHubService } from "./github.js";
 import { parse } from "./http.js";
 import { IssueWorkService } from "./issue-work.js";
@@ -32,6 +33,7 @@ import { ProjectCatalog, type RepositoryProvider } from "./project-catalog.js";
 import { type PushSender, PushService } from "./push.js";
 import { RepositoryIssuesService } from "./repository-issues.js";
 import { registerAutomationRoutes } from "./routes/automations.js";
+import { registerDecisionRoutes } from "./routes/decisions.js";
 import { registerFamilyRoutes } from "./routes/families.js";
 import { registerIssueRoutes } from "./routes/issues.js";
 import { registerOverlapRoutes } from "./routes/overlaps.js";
@@ -244,6 +246,7 @@ export function installBuiltins(
     automations,
     scheduler,
     automationEngine,
+    decisions: new DecisionService(ctx),
     push,
     notifications,
     catalog,
@@ -264,6 +267,7 @@ export function installBuiltins(
   registerFamilyRoutes(app, ctx);
   registerOverseerRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
+  registerDecisionRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   return {
     services,

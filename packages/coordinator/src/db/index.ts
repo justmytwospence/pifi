@@ -29,6 +29,7 @@ import { sql as pushFeatures } from "./migrations/027_push_features.js";
 import { sql as ledger } from "./migrations/028_ledger.js";
 import { sql as sessionSubscriptions } from "./migrations/029_session_subscriptions.js";
 import { sql as automationItems } from "./migrations/030_automation_items.js";
+import { sql as decisionRequests } from "./migrations/031_decision_requests.js";
 
 export interface Migration {
   version: number;
@@ -68,6 +69,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 28, name: "028_ledger", sql: ledger },
   { version: 29, name: "029_session_subscriptions", sql: sessionSubscriptions },
   { version: 30, name: "030_automation_items", sql: automationItems },
+  { version: 31, name: "031_decision_requests", sql: decisionRequests },
 ];
 export const LATEST_MIGRATION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 

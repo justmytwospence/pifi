@@ -8,6 +8,7 @@ import type { AutomationEngine } from "./automations/work/engine.js";
 import type { CacheAlertService } from "./cache-alerts.js";
 import type { CheckoutProvisionService } from "./checkout-provision.js";
 import type { CoordinatorContext } from "./context.js";
+import type { DecisionService } from "./decisions/service.js";
 import type { GitHubService } from "./github.js";
 import type { IssueWorkService } from "./issue-work.js";
 import type { OverlapService } from "./overlaps.js";
@@ -35,6 +36,7 @@ export interface BuiltinServices {
   automations: AutomationService;
   scheduler: Scheduler;
   automationEngine: AutomationEngine;
+  decisions: DecisionService;
   push: PushService;
   notifications: NotificationReconciler;
   catalog: ProjectCatalog;

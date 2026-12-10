@@ -213,6 +213,11 @@ export const Overview = z.object({
         .max(30),
     })
     .optional(),
+  /** Open decision requests (absent for one project, or from older coordinators). */
+  decisions: z
+    .array(z.object({ id: z.string(), title: z.string(), link: z.string().nullable() }))
+    .max(30)
+    .optional(),
   generatedAt: z.string(),
 });
 export type Overview = z.infer<typeof Overview>;

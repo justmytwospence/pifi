@@ -8,6 +8,7 @@ export * from "./branches.js";
 export * from "./catalog.js";
 export * from "./client-wire.js";
 export * from "./contributions.js";
+export * from "./decisions.js";
 export * from "./entities.js";
 export * from "./errors.js";
 export * from "./events.js";

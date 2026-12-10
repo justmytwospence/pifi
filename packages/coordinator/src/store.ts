@@ -7,6 +7,7 @@ import {
   type AutomationItem,
   type Checkout,
   type Client,
+  type DecisionRequest,
   type Device,
   type EventData,
   EventDataSchemas,
@@ -255,6 +256,7 @@ export class Store {
   readonly automations: JsonRepo<Automation>;
   readonly occurrences: JsonRepo<Occurrence>;
   readonly automationItems: JsonRepo<AutomationItem>;
+  readonly decisions: JsonRepo<DecisionRequest>;
   readonly attention: JsonRepo<AttentionItem>;
 
   private depth = 0;
@@ -365,6 +367,19 @@ export class Store {
         revision: (i) => i.revision,
       },
       { created_at: (i) => i.createdAt },
+    );
+    this.decisions = new JsonRepo<DecisionRequest>(
+      st,
+      "decision_requests",
+      "Decision",
+      {
+        requester_kind: (d) => d.requester.kind,
+        requester_id: (d) => d.requester.id,
+        project_id: (d) => d.projectId,
+        state: (d) => d.state,
+        updated_at: (d) => d.updatedAt,
+      },
+      { created_at: (d) => d.createdAt },
     );
     this.tasks = new JsonRepo<Task>(
       st,

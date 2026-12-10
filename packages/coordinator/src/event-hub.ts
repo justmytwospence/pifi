@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import type {
   AttentionItem,
   CompletedUsageWatermark,
+  DecisionRequest,
   EventEnvelope,
   ProjectSettingsManifest,
   Run,
@@ -55,6 +56,8 @@ export interface CoordinatorEventMap {
   /** A durable inbox job committed; wake delivery without recapturing task state. */
   "messages.pending": [];
   "attention.raised": [AttentionItem];
+  /** A decision request was answered (not snoozed); its requester reacts. */
+  "decision.answered": [DecisionRequest];
   "attention.resolved": [AttentionItem];
   "device.revoked": [{ deviceId: string }];
   /** Presence (a client report, a host's input, or the away setting) changed. */
