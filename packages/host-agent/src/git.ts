@@ -1450,13 +1450,16 @@ export async function predictConflicts(
 /**
  * Push a worktree's branch to `origin` with the host's own git credentials, setting it as the
  * upstream. Never forced: a non-fast-forward push fails, unless `lease` names the remote head the
- * push may replace (`--force-with-lease`, never a plain force). The worktree must be on `branch`
- * and clean.
+ * push may replace (`--force-with-lease`, never a plain force). With `absent` (a new branch's
+ * first publish) the remote must not have the branch, so an existing one is never extended;
+ * a remote branch already at HEAD (a retry after a lost result) counts as pushed. The worktree
+ * must be on `branch` and clean.
  */
 export async function pushBranch(
   path: string,
   branch: string,
   lease?: string,
+  absent?: boolean,
 ): Promise<{ head: string; branch: string }> {
   await validateBranch(branch);
   const current = (await runGit(path, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
@@ -1467,19 +1470,49 @@ export async function pushBranch(
   if (status.stdout.trim()) {
     throw new PiFiError("conflict", "The worktree has uncommitted changes");
   }
+  const env = await networkEnv(path);
+  const expectAbsent = absent === true && !lease;
+  if (expectAbsent) {
+    const listed = await runGit(path, ["ls-remote", "origin", "--", `refs/heads/${branch}`], {
+      timeoutMs: 120_000,
+      allowFail: true,
+      env,
+    });
+    const remoteSha = listed.code === 0 ? (listed.stdout.trim().split(/\s/)[0] ?? "") : "";
+    if (remoteSha) {
+      const head = (await runGit(path, ["rev-parse", "HEAD"])).stdout.trim();
+      if (remoteSha !== head) {
+        throw new PiFiError("conflict", `Branch ${branch} already exists on the remote`);
+      }
+      // Already published (a retry): record the upstream as the push would have.
+      await runGit(
+        path,
+        ["fetch", "origin", "--", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
+        { timeoutMs: 120_000, allowFail: true, env },
+      );
+      await runGit(path, ["branch", `--set-upstream-to=origin/${branch}`, branch], {
+        allowFail: true,
+      });
+      return { head, branch };
+    }
+  }
   const pushed = await runGit(
     path,
     [
       "push",
       "--porcelain",
       ...(lease ? [`--force-with-lease=refs/heads/${branch}:${lease}`] : []),
+      ...(expectAbsent ? [`--force-with-lease=refs/heads/${branch}:`] : []),
       "--set-upstream",
       "origin",
       `HEAD:refs/heads/${branch}`,
     ],
-    { timeoutMs: 120_000, allowFail: true, env: await networkEnv(path) },
+    { timeoutMs: 120_000, allowFail: true, env },
   );
   if (pushed.code !== 0) {
+    if (expectAbsent && /stale info/i.test(pushed.stderr + pushed.stdout)) {
+      throw new PiFiError("conflict", `Branch ${branch} already exists on the remote`);
+    }
     const line =
       pushed.stderr
         .split("\n")

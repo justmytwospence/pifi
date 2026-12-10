@@ -581,7 +581,7 @@ export class CommandRouter {
         await prepareTrackingBranch(c.checkoutPath, c.branch, c.strict);
         return { ok: true };
       case "workspace.push":
-        return pushBranch(c.path, c.branch, c.lease);
+        return pushBranch(c.path, c.branch, c.lease, c.absent);
       case "workspace.rebase":
         return rebaseBranch(c.path, c.branch, c.onto, c.upstream);
       case "workspace.restore":

@@ -69,4 +69,44 @@ describe("pushBranch", () => {
     );
     expect(git(origin, ["rev-parse", "refs/heads/7-fix"])).toBe(remoteHead);
   });
+
+  it("never extends an existing remote branch on a first publish", async () => {
+    // The remote has `release` with other commits; a local `release` is ahead of it.
+    git(repo.path, ["checkout", "-q", "-b", "release", "main"]);
+    writeFileSync(join(repo.path, "r.txt"), "r\n");
+    git(repo.path, ["add", "r.txt"]);
+    git(repo.path, ["commit", "-q", "-m", "feat: r"]);
+    git(repo.path, ["push", "-q", "origin", "release"]);
+    const remoteHead = git(origin, ["rev-parse", "refs/heads/release"]);
+    writeFileSync(join(repo.path, "agent.txt"), "agent\n");
+    git(repo.path, ["add", "agent.txt"]);
+    git(repo.path, ["commit", "-q", "-m", "feat: agent"]);
+    await expect(pushBranch(repo.path, "release", undefined, true)).rejects.toSatisfy(
+      (e: unknown) =>
+        e instanceof PiFiError && e.code === "conflict" && /already exists/.test(e.message),
+    );
+    expect(git(origin, ["rev-parse", "refs/heads/release"])).toBe(remoteHead);
+  });
+
+  it("publishes a new branch expecting it absent, idempotently", async () => {
+    const head = git(repo.path, ["rev-parse", "HEAD"]);
+    expect(await pushBranch(repo.path, "7-fix", undefined, true)).toEqual({
+      head,
+      branch: "7-fix",
+    });
+    expect(git(origin, ["rev-parse", "refs/heads/7-fix"])).toBe(head);
+    // A retry after a lost result: the remote already has this head.
+    expect(await pushBranch(repo.path, "7-fix", undefined, true)).toEqual({
+      head,
+      branch: "7-fix",
+    });
+    expect(git(repo.path, ["rev-parse", "--abbrev-ref", "7-fix@{upstream}"])).toBe("origin/7-fix");
+    // Later pushes, without `absent`, still fast-forward.
+    writeFileSync(join(repo.path, "b.txt"), "b\n");
+    git(repo.path, ["add", "b.txt"]);
+    git(repo.path, ["commit", "-q", "-m", "feat: b"]);
+    const next = git(repo.path, ["rev-parse", "HEAD"]);
+    await pushBranch(repo.path, "7-fix");
+    expect(git(origin, ["rev-parse", "refs/heads/7-fix"])).toBe(next);
+  });
 });
