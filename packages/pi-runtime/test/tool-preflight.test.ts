@@ -148,7 +148,7 @@ describe("receipt preflight hook-to-execute handoff", () => {
     "replays tool %i before stale policy evaluation, using only its recorded result",
     async (index) => {
       const f = fixture();
-      expect(f.tools).toHaveLength(6); // receipt.peek is hidden, not a registered tool.
+      expect(f.tools).toHaveLength(7); // receipt.peek is hidden, not a registered tool.
       await receipt(f, index);
       const peek = f.requests("receipt.peek")[0];
       expect(peek).toMatchObject({

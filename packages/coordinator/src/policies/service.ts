@@ -38,6 +38,7 @@ import {
   SendAgentMessage,
   type Session,
   SpawnAgentSession,
+  StopAgentSession,
   type Task,
   UpdatePolicyRuleRequest,
   UpdatePolicySettingsRequest,
@@ -642,6 +643,9 @@ export class PolicyService {
             break;
           case "session.spawn":
             normalized = parse(SpawnAgentSession, frame.args);
+            break;
+          case "session.stop":
+            normalized = parse(StopAgentSession, frame.args);
             break;
           case "message.send":
             normalized = parse(SendAgentMessage, frame.args);

@@ -101,6 +101,7 @@ export const PolicyVerdict = z.enum(["ALLOW", "ASK", "DENY"]);
 export const PolicyRequestAction = z.enum([
   "task.create",
   "session.spawn",
+  "session.stop",
   "message.send",
   "inbox.read",
   "peers.read",

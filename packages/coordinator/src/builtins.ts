@@ -9,7 +9,7 @@ import type { FastifyInstance } from "fastify";
 import { createMessageDeliveryTransport, MessageService } from "./agents/messages.js";
 import { AgentService } from "./agents/service.js";
 import { SessionOutcomeService, subscribeToSession } from "./agents/session-outcomes.js";
-import { spawnSession } from "./agents/spawn.js";
+import { spawnSession, stopStartedSession } from "./agents/spawn.js";
 import { NotificationReconciler } from "./attention/notifications.js";
 import { Scheduler } from "./automations/scheduler.js";
 import { AutomationService } from "./automations/service.js";
@@ -155,6 +155,7 @@ export function installBuiltins(
       }),
     bindPolicyBoundary: (owner, boundary) => policies.bindBoundary(owner, boundary),
     spawn: (caller, args, causal) => spawnSession(ctx, caller, args, causal),
+    stopStarted: (caller, args) => stopStartedSession(ctx, caller, args),
     replyReturn: {
       supported: (hostId) => ctx.hostHub.supportsSessionSpawn(hostId),
       subscribe: (input) => subscribeToSession(ctx.store, input),

@@ -1,12 +1,17 @@
+import { randomUUID } from "node:crypto";
 import {
   isLiveRuntime,
   PiFiError,
   type Session,
   type SpawnAgentSession,
+  type StopAgentSession,
   titleFrom,
 } from "@pifi/protocol";
 import { startSessionOnBranch } from "../branches.js";
 import type { CoordinatorContext } from "../context.js";
+import { requireService } from "../services.js";
+import { archiveSession, stopSession } from "../sessions/control.js";
+import { messageSenderTitle } from "./messages.js";
 
 /** Live sessions one session may have started at once. */
 export const MAX_LIVE_CHILDREN = 6;
@@ -139,4 +144,50 @@ export function spawnSession(
     },
     subscriptionId: row.id,
   };
+}
+
+const busy = (s: Session | undefined) => s?.runtime === "running" || s?.runtime === "waiting_input";
+
+/**
+ * `pifi_stop_session`: end the current turn of a session the caller started (it stays and can be
+ * messaged again), or close it (also archive it; its worktree and branch stay). The host is asked
+ * after the receipt commits; a failure comes back as an inbox notice, and whoever waits on the
+ * session's reply hears that the turn was interrupted or that it ended.
+ */
+export function stopStartedSession(
+  ctx: CoordinatorContext,
+  caller: Session,
+  args: StopAgentSession,
+): { ok: true; sessionId: string; action: StopAgentSession["action"]; status: "started" } {
+  const { store } = ctx;
+  const target = store.sessions.require(args.sessionId);
+  if (target.startedBy?.kind !== "session" || target.startedBy.sessionId !== caller.id) {
+    throw new PiFiError("forbidden", "You can only stop sessions you started.");
+  }
+  if (target.archivedAt) throw new PiFiError("conflict", "That session is already closed.");
+  const run = async () => {
+    if (busy(store.sessions.get(target.id))) await stopSession(ctx, target.id);
+    if (args.action !== "close") return;
+    // The abort settles asynchronously; an archive is refused while the turn is still ending.
+    for (let i = 0; i < 60 && busy(store.sessions.get(target.id)); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    await archiveSession(ctx, target.id);
+  };
+  store.afterCommit(() => {
+    run().catch((err: unknown) => {
+      const messages = requireService(ctx, "messages");
+      const text = `[PiFi action result] Could not ${args.action} ${messageSenderTitle(target.title)} (${target.id}): ${err instanceof Error ? err.message : String(err)}`;
+      messages.captureCompletion({
+        id: `act_${randomUUID().replace(/-/g, "")}`,
+        senderSessionId: null,
+        recipientSessionId: caller.id,
+        body: { type: "session.stop", sessionId: target.id, action: args.action, ok: false },
+        text,
+        createdAt: store.nowIso(),
+      });
+      messages.wake();
+    });
+  });
+  return { ok: true, sessionId: target.id, action: args.action, status: "started" };
 }

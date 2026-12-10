@@ -3,6 +3,7 @@ import { type AgentBindingIdentity, type AgentChannel, channelError } from "./ag
 export type AgentToolMethod =
   | "task.create"
   | "session.spawn"
+  | "session.stop"
   | "message.send"
   | "inbox.read"
   | "peers.read"

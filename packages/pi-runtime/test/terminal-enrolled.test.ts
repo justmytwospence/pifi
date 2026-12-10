@@ -120,6 +120,7 @@ describe("enrolled terminal extension", () => {
       "pifi_peers",
       "pifi_read_session",
       "pifi_start_session",
+      "pifi_stop_session",
     ]);
     expect(pi.on.mock.calls.some(([name]) => name === "tool_call")).toBe(false);
     const ctx = fakeCtx();

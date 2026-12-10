@@ -274,6 +274,22 @@ export function registerAgentTools(
         additionalProperties: false,
       },
     },
+    {
+      name: "pifi_stop_session",
+      label: "Stop a PiFi session",
+      method: "session.stop" as const,
+      description:
+        "Stop a session you started with pifi_start_session. action=interrupt ends its current turn; it stays and you can message it again. action=close also archives it (its worktree and branch stay). If you are waiting on its reply, you get a notice that the turn was interrupted or the session ended.",
+      parameters: {
+        type: "object",
+        properties: {
+          sessionId: id,
+          action: { type: "string", enum: ["interrupt", "close"], default: "interrupt" },
+        },
+        required: ["sessionId"],
+        additionalProperties: false,
+      },
+    },
   ];
   const inbox = worker.find((d) => d.name === "pifi_inbox")!;
   const readSession = worker.find((d) => d.name === "pifi_read_session")!;

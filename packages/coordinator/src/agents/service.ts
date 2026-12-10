@@ -23,6 +23,7 @@ import {
   SendAgentMessage,
   type Session,
   SpawnAgentSession,
+  StopAgentSession,
   type TimeReport,
   titleFrom,
 } from "@pifi/protocol";
@@ -39,6 +40,7 @@ import { readSessionExcerpt } from "./session-read.js";
 type ToolMethod =
   | "task.create"
   | "session.spawn"
+  | "session.stop"
   | "message.send"
   | "inbox.read"
   | "peers.read"
@@ -51,6 +53,7 @@ type ToolMethod =
 const WORKER_METHODS = new Set<ToolMethod>([
   "task.create",
   "session.spawn",
+  "session.stop",
   "message.send",
   "inbox.read",
   "peers.read",
@@ -149,6 +152,8 @@ export interface AgentServiceOptions {
     args: SpawnAgentSession,
     causal: { chainId: string | null; depth: number },
   ) => unknown;
+  /** `pifi_stop_session`: interrupt or close a session the caller started. */
+  stopStarted?: (caller: Session, args: StopAgentSession) => unknown;
   /** Reply return for awaited messages. */
   replyReturn?: {
     supported(hostId: string): boolean;
@@ -554,6 +559,8 @@ export class AgentService {
         return parse(CreateAgentTask, args);
       case "session.spawn":
         return parse(SpawnAgentSession, args);
+      case "session.stop":
+        return parse(StopAgentSession, args);
       case "message.send":
         return parse(SendAgentMessage, args);
       case "inbox.read":
@@ -772,6 +779,12 @@ export class AgentService {
       if (method === "overview.read") return this.options.overseer.overview(args as ReadOverview);
       if (method === "time.read") return this.options.overseer.time(args as ReadTime);
       return this.options.overseer.act(caller, toolCallId, args as OverseerAction);
+    }
+    if (method === "session.stop") {
+      if (!this.options.stopStarted) {
+        throw new PiFiError("unsupported_capability", "Stopping sessions is not installed");
+      }
+      return this.options.stopStarted(caller, args as StopAgentSession);
     }
     if (method === "session.read") {
       const { sessionId } = args as ReadAgentSession;

@@ -13,6 +13,7 @@ export const AgentMethod = z.enum([
   "session.bind",
   "task.create",
   "session.spawn",
+  "session.stop",
   "message.send",
   "inbox.read",
   "peers.read",
@@ -30,6 +31,7 @@ export type AgentMethod = z.infer<typeof AgentMethod>;
 const AgentToolMethod = z.enum([
   "task.create",
   "session.spawn",
+  "session.stop",
   "message.send",
   "inbox.read",
   "peers.read",
@@ -76,6 +78,15 @@ export const SpawnAgentSession = z
   })
   .strict();
 export type SpawnAgentSession = z.infer<typeof SpawnAgentSession>;
+/** `pifi_stop_session`: interrupt the turn of a session the caller started, or close it. */
+export const StopAgentSession = z
+  .object({
+    sessionId: Id,
+    /** interrupt: end its current turn (it stays, and can be messaged). close: also archive it. */
+    action: z.enum(["interrupt", "close"]).default("interrupt"),
+  })
+  .strict();
+export type StopAgentSession = z.infer<typeof StopAgentSession>;
 export const SendAgentMessage = z.object({
   sessionId: Id,
   body: z.string().min(1).max(16000),

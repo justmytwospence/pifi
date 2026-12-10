@@ -32,6 +32,7 @@ function registeredTools(mode: "rpc" | "terminal") {
     "pifi_peers",
     "pifi_read_session",
     "pifi_start_session",
+    "pifi_stop_session",
   ]);
   for (const tool of tools) {
     expect(tool.execute).toHaveLength(5);
@@ -100,6 +101,19 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
         },
       },
       required: ["branch", "prompt"],
+      additionalProperties: false,
+    });
+  });
+
+  it("stops only a named session, interrupting by default", () => {
+    const schemas = registeredTools(mode);
+    expect(schemas.pifi_stop_session).toEqual({
+      type: "object",
+      properties: {
+        sessionId: boundedId,
+        action: { type: "string", enum: ["interrupt", "close"], default: "interrupt" },
+      },
+      required: ["sessionId"],
       additionalProperties: false,
     });
   });

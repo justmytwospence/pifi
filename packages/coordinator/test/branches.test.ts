@@ -1,7 +1,7 @@
 // @module-tag slow
 import type { HostCommand } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { spawnSession } from "../src/agents/spawn.js";
+import { spawnSession, stopStartedSession } from "../src/agents/spawn.js";
 import { openBranch, startSessionOnBranch } from "../src/branches.js";
 import { refreshCheckoutWorkspaces } from "../src/workspaces.js";
 import { enrollHost, FakeHost, until } from "./helpers.js";
@@ -554,5 +554,34 @@ describe("pifi_start_session", () => {
       model: "gpt-x",
       thinking: "low",
     });
+  });
+
+  it("lets a session interrupt or close the sessions it started, and no others", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const { session } = spawnSession(h.t.c.ctx, caller, args("feat/stop"), {
+      chainId: null,
+      depth: -1,
+    });
+    await until(() => commandsOf(h.host, "session.start").length === 2);
+    const child = () => store().sessions.require(session.id);
+    // Not its own: refused, and nothing reaches the host.
+    expect(() =>
+      stopStartedSession(h.t.c.ctx, child(), { sessionId: caller.id, action: "close" }),
+    ).toThrow(expect.objectContaining({ code: "forbidden" }));
+    store().putSession({ ...child(), runtime: "running" });
+    expect(
+      stopStartedSession(h.t.c.ctx, caller, { sessionId: session.id, action: "interrupt" }),
+    ).toMatchObject({ ok: true, action: "interrupt", status: "started" });
+    await until(() => commandsOf(h.host, "session.abort").length === 1);
+    expect(child().archivedAt).toBeNull();
+    store().putSession({ ...child(), runtime: "idle" });
+    stopStartedSession(h.t.c.ctx, caller, { sessionId: session.id, action: "close" });
+    await until(() => child().archivedAt !== null);
+    expect(commandsOf(h.host, "session.stop")).toHaveLength(1);
+    expect(() =>
+      stopStartedSession(h.t.c.ctx, caller, { sessionId: session.id, action: "close" }),
+    ).toThrow(expect.objectContaining({ code: "conflict" }));
   });
 });

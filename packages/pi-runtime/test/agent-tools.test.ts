@@ -73,6 +73,7 @@ describe("agent tools and channel", () => {
       "pifi_peers",
       "pifi_read_session",
       "pifi_start_session",
+      "pifi_stop_session",
     ]);
     configure();
     channel.noteHumanInput("human");

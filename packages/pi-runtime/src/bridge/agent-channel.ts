@@ -71,6 +71,7 @@ export interface AgentChannel {
     method:
       | "task.create"
       | "session.spawn"
+      | "session.stop"
       | "message.send"
       | "inbox.read"
       | "peers.read"
@@ -487,6 +488,7 @@ export function createAgentChannel(options: {
       const toolMethod = [
         "task.create",
         "session.spawn",
+        "session.stop",
         "message.send",
         "inbox.read",
         "peers.read",
