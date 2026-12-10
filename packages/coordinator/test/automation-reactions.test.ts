@@ -668,6 +668,9 @@ describe("automation items: events and reactions", () => {
     const fixing = await untilItem(h, one.id, (i) => i.stage === "fix");
     expect(fixing).toMatchObject({ state: "running", fixes: 1, restoreHead: null });
     expect(task(h, one.taskId!).objective).toContain("1 of 2 checks fail on commit");
+    // A flaky failure is run again, and is not called passing before it has passed.
+    expect(task(h, one.taskId!).objective).toContain("run the failed job again");
+    expect(task(h, one.taskId!).objective).toContain("`PIFI_OUTCOME: plan` when they still fail");
     expect(itemOf(h, two.id)).toMatchObject({
       state: "pr_open",
       blocked: { code: "checks_failed", message: "Its checks fail" },

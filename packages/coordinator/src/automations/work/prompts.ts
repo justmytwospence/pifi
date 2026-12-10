@@ -132,10 +132,11 @@ CHECKS>>>
 
 ## This step: make the checks pass
 - Find out whether each failure is real, flaky or an infrastructure problem before changing anything, and fix only what this branch needs.
+- A flaky or infrastructure failure is not fixed by a commit: run the failed job again (on GitHub, \`gh run rerun <run id> --failed\`), wait for its result, and say what you found. Do not report it as passing before it has passed.
 - Follow the repository's AGENTS.md or CLAUDE.md. Commit your work on this branch. Leave nothing uncommitted.
 - Do not change files outside this worktree.
 ${PUBLISH_RULE}
 End your reply with what you changed and what you ran, then exactly one of these lines:
-- \`PIFI_OUTCOME: implemented\` when the checks pass and the work is committed.
-- \`PIFI_OUTCOME: plan\` when you stopped because you need Spencer.`;
+- \`PIFI_OUTCOME: implemented\` when the checks pass (after your commits, or after a re-run of what was flaky) and nothing is left uncommitted.
+- \`PIFI_OUTCOME: plan\` when they still fail, or you stopped because you need Spencer.`;
 }
