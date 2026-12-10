@@ -599,6 +599,34 @@ describe("ActivityView", () => {
     expect(String(url)).toMatch(/^\/api\/automations\/activity\?since=/);
   });
 
+  it("ignores a slow response for the filter it had before", async () => {
+    const gate: { release: (() => void) | null } = { release: null };
+    fetcher.mockImplementation(async () => {
+      if (gate.release)
+        return Response.json({
+          items: [item("new", { title: "From the 7 day request" })],
+          errors: [],
+        });
+      await new Promise<void>((r) => {
+        gate.release = r;
+      });
+      return Response.json({
+        items: [item("old", { title: "From the 24 hour request" })],
+        errors: [],
+      });
+    });
+    show(<ActivityView />);
+    await waitFor(() => expect(gate.release).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("Since"), { target: { value: "168" } });
+    expect(await screen.findByText("From the 7 day request")).toBeTruthy();
+    await act(async () => {
+      gate.release?.();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(screen.queryByText("From the 24 hour request")).toBeNull();
+    expect(screen.getByText("From the 7 day request")).toBeTruthy();
+  });
+
   it("shows an error state when the activity cannot load", async () => {
     fetcher.mockResolvedValue(
       Response.json({ error: { code: "internal", message: "Boom" } }, { status: 500 }),

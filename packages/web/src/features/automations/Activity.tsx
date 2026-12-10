@@ -1,6 +1,6 @@
 import type { AutomationActivity } from "@pifi/protocol";
 import { Plus, Workflow } from "lucide-react";
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, InlineError, LoadingState } from "../../components/ui/states";
 import { apiGet } from "../../sync/api";
@@ -31,13 +31,17 @@ export function ActivityView() {
     [automations],
   );
 
+  /** The latest request: a response for an older one (an old filter) is dropped. */
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++request.current;
     try {
       const since = new Date(Date.now() - Number(hours) * HOUR).toISOString();
       const activity = await apiGet<AutomationActivity>("/api/automations/activity", {
         since,
         automationId: automationId || undefined,
       });
+      if (mine !== request.current) return;
       setState({
         status: "done",
         activity: {
@@ -46,6 +50,7 @@ export function ActivityView() {
         },
       });
     } catch (e) {
+      if (mine !== request.current) return;
       setState((s) => (s.status === "done" ? s : { status: "error", error: e }));
     }
   }, [hours, automationId]);
