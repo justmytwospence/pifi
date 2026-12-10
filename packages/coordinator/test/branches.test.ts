@@ -566,10 +566,49 @@ describe("pifi_start_session", () => {
     expect(one.body.snapshot.lastReply).toBe(`All done. ${"Details. ".repeat(500)}`);
     expect(one.body.replyPreview).toBeUndefined();
     expect((await h.t.admin("GET", "/api/session-outcomes/out_missing")).status).toBe(404);
-    // A child cannot start sessions of its own.
-    expect(() =>
+    // A child may start sessions one level further, and a grandchild cannot.
+    expect(prompt).toContain("You may start sessions of your own");
+    const grand = store().tx(() =>
       spawnSession(h.t.c.ctx, child, args("feat/b"), { chainId: null, depth: -1 }),
+    );
+    const grandchild = store().sessions.require(grand.session.id);
+    expect(grandchild.startedBy).toEqual({ kind: "session", sessionId: child.id });
+    await until(() => commandsOf(h.host, "session.start").length === 3);
+    expect(commandsOf(h.host, "session.start")[2]!.initialPrompt).toContain(
+      "You cannot start sessions yourself.",
+    );
+    expect(() =>
+      spawnSession(h.t.c.ctx, grandchild, args("feat/c"), { chainId: null, depth: -1 }),
     ).toThrow(expect.objectContaining({ code: "forbidden" }));
+  });
+
+  it("caps a whole family at twelve open started sessions, counted against its root", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const children = [];
+    for (let i = 0; i < 6; i++) {
+      children.push(
+        store().sessions.require(
+          spawnSession(h.t.c.ctx, caller, args(`feat/f${i}`), { chainId: null, depth: -1 }).session
+            .id,
+        ),
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      spawnSession(h.t.c.ctx, children[i % 2]!, args(`feat/g${i}`), { chainId: null, depth: -1 });
+    }
+    // Each child is under its own six, but the family has twelve.
+    expect(() =>
+      spawnSession(h.t.c.ctx, children[2]!, args("feat/g6"), { chainId: null, depth: -1 }),
+    ).toThrow(
+      expect.objectContaining({ code: "rate_limited", message: expect.stringMatching(/family/) }),
+    );
+    // Closing one frees a place anywhere in the family.
+    store().putSession({ ...children[5]!, archivedAt: store().nowIso() });
+    expect(() =>
+      spawnSession(h.t.c.ctx, children[2]!, args("feat/g6"), { chainId: null, depth: -1 }),
+    ).not.toThrow();
   });
 
   it("refuses past the reply limit and at six live children", async () => {

@@ -19,7 +19,7 @@ import type { CoordinatorContext } from "../context.js";
 import {
   assertPolicyLaunchHost,
   currentPolicyLaunchRequirement,
-  starterSessionId,
+  policyFamily,
 } from "../policies/launch.js";
 import { getService } from "../services.js";
 import { requireWorkProject } from "../work-projects.js";
@@ -154,7 +154,7 @@ export async function startOnHost(
   const run = ctx.store.runForSession(session);
   const computed = currentPolicyLaunchRequirement(ctx, {
     sessionId: session.id,
-    starterSessionId: starterSessionId(session),
+    ...policyFamily(session, (id) => ctx.store.sessions.get(id)),
     profileId: session.profileSnapshot.id,
     continuation: run?.limits ?? { enabled: false },
   });
@@ -371,7 +371,9 @@ export function createSession(
     hostId,
     currentPolicyLaunchRequirement(ctx, {
       sessionId,
-      starterSessionId: input.startedBy ? starterSessionId({ startedBy: input.startedBy }) : null,
+      ...(input.startedBy
+        ? policyFamily({ startedBy: input.startedBy }, (id) => ctx.store.sessions.get(id))
+        : { starterSessionId: null }),
       profileId: profile.id,
       continuation: { enabled: false },
     }),

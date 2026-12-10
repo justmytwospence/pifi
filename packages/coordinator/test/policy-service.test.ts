@@ -306,6 +306,22 @@ describe("policy migration and trusted runtime boundaries", () => {
       verdict: "DENY",
       reason: "parent says no",
     });
+    // So is one a started session started: the root's rules bind its whole family.
+    store.putSession(
+      session({
+        id: "ses_middle",
+        nativeHandle: { sessionId: "native-middle", sessionFile: "/sessions/middle.jsonl" },
+        startedBy: { kind: "session", sessionId: "ses_parent" },
+      }),
+    );
+    store.putSession({
+      ...store.sessions.require(owner.sessionId),
+      startedBy: { kind: "session", sessionId: "ses_middle" },
+    });
+    expect(await service.authorize(toolInput("call-grandchild"))).toEqual({
+      verdict: "DENY",
+      reason: "parent says no",
+    });
   });
 
   it("pins authenticated host attestations idempotently and rejects repinning", () => {

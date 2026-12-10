@@ -69,11 +69,12 @@ import type {
 } from "./contracts.js";
 import { PolicyEvaluator } from "./evaluator.js";
 import {
+  familyStarterIds,
   POLICY_LAUNCH_UNAVAILABLE,
   type PolicyLaunchInput,
   type PolicyLaunchRequirement,
+  policyFamily,
   policyLaunchRequirement,
-  starterSessionId,
 } from "./launch.js";
 
 /** Injectable evaluator for isolated service tests; production uses the bounded worker pool. */
@@ -807,14 +808,16 @@ export class PolicyService {
     if (Buffer.byteLength(json({ ...context, counters: {} })) > 65536)
       throw new PiFiError("invalid_request", "Policy input is too large to evaluate.");
     parse(PolicyContext, { ...context, counters: {} });
-    // A session's own rules also bind the sessions it starts.
-    const starter = starterSessionId(session);
+    // A session's own rules also bind the sessions it starts, and the sessions those start.
+    const family = familyStarterIds(session, (id) => this.store.sessions.get(id));
     const rules = this.listRules().filter(
       (r) =>
         r.enabled &&
         r.phases.includes(context.phase) &&
         (r.scope === "server" ||
-          (r.scope === "session" && (r.scopeId === session.id || r.scopeId === starter)) ||
+          (r.scope === "session" &&
+            r.scopeId !== null &&
+            (r.scopeId === session.id || family.includes(r.scopeId))) ||
           (r.scope === "profile" && r.scopeId === session.profileSnapshot.id)),
     );
     if (rules.length > 128)
@@ -1013,7 +1016,7 @@ export class PolicyService {
     const requirement = policyLaunchRequirement(
       {
         sessionId: session.id,
-        starterSessionId: starterSessionId(session),
+        ...policyFamily(session, (id) => this.store.sessions.get(id)),
         profileId: session.profileSnapshot.id,
         continuation: run.limits,
       },

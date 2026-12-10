@@ -162,6 +162,14 @@ describe("static policy launch predicate", () => {
     expect(
       requirement(rules, { sessionId: "ses_child", starterSessionId: "ses_test" }).ruleIds,
     ).toEqual(["profile", "session"]);
+    // And one started by a session ses_test started: the root's rules bind its whole family.
+    expect(
+      requirement(rules, {
+        sessionId: "ses_grandchild",
+        starterSessionId: "ses_child",
+        ancestorSessionIds: ["ses_test"],
+      }).ruleIds,
+    ).toEqual(["profile", "session"]);
   });
 
   it("count/time-only continuation is exempt, token/USD caps always require accounting", () => {

@@ -9,6 +9,7 @@ import {
 } from "@pifi/protocol";
 import { startSessionOnBranch } from "../branches.js";
 import type { CoordinatorContext } from "../context.js";
+import { familyStarterIds } from "../policies/launch.js";
 import { requireService } from "../services.js";
 import { archiveSession, stopSession } from "../sessions/control.js";
 import { messageSenderTitle } from "./messages.js";
@@ -19,21 +20,36 @@ import { messageSenderTitle } from "./messages.js";
  * message away). Only closing one (archiving it) or a start that failed outright frees a place.
  */
 export const MAX_LIVE_CHILDREN = 6;
+/**
+ * Levels of started sessions below a session the user started: a started session may start
+ * sessions once more, and those cannot.
+ */
+export const MAX_FAMILY_DEPTH = 2;
+/** Open started sessions in one family, at every level, counted against its root. */
+export const MAX_FAMILY_SESSIONS = 12;
+
+/** Open: live, or stopped or interrupted with a conversation that can be resumed. */
+const isOpen = (s: Session) => isLiveRuntime(s.runtime) || !!s.nativeHandle;
 
 export interface SpawnResult {
   session: { id: string; title: string; branch: string; worktreePath: string; runtime: string };
   subscriptionId: string;
 }
 
-function preamble(caller: Session, args: SpawnAgentSession): string {
+function preamble(caller: Session, args: SpawnAgentSession, depth: number): string {
   const parts = [
     `[PiFi] You are a session started by another session, "${caller.title}" (${caller.id}), to work on branch ${args.branch} in its own worktree.`,
   ];
   if (args.context === "fork") {
     parts.push(
-      "Everything above this message is that session's conversation, carried over. You are now the session in the worktree, not the one that called pifi_start_session; do not start another session.",
+      "Everything above this message is that session's conversation, carried over. You are now the session in the worktree, not the one that called pifi_start_session; do not start a session for this same task again.",
     );
   }
+  parts.push(
+    depth < MAX_FAMILY_DEPTH
+      ? "You may start sessions of your own for parts of this task with pifi_start_session; they cannot start further sessions."
+      : "You cannot start sessions yourself.",
+  );
   parts.push(
     "Your final reply to this task is returned to that session on its own, with what PiFi observes about your branch (commits, uncommitted changes, pull request), so do not message it to report progress.",
   );
@@ -84,24 +100,34 @@ export function spawnSession(
       "Start this session in a project before starting another session.",
     );
   }
-  if (caller.startedBy?.kind === "session") {
+  const lookup = (id: string) => store.sessions.get(id);
+  // The sessions above the caller, nearest first; the last is the family's root.
+  const above = familyStarterIds(caller, lookup);
+  const callerDepth = above.length;
+  if (callerDepth >= MAX_FAMILY_DEPTH) {
     throw new PiFiError(
       "forbidden",
-      "A session started by another session cannot start sessions. Ask the session that started you, or the user.",
+      `Started sessions may start sessions only ${MAX_FAMILY_DEPTH - 1} level further. Ask the session that started you, or the user.`,
     );
   }
-  const open = store.sessions
-    .list("project_id = ? AND archived_at IS NULL", [caller.projectId])
-    .filter(
-      (s) =>
-        s.startedBy?.kind === "session" &&
-        s.startedBy.sessionId === caller.id &&
-        (isLiveRuntime(s.runtime) || !!s.nativeHandle),
-    );
+  const rootId = above.at(-1) ?? caller.id;
+  const started = store.sessions
+    .list("archived_at IS NULL")
+    .filter((s) => s.startedBy?.kind === "session" && isOpen(s));
+  const open = started.filter(
+    (s) => s.startedBy?.kind === "session" && s.startedBy.sessionId === caller.id,
+  );
   if (open.length >= MAX_LIVE_CHILDREN) {
     throw new PiFiError(
       "rate_limited",
       `This session already has ${MAX_LIVE_CHILDREN} open sessions it started. Close one first (pifi_stop_session with action close).`,
+    );
+  }
+  const family = started.filter((s) => familyStarterIds(s, lookup).at(-1) === rootId);
+  if (family.length >= MAX_FAMILY_SESSIONS) {
+    throw new PiFiError(
+      "rate_limited",
+      `This family of sessions already has ${MAX_FAMILY_SESSIONS} open started sessions. Close some first (pifi_stop_session with action close), or ask the session that started you.`,
     );
   }
   if (causal.depth + 1 > 4) {
@@ -121,7 +147,7 @@ export function spawnSession(
     branch: args.branch,
     hostId: caller.hostId,
     base: args.base,
-    prompt: `${preamble(caller, args)}\n\nTask:\n${args.prompt}`,
+    prompt: `${preamble(caller, args, callerDepth + 1)}\n\nTask:\n${args.prompt}`,
     profileId: store.profiles.get(caller.profileSnapshot.id) ? caller.profileSnapshot.id : null,
     title: args.title ?? titleFrom(args.prompt),
     startedBy: { kind: "session", sessionId: caller.id },
