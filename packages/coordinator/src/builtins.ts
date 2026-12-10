@@ -31,6 +31,7 @@ import { ProjectCatalog, type RepositoryProvider } from "./project-catalog.js";
 import { type PushSender, PushService } from "./push.js";
 import { RepositoryIssuesService } from "./repository-issues.js";
 import { registerAutomationRoutes } from "./routes/automations.js";
+import { registerFamilyRoutes } from "./routes/families.js";
 import { registerIssueRoutes } from "./routes/issues.js";
 import { registerOverlapRoutes } from "./routes/overlaps.js";
 import { registerOverseerRoutes } from "./routes/overseer.js";
@@ -251,6 +252,7 @@ export function installBuiltins(
   registerTaskRoutes(app, ctx);
   registerIssueRoutes(app, ctx);
   registerOverlapRoutes(app, ctx);
+  registerFamilyRoutes(app, ctx);
   registerOverseerRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);
   registerPushRoutes(app, ctx);

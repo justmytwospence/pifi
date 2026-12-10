@@ -450,6 +450,34 @@ export const SessionOutcomeSnapshot = z.object({
 });
 export type SessionOutcomeSnapshot = z.infer<typeof SessionOutcomeSnapshot>;
 
+/** One session waiting on another session's reply (`GET /api/session-families`). */
+export const SessionWait = z.object({
+  id: Id,
+  /** The session whose reply is awaited. */
+  sessionId: Id,
+  /** The session that waits. */
+  subscriberSessionId: Id,
+  trigger: z.enum(["launch", "message"]),
+  messageId: Id.nullable(),
+  gate: z.enum(["none", "checks"]),
+  /** Fix rounds the completion gate has asked for so far. */
+  gateRounds: z.number().int(),
+  createdAt: z.string(),
+});
+export type SessionWait = z.infer<typeof SessionWait>;
+/** A reply that came back: who waited for it, and the frozen snapshot they were sent. */
+export const ReturnedReply = z.object({
+  subscriberSessionId: Id,
+  snapshot: SessionOutcomeSnapshot,
+});
+export type ReturnedReply = z.infer<typeof ReturnedReply>;
+/** Who waits on whom, and the newest replies that came back (newest first). */
+export const SessionFamilies = z.object({
+  waits: z.array(SessionWait),
+  outcomes: z.array(ReturnedReply),
+});
+export type SessionFamilies = z.infer<typeof SessionFamilies>;
+
 /** Nonfinal request-policy ASK: the caller must wait, then explicitly retry the same tool call. */
 export const AgentToolPolicyWait = PolicyEvaluation.options[2]
   .omit({ verdict: true })

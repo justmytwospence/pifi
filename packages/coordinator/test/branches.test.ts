@@ -474,6 +474,39 @@ describe("pifi_start_session", () => {
     expect(prompt).toContain(`started by another session, "${caller.title}" (${caller.id})`);
     expect(prompt).toContain("look it up with pifi_read_session");
     expect(prompt.endsWith("Task:\nFix the login retry")).toBe(true);
+    // The web app sees who waits on whom, and later the reply that came back.
+    const families = await h.t.admin("GET", "/api/session-families");
+    expect(families.body.waits).toMatchObject([
+      {
+        id: result.subscriptionId,
+        sessionId: child.id,
+        subscriberSessionId: caller.id,
+        trigger: "launch",
+        gate: "none",
+      },
+    ]);
+    expect(families.body.outcomes).toEqual([]);
+    h.t.c.events.emit("session.settled", {
+      session: store().sessions.require(child.id),
+      previousRuntime: "running",
+      aborted: false,
+      lastAssistantText: "All done",
+      runText: "All done",
+      deliveryIds: [],
+    });
+    await until(
+      async () => (await h.t.admin("GET", "/api/session-families")).body.waits.length === 0,
+    );
+    const after = await h.t.admin("GET", "/api/session-families");
+    expect(after.body.outcomes).toMatchObject([
+      { subscriberSessionId: caller.id, snapshot: { sessionId: child.id, lastReply: "All done" } },
+    ]);
+    const one = await h.t.admin(
+      "GET",
+      `/api/session-outcomes/${after.body.outcomes[0].snapshot.outcomeId}`,
+    );
+    expect(one.body.snapshot.outcome).toBe("replied");
+    expect((await h.t.admin("GET", "/api/session-outcomes/out_missing")).status).toBe(404);
     // A child cannot start sessions of its own.
     expect(() =>
       spawnSession(h.t.c.ctx, child, args("feat/b"), { chainId: null, depth: -1 }),
