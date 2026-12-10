@@ -514,4 +514,45 @@ describe("pifi_start_session", () => {
     expect(prompt).toContain("Everything above this message is that session's conversation");
     expect(prompt).not.toContain("pifi_read_session");
   });
+
+  it("runs a fork on the caller's model, a fresh child on its profile's, or on the one asked for", async () => {
+    const caller = store().putSession({
+      ...(await parent()),
+      model: {
+        provider: "anthropic",
+        id: "claude-opus",
+        name: null,
+        contextWindow: null,
+        reasoning: true,
+        thinkingLevels: ["off", "high"],
+      },
+    });
+    await h.host.close();
+    await h.host.open({ features });
+    const previous = h.override!;
+    h.override = (cmd, id) =>
+      cmd.type === "session.fork"
+        ? { sessionId: `f-${cmd.cwd}`, sessionFile: `/s/f-${cmd.cwd.split("/").pop()}.jsonl` }
+        : previous(cmd, id);
+    const cause = { chainId: null, depth: -1 };
+    spawnSession(h.t.c.ctx, caller, args("feat/m1", { context: "fork" }), cause);
+    spawnSession(h.t.c.ctx, caller, args("feat/m2"), cause);
+    spawnSession(
+      h.t.c.ctx,
+      caller,
+      args("feat/m3", { context: "fork", model: "openai/gpt-x", thinking: "low" }),
+      cause,
+    );
+    await until(() => commandsOf(h.host, "session.start").length === 4);
+    const profiles = Object.fromEntries(
+      commandsOf(h.host, "session.start").map((c) => [c.workspacePath.split("/").pop(), c.profile]),
+    );
+    expect(profiles["feat-m1"]).toMatchObject({ provider: "anthropic", model: "claude-opus" });
+    expect(profiles["feat-m2"]).toMatchObject({ provider: null, model: null });
+    expect(profiles["feat-m3"]).toMatchObject({
+      provider: "openai",
+      model: "gpt-x",
+      thinking: "low",
+    });
+  });
 });

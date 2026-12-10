@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CheckResult, RuntimeState } from "./entities.js";
+import { CheckResult, RuntimeState, ThinkingLevel } from "./entities.js";
 import { ErrorBody } from "./errors.js";
 import { PolicyEvaluation } from "./policies.js";
 
@@ -70,6 +70,9 @@ export const SpawnAgentSession = z
     base: z.string().min(1).max(200).optional(),
     title: z.string().min(1).max(200).optional(),
     gate: z.enum(["none", "checks"]).default("none"),
+    /** `provider/model` or a model id. Default: a fork keeps the caller's model; a fresh one gets the profile's. */
+    model: z.string().min(1).max(200).optional(),
+    thinking: ThinkingLevel.optional(),
   })
   .strict();
 export type SpawnAgentSession = z.infer<typeof SpawnAgentSession>;

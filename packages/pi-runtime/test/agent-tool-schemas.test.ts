@@ -93,6 +93,11 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
         base: { type: "string", minLength: 1, maxLength: 200 },
         title: { type: "string", minLength: 1, maxLength: 200 },
         gate: { type: "string", enum: ["none", "checks"], default: "none" },
+        model: { type: "string", minLength: 1, maxLength: 200 },
+        thinking: {
+          type: "string",
+          enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+        },
       },
       required: ["branch", "prompt"],
       additionalProperties: false,

@@ -5,6 +5,7 @@ import {
   primarySession,
   type Session,
   type StartedBy,
+  type ThinkingLevel,
 } from "@pifi/protocol";
 import { type SessionSubscriptionInput, subscribeToSession } from "./agents/session-outcomes.js";
 import type { CoordinatorContext } from "./context.js";
@@ -30,6 +31,9 @@ export interface OpenBranchInput {
   startedBy?: StartedBy | undefined;
   /** Continue this session's conversation in the new session. */
   forkFrom?: { sessionId: string } | undefined;
+  /** Run on this model and effort instead of the profile's. */
+  model?: { provider: string | null; id: string } | undefined;
+  thinking?: ThinkingLevel | undefined;
   /** Return the new session's reply to this subscriber (recorded with the session). */
   subscribe?: Omit<SessionSubscriptionInput, "sessionId"> | undefined;
 }
@@ -190,6 +194,8 @@ function starter(input: OpenBranchInput | OpenBranchRequest) {
   return {
     startedBy: "startedBy" in input ? input.startedBy : undefined,
     forkFrom: "forkFrom" in input ? input.forkFrom : undefined,
+    model: "model" in input ? input.model : undefined,
+    thinking: "thinking" in input ? input.thinking : undefined,
   };
 }
 

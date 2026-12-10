@@ -37,6 +37,26 @@ function preamble(caller: Session, args: SpawnAgentSession): string {
 }
 
 /**
+ * The child's model: the one asked for, else a fork keeps the caller's (the copied conversation
+ * stays in its prompt cache); a fresh session gets its profile's.
+ */
+function modelFor(
+  caller: Session,
+  args: SpawnAgentSession,
+): { provider: string | null; id: string } | undefined {
+  if (args.model) {
+    const slash = args.model.indexOf("/");
+    return slash > 0
+      ? { provider: args.model.slice(0, slash), id: args.model.slice(slash + 1) }
+      : { provider: null, id: args.model };
+  }
+  if (args.context === "fork" && caller.model) {
+    return { provider: caller.model.provider, id: caller.model.id };
+  }
+  return undefined;
+}
+
+/**
  * `pifi_start_session`: start a session on a branch of the caller's project, on the caller's host,
  * fresh or carrying the caller's conversation, and return its reply to the caller. Runs inside the
  * agent receipt transaction: the host is contacted only after it commits.
@@ -96,6 +116,8 @@ export function spawnSession(
     title: args.title ?? titleFrom(args.prompt),
     startedBy: { kind: "session", sessionId: caller.id },
     ...(args.context === "fork" ? { forkFrom: { sessionId: caller.id } } : {}),
+    model: modelFor(caller, args),
+    thinking: args.thinking,
     subscribe: {
       subscriber: { kind: "session", sessionId: caller.id },
       trigger: "launch",

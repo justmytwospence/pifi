@@ -10,6 +10,7 @@ import {
   type Session,
   type StartedBy,
   sessionInScope,
+  type ThinkingLevel,
   type TranscriptItem,
   titleFrom,
   type Workspace,
@@ -305,11 +306,18 @@ export function createSession(
     startedBy?: StartedBy | undefined;
     /** Continue this session's conversation (same project and host) instead of a new one. */
     forkFrom?: { sessionId: string } | undefined;
+    /** Run on this model and effort instead of the profile's (kept in the session's profile snapshot). */
+    model?: { provider: string | null; id: string } | undefined;
+    thinking?: ThinkingLevel | undefined;
   },
   recordAssociation?: (session: Session) => void,
 ): { session: Session; started: Promise<void> } {
   const project = requireWorkProject(ctx, input.projectId);
-  const profile = resolveProfile(ctx, input.profileId, project);
+  const profile: Profile = {
+    ...resolveProfile(ctx, input.profileId, project),
+    ...(input.model ? { provider: input.model.provider, model: input.model.id } : {}),
+    ...(input.thinking ? { thinking: input.thinking } : {}),
+  };
   let hostId: string;
   let workspace: Workspace | null = null;
   let checkout: Checkout | null = null;

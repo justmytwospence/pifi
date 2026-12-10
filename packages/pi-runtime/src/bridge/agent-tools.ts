@@ -254,7 +254,7 @@ export function registerAgentTools(
       label: "Start a PiFi session",
       method: "session.spawn" as const,
       description:
-        "Start another session of this project on a branch, in that branch's own worktree (created when the branch has none). context=fresh gives it only your prompt; context=fork carries this conversation into it. Its final reply to the task comes back to your inbox on its own, with what PiFi observed about the branch, so end your turn instead of polling. gate=checks makes PiFi run the project's checks before the reply counts. Refused when the branch already has a session (message it with pifi_send), when you were started by another session, or when you already have 6 live started sessions.",
+        "Start another session of this project on a branch, in that branch's own worktree (created when the branch has none). context=fresh gives it only your prompt; context=fork carries this conversation into it. Its final reply to the task comes back to your inbox on its own, with what PiFi observed about the branch, so end your turn instead of polling. gate=checks makes PiFi run the project's checks before the reply counts. model (provider/model) and thinking choose what it runs on: by default a fork keeps your model and a fresh session gets its profile's. Refused when the branch already has a session (message it with pifi_send), when you were started by another session, or when you already have 6 live started sessions.",
       parameters: {
         type: "object",
         properties: {
@@ -264,6 +264,11 @@ export function registerAgentTools(
           base: { type: "string", minLength: 1, maxLength: 200 },
           title: { type: "string", minLength: 1, maxLength: 200 },
           gate: { type: "string", enum: ["none", "checks"], default: "none" },
+          model: { type: "string", minLength: 1, maxLength: 200 },
+          thinking: {
+            type: "string",
+            enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+          },
         },
         required: ["branch", "prompt"],
         additionalProperties: false,
