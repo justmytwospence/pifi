@@ -4,6 +4,9 @@ import {
   type AutomationItemState,
   automationWork,
   type DecisionChoice,
+  type DeliveryCeiling,
+  deliveryOf,
+  effectiveLevel,
   GATE_LABEL,
   ITEM_LABEL,
   type ItemStage,
@@ -88,6 +91,10 @@ export interface Place {
   workspaceId: string | null;
 }
 
+const LEVELS: DeliveryCeiling[] = ["plan", "commit", "push", "pr"];
+/** Why nothing is published for an item whose project (or automation) no longer allows it. */
+export const NOT_ALLOWED = "This project does not let unattended work publish now";
+
 export const isTerminal = (s: AutomationItemState) => TERMINAL_ITEM_STATES.includes(s);
 export const sqlList = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(", ");
 export const keysOf = (i: { key: string; aliases: string[] }) => [i.key, ...i.aliases];
@@ -162,6 +169,29 @@ export class ItemCore {
     const catalog = getService(this.ctx, "catalog");
     const resolved = project ? catalog?.resolveProjectConnection(project) : null;
     return catalog?.provider && resolved ? { provider: catalog.provider, ...resolved } : null;
+  }
+
+  /**
+   * How far an item may go now: its level when it started, capped by what its automation asks
+   * and its project allows today. Lowering a project's setting, or turning its Auto-start off,
+   * holds back work that already started, work that was taken over, and every later push.
+   */
+  allowedLevel(
+    item: Pick<AutomationItem, "level" | "projectId" | "automationId">,
+  ): DeliveryCeiling {
+    const { store } = this.ctx;
+    const project = store.projects.get(item.projectId);
+    if (!project?.automationEnabled) return "plan";
+    const a = store.automations.get(item.automationId);
+    const ceiling = deliveryOf(project).ceiling;
+    const now = a ? effectiveLevel(automationWork(a).deliver, ceiling) : ceiling;
+    return LEVELS.indexOf(now) < LEVELS.indexOf(item.level) ? now : item.level;
+  }
+
+  /** Whether an item's commits may be pushed now. */
+  mayPublish(item: Pick<AutomationItem, "level" | "projectId" | "automationId">): boolean {
+    const level = this.allowedLevel(item);
+    return level === "push" || level === "pr";
   }
 
   // ---- workspaces ------------------------------------------------------------------------
@@ -409,7 +439,7 @@ export class ItemCore {
       automation: a,
       project,
       item,
-      level: item.level,
+      level: this.allowedLevel(item),
       branch: item.branch ?? "",
       base: ontoOf(item) ?? "",
       rendered: {

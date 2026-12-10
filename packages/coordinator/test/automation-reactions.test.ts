@@ -523,6 +523,91 @@ describe("automation items: where work may be done", () => {
   });
 });
 
+describe("automation items: the project's limit is read when it matters", () => {
+  const limit = (h: Harness, body: Record<string, unknown>) =>
+    h.t.admin("PATCH", `/api/projects/${h.project.id}`, body);
+
+  it("stops at a plan, or at local commits, when the project is lowered meanwhile", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    const a = await automation(h);
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    const two = byNumber(h, a.id, 2)!;
+    await untilRun(h, one.taskId!, "running");
+    await untilRun(h, two.taskId!, "running");
+    // Lowered to plans only while it assesses: the plan is where it stops.
+    review(h, two.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    expect(itemOf(h, two.id).stage).toBe("implement");
+    await limit(h, { delivery: { ceiling: "plan" } });
+    review(h, one.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    expect(itemOf(h, one.id)).toMatchObject({ state: "prepared", reached: "plan" });
+    // Lowered while it implements: the commits stay local, and it says why.
+    await limit(h, { delivery: { ceiling: "commit" } });
+    review(h, two.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    const kept = await untilItem(h, two.id, (i) => i.state === "committed");
+    expect(kept.note).toBe("Not published: this project does not let unattended work publish now");
+    expect(world.pushes).toEqual([]);
+  });
+
+  it("does not update or fix published work while the project forbids publishing", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    await limit(h, { delivery: { ceiling: "commit" } });
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    await later(h);
+    await later(h);
+    expect(commandsOf(h.host, "workspace.rebase")).toEqual([]);
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "pr_open",
+      head: HEAD,
+      pending: [
+        { event: "base_moved", message: "This project does not let unattended work publish now" },
+      ],
+    });
+    // Auto-start off for the project holds it back the same way.
+    await limit(h, { delivery: { ceiling: "pr" }, automationEnabled: false });
+    await later(h);
+    expect(commandsOf(h.host, "workspace.rebase")).toEqual([]);
+    expect(world.pushes).toHaveLength(1);
+    // Allowed again: the waiting update runs.
+    await limit(h, { automationEnabled: true });
+    await later(h);
+    await untilItem(h, item.id, (i) => i.head === sha("d"));
+  });
+
+  it("applies the project's limit to pull requests it took over", async () => {
+    const { h, world } = await setup();
+    await limit(h, { delivery: { ceiling: "commit" } });
+    world.mine = [
+      {
+        number: 7,
+        title: "feat: seven",
+        url: "https://github.com/me/app/pull/7",
+        headRefName: "seven",
+        headRefOid: sha("7"),
+        baseRefName: "main",
+        isDraft: false,
+        closes: [],
+      },
+    ];
+    world.head = sha("7");
+    const a = await automation(h, { sources: [{ kind: "branches" }] });
+    await engine(h).tick();
+    const [item] = items(h, a.id);
+    expect(item).toMatchObject({ state: "pr_open", branch: "seven" });
+    world.heads = { main: sha("1"), seven: sha("7") };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    await later(h);
+    await later(h);
+    expect(commandsOf(h.host, "workspace.rebase")).toEqual([]);
+    expect(world.pushes).toEqual([]);
+  });
+});
+
 describe("automation items: events and reactions", () => {
   it("updates a pull request when its base moves, at the project's pace", async () => {
     const { h, world } = await setup({ checks: ["pnpm test"] });

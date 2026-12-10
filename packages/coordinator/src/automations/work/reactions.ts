@@ -26,6 +26,7 @@ import {
   type ItemCore,
   isPublished,
   isTerminal,
+  NOT_ALLOWED,
   ontoOf,
   type Settled,
   STANDING,
@@ -407,6 +408,10 @@ export class Reactions {
     if (!a?.enabled || !project) return;
     const reactions = automationWork(a).reactions;
     const rest = item.pending.filter((p) => p.event !== ev.event);
+    // Both answers end in a push of published work: not while the project forbids publishing.
+    if (isPublished(item) && !core.mayPublish(item)) {
+      return this.waiting(item.id, ev.event, NOT_ALLOWED);
+    }
     if (ev.event === "base_moved") {
       if (reactions.baseMoved === "off") return void core.putItem(item, { pending: rest });
       const parent = item.parent?.itemId ? store.automationItems.get(item.parent.itemId) : null;
@@ -623,10 +628,16 @@ export class Reactions {
       }
     }
     if (published) {
-      // The checks may have run for a long time: publish only what is still open and waiting.
+      // The checks may have run for a long time: publish only what is still open and waiting,
+      // and only if the project still allows it.
       const ended =
         this.item(itemId).state !== "refreshing" ||
         (item.pullRequest !== null && (await this.followPullRequest(this.item(itemId))));
+      if (!ended && !core.mayPublish(item)) {
+        await restore();
+        settle({ pending: item.pending });
+        return this.waiting(itemId, "base_moved", NOT_ALLOWED);
+      }
       if (ended || this.item(itemId).state !== "refreshing") {
         await restore().catch((err) =>
           this.ctx.log.warn({ err: String(err), itemId }, "automation item restore failed"),

@@ -14,6 +14,7 @@ import {
   fixKey,
   type ItemCore,
   isPublished,
+  NOT_ALLOWED,
   ontoOf,
   standingState,
 } from "./core.js";
@@ -133,8 +134,17 @@ export class Delivery {
         });
       }
     }
-    if (item.level !== "push" && item.level !== "pr") {
-      return done({ ...committed, state: "committed" });
+    // The level is read now, not as it was when the item started.
+    const level = core.allowedLevel(item);
+    if (level !== "push" && level !== "pr") {
+      const lowered = level !== item.level ? `Not published: ${NOT_ALLOWED.toLowerCase()}` : null;
+      // New commits on work that is already published stay local; a fix is put back.
+      if (published && fix) return this.stop(itemId, lowered ?? NOT_ALLOWED);
+      return done({
+        ...committed,
+        state: published ? standingState(item) : "committed",
+        ...(lowered ? { note: lowered } : {}),
+      });
     }
     if (!hostHub.supportsPush(hostId)) {
       const name = store.hosts.get(hostId)?.name ?? hostId;
@@ -178,7 +188,7 @@ export class Delivery {
       note: null,
     };
     if (item.pullRequest) return done({ ...afterPush, state: "pr_open" });
-    if (item.level !== "pr") return done({ ...afterPush, state: "pushed" });
+    if (level !== "pr") return done({ ...afterPush, state: "pushed" });
 
     const repo = core.repository(project);
     if (!repo?.provider.createPullRequest) {

@@ -939,7 +939,7 @@ export class AutomationEngine {
       outcome,
     ) ?? { kind: "deliver" as const };
     if (step.kind === "deliver") {
-      if (core.gated(a, "deliver") && !isPublished(item) && item.level !== "commit") {
+      if (core.gated(a, "deliver") && !isPublished(item) && core.mayPublish(item)) {
         core.ask(item, "deliver", {
           body: "The work is committed on its branch and its checks pass. Publish it?",
         });
