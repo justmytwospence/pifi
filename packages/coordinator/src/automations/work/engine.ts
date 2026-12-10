@@ -185,7 +185,8 @@ export class AutomationEngine {
   activity(q: { since: string; automationId?: string | undefined }): AutomationActivity {
     const { store } = this.ctx;
     const live = Object.entries(ITEM_GROUP)
-      .filter(([, g]) => g === "ready" || g === "needs_you" || g === "in_progress")
+      // Held work waits for you as long as it is held: it does not drop off after a day.
+      .filter(([, g]) => g === "ready" || g === "needs_you" || g === "in_progress" || g === "held")
       .map(([s]) => s);
     const where = [`(updated_at >= ? OR state IN (${sqlList(live)}))`];
     const params: string[] = [q.since];

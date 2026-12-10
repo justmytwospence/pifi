@@ -300,6 +300,11 @@ describe("automation items", () => {
     expect(task).toBeDefined();
     const activity = await h.t.admin("GET", "/api/automations/activity");
     expect(activity.body.items.some((i: AutomationItem) => i.state === "held")).toBe(true);
+    // Held items stay listed however long they are held.
+    h.t.clock.advance(3 * 24 * 3_600_000);
+    const later = await h.t.admin("GET", "/api/automations/activity");
+    expect(later.body.items.filter((i: AutomationItem) => i.state === "held")).toHaveLength(2);
+    h.t.clock.advance(-3 * 24 * 3_600_000);
     // A project with Auto-start off is an error for the automation.
     await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { automationEnabled: false });
     await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
