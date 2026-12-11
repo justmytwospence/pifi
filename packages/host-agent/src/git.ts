@@ -643,7 +643,12 @@ export async function createWorktree(
     throw new PiFiError("invalid_request", `Invalid base: ${base}`);
   }
   const path = managedWorktreePath(info.root, branch, dir);
-  const trees = await listWorktrees(info.root);
+  // A worktree whose folder was deleted by hand stays registered (prunable) until git prunes
+  // it, and keeps its branch and path taken: it does not count, and is pruned before the add.
+  // A locked one is kept on purpose (a removable disk) and still counts.
+  const listed = await listWorktrees(info.root);
+  const stale = listed.some((w) => w.prunable && !w.locked);
+  const trees = listed.filter((w) => !w.prunable || w.locked);
   if (opts.requireNew) {
     const there = trees.find((w) => w.branch === branch);
     if (there) {
@@ -683,6 +688,7 @@ export async function createWorktree(
   }
 
   await ensureExcluded(info.commonDir, dir);
+  if (stale) await runGit(info.root, ["worktree", "prune"], { allowFail: true });
 
   // Network fetches below share one budget, kept well inside the host command's timeout.
   const deadline = Date.now() + FETCH_BUDGET_MS;

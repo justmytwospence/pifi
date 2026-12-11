@@ -250,6 +250,27 @@ describe("worktrees", () => {
     expect(again.split("\n").filter((l) => l === "/.worktrees/")).toHaveLength(1);
   });
 
+  it("recreates a worktree whose folder was deleted by hand", async () => {
+    const first = await createWorktree(r.path, "feat/x", "main");
+    writeFileSync(join(first.path, "kept.txt"), "k\n");
+    git(first.path, ["add", "kept.txt"]);
+    git(first.path, ["commit", "-q", "-m", "test: kept"]);
+    rmSync(first.path, { recursive: true, force: true });
+    expect(git(r.path, ["worktree", "list", "--porcelain"])).toContain("prunable");
+    const again = await createWorktree(r.path, "feat/x", "main");
+    expect(again.path).toBe(first.path);
+    expect(git(again.path, ["branch", "--show-current"]).trim()).toBe("feat/x");
+    expect(existsSync(join(again.path, "kept.txt"))).toBe(true);
+    expect(git(r.path, ["worktree", "list", "--porcelain"])).not.toContain("prunable");
+  });
+
+  it("still counts a locked worktree whose folder is missing", async () => {
+    const first = await createWorktree(r.path, "feat/x", "main");
+    git(r.path, ["worktree", "lock", first.path]);
+    rmSync(first.path, { recursive: true, force: true });
+    await expectCode(createWorktree(r.path, "feat/x", "main"), "path_collision");
+  });
+
   describe(".worktreeinclude", () => {
     const setup = () => {
       writeFileSync(join(r.path, ".gitignore"), ".env\nnode_modules/\n.worktrees/\n");
