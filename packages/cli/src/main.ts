@@ -6,6 +6,7 @@ import { ApiRequestError } from "@pifi/terminal";
 import { Command, Option } from "commander";
 import { login, pair } from "./commands/auth.js";
 import { clientsBind, clientsForget, clientsList } from "./commands/clients.js";
+import { configCheck, configExport, configReload, configStatus } from "./commands/config.js";
 import {
   coordinatorBackup,
   coordinatorMigrate,
@@ -764,6 +765,27 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .action((id, choice, o) =>
       decisionsAnswer(ctx, id, choice, { ...connFlags(o), hours: o.hours }),
     );
+
+  const config = program
+    .command("config")
+    .description("Configuration as code (pifi.yaml, env PIFI_CONFIG)");
+  config
+    .command("check [path]")
+    .description("Validate a configuration offline (default: PIFI_CONFIG)")
+    .action((path) => configCheck(ctx, path));
+  connectionOptions(
+    config.command("status").description("What the coordinator has applied"),
+  ).action((o) => configStatus(ctx, connFlags(o)));
+  connectionOptions(config.command("reload").description("Reload the configuration now")).action(
+    (o) => configReload(ctx, connFlags(o)),
+  );
+  connectionOptions(config.command("export").description("Print the current state as YAML"))
+    .option(
+      "--kind <kind>",
+      "automation, scope, profile, rule, project, host or settings (default: everything)",
+    )
+    .option("--id <id>", "the id of the thing, or the settings section name")
+    .action((o) => configExport(ctx, { ...connFlags(o), kind: o.kind, id: o.id }));
 
   return program;
 }

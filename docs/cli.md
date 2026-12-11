@@ -23,6 +23,7 @@ Everything is one command, `pifi`. Install it with `npm install -g @spencerbouch
 | `automations list` / `run` / `activity` | List automations; fire one now (one that works through issues checks for work); `activity [--since <hours>]` lists what they took on, by outcome ([automations.md](automations.md)) |
 | `projects delivery <project>` | Show or change how far unattended work may go in a project: `--ceiling plan\|commit\|push\|pr`, `--base` (`--no-base` goes back to the checkout's default), `--branch-template`, `--draft`/`--no-draft`, `--preview-url` (`--no-preview-url` removes it), `--refresh-hours` |
 | `decisions` / `decisions answer <id> <choice>` | List the decisions waiting for you, whoever asks; answer one with a choice id (`--hours` for a snooze) ([automations.md](automations.md#decisions)) |
+| `config check` / `status` / `reload` / `export` | Configuration as code ([configuration.md](configuration.md)): see [pifi config](#pifi-config) |
 | `doctor` | Check Node, Pi, git, the coordinator, sign-in, credentials, the host link and push (PASS/FAIL/WARN) |
 
 List commands accept `--json`. `hosts folders <host>` reads the location with migration guidance; its old mutation flags and `hosts scan` are retired. Projects come from the connected Git provider, not host folder scans.
@@ -30,6 +31,19 @@ List commands accept `--json`. `hosts folders <host>` reads the location with mi
 The names these had before 0.21 still work and print a notice: `views` and `trackers` (now `scopes`; `scopes create --github-connection` replaces `--github-host` and `trackers create --host`, and `trackers delete` is `scopes edit --no-github`), `terminals` (now `clients`) and `--view` (now `--scope`). They will be removed.
 
 The `pifi_*` agent tools are Pi tools, not shell commands. Policy approvals use the existing interaction-answer API; a terminal session shows the PiFi approval URL. See [policies.md](policies.md). GitHub operations run through the GitHub connections configured in Settings › Projects on the coordinator (no `gh` CLI is needed on hosts); see [github.md](github.md).
+
+## pifi config
+
+`PIFI_CONFIG` names a `pifi.yaml` (a file, or a folder of `*.yaml` and `*.yml` files) that the coordinator reads at start; `coordinator start` and `up` also read `<NAME>_FILE` secrets without one. A configuration that cannot be read only prints a warning (`pifi.yaml: <file>:<line>: <message> (starting without it)`) and the coordinator starts without it; a secret given twice, or an unreadable `_FILE`, stops the start. `SIGHUP` reloads the configuration.
+
+| Command | Purpose |
+|---|---|
+| `config check [path]` | Validate offline, with no coordinator connection (path defaults to `PIFI_CONFIG`; `${VAR}` is filled from this environment). Prints `OK (<n> files)` and exits 0, or prints `<file>:<line>: <message> (<path>)` to stderr and exits 1 |
+| `config status` | What the coordinator applied: source, state, applied at, hash, whether a restart is needed, the error, warnings and the counts of managed things |
+| `config reload` | Reload now and print the same |
+| `config export [--kind <k>] [--id <id>]` | The current state as YAML on stdout; `kind` is `automation`, `scope`, `profile`, `rule`, `project`, `host` or `settings` (`id` is the thing's id, or the settings section), both omitted for the whole file |
+
+`status`, `reload` and `export` take the same connection flags as the other work commands and exit 1 on an error.
 
 ## Credentials
 
