@@ -346,6 +346,8 @@ export interface IntegrationOptions {
   project?: { checks?: string[]; maxConcurrentRuns?: number };
   /** Run the host agent with terminal sessions (default false: headless RPC). */
   terminalSessions?: boolean;
+  /** Log the host agent at this level (default silent); `SY_HOST_LOG` sets it from the environment. */
+  hostLogLevel?: string;
 }
 
 export class Integration {
@@ -526,7 +528,10 @@ export class Integration {
         handleSignals: false,
         terminalSessions: overrides.terminalSessions ?? this.opts.terminalSessions ?? false,
         backoffMs: [50, 100, 200],
-        logger: silentLogger(),
+        logger:
+          (this.opts.hostLogLevel ?? process.env.SY_HOST_LOG)
+            ? createLogger({ level: (this.opts.hostLogLevel ?? process.env.SY_HOST_LOG) as never })
+            : silentLogger(),
         testHooks: {
           dropReceipt: (id, cmd) => this.hooks.dropReceipt?.(id, cmd) ?? false,
           onCommand: (cmd) => {
