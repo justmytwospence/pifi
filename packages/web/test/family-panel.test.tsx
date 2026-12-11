@@ -144,6 +144,32 @@ describe("FamilyPanel", () => {
     expect(block("ses_one").queryByRole("button", { name: "Interrupt" })).toBeNull();
   });
 
+  it("blocks a reply its own composer would block, and says why", () => {
+    mock.state.hosts = {
+      hst_1: { name: "nuc", connectivity: "reconnecting", capabilities: {} },
+    } as never;
+    mock.state.sessions = {
+      ...mock.state.sessions,
+      ses_two: { ...two, runtime: "idle", compacting: true },
+    } as never;
+    panel();
+    expect(block("ses_one").getByTestId("child-reply-blocked").textContent).toBe(
+      "Host offline: nuc is reconnecting",
+    );
+    const box = block("ses_one").getByLabelText("Reply to Write tests") as HTMLTextAreaElement;
+    expect(box.disabled).toBe(true);
+    expect(
+      (block("ses_one").getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    mock.state.hosts = { hst_1: { name: "nuc", connectivity: "connected" } } as never;
+    cleanup();
+    panel();
+    expect(block("ses_one").queryByTestId("child-reply-blocked")).toBeNull();
+    expect(block("ses_two").getByTestId("child-reply-blocked").textContent).toContain(
+      "Compacting context",
+    );
+  });
+
   it("shows the error and keeps the text when sending fails", async () => {
     vi.mocked(codeApi.prompt).mockRejectedValue(new Error("host offline"));
     panel();

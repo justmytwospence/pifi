@@ -11,7 +11,7 @@ import { errorMessage } from "../../sync/api";
 import { sessionsNeedingAttention } from "../../sync/selectors";
 import { useSyncStore } from "../../sync/store";
 import { codeApi } from "../code/api";
-import { isBusy, type SendMode, sendModes } from "../code/model";
+import { composerBlockReason, hostLink, isBusy, type SendMode, sendModes } from "../code/model";
 import { type FamilyChild, familyOf } from "./model";
 import { peekLines, replyModes } from "./panelModel";
 import { useFamilies } from "./useFamilies";
@@ -94,7 +94,13 @@ function ChildBlock({ child, needsInput }: { child: FamilyChild; needsInput: boo
   const output = session.lastAssistantText?.trim() ? session.lastAssistantText : null;
   const peek = output ? peekLines(output) : null;
   const trimmed = text.trim();
-  const disabled = busy || session.readOnly || !!session.archivedAt;
+  // The same reasons the session's own composer cannot send (host offline, starting, compacting).
+  const blocked = composerBlockReason({
+    session,
+    hostLink: hostLink(host, session),
+    hostName: host?.name ?? "Unknown host",
+  });
+  const disabled = busy || session.readOnly || !!session.archivedAt || !!blocked;
 
   const act = async (fn: () => Promise<unknown>, onDone?: () => void) => {
     setBusy(true);
@@ -190,6 +196,11 @@ function ChildBlock({ child, needsInput }: { child: FamilyChild; needsInput: boo
             disabled={disabled}
             onChange={(e) => setText(e.target.value)}
           />
+          {blocked && (
+            <p data-testid="child-reply-blocked" className="text-xs text-muted">
+              {blocked.reason}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" variant="primary" disabled={!trimmed || disabled}>
               Send
