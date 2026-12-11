@@ -104,7 +104,8 @@ export interface PolicyServiceOptions {
 }
 
 type Scope = PolicyGrant["scope"];
-type Counter = { values: PolicyCounterMap; version: number };
+/** A rule's counters, and where they are kept (see `counterScope`). */
+type Counter = { values: PolicyCounterMap; version: number; scope?: Scope };
 type Snapshot = {
   key: string;
   hash: string;
@@ -830,15 +831,19 @@ export class PolicyService {
       throw new PiFiError("invalid_request", "At most 128 enabled policy rules may be evaluated.");
     const counters: Record<string, Counter> = {};
     for (const rule of rules) {
+      // A rule inherited from a session above this one keeps one set of counters for the whole
+      // family, on that session: starting a session must not mint a fresh quota.
+      const inherited =
+        rule.scope === "session" && rule.scopeId !== null && rule.scopeId !== session.id;
+      const at: Scope = inherited ? { kind: "session", id: rule.scopeId! } : scope;
       const row = this.store.db
         .prepare(`SELECT counters_json,version FROM policy_counters
         WHERE scope_kind=? AND scope_id=? AND rule_id=?`)
-        .get(scope.kind, scope.id, rule.id) as
-        | { counters_json: string; version: number }
-        | undefined;
+        .get(at.kind, at.id, rule.id) as { counters_json: string; version: number } | undefined;
       counters[rule.id] = {
         values: row ? PolicyCounterMap.parse(JSON.parse(row.counters_json)) : {},
         version: row?.version ?? 0,
+        ...(inherited ? { scope: at } : {}),
       };
     }
     const accountingBlocked =
@@ -1250,7 +1255,13 @@ export class PolicyService {
         .prepare(`INSERT INTO policy_counters(scope_kind,scope_id,rule_id,counters_json,version)
         VALUES (?,?,?,?,?) ON CONFLICT(scope_kind,scope_id,rule_id)
         DO UPDATE SET counters_json=excluded.counters_json,version=excluded.version`)
-        .run(snapshot.scope.kind, snapshot.scope.id, ruleId, json(values), counter.version + 1);
+        .run(
+          (counter.scope ?? snapshot.scope).kind,
+          (counter.scope ?? snapshot.scope).id,
+          ruleId,
+          json(values),
+          counter.version + 1,
+        );
     }
   }
 

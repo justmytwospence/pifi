@@ -324,6 +324,43 @@ describe("policy migration and trusted runtime boundaries", () => {
     });
   });
 
+  it("keeps an inherited rule's counters on the session that owns it, for the whole family", async () => {
+    store.putSession(
+      session({
+        id: "ses_parent",
+        nativeHandle: { sessionId: "native-parent", sessionFile: "/sessions/parent.jsonl" },
+      }),
+    );
+    await service.createRule({
+      scope: "session",
+      scopeId: "ses_parent",
+      priority: 0,
+      enabled: true,
+      phases: ["tool_call", "request"],
+      name: "limit",
+      expression: "limit",
+    });
+    let seen: unknown[] = [];
+    behavior = (r) => {
+      if (r.name !== "limit") return null;
+      return { verdict: "ALLOW", reason: null, state_updates: { n: seen.length + 1 } } as never;
+    };
+    store.putSession({
+      ...store.sessions.require(owner.sessionId),
+      startedBy: { kind: "session", sessionId: "ses_parent" },
+    });
+    await service.authorize(toolInput("call-a"));
+    seen = rows("policy_counters");
+    expect(seen).toMatchObject([
+      { scope_kind: "session", scope_id: "ses_parent", counters_json: JSON.stringify({ n: 1 }) },
+    ]);
+    // The next evaluation in the family updates that same counter, not a fresh one.
+    await service.authorize(toolInput("call-b"));
+    expect(rows("policy_counters")).toMatchObject([
+      { scope_id: "ses_parent", counters_json: JSON.stringify({ n: 2 }), version: 2 },
+    ]);
+  });
+
   it("counts the sessions a run started against its budget, and binds them by it", async () => {
     const limits = {
       enabled: true as const,
