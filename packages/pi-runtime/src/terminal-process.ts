@@ -28,6 +28,7 @@ import {
   parsePluginState,
   validateAgentResult,
 } from "./bridge-wire.js";
+import { childEnv } from "./host-env.js";
 import { JsonlReader, writeJsonl } from "./jsonl.js";
 import {
   type PiExit,
@@ -278,10 +279,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
   static async start(opts: PiTerminalStartOptions): Promise<PiTerminalProcess> {
     const runtimeDir = opts.runtimeDir ?? join(tmpdir(), "pifi");
     const socketPath = shortSocketPath(runtimeDir, "term");
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries({ ...process.env, ...(opts.env ?? {}) })) {
-      if (v !== undefined) env[k] = v;
-    }
+    const env = childEnv(opts.env);
     delete env.PIFI_BRIDGE_SOCKET;
     delete env.PIFI_HOLDER_CONFIG;
     env.PIFI_CONTROL_SOCKET = socketPath;
@@ -320,7 +318,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
       const child = spawn(process.execPath, [holderScriptPath()], {
         detached: true,
         stdio: ["ignore", fd, fd],
-        env: { ...process.env, PIFI_HOLDER_CONFIG: JSON.stringify(cfg) },
+        env: childEnv({ PIFI_HOLDER_CONFIG: JSON.stringify(cfg) }),
       });
       child.on("error", () => {
         // reported by the connect timeout below

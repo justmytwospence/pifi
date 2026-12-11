@@ -260,5 +260,5 @@ Limits:
 - The coordinator container does not sandbox execution, because execution never happens there. It needs neither a home directory nor the Docker socket.
 - Custom adapters (server modules under the owner, plugin or project tiers) are trusted code that runs in the host agent. Web renderers receive restricted capabilities. See [adapters.md](adapters.md).
 - `admin.token` in the data dir grants full access to the coordinator, including enrolling devices. Protect the data dir (file mode 0600 for the token, restricted directory access, careful backups). Whoever can run commands in the coordinator container or read that file is the owner.
-- `PIFI_HOST_ENROLL_SECRET` lets its holder add hosts that receive work. Keep it as private as a password.
+- `PIFI_HOST_ENROLL_SECRET` lets its holder add hosts that receive work. Keep it as private as a password. The host agent reads it at start and takes it (with `PIFI_HOST_CONFIG` and `PIFI_OIDC_CLIENT_SECRET`) out of the environment of everything it starts: Pi, its tools, checks and setup commands.
 - Revoke a lost device or a retired host in Settings; see [auth.md](auth.md#revocation) and [operations.md](operations.md).

@@ -18,6 +18,7 @@ import {
   parsePluginState,
   validateAgentResult,
 } from "./bridge-wire.js";
+import { childEnv } from "./host-env.js";
 import { JsonlReader, writeJsonl } from "./jsonl.js";
 import type { BridgeEvent, PiEvent, PiUiRequest, PiUiResponseBody } from "./types.js";
 
@@ -220,10 +221,7 @@ export class PiRpcProcess extends EventEmitter {
     }
     const args = ["--mode", "rpc", ...(opts.args ?? [])];
     if (useBridge) args.push("-e", bridgeExtensionPath());
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries({ ...process.env, ...(opts.env ?? {}) })) {
-      if (v !== undefined) env[k] = v;
-    }
+    const env = childEnv(opts.env);
     if (socketPath) env.PIFI_BRIDGE_SOCKET = socketPath;
     else delete env.PIFI_BRIDGE_SOCKET;
 

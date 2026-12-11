@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
+import { HOST_ONLY_ENV } from "@pifi/pi-runtime";
 import { HostEnrollResponse, PiFiError } from "@pifi/protocol";
 import { z } from "zod";
 
@@ -25,6 +26,24 @@ export function defaultConfigPath(env: Env = process.env, home = homedir()): str
 }
 
 export { defaultStateDir } from "@pifi/pi-runtime";
+
+const heldHostEnv = new WeakMap<Env, Record<string, string>>();
+
+/**
+ * Take the host-only variables (the enrollment secret, `PIFI_HOST_CONFIG`) out of `env`, so no
+ * Pi, tool, check or setup command the host starts inherits them, and return them. What an earlier
+ * call took from the same `env` is returned again, for an agent restarted in this process.
+ */
+export function takeHostEnv(env: Env = process.env): Record<string, string> {
+  const held = heldHostEnv.get(env) ?? {};
+  for (const name of HOST_ONLY_ENV) {
+    const value = env[name];
+    if (value !== undefined) held[name] = value;
+    delete env[name];
+  }
+  heldHostEnv.set(env, held);
+  return { ...held };
+}
 
 export interface StatePaths {
   root: string;

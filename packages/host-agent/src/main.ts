@@ -37,6 +37,7 @@ import {
   type HostConfig,
   hostPlatform,
   statePaths,
+  takeHostEnv,
   type WaitTiming,
   waitForConfig,
 } from "./config.js";
@@ -167,7 +168,9 @@ export function terminalSessionsWanted(
 export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<HostAgentHandle> {
   const reportActivity = (opts.reportActivity ?? true) && process.platform === "darwin";
   const env = opts.env ?? {};
-  const mergedEnv = { ...process.env, ...env };
+  // The secret and host.json's path are read here and nowhere else: what the host starts never
+  // sees them.
+  const mergedEnv = { ...takeHostEnv(), ...process.env, ...env };
   const log = opts.logger ?? createLogger();
   const configPath = opts.configPath ?? defaultConfigPath(mergedEnv);
   // host.json when it exists; otherwise wait (self-enrolling with the shared secret when set).

@@ -46,6 +46,7 @@ export {
   type PiDetection,
   SUPPORTED_RANGE,
 } from "./capabilities.js";
+export { childEnv, HOST_ONLY_ENV } from "./host-env.js";
 export {
   activeBranch,
   defaultSessionsRoot,
