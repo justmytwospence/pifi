@@ -1023,6 +1023,24 @@ describe("a branch that exists on the remote only", () => {
     ).toBe("origin/pr-1");
   });
 
+  it("starts from the base when origin cannot confirm an old fetch's tracking ref", async () => {
+    // The remote deletes the branch (a merged pull request), then becomes unreachable.
+    pushedElsewhere("old");
+    git(r.path, ["fetch", "-q", "origin"]);
+    git(remote, ["branch", "-q", "-D", "old"]);
+    git(r.path, ["remote", "set-url", "origin", join(tempDir(), "gone.git")]);
+    const { path } = await createWorktree(r.path, "old", "main");
+    expect(git(path, ["rev-parse", "HEAD"]).trim()).toBe(git(r.path, ["rev-parse", "main"]).trim());
+    expect(existsSync(join(path, "theirs.txt"))).toBe(false);
+    expect(git(path, ["for-each-ref", "--format=%(upstream)", "refs/heads/old"]).trim()).toBe("");
+    // A branch that must be new is still refused on that tracking ref.
+    git(r.path, ["update-ref", "refs/remotes/origin/other", "main"]);
+    await expectCode(
+      createWorktree(r.path, "other", "main", undefined, { requireNew: true }),
+      "branch_exists",
+    );
+  });
+
   it("refuses a branch named after a remote, which would shadow the remote branch", async () => {
     const tip = pushedElsewhere("pr");
     git(r.path, ["fetch", "-q", "origin"]);

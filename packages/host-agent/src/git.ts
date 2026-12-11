@@ -687,18 +687,23 @@ export async function createWorktree(
   // Network fetches below share one budget, kept well inside the host command's timeout.
   const deadline = Date.now() + FETCH_BUDGET_MS;
   const fetched = known.code === 0 ? null : await fetchBranch(info.root, branch, deadline);
+  const tracked =
+    known.code !== 0 &&
+    fetched !== "missing" &&
+    (await refResolves(info.root, `refs/remotes/origin/${branch}`));
+  // A tracking ref left by an earlier fetch counts against a branch that must be new, even when
+  // origin cannot be reached to confirm it.
+  if (tracked && opts.requireNew) {
+    throw new PiFiError("branch_exists", `Branch ${branch} already exists on the remote`);
+  }
   if (known.code === 0) {
     await runGit(info.root, ["worktree", "add", "--", path, branch]);
-  } else if (
-    fetched !== "missing" &&
-    (await refResolves(info.root, `refs/remotes/origin/${branch}`))
-  ) {
-    if (opts.requireNew) {
-      throw new PiFiError("branch_exists", `Branch ${branch} already exists on the remote`);
-    }
+  } else if (tracked && fetched === "ok") {
     // The branch exists on the remote only (an open pull request, work pushed from elsewhere):
     // check it out and track it. Recreating it from the base would lose that work, and a push
-    // from the new branch would be rejected or overwrite it.
+    // from the new branch would be rejected or overwrite it. Only a fetch that answered says
+    // so: a tracking ref an unreachable origin cannot confirm may be a branch deleted since
+    // (a merged pull request), whose old work the session would start on.
     await runGit(info.root, [
       "worktree",
       "add",
