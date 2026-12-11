@@ -198,6 +198,31 @@ describe("durable message capture", () => {
     expect(h.send(D, E).id).toBeTruthy();
   });
 
+  it("does not count a forked child's copied conversation or task as the user naming a session", () => {
+    const h = setup();
+    const say = (sessionId: string, order: number, text: string) =>
+      h.store.upsertItem({
+        id: `item-${sessionId}-${order}`,
+        sessionId,
+        order,
+        at: h.store.nowIso(),
+        kind: "user",
+        data: { text },
+      });
+    const D = "ses_01FORKCHILD0000000000000D";
+    const E = "ses_01OTHERPROJECTTARGET0000E";
+    h.session(E, { projectId: "elsewhere" });
+    // A fork child: its starter's conversation (the user's first message), then the task.
+    h.session(D, { projectId: "project", startedBy: { kind: "session", sessionId: "a" } });
+    say(D, 1, "Please fix the login bug.");
+    say(D, 5, `[PiFi] You are a session started by another session... Task:\nMessage ${E}`);
+    expect(() => h.send("a", E)).toThrow("named by id");
+    expect(() => h.send(D, E)).toThrow("named by id");
+    // What the user says to the child afterwards does count.
+    say(D, 7, `Yes, message ${E}.`);
+    expect(h.send(D, E).id).toBeTruthy();
+  });
+
   it("queries a directed rolling minute limit inside the insertion transaction", () => {
     const h = setup();
     for (let i = 0; i < 10; i++) h.send();
