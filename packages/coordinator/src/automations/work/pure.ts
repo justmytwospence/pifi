@@ -1,20 +1,30 @@
-import type { ActiveHours, AutomationItemState, IssuesSource, RepoIssueItem } from "@pifi/protocol";
+import type {
+  AutomationItemState,
+  Hours,
+  HoursSpan,
+  IssuesSource,
+  RepoIssueItem,
+} from "@pifi/protocol";
 import { localParts } from "../../overseer/service.js";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/**
- * Whether `now` falls inside the allowed hours. A span may cross midnight; with `days`, the span
- * counts on the days it starts, so 23:00-06:00 on Friday runs into Saturday morning.
- */
-export function insideHours(now: Date, h: ActiveHours): boolean {
-  const { time, weekday } = localParts(now, h.timezone);
+/** Whether the local time (and the day it is) falls in one span of the hours. */
+function inSpan(local: { time: string; weekday: number }, s: HoursSpan): boolean {
+  const { time, weekday } = local;
+  // A span across midnight belongs to the day it starts: its small hours are the next day's.
   let startedOn: number | null;
-  if (h.start < h.end) startedOn = time >= h.start && time < h.end ? weekday : null;
-  else if (time >= h.start) startedOn = weekday;
-  else startedOn = time < h.end ? (weekday + 6) % 7 : null;
-  if (startedOn === null) return false;
-  return !h.days || h.days.includes(startedOn);
+  if (s.end === "24:00") startedOn = time >= s.start ? weekday : null;
+  else if (s.start < s.end) startedOn = time >= s.start && time < s.end ? weekday : null;
+  else if (time >= s.start) startedOn = weekday;
+  else startedOn = time < s.end ? (weekday + 6) % 7 : null;
+  return startedOn !== null && (!s.days || s.days.includes(startedOn));
+}
+
+/** Whether `now` falls inside one of the spans of the hours, in their time zone. */
+export function insideHours(now: Date, h: Hours): boolean {
+  const local = localParts(now, h.timezone);
+  return h.spans.some((s) => inSpan(local, s));
 }
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -39,10 +49,71 @@ export function describeDays(days: readonly number[] | undefined): string {
     .join(", ");
 }
 
-/** "05:00-08:00" or "Tue-Thu 05:00-08:00". */
-export function describeHours(h: ActiveHours): string {
-  const days = describeDays(h.days);
-  return `${days ? `${days} ` : ""}${h.start}-${h.end}`;
+/** "05:00-08:00", "Tue-Thu 05:00-08:00", or several of them joined by "; ". */
+export function describeHours(h: Hours): string {
+  return h.spans
+    .map((s) => {
+      const days = describeDays(s.days);
+      return `${days ? `${days} ` : ""}${s.start}-${s.end}`;
+    })
+    .join("; ");
+}
+
+/** The instant a local date and time ("YYYY-MM-DD", "HH:MM") is in a time zone. */
+function zonedInstant(date: string, hhmm: string, timeZone: string): Date {
+  const want = Date.parse(`${date}T${hhmm}:00Z`);
+  let t = want;
+  // The zone's offset depends on the instant (daylight saving): correct the guess until it fits.
+  for (let i = 0; i < 3; i++) {
+    const local = localParts(new Date(t), timeZone);
+    const got = Date.parse(`${local.date}T${local.time}:00Z`);
+    if (got === want) break;
+    t += want - got;
+  }
+  return new Date(t);
+}
+
+/** The next time one of the spans opens after `now` (within 8 days), or null. */
+export function nextOpening(now: Date, h: Hours): Date | null {
+  const today = localParts(now, h.timezone).date;
+  let best: Date | null = null;
+  for (let k = 0; k <= 8; k++) {
+    const date = new Date(Date.parse(`${today}T12:00:00Z`) + k * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    for (const s of h.spans) {
+      if (s.days && !s.days.includes(weekday)) continue;
+      const at = zonedInstant(date, s.start, h.timezone);
+      if (at.getTime() > now.getTime() && (!best || at < best)) best = at;
+    }
+    if (best) break;
+  }
+  return best;
+}
+
+/** "Tue 04:00": a moment as the day and time it is in a time zone. */
+export function formatMoment(at: Date, timeZone: string): string {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(at);
+  } catch {
+    return formatMoment(at, "UTC");
+  }
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("weekday")} ${get("hour")}:${get("minute")}`;
+}
+
+/** When the hours next open, as "Starts Tue 04:00" would say it ("Tue 04:00"), or the hours. */
+export function openingText(now: Date, h: Hours): string {
+  const next = nextOpening(now, h);
+  return next ? formatMoment(next, h.timezone) : describeHours(h);
 }
 
 /** Whether an open issue is opted in by an issues source. */

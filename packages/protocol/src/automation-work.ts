@@ -9,6 +9,8 @@ import { z } from "zod";
 const Id = z.string().min(1);
 const Iso = z.string();
 const Hhmm = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+/** The end of a span may be midnight at the end of the day. */
+const Hhmm24 = z.union([Hhmm, z.literal("24:00")]);
 const Label = z.string().min(1).max(100);
 
 // ---- automation parts ------------------------------------------------------------------
@@ -106,19 +108,44 @@ export type AutomationDeliver = z.infer<typeof AutomationDeliver>;
 /** Days of the week, 0 = Sunday to 6 = Saturday, in the allowed hours' time zone. */
 export const Weekday = z.number().int().min(0).max(6);
 
-export const ActiveHours = z
+/** One stretch of the day, optionally only on some days of the week. */
+export const HoursSpan = z
   .object({
-    start: Hhmm,
-    end: Hhmm,
-    timezone: z.string().min(1).max(64),
     /**
-     * The days a span may start on (a span across midnight belongs to the day it starts).
+     * The days the span may start on (a span across midnight belongs to the day it starts).
      * Absent: every day.
      */
     days: z.array(Weekday).min(1).max(7).optional(),
+    start: Hhmm,
+    end: Hhmm24,
   })
-  .refine((h) => h.start !== h.end, { message: "Start and end must differ", path: ["end"] });
-export type ActiveHours = z.infer<typeof ActiveHours>;
+  .refine((s) => s.start !== s.end, { message: "Start and end must differ", path: ["end"] });
+export type HoursSpan = z.infer<typeof HoursSpan>;
+
+/**
+ * Hours stored before spans existed were one span: `{ start, end, timezone, days? }`. Read them
+ * as `{ timezone, spans: [that span] }`; anything else passes through for the schema to judge.
+ */
+export function legacyHours(v: unknown): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const h = v as Record<string, unknown>;
+  if ("spans" in h || !("start" in h) || !("end" in h)) return v;
+  const { timezone, start, end, days } = h;
+  return { timezone, spans: [{ ...(days === undefined ? {} : { days }), start, end }] };
+}
+
+/** A time zone and the stretches of the week that count, for allowed hours and publish hours. */
+export const Hours = z.preprocess(
+  legacyHours,
+  z.object({
+    timezone: z.string().min(1).max(64),
+    spans: z.array(HoursSpan).min(1).max(14),
+  }),
+);
+export type Hours = z.infer<typeof Hours>;
+
+export const ActiveHours = Hours;
+export type ActiveHours = Hours;
 
 export const AutomationLimits = z.object({
   maxConcurrent: z.number().int().min(1).max(8).nullable(),
@@ -187,9 +214,16 @@ export function automationWork(a: AutomationWorkFields): AutomationWork {
       maxStartsPerDay: l.maxStartsPerDay ?? null,
       maxAwaitingReview: l.maxAwaitingReview ?? null,
       maxCostUsdPerDay: l.maxCostUsdPerDay ?? null,
-      activeHours: l.activeHours ?? null,
+      activeHours: hoursOf(l.activeHours),
     },
   };
+}
+
+/** Stored hours (possibly the one-span shape from before spans) as `Hours`, or null. */
+export function hoursOf(raw: unknown): Hours | null {
+  if (raw === null || raw === undefined) return null;
+  const parsed = Hours.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Whether an automation works through items (any work part differs from its default). */

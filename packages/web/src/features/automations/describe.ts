@@ -9,6 +9,7 @@ import {
   type AutomationSource,
   type AutomationTarget,
   automationWork,
+  type Hours,
   type ItemStage,
   type Occurrence,
   PRIORITY_LABELS,
@@ -17,6 +18,7 @@ import {
   type Trigger,
   usesItems,
 } from "@pifi/protocol";
+import { type DraftSpan, defaultSpan, hoursFromDraft, spanProblems, spansFromHours } from "./hours";
 
 /*
  * Pure helpers for the Automations feature: a small cron describer, trigger
@@ -659,6 +661,15 @@ export function weekdaysText(days: readonly number[] | undefined): string {
   return listText(words);
 }
 
+/** "on Tuesday to Thursday 04:00-08:00 (America/Los_Angeles)": hours as a sentence's tail. */
+export function hoursText(hours: Hours): string {
+  const spans = hours.spans.map((s) => {
+    const days = weekdaysText(s.days);
+    return `${days ? `on ${days} ` : ""}${s.start}-${s.end}`;
+  });
+  return `${spans.join("; ")} (${hours.timezone})`;
+}
+
 /** What an automation that watches for work does, in plain sentences built from its parts. */
 function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
   const w = automationWork(input);
@@ -700,12 +711,7 @@ function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
         : "the changes are committed locally";
   parts.push(`Each one is ${steps.join(", then ")}, then ${delivery}.`);
   const hours = w.limits.activeHours;
-  if (hours) {
-    const days = weekdaysText(hours.days);
-    parts.push(
-      `Starts work only ${days ? `on ${days}, ` : ""}${hours.start}-${hours.end} (${hours.timezone}).`,
-    );
-  }
+  if (hours) parts.push(`Starts work only ${hoursText(hours)}.`);
   const asked = applicableStages(w.recipe.kind, w.deliver).filter((st) => w.gates[st] === "ask");
   if (asked.length > 0) {
     parts.push(
@@ -860,12 +866,8 @@ export interface AutomationDraft {
   limitAwaitingReview: string;
   limitCostPerDay: string;
   activeHours: boolean;
-  /** HH:MM. */
-  activeStart: string;
-  activeEnd: string;
+  activeSpans: DraftSpan[];
   activeTimezone: string;
-  /** Days the hours may start on, 0 = Sunday; empty for every day. */
-  activeDays: number[];
 }
 
 export function localTimezone(): string {
@@ -930,10 +932,8 @@ export function emptyDraft(opts: { projectId?: string; timezone?: string } = {})
     limitAwaitingReview: "",
     limitCostPerDay: "",
     activeHours: false,
-    activeStart: "23:00",
-    activeEnd: "06:00",
+    activeSpans: [defaultSpan()],
     activeTimezone: opts.timezone ?? localTimezone(),
-    activeDays: [],
   };
 }
 
@@ -956,8 +956,7 @@ export function presetDraft(preset: Preset, base: AutomationDraft): AutomationDr
         limitStartsPerDay: "6",
         limitAwaitingReview: "6",
         activeHours: true,
-        activeStart: "23:00",
-        activeEnd: "06:00",
+        activeSpans: [defaultSpan()],
         activeTimezone: localTimezone(),
       };
     case "issues-now":
@@ -1106,10 +1105,8 @@ export function draftFromAutomation(
     limitAwaitingReview: l.maxAwaitingReview === null ? "" : String(l.maxAwaitingReview),
     limitCostPerDay: l.maxCostUsdPerDay === null ? "" : String(l.maxCostUsdPerDay),
     activeHours: hours !== null,
-    activeStart: hours?.start ?? base.activeStart,
-    activeEnd: hours?.end ?? base.activeEnd,
+    activeSpans: hours ? spansFromHours(hours) : base.activeSpans,
     activeTimezone: hours?.timezone ?? base.activeTimezone,
-    activeDays: hours?.days ? [...hours.days] : [],
     name: a.name,
     enabled: a.enabled,
     triggerKind: t.kind,
@@ -1212,16 +1209,7 @@ function draftLimits(d: AutomationDraft): AutomationLimits {
     maxStartsPerDay: toOptionalNumber(d.limitStartsPerDay),
     maxAwaitingReview: toOptionalNumber(d.limitAwaitingReview),
     maxCostUsdPerDay: toOptionalNumber(d.limitCostPerDay),
-    activeHours: d.activeHours
-      ? {
-          start: d.activeStart,
-          end: d.activeEnd,
-          timezone: d.activeTimezone.trim(),
-          ...(d.activeDays.length > 0 && d.activeDays.length < 7
-            ? { days: [...new Set(d.activeDays)].sort((a, b) => a - b) }
-            : {}),
-        }
-      : null,
+    activeHours: d.activeHours ? hoursFromDraft(d.activeSpans, d.activeTimezone) : null,
   };
 }
 
@@ -1320,6 +1308,9 @@ export type DraftField =
   | keyof AutomationDraft
   | `filters.${number}.path`
   | `filters.${number}.equals`
+  | `activeSpans.${number}.start`
+  | `activeSpans.${number}.end`
+  | `activeSpans.${number}.days`
   | "form";
 
 export type DraftErrors = Partial<Record<DraftField, string>>;
@@ -1362,10 +1353,7 @@ const PATH_TO_FIELD: Record<string, DraftField> = {
   "limits.maxAwaitingReview": "limitAwaitingReview",
   "limits.maxCostUsdPerDay": "limitCostPerDay",
   "limits.activeHours": "activeHours",
-  "limits.activeHours.start": "activeStart",
-  "limits.activeHours.end": "activeEnd",
   "limits.activeHours.timezone": "activeTimezone",
-  "limits.activeHours.days": "activeDays",
 };
 
 /** The field a part of one of the watched sources belongs to. */
@@ -1383,6 +1371,10 @@ export function fieldForPath(path: readonly PropertyKey[]): DraftField {
   const parts = path.map(String);
   if (parts[0] === "filters" && parts.length >= 3) {
     return `filters.${Number(parts[1])}.${parts[2] === "equals" ? "equals" : "path"}`;
+  }
+  if (parts[0] === "limits" && parts[1] === "activeHours" && parts[2] === "spans") {
+    const field = parts[4] === "end" ? "end" : parts[4] === "days" ? "days" : "start";
+    return `activeSpans.${Number(parts[3])}.${field}`;
   }
   if (parts[0] === "template" && parts[1] === "acceptanceCriteria") return "criteria";
   if (parts[0] === "completion" && parts[1] === "checks") return "checks";
@@ -1457,11 +1449,9 @@ export function validateDraft(d: AutomationDraft): {
       set("limitCostPerDay", "Cost per day must be a positive amount");
   }
   if (d.activeHours) {
-    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(d.activeStart))
-      set("activeStart", "Choose a start time");
-    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(d.activeEnd))
-      set("activeEnd", "Choose an end time");
-    else if (d.activeStart === d.activeEnd) set("activeEnd", "Start and end must differ");
+    for (const [key, message] of Object.entries(spanProblems(d.activeSpans))) {
+      set(`activeSpans.${key}` as DraftField, message);
+    }
     set("activeTimezone", validateTimezone(d.activeTimezone));
   }
   switch (watched ? "manual" : d.triggerKind) {

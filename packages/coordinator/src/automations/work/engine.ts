@@ -54,7 +54,7 @@ import {
   UNSTARTED,
 } from "./core.js";
 import { Delivery } from "./delivery.js";
-import { describeDays, insideHours, parseCombine, parseOutcome, takeTurns } from "./pure.js";
+import { insideHours, openingText, parseCombine, parseOutcome, takeTurns } from "./pure.js";
 import { Reactions } from "./reactions.js";
 import { RECIPES } from "./recipes.js";
 import { Selecting } from "./selecting.js";
@@ -600,10 +600,9 @@ export class AutomationEngine {
     const l = automationWork(a).limits;
     const now = store.now();
     if (!followUp && l.activeHours && !insideHours(now, l.activeHours)) {
-      const days = describeDays(l.activeHours.days);
       return {
         code: "outside_hours",
-        message: `Starts at ${l.activeHours.start}${days ? ` (${days})` : ""}`,
+        message: `Starts ${openingText(now, l.activeHours)}`,
       };
     }
     const mine = store.automationItems.list("automation_id = ?", [a.id]);

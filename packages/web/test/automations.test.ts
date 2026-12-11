@@ -255,10 +255,8 @@ const WORK_FIELDS = [
   "limitAwaitingReview",
   "limitCostPerDay",
   "activeHours",
-  "activeStart",
-  "activeEnd",
+  "activeSpans",
   "activeTimezone",
-  "activeDays",
 ] as const satisfies readonly (keyof AutomationDraft)[];
 
 const pick = (d: AutomationDraft) => Object.fromEntries(WORK_FIELDS.map((k) => [k, d[k]]));
@@ -341,7 +339,10 @@ describe("automation work drafts", () => {
       maxStartsPerDay: 6,
       maxAwaitingReview: 6,
       maxCostUsdPerDay: 12.5,
-      activeHours: { start: "23:00", end: "06:00", timezone: "America/Denver" },
+      activeHours: {
+        timezone: "America/Denver",
+        spans: [{ start: "23:00", end: "06:00" }],
+      },
     });
     expect(input.sources).toEqual([
       {
@@ -365,26 +366,43 @@ describe("automation work drafts", () => {
     const draft = presetDraft("issues-overnight", { ...base, name: "Mornings" });
     const input = draftToInput({
       ...draft,
-      activeStart: "05:00",
-      activeEnd: "08:00",
-      activeTimezone: "America/Denver",
-      activeDays: [4, 2, 3],
+      activeSpans: [
+        { start: "04:00", end: "08:00", days: [4, 2, 3] },
+        { start: "17:00", end: "24:00", days: [1] },
+      ],
+      activeTimezone: "America/Los_Angeles",
     });
     expect(input.limits.activeHours).toEqual({
-      start: "05:00",
-      end: "08:00",
-      timezone: "America/Denver",
-      days: [2, 3, 4],
+      timezone: "America/Los_Angeles",
+      spans: [
+        { days: [2, 3, 4], start: "04:00", end: "08:00" },
+        { days: [1], start: "17:00", end: "24:00" },
+      ],
     });
     expect(AutomationInput.safeParse(input).success).toBe(true);
-    expect(draftFromAutomation(stored(input), { timezone: "UTC" }).activeDays).toEqual([2, 3, 4]);
+    expect(draftFromAutomation(stored(input), { timezone: "UTC" }).activeSpans).toEqual([
+      { start: "04:00", end: "08:00", days: [2, 3, 4] },
+      { start: "17:00", end: "24:00", days: [1] },
+    ]);
     expect(summarizeAutomation(input, { projectName: "uplft" })).toContain(
-      "Starts work only on Tuesday to Thursday, 05:00-08:00 (America/Denver).",
+      "Starts work only on Tuesday to Thursday 04:00-08:00; on Monday 17:00-24:00 (America/Los_Angeles).",
     );
     // No day, or every day, is the same as no days at all.
-    for (const activeDays of [[], [0, 1, 2, 3, 4, 5, 6]]) {
-      expect(draftToInput({ ...draft, activeDays }).limits.activeHours).not.toHaveProperty("days");
+    for (const days of [[], [0, 1, 2, 3, 4, 5, 6]]) {
+      const spans = draftToInput({
+        ...draft,
+        activeSpans: [{ start: "09:00", end: "17:00", days }],
+      }).limits.activeHours!.spans;
+      expect(spans[0]).not.toHaveProperty("days");
     }
+    // Hours stored as one span before spans existed load as one.
+    const old = {
+      ...stored(input),
+      limits: { activeHours: { start: "05:00", end: "08:00", timezone: "UTC", days: [2] } },
+    };
+    expect(draftFromAutomation(old as never, { timezone: "UTC" }).activeSpans).toEqual([
+      { start: "05:00", end: "08:00", days: [2] },
+    ]);
     expect(weekdaysText([6, 0])).toBe("Saturday and Sunday");
     expect(weekdaysText([1, 3, 5])).toBe("Monday, Wednesday and Friday");
   });
@@ -495,16 +513,35 @@ describe("automation work drafts", () => {
     });
 
     it("needs different start and end hours", () => {
-      const hours = { activeHours: true, activeStart: "08:00", activeEnd: "08:00" };
+      const hours = {
+        activeHours: true,
+        activeSpans: [{ start: "08:00", end: "08:00", days: [] }],
+      };
       const r = errorsOf(hours);
       expect(r.input).toBeNull();
-      expect(r.errors.activeEnd).toBe("Start and end must differ");
-      expect(errorsOf({ ...hours, activeEnd: "09:00" }).errors).toEqual({});
-      expect(errorsOf({ ...hours, activeEnd: "" }).errors.activeEnd).toBe("Choose an end time");
+      expect(r.errors["activeSpans.0.end"]).toBe("Start and end must differ");
+      const at = (end: string) => ({
+        activeHours: true,
+        activeSpans: [{ start: "08:00", end, days: [] }],
+      });
+      expect(errorsOf(at("09:00")).errors).toEqual({});
+      expect(errorsOf(at("24:00")).errors).toEqual({});
+      expect(errorsOf(at("")).errors["activeSpans.0.end"]).toBe("Choose an end time");
+      // The second of several spans is the one named.
+      const two = errorsOf({
+        activeHours: true,
+        activeSpans: [
+          { start: "08:00", end: "09:00", days: [] },
+          { start: "", end: "10:00", days: [] },
+        ],
+      });
+      expect(two.errors["activeSpans.1.start"]).toBe("Choose a start time");
     });
 
     it("keeps the hours unchecked while they are off", () => {
-      expect(errorsOf({ activeStart: "08:00", activeEnd: "08:00" }).errors).toEqual({});
+      expect(
+        errorsOf({ activeSpans: [{ start: "08:00", end: "08:00", days: [] }] }).errors,
+      ).toEqual({});
     });
 
     it("checks the optional limits", () => {
@@ -532,7 +569,11 @@ describe("automation work drafts", () => {
       expect(fieldForPath(["sources"])).toBe("sourceKind");
       expect(fieldForPath(["target", "projectIds"])).toBe("targetProjectIds");
       expect(fieldForPath(["limits", "maxCostUsdPerDay"])).toBe("limitCostPerDay");
-      expect(fieldForPath(["limits", "activeHours", "end"])).toBe("activeEnd");
+      expect(fieldForPath(["limits", "activeHours", "spans", 1, "end"])).toBe("activeSpans.1.end");
+      expect(fieldForPath(["limits", "activeHours", "spans", 0, "start"])).toBe(
+        "activeSpans.0.start",
+      );
+      expect(fieldForPath(["limits", "activeHours", "timezone"])).toBe("activeTimezone");
     });
   });
 });

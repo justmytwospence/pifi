@@ -1,3 +1,4 @@
+import { automationWork, type Hours, hoursOf } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { fixPrompt, workBlock } from "../src/automations/work/prompts.js";
 import {
@@ -11,6 +12,8 @@ import {
   isNotCode,
   matchesGlob,
   mayRetry,
+  nextOpening,
+  openingText,
   orderCandidates,
   parseCombine,
   parseOutcome,
@@ -22,16 +25,22 @@ import { assessFreeIssue } from "../src/automations/work/recipes.js";
 
 const at = (iso: string) => new Date(iso);
 
+/** One span in a time zone, as the hours stored for an automation or a project. */
+const span = (start: string, end: string, timezone = "UTC", days?: number[]): Hours => ({
+  timezone,
+  spans: [{ ...(days ? { days } : {}), start, end }],
+});
+
 describe("allowed hours", () => {
   it("a span within a day", () => {
-    const h = { start: "09:00", end: "17:00", timezone: "UTC" };
+    const h = span("09:00", "17:00");
     expect(insideHours(at("2026-12-01T08:59:00Z"), h)).toBe(false);
     expect(insideHours(at("2026-12-01T09:00:00Z"), h)).toBe(true);
     expect(insideHours(at("2026-12-01T17:00:00Z"), h)).toBe(false);
   });
 
   it("a span across midnight", () => {
-    const h = { start: "23:00", end: "06:00", timezone: "UTC" };
+    const h = span("23:00", "06:00");
     expect(insideHours(at("2026-12-01T23:30:00Z"), h)).toBe(true);
     expect(insideHours(at("2026-12-01T05:59:00Z"), h)).toBe(true);
     expect(insideHours(at("2026-12-01T06:00:00Z"), h)).toBe(false);
@@ -40,7 +49,7 @@ describe("allowed hours", () => {
 
   it("only on chosen days, in the hours' time zone", () => {
     // Tuesday to Thursday, 05:00-08:00 in Denver (UTC-7 in December).
-    const h = { start: "05:00", end: "08:00", timezone: "America/Denver", days: [2, 3, 4] };
+    const h = span("05:00", "08:00", "America/Denver", [2, 3, 4]);
     expect(insideHours(at("2026-12-01T12:30:00Z"), h)).toBe(true); // Tue 05:30
     expect(insideHours(at("2026-12-03T14:59:00Z"), h)).toBe(true); // Thu 07:59
     expect(insideHours(at("2026-12-04T12:30:00Z"), h)).toBe(false); // Fri 05:30
@@ -50,30 +59,96 @@ describe("allowed hours", () => {
   });
 
   it("a span across midnight belongs to the day it starts", () => {
-    const h = { start: "23:00", end: "06:00", timezone: "UTC", days: [5] }; // Friday night
+    const h = span("23:00", "06:00", "UTC", [5]); // Friday night
     expect(insideHours(at("2026-12-04T23:30:00Z"), h)).toBe(true); // Fri 23:30
     expect(insideHours(at("2026-12-05T05:00:00Z"), h)).toBe(true); // Sat 05:00, Friday's span
     expect(insideHours(at("2026-12-05T23:30:00Z"), h)).toBe(false); // Sat 23:30
     expect(insideHours(at("2026-12-04T05:00:00Z"), h)).toBe(false); // Fri 05:00, Thursday's span
   });
 
-  it("names the days", () => {
+  it("several spans: any open one counts, and a span may end at midnight", () => {
+    // Monday evening and all of Tuesday to Thursday, Pacific (UTC-8 in December).
+    const h: Hours = {
+      timezone: "America/Los_Angeles",
+      spans: [
+        { days: [1], start: "17:00", end: "24:00" },
+        { days: [2, 3, 4], start: "00:00", end: "24:00" },
+      ],
+    };
+    expect(insideHours(at("2026-12-08T00:59:00Z"), h)).toBe(false); // Mon 16:59
+    expect(insideHours(at("2026-12-08T01:00:00Z"), h)).toBe(true); // Mon 17:00
+    expect(insideHours(at("2026-12-08T07:59:00Z"), h)).toBe(true); // Mon 23:59
+    expect(insideHours(at("2026-12-08T08:00:00Z"), h)).toBe(true); // Tue 00:00
+    expect(insideHours(at("2026-12-11T07:59:00Z"), h)).toBe(true); // Thu 23:59
+    expect(insideHours(at("2026-12-11T08:00:00Z"), h)).toBe(false); // Fri 00:00
+    expect(insideHours(at("2026-12-13T20:00:00Z"), h)).toBe(false); // Sun 12:00
+  });
+
+  it("when the hours next open, across days and daylight saving", () => {
+    const h: Hours = {
+      timezone: "America/Los_Angeles",
+      spans: [{ days: [2, 3, 4], start: "04:00", end: "08:00" }],
+    };
+    // Friday noon Pacific: next Tuesday 04:00 Pacific = 12:00 UTC (UTC-8).
+    expect(nextOpening(at("2026-12-04T20:00:00Z"), h)?.toISOString()).toBe(
+      "2026-12-08T12:00:00.000Z",
+    );
+    // Tuesday 08:30 Pacific: the next one is Wednesday 04:00.
+    expect(nextOpening(at("2026-12-08T16:30:00Z"), h)?.toISOString()).toBe(
+      "2026-12-09T12:00:00.000Z",
+    );
+    // Across the March change to daylight time (UTC-7): Tue 2027-03-16 04:00 is 11:00 UTC.
+    expect(nextOpening(at("2027-03-12T20:00:00Z"), h)?.toISOString()).toBe(
+      "2027-03-16T11:00:00.000Z",
+    );
+    expect(openingText(at("2026-12-04T20:00:00Z"), h)).toBe("Tue 04:00");
+    expect(nextOpening(at("2026-12-04T20:00:00Z"), { timezone: "UTC", spans: [] })).toBeNull();
+  });
+
+  it("names the days and the hours", () => {
     expect(describeDays(undefined)).toBe("");
     expect(describeDays([0, 1, 2, 3, 4, 5, 6])).toBe("");
     expect(describeDays([4, 2, 3])).toBe("Tue-Thu");
     expect(describeDays([1, 3, 5])).toBe("Mon, Wed, Fri");
     expect(describeDays([6, 0])).toBe("Sat, Sun");
     expect(describeDays([5, 6, 0])).toBe("Fri-Sun");
-    expect(describeHours({ start: "05:00", end: "08:00", timezone: "UTC", days: [2, 3, 4] })).toBe(
-      "Tue-Thu 05:00-08:00",
-    );
+    expect(describeHours(span("05:00", "08:00", "UTC", [2, 3, 4]))).toBe("Tue-Thu 05:00-08:00");
+    expect(
+      describeHours({
+        timezone: "UTC",
+        spans: [
+          { days: [1], start: "17:00", end: "24:00" },
+          { start: "04:00", end: "08:00" },
+        ],
+      }),
+    ).toBe("Mon 17:00-24:00; 04:00-08:00");
   });
 
   it("in another zone", () => {
-    const h = { start: "23:00", end: "06:00", timezone: "America/Denver" };
+    const h = span("23:00", "06:00", "America/Denver");
     // 06:30 UTC is 23:30 in Denver (UTC-7 in December).
     expect(insideHours(at("2026-12-01T06:30:00Z"), h)).toBe(true);
     expect(insideHours(at("2026-12-01T20:00:00Z"), h)).toBe(false);
+  });
+
+  it("reads the one-span hours stored before spans", () => {
+    const legacy = { start: "05:00", end: "08:00", timezone: "UTC", days: [2, 3, 4] };
+    expect(hoursOf(legacy)).toEqual({
+      timezone: "UTC",
+      spans: [{ days: [2, 3, 4], start: "05:00", end: "08:00" }],
+    });
+    expect(hoursOf({ start: "23:00", end: "06:00", timezone: "UTC" })).toEqual({
+      timezone: "UTC",
+      spans: [{ start: "23:00", end: "06:00" }],
+    });
+    expect(hoursOf(null)).toBeNull();
+    expect(hoursOf({ start: "09:00", end: "09:00", timezone: "UTC" })).toBeNull();
+    expect(automationWork({ limits: { activeHours: legacy as never } }).limits.activeHours).toEqual(
+      {
+        timezone: "UTC",
+        spans: [{ days: [2, 3, 4], start: "05:00", end: "08:00" }],
+      },
+    );
   });
 });
 
