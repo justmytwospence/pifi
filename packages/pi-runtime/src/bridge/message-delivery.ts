@@ -58,10 +58,19 @@ export function createMessageDelivery(
   // and gives them once a run or an idle session can act on them.
   type Owed = { offer: Offer; hash: string; attempt: Attempt };
   const waiting = new Map<string, Owed>();
+  // Messages given to a run's queue. Stop (or Edit queue) clears Pi's queue, custom messages
+  // included, so one still missing from the transcript when the run settles was dropped: the
+  // bridge gives it again, or it would stay queued forever and its awaited reply never come.
+  const inRun = new Map<string, Owed>();
   let timer: ReturnType<typeof setInterval> | null = null;
   const stopTimer = () => {
     if (timer) clearInterval(timer);
     timer = null;
+  };
+  const startTimer = () => {
+    if (timer) return;
+    timer = setInterval(flush, 250);
+    timer.unref?.();
   };
   const give = (owed: Owed, how: { triggerTurn: true } | { deliverAs: string }): boolean => {
     try {
@@ -103,6 +112,7 @@ export function createMessageDelivery(
       }
       waiting.delete(deliveryId);
       const sent = give(owed, how);
+      if (sent && "deliverAs" in how) inRun.set(deliveryId, owed);
       known.set(deliveryId, {
         hash: owed.hash,
         evidence: sent
@@ -126,6 +136,17 @@ export function createMessageDelivery(
   });
   on("agent_settled", () => {
     runActive = false;
+    for (const [deliveryId, owed] of inRun) {
+      inRun.delete(deliveryId);
+      let appended = false;
+      try {
+        appended = !!native(deliveryId, owed.hash, owed.attempt);
+      } catch {
+        appended = true; // a changed offer is not ours to give again
+      }
+      if (!appended) waiting.set(deliveryId, owed);
+    }
+    if (waiting.size > 0) startTimer();
   });
   const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
   const validAttempt = (a: any): a is Attempt =>
@@ -331,10 +352,7 @@ export function createMessageDelivery(
       if (idle === false && !working(ctx)) {
         waiting.set(offer.deliveryId, owed);
         known.set(offer.deliveryId, { hash, evidence: queued });
-        if (!timer) {
-          timer = setInterval(flush, 250);
-          timer.unref?.();
-        }
+        startTimer();
         return queued;
       }
       const uncertain = evidence(
@@ -351,16 +369,13 @@ export function createMessageDelivery(
       // the message (the draft stays in the editor). Pi only appends a follow-up to an idle
       // session, so the message would never be acted on, and whoever awaits its reply would
       // get the user's next, unrelated turn. An open dialog still never gets a turn under it.
-      if (
-        !give(
-          owed,
-          idle && !dialog && (!draft || expired)
-            ? { triggerTurn: true }
-            : { deliverAs: mode === "steer" ? "steer" : "followUp" },
-        )
-      )
-        return uncertain;
+      const how =
+        idle && !dialog && (!draft || expired)
+          ? ({ triggerTurn: true } as const)
+          : { deliverAs: mode === "steer" ? "steer" : "followUp" };
+      if (!give(owed, how)) return uncertain;
       const result = native(offer.deliveryId, hash, args.attempt) ?? queued;
+      if (result === queued && "deliverAs" in how) inRun.set(offer.deliveryId, owed);
       known.set(offer.deliveryId, { hash, evidence: result });
       return result;
     });
@@ -370,6 +385,7 @@ export function createMessageDelivery(
       closed = true;
       stopTimer();
       waiting.clear();
+      inRun.clear();
       removeAccept();
       removeStatus();
     },

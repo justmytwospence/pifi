@@ -269,6 +269,68 @@ describe("message delivery", () => {
     f.delivery.close();
     f.channel.close();
   });
+  it("gives a queued message again when Stop drops it from Pi's queue", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    const args = { offer: f.offer, offerHash: f.offerHash, attempt: f.attempt };
+    expect((await f.send("delivery.accept", args)).result.state).toBe("queued");
+    expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      deliverAs: "steer",
+    });
+    // Stop: Pi's clearQueue drops the custom message, and the run settles without it.
+    f.setIdle(true);
+    f.emit("agent_settled", { aborted: true });
+    await vi.waitFor(() => expect(f.pi.sendMessage).toHaveBeenCalledTimes(2));
+    expect(f.pi.sendMessage.mock.calls[1]).toEqual([
+      f.pi.sendMessage.mock.calls[0][0],
+      { triggerTurn: true },
+    ]);
+    const status = { deliveryId: f.offer.deliveryId, offerHash: f.offerHash, attempt: f.attempt };
+    expect((await f.send("delivery.status", status)).result.state).toBe("queued");
+    f.entries.push({
+      type: "custom_message",
+      id: "entry",
+      message: {
+        customType: "pifi-inbox",
+        details: {
+          version: 1,
+          deliveryId: f.offer.deliveryId,
+          offerHash: f.offerHash,
+          attemptId: f.attempt.id,
+        },
+      },
+    });
+    expect((await f.send("delivery.status", status)).result.state).toBe("appended");
+    f.emit("agent_settled", { aborted: false });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(f.pi.sendMessage).toHaveBeenCalledTimes(2);
+    f.delivery.close();
+    f.channel.close();
+  });
+  it("does not give a queued message again once its run took it", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    await f.send("delivery.accept", { offer: f.offer, offerHash: f.offerHash, attempt: f.attempt });
+    f.entries.push({
+      type: "custom_message",
+      id: "entry",
+      message: {
+        customType: "pifi-inbox",
+        details: {
+          version: 1,
+          deliveryId: f.offer.deliveryId,
+          offerHash: f.offerHash,
+          attemptId: f.attempt.id,
+        },
+      },
+    });
+    f.setIdle(true);
+    f.emit("agent_settled", { aborted: false });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(f.pi.sendMessage).toHaveBeenCalledOnce();
+    f.delivery.close();
+    f.channel.close();
+  });
   it("proves not_seen only for the same runtime and rejects changed offers", async () => {
     const f = fixture();
     await f.configure("b1");
