@@ -703,7 +703,7 @@ describe("receipt preflight hook-to-execute handoff", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await expect(outcome).resolves.toMatchObject({
       block: true,
-      reason: "Coordinator communication timed out",
+      reason: expect.stringContaining("Coordinator communication timed out"),
     });
   });
 

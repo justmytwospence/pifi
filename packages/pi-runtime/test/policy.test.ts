@@ -174,8 +174,8 @@ describe("Pi policy hook", () => {
     await vi.advanceTimersByTimeAsync(1);
     await expect(outcome).resolves.toEqual({
       block: true,
-      terminate: true,
-      reason: "Coordinator communication timed out",
+      terminate: false,
+      reason: expect.stringContaining("Coordinator communication timed out"),
     });
   });
 
@@ -190,8 +190,8 @@ describe("Pi policy hook", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await expect(outcome).resolves.toMatchObject({
       block: true,
-      terminate: true,
-      reason: "Coordinator communication timed out",
+      terminate: false,
+      reason: expect.stringContaining("Coordinator communication timed out"),
     });
   });
 
@@ -377,8 +377,8 @@ describe("Pi policy hook", () => {
     await vi.advanceTimersByTimeAsync(1);
     await expect(outcome).resolves.toMatchObject({
       block: true,
-      terminate: true,
-      reason: "Coordinator communication timed out",
+      terminate: false,
+      reason: expect.stringContaining("Coordinator communication timed out"),
     });
     expect(f.ctx.ui.notify).toHaveBeenCalledTimes(1);
   });
@@ -422,8 +422,8 @@ describe("Pi policy hook", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await expect(outcome).resolves.toMatchObject({
       block: true,
-      terminate: true,
-      reason: "Coordinator communication timed out",
+      terminate: false,
+      reason: expect.stringContaining("Coordinator communication timed out"),
     });
     expect(f.ctx.ui.notify).toHaveBeenCalledTimes(1);
   });
@@ -547,8 +547,8 @@ describe("Pi policy hook", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await expect(outcome).resolves.toMatchObject({
       block: true,
-      terminate: true,
-      reason: "Coordinator communication timed out",
+      terminate: false,
+      reason: expect.stringContaining("Coordinator communication timed out"),
     });
   });
 
@@ -639,7 +639,25 @@ describe("Pi policy hook", () => {
     f.channel.onDisconnect();
     const second = f.run();
     await vi.advanceTimersByTimeAsync(RECONNECT_GRACE_MS);
-    await expect(second).resolves.toMatchObject({ block: true, terminate: true });
+    // Blocked (fail closed), without ending the run: the coordinator could not be reached.
+    await expect(second).resolves.toMatchObject({ block: true, terminate: false });
+  });
+
+  it("ends the run on a decision but not on an unreachable coordinator", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.configure();
+    const denied = f.run();
+    await flush();
+    f.reply(f.requests("policy.evaluate")[0], { verdict: "DENY", reason: "No" });
+    await expect(denied).resolves.toEqual({ block: true, terminate: true, reason: "No" });
+    const silent = f.run({ ...f.event, toolCallId: "call-silent" });
+    await vi.advanceTimersByTimeAsync(30000);
+    await expect(silent).resolves.toMatchObject({
+      block: true,
+      terminate: false,
+      reason: expect.stringContaining("did not run; try it again"),
+    });
   });
 
   it("waits for a coordinator restart longer than 30 seconds, then evaluates the call", async () => {

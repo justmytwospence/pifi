@@ -44,6 +44,19 @@ function record(value: unknown): Record<string, unknown> {
 const LOST = "Policy binding changed or coordinator communication was lost.";
 const TIMED_OUT = "Coordinator communication timed out.";
 
+/** A failure to reach the coordinator or host agent in time, not a policy decision. */
+function unreachable(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  const code = e?.code;
+  const message = typeof e?.message === "string" ? e.message : "";
+  return (
+    code === "timeout" ||
+    code === "host_unreachable" ||
+    (code === "conflict" && message === "Policy wait canceled") ||
+    message === TIMED_OUT
+  );
+}
+
 function text(value: unknown): string {
   if (typeof value !== "string" || !value.length) throw new Error("Invalid policy reply.");
   return value;
@@ -298,15 +311,20 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
       if (error instanceof DuplicateAgentToolPreflightError)
         return { block: true, reason: "Tool preflight is already active", terminate: false };
       cancel();
-      return {
-        block: true,
-        terminate: true,
-        reason: signal?.aborted
-          ? "Policy approval canceled."
-          : error instanceof Error
-            ? error.message
-            : "Policy enforcement is unavailable.",
-      };
+      if (signal?.aborted)
+        return { block: true, terminate: true, reason: "Policy approval canceled." };
+      const message = error instanceof Error ? error.message : "Policy enforcement is unavailable.";
+      // The call is blocked either way (fail closed). A decision (a DENY, a refused approval, a
+      // changed call) ends the run; a coordinator or host agent that could not be reached in
+      // time does not, so a restart is not reported as the run ending: the agent sees the
+      // block and can try the call again.
+      if (unreachable(error))
+        return {
+          block: true,
+          terminate: false,
+          reason: `${message.replace(/\.?$/, ".")} PiFi could not check this call with its coordinator, so it did not run; try it again.`,
+        };
+      return { block: true, terminate: true, reason: message };
     } finally {
       signal?.removeEventListener("abort", cancel);
     }
