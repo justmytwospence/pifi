@@ -144,7 +144,7 @@ describe("session list: waiting", () => {
     expect(waitingCounts(NO_FAMILIES).size).toBe(0);
   });
 
-  it("names who owes the replies, once each", () => {
+  it("counts and names the sessions that owe replies, once each", () => {
     const sessions = {
       c1: session("c1", { title: "Fix login" }),
       c2: session("c2", { title: "Docs" }),
@@ -161,7 +161,8 @@ describe("session list: waiting", () => {
       },
       sessions,
     );
-    expect(waiting.get("a")).toEqual({ count: 4, on: "Fix login, Docs, another session" });
+    // Two replies owed by Fix login count once: a waits on three sessions.
+    expect(waiting.get("a")).toEqual({ count: 3, on: "Fix login, Docs, another session" });
     expect(waitingOf(NO_FAMILIES, sessions).size).toBe(0);
   });
 });
