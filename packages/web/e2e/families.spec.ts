@@ -21,10 +21,20 @@ async function rewriteSync(page: Page, reviver: (key: string, value: any) => any
  * so the client is told one was: the question session was started by the long one, which waits on
  * its reply.
  */
-async function family(page: Page, starter: string, started: string) {
+async function family(
+  page: Page,
+  starter: string,
+  started: string,
+  /** The starter was started by this session too. */
+  starterOf?: string,
+) {
+  const startedBy: Record<string, string> = {
+    [started]: starter,
+    ...(starterOf ? { [starter]: starterOf } : {}),
+  };
   await rewriteSync(page, (_key, value) =>
-    value && typeof value === "object" && value.id === started && "runtime" in value
-      ? { ...value, startedBy: { kind: "session", sessionId: starter } }
+    value && typeof value === "object" && startedBy[value.id] && "runtime" in value
+      ? { ...value, startedBy: { kind: "session", sessionId: startedBy[value.id] } }
       : value,
   );
   await page.route("**/api/session-families", (route) =>
@@ -109,6 +119,42 @@ test.describe("sessions that start sessions", () => {
       page.getByTestId("started-chip").filter({ hasText: "awaited" }).first(),
     ).toBeVisible();
     await page.screenshot({ path: info.outputPath("board.png") });
+  });
+
+  test("three family pills stay inside a narrow conversation header", async ({
+    page,
+    state,
+  }, info) => {
+    // Started by another session, waiting on the question session, which needs the user.
+    await family(page, state.sessions.long, state.sessions.question, "ses_e2e_not_synced");
+    await page.goto(`/code/${state.sessions.long}`);
+    await expect(page.getByTestId("inspector")).toBeVisible();
+    // The widest inspector leaves the narrowest conversation column.
+    const separator = page.getByRole("separator", { name: "Resize inspector" });
+    await separator.focus();
+    await page.keyboard.press("End");
+    const meta = page.getByTestId("session-meta");
+    const header = page.locator("header").filter({ has: meta });
+    const title = header.getByRole("heading", { level: 1 });
+    await expect(header.getByTestId("child-needs-input")).toBeVisible();
+    // Wider windows widen the column through the sizes where the pills must give up room.
+    for (const width of [1440, 1520, 1600, 1680]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(title).toBeVisible();
+      const box = (await header.boundingBox())!;
+      const metaBox = (await meta.boundingBox())!;
+      // Nothing spills out of the header or over the facts at its end, and the title keeps room.
+      expect(await header.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+      for (const id of ["started-by-session", "waiting-on", "child-needs-input"]) {
+        const pill = header.getByTestId(id);
+        if (!(await pill.isVisible())) continue;
+        const b = (await pill.boundingBox())!;
+        expect(b.x, `${id} at ${width}`).toBeGreaterThanOrEqual(box.x);
+        expect(b.x + b.width, `${id} at ${width}`).toBeLessThanOrEqual(metaBox.x + 1);
+      }
+      expect((await title.boundingBox())!.width).toBeGreaterThanOrEqual(48);
+      await page.screenshot({ path: info.outputPath(`header-${width}.png`) });
+    }
   });
 
   test("every inspector tab stays reachable when the strip is full", async ({ page, state }) => {

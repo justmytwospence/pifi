@@ -38,9 +38,14 @@ import { useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
 import type { Surface } from "./surface";
 
+/**
+ * The header's family pills ("Started by", "Waiting on", "needs you"): a long title is cut, and in
+ * a narrow column they give up room with the title, so neither runs over the row's end.
+ */
+const FAMILY_PILL = "max-w-48 min-w-12 shrink truncate rounded-full px-2 py-0.5 text-xs";
+
 /** "Waiting on <title>": a long title is cut, like the "needs you" pill, not the header's row. */
-export const WAITING_PILL =
-  "max-w-48 shrink-0 truncate rounded-full border border-border px-2 py-0.5 text-xs";
+export const WAITING_PILL = `${FAMILY_PILL} border border-border`;
 
 /** Automation-control state as icon + text. */
 export function ControlChip({ ctx, className }: { ctx: SessionContext; className?: string }) {
@@ -247,7 +252,8 @@ export function ConversationHeader({
     >
       {/* The title and its state read together; where it runs is a row of facts at the far end. */}
       <div className="flex min-w-24 flex-[1_1_16rem] items-center gap-2.5">
-        <h1 className="min-w-0 truncate text-base font-semibold" title={session.title}>
+        {/* It gives up room more slowly than the pills beside it, so it stays readable. */}
+        <h1 className="min-w-0 shrink-[0.5] truncate text-base font-semibold" title={session.title}>
           {session.title}
         </h1>
         <StatusChip
@@ -266,12 +272,13 @@ export function ConversationHeader({
             Started from {ASK_LABEL}
           </Link>
         )}
-        {parentId && (
+        {/* The least urgent pill: a narrow header leaves it to the Sessions tab when another shows. */}
+        {parentId && (wide(560) || (!waitingOn && !childNeedsInput)) && (
           <Link
             to={`/code/${parentId}`}
             data-testid="started-by-session"
             title={`Started by ${parentTitle ?? "another session"}`}
-            className="max-w-48 shrink-0 truncate rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
+            className={cn(FAMILY_PILL, "border border-border text-muted hover:text-text")}
           >
             Started by {parentTitle ?? "another session"}
           </Link>
@@ -302,7 +309,7 @@ export function ConversationHeader({
             to={childNeedsInput.to}
             data-testid="child-needs-input"
             title={childNeedsInput.title}
-            className="max-w-48 shrink-0 truncate rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning hover:underline"
+            className={cn(FAMILY_PILL, "bg-warning-soft font-medium text-warning hover:underline")}
           >
             {childNeedsInput.label}
           </Link>
