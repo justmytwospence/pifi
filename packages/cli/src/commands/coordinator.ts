@@ -7,13 +7,17 @@ import {
   dbPath,
   isOriginPattern,
   LATEST_MIGRATION,
+  loadConfigSource,
   lockHolder,
   migrate,
   migrationLevel,
   openDb,
   restore,
+  secretFilesEnv,
+  serverEnv,
+  serverHash,
 } from "@pifi/coordinator";
-import { DEFAULT_PORT } from "@pifi/protocol";
+import { DEFAULT_PORT, type PifiConfigFile } from "@pifi/protocol";
 import { CliError, writeEndpoint } from "../config.js";
 import type { Ctx } from "../context.js";
 import { defaultDataDir, type Env, resolveWebDist } from "../paths.js";
@@ -171,10 +175,27 @@ export function waitForSignal(): Promise<NodeJS.Signals> {
 }
 
 export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promise<void> {
-  const opts = coordinatorOptions(flags, ctx.env);
+  const configPath = ctx.env.PIFI_CONFIG?.trim() || null;
+  let doc: PifiConfigFile | null = null;
+  if (configPath) {
+    const loaded = loadConfigSource(configPath, ctx.env);
+    if (loaded.ok) doc = loaded.source.doc;
+    else {
+      const e = loaded.error;
+      const at = e.file ? `${e.file}${e.line !== undefined ? `:${e.line}` : ""}: ` : "";
+      ctx.err(`pifi.yaml: ${at}${e.message} (starting without it)`);
+    }
+  }
+  const { overlay, error } = doc || configPath ? serverEnv(doc, ctx.env) : secretFilesEnv(ctx.env);
+  if (error) throw new CliError(error.message);
+  const opts = coordinatorOptions(flags, { ...ctx.env, ...overlay });
   const { CatalogBridge } = await import("@pifi/catalog-github");
   const repositoryProvider = new CatalogBridge(opts.dataDir);
-  const c = createCoordinator({ ...opts, repositoryProvider });
+  const c = createCoordinator({
+    ...opts,
+    repositoryProvider,
+    configFile: { path: configPath, serverHash: serverHash(doc), env: ctx.env },
+  });
   try {
     await c.start();
   } catch (error) {
@@ -190,8 +211,15 @@ export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promi
       opts.webDist ? "" : "; web app not found, API only"
     })`,
   );
+  const onHup = () => {
+    c.reloadConfig().catch((error) => {
+      ctx.err(`pifi.yaml: reload failed: ${error instanceof Error ? error.message : error}`);
+    });
+  };
+  process.on("SIGHUP", onHup);
   const sig = await waitForSignal();
   ctx.err(`${sig}: stopping coordinator`);
+  process.off("SIGHUP", onHup);
   try {
     await c.stop();
   } finally {
