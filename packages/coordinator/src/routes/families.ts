@@ -9,8 +9,40 @@ import type { CoordinatorContext } from "../context.js";
 import { canWorkOnProject } from "../work-projects.js";
 
 const MAX_OUTCOMES = 200;
-/** The list carries the start of each reply; a reply card fetches the whole one by id. */
+/**
+ * The list carries the start of each reply and the end of each check's output; a reply card
+ * fetches the whole snapshot by id.
+ */
 const PREVIEW_CHARS = 300;
+
+/**
+ * The newest returned replies, cut down by SQLite to what the list needs, so a refresh does not
+ * read and parse every whole reply and check output (up to 16,000 and 8 KiB each). `shortened`
+ * says whether anything was cut. Lengths count characters, like the reply cap.
+ */
+const LIST_OUTCOMES = `
+  WITH page AS (
+    SELECT s.subscriber_id, o.session_id, o.snapshot_json AS j, o.created_at, o.id
+    FROM session_outcomes o JOIN session_subscriptions s ON s.id = o.subscription_id
+    WHERE s.subscriber_kind = 'session' ORDER BY o.created_at DESC, o.id DESC LIMIT ?
+  )
+  SELECT subscriber_id, session_id,
+    json_set(j,
+      '$.lastReply', CASE WHEN length(json_extract(j, '$.lastReply')) > ${PREVIEW_CHARS}
+        THEN substr(json_extract(j, '$.lastReply'), 1, ${PREVIEW_CHARS}) || '…'
+        ELSE json_extract(j, '$.lastReply') END,
+      '$.evidence.checks', CASE WHEN json_type(j, '$.evidence.checks') = 'array' THEN json((
+        SELECT json_group_array(json_set(c.value, '$.outputTail',
+          CASE WHEN length(json_extract(c.value, '$.outputTail')) > ${PREVIEW_CHARS}
+            THEN '…' || substr(json_extract(c.value, '$.outputTail'), -${PREVIEW_CHARS})
+            ELSE json_extract(c.value, '$.outputTail') END))
+        FROM json_each(j, '$.evidence.checks') c)) END
+    ) AS snapshot_json,
+    length(json_extract(j, '$.lastReply')) > ${PREVIEW_CHARS} OR EXISTS (
+      SELECT 1 FROM json_each(j, '$.evidence.checks') c
+      WHERE length(json_extract(c.value, '$.outputTail')) > ${PREVIEW_CHARS}
+    ) AS shortened
+  FROM page ORDER BY created_at DESC, id DESC`;
 
 interface WaitRow {
   id: string;
@@ -57,27 +89,18 @@ export function registerFamilyRoutes(app: FastifyInstance, ctx: CoordinatorConte
         }),
       );
     const outcomes = (
-      ctx.store.st
-        .get(`SELECT s.subscriber_id, o.snapshot_json, o.session_id FROM session_outcomes o
-          JOIN session_subscriptions s ON s.id = o.subscription_id
-          WHERE s.subscriber_kind = 'session' ORDER BY o.created_at DESC, o.id DESC LIMIT ?`)
-        .all(MAX_OUTCOMES) as unknown as {
+      ctx.store.st.get(LIST_OUTCOMES).all(MAX_OUTCOMES) as unknown as {
         subscriber_id: string;
         snapshot_json: string;
         session_id: string;
+        shortened: number;
       }[]
     )
       .filter((row) => visible(row.session_id))
-      .map(reply)
-      .map((r): ReturnedReply => {
-        const text = Array.from(r.snapshot.lastReply);
-        if (text.length <= PREVIEW_CHARS) return r;
-        return {
-          ...r,
-          snapshot: { ...r.snapshot, lastReply: `${text.slice(0, PREVIEW_CHARS).join("")}…` },
-          replyPreview: true,
-        };
-      });
+      .map(
+        (row): ReturnedReply =>
+          row.shortened ? { ...reply(row), replyPreview: true } : reply(row),
+      );
     return { waits, outcomes };
   });
 

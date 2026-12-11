@@ -495,8 +495,9 @@ export const ReturnedReply = z.object({
   subscriberSessionId: Id,
   snapshot: SessionOutcomeSnapshot,
   /**
-   * The list (`GET /api/session-families`) shortens a long reply: `snapshot.lastReply` is only its
-   * beginning. `GET /api/session-outcomes/:id` returns the whole snapshot.
+   * The list (`GET /api/session-families`) shortened the snapshot: a long reply to its beginning
+   * (`snapshot.lastReply`) or a check's output to its end. `GET /api/session-outcomes/:id`
+   * returns the whole snapshot.
    */
   replyPreview: z.boolean().optional(),
 });
