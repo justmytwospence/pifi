@@ -450,6 +450,31 @@ describe("grouped notifications", () => {
     });
   });
 
+  it("a lone member that settled stays in its family, so the next one collapses with it", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const settled = settledNotice(
+      "a",
+      { title: a.title, body: a.options.body as string, data: a.options.data },
+      { body: "Done" },
+    );
+    expect(settled.options.data).toEqual({
+      url: "/code/a",
+      resolved: true,
+      group: "root",
+      groupTitle: "Shop \u00b7 Planner",
+    });
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [
+      { title: settled.title, body: settled.options.body, tag: "a", data: settled.options.data },
+    ]);
+    expect(b.close).toEqual(["a"]);
+    expect(b.options).toMatchObject({ tag: "b", data: { url: "/code/b" } });
+    expect(b.options.data).not.toHaveProperty("resolved");
+    expect((b.options.data as { members: unknown[] }).members).toEqual([
+      expect.objectContaining({ tag: "a", body: "Done", resolved: true }),
+      expect.objectContaining({ tag: "b" }),
+    ]);
+  });
+
   it("once every member is settled the collapsed notification is flagged resolved", () => {
     const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
     const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);

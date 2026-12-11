@@ -99,14 +99,19 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
 /**
  * What a notification that no longer needs you becomes when no window is visible to close it: a
  * push must show something, so it stays, quietly, as the session's name and the last thing it
- * said (from the coordinator), or as it was. Same tag, no sound, no alert.
+ * said (from the coordinator), or as it was. Same tag, no sound, no alert, and the same family.
  */
 export function settledNotice(
   tag: string,
   prev: { title: string; body: string; data: unknown } | null,
   next: { title?: string; body?: string; url?: string },
 ) {
-  const prevUrl = (prev?.data as { url?: unknown } | null)?.url;
+  const was = (prev?.data as FamilyData | null) ?? {};
+  // A family's member keeps its family, so the next member to need you collapses with it.
+  const family =
+    isString(was.group) && was.group
+      ? { group: was.group, ...(isString(was.groupTitle) ? { groupTitle: was.groupTitle } : {}) }
+      : {};
   return {
     title: next.title ?? prev?.title ?? "PiFi",
     options: {
@@ -114,7 +119,11 @@ export function settledNotice(
       tag,
       silent: true,
       renotify: false,
-      data: { url: next.url ?? (isString(prevUrl) ? prevUrl : "/attention"), resolved: true },
+      data: {
+        url: next.url ?? (isString(was.url) ? was.url : "/attention"),
+        resolved: true,
+        ...family,
+      },
     },
   };
 }
