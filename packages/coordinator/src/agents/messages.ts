@@ -608,9 +608,16 @@ export class MessageService {
       // Only positive queued/append evidence can resolve uncertainty, never a pending/held report.
       if (previous.deliveryState === "uncertain" && state !== "appended" && state !== "queued")
         return;
+      const now = this.store.nowIso();
       this.store.st
         .get("UPDATE agent_messages SET delivery_state = ?, updated_at = ? WHERE id = ?")
-        .run(state, this.store.nowIso(), id);
+        .run(state, now, id);
+      // A completion notice enters the turn whole: once appended it is read, and the next
+      // pifi_inbox call does not return it again.
+      if (state === "appended" && previous.kind === "completion")
+        this.store.st
+          .get("UPDATE agent_messages SET read_at = COALESCE(read_at, ?) WHERE id = ?")
+          .run(now, id);
     });
   }
 

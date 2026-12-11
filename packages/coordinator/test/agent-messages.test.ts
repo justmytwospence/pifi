@@ -674,6 +674,22 @@ describe("delivery worker", () => {
     expect(h.service.readInbox("b").messages[0]?.body).toBe(message.body);
   });
 
+  it("marks a completion notice read once it is appended whole, but not an ordinary message", async () => {
+    const h = setup();
+    const notice = h.completion("cmp_appended");
+    const message = h.send();
+    h.transport.status.mockResolvedValue({ state: "appended" });
+    await h.service.deliverPending();
+    await h.service.deliverPending();
+    expect(h.service.get(notice.id)).toMatchObject({ deliveryState: "appended" });
+    expect(h.service.get(notice.id)?.readAt).not.toBeNull();
+    // An ordinary message's body is behind a header: it stays unread until the inbox is read.
+    expect(h.service.get(message.id)).toMatchObject({ deliveryState: "appended", readAt: null });
+    expect(h.service.readInbox("b", {}, { unreadOnly: true }).messages.map((m) => m.id)).toEqual([
+      message.id,
+    ]);
+  });
+
   it("retries lost host acceptance with exactly the same logical command and original deadline", async () => {
     const h = setup();
     const m = h.send();
