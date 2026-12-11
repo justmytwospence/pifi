@@ -232,6 +232,35 @@ describe("familyPills", () => {
     expect(both.childNeedsInput).toMatchObject({ label: "Title k1 needs you +1", to: "/code/k1" });
   });
 
+  it("shows a question from a session its child started, after its own children's", () => {
+    const deep = byId(
+      ...Object.values(sessions),
+      ses("g1", { ...startedBy("k1"), createdAt: "2026-01-01T00:00:04.000Z" }),
+      ses("g9", { ...startedBy("k3"), createdAt: "2026-01-01T00:00:05.000Z" }),
+    );
+    // Only the grandchild asks: the root's header shows it, and so does its starter's.
+    expect(familyPills(deep.boss!, deep, fam(), att(item("a", "g1"))).childNeedsInput).toEqual({
+      label: "Title g1 needs you",
+      title: "Title g1",
+      to: "/code/g1",
+    });
+    expect(familyPills(deep.k1!, deep, fam(), att(item("a", "g1"))).childNeedsInput?.to).toBe(
+      "/code/g1",
+    );
+    // A child of its own leads; the grandchild is counted.
+    expect(
+      familyPills(deep.boss!, deep, fam(), att(item("a", "g1"), item("b", "k2"))).childNeedsInput,
+    ).toMatchObject({ label: "Title k2 needs you +1", title: "Title k2\nTitle g1" });
+    // Under an archived child nothing is looked for.
+    expect(familyPills(deep.boss!, deep, fam(), att(item("a", "g9"))).childNeedsInput).toBeNull();
+    // A starter loop ends, and never shows the session its own question.
+    const loop = byId(ses("x", startedBy("y")), ses("y", startedBy("x")));
+    expect(familyPills(loop.x!, loop, fam(), att(item("a", "y"))).childNeedsInput).toMatchObject({
+      to: "/code/y",
+    });
+    expect(familyPills(loop.x!, loop, fam(), att(item("a", "x"))).childNeedsInput).toBeNull();
+  });
+
   it("ignores resolved items, other reasons, archived children and the session's own items", () => {
     const pills = familyPills(
       sessions.boss!,

@@ -20,6 +20,7 @@ import {
   githubBoardOf,
   overlapChipOf,
   STARTED_LIMIT,
+  STARTED_NEEDS_YOU,
 } from "../src/features/workboard/model";
 import { staleSources } from "../src/features/workboard/useWorkBoard";
 import { attention, session } from "./fixtures";
@@ -626,6 +627,18 @@ describe("work board: started sessions", () => {
     expect(card.started?.map((r) => r.attention)).toEqual([false, true]);
     expect(card.startedMore).toBeUndefined();
     expect(card.startedBy).toBeUndefined();
+  });
+
+  it("marks a started session whose own started session needs you", () => {
+    const data = family();
+    data.sessions.g1 = session("g1", { startedBy: startedBy("c1") });
+    data.attention = { y: attention("y", { sessionId: "g1" }) };
+    const card = cardOf(data, "a")!;
+    // The grandchild has no row on the root's card: its question shows on c1's row.
+    expect(card.started?.map((r) => [r.session.id, r.chips, r.attention])).toEqual([
+      ["c1", ["awaited", "uncommitted", STARTED_NEEDS_YOU], false],
+      ["c2", ["commits", "PR #12 open"], false],
+    ]);
   });
 
   it("shows no started rows before families load, except those with chips of their own", () => {

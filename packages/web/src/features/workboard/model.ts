@@ -17,7 +17,13 @@ import {
 import { sessionsNeedingAttention } from "../../sync/selectors";
 import { type NavInput, type StatusBucket, statusBucket } from "../code/model";
 import { issueInventory } from "../discovery/model";
-import { familyOf, NO_FAMILIES, starterOf } from "../families/model";
+import {
+  childrenByStarter,
+  descendantsOf,
+  familyOf,
+  NO_FAMILIES,
+  starterOf,
+} from "../families/model";
 
 /**
  * The Board: branches as cards in columns, by stage (from facts: branch, pull request) or, for a
@@ -40,9 +46,15 @@ export interface StartedRow {
   bucket: StatusBucket;
   /** Has an open attention item or a pending question. */
   attention: boolean;
-  /** Small facts, in display order: awaited, uncommitted, commits, `PR #n state`, needs you. */
+  /**
+   * Small facts, in display order: awaited, uncommitted, commits, `PR #n state`, needs you, and
+   * `STARTED_NEEDS_YOU` when a session started under it has an open question.
+   */
   chips: string[];
 }
+
+/** The chip of a started session one of whose own started sessions needs you. */
+export const STARTED_NEEDS_YOU = "its session needs you";
 
 export interface BoardCard {
   /** The branch key, or `i:<issue id>` for an issue no branch has yet. */
@@ -188,6 +200,7 @@ function startedOf(
 ): { started: StartedRow[]; startedMore: number; startedBy: BoardCard["startedBy"] } {
   if (!primary) return { started: [], startedMore: 0, startedBy: undefined };
   const family = familyOf(primary, input.sessions, input.families ?? NO_FAMILIES);
+  const byStarter = childrenByStarter(input.sessions);
   const rows = family.children.map((child): StartedRow => {
     const s = child.session;
     const w = s.workspaceId ? input.workspaces[s.workspaceId] : undefined;
@@ -199,6 +212,8 @@ function startedOf(
       w?.git.unmerged ? "commits" : null,
       pr ? `PR #${pr.number} ${pr.state.toLowerCase()}` : null,
       needs ? "needs you" : null,
+      // A grandchild has no row of its own here: its question shows on the child that started it.
+      descendantsOf(s.id, byStarter).some((d) => attn.has(d.id)) ? STARTED_NEEDS_YOU : null,
     ].filter((c) => c !== null);
     return { session: s, bucket: statusBucket(s, needs), attention: needs, chips };
   });

@@ -39,7 +39,7 @@ When both worktrees are clean and in the same checkout, PiFi also asks git (`git
 
 ## Sessions an agent started
 
-A card whose session started other sessions lists them under it: each one's state, title, and chips for what matters (`awaited` when the starter waits on its reply, `uncommitted`, `commits`, its pull request, `needs you`). A card whose session was started by another says **Started by** with a link.
+A card whose session started other sessions lists them under it: each one's state, title, and chips for what matters (`awaited` when the starter waits on its reply, `uncommitted`, `commits`, its pull request, `needs you`, and `its session needs you` when a session it started in turn has a question for you). A card whose session was started by another says **Started by** with a link.
 
 ## Tasks
 

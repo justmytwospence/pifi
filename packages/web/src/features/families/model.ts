@@ -22,6 +22,32 @@ export function childrenByStarter(sessions: Record<string, Session>): Map<string
   return out;
 }
 
+/** How many levels down started sessions are looked for (a family is a root and two levels). */
+const DESCENDANT_DEPTH = 4;
+
+/**
+ * Live sessions started under this one at any level: its children, oldest first, then theirs.
+ * Bounded and cycle-safe.
+ */
+export function descendantsOf(sessionId: string, byStarter: Map<string, Session[]>): Session[] {
+  const out: Session[] = [];
+  const seen = new Set([sessionId]);
+  let level = [sessionId];
+  for (let depth = 0; depth < DESCENDANT_DEPTH && level.length > 0; depth++) {
+    const next: string[] = [];
+    for (const id of level) {
+      for (const child of byStarter.get(id) ?? []) {
+        if (seen.has(child.id)) continue;
+        seen.add(child.id);
+        out.push(child);
+        next.push(child.id);
+      }
+    }
+    level = next;
+  }
+  return out;
+}
+
 export interface FamilyChild {
   session: Session;
   /** The starter is waiting on this session's reply (to its task, or to a message). */

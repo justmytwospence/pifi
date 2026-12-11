@@ -1,6 +1,6 @@
 import type { AttentionItem, Session, SessionFamilies } from "@pifi/protocol";
 import { isOpenAttention } from "../../sync/selectors";
-import { familyOf } from "./model";
+import { childrenByStarter, descendantsOf, familyOf } from "./model";
 
 export interface WaitingOnPill {
   /** "Waiting on <title>" or "Waiting on N sessions". */
@@ -12,7 +12,7 @@ export interface WaitingOnPill {
 }
 
 export interface ChildNeedsYouPill {
-  /** "<child title> needs you", plus " +N" for more. */
+  /** "<title> needs you", plus " +N" for more. */
   label: string;
   title: string;
   to: string;
@@ -27,7 +27,8 @@ const UNKNOWN = "another session";
 
 /**
  * What the session header says about the sessions around this one: whom it waits on, and which
- * of the sessions it started has an open question for you (the first by creation, then "+N").
+ * of the sessions started under it (by it, or by those) has an open question for you: the first
+ * of its own by creation, else the first a level further down, then "+N".
  */
 export function familyPills(
   session: Session,
@@ -55,13 +56,16 @@ export function familyPills(
   for (const a of Object.values(attention)) {
     if (a.reason === "needs_input" && a.sessionId && isOpenAttention(a)) asking.add(a.sessionId);
   }
-  // `children` is oldest first, so the first is the first by creation.
-  const askers = family.children.map((c) => c.session).filter((c) => asking.has(c.id));
+  // Level by level, each oldest first: the first is its own first child that asks, if any.
+  const askers = descendantsOf(session.id, childrenByStarter(sessions)).filter((c) =>
+    asking.has(c.id),
+  );
   const first = askers[0];
+  const name = (c: Session) => c.title;
   const childNeedsInput: ChildNeedsYouPill | null = first
     ? {
-        label: `${first.title} needs you${askers.length > 1 ? ` +${askers.length - 1}` : ""}`,
-        title: askers.map((c) => c.title).join("\n"),
+        label: `${name(first)} needs you${askers.length > 1 ? ` +${askers.length - 1}` : ""}`,
+        title: askers.map(name).join("\n"),
         to: `/code/${encodeURIComponent(first.id)}`,
       }
     : null;

@@ -25,7 +25,13 @@ import { formatRelative } from "../../lib/time";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
 import { rowPreview, type StatusBucket } from "../code/model";
 import { saveBoardAnchor } from "./BoardIssues";
-import { type BoardCard, type BoardColumn, overlapChipOf, type StartedRow } from "./model";
+import {
+  type BoardCard,
+  type BoardColumn,
+  overlapChipOf,
+  STARTED_NEEDS_YOU,
+  type StartedRow,
+} from "./model";
 import type { WorkBoard } from "./useWorkBoard";
 
 /** A session's status as a card draws it: the same for the primary and for the ones it started. */
@@ -416,7 +422,9 @@ function StartedItem({ row }: { row: StartedRow }) {
               data-testid="started-chip"
               className={cn(
                 "rounded px-1 whitespace-nowrap",
-                chip === "needs you" ? "bg-warning-soft text-warning" : "bg-surface-2 text-muted",
+                chip === "needs you" || chip === STARTED_NEEDS_YOU
+                  ? "bg-warning-soft text-warning"
+                  : "bg-surface-2 text-muted",
               )}
             >
               {chip}
