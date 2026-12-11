@@ -67,7 +67,16 @@ function fixture() {
       sessionUrl: null,
     });
   };
-  const pi = { sendMessage: vi.fn() };
+  const handlers = new Map<string, ((event: any) => void)[]>();
+  const pi = {
+    sendMessage: vi.fn(),
+    on: (name: string, fn: (event: any) => void) => {
+      handlers.set(name, [...(handlers.get(name) ?? []), fn]);
+    },
+  };
+  const emit = (name: string, event: object = {}) => {
+    for (const fn of handlers.get(name) ?? []) fn({ type: name, ...event });
+  };
   const delivery = createMessageDelivery(pi, {
     channel,
     getContext: () => ctx,
@@ -75,6 +84,8 @@ function fixture() {
     mode: "terminal",
     now: () => clock,
   });
+  // The session starts working: a run is active and Pi is not idle.
+  emit("agent_start");
   const offer = {
     deliveryId: "message",
     kind: "message",
@@ -98,6 +109,7 @@ function fixture() {
     send,
     configure,
     entries,
+    emit,
     setDraft: (v: string) => {
       draft = v;
     },
@@ -200,6 +212,59 @@ describe("message delivery", () => {
     await f.send("delivery.accept", args);
     expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
       triggerTurn: true,
+    });
+    f.delivery.close();
+    f.channel.close();
+  });
+  it("keeps a message for a compacting session with no run, then starts a turn on it", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    // A manual compaction: Pi is not idle, but no run would take a steer or follow-up, and Pi
+    // would only append it.
+    f.emit("agent_settled", { aborted: false });
+    f.setIdle(false);
+    const args = { offer: f.offer, offerHash: f.offerHash, attempt: f.attempt };
+    expect((await f.send("delivery.accept", args)).result).toMatchObject({
+      state: "queued",
+      safeToRetry: false,
+    });
+    expect(f.pi.sendMessage).not.toHaveBeenCalled();
+    f.setIdle(true);
+    await vi.waitFor(() =>
+      expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        triggerTurn: true,
+      }),
+    );
+    expect((await f.send("delivery.accept", args)).result.state).toBe("queued");
+    expect(f.pi.sendMessage).toHaveBeenCalledOnce();
+    f.delivery.close();
+    f.channel.close();
+  });
+  it("gives a message kept during compaction to the next run as a steer", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    f.emit("agent_settled", { aborted: false });
+    f.setIdle(false);
+    await f.send("delivery.accept", { offer: f.offer, offerHash: f.offerHash, attempt: f.attempt });
+    expect(f.pi.sendMessage).not.toHaveBeenCalled();
+    f.emit("agent_start");
+    expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      deliverAs: "steer",
+    });
+    f.delivery.close();
+    f.channel.close();
+  });
+  it("steers a run that is compacting inside it: the run takes the message after", async () => {
+    const f = fixture();
+    await f.configure("b1");
+    f.setIdle(false);
+    await f.send("delivery.accept", {
+      offer: f.offer,
+      offerHash: f.offerHash,
+      attempt: f.attempt,
+    });
+    expect(f.pi.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      deliverAs: "steer",
     });
     f.delivery.close();
     f.channel.close();

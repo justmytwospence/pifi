@@ -225,6 +225,7 @@ describe.each(["rpc", "terminal"] as const)("delivery regressions through %s ext
       const f = await fixture(mode);
       // A working session takes the follow-up after its turn; an idle one keeps holding (below).
       f.ctx.isIdle.mockReturnValue(false);
+      f.emit("agent_start");
       f.emit("ui_prompt_start", { kind });
       clock.mockReturnValue(f.createdAt + tenMinutes - 1);
       expect(await f.accept()).toMatchObject({
@@ -268,6 +269,7 @@ describe.each(["rpc", "terminal"] as const)("delivery regressions through %s ext
     async ({ idle, requested, options }) => {
       const f = await fixture(mode);
       f.ctx.isIdle.mockReturnValue(idle);
+      if (!idle) f.emit("agent_start");
       const offer = { ...f.offer, mode: requested };
       expect(await f.accept(offer)).toMatchObject({
         state: "queued",

@@ -35,6 +35,98 @@ export function createMessageDelivery(
   const locks = new Map<string, Promise<unknown>>();
   const now = options.now ?? Date.now;
   let closed = false;
+  // Pi is busy (not idle) both while a run works and while it compacts or summarizes a branch
+  // with no run. Only a run takes a steer or follow-up; track runs from their events.
+  let runActive = false;
+  let tracked = false;
+  const on = (name: string, fn: (event: any) => void) => {
+    try {
+      pi.on(name, (event: any) => {
+        try {
+          if (!closed) fn(event);
+        } catch {
+          // never throw into Pi
+        }
+      });
+      tracked = true;
+    } catch {
+      // No events: every busy session counts as working.
+    }
+  };
+  const working = (ctx: any): boolean => !tracked || runActive || ctx?.signal !== undefined;
+  // Accepted messages no run could take yet (Pi busy compacting): the bridge owes them to Pi
+  // and gives them once a run or an idle session can act on them.
+  type Owed = { offer: Offer; hash: string; attempt: Attempt };
+  const waiting = new Map<string, Owed>();
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const stopTimer = () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+  };
+  const give = (owed: Owed, how: { triggerTurn: true } | { deliverAs: string }): boolean => {
+    try {
+      pi.sendMessage(
+        {
+          customType: owed.offer.kind === "message" ? "pifi-inbox" : "pifi-completion",
+          content: owed.offer.text,
+          display: true,
+          details: {
+            version: 1,
+            deliveryId: owed.offer.deliveryId,
+            offerHash: owed.hash,
+            attemptId: owed.attempt.id,
+          },
+        },
+        how,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const flush = () => {
+    const ctx = options.getContext();
+    if (closed || !ctx) return;
+    const idle = ctx.isIdle?.();
+    for (const [deliveryId, owed] of waiting) {
+      const expired = now() >= Date.parse(owed.offer.holdUntil);
+      const mode = expired ? "queue" : owed.offer.mode;
+      let how: { triggerTurn: true } | { deliverAs: string };
+      if (idle === false) {
+        if (!working(ctx)) continue;
+        how = { deliverAs: mode === "steer" ? "steer" : "followUp" };
+      } else {
+        // The same guards as a first offer to an idle session, without the host's hold.
+        const draft = options.mode === "terminal" && !!ctx.ui?.getEditorText?.();
+        if (options.isDialogOpen() || (draft && !expired)) continue;
+        how = { triggerTurn: true };
+      }
+      waiting.delete(deliveryId);
+      const sent = give(owed, how);
+      known.set(deliveryId, {
+        hash: owed.hash,
+        evidence: sent
+          ? evidence(deliveryId, owed.attempt, "queued", "live_memory", false, null, mode)
+          : evidence(
+              deliveryId,
+              owed.attempt,
+              "uncertain",
+              "live_memory",
+              false,
+              "effect_unknown",
+              mode,
+            ),
+      });
+    }
+    if (waiting.size === 0) stopTimer();
+  };
+  on("agent_start", () => {
+    runActive = true;
+    flush();
+  });
+  on("agent_settled", () => {
+    runActive = false;
+  });
   const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
   const validAttempt = (a: any): a is Attempt =>
     a &&
@@ -222,6 +314,29 @@ export function createMessageDelivery(
         return result;
       }
       const mode = expired ? "queue" : offer.mode;
+      const owed: Owed = { offer, hash, attempt: args.attempt };
+      const queued = evidence(
+        offer.deliveryId,
+        args.attempt,
+        "queued",
+        "live_memory",
+        false,
+        null,
+        mode,
+      );
+      // A busy session with no run (compacting, or summarizing a branch) cannot take it now: Pi
+      // would append a steer or follow-up at once and start no turn on it, and starting a turn
+      // would race the compaction. The bridge keeps it and gives it once a run or an idle
+      // session can act on it.
+      if (idle === false && !working(ctx)) {
+        waiting.set(offer.deliveryId, owed);
+        known.set(offer.deliveryId, { hash, evidence: queued });
+        if (!timer) {
+          timer = setInterval(flush, 250);
+          timer.unref?.();
+        }
+        return queued;
+      }
       const uncertain = evidence(
         offer.deliveryId,
         args.attempt,
@@ -232,33 +347,20 @@ export function createMessageDelivery(
         mode,
       );
       known.set(offer.deliveryId, { hash, evidence: uncertain });
-      try {
-        pi.sendMessage(
-          {
-            customType: offer.kind === "message" ? "pifi-inbox" : "pifi-completion",
-            content: offer.text,
-            display: true,
-            details: {
-              version: 1,
-              deliveryId: offer.deliveryId,
-              offerHash: hash,
-              attemptId: args.attempt.id,
-            },
-          },
-          // A draft left past the hold no longer protects an idle session: it starts a turn on
-          // the message (the draft stays in the editor). Pi only appends a follow-up to an idle
-          // session, so the message would never be acted on, and whoever awaits its reply would
-          // get the user's next, unrelated turn. An open dialog still never gets a turn under it.
+      // A draft left past the hold no longer protects an idle session: it starts a turn on
+      // the message (the draft stays in the editor). Pi only appends a follow-up to an idle
+      // session, so the message would never be acted on, and whoever awaits its reply would
+      // get the user's next, unrelated turn. An open dialog still never gets a turn under it.
+      if (
+        !give(
+          owed,
           idle && !dialog && (!draft || expired)
             ? { triggerTurn: true }
             : { deliverAs: mode === "steer" ? "steer" : "followUp" },
-        );
-      } catch {
+        )
+      )
         return uncertain;
-      }
-      const result =
-        native(offer.deliveryId, hash, args.attempt) ??
-        evidence(offer.deliveryId, args.attempt, "queued", "live_memory", false, null, mode);
+      const result = native(offer.deliveryId, hash, args.attempt) ?? queued;
       known.set(offer.deliveryId, { hash, evidence: result });
       return result;
     });
@@ -266,6 +368,8 @@ export function createMessageDelivery(
   return {
     close() {
       closed = true;
+      stopTimer();
+      waiting.clear();
       removeAccept();
       removeStatus();
     },
