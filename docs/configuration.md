@@ -1,0 +1,189 @@
+# Configuration as code
+
+PiFi can be configured from a file, so that what you set in the web app lives in version control next to your deployment: a `pifi.yaml` mounted into the coordinator, and `PIFI_*` environment variables for single settings. Whatever the file declares is applied by the coordinator, kept in sync when the file changes, and **locked in the web app**: the file wins. Everything it does not mention stays editable in the web app as before.
+
+Nothing changes unless you turn it on. Without `PIFI_CONFIG` the coordinator behaves as it always has.
+
+## Turning it on
+
+Put the file (or a folder of files) where the coordinator can read it, mount it read-only, and point `PIFI_CONFIG` at it:
+
+```yaml
+services:
+  pifi:
+    volumes:
+      - ./data:/data
+      - ./config:/config:ro
+    environment:
+      - PIFI_CONFIG=/config
+```
+
+`PIFI_CONFIG` names one file, or a folder. A folder is read as every `*.yaml` and `*.yml` file in it, in name order, merged by top-level key; the same key (or the same name inside a section) in two files is an error that names both. Split it however you like: one file per project, one for automations, one for settings.
+
+Start the file with a version and, for completion and validation in your editor, the schema:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/justmytwospence/pifi/dev/docs/schema/pifi-config.schema.json
+version: 1
+```
+
+[`docs/schema/pifi-config.schema.json`](schema/pifi-config.schema.json) is generated from the same definition the coordinator validates with.
+
+## Layers
+
+From weakest to strongest:
+
+1. PiFi's built-in defaults, and what is stored from the web app.
+2. `pifi.yaml`.
+3. `PIFI_*` environment variables, for the scalar settings listed [below](#environment-variables). Lists and objects (automations, scopes, rules, projects) are file-only.
+
+Things in the file are named, never identified by PiFi's ids, so the same file works on every deployment: projects by `owner/repo`, hosts, profiles, scopes, automations and custom rules by name, built-in rules by id, and Git provider connections by `<kind>:<account>` (such as `pat:octocat`).
+
+## An example
+
+```yaml
+version: 1
+
+settings:
+  automations:
+    maxConcurrent: 3
+  sessions:
+    archiveEndedAfterDays: 7
+
+hosts:
+  MacBook-Pro:
+    checkoutRoot: ~/Projects
+
+projects:
+  acme/web:
+    defaultHost: MacBook-Pro
+    delivery:
+      ceiling: pr
+      base: develop
+      branchTemplate: "feature/{number}-{slug}"
+      protectedPaths: [.tools/, .env*]
+      # Unattended work does nothing visible on GitHub outside these hours.
+      publishHours:
+        timezone: America/Los_Angeles
+        spans:
+          - { days: [mon], start: "17:00", end: "24:00" }
+          - { days: [tue, wed, thu], start: "00:00", end: "24:00" }
+
+automations:
+  workdays:
+    project: acme/web
+    host: MacBook-Pro
+    template: { title: Work the queue, objective: "" }
+    sources:
+      - { kind: issues, assigned: true, since: now }
+      - { kind: branches }
+    deliver: pr
+    gates: { implement: ask }
+    reactions: { baseMoved: rebase, checksFailed: fix }
+    limits:
+      activeHours:
+        timezone: America/Los_Angeles
+        spans:
+          - { days: [tue, wed, thu], start: "04:00", end: "08:00" }
+```
+
+## What the file can declare
+
+| Key | What | Identified by |
+|---|---|---|
+| `server` | Install settings: public URL, listen address, proxies, single sign-on. Read once when PiFi starts, mapped onto the `PIFI_*` variables below. Changing them needs a restart. | fixed keys |
+| `settings` | Server-wide settings, one section per settings page: `automations`, `sessions`, `askPifi`, `time` (plan fees), `policies` (model classifications). | section |
+| `hosts` | A host's checkout location. | host name |
+| `profiles` | Pi profiles: provider, model, thinking, project trust, extra arguments, resources. | profile name |
+| `policies` | `rules` (your own, by name) and `builtIns` (PiFi's rules by id: whether they are on, and their priority). | rule name, built-in id |
+| `projects` | Project settings: default host and profile, concurrency, setup and checks, workspace sharing, worktree folder, and the whole delivery profile including `publishHours`. | `owner/repo` |
+| `scopes` | Scopes, optionally fed by a GitHub source. | scope name |
+| `automations` | Automations, with everything the editor sets. | automation name |
+
+Hosts, projects and connections are things PiFi discovers; the file configures them but never creates them. A host that has not enrolled, or a project the catalog does not list yet, is a warning in Settings > Configuration, and its settings are applied when it appears.
+
+What stays out of the file because it is state, not configuration: devices and sign-in, the Git provider connections themselves, tasks, runs, sessions, automation items and decisions.
+
+### Hours
+
+Allowed hours (`limits.activeHours` of an automation) and publish hours (`delivery.publishHours` of a project) are the same thing: a time zone and spans of the week.
+
+```yaml
+timezone: America/Los_Angeles
+spans:
+  - { days: [tue, wed, thu], start: "04:00", end: "08:00" }
+  - { start: "22:00", end: "06:00" }      # every day; across midnight
+```
+
+A span without `days` is every day. `end` may be `24:00`. A span across midnight belongs to the day it starts on. Outside allowed hours an automation starts nothing new; outside publish hours unattended work does nothing visible on the Git provider (no push, pull request, update or retarget) and waits, while local work continues.
+
+## Secrets
+
+A value may reference the environment: `${NAME}`, `${NAME:-fallback}`, and `$$` for a literal `$`. A variable that is not set and has no fallback is an error that names the file and line.
+
+The secrets the coordinator reads from the environment can also be read from a file, which is how Docker and Kubernetes secrets arrive: `PIFI_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc` is the same as setting `PIFI_OIDC_CLIENT_SECRET` to the file's contents. A secret may come from one place only (the environment, its `_FILE`, or `server:` in the file); two is an error rather than a silent choice. This works without a `pifi.yaml` too.
+
+## Environment variables
+
+Install settings (`server:`) and their variables. The environment wins over the file.
+
+| `server:` key | Variable |
+|---|---|
+| `publicUrl` | `PIFI_PUBLIC_URL` |
+| `listen` | `PIFI_LISTEN` |
+| `trustedOrigins` | `PIFI_TRUSTED_ORIGINS` |
+| `trustedProxies` | `PIFI_TRUSTED_PROXIES` |
+| `sharedDomain` | `PIFI_SHARED_DOMAIN` |
+| `logLevel` | `PIFI_LOG_LEVEL` |
+| `pairingOnly` | `PIFI_PAIRING_ONLY` |
+| `hostEnrollSecret` | `PIFI_HOST_ENROLL_SECRET` (or `_FILE`) |
+| `oidc.issuer` | `PIFI_OIDC_ISSUER` |
+| `oidc.clientId` | `PIFI_OIDC_CLIENT_ID` |
+| `oidc.clientSecret` | `PIFI_OIDC_CLIENT_SECRET` (or `_FILE`) |
+| `oidc.label` | `PIFI_OIDC_LABEL` |
+| `oidc.scopes` | `PIFI_OIDC_SCOPES` |
+| `oidc.ownerEmail` | `PIFI_OIDC_OWNER_EMAIL` |
+| `oidc.ownerSubject` | `PIFI_OIDC_OWNER_SUBJECT` |
+| `oidc.ownerGroup` | `PIFI_OIDC_OWNER_GROUP` |
+
+Settings. A variable sets the setting over what the file says, and the web app shows it as set by that variable. This works without a file.
+
+| Setting | Variable |
+|---|---|
+| `settings.automations.maxConcurrent` | `PIFI_AUTOMATIONS_MAX_CONCURRENT` |
+| `settings.sessions.archiveEndedAfterDays` | `PIFI_SESSIONS_ARCHIVE_ENDED_AFTER_DAYS` |
+| `settings.sessions.keepUnreadDays` | `PIFI_SESSIONS_KEEP_UNREAD_DAYS` |
+| `settings.sessions.archiveWhenClosed` | `PIFI_SESSIONS_ARCHIVE_WHEN_CLOSED` |
+| `settings.askPifi.enabled` | `PIFI_ASK_PIFI_ENABLED` |
+| `settings.askPifi.host` | `PIFI_ASK_PIFI_HOST` (a host name, or `none`) |
+| `settings.askPifi.profile` | `PIFI_ASK_PIFI_PROFILE` (a profile name, or `none`) |
+| `settings.askPifi.instructions` | `PIFI_ASK_PIFI_INSTRUCTIONS` |
+| `settings.askPifi.digestTime` | `PIFI_ASK_PIFI_DIGEST_TIME` (`HH:MM`, or `off`) |
+| `settings.askPifi.timezone` | `PIFI_ASK_PIFI_TIMEZONE` |
+| `settings.askPifi.needsInputMinutes` | `PIFI_ASK_PIFI_NEEDS_INPUT_MINUTES` |
+| `settings.askPifi.wakeOn.failed` | `PIFI_ASK_PIFI_WAKE_ON_FAILED` |
+| `settings.askPifi.wakeOn.review` | `PIFI_ASK_PIFI_WAKE_ON_REVIEW` |
+| `settings.askPifi.wakeOn.needsInput` | `PIFI_ASK_PIFI_WAKE_ON_NEEDS_INPUT` |
+
+## What "the file wins" means
+
+- **Locked.** The coordinator refuses to change what the file declares, with a 409 that says where: `Set in pifi.yaml (automations.workdays); change it there.` The web app shows those inputs read-only with the same note, and a `Copy as YAML` button that gives you the thing in the file's own terms. Automations, scopes, profiles and rules are locked whole; projects, hosts and settings per field, so declaring `delivery.base` of a project leaves its other settings editable. Locks apply only while a configuration source is in use.
+- **Running is not editing.** Run now, item actions, decisions, pausing dispatch, pinning sessions to a scope and syncing a scope are never locked.
+- **Removing is removing.** Taking a whole automation, scope, profile or rule out of the file deletes it (only if the file declared it; things made in the web app are never deleted by the file). Taking a field out of a project, host or settings section unlocks it and keeps its value.
+- **Taking over.** An automation, scope, profile or rule made in the web app with the same name as a new declaration becomes that declaration, keeping its history. When two automations share the name, the file does not guess: it is an error.
+- **Unchanged is untouched.** Applying compares what the file says with what is stored and writes only a difference.
+
+## When the file is wrong
+
+An invalid file never stops PiFi and never half-applies. The previous configuration stays in force, and the error, with its file, line and path, appears in Settings > Configuration, as a banner across the web app, and in the log. A name that does not resolve (an unknown host, profile, scope or connection referenced by an automation, scope, project or rule) is an error of the whole file. If PiFi starts with a broken file, it starts without applying it; what an earlier file declared stays locked.
+
+## Reloading
+
+PiFi looks at the file every 5 seconds and applies it when its content changes. You can also send the coordinator `SIGHUP`, call `POST /api/config/reload`, run `pifi config reload`, or press Reload in Settings > Configuration. `server:` values are read once when the coordinator starts: changing them shows "restart PiFi to apply" and takes effect then.
+
+## The command line
+
+- `pifi config check [path]`: validate a file or folder offline (default `$PIFI_CONFIG`): schema, interpolation, duplicates, secrets. Prints `OK` or `<file>:<line>: <message>` and exits 1. Run it in CI before deploying.
+- `pifi config status`: what is in force, when, and what it manages.
+- `pifi config reload`: apply now and print the status.
+- `pifi config export [--kind <k> --id <id>]`: print the current configuration as YAML, to start a file from what you have already set in the web app. The whole export is a valid configuration; trim it down to what you want locked.

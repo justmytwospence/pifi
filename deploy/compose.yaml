@@ -22,6 +22,9 @@ services:
       # coordinator.db (+ WAL), admin.token (0600) and coordinator.lock. Protect this directory:
       # admin.token grants full access. The image sets PIFI_DATA_DIR=/data.
       - ./data:/data
+      # Configuration as code: a pifi.yaml (or a folder of them) applied and locked in the web
+      # app. Uncomment this and PIFI_CONFIG below; see docs/configuration.md.
+      # - ./config:/config:ro
     ports:
       # Published on loopback only: a reverse proxy on this machine (or `tailscale serve`)
       # reaches it, nothing else does. Use "7400:7400" to serve plain HTTP on every interface
@@ -42,6 +45,9 @@ services:
       # - PIFI_TRUSTED_PROXIES=172.18.0.0/16
       # Optional pino level: trace, debug, info (default), warn, error, fatal, silent.
       # - PIFI_LOG_LEVEL=info
+      # A configuration file or folder (docs/configuration.md): what it declares is applied and
+      # locked in the web app. It can also hold the settings above under `server:`.
+      # - PIFI_CONFIG=/config
       #
       # Single sign-on (any OpenID Connect provider) is required unless PIFI_PUBLIC_URL is
       # localhost. Redirect URI at the provider:
