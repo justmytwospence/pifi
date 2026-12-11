@@ -465,7 +465,10 @@ export function validTimeZone(timeZone: string): boolean {
 }
 
 /** The date ("YYYY-MM-DD") and time ("HH:MM") in a time zone. */
-export function localParts(at: Date, timeZone: string): { date: string; time: string } {
+export function localParts(
+  at: Date,
+  timeZone: string,
+): { date: string; time: string; weekday: number } {
   let parts: Intl.DateTimeFormatPart[];
   try {
     parts = new Intl.DateTimeFormat("en-CA", {
@@ -481,8 +484,11 @@ export function localParts(at: Date, timeZone: string): { date: string; time: st
     return localParts(at, "UTC");
   }
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  const date = `${get("year")}-${get("month")}-${get("day")}`;
   return {
-    date: `${get("year")}-${get("month")}-${get("day")}`,
+    date,
     time: `${get("hour")}:${get("minute")}`,
+    // The local calendar date's day of the week (0 = Sunday).
+    weekday: new Date(`${date}T12:00:00Z`).getUTCDay(),
   };
 }

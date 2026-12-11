@@ -54,7 +54,7 @@ import {
   UNSTARTED,
 } from "./core.js";
 import { Delivery } from "./delivery.js";
-import { insideHours, parseCombine, parseOutcome, takeTurns } from "./pure.js";
+import { describeDays, insideHours, parseCombine, parseOutcome, takeTurns } from "./pure.js";
 import { Reactions } from "./reactions.js";
 import { RECIPES } from "./recipes.js";
 import { Selecting } from "./selecting.js";
@@ -600,7 +600,11 @@ export class AutomationEngine {
     const l = automationWork(a).limits;
     const now = store.now();
     if (!followUp && l.activeHours && !insideHours(now, l.activeHours)) {
-      return { code: "outside_hours", message: `Starts at ${l.activeHours.start}` };
+      const days = describeDays(l.activeHours.days);
+      return {
+        code: "outside_hours",
+        message: `Starts at ${l.activeHours.start}${days ? ` (${days})` : ""}`,
+      };
     }
     const mine = store.automationItems.list("automation_id = ?", [a.id]);
     // A "Start it" question holds one of this automation's own slots, so it asks about as

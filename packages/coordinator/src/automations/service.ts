@@ -27,6 +27,7 @@ import {
   zoneOf,
 } from "./describe.js";
 import { automationProjects } from "./targets.js";
+import { describeHours } from "./work/pure.js";
 
 /** Payload substitutions are capped at this many characters in total. */
 export const PAYLOAD_RENDER_CAP = 24_000;
@@ -332,7 +333,7 @@ export class AutomationService {
         .map((s) => (s.kind === "issues" ? "an issue is opted in" : "you have a pull request open"))
         .join(" or ");
       const every = Math.min(...watched.map((s) => s.pollMinutes));
-      return `When ${what} (checked every ${every} min)${hours ? `, ${hours.start}-${hours.end}` : ""}`;
+      return `When ${what} (checked every ${every} min)${hours ? `, ${describeHours(hours)}` : ""}`;
     }
     const trigger = describeTrigger(a.trigger, (id) => this.ctx.store.tasks.get(id)?.title);
     if (w.target.kind === "project") return trigger;

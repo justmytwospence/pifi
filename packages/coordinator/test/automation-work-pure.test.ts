@@ -3,6 +3,8 @@ import { fixPrompt, workBlock } from "../src/automations/work/prompts.js";
 import {
   declaredBase,
   declaredBranch,
+  describeDays,
+  describeHours,
   groupByBranch,
   insideHours,
   isCandidate,
@@ -34,6 +36,37 @@ describe("allowed hours", () => {
     expect(insideHours(at("2026-12-01T05:59:00Z"), h)).toBe(true);
     expect(insideHours(at("2026-12-01T06:00:00Z"), h)).toBe(false);
     expect(insideHours(at("2026-12-01T12:00:00Z"), h)).toBe(false);
+  });
+
+  it("only on chosen days, in the hours' time zone", () => {
+    // Tuesday to Thursday, 05:00-08:00 in Denver (UTC-7 in December).
+    const h = { start: "05:00", end: "08:00", timezone: "America/Denver", days: [2, 3, 4] };
+    expect(insideHours(at("2026-12-01T12:30:00Z"), h)).toBe(true); // Tue 05:30
+    expect(insideHours(at("2026-12-03T14:59:00Z"), h)).toBe(true); // Thu 07:59
+    expect(insideHours(at("2026-12-04T12:30:00Z"), h)).toBe(false); // Fri 05:30
+    expect(insideHours(at("2026-11-30T12:30:00Z"), h)).toBe(false); // Mon 05:30
+    // 05:30 Tuesday in UTC is still Monday evening in Denver.
+    expect(insideHours(at("2026-12-01T05:30:00Z"), h)).toBe(false);
+  });
+
+  it("a span across midnight belongs to the day it starts", () => {
+    const h = { start: "23:00", end: "06:00", timezone: "UTC", days: [5] }; // Friday night
+    expect(insideHours(at("2026-12-04T23:30:00Z"), h)).toBe(true); // Fri 23:30
+    expect(insideHours(at("2026-12-05T05:00:00Z"), h)).toBe(true); // Sat 05:00, Friday's span
+    expect(insideHours(at("2026-12-05T23:30:00Z"), h)).toBe(false); // Sat 23:30
+    expect(insideHours(at("2026-12-04T05:00:00Z"), h)).toBe(false); // Fri 05:00, Thursday's span
+  });
+
+  it("names the days", () => {
+    expect(describeDays(undefined)).toBe("");
+    expect(describeDays([0, 1, 2, 3, 4, 5, 6])).toBe("");
+    expect(describeDays([4, 2, 3])).toBe("Tue-Thu");
+    expect(describeDays([1, 3, 5])).toBe("Mon, Wed, Fri");
+    expect(describeDays([6, 0])).toBe("Sat, Sun");
+    expect(describeDays([5, 6, 0])).toBe("Fri-Sun");
+    expect(describeHours({ start: "05:00", end: "08:00", timezone: "UTC", days: [2, 3, 4] })).toBe(
+      "Tue-Thu 05:00-08:00",
+    );
   });
 
   it("in another zone", () => {

@@ -3,11 +3,46 @@ import { localParts } from "../../overseer/service.js";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Whether `now` falls inside the allowed hours (a span may cross midnight). */
+/**
+ * Whether `now` falls inside the allowed hours. A span may cross midnight; with `days`, the span
+ * counts on the days it starts, so 23:00-06:00 on Friday runs into Saturday morning.
+ */
 export function insideHours(now: Date, h: ActiveHours): boolean {
-  const { time } = localParts(now, h.timezone);
-  if (h.start < h.end) return time >= h.start && time < h.end;
-  return time >= h.start || time < h.end;
+  const { time, weekday } = localParts(now, h.timezone);
+  let startedOn: number | null;
+  if (h.start < h.end) startedOn = time >= h.start && time < h.end ? weekday : null;
+  else if (time >= h.start) startedOn = weekday;
+  else startedOn = time < h.end ? (weekday + 6) % 7 : null;
+  if (startedOn === null) return false;
+  return !h.days || h.days.includes(startedOn);
+}
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "Tue-Thu", "Mon, Wed, Fri", or "" for every day. */
+export function describeDays(days: readonly number[] | undefined): string {
+  if (!days || days.length === 0 || days.length === 7) return "";
+  // Monday first, so a weekend reads Sat-Sun.
+  const sorted = [...new Set(days)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const runs: number[][] = [];
+  for (const d of sorted) {
+    const last = runs[runs.length - 1];
+    if (last && (last[last.length - 1]! + 1) % 7 === d) last.push(d);
+    else runs.push([d]);
+  }
+  return runs
+    .map((r) =>
+      r.length >= 3
+        ? `${DAY_NAMES[r[0]!]}-${DAY_NAMES[r[r.length - 1]!]}`
+        : r.map((d) => DAY_NAMES[d]).join(", "),
+    )
+    .join(", ");
+}
+
+/** "05:00-08:00" or "Tue-Thu 05:00-08:00". */
+export function describeHours(h: ActiveHours): string {
+  const days = describeDays(h.days);
+  return `${days ? `${days} ` : ""}${h.start}-${h.end}`;
 }
 
 /** Whether an open issue is opted in by an issues source. */

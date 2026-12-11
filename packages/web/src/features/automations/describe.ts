@@ -630,6 +630,35 @@ function placeText(target: AutomationTarget, ctx: SummaryContext, fallback: stri
   }
 }
 
+const WEEKDAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+/** "Tuesday to Thursday", "Monday, Wednesday and Friday", or "" for every day. */
+export function weekdaysText(days: readonly number[] | undefined): string {
+  if (!days || days.length === 0 || days.length === 7) return "";
+  // Monday first, as the editor shows them.
+  const order = [...new Set(days)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  const runs: number[][] = [];
+  for (const d of order) {
+    const last = runs[runs.length - 1];
+    if (last && (last[last.length - 1]! + 1) % 7 === d) last.push(d);
+    else runs.push([d]);
+  }
+  const words = runs.flatMap((r) =>
+    r.length >= 3
+      ? [`${WEEKDAY_NAMES[r[0]!]} to ${WEEKDAY_NAMES[r[r.length - 1]!]}`]
+      : r.map((d) => WEEKDAY_NAMES[d]!),
+  );
+  return listText(words);
+}
+
 /** What an automation that watches for work does, in plain sentences built from its parts. */
 function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
   const w = automationWork(input);
@@ -670,6 +699,13 @@ function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
         ? "the branch is pushed"
         : "the changes are committed locally";
   parts.push(`Each one is ${steps.join(", then ")}, then ${delivery}.`);
+  const hours = w.limits.activeHours;
+  if (hours) {
+    const days = weekdaysText(hours.days);
+    parts.push(
+      `Starts work only ${days ? `on ${days}, ` : ""}${hours.start}-${hours.end} (${hours.timezone}).`,
+    );
+  }
   const asked = applicableStages(w.recipe.kind, w.deliver).filter((st) => w.gates[st] === "ask");
   if (asked.length > 0) {
     parts.push(
@@ -828,6 +864,8 @@ export interface AutomationDraft {
   activeStart: string;
   activeEnd: string;
   activeTimezone: string;
+  /** Days the hours may start on, 0 = Sunday; empty for every day. */
+  activeDays: number[];
 }
 
 export function localTimezone(): string {
@@ -895,6 +933,7 @@ export function emptyDraft(opts: { projectId?: string; timezone?: string } = {})
     activeStart: "23:00",
     activeEnd: "06:00",
     activeTimezone: opts.timezone ?? localTimezone(),
+    activeDays: [],
   };
 }
 
@@ -1070,6 +1109,7 @@ export function draftFromAutomation(
     activeStart: hours?.start ?? base.activeStart,
     activeEnd: hours?.end ?? base.activeEnd,
     activeTimezone: hours?.timezone ?? base.activeTimezone,
+    activeDays: hours?.days ? [...hours.days] : [],
     name: a.name,
     enabled: a.enabled,
     triggerKind: t.kind,
@@ -1173,7 +1213,14 @@ function draftLimits(d: AutomationDraft): AutomationLimits {
     maxAwaitingReview: toOptionalNumber(d.limitAwaitingReview),
     maxCostUsdPerDay: toOptionalNumber(d.limitCostPerDay),
     activeHours: d.activeHours
-      ? { start: d.activeStart, end: d.activeEnd, timezone: d.activeTimezone.trim() }
+      ? {
+          start: d.activeStart,
+          end: d.activeEnd,
+          timezone: d.activeTimezone.trim(),
+          ...(d.activeDays.length > 0 && d.activeDays.length < 7
+            ? { days: [...new Set(d.activeDays)].sort((a, b) => a - b) }
+            : {}),
+        }
       : null,
   };
 }
@@ -1318,6 +1365,7 @@ const PATH_TO_FIELD: Record<string, DraftField> = {
   "limits.activeHours.start": "activeStart",
   "limits.activeHours.end": "activeEnd",
   "limits.activeHours.timezone": "activeTimezone",
+  "limits.activeHours.days": "activeDays",
 };
 
 /** The field a part of one of the watched sources belongs to. */

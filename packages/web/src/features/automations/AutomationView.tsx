@@ -1630,7 +1630,19 @@ function LimitsSection({ draft, update, err }: SectionProps) {
 }
 
 /** How much an automation may start: concurrency, daily caps and allowed hours. */
+/** Monday first: [day number (0 = Sunday), short label, full name]. */
+const WEEKDAYS: [number, string, string][] = [
+  [1, "Mon", "Monday"],
+  [2, "Tue", "Tuesday"],
+  [3, "Wed", "Wednesday"],
+  [4, "Thu", "Thursday"],
+  [5, "Fri", "Friday"],
+  [6, "Sat", "Saturday"],
+  [0, "Sun", "Sunday"],
+];
+
 function PaceSection({ draft, update, err }: SectionProps) {
+  const dayHint = useId();
   const number = (
     key: "limitConcurrent" | "limitStartsPerDay" | "limitAwaitingReview",
     label: string,
@@ -1716,6 +1728,39 @@ function PaceSection({ draft, update, err }: SectionProps) {
               />
             )}
           </Field>
+          <fieldset className="sm:col-span-3" aria-describedby={dayHint}>
+            <legend className="mb-1.5 text-sm font-medium">On</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {WEEKDAYS.map(([day, short, long]) => {
+                const on = draft.activeDays.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={long}
+                    onClick={() =>
+                      update(
+                        "activeDays",
+                        on ? draft.activeDays.filter((x) => x !== day) : [...draft.activeDays, day],
+                      )
+                    }
+                    className={cn(
+                      "tap inline-flex h-8 min-w-11 items-center justify-center rounded-full px-3 text-[13px] font-medium transition-colors",
+                      on ? "bg-text text-bg" : "bg-surface-2 text-muted hover:text-text",
+                    )}
+                  >
+                    {short}
+                  </button>
+                );
+              })}
+            </div>
+            <p id={dayHint} className="mt-1.5 text-xs text-muted">
+              {draft.activeDays.length === 0 || draft.activeDays.length === 7
+                ? "Every day. Pick days to start only on those."
+                : "A span across midnight belongs to the day it starts."}
+            </p>
+          </fieldset>
         </div>
       )}
     </Card>

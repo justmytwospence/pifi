@@ -23,6 +23,7 @@ import {
   validateCron,
   validateDraft,
   validateTimezone,
+  weekdaysText,
 } from "../src/features/automations/describe";
 
 describe("describeCron", () => {
@@ -257,6 +258,7 @@ const WORK_FIELDS = [
   "activeStart",
   "activeEnd",
   "activeTimezone",
+  "activeDays",
 ] as const satisfies readonly (keyof AutomationDraft)[];
 
 const pick = (d: AutomationDraft) => Object.fromEntries(WORK_FIELDS.map((k) => [k, d[k]]));
@@ -357,6 +359,34 @@ describe("automation work drafts", () => {
     expect(input.recipe).toEqual({ kind: "staged" });
     expect(input.deliver).toBe("pr");
     expect(input.template.title).toBe("{{item.title}}");
+  });
+
+  it("keeps the days the hours may start on, and says them in the summary", () => {
+    const draft = presetDraft("issues-overnight", { ...base, name: "Mornings" });
+    const input = draftToInput({
+      ...draft,
+      activeStart: "05:00",
+      activeEnd: "08:00",
+      activeTimezone: "America/Denver",
+      activeDays: [4, 2, 3],
+    });
+    expect(input.limits.activeHours).toEqual({
+      start: "05:00",
+      end: "08:00",
+      timezone: "America/Denver",
+      days: [2, 3, 4],
+    });
+    expect(AutomationInput.safeParse(input).success).toBe(true);
+    expect(draftFromAutomation(stored(input), { timezone: "UTC" }).activeDays).toEqual([2, 3, 4]);
+    expect(summarizeAutomation(input, { projectName: "uplft" })).toContain(
+      "Starts work only on Tuesday to Thursday, 05:00-08:00 (America/Denver).",
+    );
+    // No day, or every day, is the same as no days at all.
+    for (const activeDays of [[], [0, 1, 2, 3, 4, 5, 6]]) {
+      expect(draftToInput({ ...draft, activeDays }).limits.activeHours).not.toHaveProperty("days");
+    }
+    expect(weekdaysText([6, 0])).toBe("Saturday and Sunday");
+    expect(weekdaysText([1, 3, 5])).toBe("Monday, Wednesday and Friday");
   });
 
   it("loads an automation without the work fields with the defaults", () => {

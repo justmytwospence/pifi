@@ -103,8 +103,20 @@ export type AutomationRecipe = z.infer<typeof AutomationRecipe>;
 export const AutomationDeliver = z.enum(["commit", "push", "pr"]);
 export type AutomationDeliver = z.infer<typeof AutomationDeliver>;
 
+/** Days of the week, 0 = Sunday to 6 = Saturday, in the allowed hours' time zone. */
+export const Weekday = z.number().int().min(0).max(6);
+
 export const ActiveHours = z
-  .object({ start: Hhmm, end: Hhmm, timezone: z.string().min(1).max(64) })
+  .object({
+    start: Hhmm,
+    end: Hhmm,
+    timezone: z.string().min(1).max(64),
+    /**
+     * The days a span may start on (a span across midnight belongs to the day it starts).
+     * Absent: every day.
+     */
+    days: z.array(Weekday).min(1).max(7).optional(),
+  })
   .refine((h) => h.start !== h.end, { message: "Start and end must differ", path: ["end"] });
 export type ActiveHours = z.infer<typeof ActiveHours>;
 
