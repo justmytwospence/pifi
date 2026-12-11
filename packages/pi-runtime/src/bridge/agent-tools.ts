@@ -335,7 +335,7 @@ export function registerAgentTools(
       label: "Stop a PiFi session",
       method: "session.stop" as const,
       description:
-        "Stop a session you started with pifi_start_session. action=interrupt ends its current turn; it stays and you can message it again. action=close also archives it (its worktree and branch stay). If you are waiting on its reply, you get a notice that the turn was interrupted or the session ended.",
+        "Stop a session you started with pifi_start_session, or one it started. action=interrupt ends its current turn; it stays and you can message it again. action=close also archives it (its worktree and branch stay), after closing the sessions it started. If you are waiting on its reply, you get a notice that the turn was interrupted or the session ended.",
       parameters: {
         type: "object",
         properties: {

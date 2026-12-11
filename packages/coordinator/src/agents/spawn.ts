@@ -14,7 +14,7 @@ import { requireService } from "../services.js";
 import { archiveSession, stopSession } from "../sessions/control.js";
 import type { Store } from "../store.js";
 import { predictedWorktreePath } from "../workspaces.js";
-import { familyBudget, noteForkBaseline } from "./family.js";
+import { familyBudget, familyDescendants, noteForkBaseline } from "./family.js";
 import { messageSenderTitle } from "./messages.js";
 
 /**
@@ -230,8 +230,13 @@ export function stopStartedSession(
 ): { ok: true; sessionId: string; action: StopAgentSession["action"]; status: "started" } {
   const { store } = ctx;
   const target = store.sessions.require(args.sessionId);
-  if (target.startedBy?.kind !== "session" || target.startedBy.sessionId !== caller.id) {
-    throw new PiFiError("forbidden", "You can only stop sessions you started.");
+  // The sessions it started, and the ones those started: closing a child must not orphan its
+  // own children, which nobody else could stop.
+  if (!familyStarterIds(target, (id) => store.sessions.get(id)).includes(caller.id)) {
+    throw new PiFiError(
+      "forbidden",
+      "You can only stop sessions you started, or sessions they started.",
+    );
   }
   if (target.archivedAt) throw new PiFiError("conflict", "That session is already closed.");
   // A starting session has no turn yet: an interrupt would do nothing, and its task would run.
@@ -241,14 +246,25 @@ export function stopStartedSession(
       "That session is still starting, so it has no turn to interrupt yet. Close it (action close) to stop it, or interrupt it once it is running.",
     );
   }
-  const run = async () => {
-    if (busy(store.sessions.get(target.id))) await stopSession(ctx, target.id);
-    if (args.action !== "close") return;
+  const closeOne = async (id: string) => {
+    if (busy(store.sessions.get(id))) await stopSession(ctx, id);
     // The abort settles asynchronously; an archive is refused while the turn is still ending.
-    for (let i = 0; i < 60 && busy(store.sessions.get(target.id)); i++) {
+    for (let i = 0; i < 60 && busy(store.sessions.get(id)); i++) {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    await archiveSession(ctx, target.id);
+    if (!store.sessions.get(id)?.archivedAt) await archiveSession(ctx, id);
+  };
+  const run = async () => {
+    if (args.action !== "close") {
+      if (busy(store.sessions.get(target.id))) await stopSession(ctx, target.id);
+      return;
+    }
+    // Its own started sessions first (deepest first), so none is left running without a starter.
+    const below = familyDescendants(store, target.id)
+      .filter((s) => !s.archivedAt)
+      .reverse();
+    for (const s of below) await closeOne(s.id);
+    await closeOne(target.id);
   };
   store.afterCommit(() => {
     run().catch((err: unknown) => {

@@ -1031,6 +1031,37 @@ describe("pifi_start_session", () => {
     expect(store().sessions.require(session.id).runtimeDetail).toBe("Closed before it started");
   });
 
+  it("closes a child's own started sessions with it, and lets the root stop a grandchild", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const child = spawnSession(h.t.c.ctx, caller, args("feat/mid"), { chainId: null, depth: -1 });
+    const middle = () => store().sessions.require(child.session.id);
+    await until(() => commandsOf(h.host, "session.start").length === 2);
+    const grand = spawnSession(h.t.c.ctx, middle(), args("feat/leaf"), {
+      chainId: null,
+      depth: -1,
+    });
+    const leaf = () => store().sessions.require(grand.session.id);
+    await until(() => commandsOf(h.host, "session.start").length === 3);
+    store().putSession({ ...leaf(), runtime: "running" });
+    // The root may interrupt a session its child started.
+    expect(
+      stopStartedSession(h.t.c.ctx, caller, { sessionId: leaf().id, action: "interrupt" }),
+    ).toMatchObject({ ok: true });
+    await until(() => commandsOf(h.host, "session.abort").length === 1);
+    store().putSession({ ...leaf(), runtime: "idle" });
+    store().putSession({ ...middle(), runtime: "idle" });
+    // Closing the child closes the grandchild first: nothing is left without a starter.
+    stopStartedSession(h.t.c.ctx, caller, { sessionId: middle().id, action: "close" });
+    await until(() => middle().archivedAt !== null);
+    expect(leaf().archivedAt).not.toBeNull();
+    // A sibling family is not reachable this way.
+    expect(() =>
+      stopStartedSession(h.t.c.ctx, middle(), { sessionId: caller.id, action: "close" }),
+    ).toThrow(expect.objectContaining({ code: "forbidden" }));
+  });
+
   it("lets a session interrupt or close the sessions it started, and no others", async () => {
     const caller = await parent();
     await h.host.close();
