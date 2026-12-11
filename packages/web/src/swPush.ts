@@ -198,8 +198,21 @@ export interface FamilyMember {
   resolved?: boolean;
 }
 
-/** The most sessions one collapsed notification tracks (a family is a root and two levels). */
-const MAX_MEMBERS = 12;
+/**
+ * The most sessions one collapsed notification tracks: a whole family, the root and the 12 open
+ * sessions started under it (the coordinator's MAX_FAMILY_SESSIONS).
+ */
+export const MAX_MEMBERS = 13;
+
+/** The members kept when there are too many: settled ones go first, oldest first. */
+function trimMembers(members: readonly FamilyMember[]): FamilyMember[] {
+  const out = [...members];
+  while (out.length > MAX_MEMBERS) {
+    const settled = out.findIndex((m) => m.resolved);
+    out.splice(settled === -1 ? 0 : settled, 1);
+  }
+  return out;
+}
 
 interface FamilyData {
   url?: unknown;
@@ -281,7 +294,7 @@ export function composeFamily(
   updates: number,
   renotify: boolean,
 ): FamilyNote {
-  const kept = members.slice(-MAX_MEMBERS);
+  const kept = trimMembers(members);
   // The newest member that still needs you leads (its text, tag and link); the newest of all only
   // once every member is settled.
   const last = kept.findLast((m) => !m.resolved) ?? (kept[kept.length - 1] as FamilyMember);

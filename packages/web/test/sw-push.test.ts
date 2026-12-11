@@ -4,6 +4,7 @@ import {
   FALLBACK_PUSH,
   groupedShow,
   isNewerBadge,
+  MAX_MEMBERS,
   parsePushData,
   pruneFamily,
   refreshNotice,
@@ -473,6 +474,28 @@ describe("grouped notifications", () => {
       expect.objectContaining({ tag: "a", body: "Done", resolved: true }),
       expect.objectContaining({ tag: "b" }),
     ]);
+  });
+
+  it("tracks a whole family of 13, and lets settled members go first past that", () => {
+    expect(MAX_MEMBERS).toBe(13);
+    let open: TrayNotice[] = [];
+    const add = (tag: string, timestamp: number) => {
+      const n = groupedShow(show(tag, { ...family, timestamp }), open);
+      open = [...open.filter((t) => t.tag !== n.options.tag && !n.close.includes(t.tag)), tray(n)];
+    };
+    for (let i = 0; i < 13; i++) add(`s${i}`, i + 1);
+    expect(open).toHaveLength(1);
+    const tags = () => (open[0]!.data as { members: { tag: string }[] }).members.map((m) => m.tag);
+    expect(tags()).toHaveLength(13);
+    expect(open[0]!.body.startsWith("13 sessions")).toBe(true);
+    // s5 settles; a 14th member pushes it out rather than s0, which still waits.
+    const settled = settleInFamily("s5", open, {}, false);
+    if (settled?.action !== "replace") throw new Error("expected a replacement");
+    open = [tray({ title: settled.note.title, options: settled.note.options, close: [] })];
+    add("s13", 14);
+    expect(tags()).toHaveLength(13);
+    expect(tags()).toContain("s0");
+    expect(tags()).not.toContain("s5");
   });
 
   it("once every member is settled the collapsed notification is flagged resolved", () => {
