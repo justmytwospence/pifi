@@ -4,7 +4,7 @@ import {
   AutomationInput,
   type ConfigKind,
   type ConfigSettings,
-  type GitHubSourceInput,
+  GitHubSourceInput,
   type Host,
   PiFiError,
   type PifiConfigFile,
@@ -207,7 +207,8 @@ function applyProfiles(env: Env, profiles: NonNullable<PifiConfigFile["profiles"
     } else {
       id = cur.id;
       const { id: _id, ...rest } = cur;
-      const diff = changed(rest, input);
+      // As a new profile would read it: a stored one may lack fields added since.
+      const diff = changed(ProfileInput.parse({ ...rest, name: cur.name }), input);
       if (diff.length > 0) {
         updateProfile(env.ctx, id, input);
         note(env, `update profile "${name}"`, diff);
@@ -379,6 +380,17 @@ function applyProjects(env: Env, projects: NonNullable<PifiConfigFile["projects"
 
 // ---- scopes ---------------------------------------------------------------------------------
 
+/** The fields of a scope's source the file sets that differ from the stored one, as it reads them. */
+function sourceDiff(current: object, declared: GitHubSourceInput): string[] {
+  const shape = GitHubSourceInput.shape;
+  const pick = (v: object) =>
+    Object.fromEntries(Object.entries(v).filter(([k]) => k in shape && k !== "hostId"));
+  const a = GitHubSourceInput.safeParse(pick(current));
+  const b = GitHubSourceInput.safeParse(pick(declared));
+  if (!a.success || !b.success) return ["source"];
+  return changed(a.data, b.data as Record<string, unknown>);
+}
+
 function applyScopes(env: Env, scopes: NonNullable<PifiConfigFile["scopes"]>): void {
   const { ctx } = env;
   for (const [name, cfg] of Object.entries(scopes)) {
@@ -418,16 +430,23 @@ function applyScopes(env: Env, scopes: NonNullable<PifiConfigFile["scopes"]>): v
     } else {
       id = cur.id;
       const patch: Record<string, unknown> = {};
+      const sourceFields: string[] = [];
       if ((cfg.mode ?? "all") !== cur.mode) patch.mode = cfg.mode ?? "all";
       if (differs(hostIds, cur.hostIds)) patch.hostIds = hostIds;
       if (!source && differs(projectIds, cur.projectIds)) patch.projectIds = projectIds;
       if (!source && cur.source) patch.source = null;
       if (source) {
-        const diff = changed(cur.source ?? {}, source as Record<string, unknown>);
-        if (!cur.source || diff.length > 0) patch.source = source;
+        const diff = cur.source ? sourceDiff(cur.source, source) : ["source"];
+        if (diff.length > 0) {
+          patch.source = source;
+          sourceFields.push(...diff.map((k) => `source.${k}`));
+        }
       }
       if (Object.keys(patch).length > 0) {
-        note(env, `update scope "${name}"`, Object.keys(patch));
+        note(env, `update scope "${name}"`, [
+          ...Object.keys(patch).filter((k) => k !== "source"),
+          ...sourceFields,
+        ]);
         try {
           const { added } = patchScope(ctx, id, patch);
           if (added) env.out.after.push(() => syncScopeSoon(ctx, id));
