@@ -6,7 +6,13 @@ import { ApiRequestError } from "@pifi/terminal";
 import { Command, Option } from "commander";
 import { login, pair } from "./commands/auth.js";
 import { clientsBind, clientsForget, clientsList } from "./commands/clients.js";
-import { configCheck, configExport, configReload, configStatus } from "./commands/config.js";
+import {
+  configCheck,
+  configExport,
+  configPlan,
+  configReload,
+  configStatus,
+} from "./commands/config.js";
 import {
   coordinatorBackup,
   coordinatorMigrate,
@@ -773,6 +779,11 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .command("check [path]")
     .description("Validate a configuration offline (default: PIFI_CONFIG)")
     .action((path) => configCheck(ctx, path));
+  connectionOptions(
+    config
+      .command("plan [path]")
+      .description("What the coordinator would change if it applied this configuration"),
+  ).action((path, o) => configPlan(ctx, connFlags(o), path));
   connectionOptions(
     config.command("status").description("What the coordinator has applied"),
   ).action((o) => configStatus(ctx, connFlags(o)));

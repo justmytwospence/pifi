@@ -371,4 +371,46 @@ projects:
     expect(status.state).toBe("ok");
     expect(JSON.stringify(t!.c.store.automations.list())).toBe(before);
   });
+
+  it("plans what a file would change without changing anything", async () => {
+    const f = await start(null);
+    const plan = async (text: string) =>
+      (await t!.admin("POST", "/api/config/plan", { files: [{ file: "pifi.yaml", text }] })).body;
+    const { store } = t!.c;
+    const before = JSON.stringify([store.profiles.list(), store.automations.list()]);
+    const first = await plan(BASE);
+    expect(first).toMatchObject({ ok: true, error: null });
+    expect(first.changes).toEqual(
+      expect.arrayContaining([
+        'create profile "Fast"',
+        'create automation "workdays"',
+        'create scope "work"',
+        'create rule "ask first"',
+        "update project me/app (setupCommand, delivery.base, delivery.publishHours)",
+        "update settings.sessions (keepUnreadDays)",
+      ]),
+    );
+    expect(JSON.stringify([store.profiles.list(), store.automations.list()])).toBe(before);
+    expect((await t!.admin("GET", "/api/config")).body.managed.profiles).toEqual([]);
+    // Once applied, the same file plans no changes; a different one says what differs.
+    f.write(BASE);
+    await f.reload();
+    expect((await plan(BASE)).changes).toEqual([]);
+    const next = await plan(BASE.replace("model: haiku", "model: opus"));
+    expect(next.changes).toEqual(['update profile "Fast" (model)']);
+    expect(store.profiles.list().find((p) => p.name === "Fast")?.model).toBe("haiku");
+    const removed = await plan("version: 1\n");
+    expect(removed.changes).toEqual(
+      expect.arrayContaining([
+        "delete profile (profiles.Fast)",
+        "delete automation (automations.workdays)",
+      ]),
+    );
+    expect(store.automations.list()).toHaveLength(1);
+    // A mistake is reported with its place, and nothing is written either.
+    const bad = await plan(BASE.replace("profile: Fast", "profile: Nope"));
+    expect(bad).toMatchObject({ ok: false, error: { path: "automations.workdays.profile" } });
+    expect(bad.error.message).toContain('no profile named "Nope"');
+    expect((await plan("version: 1\nbogus: 1\n")).error.line).toBe(2);
+  });
 });

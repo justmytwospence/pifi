@@ -188,15 +188,29 @@ function merge(files: Parsed[]): { value: Record<string, unknown> } | { error: C
 export function loadConfigSource(path: string, env: Env): LoadResult {
   const found = filesOf(path);
   if ("error" in found) return { ok: false, error: found.error };
-  const hash = createHash("sha256");
-  const parsed: Parsed[] = [];
+  const texts: Array<{ file: string; text: string }> = [];
   for (const file of found.files) {
-    let text: string;
     try {
-      text = readFileSync(file, "utf8");
+      texts.push({ file, text: readFileSync(file, "utf8") });
     } catch (err) {
       return { ok: false, error: { message: `Cannot read ${file}: ${String(err)}`, file } };
     }
+  }
+  return loadConfigTexts(texts, env);
+}
+
+/** A configuration given as text (one file), for checking what a change would do. */
+export function loadConfigText(text: string, env: Env, file = "pifi.yaml"): LoadResult {
+  return loadConfigTexts([{ file, text }], env);
+}
+
+export function loadConfigTexts(
+  inputs: Array<{ file: string; text: string }>,
+  env: Env,
+): LoadResult {
+  const hash = createHash("sha256");
+  const parsed: Parsed[] = [];
+  for (const { file, text } of inputs) {
     hash.update(`${basename(file)}\0${text}\0`);
     const lines = new LineCounter();
     const doc = parseDocument(text, { lineCounter: lines, uniqueKeys: true });
@@ -265,7 +279,7 @@ export function loadConfigSource(path: string, env: Env): LoadResult {
   }
   return {
     ok: true,
-    source: { doc: checked.data, files: found.files, hash: hash.digest("hex") },
+    source: { doc: checked.data, files: inputs.map((i) => i.file), hash: hash.digest("hex") },
   };
 }
 

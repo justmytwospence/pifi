@@ -34,9 +34,13 @@ export interface Declared {
 export interface ApplyResult {
   declared: Declared[];
   warnings: string[];
+  /** What was (or, in a plan, would be) written: one line each. */
+  changes: string[];
   /** Work that follows the commit (a scope's first sync). */
   after: Array<() => void>;
 }
+
+class PlanOnly extends Error {}
 
 /** Stable JSON: keys sorted, undefined dropped. Two values that mean the same compare equal. */
 export function canon(value: unknown): string {
@@ -66,12 +70,18 @@ function changed(current: object, desired: Record<string, unknown>): string[] {
 
 const at = (...parts: string[]) => parts.join(".");
 
+function note(env: Env, what: string, fields?: string[]): void {
+  env.out.changes.push(fields && fields.length > 0 ? `${what} (${fields.join(", ")})` : what);
+}
+
 interface Env {
   ctx: CoordinatorContext;
   names: Names;
   /** What the file declared before, by kind: ids. */
   before: Map<string, Set<string>>;
   out: ApplyResult;
+  /** Only work out what would change: leave out what acts outside the transaction. */
+  dry: boolean;
 }
 
 function declare(env: Env, d: Declared): void {
@@ -84,7 +94,11 @@ function applySettings(env: Env, s: ConfigSettings): void {
   const { ctx } = env;
   if (s.automations && Object.keys(s.automations).length > 0) {
     const engine = requireService(ctx, "automationEngine");
-    if (changed(engine.settings(), s.automations).length > 0) engine.updateSettings(s.automations);
+    const diff = changed(engine.settings(), s.automations);
+    if (diff.length > 0) {
+      engine.updateSettings(s.automations);
+      note(env, "update settings.automations", diff);
+    }
     declare(env, {
       kind: "settings",
       id: "automations",
@@ -93,8 +107,10 @@ function applySettings(env: Env, s: ConfigSettings): void {
     });
   }
   if (s.sessions && Object.keys(s.sessions).length > 0) {
-    if (changed(sessionLifecycleSettings(ctx.store), s.sessions).length > 0) {
+    const diff = changed(sessionLifecycleSettings(ctx.store), s.sessions);
+    if (diff.length > 0) {
       updateSessionLifecycleSettings(ctx.store, s.sessions);
+      note(env, "update settings.sessions", diff);
     }
     declare(env, {
       kind: "settings",
@@ -121,14 +137,17 @@ function applySettings(env: Env, s: ConfigSettings): void {
       patch.wakeOn = { ...overseer.settings().wakeOn, ...wakeOn };
       fields.push("wakeOn");
     }
-    if (changed(overseer.settings(), patch).length > 0) {
+    const diff = changed(overseer.settings(), patch);
+    if (diff.length > 0) {
       overseer.updateSettings({ ...patch, expectedRevision: overseer.state().revision });
+      note(env, "update settings.askPifi", diff);
     }
     declare(env, { kind: "settings", id: "askPifi", key: "settings.askPifi", fields });
   }
   if (s.time?.planFees !== undefined) {
     if (differs(ctx.ledger.rows.getPlanFees(), s.time.planFees)) {
       ctx.ledger.rows.setPlanFees(s.time.planFees);
+      note(env, "update settings.time", ["planFees"]);
     }
     declare(env, { kind: "settings", id: "time", key: "settings.time", fields: ["planFees"] });
   }
@@ -136,10 +155,13 @@ function applySettings(env: Env, s: ConfigSettings): void {
     const policies = requireService(ctx, "policies");
     const cur = policies.settings();
     if (differs(cur.modelClassifications, s.policies.modelClassifications)) {
-      policies.updateSettings({
-        expectedRevision: cur.revision,
-        modelClassifications: s.policies.modelClassifications,
-      });
+      if (!env.dry) {
+        policies.updateSettings({
+          expectedRevision: cur.revision,
+          modelClassifications: s.policies.modelClassifications,
+        });
+      }
+      note(env, "update settings.policies", ["modelClassifications"]);
     }
     declare(env, {
       kind: "settings",
@@ -160,7 +182,10 @@ function applyHosts(env: Env, hosts: NonNullable<PifiConfigFile["hosts"]>): void
       env.out.warnings.push(`Host "${name}" is not enrolled (yet); its settings wait for it`);
       continue;
     }
-    if (cfg.checkoutRoot !== host.checkoutRoot) setCheckoutRoot(env.ctx, host.id, cfg.checkoutRoot);
+    if (cfg.checkoutRoot !== host.checkoutRoot) {
+      setCheckoutRoot(env.ctx, host.id, cfg.checkoutRoot);
+      note(env, `update host "${name}"`, ["checkoutRoot"]);
+    }
     declare(env, {
       kind: "host",
       id: host.id,
@@ -178,10 +203,15 @@ function applyProfiles(env: Env, profiles: NonNullable<PifiConfigFile["profiles"
     let id: string;
     if (!cur) {
       id = createProfile(env.ctx, input).id;
+      note(env, `create profile "${name}"`);
     } else {
       id = cur.id;
       const { id: _id, ...rest } = cur;
-      if (differs(rest, input)) updateProfile(env.ctx, id, input);
+      const diff = changed(rest, input);
+      if (diff.length > 0) {
+        updateProfile(env.ctx, id, input);
+        note(env, `update profile "${name}"`, diff);
+      }
     }
     declare(env, { kind: "profile", id, key: path, fields: null });
   }
@@ -237,13 +267,12 @@ function applyPolicies(env: Env, cfg: NonNullable<PifiConfigFile["policies"]>): 
         .join(", ");
       throw new ConfigProblem(`There is no built-in rule "${id}" (built-in rules: ${known})`, path);
     }
-    if (changed(rule, want).length > 0) {
-      policies.writeDeclared({
-        ...rule,
-        ...want,
-        revision: rule.revision + 1,
-        updatedAt: now,
-      });
+    const diff = changed(rule, want);
+    if (diff.length > 0) {
+      if (!env.dry) {
+        policies.writeDeclared({ ...rule, ...want, revision: rule.revision + 1, updatedAt: now });
+      }
+      note(env, `update built-in rule "${id}"`, diff);
     }
     declare(env, { kind: "rule", id, key: path, fields: null });
   }
@@ -268,26 +297,33 @@ function applyPolicies(env: Env, cfg: NonNullable<PifiConfigFile["policies"]>): 
     let id: string;
     if (cur && cur.scope === desired.scope && cur.scopeId === desired.scopeId) {
       id = cur.id;
-      if (changed(cur, desired).length > 0) {
-        policies.writeDeclared(
-          PolicyRule.parse({ ...cur, ...desired, revision: cur.revision + 1, updatedAt: now }),
-        );
+      const diff = changed(cur, desired);
+      if (diff.length > 0) {
+        if (!env.dry) {
+          policies.writeDeclared(
+            PolicyRule.parse({ ...cur, ...desired, revision: cur.revision + 1, updatedAt: now }),
+          );
+        }
+        note(env, `update rule "${name}"`, diff);
       }
     } else {
       // A rule's scope never changes in place: the old one goes, a new one takes its name.
-      if (cur) policies.deleteDeclared(cur.id);
       id = `pol_${randomUUID()}`;
-      policies.writeDeclared(
-        PolicyRule.parse({
-          ...desired,
-          id,
-          name,
-          revision: 1,
-          builtIn: false,
-          createdAt: now,
-          updatedAt: now,
-        }),
-      );
+      if (!env.dry) {
+        if (cur) policies.deleteDeclared(cur.id);
+        policies.writeDeclared(
+          PolicyRule.parse({
+            ...desired,
+            id,
+            name,
+            revision: 1,
+            builtIn: false,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        );
+      }
+      note(env, `${cur ? "replace" : "create"} rule "${name}"`);
     }
     declare(env, { kind: "rule", id, key: path, fields: null });
   }
@@ -325,6 +361,10 @@ function applyProjects(env: Env, projects: NonNullable<PifiConfigFile["projects"
     }
     if (Object.keys(deliveryDiff).length > 0) diff.delivery = deliveryDiff;
     if (Object.keys(diff).length > 0) {
+      note(env, `update project ${fullName}`, [
+        ...Object.keys(diff).filter((k) => k !== "delivery"),
+        ...Object.keys(deliveryDiff).map((k) => `delivery.${k}`),
+      ]);
       try {
         updateProject(env.ctx, project.id, diff as UpdateProjectRequest);
       } catch (err) {
@@ -373,6 +413,7 @@ function applyScopes(env: Env, scopes: NonNullable<PifiConfigFile["scopes"]>): v
         ScopeInput.parse({ name, mode: cfg.mode ?? "all", projectIds, hostIds, source }),
       );
       id = created.id;
+      note(env, `create scope "${name}"`);
       if (created.source) env.out.after.push(() => syncScopeSoon(ctx, created.id));
     } else {
       id = cur.id;
@@ -386,6 +427,7 @@ function applyScopes(env: Env, scopes: NonNullable<PifiConfigFile["scopes"]>): v
         if (!cur.source || diff.length > 0) patch.source = source;
       }
       if (Object.keys(patch).length > 0) {
+        note(env, `update scope "${name}"`, Object.keys(patch));
         try {
           const { added } = patchScope(ctx, id, patch);
           if (added) env.out.after.push(() => syncScopeSoon(ctx, id));
@@ -452,6 +494,7 @@ function applyAutomations(env: Env, automations: NonNullable<PifiConfigFile["aut
         limits,
       });
     } catch (err) {
+      if (err instanceof ConfigProblem) throw err;
       throw new ConfigProblem(String(err instanceof Error ? err.message : err), path);
     }
     // The same name in the same project is the same automation: the one it declared before, or one
@@ -475,6 +518,7 @@ function applyAutomations(env: Env, automations: NonNullable<PifiConfigFile["aut
     try {
       if (!cur) {
         id = svc.create(input).id;
+        note(env, `create automation "${name}"`);
       } else {
         id = cur.id;
         const want: Record<string, unknown> = { ...input };
@@ -484,7 +528,11 @@ function applyAutomations(env: Env, automations: NonNullable<PifiConfigFile["aut
           delete want.projectId;
           delete have.projectId;
         }
-        if (changed(have, want).length > 0) svc.update(id, input);
+        const diff = changed(have, want);
+        if (diff.length > 0) {
+          svc.update(id, input);
+          note(env, `${prefer.has(id) ? "update" : "take over"} automation "${name}"`, diff);
+        }
       }
     } catch (err) {
       if (err instanceof PiFiError) throw new ConfigProblem(err.message, path);
@@ -507,25 +555,33 @@ export function applyConfig(
   previous: Declared[],
   /** Called last, inside the transaction, with what the file now declares. */
   persist?: (declared: Declared[]) => void,
+  /** Work out what would change and leave everything as it was. */
+  dry = false,
 ): ApplyResult {
   const before = new Map<string, Set<string>>();
   for (const d of previous) {
     if (!before.has(d.kind)) before.set(d.kind, new Set());
     before.get(d.kind)!.add(d.id);
   }
-  const out: ApplyResult = { declared: [], warnings: [], after: [] };
-  const env: Env = { ctx, names: new Names(ctx, before), before, out };
-  ctx.store.tx(() => {
-    if (doc.settings) applySettings(env, doc.settings);
-    if (doc.hosts) applyHosts(env, doc.hosts);
-    if (doc.profiles) applyProfiles(env, doc.profiles);
-    if (doc.policies) applyPolicies(env, doc.policies);
-    if (doc.projects) applyProjects(env, doc.projects);
-    if (doc.scopes) applyScopes(env, doc.scopes);
-    if (doc.automations) applyAutomations(env, doc.automations);
-    removeUndeclared(env, previous);
-    persist?.(out.declared);
-  });
+  const out: ApplyResult = { declared: [], warnings: [], changes: [], after: [] };
+  const env: Env = { ctx, names: new Names(ctx, before), before, out, dry };
+  try {
+    ctx.store.tx(() => {
+      if (doc.settings) applySettings(env, doc.settings);
+      if (doc.hosts) applyHosts(env, doc.hosts);
+      if (doc.profiles) applyProfiles(env, doc.profiles);
+      if (doc.policies) applyPolicies(env, doc.policies);
+      if (doc.projects) applyProjects(env, doc.projects);
+      if (doc.scopes) applyScopes(env, doc.scopes);
+      if (doc.automations) applyAutomations(env, doc.automations);
+      removeUndeclared(env, previous);
+      persist?.(out.declared);
+      // A plan writes nothing: the transaction rolls back.
+      if (dry) throw new PlanOnly();
+    });
+  } catch (err) {
+    if (!(err instanceof PlanOnly)) throw err;
+  }
   return out;
 }
 
@@ -539,16 +595,28 @@ function removeUndeclared(env: Env, previous: Declared[]): void {
     for (const d of gone.filter((g) => g.kind === kind)) {
       try {
         if (kind === "automation") {
-          if (ctx.store.automations.get(d.id)) requireService(ctx, "automations").delete(d.id);
+          if (ctx.store.automations.get(d.id)) {
+            requireService(ctx, "automations").delete(d.id);
+            note(env, `delete automation (${d.key})`);
+          }
         } else if (kind === "scope") {
-          if (ctx.store.scopes.get(d.id)) deleteScope(ctx, d.id);
+          if (ctx.store.scopes.get(d.id)) {
+            deleteScope(ctx, d.id);
+            note(env, `delete scope (${d.key})`);
+          }
         } else if (kind === "rule") {
           const policies = requireService(ctx, "policies");
           const rule = policies.getRule(d.id);
           // A built-in rule is not removed: it is only no longer declared.
-          if (rule && !rule.builtIn) policies.deleteDeclared(d.id);
+          if (rule && !rule.builtIn) {
+            if (!env.dry) policies.deleteDeclared(d.id);
+            note(env, `delete rule (${d.key})`);
+          }
         } else if (kind === "profile") {
-          if (ctx.store.profiles.get(d.id)) deleteProfile(ctx, d.id);
+          if (ctx.store.profiles.get(d.id)) {
+            deleteProfile(ctx, d.id);
+            note(env, `delete profile (${d.key})`);
+          }
         }
       } catch (err) {
         if (!(err instanceof PiFiError)) throw err;
