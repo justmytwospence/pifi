@@ -66,7 +66,14 @@ export type CreateAgentTask = z.infer<typeof CreateAgentTask>;
 /** `pifi_start_session`: start a session of the caller's project on a branch, in its worktree. */
 export const SpawnAgentSession = z
   .object({
-    branch: z.string().min(1).max(200),
+    /** A local branch name: `pr-1`, not `origin/pr-1` (the remote's branch is used when it exists). */
+    branch: z
+      .string()
+      .min(1)
+      .max(200)
+      .refine((b) => !b.startsWith("origin/"), {
+        message: "Name the branch without its remote: pr-1, not origin/pr-1",
+      }),
     prompt: z.string().min(1).max(16000),
     context: z.enum(["fresh", "fork"]).default("fresh"),
     base: z.string().min(1).max(200).optional(),

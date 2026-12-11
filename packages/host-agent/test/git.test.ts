@@ -1023,6 +1023,21 @@ describe("a branch that exists on the remote only", () => {
     ).toBe("origin/pr-1");
   });
 
+  it("refuses a branch named after a remote, which would shadow the remote branch", async () => {
+    const tip = pushedElsewhere("pr");
+    git(r.path, ["fetch", "-q", "origin"]);
+    git(r.path, ["remote", "add", "upstream", remote]);
+    for (const name of ["origin/pr", "upstream/pr"]) {
+      const err = await expectCode(createWorktree(r.path, name, "main"), "branch_invalid");
+      expect(err.message).toContain("use pr");
+    }
+    expect(git(r.path, ["branch", "--list", "origin/*", "upstream/*"]).trim()).toBe("");
+    // origin/pr still names the remote branch, and pr checks it out.
+    expect(git(r.path, ["rev-parse", "origin/pr"]).trim()).toBe(tip);
+    const { path } = await createWorktree(r.path, "pr", "main");
+    expect(git(path, ["rev-parse", "HEAD"]).trim()).toBe(tip);
+  });
+
   it("starts from the base when the remote branch is gone, whatever an old fetch left behind", async () => {
     pushedElsewhere("gone");
     git(r.path, ["fetch", "-q", "origin"]);

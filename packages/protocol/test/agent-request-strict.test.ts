@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AgentRequestFrame } from "../src/agent-wire.js";
+import { AgentRequestFrame, SpawnAgentSession } from "../src/agent-wire.js";
 
 const request = {
   type: "agent.request",
@@ -35,5 +35,14 @@ describe("AgentRequestFrame trust boundary", () => {
         expect(result.error.issues.some((issue) => issue.code === "unrecognized_keys")).toBe(true);
       }
     }
+  });
+});
+
+describe("SpawnAgentSession", () => {
+  it("refuses a branch named after its remote, which would shadow the remote branch", () => {
+    expect(SpawnAgentSession.safeParse({ branch: "pr-1", prompt: "go" }).success).toBe(true);
+    const parsed = SpawnAgentSession.safeParse({ branch: "origin/pr-1", prompt: "go" });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toContain("not origin/pr-1");
   });
 });

@@ -518,11 +518,23 @@ export async function discoverWorktrees(
 }
 
 /** Reject names git would not accept as a branch. */
-export async function validateBranch(name: string): Promise<void> {
+export async function validateBranch(name: string, root?: string): Promise<void> {
   const invalid = () => new PiFiError("branch_invalid", `Invalid branch name: ${name}`);
   if (name === "" || name.startsWith("-") || name.includes("\0")) throw invalid();
   const res = await runGit(tmpdir(), ["check-ref-format", "--branch", name], { allowFail: true });
   if (res.code !== 0 || res.stdout.trim() !== name) throw invalid();
+  if (root === undefined) return;
+  // A local branch named `origin/x` makes `origin/x` ambiguous in the whole repository (git
+  // picks the local branch), so every later use of the remote branch gets the wrong commit.
+  const remotes = await runGit(root, ["remote"], { allowFail: true });
+  const names = new Set(["origin", ...remotes.stdout.split("\n").filter(Boolean)]);
+  const remote = [...names].find((r) => name.startsWith(`${r}/`));
+  if (remote) {
+    throw new PiFiError(
+      "branch_invalid",
+      `Invalid branch name: ${name} names a branch of the remote ${remote}; use ${name.slice(remote.length + 1)}`,
+    );
+  }
 }
 
 /** Re-validate a project's worktree folder: a plain relative path inside the checkout. */
@@ -626,7 +638,7 @@ export async function createWorktree(
 ): Promise<{ path: string; branch: string; baseBranch: string; root: string }> {
   const dir = checkWorktreeDir(worktreeDir);
   const info = await inspectCheckout(checkoutPath);
-  await validateBranch(branch);
+  await validateBranch(branch, info.root);
   if (base === "" || base.startsWith("-")) {
     throw new PiFiError("invalid_request", `Invalid base: ${base}`);
   }
@@ -695,7 +707,7 @@ export async function createWorktree(
       branch,
       "--",
       path,
-      `origin/${branch}`,
+      `refs/remotes/origin/${branch}`,
     ]);
   } else {
     // A new branch starts from the freshest base, without an upstream of its own. Only a base
