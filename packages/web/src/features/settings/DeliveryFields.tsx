@@ -131,12 +131,16 @@ export function DeliveryFields({
   value,
   onChange,
   disabled,
+  isLocked,
 }: {
   value: DeliveryDraft;
   onChange: (next: DeliveryDraft) => void;
   disabled?: boolean;
+  /** True for a delivery field (`ceiling`, `base`, ...) that pifi.yaml sets. */
+  isLocked?: (field: string) => boolean;
 }) {
   const ids = useId();
+  const off = (field: string) => !!disabled || !!isLocked?.(field);
   const set = <K extends keyof DeliveryDraft>(key: K, v: DeliveryDraft[K]) =>
     onChange({ ...value, [key]: v });
   const problems = deliveryProblems(value);
@@ -147,7 +151,7 @@ export function DeliveryFields({
           id={`${ids}-ceiling`}
           data-testid="delivery-ceiling"
           value={value.ceiling}
-          disabled={disabled}
+          disabled={off("ceiling")}
           onChange={(e) => set("ceiling", e.target.value as DeliveryCeiling)}
         >
           {DELIVERY_CEILINGS.map((c) => (
@@ -162,7 +166,7 @@ export function DeliveryFields({
           <TextInput
             id={`${ids}-base`}
             value={value.base}
-            disabled={disabled}
+            disabled={off("base")}
             onChange={(e) => set("base", e.target.value)}
             placeholder="The checkout's default"
             className="font-mono"
@@ -179,7 +183,7 @@ export function DeliveryFields({
           <TextInput
             id={`${ids}-branch`}
             value={value.branchTemplate}
-            disabled={disabled}
+            disabled={off("branchTemplate")}
             onChange={(e) => set("branchTemplate", e.target.value)}
             className="font-mono"
             autoCapitalize="off"
@@ -191,7 +195,7 @@ export function DeliveryFields({
       <SwitchRow
         label="Open pull requests as drafts"
         checked={value.draft}
-        disabled={disabled}
+        disabled={off("draft")}
         onChange={(v) => set("draft", v)}
       />
       <Field
@@ -206,7 +210,7 @@ export function DeliveryFields({
           type="url"
           inputMode="url"
           value={value.previewUrl}
-          disabled={disabled}
+          disabled={off("previewUrl")}
           onChange={(e) => set("previewUrl", e.target.value)}
           placeholder="https://{slug}.example.com"
           className="font-mono"
@@ -231,7 +235,7 @@ export function DeliveryFields({
             max={168}
             step={1}
             value={value.refreshEveryHours}
-            disabled={disabled}
+            disabled={off("refreshEveryHours")}
             onChange={(e) => set("refreshEveryHours", e.target.value)}
             className="max-w-32"
             {...fieldControlProps(`${ids}-refresh`, {
@@ -247,7 +251,7 @@ export function DeliveryFields({
             label="Publish only during these hours"
             description="Pushes, pull requests and updates by unattended work wait until then; local work goes on."
             checked={value.publishHours}
-            disabled={disabled}
+            disabled={off("publishHours")}
             onChange={(v) => set("publishHours", v)}
           />
           {value.publishHours && (
@@ -258,7 +262,7 @@ export function DeliveryFields({
               onTimezone={(tz) => set("publishTimezone", tz)}
               spanError={(key) => problems.publishSpans?.[key]}
               timezoneError={problems.publishTimezone}
-              disabled={!!disabled}
+              disabled={off("publishHours")}
             />
           )}
         </div>
@@ -273,7 +277,7 @@ export function DeliveryFields({
           id={`${ids}-protected`}
           value={value.protectedPaths}
           minRows={2}
-          disabled={disabled}
+          disabled={off("protectedPaths")}
           onChange={(e) => set("protectedPaths", e.target.value)}
           className="font-mono"
           autoCapitalize="off"

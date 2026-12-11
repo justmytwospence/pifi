@@ -4,6 +4,8 @@ import { TextInput, toast } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { apiPut, errorMessage } from "../../sync/api";
 import { useHosts } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { useLockedReason } from "../config/useConfigStatus";
 import { useLedgerSettings } from "./api";
 import type { Layer } from "./charts/TimeBars";
 import { effortColor, effortLabel, effortRank, MODEL_COLORS } from "./colors";
@@ -200,6 +202,12 @@ export function Plans({
 }) {
   const settings = useLedgerSettings();
   const hosts = useHosts();
+  const locked = useLockedReason("settings", "time", "planFees");
+  const note = locked ? (
+    <div className="px-4 py-1">
+      <ManagedNote reason={locked} kind="settings" id="time" />
+    </div>
+  ) : null;
   // Every provider there is usage for in any range, plus those with a fee or a subscription.
   const providers = useMemo(() => {
     const set = new Set<string>(s.models.map((m) => m.provider));
@@ -246,6 +254,7 @@ export function Plans({
         aria-label={`Monthly fee for ${p}`}
         className="h-7 w-24 text-right"
         value={draft[p] ?? ""}
+        disabled={!!locked}
         placeholder="0"
         onChange={(e) => setDraft({ ...draft, [p]: e.target.value })}
         onBlur={() => void save(p)}
@@ -271,6 +280,7 @@ export function Plans({
         className="border-t border-border"
         bodyClassName="px-0 pb-2"
       >
+        {note}
         <ul>
           {providers.map((p) => {
             const row = s.subscription.find((x) => x.provider === p);
@@ -304,6 +314,7 @@ export function Plans({
       className="border-t border-border"
       bodyClassName="max-h-52 overflow-y-auto px-0 pb-1"
     >
+      {note}
       <table className={TABLE}>
         <tbody>
           {providers.map((p) => {

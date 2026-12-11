@@ -1,12 +1,24 @@
 // @vitest-environment happy-dom
-import { type ConfigStatus, EMPTY_CONFIG_STATUS } from "@pifi/protocol";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import {
+  AutomationInput,
+  type ConfigStatus,
+  DELIVERY_CEILINGS,
+  EMPTY_CONFIG_STATUS,
+  Project,
+  type Scope,
+} from "@pifi/protocol";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigErrorBanner } from "../src/app/AppShell";
+import AutomationView from "../src/features/automations/AutomationView";
+import { draftToInput, emptyDraft, presetDraft } from "../src/features/automations/describe";
 import { lockedReason } from "../src/features/config/useConfigStatus";
 import { ConfigurationSection } from "../src/features/settings/ConfigurationSection";
+import { ProjectDetail } from "../src/features/settings/ProjectDetail";
+import { ScopesSection } from "../src/features/settings/ScopesSection";
 import { clearResourceCache } from "../src/lib/useResource";
+import { useSyncStore } from "../src/sync/store";
 
 export const status = (patch: Partial<ConfigStatus> = {}): ConfigStatus => ({
   ...EMPTY_CONFIG_STATUS,
@@ -65,7 +77,150 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  useSyncStore.getState().reset();
   vi.unstubAllGlobals();
+});
+
+const now = "2026-11-02T10:00:00.000Z";
+const managed = (m: Partial<ConfigStatus["managed"]>) => ({ ...EMPTY_CONFIG_STATUS.managed, ...m });
+
+describe("locked automation editor", () => {
+  const input = AutomationInput.parse(
+    draftToInput({
+      ...presetDraft("chore", emptyDraft({ projectId: "alpha", timezone: "UTC" })),
+      name: "Weekly chore",
+      title: "Tidy",
+      targetScopeId: "s1",
+    }),
+  );
+  const automation = {
+    ...input,
+    id: "a1",
+    nextAt: null,
+    lastEvaluatedAt: null,
+    lastOutcome: null,
+    failureCount: 0,
+    webhookTokenSet: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const mount = () => {
+    const base = fetcher.getMockImplementation() as (
+      u: string,
+      i?: RequestInit,
+    ) => Promise<Response>;
+    fetcher.mockImplementation(async (u: string, i?: RequestInit) =>
+      String(u) === "/api/automations/a1" ? Response.json(automation) : base(u, i),
+    );
+    return render(
+      <MemoryRouter initialEntries={["/automations/a1"]}>
+        <Routes>
+          <Route path="/automations/:automationId" element={<AutomationView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  };
+
+  it("disables the form and Save for a managed automation but not Run now", async () => {
+    current = status({ managed: managed({ automations: ["a1"] }) });
+    mount();
+    const form = await screen.findByRole("form", { name: "Weekly chore" });
+    await screen.findByTestId("managed-note");
+    const name = within(form).getAllByRole("textbox")[0] as HTMLInputElement;
+    expect(name.closest("fieldset[disabled]")).not.toBeNull();
+    for (const b of screen.getAllByRole("button", { name: /^Save$/ }))
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: "Delete automation" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getAllByRole("button", { name: "Run now" })[0] as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it("leaves an unmanaged automation editable", async () => {
+    current = status();
+    mount();
+    const form = await screen.findByRole("form", { name: "Weekly chore" });
+    expect(within(form).getAllByRole("textbox")[0]?.closest("fieldset[disabled]")).toBeNull();
+    expect(screen.queryByTestId("managed-note")).toBeNull();
+  });
+});
+
+const alpha = Project.parse({
+  id: "alpha",
+  name: "alpha",
+  repoIdentity: "https://github.com/acme/alpha",
+  defaultProfileId: null,
+  defaultHostId: null,
+  maxConcurrentRuns: 1,
+  automationEnabled: false,
+  setupCommand: null,
+  checks: [],
+  workspaceSharing: "single_writer",
+  createdAt: now,
+  updatedAt: now,
+});
+
+describe("locked project fields", () => {
+  it("disables only the managed delivery field", async () => {
+    current = status({ managed: managed({ projects: { alpha: ["delivery.base"] } }) });
+    useSyncStore.setState({ projects: { alpha }, hydrated: true });
+    render(
+      <MemoryRouter initialEntries={["/projects/alpha"]}>
+        <Routes>
+          <Route path="/projects/:projectId" element={<ProjectDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const base = (await screen.findByLabelText(/Base branch/)) as HTMLInputElement;
+    await waitFor(() => expect(base.disabled).toBe(true));
+    expect((screen.getByLabelText(/Setup command/) as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText(/Branch name for issues/) as HTMLInputElement).disabled).toBe(
+      false,
+    );
+    expect((screen.getByLabelText("Unattended work may") as HTMLSelectElement).disabled).toBe(
+      false,
+    );
+  });
+});
+
+describe("locked scopes unattended select", () => {
+  const scope: Scope = {
+    id: "board",
+    name: "Board",
+    mode: "all",
+    sessionIds: [],
+    hostIds: null,
+    projectIds: ["alpha"],
+    createdAt: now,
+    updatedAt: now,
+    source: {
+      kind: "github",
+      hostId: "h",
+      owner: "acme",
+      repositories: null,
+      board: null,
+      enabled: true,
+      login: "me",
+      lastSyncedAt: now,
+      lastError: null,
+      writeBack: false,
+      moveShared: false,
+    },
+  };
+  it("disables the select for a project whose delivery.ceiling is managed", async () => {
+    current = status({ managed: managed({ projects: { alpha: ["delivery.ceiling"] } }) });
+    useSyncStore.setState({ projects: { alpha }, scopes: { board: scope }, hydrated: true });
+    render(
+      <MemoryRouter>
+        <ScopesSection />
+      </MemoryRouter>,
+    );
+    const select = (await screen.findByLabelText("Unattended work in alpha")) as HTMLSelectElement;
+    await waitFor(() => expect(select.disabled).toBe(true));
+    expect(DELIVERY_CEILINGS).toContain(select.value);
+  });
 });
 
 describe("Configuration page", () => {

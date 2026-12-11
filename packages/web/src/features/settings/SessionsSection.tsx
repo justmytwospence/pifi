@@ -9,6 +9,8 @@ import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { useApiResource } from "../../lib/useResource";
 import { apiPut, errorMessage } from "../../sync/api";
+import { ManagedNote } from "../config/ManagedNote";
+import { lockedReason, useConfigStatus } from "../config/useConfigStatus";
 import { SectionPage } from "./shared";
 
 const PATH = "/api/settings/sessions";
@@ -24,6 +26,8 @@ export function parseDays(text: string): number | null {
 export function SessionsSection() {
   const res = useApiResource<SessionLifecycleSettings>(PATH);
   const ids = useId();
+  const { status } = useConfigStatus();
+  const lock = (f: string) => lockedReason(status, "settings", "sessions", f);
   const settings = res.data;
   const [ended, setEnded] = useState("");
   const [unread, setUnread] = useState("");
@@ -56,7 +60,10 @@ export function SessionsSection() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (endedDays === null || unreadDays === null) return;
-    void save({ archiveEndedAfterDays: endedDays, keepUnreadDays: unreadDays });
+    void save({
+      ...(lock("archiveEndedAfterDays") ? {} : { archiveEndedAfterDays: endedDays }),
+      ...(lock("keepUnreadDays") ? {} : { keepUnreadDays: unreadDays }),
+    });
   };
 
   return (
@@ -78,11 +85,19 @@ export function SessionsSection() {
       ) : (
         <Card title="Archiving">
           <form className="flex flex-col gap-4" onSubmit={submit}>
+            {["archiveWhenClosed", "archiveEndedAfterDays", "keepUnreadDays"].some(lock) && (
+              <ManagedNote
+                reason="Some of these settings are set in pifi.yaml and cannot be changed here."
+                kind="settings"
+                id="sessions"
+              />
+            )}
             <SwitchRow
               label="Archive sessions you close"
               description="Quitting Pi, starting a new session in its pane, or closing its tab or pane. A worktree branch's primary session stays until the branch lands or its worktree is removed."
               checked={settings.archiveWhenClosed}
               busy={busy}
+              disabled={!!lock("archiveWhenClosed")}
               onChange={(archiveWhenClosed) => void save({ archiveWhenClosed })}
             />
             <Field
@@ -100,6 +115,7 @@ export function SessionsSection() {
                 step={1}
                 value={ended}
                 onChange={(e) => setEnded(e.target.value)}
+                disabled={!!lock("archiveEndedAfterDays")}
                 className="max-w-32"
                 {...fieldControlProps(`${ids}-ended`, {
                   hint: true,
@@ -122,6 +138,7 @@ export function SessionsSection() {
                 step={1}
                 value={unread}
                 onChange={(e) => setUnread(e.target.value)}
+                disabled={!!lock("keepUnreadDays")}
                 className="max-w-32"
                 {...fieldControlProps(`${ids}-unread`, {
                   hint: true,

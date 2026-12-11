@@ -10,6 +10,8 @@ import { TextArea, TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { apiDelete, apiPatch, apiPost } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { lockedReason, useConfigStatus } from "../config/useConfigStatus";
 import { SectionPage, splitLines, useHydrated } from "./shared";
 
 const TRUST_LABEL: Record<Profile["projectTrust"], string> = {
@@ -53,6 +55,7 @@ export function ProfilesSection() {
     () => Object.values(profilesById).sort((a, b) => a.name.localeCompare(b.name)),
     [profilesById],
   );
+  const { status } = useConfigStatus();
   const [editing, setEditing] = useState<Profile | "new" | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -128,9 +131,17 @@ export function ProfilesSection() {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {lockedReason(status, "profile", p.id) && (
+                    <ManagedNote
+                      reason={lockedReason(status, "profile", p.id) ?? ""}
+                      kind="profile"
+                      id={p.id}
+                    />
+                  )}
                   <Button
                     size="sm"
                     icon={<Pencil className="size-4" />}
+                    disabled={!!lockedReason(status, "profile", p.id)}
                     onClick={() => setEditing(p)}
                   >
                     Edit
@@ -140,6 +151,7 @@ export function ProfilesSection() {
                     variant="ghost"
                     className="text-danger"
                     icon={<Trash className="size-4" />}
+                    disabled={!!lockedReason(status, "profile", p.id)}
                     onClick={() => {
                       setDeleteError(null);
                       setDeleting(p);
