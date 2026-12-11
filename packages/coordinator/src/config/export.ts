@@ -8,6 +8,8 @@ import {
   deliveryOf,
   type Hours,
   type PolicyRule,
+  type Profile,
+  ProfileInput,
   type Project,
   type Scope,
 } from "@pifi/protocol";
@@ -164,6 +166,13 @@ function automationToConfig(ctx: CoordinatorContext, a: Automation): Json {
   return out;
 }
 
+/** A profile as the file writes it: only what differs from a new profile's defaults. */
+function profileToConfig(p: Profile): Json {
+  const { id: _id, name, ...rest } = p;
+  const blank = ProfileInput.parse({ name }) as unknown as Json;
+  return Object.fromEntries(Object.entries(rest).filter(([k, v]) => !isDefault(v, blank[k])));
+}
+
 function ruleToConfig(ctx: CoordinatorContext, r: PolicyRule): Json {
   return {
     scope: r.scope,
@@ -212,10 +221,7 @@ function wholeConfig(ctx: CoordinatorContext): Json {
     out.hosts = Object.fromEntries(hosts.map((h) => [h.name, { checkoutRoot: h.checkoutRoot }]));
   }
   out.profiles = Object.fromEntries(
-    sorted(ctx.store.profiles.list(), (p) => p.name).map((p) => {
-      const { id: _id, name, ...rest } = p;
-      return [name, rest];
-    }),
+    sorted(ctx.store.profiles.list(), (p) => p.name).map((p) => [p.name, profileToConfig(p)]),
   );
   const rules = policies.listRules();
   const custom = sorted(
@@ -267,8 +273,7 @@ function oneConfig(ctx: CoordinatorContext, kind: ConfigKind, id: string): Json 
     case "profile": {
       const p = ctx.store.profiles.get(id);
       if (!p) throw missing();
-      const { id: _id, name, ...rest } = p;
-      return { profiles: { [name]: rest } };
+      return { profiles: { [p.name]: profileToConfig(p) } };
     }
     case "rule": {
       const r = requireService(ctx, "policies").getRule(id);
