@@ -9,6 +9,7 @@ import {
 } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { serverHash } from "../src/index.js";
 import { requireService } from "../src/services.js";
 import { startCoordinator, type TestCoordinator, tempDir } from "./helpers.js";
 
@@ -64,7 +65,12 @@ automations:
 async function start(
   yaml: string | null,
   env: Record<string, string | undefined> = {},
-  extra: { pollMs?: number; retryMs?: number; provider?: FakeRepositoryProvider } = {},
+  extra: {
+    pollMs?: number;
+    retryMs?: number;
+    serverHash?: string;
+    provider?: FakeRepositoryProvider;
+  } = {},
 ) {
   const dir = tempDir("pifi-config-");
   const file = join(dir, "config");
@@ -72,7 +78,7 @@ async function start(
   if (yaml !== null) writeFileSync(join(file, "pifi.yaml"), yaml);
   const { provider, ...file_ } = extra;
   t = await startCoordinator({
-    configFile: { path: file, serverHash: null, env, pollMs: 0, ...file_ },
+    configFile: { path: file, serverHash: file_.serverHash ?? null, env, pollMs: 0, ...file_ },
     ...(provider ? { repositoryProvider: provider } : {}),
   });
   const { store } = t.c;
@@ -468,5 +474,41 @@ scopes:
       files: [{ file: "pifi.yaml", text: readFileSync(f.file, "utf8") }],
     });
     expect(plan.body.changes).toEqual([]);
+  });
+
+  it("applies a settings variable without any file, and locks it by name", async () => {
+    t = await startCoordinator({
+      configFile: {
+        path: null,
+        serverHash: null,
+        env: { PIFI_SESSIONS_KEEP_UNREAD_DAYS: "12" },
+        pollMs: 0,
+      },
+    });
+    expect((await t.admin("GET", "/api/settings/sessions")).body.keepUnreadDays).toBe(12);
+    const status = (await t.admin("GET", "/api/config")).body;
+    expect(status).toMatchObject({
+      state: "ok",
+      source: null,
+      env: { "sessions.keepUnreadDays": "PIFI_SESSIONS_KEEP_UNREAD_DAYS" },
+    });
+    expect(status.managed.settings.sessions).toEqual(["keepUnreadDays"]);
+    const r = await t.admin("PUT", "/api/settings/sessions", { keepUnreadDays: 1 });
+    expect(r.status).toBe(409);
+    expect(r.body.error.message).toBe("Set by PIFI_SESSIONS_KEEP_UNREAD_DAYS; change it there.");
+    expect(
+      (await t.admin("PUT", "/api/settings/sessions", { archiveWhenClosed: false })).status,
+    ).toBe(200);
+  });
+
+  it("says when the server settings changed and need a restart", async () => {
+    const f = await start("version: 1\n", {}, { serverHash: serverHash(null) });
+    expect((await f.reload()).restartNeeded).toBe(false);
+    f.write("version: 1\nserver:\n  logLevel: debug\n");
+    const changed = await f.reload();
+    expect(changed).toMatchObject({ state: "ok", restartNeeded: true });
+    // Other settings of the file do not need one.
+    f.write("version: 1\nsettings:\n  sessions: { keepUnreadDays: 5 }\n");
+    expect((await f.reload()).restartNeeded).toBe(false);
   });
 });
