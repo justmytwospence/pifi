@@ -280,6 +280,13 @@ function serverValue(server: ConfigServer | undefined, key: string): string | un
   return String(v);
 }
 
+/** A fingerprint of the `server:` section: when it changes, a restart is needed to apply it. */
+export function serverHash(doc: PifiConfigFile | null): string {
+  return createHash("sha256")
+    .update(JSON.stringify(doc?.server ?? null))
+    .digest("hex");
+}
+
 export interface ServerEnvResult {
   /** The variables the file stands for (those the environment does not set), and secrets read from files. */
   overlay: Record<string, string>;

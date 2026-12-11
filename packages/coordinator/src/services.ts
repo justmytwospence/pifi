@@ -7,6 +7,7 @@ import type { AutomationService } from "./automations/service.js";
 import type { AutomationEngine } from "./automations/work/engine.js";
 import type { CacheAlertService } from "./cache-alerts.js";
 import type { CheckoutProvisionService } from "./checkout-provision.js";
+import type { ConfigService } from "./config/service.js";
 import type { CoordinatorContext } from "./context.js";
 import type { DecisionService } from "./decisions/service.js";
 import type { GitHubService } from "./github.js";
@@ -24,6 +25,7 @@ import type { WorkspaceLifecycleService } from "./workspace-lifecycle.js";
 
 /** Built-in services registered in `ctx.services` by `createCoordinator`. */
 export interface BuiltinServices {
+  config: ConfigService;
   github: GitHubService;
   policies: PolicyService;
   agents: AgentService;

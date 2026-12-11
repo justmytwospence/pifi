@@ -31,6 +31,7 @@ import { sql as sessionSubscriptions } from "./migrations/029_session_subscripti
 import { sql as automationItems } from "./migrations/030_automation_items.js";
 import { sql as decisionRequests } from "./migrations/031_decision_requests.js";
 import { sql as automationIndexes } from "./migrations/032_automation_indexes.js";
+import { sql as configManaged } from "./migrations/033_config_managed.js";
 
 export interface Migration {
   version: number;
@@ -72,6 +73,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 30, name: "030_automation_items", sql: automationItems },
   { version: 31, name: "031_decision_requests", sql: decisionRequests },
   { version: 32, name: "032_automation_indexes", sql: automationIndexes },
+  { version: 33, name: "033_config_managed", sql: configManaged },
 ];
 export const LATEST_MIGRATION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 

@@ -1911,6 +1911,21 @@ export class PolicyService {
       return next;
     });
   }
+  /** For pifi.yaml: check a declared rule's expression, before `writeDeclared` in a transaction. */
+  checkDeclared(rule: PolicyRule): Promise<void> {
+    return this.validate(rule);
+  }
+  /** For pifi.yaml: write a declared rule (new or changed) inside the caller's transaction. */
+  writeDeclared(rule: PolicyRule): void {
+    this.writeRule(rule);
+    this.store.db.prepare("DELETE FROM policy_grants WHERE rule_id=?").run(rule.id);
+    this.invalidatePending();
+  }
+  /** For pifi.yaml: remove a rule it no longer declares, inside the caller's transaction. */
+  deleteDeclared(id: string): void {
+    this.store.db.prepare("DELETE FROM policy_rules WHERE id=?").run(id);
+    this.invalidatePending();
+  }
   deleteRule(id: string, expectedRevision: number): void {
     this.store.tx(() => {
       if (this.requireRule(id).revision !== expectedRevision)

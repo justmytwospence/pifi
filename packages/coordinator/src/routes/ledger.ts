@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
+import { getService } from "../services.js";
 
 const Iso = z.string().refine((v) => Number.isFinite(Date.parse(v)), "Not a time");
 const MAX_SPAN_MS = 93 * 86_400_000;
@@ -75,6 +76,8 @@ export function registerLedgerRoutes(app: FastifyInstance, ctx: CoordinatorConte
   app.get("/api/settings/ledger", async () => settings());
   app.put("/api/settings/ledger", async (req) => {
     const body = parse(LedgerSettings, req.body);
+    // What pifi.yaml declares is changed there (docs/configuration.md).
+    getService(ctx, "config")?.guard("settings", "time", ["planFees"]);
     ledger.rows.setPlanFees(body.planFees);
     return settings();
   });

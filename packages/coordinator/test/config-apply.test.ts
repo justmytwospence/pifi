@@ -1,0 +1,374 @@
+// @module-tag slow
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DEFAULT_WORKTREE_DIR } from "@pifi/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { requireService } from "../src/services.js";
+import { startCoordinator, type TestCoordinator, tempDir } from "./helpers.js";
+
+let t: TestCoordinator | undefined;
+afterEach(async () => {
+  await t?.cleanup();
+  t = undefined;
+});
+
+const BASE = `version: 1
+settings:
+  sessions:
+    keepUnreadDays: 9
+  automations:
+    maxConcurrent: 2
+profiles:
+  Fast:
+    model: haiku
+policies:
+  rules:
+    ask first:
+      scope: server
+      phases: [tool_call]
+      priority: 10
+      enabled: true
+      expression: '{"verdict":"ASK","reason":"look"}'
+projects:
+  me/app:
+    setupCommand: make
+    delivery:
+      base: develop
+      publishHours:
+        timezone: America/Los_Angeles
+        spans:
+          - { days: [mon], start: "17:00", end: "24:00" }
+          - { days: [tue, wed, thu], start: "00:00", end: "24:00" }
+scopes:
+  work:
+    mode: pinned
+    projects: [me/app]
+automations:
+  workdays:
+    project: me/app
+    profile: Fast
+    template: { title: Tidy, objective: Do it }
+    limits:
+      activeHours:
+        timezone: America/Los_Angeles
+        spans:
+          - { days: [tue, wed, thu], start: "04:00", end: "08:00" }
+`;
+
+async function start(
+  yaml: string | null,
+  env: Record<string, string | undefined> = {},
+  extra: { pollMs?: number; retryMs?: number } = {},
+) {
+  const dir = tempDir("pifi-config-");
+  const file = join(dir, "config");
+  mkdirSync(file);
+  if (yaml !== null) writeFileSync(join(file, "pifi.yaml"), yaml);
+  t = await startCoordinator({
+    configFile: { path: file, serverHash: null, env, pollMs: 0, ...extra },
+  });
+  const { store } = t.c;
+  store.putProject({
+    id: "prj_app",
+    name: "me/app",
+    repoIdentity: "https://github.com/me/app",
+    defaultProfileId: null,
+    defaultHostId: null,
+    maxConcurrentRuns: 1,
+    automationEnabled: true,
+    setupCommand: null,
+    checks: [],
+    workspaceSharing: "single_writer",
+    worktreeDir: DEFAULT_WORKTREE_DIR,
+    ensureSessions: false,
+    removeLanded: false,
+    createdAt: store.nowIso(),
+    updatedAt: store.nowIso(),
+  });
+  return {
+    file: join(file, "pifi.yaml"),
+    write: (text: string) => writeFileSync(join(file, "pifi.yaml"), text),
+    reload: () => t!.c.reloadConfig(),
+  };
+}
+
+describe("pifi.yaml applied by the coordinator", () => {
+  it("applies what the file declares and reports it", async () => {
+    const f = await start(BASE);
+    const status = await f.reload();
+    expect(status).toMatchObject({ state: "ok", error: null, warnings: [] });
+    const { store } = t!.c;
+    const fast = store.profiles.list().find((p) => p.name === "Fast");
+    expect(fast?.model).toBe("haiku");
+    expect(requireService(t!.c.ctx, "automationEngine").settings().maxConcurrent).toBe(2);
+    expect((await t!.admin("GET", "/api/settings/sessions")).body.keepUnreadDays).toBe(9);
+    const project = store.projects.require("prj_app");
+    expect(project.setupCommand).toBe("make");
+    expect(project.delivery?.base).toBe("develop");
+    expect(project.delivery?.publishHours?.spans).toEqual([
+      { days: [1], start: "17:00", end: "24:00" },
+      { days: [2, 3, 4], start: "00:00", end: "24:00" },
+    ]);
+    const scope = store.scopes.list().find((s) => s.name === "work");
+    expect(scope).toMatchObject({ mode: "pinned", projectIds: ["prj_app"] });
+    const automation = store.automations.list().find((a) => a.name === "workdays");
+    expect(automation).toMatchObject({ projectId: "prj_app", profileId: fast?.id, enabled: true });
+    expect(automation?.limits.activeHours?.spans).toEqual([
+      { days: [2, 3, 4], start: "04:00", end: "08:00" },
+    ]);
+    const rule = requireService(t!.c.ctx, "policies")
+      .listRules()
+      .find((r) => r.name === "ask first");
+    expect(rule).toMatchObject({ scope: "server", priority: 10, builtIn: false });
+    const got = (await t!.admin("GET", "/api/config")).body;
+    expect(got.managed.automations).toEqual([automation?.id]);
+    expect(got.managed.profiles).toEqual([fast?.id]);
+    expect(got.managed.projects.prj_app).toEqual(
+      expect.arrayContaining(["setupCommand", "delivery.base", "delivery.publishHours"]),
+    );
+    expect(got.managed.settings.sessions).toEqual(["keepUnreadDays"]);
+  });
+
+  it("refuses changes to what it declares, naming the file, and leaves the rest open", async () => {
+    const f = await start(BASE);
+    await f.reload();
+    const { store } = t!.c;
+    const fast = store.profiles.list().find((p) => p.name === "Fast")!;
+    const a = store.automations.list()[0]!;
+    const refused = async (method: string, path: string, body?: unknown) => {
+      const r = await t!.admin(method, path, body);
+      expect(r.status).toBe(409);
+      expect(r.body.error.code).toBe("conflict");
+      return r.body.error.message as string;
+    };
+    expect(await refused("PATCH", `/api/profiles/${fast.id}`, { model: "opus" })).toBe(
+      "Set in pifi.yaml (profiles.Fast); change it there.",
+    );
+    await refused("DELETE", `/api/profiles/${fast.id}`);
+    await refused("PATCH", `/api/automations/${a.id}`, { enabled: false });
+    await refused("DELETE", `/api/automations/${a.id}`);
+    expect(
+      await refused("PATCH", "/api/projects/prj_app", { delivery: { base: "main" } }),
+    ).toContain("projects.me/app: delivery.base");
+    await refused("PUT", "/api/settings/sessions", { keepUnreadDays: 1 });
+    await refused("PUT", "/api/settings/automations", { maxConcurrent: 1 });
+    const scope = store.scopes.list().find((s) => s.name === "work")!;
+    await refused("PATCH", `/api/scopes/${scope.id}`, { name: "other" });
+    const rule = requireService(t!.c.ctx, "policies")
+      .listRules()
+      .find((r) => r.name === "ask first")!;
+    await refused("PATCH", `/api/policies/${rule.id}`, {
+      expectedRevision: rule.revision,
+      enabled: false,
+    });
+    // Not declared: still editable.
+    expect(
+      (await t!.admin("PATCH", "/api/projects/prj_app", { delivery: { ceiling: "pr" } })).status,
+    ).toBe(200);
+    expect(
+      (await t!.admin("PUT", "/api/settings/sessions", { archiveWhenClosed: true })).status,
+    ).toBe(200);
+    // Running it is not editing it.
+    expect((await t!.admin("POST", `/api/automations/${a.id}/run`)).status).not.toBe(409);
+  });
+
+  it("applying the same file again changes nothing", async () => {
+    const f = await start(BASE);
+    await f.reload();
+    const { store } = t!.c;
+    const before = JSON.stringify({
+      a: store.automations.list(),
+      p: store.projects.list(),
+      s: store.scopes.list(),
+      r: requireService(t!.c.ctx, "policies").listRules(),
+      pr: store.profiles.list(),
+    });
+    await f.reload();
+    await f.reload();
+    expect(
+      JSON.stringify({
+        a: store.automations.list(),
+        p: store.projects.list(),
+        s: store.scopes.list(),
+        r: requireService(t!.c.ctx, "policies").listRules(),
+        pr: store.profiles.list(),
+      }),
+    ).toBe(before);
+  });
+
+  it("keeps the last good configuration when the file is broken, and says where", async () => {
+    const f = await start(BASE);
+    await f.reload();
+    f.write(BASE.replace("keepUnreadDays: 9", "keepUnreadDays: lots"));
+    const bad = await f.reload();
+    expect(bad.state).toBe("error");
+    expect(bad.error?.message).toBeTruthy();
+    expect(bad.error?.line).toBe(4);
+    expect((await t!.admin("GET", "/api/settings/sessions")).body.keepUnreadDays).toBe(9);
+    // What it declared is still locked while it is broken.
+    expect((await t!.admin("PUT", "/api/settings/sessions", { keepUnreadDays: 1 })).status).toBe(
+      409,
+    );
+    // A name that is not there is a problem with the whole file: nothing of it is applied.
+    f.write(
+      BASE.replace("profile: Fast", "profile: Nope").replace(
+        "maxConcurrent: 2",
+        "maxConcurrent: 4",
+      ),
+    );
+    const unknown = await f.reload();
+    expect(unknown.state).toBe("error");
+    expect(unknown.error?.message).toContain('no profile named "Nope"');
+    expect(requireService(t!.c.ctx, "automationEngine").settings().maxConcurrent).toBe(2);
+    f.write(BASE);
+    expect((await f.reload()).state).toBe("ok");
+  });
+
+  it("removes what it no longer declares and unlocks the rest", async () => {
+    const f = await start(BASE);
+    await f.reload();
+    const { store } = t!.c;
+    f.write(`version: 1
+projects:
+  me/app:
+    setupCommand: make
+`);
+    const status = await f.reload();
+    expect(status.state).toBe("ok");
+    expect(store.automations.list()).toEqual([]);
+    expect(store.scopes.list()).toEqual([]);
+    expect(store.profiles.list().map((p) => p.name)).not.toContain("Fast");
+    expect(
+      requireService(t!.c.ctx, "policies")
+        .listRules()
+        .some((r) => r.name === "ask first"),
+    ).toBe(false);
+    // Fields it stopped declaring keep their values and can be edited.
+    const project = store.projects.require("prj_app");
+    expect(project.delivery?.base).toBe("develop");
+    expect(
+      (await t!.admin("PATCH", "/api/projects/prj_app", { delivery: { base: "main" } })).status,
+    ).toBe(200);
+    expect((await t!.admin("PUT", "/api/settings/sessions", { keepUnreadDays: 3 })).status).toBe(
+      200,
+    );
+    expect(status.managed.automations).toEqual([]);
+  });
+
+  it("takes over an automation made in the web app with the same name, once", async () => {
+    const f = await start(null);
+    const made = await t!.admin("POST", "/api/automations", {
+      name: "workdays",
+      projectId: "prj_app",
+      trigger: { kind: "manual" },
+      template: { title: "Old", objective: "", acceptanceCriteria: [], priority: 2 },
+    });
+    expect(made.status).toBe(201);
+    f.write(BASE);
+    expect((await f.reload()).state).toBe("ok");
+    const all = t!.c.store.automations.list();
+    expect(all.map((a) => a.id)).toEqual([made.body.id]);
+    expect(all[0]?.template.title).toBe("Tidy");
+    // Two of them: it cannot tell which is meant.
+    f.write(BASE.replace("workdays:", "twins:"));
+    for (let i = 0; i < 2; i++) {
+      await t!.admin("POST", "/api/automations", {
+        name: "twins",
+        projectId: "prj_app",
+        trigger: { kind: "manual" },
+        template: { title: "T", objective: "", acceptanceCriteria: [], priority: 2 },
+      });
+    }
+    const status = await f.reload();
+    expect(status.state).toBe("error");
+    expect(status.error?.message).toContain('more than one automation named "twins"');
+  });
+
+  it("lets an environment variable set a setting over the file, and locks it by name", async () => {
+    const f = await start(BASE, { PIFI_AUTOMATIONS_MAX_CONCURRENT: "5" });
+    const status = await f.reload();
+    expect(requireService(t!.c.ctx, "automationEngine").settings().maxConcurrent).toBe(5);
+    expect(status.env).toEqual({ "automations.maxConcurrent": "PIFI_AUTOMATIONS_MAX_CONCURRENT" });
+    const r = await t!.admin("PUT", "/api/settings/automations", { maxConcurrent: 1 });
+    expect(r.status).toBe(409);
+    expect(r.body.error.message).toBe("Set by PIFI_AUTOMATIONS_MAX_CONCURRENT; change it there.");
+  });
+
+  it("waits for a project that is not listed yet, and applies it when it appears", async () => {
+    const f = await start(
+      `version: 1
+projects:
+  me/later:
+    setupCommand: make
+`,
+      {},
+      { retryMs: 1 },
+    );
+    const status = await f.reload();
+    expect(status.state).toBe("ok");
+    expect(status.warnings[0]).toContain("me/later");
+    const { store } = t!.c;
+    store.putProject({ ...store.projects.require("prj_app"), id: "prj_later", name: "me/later" });
+    expect((await f.reload()).warnings).toEqual([]);
+    expect(store.projects.require("prj_later").setupCommand).toBe("make");
+  });
+
+  it("applies a file that changes on disk", async () => {
+    const f = await start(BASE, {}, { pollMs: 20 });
+    await f.reload();
+    f.write(BASE.replace("keepUnreadDays: 9", "keepUnreadDays: 4"));
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const v = (await t!.admin("GET", "/api/settings/sessions")).body.keepUnreadDays;
+      if (v === 4) break;
+      if (Date.now() > deadline) throw new Error(`still ${v}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  });
+
+  it("locks nothing without a configuration source", async () => {
+    t = await startCoordinator();
+    t.c.store.db
+      .prepare(
+        "INSERT INTO config_managed(kind, entity_id, key, fields) VALUES ('settings','sessions','settings.sessions','[\"keepUnreadDays\"]')",
+      )
+      .run();
+    expect((await t.admin("GET", "/api/config")).body).toMatchObject({
+      state: "off",
+      source: null,
+    });
+    expect((await t.admin("PUT", "/api/settings/sessions", { keepUnreadDays: 2 })).status).toBe(
+      200,
+    );
+  });
+
+  it("exports what is set as a file that applies to the same state", async () => {
+    const f = await start(BASE);
+    await f.reload();
+    const exported = (await t!.admin("GET", "/api/config/export")).body as string;
+    expect(exported.startsWith("# yaml-language-server: $schema=")).toBe(true);
+    const doc = parse(exported) as Record<string, any>;
+    expect(doc.automations.workdays.limits.activeHours.spans[0].days).toEqual([
+      "tue",
+      "wed",
+      "thu",
+    ]);
+    expect(doc.projects["me/app"].delivery.publishHours.spans[0].days).toEqual(["mon"]);
+    expect(doc.profiles.Fast.model).toBe("haiku");
+    const one = (
+      await t!.admin(
+        "GET",
+        `/api/config/export?kind=profile&id=${t!.c.store.profiles.list().find((p) => p.name === "Fast")!.id}`,
+      )
+    ).body as string;
+    expect(parse(one)).toEqual({ profiles: { Fast: expect.objectContaining({ model: "haiku" }) } });
+    // The export is itself a valid configuration, and applying it changes nothing.
+    const before = JSON.stringify(t!.c.store.automations.list());
+    f.write(exported);
+    const status = await f.reload();
+    expect(status.error).toBeNull();
+    expect(status.state).toBe("ok");
+    expect(JSON.stringify(t!.c.store.automations.list())).toBe(before);
+  });
+});

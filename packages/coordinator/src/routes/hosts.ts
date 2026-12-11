@@ -1,4 +1,5 @@
 import {
+  type Host,
   HostEnrollRequest,
   PiFiError,
   ProviderList,
@@ -11,6 +12,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
+import { getService } from "../services.js";
 import { requireConnected } from "../sessions/service.js";
 import { enrollmentResponse } from "./devices.js";
 
@@ -101,12 +103,9 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
       );
     }
     const { checkoutRoot } = parse(UpdateHostRequest, req.body);
-    return ctx.store.tx(() => {
-      const host = ctx.store.hosts.require(id);
-      if (host.revokedAt) throw new PiFiError("forbidden", "This host was revoked");
-      if (checkoutRoot === undefined || checkoutRoot === host.checkoutRoot) return host;
-      return ctx.store.putHost({ ...host, checkoutRoot });
-    });
+    // What pifi.yaml declares is changed there (docs/configuration.md).
+    if (checkoutRoot !== undefined) getService(ctx, "config")?.guard("host", id, ["checkoutRoot"]);
+    return setCheckoutRoot(ctx, id, checkoutRoot);
   });
 
   app.post("/api/hosts/:id/scan-projects", async () => {
@@ -130,4 +129,18 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
   };
   app.post("/api/hosts/:id/revoke", revoke);
   app.delete("/api/hosts/:id", revoke);
+}
+
+/** Change a host's clone destination: `PATCH /api/hosts/:id`, and what `pifi.yaml` applies. */
+export function setCheckoutRoot(
+  ctx: CoordinatorContext,
+  id: string,
+  checkoutRoot: string | null | undefined,
+): Host {
+  return ctx.store.tx(() => {
+    const host = ctx.store.hosts.require(id);
+    if (host.revokedAt) throw new PiFiError("forbidden", "This host was revoked");
+    if (checkoutRoot === undefined || checkoutRoot === host.checkoutRoot) return host;
+    return ctx.store.putHost({ ...host, checkoutRoot });
+  });
 }
