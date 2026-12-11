@@ -132,23 +132,33 @@ export async function branchSession(
  */
 /**
  * Where a fork ends: the assistant message that made the tool call asking for it, so turns the
- * source took after the call (while the target worktree was being created) stay out; else the leaf.
+ * source took after the call (while the target worktree was being created) stay out. Without a
+ * tool call (an older coordinator), the leaf.
  */
 function forkPoint(sm: any, toolCallId: string | undefined): string | null {
   const leaf: string | null = sm.getLeafId?.() ?? null;
   if (!leaf || !toolCallId) return leaf;
-  const branch: any[] = sm.getBranch(leaf) ?? [];
-  for (let i = branch.length - 1; i >= 0; i--) {
-    const e = branch[i];
-    const content = e?.type === "message" && e.message?.role === "assistant" && e.message.content;
-    if (
-      Array.isArray(content) &&
-      content.some((b: any) => b?.type === "toolCall" && b.id === toolCallId) &&
-      typeof e.id === "string"
-    )
-      return e.id;
-  }
-  return leaf;
+  const find = (entries: any[]): string | null => {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      const content = e?.type === "message" && e.message?.role === "assistant" && e.message.content;
+      if (
+        Array.isArray(content) &&
+        content.some((b: any) => b?.type === "toolCall" && b.id === toolCallId) &&
+        typeof e.id === "string"
+      )
+        return e.id;
+    }
+    return null;
+  };
+  // Usually on the current branch; once the source rewound past the call, on another one. The
+  // leaf would then carry a context the call never saw.
+  const found = find(sm.getBranch(leaf) ?? []) ?? find(sm.getEntries?.() ?? []);
+  if (found) return found;
+  throw new PiFiError(
+    "invalid_request",
+    "The message that asked for this fork is not in the session, so it cannot be forked from there",
+  );
 }
 
 export async function forkSessionTo(

@@ -226,9 +226,52 @@ describe("forkSessionTo", () => {
       const load = async () => ({ open: () => sm });
       await forkSessionTo(src, d, undefined, load, "call_spawn");
       expect(sm.createBranchedSession).toHaveBeenLastCalledWith("a2");
-      // A call it cannot find (an older file, another branch) forks at the leaf, as before.
-      await forkSessionTo(src, d, undefined, load, "call_other");
+      // Without a tool call (an older coordinator), the leaf.
+      await forkSessionTo(src, d, undefined, load);
       expect(sm.createBranchedSession).toHaveBeenLastCalledWith("u4");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("finds the call on another branch after the source rewound, and fails without it", async () => {
+    const { d, cleanup } = dir();
+    try {
+      const src = join(d, "src.jsonl");
+      writeFileSync(src, "{}\n");
+      const out = join(d, "fork.jsonl");
+      const call = {
+        id: "a2",
+        parentId: "u2",
+        type: "message",
+        timestamp: "t",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "call_spawn", name: "pifi_start_session" }],
+        },
+      };
+      // The source rewound to u3's branch after the call: its leaf no longer leads through it.
+      const base = fakeSm();
+      const sm = {
+        ...base,
+        getBranch: (from?: string) =>
+          from === "a2" ? [...base.getBranch(), call] : base.getBranch("u3"),
+        getEntries: () => [...base.getBranch(), call, base.getEntry("u3")],
+        getLeafId: () => "u3",
+        createBranchedSession: vi.fn(() => {
+          writeFileSync(out, "{}\n");
+          return out;
+        }),
+        getSessionId: () => "new-id",
+      };
+      const load = async () => ({ open: () => sm });
+      await forkSessionTo(src, d, undefined, load, "call_spawn");
+      expect(sm.createBranchedSession).toHaveBeenLastCalledWith("a2");
+      sm.createBranchedSession.mockClear();
+      await expect(forkSessionTo(src, d, undefined, load, "call_other")).rejects.toThrow(
+        "not in the session",
+      );
+      expect(sm.createBranchedSession).not.toHaveBeenCalled();
     } finally {
       cleanup();
     }
