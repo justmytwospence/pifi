@@ -44,6 +44,8 @@ import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { apiGet, apiPut, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { useLockedReason } from "../config/useConfigStatus";
 import {
   AutomationsTabs,
   FailureCount,
@@ -218,6 +220,7 @@ function ItemsAtOnce() {
   const id = useId();
   const [value, setValue] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const locked = useLockedReason("settings", "automations", "maxConcurrent");
   useEffect(() => {
     let live = true;
     apiGet<AutomationsSettings>("/api/settings/automations").then(
@@ -254,7 +257,8 @@ function ItemsAtOnce() {
         id={id}
         width="auto"
         value={String(value)}
-        disabled={busy}
+        disabled={busy || !!locked}
+        title={locked ?? undefined}
         onChange={(e) => void save(Number(e.target.value))}
         data-testid="automation-items-at-once"
       >
@@ -265,6 +269,7 @@ function ItemsAtOnce() {
         ))}
       </Select>
       <span>automation items run at once</span>
+      {locked && <ManagedNote reason={locked} kind="settings" id="automations" />}
     </footer>
   );
 }
@@ -431,6 +436,7 @@ function RunButton({
 
 function TableRow(p: RowProps) {
   const a = p.automation;
+  const locked = useLockedReason("automation", a.id);
   return (
     <div className={cn(TABLE_COLS, "px-4 py-3")}>
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -466,6 +472,7 @@ function TableRow(p: RowProps) {
         checked={a.enabled}
         onChange={p.onToggle}
         busy={p.toggling}
+        disabled={!!locked}
         label={`Enable ${a.name}`}
         onText="Enabled"
         offText="Disabled"
@@ -488,6 +495,7 @@ function TableRow(p: RowProps) {
 
 function CardRow(p: RowProps) {
   const a = p.automation;
+  const locked = useLockedReason("automation", a.id);
   return (
     <div className="flex min-w-0 flex-col gap-2 px-4 py-3">
       <div className="flex min-w-0 items-start justify-between gap-2">
@@ -506,6 +514,7 @@ function CardRow(p: RowProps) {
           checked={a.enabled}
           onChange={p.onToggle}
           busy={p.toggling}
+          disabled={!!locked}
           label={`Enable ${a.name}`}
           onText="Enabled"
           offText="Disabled"

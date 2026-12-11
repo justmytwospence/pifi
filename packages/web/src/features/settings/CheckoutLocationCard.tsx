@@ -8,6 +8,8 @@ import { InlineError } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { apiPatch } from "../../sync/api";
+import { ManagedNote } from "../config/ManagedNote";
+import { useLockedReason } from "../config/useConfigStatus";
 
 export function checkoutRootProblem(value: string): string | null {
   const path = value.trim();
@@ -24,6 +26,7 @@ export function CheckoutLocationCard({ host }: { host: Host }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const locked = useLockedReason("host", host.id, "checkoutRoot");
   const text = draft ?? saved;
   const problem = checkoutRootProblem(text);
   const suggestions = host.checkoutRoot === null ? (host.projectFolders ?? []) : [];
@@ -58,6 +61,7 @@ export function CheckoutLocationCard({ host }: { host: Host }) {
             }
           }}
         >
+          {locked && <ManagedNote reason={locked} kind="host" id={host.id} />}
           <Field
             id={id}
             label="Directory on this host"
@@ -67,7 +71,7 @@ export function CheckoutLocationCard({ host }: { host: Host }) {
             <TextInput
               id={id}
               value={text}
-              disabled={saving}
+              disabled={saving || !!locked}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="~/Projects"
               className="font-mono"
@@ -81,7 +85,12 @@ export function CheckoutLocationCard({ host }: { host: Host }) {
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
               Previous folders:
               {[...new Set(suggestions)].map((path) => (
-                <Button key={path} size="sm" disabled={saving} onClick={() => setDraft(path)}>
+                <Button
+                  key={path}
+                  size="sm"
+                  disabled={saving || !!locked}
+                  onClick={() => setDraft(path)}
+                >
                   {path}
                 </Button>
               ))}
@@ -100,7 +109,7 @@ export function CheckoutLocationCard({ host }: { host: Host }) {
               variant="primary"
               icon={<Save className="size-4" />}
               busy={saving}
-              disabled={text.trim() === saved || !!problem}
+              disabled={text.trim() === saved || !!problem || !!locked}
             >
               Save location
             </Button>

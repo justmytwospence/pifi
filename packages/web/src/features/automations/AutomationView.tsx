@@ -48,6 +48,8 @@ import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { apiDelete, apiGet, apiPatch, apiPost, errorMessage, isApiError } from "../../sync/api";
 import { useHosts, useProjects, useSyncStore } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { useLockedReason } from "../config/useConfigStatus";
 import { CONTINUATION_BUDGET_HELP } from "../settings/policyLogic";
 import { automationPath, useLocalAutomations, useMergedAutomation, useRunNow } from "./controls";
 import {
@@ -233,6 +235,7 @@ function Editor({ automation }: { automation: Automation | null }) {
     [scopesById],
   );
   const isNew = automation === null;
+  const locked = useLockedReason("automation", automation?.id ?? "");
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -440,6 +443,7 @@ function Editor({ automation }: { automation: Automation | null }) {
       type="submit"
       form={formId}
       variant="primary"
+      disabled={!!locked}
       busy={saving}
       block={block}
       icon={<Save className="size-4" />}
@@ -541,61 +545,66 @@ function Editor({ automation }: { automation: Automation | null }) {
           }}
           className="flex min-w-0 flex-col gap-4"
         >
-          <BasicsSection
-            draft={draft}
-            update={update}
-            err={err}
-            projects={projects}
-            scopes={scopes}
-          />
-          <SourceSection draft={draft} update={update} err={err} />
-          {watched ? (
-            <p data-testid="watched-source-note" className="px-1 text-sm text-muted">
-              {WATCHED_SOURCE_NOTE}
-            </p>
-          ) : (
-            <>
-              <TriggerSection
-                draft={draft}
-                update={update}
-                err={err}
-                tasks={tasks}
-                projectsById={projectsById}
-                savedAutomation={automation}
-                segmented={bp !== "mobile"}
-              />
-              <FiltersSection draft={draft} setDraft={setDraft} err={err} />
-            </>
+          {locked && automation && (
+            <ManagedNote reason={locked} kind="automation" id={automation.id} />
           )}
-          <TemplateSection draft={draft} update={update} err={err} items={items} />
-          <ExecutionSection
-            draft={draft}
-            update={update}
-            err={err}
-            hosts={hosts}
-            profiles={Object.values(profiles).sort((a, b) => a.name.localeCompare(b.name))}
-            defaultHostName={
-              project?.defaultHostId ? hostsById[project.defaultHostId]?.name : undefined
-            }
-            defaultProfileName={
-              project?.defaultProfileId ? profiles[project.defaultProfileId]?.name : undefined
-            }
-            selectedProfileMissing={!!selectedProfileId && !profiles[selectedProfileId]}
-            items={items}
-          />
-          {items && <GatesSection draft={draft} update={update} />}
-          {items && <ReactionsSection draft={draft} update={update} />}
-          {!watched && <PoliciesSection draft={draft} update={update} items={items} />}
-          <LimitsSection draft={draft} update={update} err={err} />
-          <PaceSection draft={draft} update={update} err={err} />
-          <ReviewSection
-            draft={draft}
-            update={update}
-            err={err}
-            projectChecks={project?.checks}
-            items={items}
-          />
-          {errors.form && <FieldError>{errors.form}</FieldError>}
+          <fieldset disabled={!!locked} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+            <BasicsSection
+              draft={draft}
+              update={update}
+              err={err}
+              projects={projects}
+              scopes={scopes}
+            />
+            <SourceSection draft={draft} update={update} err={err} />
+            {watched ? (
+              <p data-testid="watched-source-note" className="px-1 text-sm text-muted">
+                {WATCHED_SOURCE_NOTE}
+              </p>
+            ) : (
+              <>
+                <TriggerSection
+                  draft={draft}
+                  update={update}
+                  err={err}
+                  tasks={tasks}
+                  projectsById={projectsById}
+                  savedAutomation={automation}
+                  segmented={bp !== "mobile"}
+                />
+                <FiltersSection draft={draft} setDraft={setDraft} err={err} />
+              </>
+            )}
+            <TemplateSection draft={draft} update={update} err={err} items={items} />
+            <ExecutionSection
+              draft={draft}
+              update={update}
+              err={err}
+              hosts={hosts}
+              profiles={Object.values(profiles).sort((a, b) => a.name.localeCompare(b.name))}
+              defaultHostName={
+                project?.defaultHostId ? hostsById[project.defaultHostId]?.name : undefined
+              }
+              defaultProfileName={
+                project?.defaultProfileId ? profiles[project.defaultProfileId]?.name : undefined
+              }
+              selectedProfileMissing={!!selectedProfileId && !profiles[selectedProfileId]}
+              items={items}
+            />
+            {items && <GatesSection draft={draft} update={update} />}
+            {items && <ReactionsSection draft={draft} update={update} />}
+            {!watched && <PoliciesSection draft={draft} update={update} items={items} />}
+            <LimitsSection draft={draft} update={update} err={err} />
+            <PaceSection draft={draft} update={update} err={err} />
+            <ReviewSection
+              draft={draft}
+              update={update}
+              err={err}
+              projectChecks={project?.checks}
+              items={items}
+            />
+            {errors.form && <FieldError>{errors.form}</FieldError>}
+          </fieldset>
         </form>
         <aside aria-label="Summary, preview and history" className="flex min-w-0 flex-col gap-4">
           {aside}
@@ -607,6 +616,7 @@ function Editor({ automation }: { automation: Automation | null }) {
           <Button
             variant="danger"
             icon={<Trash className="size-4" />}
+            disabled={!!locked}
             onClick={() => setConfirmDelete(true)}
           >
             Delete automation

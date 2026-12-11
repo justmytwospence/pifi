@@ -20,6 +20,8 @@ import { toast } from "../../components/ui/Toast";
 import { repoLabel } from "../../lib/repo";
 import { apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { isActiveProject, useHosts, useSyncStore } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { lockedReason, useConfigStatus } from "../config/useConfigStatus";
 import { CheckoutPrepare } from "./CheckoutPrepare";
 import { DeliveryFields, deliveryDraft, deliveryPatch, deliveryProblems } from "./DeliveryFields";
 import { PiSettingsCard } from "./PiSettingsCard";
@@ -128,6 +130,19 @@ export function ProjectDetail() {
   );
 }
 
+const PROJECT_FIELDS = [
+  "setupCommand",
+  "checks",
+  "maxConcurrentRuns",
+  "worktreeDir",
+  "automationEnabled",
+  "ensureSessions",
+  "removeLanded",
+  "workspaceSharing",
+  "defaultProfileId",
+  "defaultHostId",
+];
+
 function ProjectForm({
   project,
   hosts,
@@ -151,6 +166,9 @@ function ProjectForm({
   const [worktreeDir, setWorktreeDir] = useState(project.worktreeDir ?? DEFAULT_WORKTREE_DIR);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const { status } = useConfigStatus();
+  const off = (field: string) => !!lockedReason(status, "project", project.id, field);
+  const anyLocked = PROJECT_FIELDS.some(off);
 
   const runs = Number(maxRuns);
   const nameError = name.trim() ? null : "Enter a project name.";
@@ -165,7 +183,7 @@ function ProjectForm({
     setBusy(true);
     setError(null);
     try {
-      await apiPatch(`/api/projects/${encodeURIComponent(project.id)}`, {
+      const body: Record<string, unknown> = {
         name: name.trim(),
         setupCommand: setupCommand.trim() || null,
         checks: splitLines(checks),
@@ -177,7 +195,10 @@ function ProjectForm({
         defaultProfileId: profileId || null,
         defaultHostId: hostId || null,
         worktreeDir: worktreeDir.trim(),
-      });
+      };
+      // Fields pifi.yaml sets are refused, so they are not sent.
+      for (const f of PROJECT_FIELDS) if (off(f)) delete body[f];
+      await apiPatch(`/api/projects/${encodeURIComponent(project.id)}`, body);
       toast.success("Project settings saved");
     } catch (err) {
       setError(err);
@@ -193,6 +214,13 @@ function ProjectForm({
   return (
     <Card title="Project settings">
       <form className="flex min-w-0 flex-col gap-4" onSubmit={save} noValidate>
+        {anyLocked && (
+          <ManagedNote
+            reason="Some of these settings are set in pifi.yaml and cannot be changed here."
+            kind="project"
+            id={project.id}
+          />
+        )}
         <Field id={`${ids}-name`} label="Name" error={nameError}>
           <TextInput
             id={`${ids}-name`}
@@ -210,6 +238,7 @@ function ProjectForm({
             id={`${ids}-setup`}
             value={setupCommand}
             onChange={(e) => setSetupCommand(e.target.value)}
+            disabled={off("setupCommand")}
             className="font-mono"
             spellCheck={false}
             autoCapitalize="off"
@@ -226,6 +255,7 @@ function ProjectForm({
             value={checks}
             minRows={3}
             onChange={(e) => setChecks(e.target.value)}
+            disabled={off("checks")}
             className="font-mono"
             spellCheck={false}
             autoCapitalize="off"
@@ -247,6 +277,7 @@ function ProjectForm({
             step={1}
             value={maxRuns}
             onChange={(e) => setMaxRuns(e.target.value)}
+            disabled={off("maxConcurrentRuns")}
             className="max-w-32"
             {...fieldControlProps(`${ids}-runs`, { hint: true, error: runsError })}
           />
@@ -262,6 +293,7 @@ function ProjectForm({
             data-testid="project-worktree-dir"
             value={worktreeDir}
             onChange={(e) => setWorktreeDir(e.target.value)}
+            disabled={off("worktreeDir")}
             placeholder={DEFAULT_WORKTREE_DIR}
             className="font-mono"
             autoComplete="off"
@@ -275,18 +307,21 @@ function ProjectForm({
           description="When off, Ready tasks in this project wait instead of starting automatically."
           checked={automationEnabled}
           onChange={setAutomationEnabled}
+          disabled={off("automationEnabled")}
         />
         <SwitchRow
           label="Keep a session in every worktree"
           description="When a worktree first appears without a session, start one. Closing that session does not bring it back."
           checked={ensureSessions}
           onChange={setEnsureSessions}
+          disabled={off("ensureSessions")}
         />
         <SwitchRow
           label="Remove merged worktrees"
           description="Ten minutes after a worktree's pull request is merged, archive its sessions and remove the worktree and local branch. Skipped while a session is running or the worktree has unpushed or uncommitted changes."
           checked={removeLanded}
           onChange={setRemoveLanded}
+          disabled={off("removeLanded")}
         />
         <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className="mb-1 text-sm font-medium">Workspace sharing</legend>
@@ -312,6 +347,7 @@ function ProjectForm({
                 value={value}
                 checked={sharing === value}
                 onChange={() => setSharing(value)}
+                disabled={off("workspaceSharing")}
                 aria-describedby={`${ids}-sharing-${value}-desc`}
                 className="tap mt-0.5 size-5 shrink-0 accent-[var(--pifi-accent)]"
               />
@@ -330,6 +366,7 @@ function ProjectForm({
               id={`${ids}-profile`}
               value={profileId}
               onChange={(e) => setProfileId(e.target.value)}
+              disabled={off("defaultProfileId")}
             >
               <option value="">None (use the coordinator default)</option>
               {profiles.map((p) => (
@@ -349,6 +386,7 @@ function ProjectForm({
               id={`${ids}-host`}
               value={hostId}
               onChange={(e) => setHostId(e.target.value)}
+              disabled={off("defaultHostId")}
               {...fieldControlProps(`${ids}-host`, { hint: true })}
             >
               <option value="">None (any host with a checkout)</option>
@@ -380,6 +418,7 @@ function DeliveryCard({ project }: { project: Project }) {
   const [saved, setSaved] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const { status } = useConfigStatus();
   const invalid = Object.keys(deliveryProblems(draft)).length > 0;
 
   const save = async (e: FormEvent) => {
@@ -407,7 +446,19 @@ function DeliveryCard({ project }: { project: Project }) {
       testId="project-delivery"
     >
       <form className="flex min-w-0 flex-col gap-4" onSubmit={save} noValidate>
-        <DeliveryFields value={draft} onChange={setDraft} disabled={busy} />
+        {(status.managed.projects[project.id] ?? []).some((f) => f.startsWith("delivery.")) && (
+          <ManagedNote
+            reason="Some of these settings are set in pifi.yaml and cannot be changed here."
+            kind="project"
+            id={project.id}
+          />
+        )}
+        <DeliveryFields
+          value={draft}
+          onChange={setDraft}
+          disabled={busy}
+          isLocked={(f) => !!lockedReason(status, "project", project.id, `delivery.${f}`)}
+        />
         <InlineError error={error} />
         <div>
           <Button type="submit" variant="primary" busy={busy} icon={<Save className="size-4" />}>

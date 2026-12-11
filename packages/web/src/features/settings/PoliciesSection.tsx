@@ -12,6 +12,8 @@ import { Button } from "../../components/ui/Button";
 import { StructuredValue } from "../../components/ui/StructuredValue";
 import { ApiClientError, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { lockedReason, useConfigStatus } from "../config/useConfigStatus";
 import { PolicySampleFields } from "./PolicySampleFields";
 import { policiesApi } from "./policiesApi";
 import {
@@ -53,6 +55,8 @@ export function PoliciesSection() {
   const sessions = useSyncStore((s) => s.sessions);
   const profiles = useSyncStore((s) => s.profiles);
   const [rules, setRules] = useState<PolicyRule[]>([]);
+  const { status: configStatus } = useConfigStatus();
+  const modelsLocked = lockedReason(configStatus, "settings", "policies", "modelClassifications");
   const [settings, setSettings] = useState<PolicySettings | null>(null);
   const [models, setModels] = useState<PolicyModelClassification[]>([]);
   const [editing, setEditing] = useState<PolicyRule | null>(null);
@@ -182,8 +186,16 @@ export function PoliciesSection() {
                 {r.scopeId ? `: ${r.scopeId}` : ""} · priority {r.priority} ·{" "}
                 {r.phases.map((p) => (p === "tool_call" ? "Tool call" : "API request")).join(", ")}
               </span>
+              {lockedReason(configStatus, "rule", r.id) && (
+                <ManagedNote
+                  reason={lockedReason(configStatus, "rule", r.id) ?? ""}
+                  kind="rule"
+                  id={r.id}
+                />
+              )}
               <Button
                 size="sm"
+                disabled={!!lockedReason(configStatus, "rule", r.id)}
                 onClick={() => {
                   setEditing(r);
                   setDraft(draftOf(r));
@@ -193,7 +205,7 @@ export function PoliciesSection() {
               </Button>
               <Button
                 size="sm"
-                disabled={busy}
+                disabled={busy || !!lockedReason(configStatus, "rule", r.id)}
                 onClick={() =>
                   void run(async () => {
                     await policiesApi.update(r.id, {
@@ -209,7 +221,7 @@ export function PoliciesSection() {
               {!r.builtIn && (
                 <Button
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || !!lockedReason(configStatus, "rule", r.id)}
                   onClick={() => {
                     if (window.confirm(`Delete ${r.name}?`))
                       void run(async () => {
@@ -348,65 +360,70 @@ export function PoliciesSection() {
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">Model classification</h2>
         <p className="text-sm text-muted">Unknown models count as expensive.</p>
-        {models.map((m, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: controlled rows have no persisted identity
-          <div key={`${i}-${settings?.revision}`} className="flex flex-wrap gap-2">
-            <label>
-              Provider
-              <input
-                className={control}
-                value={m.provider}
-                onChange={(e) =>
-                  setModels(
-                    models.map((x, j) => (j === i ? { ...x, provider: e.target.value } : x)),
-                  )
-                }
-              />
-            </label>
-            <label>
-              Model ID
-              <input
-                className={control}
-                value={m.modelId}
-                onChange={(e) =>
-                  setModels(models.map((x, j) => (j === i ? { ...x, modelId: e.target.value } : x)))
-                }
-              />
-            </label>
-            <label>
-              Classification
-              <select
-                className={control}
-                value={m.classification}
-                onChange={(e) =>
-                  setModels(
-                    models.map((x, j) =>
-                      j === i
-                        ? { ...x, classification: e.target.value as "cheap" | "expensive" }
-                        : x,
-                    ),
-                  )
-                }
-              >
-                <option value="cheap">Cheap</option>
-                <option value="expensive">Expensive</option>
-              </select>
-            </label>
-            <Button onClick={() => setModels(models.filter((_, j) => i !== j))}>Remove</Button>
+        {modelsLocked && <ManagedNote reason={modelsLocked} kind="settings" id="policies" />}
+        <fieldset disabled={!!modelsLocked} className="m-0 flex flex-col gap-2 border-0 p-0">
+          {models.map((m, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: controlled rows have no persisted identity
+            <div key={`${i}-${settings?.revision}`} className="flex flex-wrap gap-2">
+              <label>
+                Provider
+                <input
+                  className={control}
+                  value={m.provider}
+                  onChange={(e) =>
+                    setModels(
+                      models.map((x, j) => (j === i ? { ...x, provider: e.target.value } : x)),
+                    )
+                  }
+                />
+              </label>
+              <label>
+                Model ID
+                <input
+                  className={control}
+                  value={m.modelId}
+                  onChange={(e) =>
+                    setModels(
+                      models.map((x, j) => (j === i ? { ...x, modelId: e.target.value } : x)),
+                    )
+                  }
+                />
+              </label>
+              <label>
+                Classification
+                <select
+                  className={control}
+                  value={m.classification}
+                  onChange={(e) =>
+                    setModels(
+                      models.map((x, j) =>
+                        j === i
+                          ? { ...x, classification: e.target.value as "cheap" | "expensive" }
+                          : x,
+                      ),
+                    )
+                  }
+                >
+                  <option value="cheap">Cheap</option>
+                  <option value="expensive">Expensive</option>
+                </select>
+              </label>
+              <Button onClick={() => setModels(models.filter((_, j) => i !== j))}>Remove</Button>
+            </div>
+          ))}
+          <div className="flex gap-2">
+            <Button
+              onClick={() =>
+                setModels([...models, { provider: "", modelId: "", classification: "expensive" }])
+              }
+            >
+              Add model
+            </Button>
+            <Button disabled={busy || !settings} onClick={saveModels}>
+              Save classifications
+            </Button>
           </div>
-        ))}
-        <div className="flex gap-2">
-          <Button
-            onClick={() =>
-              setModels([...models, { provider: "", modelId: "", classification: "expensive" }])
-            }
-          >
-            Add model
-          </Button>
-          <Button disabled={busy || !settings} onClick={saveModels}>
-            Save classifications
-          </Button>
-        </div>
+        </fieldset>
       </section>
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">Test rules</h2>

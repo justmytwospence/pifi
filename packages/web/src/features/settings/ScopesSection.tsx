@@ -22,6 +22,8 @@ import { toast } from "../../components/ui/Toast";
 import { formatRelative } from "../../lib/time";
 import { apiDelete, apiGet, apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { lockedReason, useConfigStatus, useLockedReason } from "../config/useConfigStatus";
 import { shownIn } from "../scopes/describe";
 import { sourceFacts } from "../scopes/githubSourceLogic";
 import { ScopeDialog } from "../scopes/ScopeDialog";
@@ -194,6 +196,7 @@ function ScopeCard({
   const projects = useSyncStore((s) => s.projects);
   const issues = useSyncStore((s) => s.issues);
   const [syncing, setSyncing] = useState(false);
+  const locked = useLockedReason("scope", scope.id);
   const issueCount = Object.values(issues).filter(
     (x: TrackedIssue) => x.scopeId === scope.id,
   ).length;
@@ -243,7 +246,12 @@ function ScopeCard({
               Sync now
             </Button>
           )}
-          <Button size="sm" icon={<Pencil className="size-4" />} onClick={onEdit}>
+          <Button
+            size="sm"
+            icon={<Pencil className="size-4" />}
+            disabled={!!locked}
+            onClick={onEdit}
+          >
             Edit
           </Button>
           <Button
@@ -251,6 +259,7 @@ function ScopeCard({
             variant="ghost"
             className="text-danger"
             icon={<Trash className="size-4" />}
+            disabled={!!locked}
             onClick={onDelete}
           >
             Delete
@@ -259,6 +268,7 @@ function ScopeCard({
       }
     >
       <div className="flex flex-col gap-3">
+        {locked && <ManagedNote reason={locked} kind="scope" id={scope.id} />}
         <KeyValues
           items={[
             ["Contains", describe(scope)],
@@ -324,6 +334,8 @@ function ScopeCard({
 /** A project's worktree rules, as in Settings › Projects. */
 function ProjectRules({ project }: { project: Project }) {
   const [busy, setBusy] = useState<"ensureSessions" | "removeLanded" | "delivery" | null>(null);
+  const { status } = useConfigStatus();
+  const lock = (field: string) => lockedReason(status, "project", project.id, field);
   const patch = async (
     key: "ensureSessions" | "removeLanded" | "delivery",
     value: boolean | { ceiling: DeliveryCeiling },
@@ -351,6 +363,7 @@ function ProjectRules({ project }: { project: Project }) {
         offText="Session per worktree"
         checked={project.ensureSessions ?? false}
         busy={busy === "ensureSessions"}
+        disabled={!!lock("ensureSessions")}
         onChange={(v) => void patch("ensureSessions", v)}
       />
       <Switch
@@ -359,13 +372,15 @@ function ProjectRules({ project }: { project: Project }) {
         offText="Remove merged"
         checked={project.removeLanded ?? false}
         busy={busy === "removeLanded"}
+        disabled={!!lock("removeLanded")}
         onChange={(v) => void patch("removeLanded", v)}
       />
       <Select
         width="auto"
         aria-label={`Unattended work in ${project.name}`}
         value={deliveryOf(project).ceiling}
-        disabled={busy !== null}
+        disabled={busy !== null || !!lock("delivery.ceiling")}
+        title={lock("delivery.ceiling") ?? undefined}
         onChange={(e) => void patch("delivery", { ceiling: e.target.value as DeliveryCeiling })}
         className="text-sm"
       >

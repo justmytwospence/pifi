@@ -12,14 +12,28 @@ import { TextArea, TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { errorMessage } from "../../sync/api";
 import { useHosts, useSyncStore } from "../../sync/store";
+import { ManagedNote } from "../config/ManagedNote";
+import { lockedReason, useConfigStatus } from "../config/useConfigStatus";
 import { getOverseer, updateOverseerSettings } from "../desk/api";
 import { SectionPage } from "./shared";
 
 const MAX_INSTRUCTIONS = 4000;
+const ASK_FIELDS = [
+  "enabled",
+  "hostId",
+  "profileId",
+  "instructions",
+  "digestTime",
+  "timezone",
+  "needsInputMinutes",
+  "wakeOn",
+];
 
 /** Settings › Desk: whether the overseer runs, where, and what wakes it. */
 export function DeskSection() {
   const ids = useId();
+  const { status } = useConfigStatus();
+  const lock = (f: string) => lockedReason(status, "settings", "askPifi", f);
   const hosts = useHosts().filter((h) => !h.revokedAt);
   // Select the record, then derive: a fresh array from the selector would re-render forever.
   const profilesById = useSyncStore((s) => s.profiles);
@@ -98,6 +112,13 @@ export function DeskSection() {
     draft.needsInputMinutes !== s.needsInputMinutes;
   return (
     <SectionPage title={ASK_LABEL} description={description}>
+      {ASK_FIELDS.some(lock) && (
+        <ManagedNote
+          reason="Some of these settings are set in pifi.yaml and cannot be changed here."
+          kind="settings"
+          id="askPifi"
+        />
+      )}
       <Card title="Where it runs">
         <div className="flex flex-col gap-4">
           <SwitchRow
@@ -105,6 +126,7 @@ export function DeskSection() {
             description={state.unavailableReason && s.enabled ? state.unavailableReason : undefined}
             checked={s.enabled}
             busy={busy}
+            disabled={!!lock("enabled")}
             onChange={(enabled) => void save({ enabled })}
           />
           <Field
@@ -115,7 +137,7 @@ export function DeskSection() {
             <Select
               id={`${ids}-host`}
               value={s.hostId ?? ""}
-              disabled={busy}
+              disabled={busy || !!lock("hostId")}
               onChange={(e) => void save({ hostId: e.target.value || null })}
             >
               <option value="">
@@ -133,7 +155,7 @@ export function DeskSection() {
             <Select
               id={`${ids}-profile`}
               value={s.profileId ?? ""}
-              disabled={busy}
+              disabled={busy || !!lock("profileId")}
               onChange={(e) => void save({ profileId: e.target.value || null })}
             >
               <option value="">Default profile</option>
@@ -149,19 +171,19 @@ export function DeskSection() {
       <Card title="What wakes it">
         <div className="flex flex-col gap-3">
           <Checkbox
-            disabled={busy}
+            disabled={busy || !!lock("wakeOn")}
             label="A run fails"
             checked={s.wakeOn.failed}
             onChange={(failed) => void save({ wakeOn: { ...s.wakeOn, failed } })}
           />
           <Checkbox
-            disabled={busy}
+            disabled={busy || !!lock("wakeOn")}
             label="Work is ready for review"
             checked={s.wakeOn.review}
             onChange={(review) => void save({ wakeOn: { ...s.wakeOn, review } })}
           />
           <Checkbox
-            disabled={busy}
+            disabled={busy || !!lock("wakeOn")}
             label="A question waits on you"
             checked={s.wakeOn.needsInput}
             onChange={(needsInput) => void save({ wakeOn: { ...s.wakeOn, needsInput } })}
@@ -178,6 +200,7 @@ export function DeskSection() {
               max={240}
               className="max-w-32"
               value={String(draft.needsInputMinutes)}
+              disabled={!!lock("needsInputMinutes")}
               onChange={(e) => setDraft({ ...draft, needsInputMinutes: Number(e.target.value) })}
             />
           </Field>
@@ -192,12 +215,14 @@ export function DeskSection() {
                 type="time"
                 className="max-w-32"
                 value={draft.digestTime ?? ""}
+                disabled={!!lock("digestTime")}
                 onChange={(e) => setDraft({ ...draft, digestTime: e.target.value || null })}
               />
               <TextInput
                 aria-label="Time zone"
                 className="max-w-56"
                 value={draft.timezone}
+                disabled={!!lock("timezone")}
                 onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
               />
             </span>
@@ -212,6 +237,7 @@ export function DeskSection() {
             maxLength={MAX_INSTRUCTIONS}
             placeholder="Leave homelab alone on weekends. Prefer the NUC for long tasks."
             value={draft.instructions}
+            disabled={!!lock("instructions")}
             onChange={(e) => setDraft({ ...draft, instructions: e.target.value })}
           />
           <p className="text-xs text-muted">
@@ -227,10 +253,10 @@ export function DeskSection() {
           disabled={!dirty || !minutesOk}
           onClick={() =>
             void save({
-              instructions: draft.instructions,
-              digestTime: draft.digestTime,
-              timezone: draft.timezone,
-              needsInputMinutes: draft.needsInputMinutes,
+              ...(lock("instructions") ? {} : { instructions: draft.instructions }),
+              ...(lock("digestTime") ? {} : { digestTime: draft.digestTime }),
+              ...(lock("timezone") ? {} : { timezone: draft.timezone }),
+              ...(lock("needsInputMinutes") ? {} : { needsInputMinutes: draft.needsInputMinutes }),
             })
           }
         >
