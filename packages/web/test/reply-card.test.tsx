@@ -5,7 +5,11 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFamilies, getReturnedReply } from "../src/features/families/api";
 import { NO_FAMILIES } from "../src/features/families/model";
-import { ReplyCard, resetReplyCacheForTest } from "../src/features/families/ReplyCard";
+import {
+  RETRY_AFTER_MS,
+  ReplyCard,
+  resetReplyCacheForTest,
+} from "../src/features/families/ReplyCard";
 import { evidenceChips, outcomeWords } from "../src/features/families/replyModel";
 import { setFamiliesForTest } from "../src/features/families/useFamilies";
 
@@ -116,6 +120,60 @@ describe("ReplyCard", () => {
       expect(screen.getByTestId("reply-card").textContent).toContain("the whole conclusion"),
     );
     expect(getReturnedReply).toHaveBeenCalledWith(ID);
+  });
+
+  it("says a preview is only the start, and retries a whole reply that failed to load", async () => {
+    const families = {
+      waits: [],
+      outcomes: [
+        {
+          subscriberSessionId: "ses_parent",
+          snapshot: snapshot({ lastReply: "The start of it\u2026" }),
+          replyPreview: true,
+        },
+      ],
+    };
+    setFamiliesForTest(families);
+    vi.mocked(getFamilies).mockResolvedValue(families);
+    vi.mocked(getReturnedReply).mockRejectedValueOnce(new Error("offline"));
+    renderCard();
+    await waitFor(() =>
+      expect(screen.getByTestId("reply-preview").textContent).toContain("did not load"),
+    );
+    expect(screen.getByTestId("reply-card").textContent).toContain("The start of it");
+    vi.mocked(getReturnedReply).mockResolvedValueOnce({
+      subscriberSessionId: "ses_parent",
+      snapshot: snapshot({ lastReply: "The start of it, and the whole conclusion." }),
+    });
+    fireEvent.click(screen.getByText("Retry"));
+    await waitFor(() =>
+      expect(screen.getByTestId("reply-card").textContent).toContain("the whole conclusion"),
+    );
+    expect(screen.queryByTestId("reply-preview")).toBeNull();
+    expect(getReturnedReply).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries a failed reply again once a while has passed, not on every render", async () => {
+    vi.mocked(getReturnedReply).mockRejectedValueOnce(new Error("offline"));
+    const first = renderCard();
+    await waitFor(() => expect(getReturnedReply).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(first.container.textContent).toContain("[PiFi session reply"));
+    first.unmount();
+    renderCard().unmount();
+    expect(getReturnedReply).toHaveBeenCalledTimes(1);
+    vi.mocked(getReturnedReply).mockResolvedValueOnce({
+      subscriberSessionId: "ses_parent",
+      snapshot: snapshot(),
+    });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + RETRY_AFTER_MS + 1);
+    try {
+      renderCard();
+      await waitFor(() => expect(screen.getByTestId("reply-card")).toBeTruthy());
+      expect(getReturnedReply).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("fetches a reply that is not among the newest", async () => {

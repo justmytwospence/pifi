@@ -16,9 +16,17 @@ import { useFamilies } from "./useFamilies";
 
 /** Replies fetched by id (the ones not among the newest), kept for the page's life. */
 const fetched = new Map<string, SessionOutcomeSnapshot>();
-/** Ids that failed to load, so a transcript of many notices does not retry each render. */
-const failed = new Set<string>();
+/**
+ * When each id last failed to load, so a transcript of many notices does not retry each render. It
+ * is tried again once `RETRY_AFTER_MS` has passed (the next time a card for it mounts), or at once
+ * from the card's Retry.
+ */
+const failed = new Map<string, number>();
 const inFlight = new Map<string, Promise<void>>();
+export const RETRY_AFTER_MS = 30_000;
+
+const failedRecently = (outcomeId: string) =>
+  Date.now() - (failed.get(outcomeId) ?? Number.NEGATIVE_INFINITY) < RETRY_AFTER_MS;
 
 function fetchReply(outcomeId: string): Promise<void> {
   let p = inFlight.get(outcomeId);
@@ -26,9 +34,10 @@ function fetchReply(outcomeId: string): Promise<void> {
     p = getReturnedReply(outcomeId)
       .then((r) => {
         fetched.set(outcomeId, r.snapshot);
+        failed.delete(outcomeId);
       })
       .catch(() => {
-        failed.add(outcomeId);
+        failed.set(outcomeId, Date.now());
       })
       .finally(() => inFlight.delete(outcomeId));
     inFlight.set(outcomeId, p);
@@ -43,27 +52,53 @@ export function resetReplyCacheForTest(): void {
   inFlight.clear();
 }
 
+interface ReplySnapshot {
+  /** Null until one is known. */
+  snapshot: SessionOutcomeSnapshot | null;
+  /** `snapshot` is the list's shortened copy, not the whole reply. */
+  preview: boolean;
+  /** Loading the whole reply failed. */
+  failed: boolean;
+  /** Load it again now. */
+  retry: () => void;
+}
+
 /**
  * The snapshot of a returned reply: from the shared families when it is whole there, else fetched
- * once (the list's preview shows meanwhile); null until one is known.
+ * (the list's preview shows meanwhile, and stays when it cannot be loaded).
  */
-function useReplySnapshot(outcomeId: string): SessionOutcomeSnapshot | null {
+function useReplySnapshot(outcomeId: string): ReplySnapshot {
   const { outcomes } = useFamilies();
   const listed = outcomes.find((o) => o.snapshot.outcomeId === outcomeId);
   const known = listed && !listed.replyPreview ? listed.snapshot : null;
   const [loaded, setLoaded] = useState(() => fetched.get(outcomeId) ?? null);
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks for another try
   useEffect(() => {
-    if (known || fetched.has(outcomeId) || failed.has(outcomeId)) {
+    if (known || fetched.has(outcomeId) || failedRecently(outcomeId)) {
       setLoaded(fetched.get(outcomeId) ?? null);
+      setError(!known && !fetched.has(outcomeId));
       return;
     }
     let live = true;
-    void fetchReply(outcomeId).then(() => live && setLoaded(fetched.get(outcomeId) ?? null));
+    setError(false);
+    void fetchReply(outcomeId).then(() => {
+      if (!live) return;
+      setLoaded(fetched.get(outcomeId) ?? null);
+      setError(!fetched.has(outcomeId));
+    });
     return () => {
       live = false;
     };
-  }, [outcomeId, known]);
-  return known ?? loaded ?? listed?.snapshot ?? null;
+  }, [outcomeId, known, attempt]);
+  const retry = () => {
+    failed.delete(outcomeId);
+    setAttempt((n) => n + 1);
+  };
+  const snapshot = known ?? loaded ?? listed?.snapshot ?? null;
+  const preview = !known && !loaded && !!listed?.replyPreview;
+  return { snapshot, preview, failed: error && !known && !loaded, retry };
 }
 
 const FOLD_LINES = 8;
@@ -108,7 +143,7 @@ export function ReplyCard({
   /** What to show without a snapshot; the notice's text as a plain line by default. */
   fallback?: ReactNode;
 }) {
-  const snapshot = useReplySnapshot(outcomeId);
+  const { snapshot, preview, failed, retry } = useReplySnapshot(outcomeId);
   if (!snapshot) {
     return (
       fallback ?? (
@@ -122,10 +157,17 @@ export function ReplyCard({
       )
     );
   }
-  return <ReplyCardBody snapshot={snapshot} />;
+  return <ReplyCardBody snapshot={snapshot} preview={preview ? { failed, retry } : null} />;
 }
 
-function ReplyCardBody({ snapshot }: { snapshot: SessionOutcomeSnapshot }) {
+function ReplyCardBody({
+  snapshot,
+  preview,
+}: {
+  snapshot: SessionOutcomeSnapshot;
+  /** Only the start of the reply is known: the whole one is loading, or failed to load. */
+  preview: { failed: boolean; retry: () => void } | null;
+}) {
   const [full, setFull] = useState(false);
   const words = outcomeWords(snapshot);
   const chips = evidenceChips(snapshot.evidence);
@@ -189,6 +231,20 @@ function ReplyCardBody({ snapshot }: { snapshot: SessionOutcomeSnapshot }) {
             </TextLink>
           )}
         </div>
+      )}
+      {preview && (
+        <p data-testid="reply-preview" className="mt-2 text-xs text-muted">
+          {preview.failed ? (
+            <>
+              Only the start of this reply is shown: the whole reply did not load.{" "}
+              <TextLink size="xs" onClick={preview.retry}>
+                Retry
+              </TextLink>
+            </>
+          ) : (
+            "Only the start of this reply is shown while the rest loads."
+          )}
+        </p>
       )}
       {snapshot.lastReplyTruncated && (
         <p className="mt-2 text-xs text-muted">
