@@ -30,6 +30,18 @@ export {
 export { type BuiltinOptions, installBuiltins } from "./builtins.js";
 export { ClientHub } from "./client-hub.js";
 export {
+  type ConfigError,
+  type ConfigSource,
+  interpolate,
+  type LoadResult,
+  loadConfigSource,
+  type ServerEnvResult,
+  type SettingsEnv,
+  secretFilesEnv,
+  serverEnv,
+  settingsFromEnv,
+} from "./config/load.js";
+export {
   COORDINATOR_VERSION,
   type CoordinatorConfig,
   type CoordinatorContext,
