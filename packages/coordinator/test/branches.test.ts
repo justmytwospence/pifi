@@ -624,6 +624,7 @@ describe("pifi_start_session", () => {
     await until(() => commandsOf(h.host, "session.start").length === 2);
     const prompt = commandsOf(h.host, "session.start")[1]!.initialPrompt!;
     expect(prompt).toContain(`started by another session, "${caller.title}" (${caller.id})`);
+    expect(prompt).toContain(`in its own worktree, ${child.cwd}.`);
     expect(prompt).toContain("look it up with pifi_read_session");
     // Its task comes from an agent: not human input.
     expect(commandsOf(h.host, "session.start")[1]!.origin).toBe("automation");
@@ -925,6 +926,10 @@ describe("pifi_start_session", () => {
     const prompt = commandsOf(h.host, "session.start")[1]!.initialPrompt!;
     expect(prompt).toContain("Everything above this message is that session's conversation");
     expect(prompt).not.toContain("pifi_read_session");
+    // The copied conversation's paths are the starter's: the child is told where it works.
+    expect(prompt).toContain(
+      `its working directory is ${caller.cwd}): work in ${ROOT}/.worktrees/feat-fork, not there.`,
+    );
   });
 
   it("runs a fork on the caller's model, a fresh child on its profile's, or on the one asked for", async () => {

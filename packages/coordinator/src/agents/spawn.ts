@@ -7,12 +7,13 @@ import {
   type StopAgentSession,
   titleFrom,
 } from "@pifi/protocol";
-import { startSessionOnBranch } from "../branches.js";
+import { branchPlacement, startSessionOnBranch } from "../branches.js";
 import type { CoordinatorContext } from "../context.js";
 import { familyStarterIds } from "../policies/launch.js";
 import { requireService } from "../services.js";
 import { archiveSession, stopSession } from "../sessions/control.js";
 import type { Store } from "../store.js";
+import { predictedWorktreePath } from "../workspaces.js";
 import { familyBudget, noteForkBaseline } from "./family.js";
 import { messageSenderTitle } from "./messages.js";
 
@@ -38,13 +39,18 @@ export interface SpawnResult {
   subscriptionId: string;
 }
 
-function preamble(caller: Session, args: SpawnAgentSession, depth: number): string {
+function preamble(
+  caller: Session,
+  args: SpawnAgentSession,
+  depth: number,
+  worktree: string,
+): string {
   const parts = [
-    `[PiFi] You are a session started by another session, "${caller.title}" (${caller.id}), to work on branch ${args.branch} in its own worktree.`,
+    `[PiFi] You are a session started by another session, "${caller.title}" (${caller.id}), to work on branch ${args.branch} in its own worktree, ${worktree}.`,
   ];
   if (args.context === "fork") {
     parts.push(
-      "Everything above this message is that session's conversation, carried over. You are now the session in the worktree, not the one that called pifi_start_session; do not start a session for this same task again.",
+      `Everything above this message is that session's conversation, carried over. You are now the session in the worktree, not the one that called pifi_start_session; do not start a session for this same task again. Paths above are that session's (its working directory is ${caller.cwd}): work in ${worktree}, not there.`,
     );
   }
   parts.push(
@@ -130,6 +136,16 @@ export function assertMayStart(store: Store, caller: Session, what: string): num
   return callerDepth;
 }
 
+/** Where the child will work: the branch's worktree, or where it will be created. */
+function worktreeFor(ctx: CoordinatorContext, caller: Session, branch: string): string {
+  const { project, checkout, workspace } = branchPlacement(ctx, {
+    projectId: caller.projectId!,
+    branch,
+    hostId: caller.hostId,
+  });
+  return workspace?.path ?? predictedWorktreePath(checkout, project, branch);
+}
+
 /**
  * `pifi_start_session`: start a session on a branch of the caller's project, on the caller's host,
  * fresh or carrying the caller's conversation, and return its reply to the caller. Runs inside the
@@ -167,7 +183,7 @@ export function spawnSession(
     branch: args.branch,
     hostId: caller.hostId,
     base: args.base,
-    prompt: `${preamble(caller, args, callerDepth + 1)}\n\nTask:\n${args.prompt}`,
+    prompt: `${preamble(caller, args, callerDepth + 1, worktreeFor(ctx, caller, args.branch))}\n\nTask:\n${args.prompt}`,
     profileId: store.profiles.get(caller.profileSnapshot.id) ? caller.profileSnapshot.id : null,
     title: args.title ?? titleFrom(args.prompt),
     startedBy: { kind: "session", sessionId: caller.id },
