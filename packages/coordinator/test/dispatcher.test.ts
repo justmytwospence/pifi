@@ -1,5 +1,6 @@
 // @module-tag slow
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTask as createServiceTask } from "../src/tasks/service.js";
 import { enrollHost, FakeHost, hostSession, NO_REPLY, sleep, until } from "./helpers.js";
 import {
   cleanupHarness,
@@ -82,6 +83,32 @@ describe("dispatcher", () => {
       provenance: "managed",
     });
     expect(task(h, tk.id)).toMatchObject({ state: "in_progress", sessionId: session.id });
+  });
+
+  it("runs a task an agent created as a session that agent started", async () => {
+    h = await setupHarness();
+    const store = h.t.c.store;
+    store.putProject({ ...store.projects.require(h.project.id), maxConcurrentRuns: 2 });
+    const first = await createTask(h, { state: "ready", title: "Creator" });
+    const creator = store.sessions.require((await untilRun(h, first.id, "running")).sessionId!);
+    const made = createServiceTask(
+      h.t.c.ctx,
+      {
+        projectId: h.project.id,
+        title: "Made by an agent",
+        objective: "Do the delegated part",
+        acceptanceCriteria: [],
+        state: "ready",
+      },
+      { kind: "manual" },
+      { sessionId: creator.id, toolCallId: "call-made" },
+    );
+    const run = await untilRun(h, made.id, "running");
+    // Its starter's family limits, shared budget and rules apply to it.
+    expect(store.sessions.require(run.sessionId!).startedBy).toEqual({
+      kind: "session",
+      sessionId: creator.id,
+    });
   });
 
   it("waits on the selected host without reserving a run, then reacts to checkout.updated", async () => {

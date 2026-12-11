@@ -12,6 +12,7 @@ import type { CoordinatorContext } from "../context.js";
 import { familyStarterIds } from "../policies/launch.js";
 import { requireService } from "../services.js";
 import { archiveSession, stopSession } from "../sessions/control.js";
+import type { Store } from "../store.js";
 import { familyBudget, noteForkBaseline } from "./family.js";
 import { messageSenderTitle } from "./messages.js";
 
@@ -83,24 +84,12 @@ function modelFor(
 }
 
 /**
- * `pifi_start_session`: start a session on a branch of the caller's project, on the caller's host,
- * fresh or carrying the caller's conversation, and return its reply to the caller. Runs inside the
- * agent receipt transaction: the host is contacted only after it commits.
+ * The family limits on starting work below `caller`, whether a session (`pifi_start_session`) or
+ * a task an agent creates (`pifi_create_task`, whose sessions count as started by the caller):
+ * depth, the caller's six open children, the family's twelve, and a spent run budget. Returns
+ * the caller's depth.
  */
-export function spawnSession(
-  ctx: CoordinatorContext,
-  caller: Session,
-  args: SpawnAgentSession,
-  causal: { chainId: string | null; depth: number },
-  toolCallId?: string,
-): SpawnResult {
-  const { store } = ctx;
-  if (!caller.projectId) {
-    throw new PiFiError(
-      "invalid_request",
-      "Start this session in a project before starting another session.",
-    );
-  }
+export function assertMayStart(store: Store, caller: Session, what: string): number {
   const lookup = (id: string) => store.sessions.get(id);
   // The sessions above the caller, nearest first; the last is the family's root.
   const above = familyStarterIds(caller, lookup);
@@ -108,7 +97,7 @@ export function spawnSession(
   if (callerDepth >= MAX_FAMILY_DEPTH) {
     throw new PiFiError(
       "forbidden",
-      `Started sessions may start sessions only ${MAX_FAMILY_DEPTH - 1} level further. Ask the session that started you, or the user.`,
+      `Started sessions may ${what} only ${MAX_FAMILY_DEPTH - 1} level further. Ask the session that started you, or the user.`,
     );
   }
   const rootId = above.at(-1) ?? caller.id;
@@ -128,7 +117,7 @@ export function spawnSession(
   if (budget?.spent) {
     throw new PiFiError(
       "forbidden",
-      "The run's token or cost budget is spent, counting the sessions it started, so no more sessions can be started. Finish with what you have, or ask the user to raise the budget.",
+      "The run's token or cost budget is spent, counting the sessions it started, so no more work can be started. Finish with what you have, or ask the user to raise the budget.",
     );
   }
   const family = started.filter((s) => familyStarterIds(s, lookup).at(-1) === rootId);
@@ -138,6 +127,29 @@ export function spawnSession(
       `This family of sessions already has ${MAX_FAMILY_SESSIONS} open started sessions. Close some first (pifi_stop_session with action close), or ask the session that started you.`,
     );
   }
+  return callerDepth;
+}
+
+/**
+ * `pifi_start_session`: start a session on a branch of the caller's project, on the caller's host,
+ * fresh or carrying the caller's conversation, and return its reply to the caller. Runs inside the
+ * agent receipt transaction: the host is contacted only after it commits.
+ */
+export function spawnSession(
+  ctx: CoordinatorContext,
+  caller: Session,
+  args: SpawnAgentSession,
+  causal: { chainId: string | null; depth: number },
+  toolCallId?: string,
+): SpawnResult {
+  const { store } = ctx;
+  if (!caller.projectId) {
+    throw new PiFiError(
+      "invalid_request",
+      "Start this session in a project before starting another session.",
+    );
+  }
+  const callerDepth = assertMayStart(store, caller, "start sessions");
   if (causal.depth + 1 > 4) {
     throw new PiFiError(
       "invalid_request",

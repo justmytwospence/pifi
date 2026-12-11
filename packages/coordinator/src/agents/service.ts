@@ -37,6 +37,7 @@ import { peersFor } from "./peers.js";
 import { canReachSession } from "./reach.js";
 import type { SessionSubscriptionInput } from "./session-outcomes.js";
 import { readSessionExcerpt } from "./session-read.js";
+import { assertMayStart } from "./spawn.js";
 
 type ToolMethod =
   | "task.create"
@@ -813,6 +814,8 @@ export class AgentService {
           "Start this session in a project before creating a task.",
         );
       }
+      // Its session counts as started by the caller: the same depth, caps, budget and rules.
+      assertMayStart(this.store, caller, "create tasks");
       const input = args as CreateAgentTask;
       const parentTaskId = input.parentTaskId === undefined ? caller.taskId : input.parentTaskId;
       const task = createTask(

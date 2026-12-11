@@ -621,6 +621,28 @@ describe("Ready child tasks and durable receipts", () => {
     });
   });
 
+  it("holds pifi_create_task to the family's depth limit, like starting a session", async () => {
+    const caller = store.sessions.require("ses_caller");
+    for (const id of ["ses_root", "ses_middle"]) {
+      store.putSession({
+        ...caller,
+        id,
+        nativeHandle: null,
+        bridge: undefined,
+        ...(id === "ses_middle"
+          ? { startedBy: { kind: "session" as const, sessionId: "ses_root" } }
+          : {}),
+      });
+    }
+    // Two levels below a session the user started: it may not start more work this way either.
+    store.putSession({ ...caller, startedBy: { kind: "session", sessionId: "ses_middle" } });
+    expect(await service.handle("hst_test", frame({ toolCallId: "call-deep" }))).toMatchObject({
+      ok: false,
+      error: { code: "forbidden", message: expect.stringContaining("create tasks") },
+    });
+    expect(store.tasks.count()).toBe(0);
+  });
+
   it("replays normalized defaults after a service restart without rescheduling or duplicating creation", async () => {
     const first = await service.handle("hst_test", frame());
     service = new AgentService(options);

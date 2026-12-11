@@ -23,6 +23,7 @@ import {
   assertPolicyLaunchHost,
   currentPolicyLaunchRequirement,
   POLICY_LAUNCH_UNAVAILABLE,
+  policyFamily,
 } from "../policies/launch.js";
 import { getService } from "../services.js";
 import { LIVE_RUNTIMES, resolveProfile } from "../sessions/service.js";
@@ -769,6 +770,11 @@ export class Dispatcher {
           stats: null,
           lastAssistantText: null,
           createdAt: now,
+          // A task an agent created runs as a session it started: its starter's family limits,
+          // shared budget and rules apply, so creating a task is no way around them.
+          ...(task.agentOrigin && store.sessions.get(task.agentOrigin.sessionId)
+            ? { startedBy: { kind: "session" as const, sessionId: task.agentOrigin.sessionId } }
+            : {}),
         };
       }
       // Recheck with the allocated identity before recording any fresh dispatch/session.
@@ -777,6 +783,7 @@ export class Dispatcher {
         session.hostId,
         currentPolicyLaunchRequirement(this.ctx, {
           sessionId: session.id,
+          ...policyFamily(session, (sid) => store.sessions.get(sid)),
           profileId: session.profileSnapshot.id,
           continuation: run.limits,
         }),
