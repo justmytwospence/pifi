@@ -15,6 +15,7 @@ import {
   CatalogConnectPat,
 } from "./CatalogConnections";
 import { ClientsSection } from "./ClientsSection";
+import { ConfigurationSection } from "./ConfigurationSection";
 import { DeskSection } from "./DeskSection";
 import { DeviceSection } from "./DeviceSection";
 import { DiagnosticsSection } from "./DiagnosticsSection";
@@ -67,6 +68,7 @@ export default function SettingsView() {
       <Route path="adapters" element={<AdaptersSection />} />
       <Route path="notifications" element={<NotificationsSection />} />
       <Route path="backups" element={<BackupsSection />} />
+      <Route path="configuration" element={<ConfigurationSection />} />
       <Route path="diagnostics" element={<DiagnosticsSection />} />
       <Route path="device" element={<DeviceSection />} />
       <Route path="*" element={<UnknownSection />} />

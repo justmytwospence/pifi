@@ -138,3 +138,38 @@ export const apiPatch = <T>(path: string, body: unknown) => api<T>(path, { metho
 export const apiPut = <T>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
 export const apiDelete = <T>(path: string, body?: unknown) =>
   api<T>(path, { method: "DELETE", body });
+
+/** GET a text response (such as YAML); failures reject like `api`. */
+export async function apiText(path: string, query?: Query, signal?: AbortSignal): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(buildUrl(path, query), {
+      method: "GET",
+      headers: { Accept: "text/yaml, text/plain, */*", "X-PiFi-Request": "1" },
+      credentials: "include",
+      signal,
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new ApiClientError("network", "Could not reach the coordinator", 0);
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = undefined;
+    }
+    const err = parseErrorBody(json);
+    if (res.status === 401) for (const fn of unauthorizedListeners) fn("unauthorized");
+    throw err
+      ? new ApiClientError(err.code, err.message, res.status, err.details)
+      : new ApiClientError(
+          res.status === 401 ? "unauthorized" : "http",
+          `Request failed (${res.status}${res.statusText ? ` ${res.statusText}` : ""})`,
+          res.status,
+        );
+  }
+  return text;
+}

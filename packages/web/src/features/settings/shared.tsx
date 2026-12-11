@@ -9,6 +9,7 @@ import {
   CircleDot,
   Compass,
   DatabaseBackup,
+  FileCode2,
   FolderGit2,
   Keyboard,
   KeyRound,
@@ -106,6 +107,13 @@ export const SECTIONS: SectionDef[] = [
     label: "Backups",
     description: "Back up and restore the coordinator",
     icon: DatabaseBackup,
+    group: "Infrastructure",
+  },
+  {
+    path: "configuration",
+    label: "Configuration",
+    description: "Configuration as code: pifi.yaml",
+    icon: FileCode2,
     group: "Infrastructure",
   },
   {
