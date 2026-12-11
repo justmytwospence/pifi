@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import fastifyCookie from "@fastify/cookie";
 import fastifyWebsocket from "@fastify/websocket";
-import { DEFAULT_PORT, PiFiError } from "@pifi/protocol";
+import { type ConfigStatus, DEFAULT_PORT, PiFiError } from "@pifi/protocol";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { Logger } from "pino";
 import { AttentionService } from "./attention.js";
@@ -31,6 +31,7 @@ import { registerAuthRoutes } from "./routes/auth.js";
 import { registerBranchRoutes } from "./routes/branches.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerClientRoutes } from "./routes/clients.js";
+import { registerConfigRoutes } from "./routes/config.js";
 import { registerDeviceRoutes } from "./routes/devices.js";
 import { registerGitHubRoutes } from "./routes/github.js";
 import { registerHostRoutes } from "./routes/hosts.js";
@@ -45,6 +46,7 @@ import { registerScopeRoutes } from "./routes/scopes.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
 import { registerStaticRoutes } from "./routes/static.js";
 import { registerWorkspaceRoutes } from "./routes/workspaces.js";
+import { requireService } from "./services.js";
 import { archiveEndedSessions, sweepStaleSessionState } from "./session-retention.js";
 import { type Clock, Store } from "./store.js";
 import { TerminalHub } from "./terminal-hub.js";
@@ -128,6 +130,8 @@ export interface Coordinator {
   readonly port: number;
   /** `http://127.0.0.1:<port>` after `start()`. */
   readonly localUrl: string;
+  /** Read `pifi.yaml` again now and apply it (what a SIGHUP does). */
+  reloadConfig(): Promise<ConfigStatus>;
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -390,6 +394,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
   registerInteractionRoutes(app, ctx);
   registerAttentionRoutes(app, ctx);
   registerLedgerRoutes(app, ctx);
+  registerConfigRoutes(app, ctx);
   const builtins = installBuiltins(app, ctx, opts);
   const staticReady = registerStaticRoutes(app, ctx);
 
@@ -418,6 +423,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     get localUrl() {
       return `http://127.0.0.1:${port}`;
     },
+    reloadConfig: () => requireService(ctx, "config").reload(),
     async start() {
       if (started) return;
       started = true;

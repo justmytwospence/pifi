@@ -4,6 +4,7 @@ import { COORDINATOR_VERSION, type CoordinatorContext } from "../context.js";
 import { LATEST_MIGRATION, migrationLevel } from "../db/index.js";
 import { parse } from "../http.js";
 import { VERSIONS } from "../ops.js";
+import { getService } from "../services.js";
 import { sessionLifecycleSettings, updateSessionLifecycleSettings } from "../session-retention.js";
 
 export function registerOpsRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
@@ -21,9 +22,12 @@ export function registerOpsRoutes(app: FastifyInstance, ctx: CoordinatorContext)
   });
 
   app.get("/api/settings/sessions", async () => sessionLifecycleSettings(ctx.store));
-  app.put("/api/settings/sessions", async (req) =>
-    updateSessionLifecycleSettings(ctx.store, parse(UpdateSessionLifecycleSettings, req.body)),
-  );
+  app.put("/api/settings/sessions", async (req) => {
+    const body = parse(UpdateSessionLifecycleSettings, req.body);
+    // What pifi.yaml declares is changed there (docs/configuration.md).
+    getService(ctx, "config")?.guard("settings", "sessions", Object.keys(body));
+    return updateSessionLifecycleSettings(ctx.store, body);
+  });
 
   app.get("/api/diagnostics", async () => {
     const range = ctx.store.eventSeqRange();

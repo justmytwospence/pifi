@@ -1,7 +1,9 @@
 import { newId, PiFiError, Profile, ProfileInput } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
+import type { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
+import { getService } from "../services.js";
 
 const ProfilePatch = Profile.omit({ id: true }).partial();
 
@@ -41,6 +43,8 @@ export function seedDefaultProfiles(ctx: Pick<CoordinatorContext, "store">): voi
 }
 
 export function registerProfileRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
+  // What pifi.yaml declares is changed there (docs/configuration.md).
+  const guard = (id: string) => getService(ctx, "config")?.guard("profile", id);
   app.get("/api/profiles", async () => ctx.store.profiles.list(undefined, [], "created_at, rowid"));
 
   app.get("/api/profiles/:id", async (req) =>
@@ -49,36 +53,58 @@ export function registerProfileRoutes(app: FastifyInstance, ctx: CoordinatorCont
 
   app.post("/api/profiles", async (req, reply) => {
     const body = parse(ProfileInput, req.body);
-    const profile = Profile.parse({ id: newId("prf"), ...body });
-    return reply.code(201).send(ctx.store.putProfile(profile));
+    return reply.code(201).send(createProfile(ctx, body));
   });
 
   app.patch("/api/profiles/:id", async (req) => {
     const { id } = req.params as { id: string };
     const body = parse(ProfilePatch, req.body);
-    return ctx.store.tx(() => {
-      const p = ctx.store.profiles.require(id);
-      const next = Profile.parse({ ...p, ...stripUndefined(body), id });
-      return ctx.store.putProfile(next);
-    });
+    guard(id);
+    return updateProfile(ctx, id, body);
   });
 
   app.delete("/api/profiles/:id", async (req) => {
     const { id } = req.params as { id: string };
-    return ctx.store.tx(() => {
-      ctx.store.profiles.require(id);
-      if (ctx.store.profiles.count() <= 1) {
-        throw new PiFiError("conflict", "At least one profile is required");
-      }
-      const users = ctx.store.projects.list().filter((p) => p.defaultProfileId === id);
-      if (users.length > 0) {
-        throw new PiFiError("conflict", "Profile is the default of a project", {
-          projectIds: users.map((p) => p.id),
-        });
-      }
-      ctx.store.profiles.delete(id);
-      return { ok: true, id };
-    });
+    guard(id);
+    return deleteProfile(ctx, id);
+  });
+}
+
+/** `POST /api/profiles`, and what `pifi.yaml` creates. */
+export function createProfile(
+  ctx: CoordinatorContext,
+  input: z.output<typeof ProfileInput>,
+): Profile {
+  return ctx.store.putProfile(Profile.parse({ id: newId("prf"), ...input }));
+}
+
+/** `PATCH /api/profiles/:id`, and what `pifi.yaml` changes. */
+export function updateProfile(
+  ctx: CoordinatorContext,
+  id: string,
+  patch: Partial<Omit<Profile, "id">>,
+): Profile {
+  return ctx.store.tx(() => {
+    const p = ctx.store.profiles.require(id);
+    return ctx.store.putProfile(Profile.parse({ ...p, ...stripUndefined(patch), id }));
+  });
+}
+
+/** `DELETE /api/profiles/:id`, and what `pifi.yaml` removes. */
+export function deleteProfile(ctx: CoordinatorContext, id: string): { ok: true; id: string } {
+  return ctx.store.tx(() => {
+    ctx.store.profiles.require(id);
+    if (ctx.store.profiles.count() <= 1) {
+      throw new PiFiError("conflict", "At least one profile is required");
+    }
+    const users = ctx.store.projects.list().filter((p) => p.defaultProfileId === id);
+    if (users.length > 0) {
+      throw new PiFiError("conflict", "Profile is the default of a project", {
+        projectIds: users.map((p) => p.id),
+      });
+    }
+    ctx.store.profiles.delete(id);
+    return { ok: true, id };
   });
 }
 

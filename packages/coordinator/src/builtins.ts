@@ -16,6 +16,7 @@ import { AutomationService } from "./automations/service.js";
 import { AutomationEngine } from "./automations/work/engine.js";
 import { CacheAlertService } from "./cache-alerts.js";
 import { CheckoutProvisionService } from "./checkout-provision.js";
+import { ConfigService } from "./config/service.js";
 import type { CoordinatorContext } from "./context.js";
 import { DecisionService } from "./decisions/service.js";
 import { GitHubService } from "./github.js";
@@ -77,6 +78,16 @@ export interface BuiltinOptions {
   overseerWakes?: boolean;
   /** Policy rule evaluator (default: a new two-worker pool owned by this coordinator). Tests share one. */
   policyEvaluator?: PolicyServiceOptions["evaluator"];
+  /** `pifi.yaml` (docs/configuration.md): its path, and a fingerprint of its server settings at start. */
+  configFile?: {
+    path: string | null;
+    serverHash: string | null;
+    env?: Record<string, string | undefined>;
+    /** How often the file is looked at (default 5 s; 0: only when told to). */
+    pollMs?: number;
+    /** How often what waits for a project, host or connection to appear is tried again (default 60 s). */
+    retryMs?: number;
+  };
 }
 
 /**
@@ -231,6 +242,13 @@ export function installBuiltins(
     tickMs: opts.scopeSyncTickMs ?? 120_000,
   });
   const services: BuiltinServices = {
+    config: new ConfigService(ctx, {
+      path: opts.configFile?.path ?? null,
+      serverHash: opts.configFile?.serverHash ?? null,
+      env: opts.configFile?.env ?? process.env,
+      pollMs: opts.configFile?.pollMs,
+      retryMs: opts.configFile?.retryMs,
+    }),
     github,
     policies,
     agents,
@@ -273,6 +291,8 @@ export function installBuiltins(
     services,
     async start() {
       await policies.initialize();
+      // Before anything schedules work: what the file declares is in force from the first tick.
+      await services.config.start();
       services.issueWork.recoverInterrupted();
       ctx.hostHub.setAvailableAgentFeatures(new Set(["agentRequests.v1", "policies.v1"]));
       push.vapid();

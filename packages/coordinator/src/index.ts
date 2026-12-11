@@ -39,6 +39,7 @@ export {
   type SettingsEnv,
   secretFilesEnv,
   serverEnv,
+  serverHash,
   settingsFromEnv,
 } from "./config/load.js";
 export {

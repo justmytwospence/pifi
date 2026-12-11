@@ -4,31 +4,18 @@ import {
   CheckoutProvisionRequest,
   CopyProjectSettingRequest,
   CreateProjectRequest,
-  deliveryOf,
   isListedProject,
   PiFiError,
   type Project,
-  ProjectDelivery,
-  renderWorkBranch,
   UpdateProjectRequest,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorContext } from "../context.js";
 import { deviceOf, parse } from "../http.js";
 import type { ProjectSettingsService } from "../project-settings.js";
-import { requireService } from "../services.js";
-import { refreshCheckoutWorkspaces, worktreeDirOf } from "../workspaces.js";
-
-/** Projects stored before 0.2 have no worktree folder: report the default. */
-function withDefaults(p: Project): Project {
-  return {
-    ...p,
-    worktreeDir: worktreeDirOf(p),
-    ensureSessions: p.ensureSessions ?? false,
-    removeLanded: p.removeLanded ?? false,
-    delivery: deliveryOf(p),
-  };
-}
+import { projectFields, updateProject, withDefaults } from "../projects.js";
+import { getService, requireService } from "../services.js";
+import { refreshCheckoutWorkspaces } from "../workspaces.js";
 
 function projectView(ctx: CoordinatorContext, p: Project) {
   return {
@@ -62,29 +49,9 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: CoordinatorCont
   app.patch("/api/projects/:id", async (req) => {
     const { id } = req.params as { id: string };
     const body = parse(UpdateProjectRequest, req.body);
-    return ctx.store.tx(() => {
-      const p = ctx.store.projects.require(id);
-      if (body.defaultProfileId) ctx.store.profiles.require(body.defaultProfileId);
-      if (body.defaultHostId) ctx.store.hosts.require(body.defaultHostId);
-      const next: Project = { ...withDefaults(p), updatedAt: ctx.store.nowIso() };
-      const { delivery, ...rest } = body;
-      if (delivery) {
-        const merged = ProjectDelivery.parse({ ...deliveryOf(p), ...delivery });
-        try {
-          renderWorkBranch(merged.branchTemplate, { number: 1, title: "example" });
-        } catch {
-          throw new PiFiError(
-            "invalid_request",
-            "The branch template does not make a valid branch name",
-          );
-        }
-        next.delivery = merged;
-      }
-      for (const [k, v] of Object.entries(rest)) {
-        if (v !== undefined) (next as Record<string, unknown>)[k] = v;
-      }
-      return ctx.store.putProject(next);
-    });
+    // What pifi.yaml declares is changed there (docs/configuration.md).
+    getService(ctx, "config")?.guard("project", id, projectFields(body));
+    return updateProject(ctx, id, body);
   });
 
   /** Add another clone of the same repository (possibly on another host). */

@@ -97,6 +97,7 @@ export const UpdateProjectRequest = z.object({
   removeLanded: z.boolean().optional(),
   delivery: ProjectDeliveryPatch.optional(),
 });
+export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequest>;
 export const AddCheckoutRequest = z.object({ hostId: z.string(), path: z.string().min(1) });
 
 /** A host project folder: absolute, or relative to the host user's home with `~`. */

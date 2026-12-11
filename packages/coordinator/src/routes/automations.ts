@@ -12,7 +12,7 @@ import { z } from "zod";
 import { filtersMatch } from "../automations/service.js";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
-import { requireService } from "../services.js";
+import { getService, requireService } from "../services.js";
 
 const ListQuery = z.object({ projectId: z.string().optional() });
 const HistoryQuery = z.object({ limit: z.coerce.number().int().min(1).max(1000).default(100) });
@@ -27,6 +27,9 @@ export const WEBHOOK_BODY_LIMIT = 256 * 1024;
 export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorContext): void {
   const { store } = ctx;
   const svc = () => requireService(ctx, "automations");
+  // What pifi.yaml declares is changed there (docs/configuration.md); running it is not.
+  const guard = (kind: "automation" | "settings", id: string, fields?: string[]) =>
+    getService(ctx, "config")?.guard(kind, id, fields);
   const idOf = (req: { params: unknown }) => (req.params as { id: string }).id;
   /** Automation plus its human-readable trigger summary. */
   const view = (id: string): AutomationView => {
@@ -57,9 +60,11 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
   });
 
   app.get("/api/settings/automations", async () => engine().settings());
-  app.put("/api/settings/automations", async (req) =>
-    engine().updateSettings(parse(UpdateAutomationsSettings, req.body)),
-  );
+  app.put("/api/settings/automations", async (req) => {
+    const body = parse(UpdateAutomationsSettings, req.body);
+    guard("settings", "automations", Object.keys(body));
+    return engine().updateSettings(body);
+  });
 
   app.post("/api/automations/items/:id/retry", async (req) => {
     await engine().retryItem(idOf(req));
@@ -87,11 +92,13 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
     if (typeof body !== "object" || Array.isArray(body)) {
       throw new PiFiError("invalid_request", "Expected an object");
     }
+    guard("automation", idOf(req));
     svc().update(idOf(req), body);
     return view(idOf(req));
   });
 
   app.delete("/api/automations/:id", async (req) => {
+    guard("automation", idOf(req));
     svc().delete(idOf(req));
     return { ok: true };
   });
