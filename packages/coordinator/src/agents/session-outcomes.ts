@@ -417,9 +417,22 @@ export class SessionOutcomeService {
       await this.resolve(row, "replied", reply, null, results);
       return;
     }
+    // Closed (or failed, stopped) while its checks ran: no run can take a fix round, and the
+    // close skipped this wait because it was being returned. Return the reply with the results.
+    const now = store.sessions.get(session.id);
+    if (!now || ended(now)) {
+      await this.resolve(
+        row,
+        "replied",
+        reply,
+        "Checks failed; the session ended before a fix round.",
+        results,
+      );
+      return;
+    }
     // A fix round is an automated continuation: a spent run budget, shared with the sessions
     // the run started, stops it as it stops the run's own continuations.
-    const current = store.sessions.get(session.id) ?? session;
+    const current = now;
     if (familyBudget(store, current)?.spent) {
       await this.resolve(
         row,

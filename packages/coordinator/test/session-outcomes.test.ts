@@ -386,6 +386,45 @@ describe("session reply return", () => {
     expect(h.store.workspaces.require("wsp_child").archivedAt).not.toBeNull();
   });
 
+  it("returns the reply when the session is closed while its checks run", async () => {
+    const h = setup({ checks: ["pnpm test"], exits: [1] });
+    let release!: () => void;
+    const gateOpen = new Promise<void>((r) => {
+      release = r;
+    });
+    const original = h.request.getMockImplementation()!;
+    h.request.mockImplementation(async (hostId: string, command: { type: string }) => {
+      if (command.type === "checks.run") await gateOpen;
+      return original(hostId, command);
+    });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      gate: "checks",
+    });
+    h.settle({ lastAssistantText: "Done" });
+    await h.flush();
+    // The starter closes the child while its checks run.
+    h.store.putSession({
+      ...h.store.sessions.require("child"),
+      archivedAt: h.store.nowIso(),
+      runtime: "stopped",
+    });
+    await h.flush();
+    release();
+    await h.flush();
+    expect(h.seen).toHaveLength(1);
+    const text = h.notices()[0]!.text!;
+    expect(text).toContain("Checks: 1 of 1 failed");
+    expect(text).toContain("the session ended before a fix round");
+    expect(
+      h.db.prepare("SELECT resolved_at FROM session_subscriptions").get() as {
+        resolved_at: string;
+      },
+    ).toMatchObject({ resolved_at: expect.any(String) });
+  });
+
   it("asks for no fix round once the starter's run budget is spent", async () => {
     const h = setup({ checks: ["pnpm test"], exits: [1] });
     const now = h.store.nowIso();
