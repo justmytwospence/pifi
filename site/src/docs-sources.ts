@@ -69,6 +69,7 @@ export const SIDEBAR: Group[] = [
     items: [
       doc("deployment"),
       doc("docker-compose"),
+      doc("configuration", "Configuration as code"),
       doc("auth"),
       doc("operations"),
       doc("compatibility"),

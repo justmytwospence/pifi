@@ -186,4 +186,15 @@ describe("pifi.yaml schema", () => {
     // Regenerate with `pnpm schema` (after `tsc -b`) when this fails.
     expect(file).toBe(`${JSON.stringify(configJsonSchema(), null, 2)}\n`);
   });
+
+  it("documents every environment variable it reads", () => {
+    const doc = readFileSync(resolve(here, "../../../docs/configuration.md"), "utf8");
+    const names = [
+      ...Object.values(SERVER_ENV).map((v) => v.env),
+      ...Object.keys(SETTINGS_ENV),
+      "PIFI_CONFIG",
+    ];
+    for (const name of names) expect(doc, name).toContain(`\`${name}`);
+    for (const name of SECRET_ENV) expect(doc, `${name}_FILE`).toContain("_FILE");
+  });
 });
