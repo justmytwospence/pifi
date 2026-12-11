@@ -929,7 +929,14 @@ export class AutomationEngine {
         hostId,
         // New work starts from what the remote has: commits that exist only on the local base
         // (your unpushed work) are not the item's to publish.
-        workspace: { mode: "new_worktree", branch, base: parent?.branch ?? `origin/${base}` },
+        workspace: {
+          mode: "new_worktree",
+          branch,
+          base: parent?.branch ?? `origin/${base}`,
+          // A branch the issue names is never taken over: one that exists only here (a local
+          // branch of this host) is refused at launch, as one on the remote is refused above.
+          ...(item.declaredBranch !== null ? { requireNew: true } : {}),
+        },
       });
       core.putItem(cur, {
         state: "running",

@@ -25,6 +25,14 @@ export interface OpenBranchInput {
   /** COMPAT(scopes-rename): remove after 2027-03-01. The old name of scopeId. */
   viewId?: string | undefined;
   another?: boolean | undefined;
+  /**
+   * The branch must not exist yet: a branch that exists as a local branch, on the remote or as a
+   * worktree is refused (`branch_exists`) instead of being checked out. A branch PiFi already
+   * has a worktree for is refused at once; the host refuses the others when it creates the
+   * worktree, so that session ends as failed with the reason. A host that cannot check it
+   * (without `workspace.newBranch.v1`) is refused too, never trusted to be unsure.
+   */
+  requireNew?: boolean | undefined;
   /** Issue work requires a known remote branch; preparation failure must not create another. */
   requireRemoteBranch?: boolean | undefined;
   /** Who starts it (coordinator-owned provenance). */
@@ -37,6 +45,11 @@ export interface OpenBranchInput {
   /** Return the new session's reply to this subscriber (recorded with the session). */
   subscribe?: Omit<SessionSubscriptionInput, "sessionId"> | undefined;
 }
+
+const branchExists = (branch: string) =>
+  new PiFiError("branch_exists", `Branch ${branch} already exists; it must be a new branch`, {
+    branch,
+  });
 
 const topSessions = (ctx: CoordinatorContext, workspaceId: string) =>
   ctx.store.sessions
@@ -99,6 +112,8 @@ export async function openBranch(
   if (scopeId) store.scopes.require(scopeId);
   const { project, checkout, workspace } = branchPlacement(ctx, input);
   const { hostId } = checkout;
+  const requireNew = "requireNew" in input && input.requireNew === true;
+  if (requireNew && workspace) throw branchExists(input.branch);
   let ws = workspace;
   if (!ws && !issue?.freshAllocation) {
     try {
@@ -109,6 +124,7 @@ export async function openBranch(
     ws = store.workspaces
       .list("checkout_id = ? AND archived_at IS NULL", [checkout.id])
       .find((w) => w.branch === input.branch);
+    if (requireNew && ws) throw branchExists(input.branch);
   }
   if (ws && issue?.freshAllocation) {
     throw new PiFiError(
@@ -164,7 +180,12 @@ export async function openBranch(
       ...common,
       workspace: ws
         ? { existingId: ws.id }
-        : { checkoutId: checkout.id, newBranch: input.branch, base: input.base ?? null },
+        : {
+            checkoutId: checkout.id,
+            newBranch: input.branch,
+            base: input.base ?? null,
+            ...(requireNew ? { requireNew: true } : {}),
+          },
       ...starter(input),
     },
     (s) => {
@@ -207,6 +228,7 @@ function starter(input: OpenBranchInput | OpenBranchRequest) {
  */
 export function startSessionOnBranch(ctx: CoordinatorContext, input: OpenBranchInput): Session {
   const { project, checkout, workspace } = branchPlacement(ctx, input);
+  if (input.requireNew && workspace) throw branchExists(input.branch);
   const primary = workspace
     ? primarySession(topSessions(ctx, workspace.id).filter((s) => s.runtime !== "failed"))
     : null;
@@ -226,7 +248,12 @@ export function startSessionOnBranch(ctx: CoordinatorContext, input: OpenBranchI
       ...(input.title ? { title: input.title } : {}),
       workspace: workspace
         ? { existingId: workspace.id }
-        : { checkoutId: checkout.id, newBranch: input.branch, base: input.base ?? null },
+        : {
+            checkoutId: checkout.id,
+            newBranch: input.branch,
+            base: input.base ?? null,
+            ...(input.requireNew ? { requireNew: true } : {}),
+          },
       ...starter(input),
     },
     subscriber(ctx, input),

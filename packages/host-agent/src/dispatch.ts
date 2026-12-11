@@ -193,6 +193,7 @@ export class Dispatcher {
           c.base,
           c.setupCommand,
           c.worktreeDir,
+          c.requireNew === true,
         );
         workspacePath = created.path;
         db.tx(() => this.update(key, { workspace_path: workspacePath }));

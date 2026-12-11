@@ -1033,6 +1033,54 @@ describe("a branch that exists on the remote only", () => {
   });
 });
 
+describe("requireNew", () => {
+  let r: TempRepo;
+  beforeEach(() => {
+    r = repo();
+  });
+
+  it("refuses a branch that exists only as a local branch", async () => {
+    git(r.path, ["branch", "local-only"]);
+    const err = await expectCode(
+      createWorktree(r.path, "local-only", "main", undefined, { requireNew: true }),
+      "branch_exists",
+    );
+    expect(err.message).toContain("local-only");
+    expect(existsSync(join(r.path, ".worktrees", "local-only"))).toBe(false);
+    // Without the option the same branch is checked out, as before.
+    const { path } = await createWorktree(r.path, "local-only", "main");
+    expect(git(path, ["branch", "--show-current"]).trim()).toBe("local-only");
+  });
+
+  it("refuses a branch that already has a worktree", async () => {
+    await createWorktree(r.path, "feat/x", "main");
+    await expectCode(
+      createWorktree(r.path, "feat/x", "main", undefined, { requireNew: true }),
+      "branch_exists",
+    );
+    await expectCode(
+      createWorktree(r.path, "main", "main", undefined, { requireNew: true }),
+      "branch_exists",
+    );
+  });
+
+  it("refuses a branch that exists on the remote only, and creates a new one", async () => {
+    const remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "origin", remote]);
+    git(r.path, ["push", "-q", "origin", "main:refs/heads/pr-1"]);
+    await expectCode(
+      createWorktree(r.path, "pr-1", "main", undefined, { requireNew: true }),
+      "branch_exists",
+    );
+    expect(git(r.path, ["branch", "--list", "pr-1"]).trim()).toBe("");
+    const { path } = await createWorktree(r.path, "fresh", "main", undefined, {
+      requireNew: true,
+    });
+    expect(git(path, ["branch", "--show-current"]).trim()).toBe("fresh");
+  });
+});
+
 describe("network git", () => {
   /** An ssh stand-in that logs each connection, then runs `then`. */
   function fakeSsh(then: string): { script: string; log: string } {

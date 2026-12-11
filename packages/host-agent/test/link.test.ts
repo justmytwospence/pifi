@@ -1,4 +1,5 @@
 // @module-tag slow
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import {
@@ -549,6 +550,24 @@ describe("command router", () => {
   afterEach(async () => {
     await h.dispose();
     repo.cleanup();
+  });
+
+  it("workspace.create refuses an existing branch only when asked to", async () => {
+    expect(h.coord.hellos[0]?.features).toContain("workspace.newBranch.v1");
+    execFileSync("git", ["branch", "local-only"], { cwd: repo.path });
+    const cmd = {
+      type: "workspace.create" as const,
+      checkoutPath: repo.path,
+      branch: "local-only",
+      base: "main",
+      setupCommand: null,
+    };
+    const refused = await h.coord.command({ ...cmd, requireNew: true });
+    expect(refused).toMatchObject({ ok: false, error: { code: "branch_exists" } });
+    expect(existsSync(`${repo.path}/.worktrees/local-only`)).toBe(false);
+    // The option absent: the existing branch is checked out, as before.
+    expect((await h.coord.command(cmd)).ok).toBe(true);
+    expect(existsSync(`${repo.path}/.worktrees/local-only`)).toBe(true);
   });
 
   it("resends the stored receipt for a duplicate commandId without re-running it", async () => {

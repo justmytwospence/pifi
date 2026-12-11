@@ -595,12 +595,18 @@ export async function copyWorktreeIncludes(
   return copied;
 }
 
-/** Create a managed worktree for `branch` (from `base` when the branch does not exist yet). */
+/**
+ * Create a managed worktree for `branch` (from `base` when the branch does not exist yet).
+ * `requireNew` refuses (`branch_exists`) a branch that exists already, as a local branch, as a
+ * worktree or on origin, instead of checking it out; a remote that cannot be reached cannot
+ * contradict it, and a tracking ref left by an earlier fetch counts.
+ */
 export async function createWorktree(
   checkoutPath: string,
   branch: string,
   base: string,
   worktreeDir: string = DEFAULT_WORKTREE_DIR,
+  opts: { requireNew?: boolean } = {},
 ): Promise<{ path: string; branch: string; baseBranch: string; root: string }> {
   const dir = checkWorktreeDir(worktreeDir);
   const info = await inspectCheckout(checkoutPath);
@@ -609,10 +615,20 @@ export async function createWorktree(
     throw new PiFiError("invalid_request", `Invalid base: ${base}`);
   }
   const path = managedWorktreePath(info.root, branch, dir);
+  const trees = await listWorktrees(info.root);
+  if (opts.requireNew) {
+    const there = trees.find((w) => w.branch === branch);
+    if (there) {
+      throw new PiFiError(
+        "branch_exists",
+        `Branch ${branch} is already checked out at ${there.real}`,
+      );
+    }
+  }
   if (await exists(path)) throw new PiFiError("path_collision", `${path} already exists`);
 
   const slug = branchSlug(branch);
-  for (const w of await listWorktrees(info.root)) {
+  for (const w of trees) {
     if (w.real === path || w.path === path) {
       throw new PiFiError("path_collision", `${path} already exists`);
     }
@@ -627,8 +643,6 @@ export async function createWorktree(
     }
   }
 
-  await ensureExcluded(info.commonDir, dir);
-
   const known = await runGit(
     info.root,
     ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`],
@@ -636,6 +650,12 @@ export async function createWorktree(
       allowFail: true,
     },
   );
+  if (opts.requireNew && known.code === 0) {
+    throw new PiFiError("branch_exists", `Branch ${branch} already exists in this checkout`);
+  }
+
+  await ensureExcluded(info.commonDir, dir);
+
   // Network fetches below share one budget, kept well inside the host command's timeout.
   const deadline = Date.now() + FETCH_BUDGET_MS;
   const fetched = known.code === 0 ? null : await fetchBranch(info.root, branch, deadline);
@@ -645,6 +665,9 @@ export async function createWorktree(
     fetched !== "missing" &&
     (await refResolves(info.root, `refs/remotes/origin/${branch}`))
   ) {
+    if (opts.requireNew) {
+      throw new PiFiError("branch_exists", `Branch ${branch} already exists on the remote`);
+    }
     // The branch exists on the remote only (an open pull request, work pushed from elsewhere):
     // check it out and track it. Recreating it from the base would lose that work, and a push
     // from the new branch would be rejected or overwrite it.

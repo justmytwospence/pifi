@@ -58,6 +58,7 @@ const FEATURES = [
   "fileIndex.v1",
   "workspace.push.v1",
   "workspace.rebase.v1",
+  "workspace.newBranch.v1",
 ];
 
 interface World {
@@ -65,6 +66,8 @@ interface World {
   bodies: Record<number, string>;
   /** Remote branch tips. */
   heads: Record<string, string | null>;
+  /** Branches that exist in the host's checkout only (never pushed). */
+  local: string[];
   mine: OpenPullRequest[];
   prState: "OPEN" | "MERGED" | "CLOSED";
   checks: "pending" | "pass" | "fail";
@@ -95,6 +98,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     issues: [],
     bodies: {},
     heads: {},
+    local: [],
     mine: [],
     prState: "OPEN",
     checks: "pending",
@@ -175,6 +179,18 @@ async function setup(opts: { checks?: string[] } = {}) {
     if (cmd.type === "checks.run" && world.checksGate) {
       await world.checksGate;
       return undefined;
+    }
+    if (cmd.type === "dispatch.start" && "createFrom" in cmd.workspace) {
+      // What a real host does: a branch that must be new is refused when it exists.
+      const c = cmd.workspace.createFrom;
+      if (c.requireNew && world.local.includes(c.branch)) {
+        return {
+          __error: {
+            code: "branch_exists",
+            message: `Branch ${c.branch} already exists in this checkout`,
+          },
+        };
+      }
     }
     if (cmd.type === "workspace.status") {
       return {
@@ -647,6 +663,52 @@ describe("automation items: where work may be done", () => {
     // A branch PiFi names itself is checked the same way.
     world.heads["4-issue-4"] = sha("8");
     expect(byNumber(h, a.id, 4)!.branch).toBe("4-issue-4");
+  });
+});
+
+describe("automation items: a branch an issue names must be new", () => {
+  const launches = (h: Harness) => commandsOf(h.host, "dispatch.start");
+
+  it("refuses a declared branch that exists only in the checkout, and does not retry", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    world.bodies[1] = "**Branch:** `local-only`\n\nPlease.";
+    world.local = ["local-only", "2-issue-2"];
+    const a = await automation(h, { recipe: { kind: "prompt" } });
+    await h.t.admin("PUT", "/api/settings/automations", { maxConcurrent: 8 });
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    const blocked = await untilItem(h, one.id, (i) => i.state === "needs_you");
+    expect(blocked.note).toContain("Branch local-only already exists in this checkout");
+    expect(h.t.c.store.tasks.require(one.taskId!).blocked?.reason).toContain("local-only");
+    // Refused once, not retried as an infrastructure failure, and nothing was created.
+    await new Promise((r) => setTimeout(r, 50));
+    const sent = launches(h).filter(
+      (c) => "createFrom" in c.workspace && c.workspace.createFrom.branch === "local-only",
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.workspace).toMatchObject({ createFrom: { requireNew: true } });
+    // A name PiFi made up keeps the default: no option is sent, and an existing branch is reused.
+    const two = byNumber(h, a.id, 2)!;
+    await untilRun(h, two.taskId!, "running");
+    const other = launches(h).find(
+      (c) => "createFrom" in c.workspace && c.workspace.createFrom.branch === "2-issue-2",
+    )!;
+    expect(other.workspace).not.toHaveProperty("createFrom.requireNew");
+  });
+
+  it("is not sent to a host that cannot enforce it", async () => {
+    const { h, world } = await setup();
+    await h.host.close();
+    await h.host.open({ features: FEATURES.filter((f) => f !== "workspace.newBranch.v1") });
+    world.issues = [issue(1)];
+    world.bodies[1] = "**Branch:** `declared`\n\nPlease.";
+    const a = await automation(h, { recipe: { kind: "prompt" } });
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    const blocked = await untilItem(h, one.id, (i) => i.state === "needs_you");
+    expect(blocked.note).toContain("cannot check that the branch is new");
+    expect(launches(h)).toHaveLength(0);
   });
 });
 

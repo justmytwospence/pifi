@@ -69,7 +69,14 @@ export interface LaunchPlan {
   viaPrompt: boolean;
   workspace:
     | { kind: "path"; path: string; workspaceId: string | null }
-    | { kind: "create"; checkout: Checkout; branch: string; base: string };
+    | {
+        kind: "create";
+        checkout: Checkout;
+        branch: string;
+        base: string;
+        /** The branch must not exist yet; the host refuses it if it does. */
+        requireNew: boolean;
+      };
 }
 
 type Evaluation = { eligibility: Eligibility; plan?: LaunchPlan };
@@ -77,6 +84,7 @@ type Evaluation = { eligibility: Eligibility; plan?: LaunchPlan };
 /** Errors that a retry cannot fix. */
 const DETERMINISTIC_ERRORS = new Set([
   "branch_invalid",
+  "branch_exists",
   "path_collision",
   "repo_mismatch",
   "not_a_git_repo",
@@ -588,6 +596,7 @@ export class Dispatcher {
       checkout,
       branch: policy?.branch ?? defaultBranch(task),
       base: policy?.base ?? checkout.defaultBranch,
+      requireNew: policy?.requireNew === true,
     };
   }
 
@@ -864,6 +873,7 @@ export class Dispatcher {
           base: target.base,
           setupCommand: project.setupCommand,
           worktreeDir: worktreeDirOf(project),
+          ...(target.requireNew ? { requireNew: true } : {}),
         },
       };
     }

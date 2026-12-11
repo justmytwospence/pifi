@@ -61,6 +61,12 @@ export const WORKSPACE_PUSH_FEATURE = "workspace.push.v1";
  * with a `lease`.
  */
 export const WORKSPACE_REBASE_FEATURE = "workspace.rebase.v1";
+/**
+ * Host feature: `workspace.create` and `dispatch.start`'s `createFrom` honor `requireNew`, and
+ * refuse (`branch_exists`) a branch that exists locally, on origin or as a worktree. A host
+ * without it would check the branch out, so the coordinator never sends the option to one.
+ */
+export const WORKSPACE_NEW_BRANCH_FEATURE = "workspace.newBranch.v1";
 /** A narrower diff: only uncommitted work, or one commit (full SHA) against its first parent. */
 export const DiffRev = z.string().regex(/^(uncommitted|[0-9a-f]{40})$/);
 export type DiffRev = z.infer<typeof DiffRev>;
@@ -276,6 +282,8 @@ export const HostCommand = z.discriminatedUnion("type", [
     base: z.string(),
     setupCommand: z.string().nullable(),
     worktreeDir: z.string().default(DEFAULT_WORKTREE_DIR),
+    /** `workspace.newBranch.v1`: refuse a branch that already exists instead of checking it out. */
+    requireNew: z.boolean().optional(),
   }),
   z.object({ type: z.literal("workspace.status"), path: z.string(), base: z.string().nullable() }),
   z.object({
@@ -387,6 +395,8 @@ export const HostCommand = z.discriminatedUnion("type", [
           base: z.string(),
           setupCommand: z.string().nullable(),
           worktreeDir: z.string().default(DEFAULT_WORKTREE_DIR),
+          /** `workspace.newBranch.v1`: refuse a branch that already exists instead of checking it out. */
+          requireNew: z.boolean().optional(),
         }),
       }),
     ]),

@@ -17,6 +17,7 @@ export const ERROR_CODES = [
   "workspace_unmerged",
   "workspace_active_sessions",
   "branch_invalid",
+  "branch_exists",
   "path_collision",
   "not_a_git_repo",
   "repo_mismatch",

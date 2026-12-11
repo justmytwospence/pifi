@@ -40,6 +40,7 @@ import {
   type StreamDelta,
   type TermCoordinatorMsg,
   type TermServerToViewer,
+  WORKSPACE_NEW_BRANCH_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
 } from "@pifi/protocol";
@@ -73,6 +74,7 @@ const HOST_FEATURES: readonly string[] = [
   GIT_CONFLICTS_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
+  WORKSPACE_NEW_BRANCH_FEATURE,
 ];
 
 export interface AgentRequestOptions {

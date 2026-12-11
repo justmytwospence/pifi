@@ -413,6 +413,7 @@ export const TaskPolicyPatch = z.object({
       mode: z.enum(["new_worktree", "existing"]).optional(),
       branch: z.string().nullable().optional(),
       base: z.string().nullable().optional(),
+      requireNew: z.boolean().optional(),
       workspaceId: z.string().optional(),
     })
     .optional(),

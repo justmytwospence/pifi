@@ -40,8 +40,9 @@ export class WorkspaceService {
     base: string,
     setupCommand: string | null,
     worktreeDir?: string,
+    requireNew = false,
   ): Promise<CreatedWorkspace> {
-    const wt = await createWorktree(checkoutPath, branch, base, worktreeDir);
+    const wt = await createWorktree(checkoutPath, branch, base, worktreeDir, { requireNew });
     const initial: SetupState = setupCommand
       ? { state: "running", log: "" }
       : { state: "none", log: "" };

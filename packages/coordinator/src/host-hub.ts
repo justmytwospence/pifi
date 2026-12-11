@@ -51,6 +51,7 @@ import {
   UNTITLED_SESSION_TITLE,
   validateContribution,
   validateContributionCard,
+  WORKSPACE_NEW_BRANCH_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
   Workspace,
@@ -133,6 +134,8 @@ interface Conn {
   push?: boolean;
   /** The host answers `workspace.rebase`, `workspace.restore` and a leased push. */
   rebase?: boolean;
+  /** The host refuses an existing branch when a worktree command carries `requireNew`. */
+  newBranch?: boolean;
 }
 
 export type AgentRequestHandler = (
@@ -187,6 +190,16 @@ const FALLBACK_PROFILE: Profile = {
 };
 
 const WsOpen = 1;
+
+/** A worktree command that must refuse an existing branch (a host without the feature would check it out). */
+function requiresNewBranch(command: HostCommand): boolean {
+  if (command.type === "workspace.create") return command.requireNew === true;
+  return (
+    command.type === "dispatch.start" &&
+    "createFrom" in command.workspace &&
+    command.workspace.createFrom.requireNew === true
+  );
+}
 
 function uncertainCheckout(code: "host_unreachable" | "timeout") {
   return new PiFiError(code, "Clone outcome is unknown. Check checkout status before retrying.", {
@@ -387,7 +400,12 @@ export class HostHub {
     }
     if (!this.supportsCommand(conn, parsed)) {
       return Promise.reject(
-        new PiFiError("unsupported_capability", `Host does not support ${parsed.type}`),
+        new PiFiError(
+          "unsupported_capability",
+          requiresNewBranch(parsed) && conn.newBranch !== true
+            ? "Host cannot check that the branch is new: update it, or use a branch that does not exist"
+            : `Host does not support ${parsed.type}`,
+        ),
       );
     }
     if (provision && opts.commandId !== undefined) {
@@ -546,6 +564,7 @@ export class HostHub {
     if (command.type === "workspace.rebase" || command.type === "workspace.restore") {
       return conn.rebase === true;
     }
+    if (requiresNewBranch(command)) return conn.newBranch === true;
     if (command.type.startsWith("projectSettings.")) return conn.projectSettings === true;
     if (command.type === "workspace.diff" && command.rev !== undefined) return conn.gitLog;
     if (
@@ -731,6 +750,7 @@ export class HostHub {
       gitConflicts: hello.features?.includes(GIT_CONFLICTS_FEATURE) === true,
       push: hello.features?.includes(WORKSPACE_PUSH_FEATURE) === true,
       rebase: hello.features?.includes(WORKSPACE_REBASE_FEATURE) === true,
+      newBranch: hello.features?.includes(WORKSPACE_NEW_BRANCH_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");

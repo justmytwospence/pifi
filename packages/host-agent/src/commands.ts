@@ -575,6 +575,7 @@ export class CommandRouter {
           c.base,
           c.setupCommand,
           c.worktreeDir,
+          c.requireNew === true,
         );
         return created;
       }

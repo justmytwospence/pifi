@@ -22,6 +22,7 @@ import {
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   SESSION_SPAWN_FEATURE,
+  WORKSPACE_NEW_BRANCH_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
 } from "@pifi/protocol";
@@ -254,6 +255,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         MEDIA_FEATURE,
         WORKSPACE_PUSH_FEATURE,
         WORKSPACE_REBASE_FEATURE,
+        WORKSPACE_NEW_BRANCH_FEATURE,
         PROJECT_SETTINGS_FEATURE,
         SESSION_SPAWN_FEATURE,
         GIT_CONFLICTS_FEATURE,

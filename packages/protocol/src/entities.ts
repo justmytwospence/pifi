@@ -574,6 +574,8 @@ export const WorkspacePolicy = z.discriminatedUnion("mode", [
     mode: z.literal("new_worktree"),
     branch: z.string().nullable(),
     base: z.string().nullable(),
+    /** The branch must not exist yet (locally, on origin or as a worktree): launch refuses it. */
+    requireNew: z.boolean().optional(),
   }),
   z.object({ mode: z.literal("existing"), workspaceId: Id }),
 ]);

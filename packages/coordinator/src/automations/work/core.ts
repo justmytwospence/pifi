@@ -393,7 +393,7 @@ export class ItemCore {
     where: {
       hostId: string;
       workspace:
-        | { mode: "new_worktree"; branch: string; base: string }
+        | { mode: "new_worktree"; branch: string; base: string; requireNew?: boolean }
         | { mode: "existing"; workspaceId: string };
     },
   ): { task: Task; occurrenceId: string } {

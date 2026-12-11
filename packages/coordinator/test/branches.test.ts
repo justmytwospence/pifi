@@ -471,6 +471,103 @@ describe("start a session on a branch", () => {
   });
 });
 
+describe("a branch that must be new", () => {
+  const NEW_BRANCH = [
+    "agentRequests.v1",
+    "policies.v1",
+    "trackers.v1",
+    "gitLog.v1",
+    "gitGraph.v1",
+    "fileIndex.v1",
+    "workspace.newBranch.v1",
+  ];
+  const withFeature = async () => {
+    await h.host.close();
+    await h.host.open({ features: NEW_BRANCH });
+  };
+
+  it("asks the host to refuse an existing branch, and by default asks for nothing", async () => {
+    await withFeature();
+    startSessionOnBranch(h.t.c.ctx, {
+      projectId: h.project.id,
+      branch: "feat/new",
+      prompt: "Go",
+      requireNew: true,
+    });
+    store().tx(() => {
+      startSessionOnBranch(h.t.c.ctx, {
+        projectId: h.project.id,
+        branch: "feat/plain",
+        prompt: "",
+      });
+    });
+    await until(() => commandsOf(h.host, "workspace.create").length === 2);
+    const create = (branch: string) =>
+      commandsOf(h.host, "workspace.create").find((c) => c.branch === branch)!;
+    expect(create("feat/new")).toMatchObject({ requireNew: true });
+    expect(create("feat/plain")).not.toHaveProperty("requireNew");
+  });
+
+  it("refuses a branch PiFi already has a worktree for, and keeps the default", async () => {
+    await open({ branch: "feat/known" });
+    await until(() => commandsOf(h.host, "workspace.create").length === 1);
+    await until(() =>
+      store()
+        .workspaces.list()
+        .some((w) => w.branch === "feat/known"),
+    );
+    const refused = { projectId: h.project.id, branch: "feat/known", requireNew: true };
+    expect(() => startSessionOnBranch(h.t.c.ctx, refused)).toThrow(
+      expect.objectContaining({ code: "branch_exists" }),
+    );
+    await expect(openBranch(h.t.c.ctx, refused)).rejects.toMatchObject({ code: "branch_exists" });
+    // Without the option the branch is opened as before.
+    const again = await open({ branch: "feat/known" });
+    expect(again.body.created).toBe(false);
+  });
+
+  it("fails the session with the host's refusal, and creates no worktree", async () => {
+    await withFeature();
+    h.override = (cmd) => {
+      if (cmd.type === "workspace.create") {
+        return {
+          __error: { code: "branch_exists", message: `Branch ${cmd.branch} already exists` },
+        };
+      }
+      return undefined;
+    };
+    const { created, session } = await openBranch(h.t.c.ctx, {
+      projectId: h.project.id,
+      branch: "local-only",
+      requireNew: true,
+    });
+    expect(created).toBe(true);
+    await until(() => store().sessions.require(session.id).runtime === "failed");
+    expect(store().sessions.require(session.id).runtimeDetail).toContain(
+      "Branch local-only already exists",
+    );
+    expect(commandsOf(h.host, "session.start")).toHaveLength(0);
+    expect(
+      store()
+        .workspaces.list()
+        .some((w) => w.branch === "local-only"),
+    ).toBe(false);
+  });
+
+  it("is never sent to a host that would check the branch out", async () => {
+    const { session } = await openBranch(h.t.c.ctx, {
+      projectId: h.project.id,
+      branch: "feat/old-host",
+      requireNew: true,
+    });
+    await until(() => store().sessions.require(session.id).runtime === "failed");
+    expect(store().sessions.require(session.id).runtimeDetail).toContain(
+      "cannot check that the branch is new",
+    );
+    expect(commandsOf(h.host, "workspace.create")).toHaveLength(0);
+  });
+});
+
 describe("pifi_start_session", () => {
   const features = [
     "agentRequests.v1",

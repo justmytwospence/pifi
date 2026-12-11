@@ -229,7 +229,13 @@ export async function startOnHost(
 
 export type WorkspaceChoice =
   | { existingId: string }
-  | { checkoutId: string; newBranch: string; base?: string | null };
+  | {
+      checkoutId: string;
+      newBranch: string;
+      base?: string | null;
+      /** The host refuses the branch when it already exists (needs `workspace.newBranch.v1`). */
+      requireNew?: boolean | undefined;
+    };
 
 /** Pin a session to a scope when the scope would not show it otherwise. */
 export function pinIfOutsideScope(
@@ -260,6 +266,7 @@ export async function createWorkspace(
   checkout: Checkout,
   branch: string,
   base: string | null | undefined,
+  opts: { requireNew?: boolean | undefined } = {},
 ): Promise<Workspace> {
   const project = requireWorkProject(ctx, checkout.projectId);
   requireConnected(ctx, checkout.hostId);
@@ -274,6 +281,7 @@ export async function createWorkspace(
       base: baseBranch,
       setupCommand: project.setupCommand,
       worktreeDir: worktreeDirOf(project),
+      ...(opts.requireNew ? { requireNew: true } : {}),
     },
     {
       beforeSend: () => {
@@ -425,7 +433,9 @@ export function createSession(
     try {
       let s = session;
       if (!("existingId" in choice)) {
-        const ws = await createWorkspace(ctx, checkout!, choice.newBranch, choice.base);
+        const ws = await createWorkspace(ctx, checkout!, choice.newBranch, choice.base, {
+          requireNew: choice.requireNew,
+        });
         ctx.log.info(
           { sessionId: session.id, ms: Date.now() - t0 },
           "session start: worktree ready",
