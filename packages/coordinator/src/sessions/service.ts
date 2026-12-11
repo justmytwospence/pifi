@@ -427,6 +427,21 @@ export function createSession(
     });
   record(session);
   const choice = input.workspace;
+  // Closed (archived) while it was still being created: it must not start and run its task.
+  const closed = () => {
+    const cur = ctx.store.sessions.get(session.id);
+    if (!cur?.archivedAt) return false;
+    ctx.store.tx(() => {
+      const now = ctx.store.sessions.require(session.id);
+      if (now.runtime === "starting")
+        ctx.store.putSession({
+          ...now,
+          runtime: "stopped",
+          runtimeDetail: "Closed before it started",
+        });
+    });
+    return true;
+  };
   const run = async () => {
     const t0 = Date.now();
     let startAttempted = false;
@@ -443,6 +458,7 @@ export function createSession(
         const cur = ctx.store.sessions.require(session.id);
         s = record({ ...cur, workspaceId: ws.id, cwd: ws.path, runtimeDetail: "Starting Pi…" });
       }
+      if (closed()) return;
       let nativeHandle: NativeHandle | null = null;
       if (forkFrom) {
         nativeHandle = NativeHandle.parse(
@@ -459,6 +475,7 @@ export function createSession(
         );
         s = record({ ...ctx.store.sessions.require(session.id), nativeHandle });
       }
+      if (closed()) return;
       startAttempted = true;
       await startOnHost(ctx, s, {
         initialPrompt: input.prompt.trim() ? input.prompt : null,

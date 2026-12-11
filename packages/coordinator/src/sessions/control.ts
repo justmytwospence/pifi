@@ -253,7 +253,14 @@ export async function archiveSession(ctx: CoordinatorContext, sessionId: string)
     throw new PiFiError("conflict", "Stop the session before archiving it");
   }
   if ((s.runtime === "idle" || s.runtime === "starting") && ctx.hostHub.isConnected(s.hostId)) {
-    await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
+    try {
+      await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
+    } catch (err) {
+      // Still being created (worktree, fork): an older host does not know it yet. Archiving it
+      // is what stops it: its start sees the archive and does not go ahead.
+      if (!(s.runtime === "starting" && err instanceof PiFiError && err.code === "not_found"))
+        throw err;
+    }
   }
   return ctx.store.tx(() => {
     const cur = ctx.store.sessions.require(s.id);

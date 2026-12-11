@@ -380,6 +380,10 @@ describe("supervisor A.1 integration", () => {
     expect(runtime.sessions).toHaveLength(1);
     expect(runtime.sessions[0].calls.some((c: any) => c.method === "prompt")).toBe(false);
   });
+  it("stops a session it never saw (still being created) without failing", async () => {
+    const f = fixture();
+    await expect(f.supervisor.stop("ses_never_started")).resolves.toEqual({ runtime: "stopped" });
+  });
   it("enforces the 30-second startup deadline when no bridge hello arrives", async () => {
     vi.useFakeTimers();
     try {

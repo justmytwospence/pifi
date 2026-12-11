@@ -1850,7 +1850,10 @@ export class SessionSupervisor {
       return { runtime: l.rec.runtime };
     }
     if (!l?.ms) {
-      const rec = this.requireRecord(sessionId);
+      // A session the coordinator is still creating (worktree, fork) has never reached this
+      // host: there is nothing to stop, and stopping it must not fail its close.
+      const rec = this.getRecord(sessionId);
+      if (!rec) return { runtime: "stopped" as const };
       if (rec.runtime === "starting") {
         rec.runtime = "stopped";
         this.db.tx(() => this.saveAndEmit(rec));

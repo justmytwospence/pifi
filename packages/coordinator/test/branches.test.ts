@@ -909,6 +909,36 @@ describe("pifi_start_session", () => {
     });
   });
 
+  it("closes a child still being created, and it never starts", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const base = h.override;
+    h.override = async (cmd: HostCommand) => {
+      if (cmd.type === "workspace.create") await held;
+      // A host that has never seen the session answers stop with not_found (an older host).
+      if (cmd.type === "session.stop")
+        return { __error: { code: "not_found", message: "unknown" } };
+      return base?.(cmd);
+    };
+    const starts = commandsOf(h.host, "session.start").length;
+    const { session } = store().tx(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/creating"), { chainId: null, depth: -1 }),
+    );
+    await until(() => commandsOf(h.host, "workspace.create").length > 0);
+    stopStartedSession(h.t.c.ctx, caller, { sessionId: session.id, action: "close" });
+    await until(() => store().sessions.require(session.id).archivedAt !== null);
+    release();
+    await until(() => store().sessions.require(session.id).runtime === "stopped");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(commandsOf(h.host, "session.start")).toHaveLength(starts);
+    expect(store().sessions.require(session.id).runtimeDetail).toBe("Closed before it started");
+  });
+
   it("lets a session interrupt or close the sessions it started, and no others", async () => {
     const caller = await parent();
     await h.host.close();
