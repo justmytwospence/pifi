@@ -509,9 +509,6 @@ export function createSession(
       await startOnHost(ctx, s, {
         initialPrompt: input.prompt.trim() ? input.prompt : null,
         nativeHandle,
-        // A session another session or automation started gets its task from an agent, not a
-        // person: it is not human input (which resets the reply chain and counts as the user's).
-        ...(input.startedBy ? { origin: "automation" as const } : {}),
       });
       ctx.log.info(
         { sessionId: session.id, ms: Date.now() - t0 },
