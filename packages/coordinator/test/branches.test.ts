@@ -624,6 +624,8 @@ describe("pifi_start_session", () => {
     const prompt = commandsOf(h.host, "session.start")[1]!.initialPrompt!;
     expect(prompt).toContain(`started by another session, "${caller.title}" (${caller.id})`);
     expect(prompt).toContain("look it up with pifi_read_session");
+    // Its task comes from an agent: not human input.
+    expect(commandsOf(h.host, "session.start")[1]!.origin).toBe("automation");
     expect(prompt.endsWith("Task:\nFix the login retry")).toBe(true);
     // The web app sees who waits on whom, and later the reply that came back.
     const families = await h.t.admin("GET", "/api/session-families");
