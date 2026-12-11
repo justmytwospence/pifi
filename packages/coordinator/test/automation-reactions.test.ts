@@ -1431,11 +1431,14 @@ describe("automation items: events and reactions", () => {
     await later(h, MIN);
     const child = await untilItem(h, two.id, (i) => i.state === "running");
     expect(child).toMatchObject({ base: "main", parent: { itemId: one.id, branch: "1-issue-1" } });
-    // (Found by its branch: the parent's own later runs also dispatch.)
-    const starts = commandsOf(h.host, "dispatch.start").flatMap((c) =>
-      "createFrom" in c.workspace ? [c.workspace.createFrom] : [],
-    );
-    expect(starts.find((c) => c.branch === "2-issue-2")).toMatchObject({ base: "1-issue-1" });
+    // (Found by its branch: the parent's own later runs also dispatch. The item is running
+    // once its task is dispatched; the start reaches the host a moment later.)
+    const starts = () =>
+      commandsOf(h.host, "dispatch.start").flatMap((c) =>
+        "createFrom" in c.workspace ? [c.workspace.createFrom] : [],
+      );
+    await until(() => starts().some((c) => c.branch === "2-issue-2"), 5000);
+    expect(starts().find((c) => c.branch === "2-issue-2")).toMatchObject({ base: "1-issue-1" });
     await untilRun(h, child.taskId!, "running");
     review(h, child.taskId!, "Plan\nPIFI_OUTCOME: ready");
     review(h, child.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
