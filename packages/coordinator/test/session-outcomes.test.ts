@@ -491,6 +491,39 @@ describe("session reply return", () => {
     expect(text).toContain("No fix round was asked for: the run's token or cost budget is spent.");
   });
 
+  it("keeps waiting on a message not yet taken in by a stopped session that can be resumed", async () => {
+    const h = setup();
+    const message = h.messages.send("parent", { sessionId: "child", body: "Do it", mode: "queue" });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "message",
+      messageId: message.id,
+      chainId: message.chainId,
+      depth: message.depth,
+    });
+    // A host agent restart stops the idle Pi before the message reached it.
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "stopped" });
+    await h.flush();
+    expect(h.notices()).toHaveLength(0);
+    // Resumed, the run that takes the message in answers the wait.
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "idle" });
+    h.settle({ deliveryIds: [message.id], runText: "Done it" });
+    await h.flush();
+    expect(h.notices()[0]!.text).toContain("Done it");
+    // Archived (closed) instead, it ends the wait as before.
+    const other = h.messages.send("parent", { sessionId: "child", body: "Again", mode: "queue" });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "message",
+      messageId: other.id,
+    });
+    h.store.putSession({ ...h.store.sessions.require("child"), archivedAt: h.store.nowIso() });
+    await h.flush();
+    expect(h.notices()[1]!.text).toContain("Outcome: Ended without replying");
+  });
+
   it("fails the wait when the task never reached the new session", async () => {
     const h = setup();
     subscribeToSession(h.store, {

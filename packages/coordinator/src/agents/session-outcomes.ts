@@ -316,6 +316,21 @@ export class SessionOutcomeService {
     if (this.driving.has(row.id)) return Promise.resolve();
     // The run that answers the wait settled before the session ended: that is its reply.
     const pending = this.ctx.store.getSetting<PendingSettle | null>(pendingKey(row.id), null);
+    // A message no run has taken in yet, to a session that stopped (a host agent restart stops
+    // an idle background Pi) but can be resumed: it is delivered when the session is resumed,
+    // and the run that takes it in answers the wait. Ending the wait now would lose that reply.
+    const waitFor = row.gate_message_id ?? row.message_id;
+    const message = waitFor ? this.messages.get(waitFor) : undefined;
+    if (
+      !pending &&
+      message &&
+      !["appended", "failed"].includes(message.deliveryState) &&
+      session &&
+      !session.archivedAt &&
+      session.nativeHandle &&
+      (session.runtime === "stopped" || session.runtime === "interrupted")
+    )
+      return Promise.resolve();
     if (pending) {
       const text = pending.runText !== undefined ? pending.runText : pending.lastAssistantText;
       if (pending.aborted)
