@@ -218,6 +218,48 @@ describe("notification reconciler", () => {
     await h.close();
   });
 
+  it("a session joining or leaving a family is sent again, quietly, with its group", async () => {
+    const { sent, router } = await setup();
+    const creds = await enrollHost(t!);
+    const h = await FakeHost.connect(t!, creds);
+    await h.event("session.updated", hostSession("ses_boss", { title: "Planner" }));
+    await h.event("session.updated", hostSession("ses_n", { title: "Helper" }));
+    t!.c.attention.raise({
+      reason: "needs_input",
+      sessionId: "ses_boss",
+      projectId: "prj_n",
+      interactionId: "int_boss",
+      summary: "Pick one",
+    });
+    const boss = () =>
+      sent
+        .filter((s) => s.endpoint.endsWith("/laptop") && s.payload.tag === "session-ses_boss")
+        .map((s) => s.payload as Extract<PushPayload, { type: "show" }>);
+    await router.reconcile();
+    expect(boss()).toHaveLength(1);
+    expect(boss()[0]).not.toHaveProperty("group");
+    // The root starts a session: its notification is sent again with the family, without alerting.
+    t!.c.store.putSession({
+      ...t!.c.store.sessions.require("ses_n"),
+      startedBy: { kind: "session", sessionId: "ses_boss" },
+    });
+    await router.reconcile();
+    expect(boss()).toHaveLength(2);
+    expect(boss()[1]).toMatchObject({ type: "show", group: "ses_boss", renotify: false });
+    await router.reconcile();
+    expect(boss()).toHaveLength(2);
+    // Its only child is archived: it leaves the family, again quietly.
+    t!.c.store.putSession({
+      ...t!.c.store.sessions.require("ses_n"),
+      archivedAt: new Date(t!.clock.now).toISOString(),
+    });
+    await router.reconcile();
+    expect(boss()).toHaveLength(3);
+    expect(boss()[2]).toMatchObject({ type: "show", renotify: false });
+    expect(boss()[2]).not.toHaveProperty("group");
+    await h.close();
+  });
+
   it("while you are at a desktop only computers are notified; phones follow once you step away", async () => {
     const { sent, devices, router } = await setup();
     presence(devices.laptop.deviceId, { interactedAgoMs: 1000 });

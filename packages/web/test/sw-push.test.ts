@@ -498,6 +498,33 @@ describe("grouped notifications", () => {
     expect(tags()).not.toContain("s5");
   });
 
+  it("a push without a group for a collapsed member takes only that member out", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);
+    // b left the family (its root's children were closed): it no longer carries a group.
+    const plain = groupedShow(show("b", { timestamp: 3, renotify: false }), [tray(b)]);
+    expect(plain.options).toMatchObject({ tag: "b", data: { url: "/code/b" } });
+    expect(plain.close).toEqual([]);
+    // a is shown again as itself first; the collapsed notification (tag b) goes before b is shown.
+    expect(plain.leave).toMatchObject({
+      action: "replace",
+      close: ["b"],
+      note: {
+        title: "Shop \u00b7 a",
+        options: { tag: "a", silent: true, data: { group: "root" } },
+      },
+    });
+    // Another family's member joining this one leaves its old family the same way.
+    const c = groupedShow(show("c", { ...family, timestamp: 3 }), [tray(b)]);
+    const moved = groupedShow(show("c", { group: "other", timestamp: 4 }), [tray(c)]);
+    expect(moved.leave?.note.options.tag).toBe("b");
+    expect(moved.options).toMatchObject({ tag: "c", data: { group: "other" } });
+    // A member of its own family is merged as before, with nothing to leave.
+    expect(groupedShow(show("a", { ...family, timestamp: 5 }), [tray(b)])).not.toHaveProperty(
+      "leave",
+    );
+  });
+
   it("once every member is settled the collapsed notification is flagged resolved", () => {
     const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
     const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);

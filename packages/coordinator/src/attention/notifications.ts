@@ -35,11 +35,15 @@ const WATCHED_EVENTS = new Set([
   "device.updated",
 ]);
 
-function digest(n: Notice): string {
-  return createHash("sha256")
-    .update(JSON.stringify([n.kind, n.title, n.body, n.url]))
-    .digest("base64url")
-    .slice(0, 22);
+/**
+ * What a delivered notification showed. The family is part of it, so a session that joins one (a
+ * root starting its first session) or leaves it is sent again, quietly, and its device regroups it.
+ * Only when there is one: other sessions' digests stay as they were.
+ */
+function digest(n: Notice, family: { group: string } | null): string {
+  const shown: unknown[] = [n.kind, n.title, n.body, n.url];
+  if (family) shown.push(family.group);
+  return createHash("sha256").update(JSON.stringify(shown)).digest("base64url").slice(0, 22);
 }
 
 /**
@@ -318,7 +322,8 @@ export class NotificationReconciler {
             if (row) ok = await takeDown(n.tag, row, "seen");
             continue;
           }
-          const d = digest(n);
+          const family = familyOf(n);
+          const d = digest(n, family);
           const base = {
             type: "show" as const,
             title: n.title,
@@ -328,7 +333,7 @@ export class NotificationReconciler {
             timestamp: Date.parse(n.at),
             badge,
             ...rev,
-            ...familyOf(n),
+            ...family,
           };
           const record = () =>
             store.putDelivery({

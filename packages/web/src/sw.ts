@@ -96,7 +96,15 @@ self.addEventListener("push", (event) => {
       if (p.type === "clear") await clearTag(p.tag, p);
       else if (p.type === "badge") await refreshBadge(p);
       else {
-        const n = groupedShow(p, p.group ? await tray() : []);
+        const n = groupedShow(p, await tray());
+        if (n.leave) {
+          await self.registration.showNotification(n.leave.note.title, {
+            ...n.leave.note.options,
+            icon: ICON,
+            badge: BADGE,
+          } as NotificationOptions);
+          for (const tag of n.leave.close) await closeByTag(tag);
+        }
         await self.registration.showNotification(n.title, {
           ...n.options,
           icon: ICON,

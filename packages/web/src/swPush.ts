@@ -336,10 +336,23 @@ export function composeFamily(
  * the notification itself, as always. With one, the family's notifications in the tray (and the
  * sessions they collapse) merge with this one into a single notification; `close` lists the tags of
  * the notifications it replaces. `tag` stays the session's, so replacement still works per session.
+ * A session that was collapsed into another family's notification (or into one while it now has
+ * none) leaves it: `leave` is what that notification becomes without it, shown before this one.
  */
 export function groupedShow(p: Show, open: readonly TrayNotice[]) {
+  // A session that left the family it was collapsed in (its root's children were closed, or a
+  // root moved): the others are shown again first, without it, so this push replaces only its own.
+  const left = open.find(
+    (n) =>
+      groupOf(n) !== (p.group ?? null) &&
+      isCollapsed(n) &&
+      membersOf(n).some((m) => m.tag === p.tag),
+  );
+  const pruned = left ? pruneFamily(left, (m) => m.tag === p.tag) : null;
+  const leave = pruned?.action === "replace" ? { leave: pruned } : {};
   if (!p.group) {
     return {
+      ...leave,
       title: p.title,
       options: {
         body: p.body,
@@ -369,6 +382,7 @@ export function groupedShow(p: Show, open: readonly TrayNotice[]) {
   });
   const note = composeFamily(p.group, p.groupTitle, members, updates, p.renotify);
   return {
+    ...leave,
     title: note.title,
     options: note.options as unknown as Record<string, unknown>,
     close: mine.map((n) => n.tag).filter((t) => t !== note.options.tag),
