@@ -234,8 +234,12 @@ export class Reactions {
     }
   }
 
-  /** What an item was stacked on is gone: its base is the project's again. */
-  private async toBase(child: AutomationItem): Promise<void> {
+  /**
+   * What an item was stacked on is gone: its base is the project's again. False when moving its
+   * pull request has to wait for the project's publish hours: nothing changes until they open,
+   * and the next watch pass tries again.
+   */
+  private async toBase(child: AutomationItem): Promise<boolean> {
     const { store } = this.ctx;
     const repo = this.core.repository(store.projects.get(child.projectId));
     // Only a pull request that still points at what it was stacked on is moved: one you
@@ -243,6 +247,7 @@ export class Reactions {
     const now = child.pullRequest && child.parent ? await this.pullRequestNow(child) : null;
     const stale = now?.state === "OPEN" && now.base === child.parent?.branch;
     if (stale && child.pullRequest && child.base && repo?.provider.retargetPullRequest) {
+      if (this.core.publishWait(child)) return false;
       await repo.provider
         .retargetPullRequest(repo.connectionId, {
           repository: repo.repository,
@@ -273,6 +278,7 @@ export class Reactions {
     if (next.branch && STANDING.includes(next.resumeState ?? next.state)) {
       this.addPending(next, "base_moved");
     }
+    return true;
   }
 
   // ---- watching --------------------------------------------------------------------------
@@ -355,14 +361,19 @@ export class Reactions {
         });
       }
     }
-    if (item.parent && heads[item.parent.branch] === null) {
-      const owner = store.automationItems
-        .list("project_id = ?", [item.projectId])
-        .find((i) => i.branch === item.parent!.branch && !isTerminal(i.state));
-      // A parent that is not on the remote and is nobody's open work was merged and deleted.
-      if (!owner) {
-        await this.toBase(item);
-        return this.item(item.id);
+    if (item.parent) {
+      const parent = item.parent;
+      const siblings = store.automationItems.list("project_id = ?", [item.projectId]);
+      const owner = siblings.find((i) => i.branch === parent.branch && !isTerminal(i.state));
+      // A parent that is not on the remote and is nobody's open work was merged and deleted; one
+      // that landed stays gone from under what is stacked on it, even when its branch is kept
+      // (and a move that had to wait for the publish hours is tried again here).
+      const landed = siblings.some(
+        (i) => (i.id === parent.itemId || i.branch === parent.branch) && i.state === "merged",
+      );
+      if (!owner && (heads[parent.branch] === null || landed)) {
+        if (await this.toBase(item)) return this.item(item.id);
+        return item;
       }
     }
     const onto = ontoOf(item);
@@ -467,6 +478,9 @@ export class Reactions {
         core.putItem(item, { pending: rest });
         return true;
       }
+      // An update ends in a push of published work: it waits for the project's publish hours.
+      const hoursWait = isPublished(item) ? core.publishWait(item) : null;
+      if (hoursWait) return wait(hoursWait);
       const parent = item.parent?.itemId ? store.automationItems.get(item.parent.itemId) : null;
       if (parent?.state === "refreshing" || parent?.pending.some((p) => p.event === ev.event)) {
         return wait("Waiting for the work it is stacked on");
@@ -548,6 +562,10 @@ export class Reactions {
     // One writer per worktree, whoever asked for the update and however long ago.
     const taken = core.occupied(item);
     if (taken) return this.waiting(itemId, "base_moved", taken);
+    // A confirmed update does not start (nor rebase and run checks for nothing) while the
+    // project's publish hours are closed.
+    const hoursWait = isPublished(item) ? core.publishWait(item) : null;
+    if (hoursWait) return this.waiting(itemId, "base_moved", hoursWait);
     const resume = item.state;
     const branch = item.branch;
     const published = isPublished(item);
@@ -710,7 +728,12 @@ export class Reactions {
         (item.pullRequest !== null && (await this.followPullRequest(this.item(itemId))));
       // Someone started working in the worktree while the checks ran: nothing is pushed
       // from under them.
-      const busy = ended ? null : !core.mayPublish(item) ? NOT_ALLOWED : core.occupied(item);
+      // (The hours may have closed while the checks ran.)
+      const busy = ended
+        ? null
+        : !core.mayPublish(item)
+          ? NOT_ALLOWED
+          : (core.publishWait(item) ?? core.occupied(item));
       if (busy) {
         await restore();
         settle({ pending: item.pending, gateStage: item.gateStage });

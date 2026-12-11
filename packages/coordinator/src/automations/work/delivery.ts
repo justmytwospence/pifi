@@ -52,7 +52,7 @@ export class Delivery {
 
   private finish(itemId: string, patch: Partial<AutomationItem>): void {
     const cur = this.core.ctx.store.automationItems.get(itemId);
-    if (cur?.state === "delivering") this.core.putItem(cur, patch);
+    if (cur?.state === "delivering") this.core.putItem(cur, { waitReason: null, ...patch });
   }
 
   /** It could not be published: a fix goes back to how the branch was, anything else needs you. */
@@ -139,6 +139,17 @@ export class Delivery {
         state: published ? standingState(item) : "committed",
         ...(lowered ? { note: lowered } : {}),
       });
+    }
+    // Everything past here is visible on the git provider: it waits for the project's publish
+    // hours, and the item stays here until they open (the engine looks at it again each tick).
+    const publishWait = core.publishWait(item);
+    if (publishWait) {
+      if (item.waitReason?.message !== publishWait) {
+        core.putItem(item, {
+          waitReason: { code: "outside_publish_hours", message: publishWait },
+        });
+      }
+      return;
     }
     if (!hostHub.supportsPush(hostId)) {
       const name = store.hosts.get(hostId)?.name ?? hostId;

@@ -1475,4 +1475,154 @@ describe("automation items: events and reactions", () => {
     await untilItem(h, stacked.id, (i) => i.parent === null);
     expect(world.retargets).toEqual([]);
   });
+
+  it("moves a stacked pull request down only when the publish hours are open", async () => {
+    const { h, world, one, stacked } = await stack();
+    const { hours, opens } = tomorrowOnly(h);
+    await setPublishHours(h, hours);
+    // The parent lands while the hours are closed: nothing is retargeted and nothing moves.
+    world.prFor = { "1-issue-1": { state: "MERGED" }, "2-issue-2": { base: "1-issue-1" } };
+    world.heads = { main: sha("1"), "2-issue-2": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    await later(h, 16 * MIN);
+    await untilItem(h, one.id, (i) => i.state === "merged");
+    await later(h, 16 * MIN);
+    expect(world.retargets).toEqual([]);
+    expect(itemOf(h, stacked.id).parent).toMatchObject({ branch: "1-issue-1" });
+    expect(commandsOf(h.host, "workspace.rebase")).toEqual([]);
+    // They open: it is moved down, and then rebuilt on the base.
+    h.t.clock.now = opens + 60 * MIN;
+    world.prFor["2-issue-2"] = { base: "1-issue-1" };
+    await engine(h).tick();
+    await untilItem(h, stacked.id, (i) => i.parent === null);
+    expect(world.retargets).toEqual([{ number: stacked.pullRequest!.number, base: "main" }]);
+    world.prFor["2-issue-2"] = { base: "main" };
+    await later(h, 16 * MIN);
+    await untilItem(h, stacked.id, (i) => i.head === sha("d"));
+  });
+});
+
+/** Publish hours that are closed today and open all day tomorrow (UTC), and when they open. */
+function tomorrowOnly(h: Harness) {
+  const t = new Date(h.t.clock.now);
+  return {
+    hours: {
+      timezone: "UTC",
+      spans: [{ days: [(t.getUTCDay() + 1) % 7], start: "00:00", end: "24:00" }],
+    },
+    opens: Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 1),
+  };
+}
+
+const setPublishHours = (h: Harness, publishHours: unknown) =>
+  h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { publishHours } });
+
+describe("automation items: publish hours", () => {
+  it("holds publishing until the project's publish hours open", async () => {
+    const { h, world } = await setup();
+    const { hours, opens } = tomorrowOnly(h);
+    expect((await setPublishHours(h, hours)).status).toBe(200);
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    await engine(h).tick();
+    const item = byNumber(h, a.id, 9)!;
+    await untilRun(h, item.taskId!, "running");
+    review(h, item.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    review(h, item.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    // The work is done and committed; nothing is visible on the provider yet.
+    const waiting = await untilItem(
+      h,
+      item.id,
+      (i) => i.waitReason?.code === "outside_publish_hours",
+    );
+    expect(waiting.state).toBe("delivering");
+    expect(waiting.waitReason?.message).toMatch(
+      /^Publishes \w{3} 00:00 \(00:00-24:00|^Publishes \w{3} 00:00 \(/,
+    );
+    await later(h, MIN);
+    await later(h, MIN);
+    expect(world.pushes).toEqual([]);
+    expect(itemOf(h, item.id).state).toBe("delivering");
+    // The hours open: it is published, and the reason goes.
+    h.t.clock.now = opens + 60 * MIN;
+    await engine(h).tick();
+    const open = await untilItem(h, item.id, (i) => i.state === "pr_open");
+    expect(open.waitReason).toBeNull();
+    expect(world.pushes).toHaveLength(1);
+  });
+
+  it("keeps publishing as before when the project sets no hours, or they are open", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    expect(item.waitReason).toBeNull();
+    expect(world.pushes).toHaveLength(1);
+    // Hours that cover now change nothing.
+    const t = new Date(h.t.clock.now);
+    await setPublishHours(h, {
+      timezone: "UTC",
+      spans: [{ days: [t.getUTCDay()], start: "00:00", end: "24:00" }],
+    });
+    expect(itemOf(h, item.id).state).toBe("pr_open");
+  });
+
+  it("does not update published work while the hours are closed, and does when they open", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    const { hours, opens } = tomorrowOnly(h);
+    await setPublishHours(h, hours);
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("1") };
+    await later(h);
+    await later(h);
+    // No rebase, no checks, no push, and the event says when it can go on.
+    expect(commandsOf(h.host, "workspace.rebase")).toEqual([]);
+    expect(world.pushes).toHaveLength(1);
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "pr_open",
+      head: HEAD,
+      pending: [
+        { event: "base_moved", message: expect.stringMatching(/^Publishes \w{3} 00:00 \(/) },
+      ],
+    });
+    h.t.clock.now = opens + 60 * MIN;
+    await later(h);
+    await untilItem(h, item.id, (i) => i.head === sha("d"));
+    expect(world.pushes.at(-1)).toEqual({ branch: "9-issue-9", lease: HEAD });
+  });
+
+  it("restores the branch and waits when the hours close while an update's checks run", async () => {
+    const { h, world } = await setup({ checks: ["pnpm test"] });
+    world.issues = [issue(9)];
+    const a = await automation(h);
+    const item = await opened(h, a.id, 9);
+    world.heads = { main: sha("1"), "9-issue-9": HEAD };
+    world.rebase = { status: "current", base: sha("1") };
+    await later(h);
+    await untilItem(h, item.id, (i) => i.baseHead === sha("1"));
+    // The base moves; the update starts (hours are open), and its checks are held.
+    let release!: () => void;
+    world.checksGate = new Promise<void>((r) => {
+      release = r;
+    });
+    world.heads.main = sha("2");
+    world.rebase = { status: "rebased", head: sha("d"), base: sha("2") };
+    world.conflicts = [];
+    await later(h, 6 * 60 * MIN);
+    await untilItem(h, item.id, (i) => i.state === "refreshing");
+    // Meanwhile the project closes its publish hours.
+    const { hours } = tomorrowOnly(h);
+    await setPublishHours(h, hours);
+    const pushesBefore = world.pushes.length;
+    release();
+    await untilItem(h, item.id, (i) => i.state === "pr_open");
+    expect(world.pushes).toHaveLength(pushesBefore);
+    expect(world.head).toBe(HEAD);
+    expect(itemOf(h, item.id).pending).toMatchObject([
+      { event: "base_moved", message: expect.stringMatching(/^Publishes /) },
+    ]);
+  });
 });

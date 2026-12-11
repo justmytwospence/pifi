@@ -118,6 +118,7 @@ describe("delivery profile", () => {
       previewUrl: null,
       protectedPaths: [],
       refreshEveryHours: 6,
+      publishHours: null,
     });
   });
 

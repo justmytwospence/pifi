@@ -55,8 +55,11 @@ Each project has an **Unattended work** setting (Settings › Projects, the Unat
 | Preview URL | `{branch}` or `{slug}`; shown with pushed work | None |
 | Never publish changes to | Globs (`*`, `**`, a trailing `/` for a folder) | None |
 | Update from the base at most every | Hours between updates of a branch whose base moved; sooner when a conflict is predicted | 6 |
+| Publish only during these hours | When unattended work may do anything visible on the git provider; see below | Any time |
 
 An item goes as far as the lower of what its automation asks and what its project allows. A project at Plan only lets the assess step run and stops there; a one-prompt automation's items are held in such a project.
+
+**Publish hours** keep unattended work out of sight outside the hours you name, such as the days a client pays you and the evening before. Outside them nothing is pushed, no pull request is opened, no branch is updated or pushed again after its base moved, and no stacked pull request is retargeted. The item waits with "Publishes Tue 00:00 (...)" as its reason and goes on when the hours open. Local work is not held: a plan is made, code is written and committed, and a branch is rebuilt locally. They are hours in the sense below, so a project can have several spans, each optionally on some days of the week, in one time zone.
 
 **The setting is read when it matters, not when the item started.** Lower a project (or turn its Auto-start off) and work that is already running stops there: a plan is not implemented, commits stay local, and nothing that is already published is updated, fixed or pushed again until you allow it. The same holds for pull requests that were taken over. The item says so.
 
