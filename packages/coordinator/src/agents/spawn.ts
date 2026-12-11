@@ -12,7 +12,7 @@ import type { CoordinatorContext } from "../context.js";
 import { familyStarterIds } from "../policies/launch.js";
 import { requireService } from "../services.js";
 import { archiveSession, stopSession } from "../sessions/control.js";
-import { familyBudget } from "./family.js";
+import { familyBudget, noteForkBaseline } from "./family.js";
 import { messageSenderTitle } from "./messages.js";
 
 /**
@@ -171,6 +171,7 @@ export function spawnSession(
       gate: args.gate,
     },
   });
+  if (args.context === "fork") noteForkBaseline(store, session.id, caller);
   const row = store.st
     .get("SELECT id FROM session_subscriptions WHERE session_id = ? ORDER BY created_at LIMIT 1")
     .get(session.id) as { id: string };

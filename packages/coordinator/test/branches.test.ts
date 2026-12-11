@@ -1,6 +1,7 @@
 // @module-tag slow
 import type { HostCommand } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { familyBudget } from "../src/agents/family.js";
 import { spawnSession, stopStartedSession } from "../src/agents/spawn.js";
 import { openBranch, startSessionOnBranch } from "../src/branches.js";
 import { refreshCheckoutWorkspaces } from "../src/workspaces.js";
@@ -783,6 +784,62 @@ describe("pifi_start_session", () => {
         expect.objectContaining({ code: "forbidden", message: expect.stringMatching(/budget/) }),
       );
     }
+  });
+
+  it("counts a fork's copied conversation once in the family budget", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    const now = store().nowIso();
+    store().runs.upsert({
+      id: "run_fork",
+      taskId: "tsk_fork",
+      sessionId: caller.id,
+      hostId: caller.hostId,
+      dispatchKey: "run_fork",
+      attempt: 1,
+      state: "running",
+      controlMode: "automated",
+      controlRevision: 1,
+      continuationsUsed: 0,
+      infraRetries: 0,
+      nextAttemptAt: null,
+      startedAt: now,
+      endedAt: null,
+      outcome: null,
+      limits: {
+        enabled: true,
+        objective: "Keep going",
+        maxContinuations: 5,
+        maxElapsedMinutes: 60,
+        maxTokens: null,
+        maxCostUsd: 1,
+      },
+      usage: { tokens: null, costUsd: null, accounting: "unavailable", note: null },
+      checks: [],
+      createdAt: now,
+      updatedAt: now,
+    } as never);
+    store().putSession({
+      ...store().sessions.require(caller.id),
+      runId: "run_fork",
+      stats: { tokens: 10, costUsd: 0.6 } as never,
+    });
+    const fork = spawnSession(
+      h.t.c.ctx,
+      store().sessions.require(caller.id),
+      args("feat/fork-budget", { context: "fork" }),
+      { chainId: null, depth: -1 },
+    );
+    // Pi counts the copied conversation as the fork's own: 0.6 carried over, 0.1 its own.
+    store().putSession({
+      ...store().sessions.require(fork.session.id),
+      stats: { tokens: 12, costUsd: 0.7 } as never,
+    });
+    expect(familyBudget(store(), store().sessions.require(caller.id))).toMatchObject({
+      costUsd: expect.closeTo(0.7, 5),
+      spent: false,
+    });
   });
 
   it("counts stopped and interrupted children that can be resumed toward the six", async () => {

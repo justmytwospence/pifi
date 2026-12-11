@@ -2,6 +2,32 @@ import type { Session } from "@pifi/protocol";
 import { familyStarterIds } from "../policies/launch.js";
 import type { Store } from "../store.js";
 
+/** The usage a forked session carried over from its starter's conversation (see `noteForkBaseline`). */
+const baselineKey = (sessionId: string) => `forkBaseline:${sessionId}`;
+type Baseline = { tokens: number | null; costUsd: number | null };
+
+/**
+ * A fork copies its starter's conversation, and Pi counts the copied messages' usage as the
+ * fork's own: note the starter's usage at the fork so the family budget counts it once.
+ */
+export function noteForkBaseline(store: Store, sessionId: string, starter: Session): void {
+  store.setSetting(baselineKey(sessionId), {
+    tokens: starter.stats?.tokens ?? null,
+    costUsd: starter.stats?.costUsd ?? null,
+  } satisfies Baseline);
+}
+
+/** A session's own usage: what it reports, less what a fork carried over. */
+function ownUsage(store: Store, s: Session): Baseline {
+  const base = store.getSetting<Baseline | null>(baselineKey(s.id), null);
+  const less = (v: number | null | undefined, b: number | null | undefined) =>
+    v == null ? null : Math.max(0, v - (b ?? 0));
+  return {
+    tokens: less(s.stats?.tokens, base?.tokens),
+    costUsd: less(s.stats?.costUsd, base?.costUsd),
+  };
+}
+
 /** Sessions a session started with `pifi_start_session`, archived ones included. */
 export function startedChildren(store: Store, sessionId: string): Session[] {
   return store.sessions.list(
@@ -62,8 +88,9 @@ export function familyBudget(store: Store, session: Session): FamilyBudget | nul
     let tokens: number | null = null;
     let costUsd: number | null = null;
     for (const s of [candidate, ...below]) {
-      if (s.stats?.tokens != null) tokens = (tokens ?? 0) + s.stats.tokens;
-      if (s.stats?.costUsd != null) costUsd = (costUsd ?? 0) + s.stats.costUsd;
+      const own = ownUsage(store, s);
+      if (own.tokens !== null) tokens = (tokens ?? 0) + own.tokens;
+      if (own.costUsd !== null) costUsd = (costUsd ?? 0) + own.costUsd;
     }
     const spent =
       (maxTokens !== null && tokens !== null && tokens >= maxTokens) ||
