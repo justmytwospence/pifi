@@ -14,6 +14,7 @@ import {
   DeliveryFields,
   deliveryDraft,
   deliveryFromDraft,
+  deliveryPatch,
   deliveryProblems,
 } from "../src/features/settings/DeliveryFields";
 import { ProjectDetail } from "../src/features/settings/ProjectDetail";
@@ -89,6 +90,7 @@ const profile = (patch: Partial<ProjectDelivery> = {}): ProjectDelivery => ({
   previewUrl: null,
   protectedPaths: [],
   refreshEveryHours: 6,
+  publishHours: null,
   ...patch,
 });
 
@@ -140,6 +142,42 @@ describe("DeliveryFields", () => {
       "Use a whole number of hours from 1 to 168.",
     );
     expect(deliveryProblems({ ...draft, ceiling: "plan" })).toEqual({});
+  });
+
+  it("offers publish hours only where something is published, and edits them as spans", () => {
+    render(<Harness initial={profile({ ceiling: "pr" })} />);
+    expect(screen.queryByTestId("hours-editor")).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: /Publish only during these hours/ }));
+    expect(screen.getByTestId("hours-editor")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Add another time/ }));
+    expect(screen.getAllByLabelText("From")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Remove time 2" }));
+    expect(screen.getAllByLabelText("From")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Unattended work may"), { target: { value: "commit" } });
+    expect(screen.queryByRole("switch", { name: /Publish only during these hours/ })).toBeNull();
+  });
+
+  it("converts publish hours to a profile, and only they are patched when they change", () => {
+    const hours = {
+      timezone: "America/Los_Angeles",
+      spans: [
+        { days: [1], start: "17:00", end: "24:00" },
+        { days: [2, 3, 4], start: "00:00", end: "24:00" },
+      ],
+    };
+    const draft = deliveryDraft(profile({ ceiling: "pr", publishHours: hours }));
+    expect(draft.publishHours).toBe(true);
+    expect(deliveryFromDraft(draft).publishHours).toEqual(hours);
+    expect(deliveryProblems(draft)).toEqual({});
+    // Unchanged: nothing to send. Changed: just the hours.
+    expect(deliveryPatch(draft, { ...draft })).toEqual({});
+    const edited = { ...draft, publishSpans: [{ start: "09:00", end: "09:00", days: [] }] };
+    expect(deliveryProblems(edited).publishSpans).toEqual({ "0.end": "Start and end must differ" });
+    const turnedOff = { ...draft, publishHours: false };
+    expect(deliveryPatch(draft, turnedOff)).toEqual({ publishHours: null });
+    expect(deliveryProblems({ ...draft, publishTimezone: "Mars/Olympus" }).publishTimezone).toMatch(
+      /Unknown timezone/,
+    );
   });
 
   it("converts a draft back to a profile", () => {

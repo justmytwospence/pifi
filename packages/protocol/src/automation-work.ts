@@ -284,6 +284,11 @@ export const deliveryFields = {
   protectedPaths: z.array(z.string().min(1).max(300)).max(50),
   /** Update a branch from its base at most this often, unless a conflict is predicted. */
   refreshEveryHours: z.number().int().min(1).max(168),
+  /**
+   * Unattended work does nothing visible on the git provider (push, pull request, update,
+   * retarget) outside these hours. Null: any time its ceiling allows.
+   */
+  publishHours: Hours.nullable(),
 };
 
 export const ProjectDelivery = z.object({
@@ -294,6 +299,7 @@ export const ProjectDelivery = z.object({
   previewUrl: deliveryFields.previewUrl.default(null),
   protectedPaths: deliveryFields.protectedPaths.default([]),
   refreshEveryHours: deliveryFields.refreshEveryHours.default(6),
+  publishHours: deliveryFields.publishHours.default(null),
 });
 export type ProjectDelivery = z.infer<typeof ProjectDelivery>;
 export const ProjectDeliveryPatch = z.object(deliveryFields).partial().strict();
@@ -492,6 +498,7 @@ export const AutomationWaitCode = z.enum([
   "review_backlog",
   "cost_cap",
   "outside_hours",
+  "outside_publish_hours",
   "host_offline",
   "dispatch_paused",
   "stacked",

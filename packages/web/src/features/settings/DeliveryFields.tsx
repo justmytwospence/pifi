@@ -10,6 +10,15 @@ import { Field, fieldControlProps } from "../../components/ui/Field";
 import { Select } from "../../components/ui/Select";
 import { SwitchRow } from "../../components/ui/Switch";
 import { TextArea, TextInput } from "../../components/ui/TextArea";
+import { validateTimezone } from "../automations/describe";
+import { HoursEditor } from "../automations/HoursEditor";
+import {
+  type DraftSpan,
+  defaultSpan,
+  hoursFromDraft,
+  spanProblems,
+  spansFromHours,
+} from "../automations/hours";
 import { splitLines } from "./shared";
 
 /** A project's delivery profile as edited: text fields hold what the person typed. */
@@ -23,6 +32,19 @@ export interface DeliveryDraft {
   protectedPaths: string;
   /** Hours, as typed. */
   refreshEveryHours: string;
+  /** Unattended work publishes only during `publishSpans` (in `publishTimezone`). */
+  publishHours: boolean;
+  publishSpans: DraftSpan[];
+  publishTimezone: string;
+}
+
+/** The browser's time zone, the one a person most likely means. */
+function localZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
 }
 
 /** The hours as a whole number from 1 to 168, or null. */
@@ -40,6 +62,11 @@ export function deliveryDraft(d: ProjectDelivery): DeliveryDraft {
     previewUrl: d.previewUrl ?? "",
     protectedPaths: d.protectedPaths.join("\n"),
     refreshEveryHours: String(d.refreshEveryHours),
+    publishHours: d.publishHours !== null,
+    publishSpans: d.publishHours
+      ? spansFromHours(d.publishHours)
+      : [{ ...defaultSpan(), start: "09:00", end: "17:00" }],
+    publishTimezone: d.publishHours?.timezone ?? localZone(),
   };
 }
 
@@ -53,6 +80,7 @@ export function deliveryFromDraft(d: DeliveryDraft): ProjectDelivery {
     protectedPaths: splitLines(d.protectedPaths),
     // Only shown for a project that may publish; a hidden, unusable value falls back to the default.
     refreshEveryHours: refreshHours(d.refreshEveryHours) ?? 6,
+    publishHours: d.publishHours ? hoursFromDraft(d.publishSpans, d.publishTimezone) : null,
   };
 }
 
@@ -61,10 +89,11 @@ export function deliveryFromDraft(d: DeliveryDraft): ProjectDelivery {
  * elsewhere (another card, the CLI, another device) while the form was open.
  */
 export function deliveryPatch(initial: DeliveryDraft, d: DeliveryDraft): ProjectDeliveryPatch {
+  const before = deliveryFromDraft(initial);
   const next = deliveryFromDraft(d);
   const patch: Record<string, unknown> = {};
-  for (const key of Object.keys(next) as (keyof DeliveryDraft)[])
-    if (d[key] !== initial[key]) patch[key] = next[key];
+  for (const key of Object.keys(next) as (keyof ProjectDelivery)[])
+    if (JSON.stringify(next[key]) !== JSON.stringify(before[key])) patch[key] = next[key];
   return patch as ProjectDeliveryPatch;
 }
 
@@ -73,8 +102,17 @@ export function deliveryProblems(d: DeliveryDraft): {
   branchTemplate?: string;
   previewUrl?: string;
   refreshEveryHours?: string;
+  publishTimezone?: string;
+  /** Per span: `<index>.start` or `<index>.end`. */
+  publishSpans?: Record<string, string>;
 } {
-  const out: { branchTemplate?: string; previewUrl?: string; refreshEveryHours?: string } = {};
+  const out: ReturnType<typeof deliveryProblems> = {};
+  if (d.publishHours) {
+    const spans = spanProblems(d.publishSpans);
+    if (Object.keys(spans).length > 0) out.publishSpans = spans;
+    const zone = validateTimezone(d.publishTimezone);
+    if (zone) out.publishTimezone = zone;
+  }
   const badHours = refreshHours(d.refreshEveryHours) === null;
   // The field is only shown (and so only checked) when the project may go past a plan.
   if (d.ceiling !== "plan" && badHours)
@@ -202,6 +240,28 @@ export function DeliveryFields({
             })}
           />
         </Field>
+      )}
+      {value.ceiling !== "plan" && value.ceiling !== "commit" && (
+        <div className="flex min-w-0 flex-col gap-3">
+          <SwitchRow
+            label="Publish only during these hours"
+            description="Pushes, pull requests and updates by unattended work wait until then; local work goes on."
+            checked={value.publishHours}
+            disabled={disabled}
+            onChange={(v) => set("publishHours", v)}
+          />
+          {value.publishHours && (
+            <HoursEditor
+              spans={value.publishSpans}
+              timezone={value.publishTimezone}
+              onSpans={(next) => set("publishSpans", next)}
+              onTimezone={(tz) => set("publishTimezone", tz)}
+              spanError={(key) => problems.publishSpans?.[key]}
+              timezoneError={problems.publishTimezone}
+              disabled={!!disabled}
+            />
+          )}
+        </div>
       )}
       <Field
         id={`${ids}-protected`}

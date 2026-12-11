@@ -29,7 +29,7 @@ import { isLiveRun } from "../../tasks/state.js";
 import { dateTimeIn, zoneOf } from "../describe.js";
 import { renderTemplate, type TemplateVars } from "../service.js";
 import type { IssueBody } from "./prompts.js";
-import { matchesGlob } from "./pure.js";
+import { describeHours, insideHours, matchesGlob, openingText } from "./pure.js";
 import type { RecipeContext, TaskSpec } from "./recipes.js";
 import { issueBody } from "./sources.js";
 
@@ -216,6 +216,21 @@ export class ItemCore {
   mayPublish(item: Pick<AutomationItem, "level" | "projectId" | "automationId">): boolean {
     const level = this.allowedLevel(item);
     return level === "push" || level === "pr";
+  }
+
+  /**
+   * Why nothing may be published yet: the project's publish hours are closed. Anything visible on
+   * the git provider (a push, a pull request, an update, a retarget) waits for them; local work
+   * goes on. Null when it may publish.
+   */
+  publishWait(item: Pick<AutomationItem, "projectId">): string | null {
+    const { store } = this.ctx;
+    const project = store.projects.get(item.projectId);
+    const hours = project ? deliveryOf(project).publishHours : null;
+    if (!hours) return null;
+    const now = store.now();
+    if (insideHours(now, hours)) return null;
+    return `Publishes ${openingText(now, hours)} (${describeHours(hours)})`;
   }
 
   /** The protected paths of a project that a worktree's changes since `base` touch. */
