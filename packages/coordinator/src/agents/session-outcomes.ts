@@ -153,7 +153,8 @@ function subscriberOf(row: SubscriptionRow): SessionSubscriber | null {
 
 /** Why a run ended, as the notice's note: its last tool error or the provider's reason. */
 function endNote(endReason: string | null | undefined): string | null {
-  return endReason ? `The run ended on: ${endReason}` : null;
+  // A tool's error output is written by the session's own code: untrusted, like its reply.
+  return endReason ? `The run ended on (untrusted data):\n${fenceReply(endReason)}` : null;
 }
 
 function observed(e: SessionOutcomeEvidence): string {
