@@ -119,6 +119,18 @@ export interface AgentChannel {
  * binding is new. Waits for the channel (reconnect grace) first. Such a call may be authorized
  * again from scratch under the new binding; any other replacement stays fenced.
  */
+/**
+ * The host agent refused a request because its binding of this Pi is gone: it restarted and this
+ * Pi has not reattached yet (the host's own wording, host-agent supervisor and agent broker).
+ * Other `stale_control` refusals, such as a changed workspace boundary, are not this.
+ */
+export function obsoleteBinding(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  return (
+    e?.code === "stale_control" && e.message === "Bridge identity or local binding is obsolete"
+  );
+}
+
 export async function reboundSameRuntime(
   channel: AgentChannel,
   old: AgentBindingIdentity | null | undefined,
@@ -138,6 +150,18 @@ export async function reboundSameRuntime(
   const snapshot = channel.snapshot();
   if (snapshot.nativeSessionId !== undefined && snapshot.nativeSessionId !== old.nativeSessionId)
     return null;
+  // A restarted host agent can refuse a request (`stale_control`) before this Pi has seen its
+  // old binding go: wait for that binding to be replaced or dropped, within the reconnect grace,
+  // instead of reading the old one back as "not rebound".
+  if (obsoleteBinding(error)) {
+    const until = Date.now() + RECONNECT_GRACE_MS;
+    while (
+      !signal?.aborted &&
+      Date.now() < until &&
+      channel.snapshot().configuration?.bindingId === old.bindingId
+    )
+      await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   try {
     const next = await channel.waitReady({
       require,

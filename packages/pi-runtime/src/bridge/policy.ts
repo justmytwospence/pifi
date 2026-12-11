@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type AgentBindingIdentity,
   type AgentChannel,
+  obsoleteBinding,
   RECONNECT_GRACE_MS,
   reboundSameRuntime,
 } from "./agent-channel.js";
@@ -52,6 +53,7 @@ function unreachable(error: unknown): boolean {
   return (
     code === "timeout" ||
     code === "host_unreachable" ||
+    obsoleteBinding(error) ||
     (code === "conflict" && message === "Policy wait canceled") ||
     message === TIMED_OUT
   );

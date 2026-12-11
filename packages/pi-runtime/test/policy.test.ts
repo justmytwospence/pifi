@@ -598,6 +598,52 @@ describe("Pi policy hook", () => {
     expect(f.requests("policy.evaluate")).toHaveLength(2);
   });
 
+  it("waits for the same Pi to rebind when a restarted host agent refuses the old binding", async () => {
+    const f = fixture();
+    f.configure();
+    const outcome = f.run();
+    const done = vi.fn();
+    void outcome.then(done);
+    await flush();
+    const old = f.requests("policy.evaluate")[0];
+    // The host agent restarted and refuses the check before this Pi has seen its binding go.
+    f.channel.receive({
+      type: "agent.result",
+      requestId: old.requestId,
+      runtimeId: old.runtimeId,
+      bindingId: old.bindingId,
+      ok: false,
+      error: { code: "stale_control", message: "Bridge identity or local binding is obsolete" },
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    expect(done).not.toHaveBeenCalled();
+    // Then the same Pi reattaches under a new binding, and the call is checked again there.
+    f.channel.onControlAttached();
+    f.configure(undefined, "replacement");
+    await new Promise((r) => setTimeout(r, 250));
+    const again = f.requests("policy.evaluate").at(-1);
+    expect(again.bindingId).toBe("replacement");
+    f.reply(again, { verdict: "ALLOW" });
+    await expect(outcome).resolves.toBeUndefined();
+  });
+
+  it("does not wait on other stale_control refusals", async () => {
+    const f = fixture();
+    f.configure();
+    const outcome = f.run();
+    await flush();
+    const old = f.requests("policy.evaluate")[0];
+    f.channel.receive({
+      type: "agent.result",
+      requestId: old.requestId,
+      runtimeId: old.runtimeId,
+      bindingId: old.bindingId,
+      ok: false,
+      error: { code: "stale_control", message: "Pinned workspace boundary changed" },
+    });
+    await expect(outcome).resolves.toMatchObject({ block: true, terminate: true });
+  });
+
   it.each(["input", "name", "id"])(
     "blocks %s mutation while awaiting approval without freezing Pi input",
     async (field) => {
