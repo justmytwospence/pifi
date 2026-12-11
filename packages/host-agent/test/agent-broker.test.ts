@@ -305,6 +305,71 @@ describe("AgentBroker binding and configuration", () => {
     expect(ready).toBe(true);
   });
 
+  it("holds a request made under the new binding until the receipt that confirms it is recorded", async () => {
+    // Pi applies a configure and sends its first request in the same read as the receipt: the host
+    // sees the request before it has recorded the binding, and must not call it obsolete.
+    const f = fixture();
+    const receipt = deferred<unknown>();
+    f.session.configureAgent.mockReturnValue(receipt.promise);
+    const announced = f.announce();
+    await flush();
+    const config = f.session.configureAgent.mock.calls[0][0];
+    f.link.requestAgent.mockClear();
+    receipt.resolve(configured(config));
+    // The same tick: nothing awaited between the receipt and the request.
+    const frame: AgentBrokerRequest = {
+      type: "agent.request",
+      requestId: randomUUID(),
+      sessionId: "ses_one",
+      nativeSessionId: "native1",
+      runtimeId: "runtime1",
+      bindingId: config.bindingId,
+      method: "task.create",
+      toolCallId: "tool1",
+      context: { humanInputId: "human2", causalMessageId: "message2" },
+      args: { objective: "A task" },
+    };
+    const requested = f.handle.request(frame);
+    await announced;
+    await requested;
+    expect(f.link.requestAgent).toHaveBeenCalledOnce();
+    expect(f.session.replyAgent).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ requestId: frame.requestId, ok: true }),
+    );
+  });
+
+  it("still refuses a request under a binding that was never configured", async () => {
+    const f = fixture();
+    const receipt = deferred<unknown>();
+    f.session.configureAgent.mockReturnValue(receipt.promise);
+    const announced = f.announce();
+    await flush();
+    const config = f.session.configureAgent.mock.calls[0][0];
+    const frame: AgentBrokerRequest = {
+      type: "agent.request",
+      requestId: randomUUID(),
+      sessionId: "ses_one",
+      nativeSessionId: "native1",
+      runtimeId: "runtime1",
+      bindingId: "some-other-binding",
+      method: "task.create",
+      toolCallId: "tool1",
+      context: { humanInputId: "human2", causalMessageId: "message2" },
+      args: { objective: "A task" },
+    };
+    f.link.requestAgent.mockClear();
+    receipt.resolve(configured(config));
+    await f.handle.request(frame);
+    await announced;
+    expect(f.link.requestAgent).not.toHaveBeenCalled();
+    expect(f.session.replyAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        error: expect.objectContaining({ code: "stale_control" }),
+      }),
+    );
+  });
+
   it("accepts a strengthened launch requirement from bind and never permits it to weaken", async () => {
     const f = fixture();
     f.link.requestAgent.mockResolvedValueOnce(bindResult("ses_one", "native1", "runtime1", true));

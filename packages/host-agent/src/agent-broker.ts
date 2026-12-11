@@ -205,6 +205,8 @@ export class AgentBrokerHandle {
   private configuration: AgentBrokerConfiguration | null = null;
   // Public durable identity of the local controller, never sent to or supplied by Pi.
   private controllerEpoch: string | null = null;
+  /** The configure whose receipt is not recorded yet: a request under its binding waits for it. */
+  private configuring: { bindingId: string; settled: Promise<void> } | null = null;
   private configurationAttempted = false;
   private state: AgentBrokerState | null = null;
   private required: boolean;
@@ -292,6 +294,8 @@ export class AgentBrokerHandle {
       return;
     }
     const frame = parsed.data;
+    const configuring = this.configuring;
+    if (configuring && configuring.bindingId === frame.bindingId) await configuring.settled;
     const generation = this.generation;
     const controller = new AbortController();
     let decisionId: string | null = null;
@@ -709,31 +713,43 @@ export class AgentBrokerHandle {
       };
       // No configuration or active state escapes until the *actual* local receipt is checked.
       this.configurationAttempted = true;
-      const receipt = await this.session.configureAgent(configuration, {
-        signal,
-        timeoutMs: this.remaining(deadline),
+      // Pi applies a configure and may send its first request in the very read that carries the
+      // receipt, before the receipt below has been recorded: that request waits for it.
+      let release!: () => void;
+      const settled = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      this.check(generation, signal);
-      if (!this.broker.link.connected)
-        throw new PiFiError("host_unreachable", "Coordinator disconnected during configure");
-      const parsed = Configured.safeParse(receipt);
-      const active = this.policyActive(hello, bind.features);
-      const agent = bind.features.includes("agentRequests.v1");
-      if (
-        !parsed.success ||
-        parsed.data.agentTools !== (agent && hello.capabilities.agentTools) ||
-        parsed.data.messageDelivery !==
-          (agent && hello.capabilities.messageDelivery && hello.capabilities.editorDraftGuard) ||
-        parsed.data.policyRequired !== this.required ||
-        parsed.data.policyState !== (active ? "active" : "unsupported") ||
-        parsed.data.policyPhases.length !== (active ? 2 : 0) ||
-        (active &&
-          (!parsed.data.policyPhases.includes("tool_call") ||
-            !parsed.data.policyPhases.includes("request")))
-      )
-        throw new PiFiError("invalid_request", "Invalid or inconsistent configure receipt");
-      this.configuration = configuration;
-      this.publish(parsed.data.policyState);
+      this.configuring = { bindingId: configuration.bindingId, settled };
+      try {
+        const receipt = await this.session.configureAgent(configuration, {
+          signal,
+          timeoutMs: this.remaining(deadline),
+        });
+        this.check(generation, signal);
+        if (!this.broker.link.connected)
+          throw new PiFiError("host_unreachable", "Coordinator disconnected during configure");
+        const parsed = Configured.safeParse(receipt);
+        const active = this.policyActive(hello, bind.features);
+        const agent = bind.features.includes("agentRequests.v1");
+        if (
+          !parsed.success ||
+          parsed.data.agentTools !== (agent && hello.capabilities.agentTools) ||
+          parsed.data.messageDelivery !==
+            (agent && hello.capabilities.messageDelivery && hello.capabilities.editorDraftGuard) ||
+          parsed.data.policyRequired !== this.required ||
+          parsed.data.policyState !== (active ? "active" : "unsupported") ||
+          parsed.data.policyPhases.length !== (active ? 2 : 0) ||
+          (active &&
+            (!parsed.data.policyPhases.includes("tool_call") ||
+              !parsed.data.policyPhases.includes("request")))
+        )
+          throw new PiFiError("invalid_request", "Invalid or inconsistent configure receipt");
+        this.configuration = configuration;
+        this.publish(parsed.data.policyState);
+      } finally {
+        if (this.configuring?.settled === settled) this.configuring = null;
+        release();
+      }
     }
     this.notify();
     if (this.required && this.state?.policyState !== "active")
