@@ -6,6 +6,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Sun,
+  TriangleAlert,
 } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
@@ -14,6 +15,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
 import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
+import { useConfigStatus } from "../features/config/useConfigStatus";
 import { AskCorner, useAskDock } from "../features/desk/AskCorner";
 import { HintsOverlay } from "../features/keymap/HintsOverlay";
 import { KeyboardHelp } from "../features/keymap/KeyboardHelp";
@@ -57,6 +59,27 @@ function scrollToTop(): void {
   }
 }
 
+/** One line when pifi.yaml has an error: the last good configuration stays in force. */
+export function ConfigErrorBanner() {
+  const { status } = useConfigStatus();
+  if (status.state !== "error") return null;
+  return (
+    <div
+      role="alert"
+      data-testid="config-error-banner"
+      className="flex items-center gap-2 border-b border-border bg-danger-soft px-3 py-1.5 text-xs"
+    >
+      <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-danger" />
+      <span className="min-w-0 flex-1">
+        pifi.yaml has an error; the last good configuration stays in force.
+      </span>
+      <Link to="/settings/configuration" className="shrink-0 font-medium text-accent">
+        Settings › Configuration
+      </Link>
+    </div>
+  );
+}
+
 /**
  * App frame: a 64 px global rail that pushes the content aside when expanded to 200 px at
  * >= 768 px; a bottom nav below 768 px that hides while composing with the on-screen keyboard.
@@ -91,6 +114,7 @@ export function AppShell() {
       {!mobile && <Rail />}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <ApiMismatchBanner mismatch={apiMismatch} />
+        <ConfigErrorBanner />
         <ReconnectingBanner
           state={connState}
           lastSyncedAt={staleSince}
