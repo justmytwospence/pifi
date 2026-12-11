@@ -968,6 +968,34 @@ describe("pifi_start_session", () => {
     });
   });
 
+  it("refuses a second start on a branch whose worktree is still being created", async () => {
+    const caller = await parent();
+    await h.host.close();
+    await h.host.open({ features });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const base = h.override;
+    h.override = async (cmd: HostCommand) => {
+      if (cmd.type === "workspace.create") await held;
+      return base?.(cmd);
+    };
+    store().tx(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/twice"), { chainId: null, depth: -1 }),
+    );
+    await until(() => commandsOf(h.host, "workspace.create").length > 0);
+    expect(() =>
+      spawnSession(h.t.c.ctx, caller, args("feat/twice"), { chainId: null, depth: -1 }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "conflict",
+        message: expect.stringMatching(/already has a session/),
+      }),
+    );
+    release();
+  });
+
   it("closes a child still being created, and it never starts", async () => {
     const caller = await parent();
     await h.host.close();

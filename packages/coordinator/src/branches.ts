@@ -11,7 +11,7 @@ import { type SessionSubscriptionInput, subscribeToSession } from "./agents/sess
 import type { CoordinatorContext } from "./context.js";
 import { createSession, pinIfOutsideScope } from "./sessions/service.js";
 import { requireWorkProject } from "./work-projects.js";
-import { refreshCheckoutWorkspaces } from "./workspaces.js";
+import { predictedWorktreePath, refreshCheckoutWorkspaces } from "./workspaces.js";
 
 export interface OpenBranchInput {
   projectId: string;
@@ -232,11 +232,22 @@ export function startSessionOnBranch(ctx: CoordinatorContext, input: OpenBranchI
   const primary = workspace
     ? primarySession(topSessions(ctx, workspace.id).filter((s) => s.runtime !== "failed"))
     : null;
-  if (primary) {
+  // A session still creating this branch's worktree has no workspace yet: it holds the branch.
+  const creating = workspace
+    ? undefined
+    : ctx.store.sessions
+        .list("archived_at IS NULL AND workspace_id IS NULL AND host_id = ?", [checkout.hostId])
+        .find(
+          (s) =>
+            s.runtime === "starting" &&
+            s.cwd === predictedWorktreePath(checkout, project, input.branch),
+        );
+  const holder = primary ?? creating;
+  if (holder) {
     throw new PiFiError(
       "conflict",
-      `Branch ${input.branch} already has a session (${primary.id}). Message it with pifi_send instead.`,
-      { sessionId: primary.id },
+      `Branch ${input.branch} already has a session (${holder.id}). Message it with pifi_send instead.`,
+      { sessionId: holder.id },
     );
   }
   const { session } = createSession(
