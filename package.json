@@ -26,7 +26,8 @@
     "build:npm": "node scripts/build-npm.mjs",
     "build:client-npm": "node scripts/build-client-npm.mjs",
     "test:client-npm": "bash scripts/smoke-client-npm.sh",
-    "icons": "node scripts/build-icons.mjs"
+    "icons": "node scripts/build-icons.mjs",
+    "schema": "node scripts/gen-config-schema.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.3",

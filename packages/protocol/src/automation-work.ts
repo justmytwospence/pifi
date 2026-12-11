@@ -8,9 +8,9 @@ import { z } from "zod";
 
 const Id = z.string().min(1);
 const Iso = z.string();
-const Hhmm = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+export const Hhmm = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
 /** The end of a span may be midnight at the end of the day. */
-const Hhmm24 = z.union([Hhmm, z.literal("24:00")]);
+export const Hhmm24 = z.union([Hhmm, z.literal("24:00")]);
 const Label = z.string().min(1).max(100);
 
 // ---- automation parts ------------------------------------------------------------------
