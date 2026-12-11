@@ -143,3 +143,36 @@ describe("CommandRouter lanes", () => {
     expect(order).toEqual(["remove /b", "create /a", "remove /a"]);
   });
 });
+
+describe("session.fork", () => {
+  it("does not wait behind the source session's own lane", async () => {
+    const held = deferred<void>();
+    const r = router(
+      {
+        prompt: async () => {
+          // A slash command whose dialog waits for an answer, or a compaction.
+          await held.promise;
+          return { disposition: "handled" };
+        },
+        forkTo: async (id: string, cwd: string) => ({ sessionId: `fork of ${id}`, cwd }),
+      },
+      {},
+    );
+    const prompt = r.handle("prompt", {
+      type: "session.prompt",
+      sessionId: "ses_1",
+      text: "/approvals",
+      images: [],
+      mode: "prompt",
+      origin: "human",
+      controlRevision: 1,
+    });
+    const fork = await Promise.race([
+      r.handle("fork", { type: "session.fork", sessionId: "ses_1", cwd: "/w", toolCallId: "t" }),
+      sleep(1000).then(() => "waited"),
+    ]);
+    expect(fork).toMatchObject({ ok: true, result: { sessionId: "fork of ses_1" } });
+    held.resolve();
+    await prompt;
+  });
+});

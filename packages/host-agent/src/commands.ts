@@ -174,6 +174,10 @@ export function queueKey(command: HostCommand): string | null {
   if (command.type === "checkout.provision") return `checkout:${command.expectedPath}`;
   if (command.type === "session.deliverMessage") return `message:${command.sessionId}`;
   if (command.type === "checks.run") return `checks:${command.sessionId}`;
+  // A fork only reads the source session's file and writes a new one: it must not wait behind
+  // the source's own lane, where a prompt held by a dialog or a compaction can sit for minutes
+  // while the starter waits on the fork.
+  if (command.type === "session.fork") return `fork:${command.sessionId}`;
   if (
     command.type === "workspace.push" ||
     command.type === "workspace.rebase" ||
