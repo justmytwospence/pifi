@@ -117,7 +117,17 @@ describe("coordinator restart mid-turn", { timeout: 180_000 }, () => {
     await env.startCoordinator();
     await env.startAgent({ terminalSessions: true });
 
-    await waitFor(() => existsSync(marker), "second bash ran after the deploy", 90_000);
+    await waitFor(() => existsSync(marker), "second bash ran after the deploy", 90_000).catch(
+      (error: Error) => {
+        // Say what the turn did instead: the tool results and how the run ended.
+        const file = env.session(session.id).nativeHandle!.sessionFile!;
+        const ends = readFileSync(file, "utf8")
+          .split("\n")
+          .filter((line) => line.includes('"toolResult"') || line.includes('"stopReason"'))
+          .map((line) => line.slice(0, 400));
+        throw new Error(`${error.message}\n${ends.join("\n")}`);
+      },
+    );
     await env.waitSession(session.id, (s) => s.runtime === "idle", "turn settled", 60_000);
     const results = bashResults(env, session.id);
     expect(results.map((r) => r.isError)).toEqual([false, false]);
