@@ -2,6 +2,7 @@
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from "workbox-precaching";
 import { readBadgeRev, writeBadgeRev } from "./badgeRev";
 import {
+  afterClick,
   groupedShow,
   isNewerBadge,
   NOTIFICATION_BADGE,
@@ -199,9 +200,29 @@ async function clearTag(
 }
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const raw = (event.notification.data as { url?: string } | null)?.url ?? "/";
+  const clicked = event.notification;
+  clicked.close();
+  const raw = (clicked.data as { url?: string } | null)?.url ?? "/";
   const target = new URL(raw, self.location.origin).href;
+  // A family's collapsed notification stands for other sessions too: they stay in the tray.
+  const rest = afterClick({
+    title: clicked.title,
+    body: clicked.body,
+    tag: clicked.tag,
+    data: clicked.data as unknown,
+    timestamp: (clicked as Notification & { timestamp?: number }).timestamp,
+  });
+  if (rest) {
+    event.waitUntil(
+      serial(() =>
+        self.registration.showNotification(rest.title, {
+          ...rest.options,
+          icon: ICON,
+          badge: BADGE,
+        } as NotificationOptions),
+      ),
+    );
+  }
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

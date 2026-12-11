@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  afterClick,
   FALLBACK_PUSH,
   groupedShow,
   isNewerBadge,
@@ -394,6 +395,28 @@ describe("grouped notifications", () => {
     // Not part of a collapsed notification: the worker's own handling applies.
     expect(settleInFamily("zzz", open, {}, false)).toBeNull();
     expect(settleInFamily("a", [tray(a)], {}, false)).toBeNull();
+  });
+
+  it("a tap on a collapsed notification leaves the other members in the tray, quietly", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);
+    const c = groupedShow(show("c", { ...family, timestamp: 3 }), [tray(b)]);
+    // The tap opens c (the newest); a and b still wait on you.
+    const rest = afterClick(tray(c));
+    expect(rest).toMatchObject({
+      title: "Shop \u00b7 Planner",
+      options: { tag: "b", silent: true, renotify: false, data: { url: "/code/b" } },
+    });
+    expect(
+      (rest!.options.data as { members: { tag: string }[] }).members.map((m) => m.tag),
+    ).toEqual(["a", "b"]);
+    // Two members: the one left shows as itself, still in its family.
+    expect(afterClick(tray(b))).toMatchObject({
+      title: "Shop \u00b7 a",
+      options: { tag: "a", silent: true, data: { url: "/code/a", group: "root" } },
+    });
+    // A notification for one session has nothing else to keep.
+    expect(afterClick(tray(a))).toBeNull();
   });
 
   it("once every member is settled the collapsed notification is flagged resolved", () => {

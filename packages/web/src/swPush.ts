@@ -380,6 +380,16 @@ export function pruneFamily(
 }
 
 /**
+ * What stays in the tray after a tap on a notification: a tap closes it and opens its session (the
+ * newest member's), so a collapsed notification comes back, quietly, for the members still in it.
+ * Null when nothing else was in it.
+ */
+export function afterClick(n: TrayNotice): FamilyNote | null {
+  const r = pruneFamily(n, (m) => m.tag === n.tag);
+  return r.action === "replace" ? r.note : null;
+}
+
+/**
  * A session's notification that no longer needs you, when it lives inside a collapsed one: with a
  * window visible it is dropped from it; otherwise it stays in it, quietly, as the session's name
  * and the last thing it said. Null when the tag is not in a collapsed notification.
