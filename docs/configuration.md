@@ -184,6 +184,7 @@ PiFi looks at the file every 5 seconds and applies it when its content changes. 
 ## The command line
 
 - `pifi config check [path]`: validate a file or folder offline (default `$PIFI_CONFIG`): schema, interpolation, duplicates, secrets. Prints `OK` or `<file>:<line>: <message>` and exits 1. Run it in CI before deploying.
+- `pifi config plan [path]`: what the running coordinator would change if it applied this file or folder (create, update, take over, delete, with the fields), changing nothing. It reads the real data, so it also catches a name that does not resolve there.
 - `pifi config status`: what is in force, when, and what it manages.
 - `pifi config reload`: apply now and print the status.
 - `pifi config export [--kind <k> --id <id>]`: print the current configuration as YAML, to start a file from what you have already set in the web app. The whole export is a valid configuration; trim it down to what you want locked.

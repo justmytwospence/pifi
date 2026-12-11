@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { loadConfigSource, serverEnv, settingsFromEnv } from "@pifi/coordinator";
-import type { ConfigStatus } from "@pifi/protocol";
+import type { ConfigPlan, ConfigStatus } from "@pifi/protocol";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { type Ctx, connect } from "../context.js";
 
@@ -56,6 +58,42 @@ export async function configStatus(ctx: Ctx, flags: ConnectionFlags): Promise<vo
 export async function configReload(ctx: Ctx, flags: ConnectionFlags): Promise<void> {
   const { api } = connect(ctx, flags);
   printStatus(ctx, await api.post<ConfigStatus>("/api/config/reload"));
+}
+
+/** The files of a configuration given as a path: the file, or a folder's `*.yaml` and `*.yml`. */
+function configFiles(path: string): Array<{ file: string; text: string }> {
+  let files: string[];
+  try {
+    files = statSync(path).isDirectory()
+      ? readdirSync(path)
+          .filter((n) => /\.ya?ml$/i.test(n))
+          .sort()
+          .map((n) => join(path, n))
+      : [path];
+  } catch (e) {
+    throw new CliError(`Cannot read ${path}: ${(e as Error).message}`);
+  }
+  if (files.length === 0) throw new CliError(`No *.yaml or *.yml files in ${path}`);
+  return files.map((file) => ({ file, text: readFileSync(file, "utf8") }));
+}
+
+/** What the coordinator would change if it applied this configuration, changing nothing. */
+export async function configPlan(
+  ctx: Ctx,
+  flags: ConnectionFlags,
+  path: string | undefined,
+): Promise<void> {
+  const target = path?.trim() || ctx.env.PIFI_CONFIG?.trim();
+  if (!target) throw new CliError("No configuration given: pass a path or set PIFI_CONFIG");
+  const { api } = connect(ctx, flags);
+  const plan = await api.post<ConfigPlan>("/api/config/plan", { files: configFiles(target) });
+  if (!plan.ok && plan.error) {
+    ctx.err(describe(plan.error));
+    throw new CliError(describe(plan.error), 1, true);
+  }
+  for (const c of plan.changes) ctx.out(c);
+  if (plan.changes.length === 0) ctx.out("No changes");
+  for (const w of plan.warnings) ctx.out(`Warning: ${w}`);
 }
 
 export async function configExport(

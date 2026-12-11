@@ -389,6 +389,24 @@ export const ConfigStatus = z.object({
 });
 export type ConfigStatus = z.infer<typeof ConfigStatus>;
 
+/** `POST /api/config/plan`: what applying these files now would change, without changing it. */
+export const ConfigPlanRequest = z.object({
+  files: z
+    .array(z.object({ file: z.string().min(1).max(500), text: z.string().max(2_000_000) }))
+    .min(1)
+    .max(100),
+});
+export type ConfigPlanRequest = z.infer<typeof ConfigPlanRequest>;
+
+export const ConfigPlan = z.object({
+  ok: z.boolean(),
+  error: ConfigStatus.shape.error,
+  /** One line for each thing that would be created, changed, taken over or deleted. */
+  changes: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+export type ConfigPlan = z.infer<typeof ConfigPlan>;
+
 export const EMPTY_CONFIG_STATUS: ConfigStatus = {
   source: null,
   state: "off",

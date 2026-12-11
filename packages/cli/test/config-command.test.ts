@@ -8,8 +8,8 @@ const conn = ["--coordinator", "http://coord", "--credential", "cred"];
 const run = (ctx: ReturnType<typeof testCtx>, ...args: string[]) =>
   main(["node", "pifi", "config", ...args], ctx);
 
-function setup() {
-  const ctx = testCtx(stubFetch({}).fetch, {});
+function setup(fetch: Parameters<typeof testCtx>[0] = stubFetch({}).fetch) {
+  const ctx = testCtx(fetch, {});
   const write = (name: string, text: string) => {
     const file = join(ctx.dir, name);
     mkdirSync(join(file, ".."), { recursive: true });
@@ -150,5 +150,55 @@ describe("pifi config status, reload, export", () => {
     );
     expect(await run(bad, "export", "--kind", "host", "--id", "x", ...conn)).toBe(1);
     expect(bad.errors[0]).toContain("no such host");
+  });
+});
+
+describe("pifi config plan", () => {
+  it("sends the files and prints what would change", async () => {
+    const { fetch, calls } = stubFetch({
+      "POST /api/config/plan": () => ({
+        ok: true,
+        error: null,
+        changes: ['create automation "x"', "update project o/r (delivery.base)"],
+        warnings: ['Host "h" is not enrolled (yet)'],
+      }),
+    });
+    const { ctx, write } = setup(fetch);
+    write("conf/a.yaml", "version: 1\nhosts:\n  nuc: {}\n");
+    write("conf/b.yml", "version: 1\nprofiles:\n  fast: {}\n");
+    write("conf/notes.txt", "ignored");
+    expect(await run(ctx, "plan", join(ctx.dir, "conf"), ...conn)).toBe(0);
+    expect(ctx.lines).toEqual([
+      'create automation "x"',
+      "update project o/r (delivery.base)",
+      'Warning: Host "h" is not enrolled (yet)',
+    ]);
+    const sent = calls[0]?.body as { files: Array<{ file: string; text: string }> };
+    expect(sent.files.map((f) => f.file.split("/").pop())).toEqual(["a.yaml", "b.yml"]);
+    expect(sent.files[0]?.text).toContain("nuc");
+  });
+
+  it("says when nothing would change, and fails on an error", async () => {
+    const none = setup(
+      stubFetch({
+        "POST /api/config/plan": () => ({ ok: true, error: null, changes: [], warnings: [] }),
+      }).fetch,
+    );
+    const f = none.write("pifi.yaml", "version: 1\n");
+    expect(await run(none.ctx, "plan", f, ...conn)).toBe(0);
+    expect(none.ctx.lines).toEqual(["No changes"]);
+    const bad = setup(
+      stubFetch({
+        "POST /api/config/plan": () => ({
+          ok: false,
+          error: { message: 'There is no profile named "x"', path: "automations.a.profile" },
+          changes: [],
+          warnings: [],
+        }),
+      }).fetch,
+    );
+    const g = bad.write("pifi.yaml", "version: 1\n");
+    expect(await run(bad.ctx, "plan", g, ...conn)).toBe(1);
+    expect(bad.ctx.errors[0]).toBe('There is no profile named "x" (automations.a.profile)');
   });
 });

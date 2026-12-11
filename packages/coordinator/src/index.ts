@@ -35,6 +35,8 @@ export {
   interpolate,
   type LoadResult,
   loadConfigSource,
+  loadConfigText,
+  loadConfigTexts,
   type ServerEnvResult,
   type SettingsEnv,
   secretFilesEnv,

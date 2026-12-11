@@ -1,4 +1,4 @@
-import { ConfigKind, PiFiError } from "@pifi/protocol";
+import { ConfigKind, ConfigPlanRequest, PiFiError } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
@@ -15,6 +15,8 @@ export function registerConfigRoutes(app: FastifyInstance, ctx: CoordinatorConte
     return service().status();
   });
   app.post("/api/config/reload", async () => service().reload());
+  /** What these files would change, without changing it (pifi config plan). */
+  app.post("/api/config/plan", async (req) => service().plan(parse(ConfigPlanRequest, req.body)));
   app.get("/api/config/export", async (req, reply) => {
     const q = parse(ExportQuery, req.query, "query");
     if (q.id && !q.kind) throw new PiFiError("invalid_request", "Name the kind of thing to export");

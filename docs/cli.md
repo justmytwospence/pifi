@@ -23,7 +23,7 @@ Everything is one command, `pifi`. Install it with `npm install -g @spencerbouch
 | `automations list` / `run` / `activity` | List automations; fire one now (one that works through issues checks for work); `activity [--since <hours>]` lists what they took on, by outcome ([automations.md](automations.md)) |
 | `projects delivery <project>` | Show or change how far unattended work may go in a project: `--ceiling plan\|commit\|push\|pr`, `--base` (`--no-base` goes back to the checkout's default), `--branch-template`, `--draft`/`--no-draft`, `--preview-url` (`--no-preview-url` removes it), `--refresh-hours` |
 | `decisions` / `decisions answer <id> <choice>` | List the decisions waiting for you, whoever asks; answer one with a choice id (`--hours` for a snooze) ([automations.md](automations.md#decisions)) |
-| `config check` / `status` / `reload` / `export` | Configuration as code ([configuration.md](configuration.md)): see [pifi config](#pifi-config) |
+| `config check` / `plan` / `status` / `reload` / `export` | Configuration as code ([configuration.md](configuration.md)): see [pifi config](#pifi-config) |
 | `doctor` | Check Node, Pi, git, the coordinator, sign-in, credentials, the host link and push (PASS/FAIL/WARN) |
 
 List commands accept `--json`. `hosts folders <host>` reads the location with migration guidance; its old mutation flags and `hosts scan` are retired. Projects come from the connected Git provider, not host folder scans.
@@ -39,11 +39,12 @@ The `pifi_*` agent tools are Pi tools, not shell commands. Policy approvals use 
 | Command | Purpose |
 |---|---|
 | `config check [path]` | Validate offline, with no coordinator connection (path defaults to `PIFI_CONFIG`; `${VAR}` is filled from this environment). Prints `OK (<n> files)` and exits 0, or prints `<file>:<line>: <message> (<path>)` to stderr and exits 1 |
+| `config plan [path]` | What the running coordinator would change if it applied this file or folder (create, update, take over, delete, with the fields), changing nothing; exits 1 on an error such as a name that does not resolve |
 | `config status` | What the coordinator applied: source, state, applied at, hash, whether a restart is needed, the error, warnings and the counts of managed things |
 | `config reload` | Reload now and print the same |
 | `config export [--kind <k>] [--id <id>]` | The current state as YAML on stdout; `kind` is `automation`, `scope`, `profile`, `rule`, `project`, `host` or `settings` (`id` is the thing's id, or the settings section), both omitted for the whole file |
 
-`status`, `reload` and `export` take the same connection flags as the other work commands and exit 1 on an error.
+`plan`, `status`, `reload` and `export` take the same connection flags as the other work commands and exit 1 on an error.
 
 ## Credentials
 

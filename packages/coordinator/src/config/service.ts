@@ -1,5 +1,7 @@
 import {
   type ConfigKind,
+  type ConfigPlan,
+  type ConfigPlanRequest,
   ConfigSettings,
   type ConfigStatus,
   EMPTY_CONFIG_STATUS,
@@ -8,7 +10,13 @@ import {
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { exportConfig } from "./export.js";
-import { type ConfigError, loadConfigSource, serverHash, settingsFromEnv } from "./load.js";
+import {
+  type ConfigError,
+  loadConfigSource,
+  loadConfigTexts,
+  serverHash,
+  settingsFromEnv,
+} from "./load.js";
 import { type ApplyResult, applyConfig, checkRules, type Declared } from "./reconcile.js";
 import { ConfigProblem } from "./resolve.js";
 
@@ -133,23 +141,9 @@ export class ConfigService {
       hash = loaded.source.hash;
       this.attempted = hash;
     }
-    const fromEnv = settingsFromEnv(env);
-    if (fromEnv.error) return this.fail(fromEnv.error);
-    this.envFields(fromEnv.byPath);
-    const merged: Record<string, unknown> = JSON.parse(JSON.stringify(doc?.settings ?? {}));
-    mergeInto(merged, fromEnv.values);
-    const settings = ConfigSettings.safeParse(merged);
-    if (!settings.success) {
-      const issue = settings.error.issues[0]!;
-      return this.fail({
-        message: `settings.${issue.path.join(".")}: ${issue.message}`,
-        ...(path ? { file: path } : {}),
-      });
-    }
-    const applied: Omit<PifiConfigFile, "settings"> & { settings?: ConfigSettings } = {
-      ...(doc ?? { version: 1 }),
-      settings: settings.data,
-    };
+    const prepared = this.prepare(doc);
+    if ("error" in prepared) return this.fail(prepared.error);
+    const applied = prepared.applied;
     let result: ApplyResult;
     try {
       await checkRules(ctx, doc?.policies?.rules ?? {});
@@ -184,6 +178,73 @@ export class ConfigService {
     );
     for (const after of result.after) after();
     return this.current;
+  }
+
+  /** The file with the settings variables laid over its settings, checked. */
+  private prepare(
+    doc: PifiConfigFile | null,
+  ):
+    | { applied: Omit<PifiConfigFile, "settings"> & { settings?: ConfigSettings } }
+    | { error: ConfigError } {
+    const { path, env } = this.options;
+    const fromEnv = settingsFromEnv(env);
+    if (fromEnv.error) return { error: fromEnv.error };
+    this.envFields(fromEnv.byPath);
+    const merged: Record<string, unknown> = JSON.parse(JSON.stringify(doc?.settings ?? {}));
+    mergeInto(merged, fromEnv.values);
+    const settings = ConfigSettings.safeParse(merged);
+    if (!settings.success) {
+      const issue = settings.error.issues[0]!;
+      return {
+        error: {
+          message: `settings.${issue.path.join(".")}: ${issue.message}`,
+          ...(path ? { file: path } : {}),
+        },
+      };
+    }
+    return { applied: { ...(doc ?? { version: 1 }), settings: settings.data } };
+  }
+
+  /**
+   * What applying these files would change, found out in a transaction that is rolled back. Used
+   * to check a file against the real data before it is mounted (`pifi config plan`).
+   */
+  plan(request: ConfigPlanRequest): Promise<ConfigPlan> {
+    const run = this.queue.then(() => this.planNow(request));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async planNow(request: ConfigPlanRequest): Promise<ConfigPlan> {
+    const failed = (error: ConfigError): ConfigPlan => ({
+      ok: false,
+      error,
+      changes: [],
+      warnings: [],
+    });
+    const loaded = loadConfigTexts(request.files, this.options.env);
+    if (!loaded.ok) return failed(loaded.error);
+    const prepared = this.prepare(loaded.source.doc);
+    if ("error" in prepared) return failed(prepared.error);
+    try {
+      await checkRules(this.ctx, loaded.source.doc.policies?.rules ?? {});
+      const result = applyConfig(
+        this.ctx,
+        prepared.applied,
+        [...this.managed.values()],
+        undefined,
+        true,
+      );
+      return { ok: true, error: null, changes: result.changes, warnings: result.warnings };
+    } catch (err) {
+      if (err instanceof ConfigProblem || err instanceof PiFiError) {
+        return failed({
+          message: err.message,
+          ...(err instanceof ConfigProblem && err.path ? { path: err.path } : {}),
+        });
+      }
+      throw err;
+    }
   }
 
   private fail(error: ConfigError): ConfigStatus {
