@@ -6,6 +6,7 @@ import {
   parsePushData,
   pruneFamily,
   refreshNotice,
+  serialQueue,
   settledNotice,
   settleInFamily,
   type TrayNotice,
@@ -414,5 +415,72 @@ describe("grouped notifications", () => {
     );
     if (both?.action !== "replace") throw new Error("expected a replacement");
     expect(both.note.options.data).toMatchObject({ resolved: true });
+  });
+});
+
+describe("serialQueue", () => {
+  const family = { group: "root", groupTitle: "Shop \u00b7 Planner" };
+  const show = (tag: string, timestamp: number) => ({
+    type: "show" as const,
+    title: `Shop \u00b7 ${tag}`,
+    body: `Needs input: ${tag}`,
+    tag,
+    url: `/code/${tag}`,
+    renotify: true,
+    timestamp,
+    ...family,
+  });
+  /** The worker's push handling against a tray that answers asynchronously, like the real one. */
+  function worker(run: <T>(task: () => Promise<T>) => Promise<T>) {
+    let tray: TrayNotice[] = [];
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const handle = (p: ReturnType<typeof show>) =>
+      run(async () => {
+        await tick();
+        const n = groupedShow(p, tray);
+        await tick();
+        tray = tray.filter((t) => t.tag !== n.options.tag);
+        tray.push({
+          title: n.title,
+          body: n.options.body as string,
+          tag: n.options.tag as string,
+          data: n.options.data,
+          timestamp: n.options.timestamp as number | undefined,
+        });
+        tray = tray.filter((t) => !n.close.includes(t.tag));
+      });
+    return { handle, tray: () => tray };
+  }
+
+  it("family pushes that arrive together merge into one notification", async () => {
+    const w = worker(serialQueue());
+    await w.handle(show("a", 1));
+    await Promise.all([w.handle(show("b", 2)), w.handle(show("c", 3))]);
+    expect(w.tray()).toHaveLength(1);
+    expect((w.tray()[0]!.data as { members: { tag: string }[] }).members.map((m) => m.tag)).toEqual(
+      ["a", "b", "c"],
+    );
+    // Without the queue both read the same tray and the family splits.
+    const racing = worker((task) => task());
+    await racing.handle(show("a", 1));
+    await Promise.all([racing.handle(show("b", 2)), racing.handle(show("c", 3))]);
+    expect(racing.tray()).toHaveLength(2);
+  });
+
+  it("runs tasks in order and keeps going after one fails", async () => {
+    const run = serialQueue();
+    const order: string[] = [];
+    const first = run(async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      order.push("first");
+      throw new Error("boom");
+    });
+    const second = run(async () => {
+      order.push("second");
+      return 2;
+    });
+    await expect(first).rejects.toThrow("boom");
+    await expect(second).resolves.toBe(2);
+    expect(order).toEqual(["first", "second"]);
   });
 });

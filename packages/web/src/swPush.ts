@@ -119,6 +119,20 @@ export function settledNotice(
   };
 }
 
+/**
+ * Runs tasks one at a time, in the order they were queued: the worker reads the tray, then shows
+ * and closes notifications, so two pushes handled at once would each merge into the same snapshot
+ * and leave a family split in two. A failed task does not stop the ones after it.
+ */
+export function serialQueue(): <T>(task: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (task) => {
+    const run = tail.then(task, task);
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}
+
 /** A pushed badge applies unless a newer one was already written. */
 export function isNewerBadge(last: number | null, rev: number | undefined): boolean {
   return rev === undefined || last === null || rev >= last;

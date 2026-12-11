@@ -8,6 +8,7 @@ import {
   NOTIFICATION_ICON,
   parsePushData,
   refreshNotice,
+  serialQueue,
   settledNotice,
   settleInFamily,
   type TrayNotice,
@@ -80,10 +81,17 @@ self.addEventListener("fetch", (event) => {
 const ICON = NOTIFICATION_ICON;
 const BADGE = NOTIFICATION_BADGE;
 
+/**
+ * Everything that reads the tray and then changes it runs through one queue, so pushes that arrive
+ * together (one reconcile showing two members of a family, a burst replayed when a phone comes back
+ * online) merge into one family notification instead of each merging into the same old tray.
+ */
+const serial = serialQueue();
+
 self.addEventListener("push", (event) => {
   const p = parsePushData(event.data);
   event.waitUntil(
-    (async () => {
+    serial(async () => {
       if (p.type === "clear") await clearTag(p.tag, p);
       else if (p.type === "badge") await refreshBadge(p);
       else {
@@ -96,7 +104,7 @@ self.addEventListener("push", (event) => {
         for (const tag of n.close) await closeByTag(tag);
       }
       await updateBadge(p.badge, p.badgeRev);
-    })(),
+    }),
   );
 });
 
