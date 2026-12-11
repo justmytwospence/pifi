@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { familyBudget } from "../src/agents/family.js";
 import { spawnSession, stopStartedSession } from "../src/agents/spawn.js";
 import { openBranch, startSessionOnBranch } from "../src/branches.js";
+import { createWorkspace } from "../src/sessions/service.js";
 import { refreshCheckoutWorkspaces } from "../src/workspaces.js";
 import { enrollHost, FakeHost, until } from "./helpers.js";
 import {
@@ -152,6 +153,52 @@ describe("rescan", () => {
     await h.host.close();
     await h.host.open();
     await until(() => commandsOf(h.host, "workspace.discover").length > before);
+  });
+});
+
+describe("create a worktree", () => {
+  it("adopts the worktree an earlier, given-up attempt created, and waits for its turn", async () => {
+    const checkout = store().checkouts.list()[0]!;
+    const path = `${ROOT}/.worktrees/feat-late`;
+    let timeoutMs: number | undefined;
+    const request = h.t.c.ctx.hostHub.request.bind(h.t.c.ctx.hostHub);
+    vi.spyOn(h.t.c.ctx.hostHub, "request").mockImplementation((hostId, cmd, opts) => {
+      if ((cmd as HostCommand).type === "workspace.create") timeoutMs = opts?.timeoutMs;
+      return request(hostId, cmd, opts);
+    });
+    h.override = (cmd) => {
+      if (cmd.type === "workspace.create")
+        return { __error: { code: "path_collision", message: "exists" } };
+      if (cmd.type === "workspace.discover")
+        return [
+          {
+            path: ROOT,
+            head: "abc",
+            branch: "refs/heads/main",
+            bare: false,
+            detached: false,
+            locked: false,
+            prunable: false,
+            provenance: "main",
+            git: null,
+          },
+          {
+            path,
+            head: "def",
+            branch: "refs/heads/feat/late",
+            bare: false,
+            detached: false,
+            locked: false,
+            prunable: false,
+            provenance: "managed",
+            git: null,
+          },
+        ];
+      return undefined;
+    };
+    const ws = await createWorkspace(h.t.c.ctx, checkout, "feat/late", null);
+    expect(ws).toMatchObject({ path, branch: "feat/late" });
+    expect(timeoutMs).toBeGreaterThan(30_000);
   });
 });
 

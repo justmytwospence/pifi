@@ -23,7 +23,15 @@ import {
 } from "../policies/launch.js";
 import { getService } from "../services.js";
 import { requireWorkProject } from "../work-projects.js";
-import { predictedWorktreePath, recordCreatedWorkspace, worktreeDirOf } from "../workspaces.js";
+import {
+  predictedWorktreePath,
+  recordCreatedWorkspace,
+  refreshCheckoutWorkspaces,
+  worktreeDirOf,
+} from "../workspaces.js";
+
+/** A worktree create may wait behind others on its checkout (each fetch is bounded at 12 s). */
+const WORKSPACE_CREATE_TIMEOUTS = 4;
 
 export const LIVE_RUNTIMES: Session["runtime"][] = ["starting", "idle", "running", "waiting_input"];
 
@@ -272,24 +280,45 @@ export async function createWorkspace(
   requireConnected(ctx, checkout.hostId);
   const chosen = base ?? null;
   const baseBranch = chosen ?? checkout.defaultBranch;
-  const result = await ctx.hostHub.request<Record<string, unknown> | undefined>(
-    checkout.hostId,
-    {
-      type: "workspace.create",
-      checkoutPath: checkout.path,
-      branch,
-      base: baseBranch,
-      setupCommand: project.setupCommand,
-      worktreeDir: worktreeDirOf(project),
-      ...(opts.requireNew ? { requireNew: true } : {}),
-    },
-    {
-      beforeSend: () => {
-        requireWorkProject(ctx, project.id);
-      },
-    },
-  );
   const predicted = predictedWorktreePath(checkout, project, branch);
+  let result: Record<string, unknown> | undefined;
+  try {
+    result = await ctx.hostHub.request<Record<string, unknown> | undefined>(
+      checkout.hostId,
+      {
+        type: "workspace.create",
+        checkoutPath: checkout.path,
+        branch,
+        base: baseBranch,
+        setupCommand: project.setupCommand,
+        worktreeDir: worktreeDirOf(project),
+        ...(opts.requireNew ? { requireNew: true } : {}),
+      },
+      {
+        // Creates on one checkout run one at a time on the host, each with a bounded fetch:
+        // several started together must not time out while they wait their turn.
+        timeoutMs: ctx.config.commandTimeoutMs * WORKSPACE_CREATE_TIMEOUTS,
+        beforeSend: () => {
+          requireWorkProject(ctx, project.id);
+        },
+      },
+    );
+  } catch (err) {
+    // An earlier attempt the coordinator gave up on may have created it after all: adopt the
+    // managed worktree of this branch, unless a session already works in it.
+    if (!opts.requireNew && err instanceof PiFiError && err.code === "path_collision") {
+      const found = (await refreshCheckoutWorkspaces(ctx, checkout)).find(
+        (w) => w.path === predicted && w.branch === branch,
+      );
+      const busy =
+        found &&
+        ctx.store.sessions
+          .list("workspace_id = ? AND archived_at IS NULL", [found.id])
+          .some((s) => LIVE_RUNTIMES.includes(s.runtime));
+      if (found && !busy) return found;
+    }
+    throw err;
+  }
   return recordCreatedWorkspace(ctx, project, checkout, {
     path: typeof result?.path === "string" ? result.path : predicted,
     branch: typeof result?.branch === "string" ? result.branch : branch,
