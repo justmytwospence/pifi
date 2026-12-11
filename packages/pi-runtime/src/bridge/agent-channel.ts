@@ -77,6 +77,8 @@ export interface AgentChannel {
     policyState: PolicyState;
     /** Times the channel became usable again after having been usable. */
     reconnects: number;
+    /** Pi's current native session, whether or not a binding is configured for it. */
+    nativeSessionId?: string | null;
   };
   announce(): void;
   onConnect(): void;
@@ -109,6 +111,52 @@ export interface AgentChannel {
   ): () => void;
   noteHumanInput(humanInputId?: string): string;
   close(): void;
+}
+
+/**
+ * After a call failed, whether its binding was replaced by the same Pi reattaching (a host agent
+ * restart): the session, runtime and native session are unchanged and only the controller's
+ * binding is new. Waits for the channel (reconnect grace) first. Such a call may be authorized
+ * again from scratch under the new binding; any other replacement stays fenced.
+ */
+export async function reboundSameRuntime(
+  channel: AgentChannel,
+  old: AgentBindingIdentity | null | undefined,
+  require: ReadyOptions["require"],
+  signal?: AbortSignal,
+  error?: unknown,
+): Promise<AgentBindingIdentity | null> {
+  if (!old || signal?.aborted) return null;
+  // A call that already waited out the reconnect grace is not waited for again.
+  const failure = error as { code?: unknown; message?: unknown } | undefined;
+  if (
+    failure?.code === "timeout" ||
+    (typeof failure?.message === "string" && /timed out/i.test(failure.message))
+  )
+    return null;
+  // Another native session (or a closed channel) is never the same runtime coming back.
+  const snapshot = channel.snapshot();
+  if (snapshot.nativeSessionId !== undefined && snapshot.nativeSessionId !== old.nativeSessionId)
+    return null;
+  try {
+    const next = await channel.waitReady({
+      require,
+      signal,
+      timeoutMs: 30000,
+      reconnectGraceMs: RECONNECT_GRACE_MS,
+    });
+    if (
+      next.sessionId !== old.sessionId ||
+      next.runtimeId !== old.runtimeId ||
+      next.nativeSessionId !== old.nativeSessionId ||
+      next.bindingId === old.bindingId
+    )
+      return null;
+    const { sessionId, runtimeId, nativeSessionId, bindingId } = next;
+    return { sessionId, runtimeId, nativeSessionId, bindingId };
+  } catch {
+    return null;
+  }
 }
 
 export function channelError(
@@ -366,7 +414,13 @@ export function createAgentChannel(options: {
     runtimeId,
     snapshot() {
       syncNative();
-      return { configuration, policyRequired: required, policyState: state(), reconnects };
+      return {
+        configuration,
+        policyRequired: required,
+        policyState: state(),
+        reconnects,
+        nativeSessionId: native,
+      };
     },
     announce,
     onConnect() {

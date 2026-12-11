@@ -3,6 +3,7 @@ import {
   type AgentBindingIdentity,
   type AgentChannel,
   RECONNECT_GRACE_MS,
+  reboundSameRuntime,
 } from "./agent-channel.js";
 import {
   type AgentToolPreflightOwner,
@@ -39,6 +40,9 @@ function record(value: unknown): Record<string, unknown> {
     throw new Error("Invalid policy reply.");
   return value as Record<string, unknown>;
 }
+
+const LOST = "Policy binding changed or coordinator communication was lost.";
+const TIMED_OUT = "Coordinator communication timed out.";
 
 function text(value: unknown): string {
   if (typeof value !== "string" || !value.length) throw new Error("Invalid policy reply.");
@@ -99,154 +103,195 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
       let seenReconnects = channel.snapshot().reconnects;
       const grace = { reconnectGraceMs: RECONNECT_GRACE_MS };
       signal?.addEventListener("abort", cancel, { once: true });
-      const configuration = await channel.waitReady({
-        require: "policies",
-        binding: binding ?? undefined,
-        signal,
-        timeoutMs: 30000,
-        ...grace,
-      });
-      if (!binding) {
-        const { sessionId, runtimeId, nativeSessionId, bindingId } = configuration;
-        binding = { sessionId, runtimeId, nativeSessionId, bindingId };
-      }
-      if (nativeAtStart && nativeAtStart !== binding.nativeSessionId)
-        throw new Error("Policy native session changed.");
-      protectedActionSeen = true;
-      const evaluationId = `pol_${createHash("sha256")
-        .update(
-          JSON.stringify([binding.sessionId, binding.nativeSessionId, "tool_call", toolCallId]),
-        )
-        .digest("hex")}`;
-      const request = { evaluationId, toolCallId, tool: { name, args } };
-      const checkAction = () => {
-        if (signal?.aborted) throw new Error("Policy approval canceled.");
-        const current = channel.snapshot();
-        if (
-          !binding ||
-          current.policyState !== "active" ||
-          current.configuration?.sessionId !== binding.sessionId ||
-          current.configuration.runtimeId !== binding.runtimeId ||
-          current.configuration.nativeSessionId !== binding.nativeSessionId ||
-          current.configuration.bindingId !== binding.bindingId ||
-          (ctx.sessionManager && ctx.sessionManager.getSessionId() !== binding.nativeSessionId)
-        )
-          throw new Error("Policy binding changed or coordinator communication was lost.");
-        if (
-          event.toolCallId !== toolCallId ||
-          event.toolName !== name ||
-          JSON.stringify(toolArgs(event.input)) !== normalized
-        )
-          throw new Error(
-            "Tool input changed during policy authorization; the action was blocked.",
-          );
-      };
-      const remaining = () => {
-        const reconnects = channel.snapshot().reconnects;
-        if (reconnects !== seenReconnects) {
-          seenReconnects = reconnects;
-          deadline = Date.now() + 30000;
-        }
-        const ms = deadline - Date.now();
-        if (ms <= 0) throw new Error("Coordinator communication timed out.");
-        return ms;
-      };
-      checkAction();
-      if (owner) {
-        const method = owner.method;
-        const peek = record(
-          await channel.request(
-            "receipt.peek",
-            { method, args },
-            { toolCallId, signal, binding, timeoutMs: remaining(), ...grace },
-          ),
-        );
-        if (
-          (peek.found !== false && peek.found !== true) ||
-          Object.keys(peek).length !== (peek.found ? 2 : 1) ||
-          (peek.found &&
-            (typeof peek.requestHash !== "string" || !/^[a-f0-9]{64}$/.test(peek.requestHash)))
-        )
-          throw new Error("Invalid tool receipt lookup reply.");
-        checkAction();
-        if (peek.found) {
-          rememberAgentToolPreflight(channel, owner, {
-            method,
-            toolCallId,
-            binding,
-            mode: "receipt",
-            requestHash: peek.requestHash as string,
-          });
-          checkAction();
-          return;
-        }
-      }
-      const evaluation = record(
-        await channel.request("policy.evaluate", request, {
-          toolCallId,
+      // One authorization under the binding in force; a binding replaced by the same Pi
+      // reattaching (a host agent restart) starts it again from scratch under the new one.
+      const authorize = async () => {
+        const configuration = await channel.waitReady({
+          require: "policies",
+          binding: binding ?? undefined,
           signal,
-          binding,
-          timeoutMs: remaining(),
+          timeoutMs: 30000,
           ...grace,
-        }),
-      );
-
-      if (evaluation.verdict === "DENY") throw new Error(text(evaluation.reason));
-      if (evaluation.verdict === "ASK") {
-        decisionId = text(evaluation.decisionId);
-        text(evaluation.interactionId);
-        const url = new URL(text(evaluation.interactionUrl));
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-          throw new Error("Invalid policy approval URL.");
-        if (signal?.aborted) throw new Error("Policy approval canceled.");
-        ctx.ui?.notify(`Approval required in PiFi: ${evaluation.interactionUrl}`, "warning");
-        while (true) {
-          // Each successful 25-second long poll is healthy communication. There is no deadline
-          // on the human's answer; the channel bounds each communication loss to 30 seconds,
-          // or RECONNECT_GRACE_MS while a connected channel reconnects.
-          const status = record(
+        });
+        if (!binding) {
+          const { sessionId, runtimeId, nativeSessionId, bindingId } = configuration;
+          binding = { sessionId, runtimeId, nativeSessionId, bindingId };
+        }
+        if (nativeAtStart && nativeAtStart !== binding.nativeSessionId)
+          throw new Error("Policy native session changed.");
+        protectedActionSeen = true;
+        const evaluationId = `pol_${createHash("sha256")
+          .update(
+            JSON.stringify([binding.sessionId, binding.nativeSessionId, "tool_call", toolCallId]),
+          )
+          .digest("hex")}`;
+        const request = { evaluationId, toolCallId, tool: { name, args } };
+        const checkAction = () => {
+          if (signal?.aborted) throw new Error("Policy approval canceled.");
+          const current = channel.snapshot();
+          if (
+            !binding ||
+            current.policyState !== "active" ||
+            current.configuration?.sessionId !== binding.sessionId ||
+            current.configuration.runtimeId !== binding.runtimeId ||
+            current.configuration.nativeSessionId !== binding.nativeSessionId ||
+            current.configuration.bindingId !== binding.bindingId ||
+            (ctx.sessionManager && ctx.sessionManager.getSessionId() !== binding.nativeSessionId)
+          )
+            throw new Error(LOST);
+          if (
+            event.toolCallId !== toolCallId ||
+            event.toolName !== name ||
+            JSON.stringify(toolArgs(event.input)) !== normalized
+          )
+            throw new Error(
+              "Tool input changed during policy authorization; the action was blocked.",
+            );
+        };
+        const remaining = () => {
+          const reconnects = channel.snapshot().reconnects;
+          if (reconnects !== seenReconnects) {
+            seenReconnects = reconnects;
+            deadline = Date.now() + 30000;
+          }
+          const ms = deadline - Date.now();
+          if (ms <= 0) throw new Error(TIMED_OUT);
+          return ms;
+        };
+        checkAction();
+        if (owner) {
+          const method = owner.method;
+          const peek = record(
             await channel.request(
-              "policy.status",
-              { decisionId, waitMs: 25000 },
-              { signal, timeoutMs: 30000, binding, ...grace },
+              "receipt.peek",
+              { method, args },
+              { toolCallId, signal, binding, timeoutMs: remaining(), ...grace },
             ),
           );
-          // This is the whole authorization: successive ASK rules remain pending under the
-          // same decisionId. Never treat an individual interaction answer as permission.
-          if (status.state === "allowed") break;
-          if (status.state === "denied" || status.state === "canceled")
-            throw new Error(text(status.reason));
-          if (status.state !== "pending") throw new Error("Invalid policy status reply.");
+          if (
+            (peek.found !== false && peek.found !== true) ||
+            Object.keys(peek).length !== (peek.found ? 2 : 1) ||
+            (peek.found &&
+              (typeof peek.requestHash !== "string" || !/^[a-f0-9]{64}$/.test(peek.requestHash)))
+          )
+            throw new Error("Invalid tool receipt lookup reply.");
+          checkAction();
+          if (peek.found) {
+            rememberAgentToolPreflight(channel, owner, {
+              method,
+              toolCallId,
+              binding,
+              mode: "receipt",
+              requestHash: peek.requestHash as string,
+            });
+            checkAction();
+            return;
+          }
         }
-        checkAction();
-        // Refresh host proof once after the WHOLE authorization completes. Reuse the exact
-        // logical action so the service replays ALLOW without another permission/counter update.
-        // A changed authorization must fail closed, not start another ASK/refresh loop.
-        const refreshed = record(
+        const evaluation = record(
           await channel.request("policy.evaluate", request, {
             toolCallId,
             signal,
             binding,
-            timeoutMs: 30000,
+            timeoutMs: remaining(),
             ...grace,
           }),
         );
-        if (refreshed.verdict === "DENY") throw new Error(text(refreshed.reason));
-        if (refreshed.verdict === "ASK")
-          throw new Error("Policy authorization changed after approval; the action was blocked.");
-        if (refreshed.verdict !== "ALLOW") throw new Error("Invalid policy evaluation reply.");
-      } else if (evaluation.verdict !== "ALLOW") {
-        throw new Error("Invalid policy evaluation reply.");
-      }
 
-      checkAction();
-      if (owner)
-        rememberAgentToolPreflight(channel, owner, {
-          method: owner.method,
-          toolCallId,
-          binding,
-          mode: "normal",
-        });
+        if (evaluation.verdict === "DENY") throw new Error(text(evaluation.reason));
+        if (evaluation.verdict === "ASK") {
+          decisionId = text(evaluation.decisionId);
+          text(evaluation.interactionId);
+          const url = new URL(text(evaluation.interactionUrl));
+          if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+            throw new Error("Invalid policy approval URL.");
+          if (signal?.aborted) throw new Error("Policy approval canceled.");
+          ctx.ui?.notify(`Approval required in PiFi: ${evaluation.interactionUrl}`, "warning");
+          while (true) {
+            // Each successful 25-second long poll is healthy communication. There is no deadline
+            // on the human's answer; the channel bounds each communication loss to 30 seconds,
+            // or RECONNECT_GRACE_MS while a connected channel reconnects.
+            const status = record(
+              await channel.request(
+                "policy.status",
+                { decisionId, waitMs: 25000 },
+                { signal, timeoutMs: 30000, binding, ...grace },
+              ),
+            );
+            // This is the whole authorization: successive ASK rules remain pending under the
+            // same decisionId. Never treat an individual interaction answer as permission.
+            if (status.state === "allowed") break;
+            if (status.state === "denied" || status.state === "canceled")
+              throw new Error(text(status.reason));
+            if (status.state !== "pending") throw new Error("Invalid policy status reply.");
+          }
+          checkAction();
+          // Refresh host proof once after the WHOLE authorization completes. Reuse the exact
+          // logical action so the service replays ALLOW without another permission/counter update.
+          // A changed authorization must fail closed, not start another ASK/refresh loop.
+          const refreshed = record(
+            await channel.request("policy.evaluate", request, {
+              toolCallId,
+              signal,
+              binding,
+              timeoutMs: 30000,
+              ...grace,
+            }),
+          );
+          if (refreshed.verdict === "DENY") throw new Error(text(refreshed.reason));
+          if (refreshed.verdict === "ASK")
+            throw new Error("Policy authorization changed after approval; the action was blocked.");
+          if (refreshed.verdict !== "ALLOW") throw new Error("Invalid policy evaluation reply.");
+        } else if (evaluation.verdict !== "ALLOW") {
+          throw new Error("Invalid policy evaluation reply.");
+        }
+
+        checkAction();
+        if (owner)
+          rememberAgentToolPreflight(channel, owner, {
+            method: owner.method,
+            toolCallId,
+            binding,
+            mode: "normal",
+          });
+      };
+      const rebound = async (error: unknown) => {
+        if (await reboundSameRuntime(channel, binding, "policies", signal, error))
+          return (
+            !ctx.sessionManager || ctx.sessionManager.getSessionId() === binding?.nativeSessionId
+          );
+        // A same-binding reconnect (a coordinator restart) interrupted the check: nothing ran,
+        // so check again once the channel is back under that binding.
+        if (!(error instanceof Error) || error.message !== LOST || !binding || signal?.aborted)
+          return false;
+        try {
+          await channel.waitReady({
+            require: "policies",
+            binding,
+            signal,
+            timeoutMs: 30000,
+            ...grace,
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      for (let rebinds = 0; ; rebinds++) {
+        try {
+          await authorize();
+          break;
+        } catch (error) {
+          if (rebinds >= 3 || !(await rebound(error))) throw error;
+          // Nothing ran under the old binding: authorize this exact action again.
+          cancel();
+          decisionId = null;
+          cancelSent = false;
+          binding = null;
+          deadline = Date.now() + 30000;
+          seenReconnects = channel.snapshot().reconnects;
+        }
+      }
       return;
     } catch (error) {
       if (owner) releaseAgentToolPreflight(channel, owner);

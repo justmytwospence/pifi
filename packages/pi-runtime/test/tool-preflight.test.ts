@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAgentChannel } from "../src/bridge/agent-channel.js";
+import { createAgentChannel, RECONNECT_GRACE_MS } from "../src/bridge/agent-channel.js";
 import { registerAgentTools } from "../src/bridge/agent-tools.js";
 import { installPolicyHooks } from "../src/bridge/policy.js";
 import {
@@ -314,10 +314,7 @@ describe("receipt preflight hook-to-execute handoff", () => {
 
   it.each(
     ["receipt", "normal"].flatMap((mode) =>
-      ["bindingId", "sessionId", "native", "attachment", "unsupported"].map((field) => [
-        mode,
-        field,
-      ]),
+      ["sessionId", "native", "unsupported"].map((field) => [mode, field]),
     ),
   )("keeps a stale %s handoff restrictive across %s rotation", async (mode, field) => {
     const f = fixture(false);
@@ -332,6 +329,43 @@ describe("receipt preflight hook-to-execute handoff", () => {
     await expect(f.execute()).rejects.toMatchObject({ code: "stale_control" });
     // Consuming a stale record does not let a second execution use the new controller.
     await expect(f.execute()).rejects.toThrow("preflight is missing");
+    expect(f.requests("task.create")).toEqual([]);
+  });
+
+  it.each(
+    ["receipt", "normal"].flatMap((mode) =>
+      ["bindingId", "attachment"].map((field) => [mode, field]),
+    ),
+  )(
+    "carries a %s handoff to the same Pi's new binding after a %s rotation",
+    async (mode, field) => {
+      const f = fixture(false);
+      await (mode === "receipt" ? receipt(f) : normal(f));
+      // A host agent restart: the same Pi reattaches under a new binding.
+      if (field === "attachment") f.channel.onControlAttached();
+      f.configure({ bindingId: "replacement" });
+      const outcome = f.execute();
+      await flush();
+      const [request] = f.requests("task.create");
+      expect(request.bindingId).toBe("replacement");
+      // A receipt handoff stays a receipt-only replay; a normal one is authorized again.
+      if (mode === "receipt") expect(request.receiptReplay).toEqual({ requestHash: hash });
+      else expect(request.receiptReplay).toBeUndefined();
+      f.reply(request, { id: "task" });
+      await expect(outcome).resolves.toMatchObject({ details: { id: "task" } });
+      await expect(f.execute()).rejects.toThrow("preflight is missing");
+    },
+  );
+
+  it("keeps a handoff restrictive when its controller never comes back", async () => {
+    vi.useFakeTimers();
+    const f = fixture(false);
+    await receipt(f);
+    f.channel.onControlAttached();
+    const outcome = f.execute();
+    const rejected = expect(outcome).rejects.toMatchObject({ code: "stale_control" });
+    await vi.advanceTimersByTimeAsync(RECONNECT_GRACE_MS);
+    await rejected;
     expect(f.requests("task.create")).toEqual([]);
   });
 

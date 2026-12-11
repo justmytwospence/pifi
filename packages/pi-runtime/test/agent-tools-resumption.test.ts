@@ -320,35 +320,53 @@ describe("request-phase tool policy resumption", () => {
     await expect(outcome).resolves.toMatchObject({ details: { taskId: "task" } });
   });
 
-  it.each(["binding", "native", "close"])(
-    "fences %s replacement while waiting",
-    async (replacement) => {
-      const f = fixture();
-      const { outcome, method } = await beginAsk(f);
-      const rejected = expect(outcome).rejects.toBeInstanceOf(Error);
-      const oldStatus = f.requests("policy.status")[0];
-      if (replacement === "native") f.setNative("other-native");
-      if (replacement === "close") f.channel.close();
-      else f.configure("new-binding");
-      f.reply(oldStatus, { state: "allowed" });
-      await rejected;
-      expect(f.requests(method)).toHaveLength(1);
-      expect(f.requests("policy.status")).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(1000);
-    },
-  );
-
-  it("does not retry a resumed mutation under a replacement binding", async () => {
+  it.each(["native", "close"])("fences %s replacement while waiting", async (replacement) => {
     const f = fixture();
     const { outcome, method } = await beginAsk(f);
-    const rejected = expect(outcome).rejects.toMatchObject({ code: "stale_control" });
+    const rejected = expect(outcome).rejects.toBeInstanceOf(Error);
+    const oldStatus = f.requests("policy.status")[0];
+    if (replacement === "native") f.setNative("other-native");
+    if (replacement === "close") f.channel.close();
+    else f.configure("new-binding");
+    f.reply(oldStatus, { state: "allowed" });
+    await rejected;
+    expect(f.requests(method)).toHaveLength(1);
+    expect(f.requests("policy.status")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+
+  it("asks again under the same Pi's replacement binding, never on the old approval", async () => {
+    const f = fixture();
+    const { outcome, method } = await beginAsk(f);
+    const oldStatus = f.requests("policy.status")[0];
+    f.configure("new-binding");
+    f.reply(oldStatus, { state: "allowed" });
+    await flush();
+    // The old approval resumes nothing: the action is requested again and authorized afresh.
+    const [first, again] = f.requests(method);
+    expect(f.requests(method)).toHaveLength(2);
+    expect(again.bindingId).toBe("new-binding");
+    expect(again.toolCallId).toBe(first.toolCallId);
+    expect(again.args).toEqual(first.args);
+    f.reply(again, { taskId: "task" });
+    await expect(outcome).resolves.toMatchObject({ details: { taskId: "task" } });
+  });
+
+  it("resubmits a resumed mutation under the same Pi's replacement binding, same identity", async () => {
+    const f = fixture();
+    const { outcome, method } = await beginAsk(f);
     f.reply(f.requests("policy.status")[0], { state: "allowed" });
     await flush();
     expect(f.requests(method)).toHaveLength(2);
     f.configure("replacement");
-    await rejected;
-    expect(f.requests(method)).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    // Receipts are keyed by session, native session and tool call: a committed one replays.
+    const resent = f.requests(method).at(-1);
+    expect(f.requests(method)).toHaveLength(3);
+    expect(resent.bindingId).toBe("replacement");
+    expect(resent.toolCallId).toBe(f.requests(method)[0].toolCallId);
+    f.reply(resent, { taskId: "task" });
+    await expect(outcome).resolves.toMatchObject({ details: { taskId: "task" } });
   });
 
   it.each([

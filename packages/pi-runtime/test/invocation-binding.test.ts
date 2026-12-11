@@ -309,59 +309,89 @@ describe("first legitimate startup readiness", () => {
 
 describe("tool-call policy invocation binding", () => {
   it.each(["evaluate", "status", "proof"])(
-    "blocks replacement during %s without retry or cancellation as the new controller",
+    "evaluates again under the same Pi's replacement during %s, ignoring the old controller",
     async (phase) => {
       const f = fixture();
-      const captured = f.pin();
-      const request = vi.spyOn(f.channel, "request");
       const { outcome } = await hookAt(f, phase);
-      const count = f.requests().length;
+      const before = f.requests().map((r) => r.requestId);
+      const old = f.requests().at(-1);
+      const done = vi.fn();
+      void outcome.then(done);
+      // The host agent restarted: the same Pi reattaches under a new binding.
       f.configure("replacement");
-      await expect(outcome).resolves.toMatchObject({ block: true, terminate: true });
       await flush();
-      expect(f.requests()).toHaveLength(count);
-      for (const [, , options] of request.mock.calls) expect(options?.binding).toEqual(captured);
-      if (phase !== "evaluate")
-        expect(request.mock.calls.at(-1)).toMatchObject([
-          "policy.cancel",
-          { decisionId: "decision" },
-          { binding: captured, timeoutMs: 1000 },
-        ]);
-      // A new invocation is allowed to use the new controller, not the stale one.
-      const fresh = f.runHook();
+      // An answer to the retired controller's request releases nothing.
+      f.reply(old, phase === "status" ? { state: "allowed" } : { verdict: "ALLOW" });
       await flush();
-      f.reply(f.requests("policy.evaluate").at(-1), { verdict: "ALLOW" });
-      await expect(fresh).resolves.toBeUndefined();
+      expect(done).not.toHaveBeenCalled();
+      const after = f.requests().filter((r) => !before.includes(r.requestId));
+      expect(after.length).toBeGreaterThan(0);
+      for (const r of after) expect(r.bindingId).toBe("replacement");
+      const evaluation = f.requests("policy.evaluate").at(-1);
+      expect(evaluation.bindingId).toBe("replacement");
+      f.reply(evaluation, { verdict: "ALLOW" });
+      await expect(outcome).resolves.toBeUndefined();
     },
   );
 
-  it("pins an existing configuration before its initial readiness wait", async () => {
+  it("never moves to a replacement of another session or native session", async () => {
+    for (const change of ["session", "native"] as const) {
+      const f = fixture();
+      const { outcome } = await hookAt(f, "evaluate");
+      if (change === "session") f.configure("replacement", "other-session");
+      else {
+        f.setNative("other-native");
+        f.configure("replacement");
+      }
+      await expect(outcome).resolves.toMatchObject({ block: true, terminate: true });
+      expect(f.requests("policy.evaluate")).toHaveLength(1);
+    }
+  });
+
+  it("pins an existing configuration, then follows the same Pi's replacement", async () => {
     const f = fixture();
     f.command("connection.update", { connected: false });
     const outcome = f.runHook();
     f.configure("replacement");
-    await expect(outcome).resolves.toMatchObject({ block: true, terminate: true });
-    expect(f.requests()).toEqual([]);
+    await flush();
+    const [evaluation] = f.requests("policy.evaluate");
+    expect(evaluation.bindingId).toBe("replacement");
+    f.reply(evaluation, { verdict: "ALLOW" });
+    await expect(outcome).resolves.toBeUndefined();
   });
 
-  it("captures the first legitimate startup readiness and never a later configuration", async () => {
+  it("captures the first startup readiness and evaluates again after a replacement", async () => {
     const f = fixture(false);
     const outcome = f.runHook();
     f.configure();
     await flush();
     expect(f.requests("policy.evaluate")).toHaveLength(1);
     f.configure("replacement");
-    await expect(outcome).resolves.toMatchObject({ block: true, terminate: true });
-    expect(f.requests("policy.evaluate")).toHaveLength(1);
+    await flush();
+    expect(f.requests("policy.evaluate")).toHaveLength(2);
+    expect(f.requests("policy.evaluate")[1].bindingId).toBe("replacement");
+    f.reply(f.requests("policy.evaluate")[1], { verdict: "ALLOW" });
+    await expect(outcome).resolves.toBeUndefined();
   });
 
-  it.each(["binding", "session", "native", "hook-native"])(
+  it("evaluates again when the binding is replaced between the final ALLOW and hook return", async () => {
+    const f = fixture();
+    const { outcome } = await hookAt(f, "proof");
+    f.reply(f.requests("policy.evaluate")[1], { verdict: "ALLOW" });
+    f.configure("replacement");
+    await flush();
+    const again = f.requests("policy.evaluate").at(-1);
+    expect(again.bindingId).toBe("replacement");
+    f.reply(again, { verdict: "ALLOW" });
+    await expect(outcome).resolves.toBeUndefined();
+  });
+
+  it.each(["session", "native", "hook-native"])(
     "rechecks %s between the final ALLOW receipt and hook return",
     async (change) => {
       const f = fixture();
       const { outcome } = await hookAt(f, "proof");
       f.reply(f.requests("policy.evaluate")[1], { verdict: "ALLOW" });
-      if (change === "binding") f.configure("replacement");
       if (change === "session") f.configure("binding", "other-session");
       if (change === "native") f.setNative("other-native");
       if (change === "hook-native") f.setHookNative("other-native");
@@ -405,44 +435,55 @@ describe("tool-call policy invocation binding", () => {
 });
 
 describe("request-tool invocation binding", () => {
-  it.each([0, 1, 2])("pins tool %i before initial readiness", async (index) => {
-    const f = fixture();
-    await finishToolHook(f, f.runToolHook(index));
-    const count = f.requests().length;
-    f.command("connection.update", { connected: false });
-    const outcome = f.execute(index);
-    const rejected = expect(outcome).rejects.toMatchObject({ code: "stale_control" });
-    f.configure("replacement");
-    await rejected;
-    expect(f.requests()).toHaveLength(count);
-  });
-
-  it.each(["request", "status", "resume"])(
-    "never retries or resumes an old mutation after replacement during %s",
-    async (phase) => {
+  it.each([0, 1, 2])(
+    "waits for a reconnect before tool %i and follows the same Pi's replacement",
+    async (index) => {
       const f = fixture();
-      const captured = f.pin();
-      const request = vi.spyOn(f.channel, "request");
-      const { outcome } = await toolAt(f, phase);
-      const rejected = expect(outcome).rejects.toMatchObject({ code: "stale_control" });
-      const count = f.requests().length;
-      f.configure("replacement");
-      await rejected;
+      await finishToolHook(f, f.runToolHook(index));
+      const method = ["task.create", "message.send", "inbox.read"][index]!;
+      f.command("connection.update", { connected: false });
+      const outcome = f.execute(index);
       await flush();
-      expect(f.requests()).toHaveLength(count);
-      for (const [, , options] of request.mock.calls) expect(options?.binding).toEqual(captured);
+      expect(f.requests(method)).toHaveLength(0);
+      f.configure("replacement");
+      await flush();
+      const [request] = f.requests(method);
+      expect(request.bindingId).toBe("replacement");
+      f.reply(request, { ok: true });
+      await expect(outcome).resolves.toMatchObject({ details: { ok: true } });
     },
   );
 
-  it("cannot resubmit after an allowed status races controller replacement", async () => {
+  it.each(["request", "status", "resume"])(
+    "requests an old mutation again, same identity, under the same Pi's replacement during %s",
+    async (phase) => {
+      const f = fixture();
+      const { outcome, method } = await toolAt(f, phase);
+      const [first] = f.requests(method);
+      const count = f.requests(method).length;
+      f.configure("replacement");
+      await flush();
+      // The old controller's approval resumes nothing: the request is authorized afresh.
+      const again = f.requests(method).at(-1);
+      expect(f.requests(method)).toHaveLength(count + 1);
+      expect(again.bindingId).toBe("replacement");
+      expect(again.toolCallId).toBe(first.toolCallId);
+      expect(again.args).toEqual(first.args);
+      f.reply(again, { taskId: "task" });
+      await expect(outcome).resolves.toMatchObject({ details: { taskId: "task" } });
+    },
+  );
+
+  it("an allowed status racing a replacement resubmits only under the new binding", async () => {
     const f = fixture();
     const { outcome, method } = await toolAt(f, "status");
-    const rejected = expect(outcome).rejects.toMatchObject({ code: "stale_control" });
     f.reply(f.requests("policy.status")[0], { state: "allowed" });
     f.configure("replacement");
-    await rejected;
-    expect(f.requests(method)).toHaveLength(1);
-    expect(f.requests("policy.cancel")).toHaveLength(0);
+    await flush();
+    const sent = f.requests(method);
+    expect(sent.slice(1).every((r) => r.bindingId === "replacement")).toBe(true);
+    f.reply(sent.at(-1), { taskId: "task" });
+    await expect(outcome).resolves.toMatchObject({ details: { taskId: "task" } });
   });
 
   it("captures startup readiness without requiring a native session file", async () => {

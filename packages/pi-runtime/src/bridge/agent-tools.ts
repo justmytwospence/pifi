@@ -3,6 +3,7 @@ import {
   type AgentChannel,
   channelError,
   RECONNECT_GRACE_MS,
+  reboundSameRuntime,
 } from "./agent-channel.js";
 
 import {
@@ -50,7 +51,43 @@ function policyWait(result: unknown): AgentToolPolicyWait | null {
   return value as AgentToolPolicyWait;
 }
 
+/**
+ * {@link requestOnce}, again from scratch under the new binding when the same Pi reattached
+ * (a host agent restart) during it. Receipts are keyed by session, native session and tool call,
+ * so a request the coordinator already committed returns its result instead of running twice.
+ */
 async function requestAuthorizedTool(
+  channel: AgentChannel,
+  method: ToolMethod,
+  args: unknown,
+  toolCallId: string,
+  signal?: AbortSignal,
+  ctx?: ToolContext,
+  capturedBinding?: AgentBindingIdentity,
+): Promise<unknown> {
+  let binding = capturedBinding ?? pinned(channel);
+  for (let rebinds = 0; ; rebinds++) {
+    try {
+      return await requestOnce(channel, method, args, toolCallId, signal, ctx, binding);
+    } catch (error) {
+      const next =
+        rebinds < 3
+          ? await reboundSameRuntime(channel, binding, "agentRequests", signal, error)
+          : null;
+      if (!next) throw error;
+      binding = next;
+    }
+  }
+}
+
+function pinned(channel: AgentChannel): AgentBindingIdentity | undefined {
+  const configuration = channel.snapshot().configuration;
+  if (!configuration) return undefined;
+  const { sessionId, runtimeId, nativeSessionId, bindingId } = configuration;
+  return { sessionId, runtimeId, nativeSessionId, bindingId };
+}
+
+async function requestOnce(
   channel: AgentChannel,
   method: ToolMethod,
   args: unknown,
@@ -418,11 +455,35 @@ export function registerAgentTools(
           const preflight = claim?.preflight;
           if (!preflight && agentToolPreflightRequired(channel))
             throw channelError("conflict", "Required PiFi tool preflight is missing");
+          // The binding the preflight ran under, or the one the same Pi reattached with since
+          // (a host agent restart): the coordinator authorizes the request again either way.
+          let preflightBinding = preflight?.binding;
+          const now = channel.snapshot();
+          if (
+            preflightBinding &&
+            (now.policyState !== "active" ||
+              now.configuration?.bindingId !== preflightBinding.bindingId)
+          ) {
+            try {
+              // A coordinator restart since the preflight: wait for it under the same binding.
+              await channel.waitReady({
+                require: "policies",
+                binding: preflightBinding,
+                signal,
+                timeoutMs: 30000,
+                reconnectGraceMs: RECONNECT_GRACE_MS,
+              });
+            } catch (error) {
+              preflightBinding =
+                (await reboundSameRuntime(channel, preflightBinding, "policies", signal, error)) ??
+                preflightBinding;
+            }
+          }
           const checkPreflight = () => {
             if (signal?.aborted) throw channelError("conflict", "Policy approval canceled");
-            if (!preflight) return;
+            if (!preflight || !preflightBinding) return;
             const current = channel.snapshot();
-            const binding = preflight.binding;
+            const binding = preflightBinding;
             if (
               current.policyState !== "active" ||
               current.configuration?.sessionId !== binding.sessionId ||
@@ -439,7 +500,7 @@ export function registerAgentTools(
             result = await channel.request(method, toolArgs(args), {
               toolCallId,
               signal,
-              binding: preflight.binding,
+              binding: preflightBinding,
               receiptReplay: { requestHash: preflight.requestHash },
               timeoutMs: 30000,
               reconnectGraceMs: RECONNECT_GRACE_MS,
@@ -455,7 +516,7 @@ export function registerAgentTools(
               toolCallId,
               signal,
               ctx,
-              preflight?.binding,
+              preflightBinding,
             );
           }
           return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };

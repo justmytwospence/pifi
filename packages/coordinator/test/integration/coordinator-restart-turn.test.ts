@@ -78,4 +78,52 @@ describe("coordinator restart mid-turn", { timeout: 180_000 }, () => {
     expect(readFileSync(marker, "utf8")).toBe("second-step\n");
     expect(evaluations().n).toBeGreaterThanOrEqual(2);
   });
+
+  it("survives a deploy: coordinator and host agent restart while the next call waits", async () => {
+    env = await Integration.create({
+      terminalSessions: true,
+      script: [
+        {
+          when: () => true,
+          reply: (req) => {
+            if (req.lastRole === "user" && req.lastText.includes("DEPLOY_TURN"))
+              return call("bash", { command: "sleep 3; echo first-step" });
+            if (req.lastToolName === "bash" && req.lastText.includes("first-step"))
+              return call("bash", {
+                command: "echo second-step > deploy-marker.txt; echo second-step",
+              });
+            return { text: "Both steps ran." };
+          },
+        },
+      ],
+    });
+    const marker = join(env.repo!.path, "deploy-marker.txt");
+    const session = await env.createSession("admin", "DEPLOY_TURN");
+    const evaluations = () =>
+      env.c.store.db
+        .prepare("SELECT COUNT(*) AS n FROM policy_evaluations WHERE session_id = ?")
+        .get(session.id) as { n: number };
+    await waitFor(() => evaluations().n >= 1, "first bash call evaluated");
+    const before = env.session(session.id).bridge!;
+    expect(before.policyState).toBe("active");
+
+    // A deploy: the coordinator goes, the next call reaches the policy hook and waits on it,
+    // then the host agent restarts too (Pi keeps running in its terminal holder).
+    await env.stopCoordinator();
+    await sleep(6_000);
+    await env.agent!.stop({ terminals: "detach" });
+    await sleep(2_000);
+    expect(existsSync(marker)).toBe(false);
+    await env.startCoordinator();
+    await env.startAgent({ terminalSessions: true });
+
+    await waitFor(() => existsSync(marker), "second bash ran after the deploy", 90_000);
+    await env.waitSession(session.id, (s) => s.runtime === "idle", "turn settled", 60_000);
+    const results = bashResults(env, session.id);
+    expect(results.map((r) => r.isError)).toEqual([false, false]);
+    // The same Pi, reattached under a new controller, carried the call through.
+    const after = env.session(session.id).bridge!;
+    expect(after.runtimeId).toBe(before.runtimeId);
+    expect(after.controllerEpoch).not.toBe(before.controllerEpoch);
+  });
 });

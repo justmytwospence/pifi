@@ -383,25 +383,28 @@ describe("Pi policy hook", () => {
     expect(f.ctx.ui.notify).toHaveBeenCalledTimes(1);
   });
 
-  it("blocks final proof refresh after controller replacement without retrying or releasing the call", async () => {
+  it("authorizes again under a replacement controller of the same Pi, never on the old ALLOW", async () => {
     const f = fixture();
     const { outcome } = await beginAsk(f);
+    const done = vi.fn();
+    void outcome.then(done);
     f.reply(f.requests("policy.status")[0], { state: "allowed" });
     await flush();
     const old = f.requests("policy.evaluate")[1];
+    // The host agent restarted: the same Pi reattaches under a new binding.
     f.channel.onControlAttached();
     f.configure(undefined, "replacement");
     await flush();
     // A late ALLOW from the retired controller cannot release the original call.
     f.reply(old, { verdict: "ALLOW" });
-    await expect(outcome).resolves.toMatchObject({
-      block: true,
-      terminate: true,
-      reason: "Bridge binding changed during tool authorization",
-    });
-    expect(f.requests("policy.evaluate")).toHaveLength(2);
-    expect(f.ctx.ui.notify).toHaveBeenCalledTimes(1);
-    expect(f.requests("policy.status")).toHaveLength(1);
+    await flush();
+    expect(done).not.toHaveBeenCalled();
+    const again = f.requests("policy.evaluate").at(-1);
+    expect(f.requests("policy.evaluate")).toHaveLength(3);
+    expect(again.bindingId).toBe("replacement");
+    expect(again.args).toEqual(old.args);
+    f.reply(again, { verdict: "ALLOW" });
+    await expect(outcome).resolves.toBeUndefined();
   });
 
   it("does not restart the final proof refresh deadline on reconnect", async () => {
@@ -571,22 +574,28 @@ describe("Pi policy hook", () => {
     expect(f.requests("policy.evaluate")).toHaveLength(1);
   });
 
-  it("blocks an evaluation when its controller is replaced, even on a late ALLOW", async () => {
+  it("evaluates again when its controller is replaced by the same Pi, even on a late ALLOW", async () => {
     const f = fixture();
     f.configure();
     const outcome = f.run();
+    const done = vi.fn();
+    void outcome.then(done);
     await flush();
     const old = f.requests("policy.evaluate")[0];
     f.channel.onControlAttached();
     f.configure(undefined, "replacement");
     await flush();
     f.reply(old, { verdict: "ALLOW" });
+    await flush();
+    expect(done).not.toHaveBeenCalled();
+    const again = f.requests("policy.evaluate").at(-1);
+    expect(again.bindingId).toBe("replacement");
+    f.reply(again, { verdict: "DENY", reason: "Denied under the new binding" });
     await expect(outcome).resolves.toMatchObject({
       block: true,
-      terminate: true,
-      reason: "Bridge binding changed during tool authorization",
+      reason: "Denied under the new binding",
     });
-    expect(f.requests("policy.evaluate")).toHaveLength(1);
+    expect(f.requests("policy.evaluate")).toHaveLength(2);
   });
 
   it.each(["input", "name", "id"])(
