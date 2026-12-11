@@ -14,6 +14,10 @@ import { parse } from "../http.js";
 import type { Store } from "../store.js";
 import { canReachSession } from "./reach.js";
 
+/** Messages one session may send the session it started, or its starter, per window. */
+export const FAMILY_PAIR_MESSAGES = 6;
+export const FAMILY_PAIR_WINDOW_MS = 10 * 60_000;
+
 export const MESSAGE_HOLD_MS = 10 * 60_000;
 export const INBOX_PAGE_BYTES = 120 * 1024;
 const DELIVERY_BATCH = 20;
@@ -241,14 +245,37 @@ export class MessageService {
       if (causal && parent && causal.chainId !== parent.chainId) {
         throw new PiFiError("conflict", "A reply cannot substitute another causal message chain.");
       }
-      const depth = Math.max(causal?.depth ?? -1, parent?.depth ?? -1, context.depth ?? -1) + 1;
-      if (depth > 4) {
+      const chained = Math.max(causal?.depth ?? -1, parent?.depth ?? -1, context.depth ?? -1) + 1;
+      // A session and the one that started it (either way) can always talk: returned replies
+      // continue their chain, so the chain limit would cut a family off from itself. A pair
+      // rate bounds a loop between them instead; unrelated sessions keep the chain limit.
+      const family =
+        (target.startedBy?.kind === "session" && target.startedBy.sessionId === caller.id) ||
+        (caller.startedBy?.kind === "session" && caller.startedBy.sessionId === target.id);
+      if (chained > 4 && !family) {
         throw new PiFiError(
           "invalid_request",
           "Reply limit reached. Wait for human input before continuing this exchange.",
         );
       }
+      const depth = Math.min(chained, 4);
       const now = this.store.now();
+      if (family) {
+        const recent = this.store.st
+          .get(`SELECT COUNT(*) AS n FROM agent_messages WHERE kind = 'message'
+            AND sender_session_id = ? AND recipient_session_id = ? AND created_at > ?`)
+          .get(
+            caller.id,
+            target.id,
+            new Date(now.getTime() - FAMILY_PAIR_WINDOW_MS).toISOString(),
+          ) as { n: number };
+        if (recent.n >= FAMILY_PAIR_MESSAGES) {
+          throw new PiFiError(
+            "rate_limited",
+            `At most ${FAMILY_PAIR_MESSAGES} messages to this session per ${FAMILY_PAIR_WINDOW_MS / 60_000} minutes. Wait for its reply, or for the user.`,
+          );
+        }
+      }
       const count = this.store.st
         .get(`SELECT COUNT(*) AS n FROM agent_messages WHERE kind = 'message'
           AND sender_session_id = ? AND recipient_session_id = ? AND created_at > ?`)

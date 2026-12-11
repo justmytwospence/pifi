@@ -282,6 +282,33 @@ describe("causal context", () => {
     expect(() => h.send("b", "a", "reply", "missing")).toThrow("addressed to this session");
   });
 
+  it("lets a starter and the session it started keep talking, bounded by a pair rate", () => {
+    const h = setup();
+    h.session("b", { startedBy: { kind: "session", sessionId: "a" } });
+    let message = h.send();
+    for (let i = 0; i < 4; i++) {
+      message = h.send(message.recipientSessionId, message.senderSessionId, "reply", message.id);
+    }
+    expect(message.depth).toBe(4);
+    // Past the chain limit, still delivered (recorded at the cap).
+    const past = h.send("b", "a", "reply", message.id);
+    expect(past.depth).toBe(4);
+    // a has sent 3 so far in this window; three more reach the pair rate.
+    for (let i = 0; i < 3; i++) h.send("a", "b", "more");
+    expect(() => h.send("a", "b", "too many")).toThrow("At most 6 messages to this session");
+    h.advance(10 * 60_000 + 1);
+    expect(h.send("a", "b", "later").id).toBeTruthy();
+    // Unrelated sessions keep the chain limit.
+    h.session("c");
+    let chain = h.send("a", "c");
+    for (let i = 0; i < 4; i++) {
+      chain = h.send(chain.recipientSessionId, chain.senderSessionId, "reply", chain.id);
+    }
+    expect(() =>
+      h.send(chain.recipientSessionId, chain.senderSessionId, "reply", chain.id),
+    ).toThrow("Reply limit reached");
+  });
+
   it("rejects a depth-four causal reply to a depth-zero ancestor without writes or quota", () => {
     const h = setup();
     const root = h.send();
