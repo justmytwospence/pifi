@@ -261,6 +261,13 @@ describe("familyPills", () => {
     expect(familyPills(loop.x!, loop, fam(), att(item("a", "x"))).childNeedsInput).toBeNull();
   });
 
+  it("names a started session without a title", () => {
+    const untitled = byId(ses("boss"), ses("k", { ...startedBy("boss"), title: "" }));
+    expect(
+      familyPills(untitled.boss!, untitled, fam(), att(item("a", "k"))).childNeedsInput,
+    ).toMatchObject({ label: "A started session needs you", title: "A started session" });
+  });
+
   it("ignores resolved items, other reasons, archived children and the session's own items", () => {
     const pills = familyPills(
       sessions.boss!,

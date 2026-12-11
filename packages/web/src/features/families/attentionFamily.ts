@@ -24,6 +24,8 @@ export interface FamilyPills {
 }
 
 const UNKNOWN = "another session";
+/** What a started session without a title is called. */
+const UNTITLED = "A started session";
 
 /**
  * What the session header says about the sessions around this one: whom it waits on, and which
@@ -61,7 +63,7 @@ export function familyPills(
     asking.has(c.id),
   );
   const first = askers[0];
-  const name = (c: Session) => c.title;
+  const name = (c: Session) => c.title || UNTITLED;
   const childNeedsInput: ChildNeedsYouPill | null = first
     ? {
         label: `${name(first)} needs you${askers.length > 1 ? ` +${askers.length - 1}` : ""}`,
