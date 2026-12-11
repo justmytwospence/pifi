@@ -1135,6 +1135,28 @@ describe("network git", () => {
     await vi.waitFor(() => expect(lines(ssh.log)).toContain("term"));
   });
 
+  it("ends at its timeout when a descendant that left the group holds its pipes", async () => {
+    // Like an ssh master that daemonizes (ControlPersist): a new session, stderr kept open.
+    const dir = tempDir();
+    const pidFile = join(dir, "daemon.pid");
+    cleanups.push(() => {
+      try {
+        process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
+      } catch {
+        // already gone
+      }
+    });
+    const daemon = `!perl -MPOSIX -e 'if (fork) { exit 0 } POSIX::setsid(); open(my $f, ">", "${pidFile}"); print $f $$; close($f); sleep 30'`;
+    const started = Date.now();
+    const res = await runGit(dir, ["-c", `alias.detach=${daemon}`, "detach"], {
+      allowFail: true,
+      timeoutMs: 1_000,
+    });
+    expect(Date.now() - started).toBeLessThan(4_000);
+    // git itself finished: its result stands.
+    expect(res.code).toBe(0);
+  });
+
   it("fetches through the repository's own ssh command", async () => {
     // origin is reached over ssh through core.sshCommand (a deploy key, say); the stand-in runs
     // the remote command locally. A branch pushed there only is checked out, not recreated.

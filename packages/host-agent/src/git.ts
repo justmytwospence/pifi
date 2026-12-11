@@ -108,6 +108,8 @@ function runGitBounded(
     let bytes = 0;
     let failure: string | null = null;
     let closed = false;
+    let expired = false;
+    let exited: number | null | undefined;
     let grace: NodeJS.Timeout | undefined;
     const signal = (sig: NodeJS.Signals) => {
       try {
@@ -123,6 +125,21 @@ function runGitBounded(
       grace = setTimeout(() => signal("SIGKILL"), KILL_GRACE_MS);
       grace.unref();
     };
+    const finish = (code: number | null | undefined) => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      // A descendant that left the process group (setsid, a daemonized ssh) can hold the pipes
+      // open long after git exited: stop reading them rather than wait for it.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      const stderr = Buffer.concat(err).toString("utf8");
+      resolvePromise({
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: failure ?? stderr,
+        code: failure === null && typeof code === "number" ? code : -1,
+      });
+    };
     const collect = (into: Buffer[]) => (chunk: Buffer) => {
       bytes += chunk.length;
       if (bytes > MAX_BUFFER) {
@@ -135,22 +152,21 @@ function runGitBounded(
     child.stdout.on("data", collect(out));
     child.stderr.on("data", collect(err));
     const timer = setTimeout(() => {
+      expired = true;
+      // git is done and only its pipes are still held: its result stands.
+      if (exited !== undefined) return finish(exited);
       failure ??= `git ${args[0] ?? ""} timed out after ${timeoutMs} ms`;
       kill();
     }, timeoutMs);
     child.on("error", (e) => {
       failure ??= e.message;
     });
-    child.on("close", (code) => {
-      closed = true;
-      clearTimeout(timer);
-      const stderr = Buffer.concat(err).toString("utf8");
-      resolvePromise({
-        stdout: Buffer.concat(out).toString("utf8"),
-        stderr: failure ?? stderr,
-        code: failure === null && typeof code === "number" ? code : -1,
-      });
+    child.on("exit", (code) => {
+      exited = code;
+      // Past the deadline, git's own exit ends the wait even when its pipes stay open.
+      if (expired) finish(code);
     });
+    child.on("close", (code) => finish(code));
   });
 }
 
