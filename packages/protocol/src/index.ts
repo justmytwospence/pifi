@@ -7,6 +7,7 @@ export * from "./backoff.js";
 export * from "./branches.js";
 export * from "./catalog.js";
 export * from "./client-wire.js";
+export * from "./config-file.js";
 export * from "./contributions.js";
 export * from "./decisions.js";
 export * from "./entities.js";
