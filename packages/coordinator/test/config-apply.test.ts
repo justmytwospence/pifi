@@ -1,7 +1,12 @@
 // @module-tag slow
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_WORKTREE_DIR } from "@pifi/protocol";
+import {
+  connectFixtureCatalog,
+  FakeRepositoryProvider,
+  fixtureRepository,
+} from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { requireService } from "../src/services.js";
@@ -59,14 +64,16 @@ automations:
 async function start(
   yaml: string | null,
   env: Record<string, string | undefined> = {},
-  extra: { pollMs?: number; retryMs?: number } = {},
+  extra: { pollMs?: number; retryMs?: number; provider?: FakeRepositoryProvider } = {},
 ) {
   const dir = tempDir("pifi-config-");
   const file = join(dir, "config");
   mkdirSync(file);
   if (yaml !== null) writeFileSync(join(file, "pifi.yaml"), yaml);
+  const { provider, ...file_ } = extra;
   t = await startCoordinator({
-    configFile: { path: file, serverHash: null, env, pollMs: 0, ...extra },
+    configFile: { path: file, serverHash: null, env, pollMs: 0, ...file_ },
+    ...(provider ? { repositoryProvider: provider } : {}),
   });
   const { store } = t.c;
   store.putProject({
@@ -412,5 +419,54 @@ projects:
     expect(bad).toMatchObject({ ok: false, error: { path: "automations.workdays.profile" } });
     expect(bad.error.message).toContain('no profile named "Nope"');
     expect((await plan("version: 1\nbogus: 1\n")).error.line).toBe(2);
+  });
+
+  it("compares a scope's source as it reads, so a stored one without defaults is unchanged", async () => {
+    const provider = new FakeRepositoryProvider(
+      () => [fixtureRepository("acme", "app")],
+      "github.com",
+      undefined,
+      { syncIssues: () => ({ login: "me", items: [], truncated: false }) },
+    );
+    const f = await start(null, {}, { provider });
+    const catalog = requireService(t!.c.ctx, "catalog");
+    await connectFixtureCatalog(catalog);
+    const c = catalog.status().connections[0]!;
+    f.write(`version: 1
+scopes:
+  gh:
+    source:
+      connection: ${c.kind}:${c.account}
+      owner: acme
+      repositories: null
+`);
+    expect((await f.reload()).state).toBe("ok");
+    const { store } = t!.c;
+    const scope = store.scopes.list().find((x) => x.name === "gh")!;
+    // A source stored before a field existed has no key for it: the file leaves it at its default.
+    const { follow: _follow, ...stored } = scope.source as Record<string, unknown>;
+    store.putScope({ ...scope, source: stored as never });
+    const plan = await t!.admin("POST", "/api/config/plan", {
+      files: [{ file: "pifi.yaml", text: readFileSync(f.file, "utf8") }],
+    });
+    expect(plan.body.changes).toEqual([]);
+  });
+
+  it("reads a stored profile as a new one would, so one from before a field existed is unchanged", async () => {
+    const f = await start("version: 1\nprofiles:\n  Old: {}\n");
+    const { store } = t!.c;
+    store.putProfile({
+      id: "prf_old",
+      name: "Old",
+      provider: null,
+      model: null,
+      thinking: null,
+      projectTrust: "ask",
+      extraArgs: [],
+    });
+    const plan = await t!.admin("POST", "/api/config/plan", {
+      files: [{ file: "pifi.yaml", text: readFileSync(f.file, "utf8") }],
+    });
+    expect(plan.body.changes).toEqual([]);
   });
 });
