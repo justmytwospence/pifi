@@ -419,6 +419,37 @@ describe("grouped notifications", () => {
     expect(afterClick(tray(a))).toBeNull();
   });
 
+  it("a settled member never leads while another still needs you", () => {
+    const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
+    const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);
+    // The newest member (b) settles while you are away: a still waits, so a leads.
+    const settled = settleInFamily("b", [tray(b)], { body: "Done" }, false);
+    expect(settled).toMatchObject({
+      action: "replace",
+      close: ["b"],
+      note: {
+        options: {
+          tag: "a",
+          body: "2 sessions \u00b7 2 updates\nShop \u00b7 a: Needs input: a",
+          data: { url: "/code/a" },
+        },
+      },
+    });
+    if (settled?.action !== "replace") throw new Error("expected a replacement");
+    expect(settled.note.options.data).not.toHaveProperty("resolved");
+    // Once a settles too, the newest leads again.
+    const both = settleInFamily(
+      "a",
+      [{ title: "t", body: "x", tag: "a", data: settled.note.options.data }],
+      {},
+      false,
+    );
+    expect(both).toMatchObject({
+      close: ["a"],
+      note: { options: { tag: "b", data: { url: "/code/b", resolved: true } } },
+    });
+  });
+
   it("once every member is settled the collapsed notification is flagged resolved", () => {
     const a = groupedShow(show("a", { ...family, timestamp: 1 }), []);
     const b = groupedShow(show("b", { ...family, timestamp: 2 }), [tray(a)]);

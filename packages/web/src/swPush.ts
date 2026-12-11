@@ -262,8 +262,8 @@ export interface FamilyNote {
 /**
  * The one notification for a family. A single member is shown as itself (with the family in its
  * data so later ones find it). Several collapse: the family's title, how many sessions and updates,
- * and the newest member's text; its tag is the newest member's, and a click opens the newest.
- * `members` run oldest to newest.
+ * and the newest member's text; its tag is the newest member's, and a click opens the newest. The
+ * newest means the newest that still needs you, while any does. `members` run oldest to newest.
  */
 export function composeFamily(
   group: string,
@@ -273,7 +273,9 @@ export function composeFamily(
   renotify: boolean,
 ): FamilyNote {
   const kept = members.slice(-MAX_MEMBERS);
-  const last = kept[kept.length - 1] as FamilyMember;
+  // The newest member that still needs you leads (its text, tag and link); the newest of all only
+  // once every member is settled.
+  const last = kept.findLast((m) => !m.resolved) ?? (kept[kept.length - 1] as FamilyMember);
   const settled = kept.every((m) => m.resolved);
   const common = {
     group,
