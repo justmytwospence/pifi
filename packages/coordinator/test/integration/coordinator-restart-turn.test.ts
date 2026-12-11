@@ -119,13 +119,26 @@ describe("coordinator restart mid-turn", { timeout: 180_000 }, () => {
 
     await waitFor(() => existsSync(marker), "second bash ran after the deploy", 90_000).catch(
       (error: Error) => {
-        // Say what the turn did instead: the tool results and how the run ended.
-        const file = env.session(session.id).nativeHandle!.sessionFile!;
-        const ends = readFileSync(file, "utf8")
+        // Say what the turn did instead: the session's bridge state, what the model was asked,
+        // what the host was told, and the transcript.
+        const s = env.session(session.id);
+        const lines = readFileSync(s.nativeHandle!.sessionFile!, "utf8")
           .split("\n")
-          .filter((line) => line.includes('"toolResult"') || line.includes('"stopReason"'))
-          .map((line) => line.slice(0, 400));
-        throw new Error(`${error.message}\n${ends.join("\n")}`);
+          .map((line) => line.slice(0, 300));
+        const asked = (env.mock?.requests ?? []).map(
+          (r) => `${r.lastRole}|${r.lastToolName ?? ""}|${String(r.lastText ?? "").slice(0, 60)}`,
+        );
+        const told = env.hostCommands.map((c) => c.type).slice(-40);
+        throw new Error(
+          [
+            error.message,
+            `SESSION ${JSON.stringify({ runtime: s.runtime, bridge: s.bridge })}`,
+            `MODEL REQUESTS ${JSON.stringify(asked)}`,
+            `HOST COMMANDS ${JSON.stringify(told)}`,
+            "TRANSCRIPT",
+            ...lines,
+          ].join("\n"),
+        );
       },
     );
     await env.waitSession(session.id, (s) => s.runtime === "idle", "turn settled", 60_000);
