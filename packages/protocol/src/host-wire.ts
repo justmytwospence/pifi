@@ -184,6 +184,8 @@ export const HostCommand = z.discriminatedUnion("type", [
       .optional(),
     redirectUrl: z.string().max(4096).optional(),
   }),
+  /** `hostQueueActivity.v1`: live, read-only host queue snapshot, without arguments. */
+  z.strictObject({ type: z.literal("host.activity") }),
   /** `providerSignIn.v1`: Pi's model providers and their sign-in status on this host. */
   z.object({ type: z.literal("host.providers") }),
   /** `providerSignIn.v1`: Pi's provider login in a helper process, driven step by step. */

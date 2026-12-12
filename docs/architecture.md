@@ -61,10 +61,16 @@ For the core, module, plugin and adapter boundary and feature checklist, see [th
 ## Reliability rules
 
 - **Ordered, durable events.** Hosts write each event to a local outbox before sending it and resend unacknowledged events after reconnecting. The coordinator assigns one global sequence number; clients reconnect with a cursor and get the missed events or a snapshot. Streaming text is sent live but not stored.
-- **Commands run once.** Every command carries an ID, and hosts store receipts, so a resent command returns the stored result. A task launch is recorded before it is sent and carries a dispatch key the host remembers, so a lost reply or a restart never starts work twice. An uncertain launch is reconciled with its host, never moved to another host.
+- **Durable commands run once.** Commands carry an ID, and hosts store write receipts, so a resend returns the stored result. A task launch is recorded before it is sent and carries a dispatch key the host remembers, so a lost reply or a restart never starts work twice. An uncertain launch is reconciled with its host, never moved to another host.
 - **Control is versioned.** Taking over a run increments its control revision; hosts reject automated commands that carry an older revision.
 - **Interactions are answered once.** An answer must match the interaction's ID and revision; a second answer gets the first one's result.
 - **Nothing is replayed after a crash.** An interrupted session keeps its Pi conversation and waits for you to resume it.
+
+## Live host activity
+
+An optional local producer owns host activity and scheduling, scoped to one OS user and machine. Its only input to PiFi is a strict v1 display snapshot: `~/.cache/pi-host-activity/v1/<hostname hash>/current.json`, with at most 256 rows and 256 KiB. The host agent validates the private directory and file, schema and freshness on demand, without loading a plugin or inspecting sessions or processes. A fresh empty snapshot is distinct from a missing, invalid or stale one. The host advertises `hostQueueActivity.v1`, distinct from existing input-idle reporting (`hostActivity.v1`).
+
+The authenticated owner device asks the coordinator to read one connected host, independent of sessions and without merging hosts. The receipt is bound to that socket and neither saved nor retried on reconnect. The host checks freshness and reports the sample's age. The coordinator and browser conservatively age it by elapsed time, so clock differences between devices do not invalidate a fresh sample. Activity is not an outbox or sync event, a session payload, or part of the transcript or agent API. PiFi does not persist it. Without a producer or a supporting host, the live view is unavailable; previous clients continue to use the same session data and controls. See [the authorization boundary](auth.md#reading-the-host-queue).
 
 ## Orchestration and external services
 

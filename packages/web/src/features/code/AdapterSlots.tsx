@@ -22,7 +22,7 @@ import {
   SquareTerminal,
   Zap,
 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Sheet } from "../../components/ui/Overlay";
 import { Popover, type PopoverTriggerProps } from "../../components/ui/Popover";
 import { Spinner } from "../../components/ui/Spinner";
@@ -30,6 +30,7 @@ import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../sync/api";
 import { useContributions, useSyncStore } from "../../sync/store";
+import { HostActivityContent } from "../host-activity/HostActivity";
 import { AdapterPanel, isAdapterViewStale } from "./AdapterPanel";
 import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
@@ -321,22 +322,70 @@ function DetailSurface({
   trigger: (p?: Partial<PopoverTriggerProps>) => React.ReactNode;
 }) {
   const { mobile } = useCodeContext();
+  const [hostViewFor, setHostViewFor] = useState<string>();
+  const identity = JSON.stringify([ctx.session.hostId, ctx.session.nativeHandle?.sessionId]);
+  const hostView = hostViewFor === identity;
+  const canShowHost =
+    panel.contribution?.placement === "composer.tracker" &&
+    trackerRole(panel) === "activity" &&
+    isLive(ctx.session) &&
+    ctx.link === "connected";
+  useEffect(() => {
+    if (!open || !canShowHost || hostViewFor !== identity) setHostViewFor(undefined);
+  }, [open, canShowHost, hostViewFor, identity]);
+  const content =
+    hostView && open && canShowHost ? (
+      <>
+        <button
+          type="button"
+          className="mb-3 text-accent hover:underline"
+          onClick={() => setHostViewFor(undefined)}
+        >
+          Back
+        </button>
+        <HostActivityContent
+          hostId={ctx.session.hostId}
+          nativeSessionId={ctx.session.nativeHandle?.sessionId}
+        />
+      </>
+    ) : (
+      <>
+        <AdapterPanel
+          ctx={ctx}
+          panel={panel}
+          bare
+          hideTitle={mobile}
+          onEffect={() => onOpenChange(false)}
+        />
+        {canShowHost && (
+          <button
+            type="button"
+            className="mt-3 text-accent hover:underline"
+            onClick={() => setHostViewFor(identity)}
+          >
+            Host queue
+          </button>
+        )}
+      </>
+    );
+  const changeOpen = (next: boolean) => {
+    if (!next) setHostViewFor(undefined);
+    onOpenChange(next);
+  };
   if (mobile) {
     return (
       <>
         {trigger({
-          onClick: () => onOpenChange(true),
+          onClick: () => changeOpen(true),
           "aria-haspopup": "dialog",
           "aria-expanded": open,
         })}
-        <Sheet open={open} onClose={() => onOpenChange(false)} title={panel.title}>
-          <AdapterPanel
-            ctx={ctx}
-            panel={panel}
-            bare
-            hideTitle
-            onEffect={() => onOpenChange(false)}
-          />
+        <Sheet
+          open={open}
+          onClose={() => changeOpen(false)}
+          title={hostView ? "Host queue" : panel.title}
+        >
+          {content}
         </Sheet>
       </>
     );
@@ -344,15 +393,15 @@ function DetailSurface({
   return (
     <Popover
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={changeOpen}
       side="top"
       align="start"
-      label={panel.title}
+      label={hostView && open && canShowHost ? "Host queue" : panel.title}
       className="w-[min(28rem,calc(100vw-2rem))]"
       fitViewport
       trigger={(p) => trigger(p)}
     >
-      <AdapterPanel ctx={ctx} panel={panel} bare onEffect={() => onOpenChange(false)} />
+      {content}
     </Popover>
   );
 }

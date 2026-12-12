@@ -1,5 +1,7 @@
 import {
+  HOST_ACTIVITY_TTL_MS,
   type Host,
+  HostActivityResult,
   HostEnrollRequest,
   PiFiError,
   ProviderList,
@@ -43,17 +45,34 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
     return { ...host, adapters: ctx.store.adaptersByHost()[id] ?? [] };
   });
 
-  // Model provider sign-in (`providerSignIn.v1`): Pi's own login, run on the host.
-  const FlowParams = z.object({
-    id: z.string().min(1).max(200),
-    flowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-  });
+  const HostParams = z.object({ id: z.string().min(1).max(200) });
   const liveHost = (id: string) => {
     const host = ctx.store.hosts.require(id);
     if (host.revokedAt) throw new PiFiError("forbidden", "This host was revoked");
     requireConnected(ctx, id);
     return host;
   };
+  app.get("/api/hosts/:id/activity", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const deviceId = deviceOf(req).id;
+    const { id } = parse(HostParams, req.params, "params");
+    liveHost(id);
+    const start = performance.now();
+    const result = await ctx.hostHub.request(id, { type: "host.activity" }, { timeoutMs: 4000 });
+    // A device or host may have been revoked while the read was in flight.
+    const device = ctx.store.devices.get(deviceId);
+    if (!device || device.revokedAt) throw new PiFiError("forbidden", "Device is no longer active");
+    liveHost(id);
+    const parsed = HostActivityResult.safeParse(result);
+    if (!parsed.success) throw new PiFiError("internal", "Invalid host activity response");
+    if (parsed.data.state !== "available") return parsed.data;
+    // Conservatively account for time in transit without comparing clocks on different hosts.
+    const ageMs = parsed.data.ageMs + Math.ceil(performance.now() - start);
+    return ageMs >= HOST_ACTIVITY_TTL_MS ? { state: "stale" } : { ...parsed.data, ageMs };
+  });
+
+  // Model provider sign-in (`providerSignIn.v1`): Pi's own login, run on the host.
+  const FlowParams = HostParams.extend({ flowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
   const providerSignIn = async (
     id: string,
     cmd: Record<string, unknown>,

@@ -10,6 +10,7 @@ import {
   GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
+  HOST_QUEUE_ACTIVITY_FEATURE,
   LEDGER_FEATURE,
   LEDGER_WORK_FEATURE,
   MCP_FEATURE,
@@ -246,6 +247,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         ...(agentSupport ? ["agentRequests.v1", "policies.v1"] : []),
         ADAPTER_CONTRACT_FEATURE,
         ...(reportActivity ? [HOST_ACTIVITY_FEATURE] : []),
+        HOST_QUEUE_ACTIVITY_FEATURE,
         PI_KEYMAP_FEATURE,
         QUEUE_CLEAR_FEATURE,
         MCP_FEATURE,
@@ -269,10 +271,11 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
       protocolVersion: PROTOCOL_VERSION,
     }),
     onTerm: (streamId, msg) => relay.handle(streamId, msg),
-    onCommand: (commandId, command) => {
+    onCommand: (commandId, command, sendReceipt) => {
       // A command still in flight when stop() closes the DB must not crash the process.
-      router.handle(commandId, command).catch((err: unknown) => {
-        if (checkoutCommandType(command)) log.warn({ commandId }, "checkout command aborted");
+      router.handle(commandId, command, sendReceipt).catch((err: unknown) => {
+        if (sendReceipt) log.warn({ commandId }, "host activity read aborted");
+        else if (checkoutCommandType(command)) log.warn({ commandId }, "checkout command aborted");
         else log.warn({ commandId, err: (err as Error)?.message }, "command aborted");
       });
     },

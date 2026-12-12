@@ -16,6 +16,8 @@ export const MCP_FEATURE = "mcp.v1";
 export const MCP_SIGN_IN_FEATURE = "mcpSignIn.v1";
 /** Host feature: the host answers `host.providers` and `host.providerSignIn` (model provider sign-in from PiFi). */
 export const PROVIDER_SIGN_IN_FEATURE = "providerSignIn.v1";
+/** Host feature: the host answers `host.activity`. `hostActivity.v1` already means input idle time. */
+export const HOST_QUEUE_ACTIVITY_FEATURE = "hostQueueActivity.v1";
 /** Host feature: the host runs `session.start` with `role: "overseer"` (the Desk). */
 export const OVERSEER_FEATURE = "overseer.v1";
 

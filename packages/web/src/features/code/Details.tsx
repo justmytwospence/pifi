@@ -43,6 +43,7 @@ import {
 } from "../../sync/store";
 import { IssuePreview } from "../discovery/IssuePreview";
 import type { IssueLocator } from "../discovery/model";
+import { HostActivityButton } from "../host-activity/HostActivity";
 import { runsIn } from "../scopes/where";
 import { protectionLabel } from "../settings/policyLogic";
 import { getSessionIssueWork } from "../workboard/api";
@@ -564,6 +565,16 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
         {ctx.hostName}
         {ctx.link !== "connected" && ` (${ctx.link})`}
         {host?.piVersion && ` · Pi ${host.piVersion}`}
+        {ctx.link === "connected" && (
+          <>
+            {" "}
+            ·{" "}
+            <HostActivityButton
+              hostId={session.hostId}
+              nativeSessionId={session.nativeHandle?.sessionId}
+            />
+          </>
+        )}
       </PropRow>
       {runs && (
         <PropRow compact icon={SquareTerminal} label="Runs in">

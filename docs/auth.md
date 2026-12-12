@@ -111,6 +111,10 @@ In an ordinary browser tab the flow is a direct redirect. Passkeys work directly
 
 A host is a machine running the host agent, which owns the Pi processes, repositories and provider credentials. Hosts connect outbound to the coordinator and authenticate with their own credential in `host.json` (mode 0600, default `~/.config/pifi/host.json`, or `PIFI_HOST_CONFIG`).
 
+### Reading the host queue
+
+Only an active owner device can read `GET /api/hosts/:id/activity`. An enrolled host credential, a session link, or a Pi agent request cannot access it. The coordinator asks only the selected connected, nonrevoked host and checks that the device and host are still active before returning any data. The reply is private and not cacheable. The host must connect to the coordinator over HTTPS or literal loopback; a plain HTTP Docker service name such as `http://pifi:7400` does not support host queue reads. The read-only view can include short project and job labels from other sessions run by the same OS user on that machine; explicit labels are owner-visible, and sanitization is not secret detection. A row's hashed session marker is for highlighting only, never authorization. There is no remote stop, rerun, or log access through this view.
+
 ### Enrolling with a single-use token
 
 1. In **Settings › Hosts › Add host** (or `pifi pair host` on the server) create a host enrollment. It is single use and expires after 30 minutes.

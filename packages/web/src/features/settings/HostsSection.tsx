@@ -29,6 +29,7 @@ import { toast } from "../../components/ui/Toast";
 import { formatRelative, formatTime } from "../../lib/time";
 import { apiPost } from "../../sync/api";
 import { useHosts, useSyncStore } from "../../sync/store";
+import { HostActivityButton } from "../host-activity/HostActivity";
 import { AdapterStatus } from "./AdaptersSection";
 import { CheckoutLocationCard } from "./CheckoutLocationCard";
 import {
@@ -317,6 +318,8 @@ export function HostDetail() {
           lastSeenAt={host.lastSeenAt}
         />
       )}
+
+      {host.connectivity === "connected" && <HostActivityButton hostId={host.id} />}
 
       <Card title="Connectivity and versions">
         <KeyValues

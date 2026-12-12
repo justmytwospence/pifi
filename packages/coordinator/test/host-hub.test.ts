@@ -3,6 +3,8 @@ import {
   AGENT_FRAME_MAX_BYTES,
   type AgentRequestFrame,
   type AgentResultFrame,
+  HOST_ACTIVITY_FEATURE,
+  HOST_QUEUE_ACTIVITY_FEATURE,
   type Interaction,
   LEDGER_FEATURE,
   PiFiError,
@@ -10,7 +12,7 @@ import {
   waitingNotices,
 } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SessionSettled } from "../src/index.js";
+import { createLogger, type SessionSettled } from "../src/index.js";
 import {
   enrollDevice,
   enrollHost,
@@ -149,6 +151,66 @@ describe("host link", () => {
     expect([...t.c.hostHub.negotiatedFeatures(creds.hostId)]).toEqual([]);
     const empty = await connectAgent(t, creds, ["unknown.v1"]);
     expect(empty.inbox.messages[0]).toMatchObject({ type: "welcome", features: [] });
+  });
+
+  it("does not log the content of malformed host frames", async () => {
+    const logs: string[] = [];
+    t = await startCoordinator({
+      logger: createLogger({ level: "warn", destination: { write: (line) => logs.push(line) } }),
+    });
+    const h = await connect(t, await enrollHost(t));
+    h.ws.send('{"type":"receipt","result":"Private job label"broken}');
+    await until(() => logs.some((line) => line.includes("invalid host frame")));
+    const warning = logs.find((line) => line.includes("invalid host frame"))!;
+    expect(warning).not.toContain("Private job label");
+    expect(JSON.parse(warning)).not.toHaveProperty("err");
+  });
+
+  it("fences host-queue receipts to the selected host and original socket, without replay", async () => {
+    t = await startCoordinator({ schedulerTickMs: 0, dispatcher: { tickMs: 0 } });
+    const creds = await enrollHost(t);
+    const old = await connectAgent(t, creds, [HOST_QUEUE_ACTIVITY_FEATURE]);
+    const other = await connectAgent(t, await enrollHost(t), [HOST_QUEUE_ACTIVITY_FEATURE]);
+    old.handler = () => NO_REPLY;
+    expect(old.inbox.messages[0]).toMatchObject({ features: [HOST_QUEUE_ACTIVITY_FEATURE] });
+
+    const command = { type: "host.activity" } as const;
+    const result = { state: "unavailable" };
+    const first = t.c.hostHub.request(creds.hostId, command);
+    const { commandId } = await old.waitForCommand("host.activity");
+    const receipt = {
+      type: "receipt",
+      receipt: { commandId, ok: true, result: { state: "stale" } },
+    };
+    other.sendRaw(receipt);
+    // A pong orders the unrelated host's spoofed receipt before the proper reply.
+    await new Promise<void>((resolve) => {
+      other.ws.once("pong", () => resolve());
+      other.ws.ping();
+    });
+    old.sendRaw({ ...receipt, receipt: { commandId, ok: true, result } });
+    await expect(first).resolves.toEqual(result);
+
+    const lost = expect(t.c.hostHub.request(creds.hostId, command)).rejects.toMatchObject({
+      code: "host_unreachable",
+    });
+    await until(() => old.commands.length === 2);
+    const replacement = await connectAgent(t, creds, [HOST_QUEUE_ACTIVITY_FEATURE]);
+    await lost;
+    await new Promise<void>((resolve) => {
+      replacement.ws.once("pong", () => resolve());
+      replacement.ws.ping();
+    });
+    expect(replacement.commands).toEqual([]);
+    replacement.handler = () => result;
+    await expect(t.c.hostHub.request(creds.hostId, command)).resolves.toEqual(result);
+
+    const idleOnly = await connectAgent(t, creds, [HOST_ACTIVITY_FEATURE]);
+    expect(idleOnly.inbox.messages[0]).toMatchObject({ features: [HOST_ACTIVITY_FEATURE] });
+    await expect(t.c.hostHub.request(creds.hostId, command)).rejects.toMatchObject({
+      code: "unsupported_capability",
+    });
+    expect(idleOnly.commands).toEqual([]);
   });
 
   it("negotiates ledger work separately from base accounting", async () => {
@@ -344,6 +406,7 @@ describe("host link", () => {
     t.c.hostHub.setAgentHandler(handler);
     for (const [id, overrides] of [
       ["unknown", { method: "unknown.method" }],
+      ["no_host_activity", { method: "host.activity", args: { hostId: creds.hostId } }],
       ["invalid", { sessionId: "" }],
       ["missing_tool", { method: "task.create" }],
       ["oversized", { args: "é".repeat(AGENT_FRAME_MAX_BYTES / 2) }],

@@ -15,6 +15,7 @@ import {
   GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
+  HOST_QUEUE_ACTIVITY_FEATURE,
   HostAgentRequestFrame,
   type HostEvent,
   type HostEventType,
@@ -112,7 +113,12 @@ export interface CoordinatorLinkOptions {
   credential: string;
   /** Hello payload, evaluated on every connect. */
   hello: () => HelloInfo;
-  onCommand: (commandId: string, command: unknown) => void;
+  /** An override sends an ephemeral receipt only on the command's original socket. */
+  onCommand: (
+    commandId: string,
+    command: unknown,
+    sendReceipt?: (receipt: Receipt) => void,
+  ) => void;
   /** Terminal relay frames from the coordinator. */
   onTerm?: (streamId: string, msg: TermCoordinatorMsg) => void;
   log: Logger;
@@ -157,7 +163,7 @@ export function hostSocketUrl(coordinatorUrl: string): string {
   return u.toString();
 }
 
-function allowsCloneGrant(coordinatorUrl: string): boolean {
+function allowsPrivateCommand(coordinatorUrl: string): boolean {
   const parsed = new URL(coordinatorUrl);
   if (parsed.protocol === "https:") return true;
   if (parsed.protocol !== "http:") return false;
@@ -474,6 +480,7 @@ export class CoordinatorLink {
           (f) =>
             f === ADAPTER_CONTRACT_FEATURE ||
             f === HOST_ACTIVITY_FEATURE ||
+            (f === HOST_QUEUE_ACTIVITY_FEATURE && allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === PI_KEYMAP_FEATURE ||
             f === LEDGER_FEATURE ||
             f === LEDGER_WORK_FEATURE ||
@@ -583,7 +590,7 @@ export class CoordinatorLink {
         });
         return;
       }
-      if (checkout === "checkout.provision" && !allowsCloneGrant(this.opts.coordinatorUrl)) {
+      if (checkout === "checkout.provision" && !allowsPrivateCommand(this.opts.coordinatorUrl)) {
         this.sendReceipt({
           commandId,
           ok: false,
@@ -595,10 +602,35 @@ export class CoordinatorLink {
         return;
       }
     }
+    const activity = (command as { type?: unknown } | null)?.type === "host.activity";
     try {
-      this.opts.onCommand(commandId, command);
+      if (activity) {
+        const socket = this.ws;
+        if (!this.ready || !socket) return;
+        if (
+          !allowsPrivateCommand(this.opts.coordinatorUrl) ||
+          !this.features.has(HOST_QUEUE_ACTIVITY_FEATURE)
+        ) {
+          this.sendReceipt({
+            commandId,
+            ok: false,
+            error: {
+              code: "unsupported_capability",
+              message: "Host queue activity was not negotiated",
+            },
+          });
+          return;
+        }
+        // A read on the old link must never publish its receipt on a replacement link.
+        this.opts.onCommand(commandId, command, (receipt) => {
+          if (this.ws === socket) this.sendReceipt(receipt);
+        });
+      } else {
+        this.opts.onCommand(commandId, command);
+      }
     } catch (err) {
-      if (checkout) this.opts.log.error("checkout command dispatch failed");
+      if (activity) this.opts.log.error("host activity command dispatch failed");
+      else if (checkout) this.opts.log.error("checkout command dispatch failed");
       else this.opts.log.error({ err: (err as Error).message }, "command dispatch failed");
     }
   }

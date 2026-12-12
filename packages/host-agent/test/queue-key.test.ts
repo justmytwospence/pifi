@@ -115,6 +115,7 @@ describe("read-only and checkout lanes", () => {
         checkout: { commonDir: "/r/.git", root: "/r" },
         file: "tool-gate.json",
       },
+      { type: "host.activity" },
       { type: "host.providers" },
     ];
     expect(new Set(reads.map((c) => c.type))).toEqual(READ_ONLY_COMMANDS);

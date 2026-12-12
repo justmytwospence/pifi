@@ -276,6 +276,8 @@ The Status Footer colours items from these fields, with no extra contract (an ex
 
 **Priority.** Trackers of every role and `composer.pill`s share that row, ordered by each contribution's `order` first, like a nice value: lower comes first, the default is `0`, and the range is -1000 to 1000. On a phone the row scrolls, so what comes first is what shows without a swipe. Each contribution carries its own `order`, so one adapter can put its main state up front and its detail at the end. Items with the same `order` keep the default arrangement: controls, then work trackers with the most urgent `status` first (`error`, `running`, `attention`, `idle`, `ok`), then metrics, then pills, then by adapter and contribution ID. `order` is not new to the contract and needs no feature check: an older web app groups the row by kind and applies it within each kind.
 
+The web app can offer **Host queue** in the details of a live activity tracker. Opening it explicitly reads the selected host using the [owner-device host activity route](auth.md#reading-the-host-queue), not the adapter. The producer's optional display snapshot is not a tracker payload: keep tracker details, stop and output actions, and durable entries scoped to the owning session. Never put other sessions' job labels in adapter state, status, tool results or entries. Without an adapter, the host view is still available from host settings on supporting clients; without a producer, session-local presentation works as before. Older clients keep showing the existing tracker and its session-local details.
+
 ### Logs, action effects and quiet chips (`adapter.ui.v3`)
 
 Check `supports(ctx, "adapter.ui.v3")` first; a host or client without it never sees these.

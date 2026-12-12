@@ -49,6 +49,7 @@ export default defineConfig({
         "shared.spec.ts",
         "adapter-development.spec.ts",
         "adapter-slots.spec.ts",
+        "host-activity.spec.ts",
         "github-pr.spec.ts",
         "phase-three.spec.ts",
         "keyboard-layers.spec.ts",

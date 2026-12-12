@@ -7,9 +7,11 @@ import {
   type AgentRequestFrame,
   CHECKOUT_PROVISION_FEATURE,
   HOST_ACTIVITY_FEATURE,
+  HOST_QUEUE_ACTIVITY_FEATURE,
   type HostToCoordinator,
   MEDIA_FEATURE,
   PI_KEYMAP_FEATURE,
+  type Receipt,
 } from "@pifi/protocol";
 import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -67,6 +69,7 @@ describe("coordinator link", () => {
     expect(typeof hello.agentVersion).toBe("string");
     expect(typeof hello.piCompatible).toBe("boolean");
     expect(hello.features).toContain(CHECKOUT_PROVISION_FEATURE);
+    expect(hello.features).toContain(HOST_QUEUE_ACTIVITY_FEATURE);
     expect(hello.features).toContain(MEDIA_FEATURE);
     await h.coord.waitEvent((e) => e.type === "adapters.updated", 5000, "adapters.updated");
     const adapters = h.coord.eventsOf("adapters.updated").at(-1)!.data as {
@@ -198,11 +201,13 @@ describe("agent request transport", () => {
   let link: CoordinatorLink;
   let frames: HostToCoordinator[];
   let connections: number;
+  let linkFeatures: string[] | undefined;
   const onCommand = vi.fn();
 
   beforeEach(async () => {
     frames = [];
     connections = 0;
+    linkFeatures = undefined;
     onCommand.mockReset();
     db = new HostDb(":memory:");
     db.migrate();
@@ -226,6 +231,7 @@ describe("agent request transport", () => {
         platform: "darwin",
         capabilities: null,
         protocolVersion: 1,
+        ...(linkFeatures ? { features: linkFeatures } : {}),
       }),
       onCommand,
       log: silentLogger(),
@@ -387,6 +393,72 @@ describe("agent request transport", () => {
     expect(link.sendActivity(5)).toBe(true);
     await waitFor(() => frames.some((f) => f.type === "activity"));
     expect(frames.find((f) => f.type === "activity")).toEqual({ type: "activity", idleMs: 5 });
+  });
+
+  it("refuses private queue reads over insecure hostnames even with forged negotiation", async () => {
+    linkFeatures = [HOST_QUEUE_ACTIVITY_FEATURE];
+    // The socket remains on loopback, but the configured authority is insecure.
+    Object.defineProperty(link, "url", { value: link.url });
+    (link as unknown as { opts: { coordinatorUrl: string } }).opts.coordinatorUrl =
+      "http://pifi:7400";
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 2);
+    expect(frames.filter((f) => f.type === "hello").at(-1).features).not.toContain(
+      HOST_QUEUE_ACTIVITY_FEATURE,
+    );
+    await welcome([HOST_QUEUE_ACTIVITY_FEATURE]);
+    // Simulate forged negotiation to exercise the dispatch-time check independently.
+    (link as unknown as { features: Set<string> }).features.add(HOST_QUEUE_ACTIVITY_FEATURE);
+    socket.send(
+      JSON.stringify({ type: "command", commandId: "private", command: { type: "host.activity" } }),
+    );
+    await waitFor(() =>
+      frames.some((f) => f.type === "receipt" && f.receipt.commandId === "private"),
+    );
+    expect(
+      frames.find((f) => f.type === "receipt" && f.receipt.commandId === "private").receipt,
+    ).toMatchObject({ ok: false, error: { code: "unsupported_capability" } });
+    expect(onCommand).not.toHaveBeenCalled();
+  });
+
+  it("answers negotiated host queue reads only on the command's original socket", async () => {
+    const command = { type: "host.activity" };
+    const ask = (commandId: string) =>
+      socket.send(JSON.stringify({ type: "command", commandId, command }));
+    const receipts = () => frames.filter((f) => f.type === "receipt").map((f) => f.receipt);
+    const answer = (commandId: string): Receipt => ({
+      commandId,
+      ok: true,
+      result: { state: "unavailable" },
+    });
+    await welcome([HOST_QUEUE_ACTIVITY_FEATURE]); // not in the agent's hello yet
+    ask("unnegotiated");
+    await waitFor(() => receipts().length === 1);
+    expect(receipts()[0]).toMatchObject({ error: { code: "unsupported_capability" } });
+    expect(onCommand).not.toHaveBeenCalled();
+
+    linkFeatures = [HOST_QUEUE_ACTIVITY_FEATURE];
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 2);
+    await welcome([HOST_QUEUE_ACTIVITY_FEATURE]);
+    ask("old");
+    await waitFor(() => onCommand.mock.calls.length === 1);
+    const oldReceipt: (receipt: Receipt) => void = onCommand.mock.calls[0]![2];
+
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 3);
+    await welcome([HOST_QUEUE_ACTIVITY_FEATURE]);
+    oldReceipt(answer("old"));
+    ask("current");
+    await waitFor(() => onCommand.mock.calls.length === 2);
+    const currentReceipt: (receipt: Receipt) => void = onCommand.mock.calls[1]![2];
+    currentReceipt(answer("current"));
+    await waitFor(() => receipts().some((r) => r.commandId === "current"));
+    expect(receipts().map((r) => r.commandId)).toEqual(["unnegotiated", "current"]);
+    expect(link.lastHostSeq()).toBe(0);
   });
 
   it("sends the Pi keymap only after the coordinator accepts piKeymap.v1", async () => {

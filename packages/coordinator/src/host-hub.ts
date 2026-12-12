@@ -16,6 +16,7 @@ import {
   GIT_GRAPH_FEATURE,
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
+  HOST_QUEUE_ACTIVITY_FEATURE,
   type Host,
   HostAgentRequestFrame,
   HostCommand,
@@ -94,6 +95,8 @@ interface Pending {
   hostId: string;
   frame: string;
   command: HostCommand;
+  /** An ephemeral read can only be sent and answered on the socket it started on. */
+  activitySocket?: WebSocket;
   beforeSend?: BeforeSend;
   deferred: boolean;
   sent: boolean;
@@ -360,8 +363,8 @@ export class HostHub {
   /**
    * Send a command and resolve with its receipt (ok or error). Rejects `host_unreachable` when
    * the host is not connected and `timeout` after `timeoutMs`. Commands still awaiting a receipt
-   * are normally re-sent with the same commandId when the host reconnects. A checkout
-   * provision carries a live grant and is always single-send.
+   * are normally re-sent with the same commandId when the host reconnects. Checkout grants
+   * and live activity reads are single-send and tied to the current connection.
    */
   send(
     hostId: string,
@@ -374,6 +377,7 @@ export class HostHub {
     } = {},
   ): Promise<Receipt> {
     const provision = command.type === "checkout.provision";
+    const activity = command.type === "host.activity";
     const validated = HostCommand.safeParse(command);
     if (!validated.success) {
       return Promise.reject(
@@ -411,9 +415,14 @@ export class HostHub {
         ),
       );
     }
-    if (provision && opts.commandId !== undefined) {
+    if ((provision || activity) && opts.commandId !== undefined) {
       return Promise.reject(
-        new PiFiError("invalid_request", "Checkout provision requires a fresh command ID"),
+        new PiFiError(
+          "invalid_request",
+          provision
+            ? "Checkout provision requires a fresh command ID"
+            : "Host activity requires a fresh command ID",
+        ),
       );
     }
     const commandId = opts.commandId ?? newId("cmd");
@@ -458,6 +467,7 @@ export class HostHub {
         hostId,
         frame,
         command: parsed,
+        ...(activity ? { activitySocket: conn.socket } : {}),
         beforeSend: opts.beforeSend,
         deferred: false,
         sent: false,
@@ -483,7 +493,11 @@ export class HostHub {
 
   private sendPending(commandId: string, pending: Pending, socket: WebSocket): void {
     // A reconnect snapshot or commit callback may outlive a timeout/withdrawal/receipt.
-    if (this.pending.get(commandId) !== pending || !this.isCurrentSocket(pending.hostId, socket))
+    if (
+      this.pending.get(commandId) !== pending ||
+      (pending.activitySocket && (pending.activitySocket !== socket || pending.sent)) ||
+      !this.isCurrentSocket(pending.hostId, socket)
+    )
       return;
     // A guard may commit store writes: do not recursively pump this frame from those writes.
     pending.deferred = false;
@@ -554,6 +568,7 @@ export class HostHub {
     if (command.type === "session.clearQueue") return conn.queueClear;
     if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
+    if (command.type === "host.activity") return conn.features.has(HOST_QUEUE_ACTIVITY_FEATURE);
     if (command.type === "host.providers" || command.type === "host.providerSignIn")
       return conn.providerSignIn;
     if (command.type === "session.start" && command.role === "overseer" && !conn.overseer)
@@ -615,6 +630,8 @@ export class HostHub {
   ): Promise<T> {
     const r = await this.send(hostId, command, opts);
     if (r.ok) return r.result as T;
+    if (command.type === "host.activity")
+      throw new PiFiError("internal", "Invalid host activity response");
     throw new PiFiError(r.error.code, r.error.message, r.error.details);
   }
 
@@ -643,8 +660,9 @@ export class HostHub {
           return;
         }
         frame = HostToCoordinator.parse(json);
-      } catch (err) {
-        this.log.warn({ err, hostId }, "invalid host frame");
+      } catch {
+        // Parse errors can quote private labels, credentials or other frame content.
+        this.log.warn({ hostId }, "invalid host frame");
         if (!hostId) {
           this.reject(socket, "invalid_request", "Expected hello");
         } else {
@@ -728,6 +746,7 @@ export class HostHub {
         ...this.availableAgentFeatures,
         ADAPTER_CONTRACT_FEATURE,
         HOST_ACTIVITY_FEATURE,
+        HOST_QUEUE_ACTIVITY_FEATURE,
         PI_KEYMAP_FEATURE,
         LEDGER_FEATURE,
         LEDGER_WORK_FEATURE,
@@ -735,7 +754,7 @@ export class HostHub {
     );
     if (!features.has(LEDGER_FEATURE)) features.delete(LEDGER_WORK_FEATURE);
     const checkoutProvision = hello.features?.includes(CHECKOUT_PROVISION_FEATURE) === true;
-    // A clone grant or unresolved external merge must not be replayed, even on replacement.
+    // A clone grant or activity read must not be replayed, even on replacement.
     this.rejectConnectionBoundCommands(hostId);
     this.conns.set(hostId, {
       socket,
@@ -855,6 +874,7 @@ export class HostHub {
       case "receipt": {
         const p = this.pending.get(frame.receipt.commandId);
         if (!p || p.hostId !== hostId) return;
+        if (p.activitySocket && (p.activitySocket !== socket || !p.sent)) return;
         clearTimeout(p.timer);
         this.pending.delete(frame.receipt.commandId);
         p.resolve(frame.receipt);
@@ -1018,9 +1038,15 @@ export class HostHub {
   private rejectConnectionBoundCommands(hostId: string): void {
     for (const [id, pending] of this.pending) {
       if (pending.hostId !== hostId) continue;
-      if (pending.command.type !== "checkout.provision") continue;
+      if (pending.command.type !== "checkout.provision" && !pending.activitySocket) continue;
       clearTimeout(pending.timer);
       this.pending.delete(id);
+      if (pending.activitySocket) {
+        pending.reject(
+          new PiFiError("host_unreachable", "Host connection changed during the activity read"),
+        );
+        continue;
+      }
       pending.reject(
         pending.sent
           ? uncertainCheckout("host_unreachable")

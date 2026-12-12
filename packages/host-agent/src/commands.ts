@@ -31,6 +31,7 @@ import {
   restoreBranch,
   worktreeStatus,
 } from "./git.js";
+import { readHostActivity } from "./host-activity.js";
 import type { Logger } from "./logger.js";
 import type { HostMediaStore } from "./media.js";
 import type { MessageDeliveryWorker } from "./message-delivery.js";
@@ -84,6 +85,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "session.classifyPolicySample",
   "session.importable",
   "session.readNative",
+  "host.activity",
   "host.providers",
   "checkout.inspect",
   "checkout.preview",
@@ -128,6 +130,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "session.export",
   "session.importable",
   "session.readNative",
+  "host.activity",
   "host.providers",
   "checkout.inspect",
   "checkout.preview",
@@ -146,8 +149,9 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "projectSettings.read",
 ]);
 
-/** Reads whose receipts are not stored: large, and answered again when asked again. */
+/** Reads whose receipts are large or ephemeral, answered again when asked again. */
 const UNSTORED_RECEIPTS = new Set<HostCommandType>([
+  "host.activity",
   "media.read",
   "projectSettings.watch",
   "projectSettings.read",
@@ -292,10 +296,11 @@ export class CommandRouter {
     });
   }
 
-  handle(commandId: string, raw: unknown): Promise<Receipt> {
+  handle(commandId: string, raw: unknown, sendReceipt = this.opts.sendReceipt): Promise<Receipt> {
     const parsed = HostCommand.safeParse(raw);
     const command = parsed.success ? parsed.data : null;
     const checkoutType = checkoutCommandType(raw);
+    const activity = (raw as { type?: unknown } | null)?.type === "host.activity";
     const observed =
       command?.type === "checkout.provision"
         ? { ...command, grant: { ...command.grant, token: "[redacted]" } }
@@ -323,17 +328,17 @@ export class CommandRouter {
       }
     }
 
-    const stored = this.storedReceipt(commandId);
+    const stored = activity ? undefined : this.storedReceipt(commandId);
     if (stored) {
       entry.outcome = "duplicate";
-      this.deliver(stored, observed);
+      this.deliver(stored, observed, sendReceipt);
       return Promise.resolve(stored);
     }
-    const running = this.inflight.get(commandId);
+    const running = activity ? undefined : this.inflight.get(commandId);
     if (running) {
       entry.outcome = "duplicate";
       return running.then((r) => {
-        this.deliver(r, observed);
+        this.deliver(r, observed, sendReceipt);
         return r;
       });
     }
@@ -346,9 +351,11 @@ export class CommandRouter {
           ok: false,
           error: {
             code: "invalid_request",
-            message: checkoutType
-              ? "Invalid checkout command."
-              : `Invalid command: ${parsed.error?.message.slice(0, 500)}`,
+            message: activity
+              ? "Invalid host activity command."
+              : checkoutType
+                ? "Invalid checkout command."
+                : `Invalid command: ${parsed.error?.message.slice(0, 500)}`,
           },
         };
       } else {
@@ -379,7 +386,7 @@ export class CommandRouter {
         }
       }
       entry.outcome = receipt.ok ? "ok" : receipt.error.code;
-      if (!(command && UNSTORED_RECEIPTS.has(command.type))) {
+      if (command ? !UNSTORED_RECEIPTS.has(command.type) : !activity) {
         this.opts.db.tx(() =>
           this.opts.db.run(
             "INSERT OR REPLACE INTO receipts (command_id, json, created_at) VALUES (?, ?, ?)",
@@ -387,10 +394,12 @@ export class CommandRouter {
           ),
         );
       }
-      this.deliver(receipt, observed);
+      this.deliver(receipt, observed, sendReceipt);
       return receipt;
     };
 
+    // Activity has its own bounded, shared I/O and must not occupy general read slots.
+    if (activity) return work();
     const key = command ? queueKey(command) : null;
     let p: Promise<Receipt>;
     if (key === null) {
@@ -432,9 +441,13 @@ export class CommandRouter {
     return this.opts.db.run("DELETE FROM receipts WHERE created_at < ?", [cutoff]).changes;
   }
 
-  private deliver(receipt: Receipt, command: HostCommand | null): void {
+  private deliver(
+    receipt: Receipt,
+    command: HostCommand | null,
+    sendReceipt: CommandRouterOptions["sendReceipt"],
+  ): void {
     if (command && this.opts.testHooks?.dropReceipt?.(receipt.commandId, command)) return;
-    this.opts.sendReceipt(receipt);
+    sendReceipt(receipt);
   }
 
   private requireProjectSettings(): Pick<ProjectSettingsWatcher, "watch" | "read" | "write"> {
@@ -536,6 +549,8 @@ export class CommandRouter {
         return sup.mcpAction(c.sessionId, c.server, c.verb);
       case "session.mcpSignIn":
         return sup.mcpSignIn(c);
+      case "host.activity":
+        return readHostActivity();
       case "host.providers":
         return sup.providers();
       case "host.providerSignIn":
