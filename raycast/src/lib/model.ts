@@ -102,7 +102,7 @@ export function buildSessionRows(sessions: readonly Session[], ctx: SessionConte
       scopeIds: scopes.map((s) => s.id),
       scopeNames: scopes.map((s) => s.name),
       attention: items,
-      needsInput: session.archivedAt === null && (session.runtime === "waiting_input" || items.length > 0),
+      needsInput: session.archivedAt === null && (isWaiting(session) || items.length > 0),
     };
   });
   return rows.sort((a, b) => b.session.lastActivityAt.localeCompare(a.session.lastActivityAt));
@@ -234,14 +234,17 @@ export function buildAttentionRows(items: readonly AttentionItem[], ctx: Attenti
 
   const covered = new Set(open.map((i) => i.sessionId).filter((id): id is string => !!id));
   for (const s of ctx.sessions) {
-    if (s.runtime !== "waiting_input" || s.archivedAt || covered.has(s.id)) continue;
+    if (!isWaiting(s) || s.archivedAt || covered.has(s.id)) continue;
     rows.push({
       item: null,
       session: s,
       task: null,
       ...place(s, null, null),
       title: s.title || s.id,
-      summary: s.runtimeDetail || "Waiting for your input",
+      summary:
+        s.runtime === "waiting_input"
+          ? s.runtimeDetail || "Waiting for your input"
+          : s.terminalWait?.message || "Waiting in the terminal",
       severity: "warning",
       reason: "needs_input",
       createdAt: s.lastActivityAt,
@@ -256,17 +259,22 @@ export function buildAttentionRows(items: readonly AttentionItem[], ctx: Attenti
   );
 }
 
+/** Waiting on you: a question PiFi shows as a card, or a wait in Pi's terminal that has none. */
+export function isWaiting(s: Pick<Session, "runtime" | "terminalWait">): boolean {
+  return s.runtime === "waiting_input" || (isLiveRuntime(s.runtime) && !!s.terminalWait);
+}
+
 /**
  * The menu bar's number: open attention items plus waiting sessions that have none,
  * so a question is not counted twice.
  */
 export function attentionCount(
   items: readonly AttentionItem[],
-  sessions: readonly Pick<Session, "id" | "runtime" | "archivedAt">[],
+  sessions: readonly Pick<Session, "id" | "runtime" | "archivedAt" | "terminalWait">[],
 ): number {
   const open = items.filter((i) => !i.resolvedAt);
   const covered = new Set(open.map((i) => i.sessionId).filter((id): id is string => !!id));
-  const waiting = sessions.filter((s) => s.runtime === "waiting_input" && !s.archivedAt && !covered.has(s.id)).length;
+  const waiting = sessions.filter((s) => isWaiting(s) && !s.archivedAt && !covered.has(s.id)).length;
   return open.length + waiting;
 }
 
