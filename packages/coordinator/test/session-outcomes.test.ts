@@ -32,7 +32,7 @@ afterEach(async () => {
   }
 });
 
-function setup(opts: { checks?: string[]; exits?: number[] } = {}) {
+function setup(opts: { checks?: string[]; exits?: number[]; stallAfterMs?: number } = {}) {
   const exits = [...(opts.exits ?? [])];
   const db = openDb(":memory:");
   migrate(db);
@@ -61,7 +61,10 @@ function setup(opts: { checks?: string[]; exits?: number[] } = {}) {
     hostHub: { request },
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
   } as unknown as CoordinatorContext;
-  const outcomes = new SessionOutcomeService(ctx, messages);
+  const outcomes = new SessionOutcomeService(ctx, messages, {
+    watchTickMs: 0,
+    ...(opts.stallAfterMs ? { stallAfterMs: opts.stallAfterMs } : {}),
+  });
   resources.push({ db, service: messages, outcomes });
   const now = store.nowIso();
   store.putProject({
@@ -180,8 +183,8 @@ function setup(opts: { checks?: string[]; exits?: number[] } = {}) {
     settle,
     notices,
     flush,
-    advance: () => {
-      time += 1000;
+    advance: (ms = 1000) => {
+      time += ms;
     },
   };
 }
@@ -757,5 +760,92 @@ describe("session reply return", () => {
       expect(reply.text).toContain("Checks: 1 of 1 failed after 2 fix rounds");
       expect(reply.text).toContain("`pnpm test` exited 1");
     });
+  });
+});
+
+describe("notices to a waiting starter", () => {
+  const wait = (h: ReturnType<typeof setup>) =>
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "launch",
+      chainId: null,
+      depth: 0,
+    });
+  const attention = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    sessionId: "child",
+    taskId: null,
+    projectId: "project",
+    reason: "needs_input",
+    severity: "warning",
+    summary: "Which database?",
+    interactionId: null,
+    deepLink: "/x",
+    acknowledgedAt: null,
+    resolvedAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...over,
+  });
+
+  it("tells it once per request that the session needs the user, and keeps waiting", async () => {
+    const h = setup();
+    wait(h);
+    h.hub.emit("event", { type: "attention.updated", data: attention("att_1") } as never);
+    h.hub.emit("event", { type: "attention.updated", data: attention("att_1") } as never);
+    await h.flush();
+    const [notice, ...rest] = h.notices();
+    expect(rest).toHaveLength(0);
+    expect(notice).toMatchObject({ recipient: "parent", sender: null });
+    expect(notice!.text).toContain("needs input from the user");
+    expect(notice!.text).toContain("Which database?");
+    h.hub.emit("event", { type: "attention.updated", data: attention("att_2") } as never);
+    h.hub.emit("event", {
+      type: "attention.updated",
+      data: attention("att_3", { resolvedAt: "2026-01-01T00:01:00.000Z" }),
+    } as never);
+    await h.flush();
+    expect(h.notices()).toHaveLength(2);
+    h.settle();
+    await h.flush();
+    expect(h.seen).toHaveLength(1);
+  });
+
+  it("tells it when the session has run silently for a long time, once per silence", async () => {
+    const h = setup({ stallAfterMs: 60_000 });
+    wait(h);
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "running" });
+    h.outcomes.watch();
+    expect(h.notices()).toHaveLength(0);
+    h.advance(61_000);
+    h.outcomes.watch();
+    h.outcomes.watch();
+    await h.flush();
+    expect(h.notices()).toHaveLength(1);
+    expect(h.notices()[0]!.text).toContain("no activity for 1 minutes");
+    expect(h.notices()[0]!.text).toContain("pifi_stop_session");
+    h.store.putSession({
+      ...h.store.sessions.require("child"),
+      lastActivityAt: h.store.nowIso(),
+    });
+    h.advance(61_000);
+    h.outcomes.watch();
+    await h.flush();
+    expect(h.notices()).toHaveLength(2);
+  });
+
+  it("does not offer to interrupt a session the waiter did not start", async () => {
+    const h = setup({ stallAfterMs: 60_000 });
+    h.messages.send("parent", { sessionId: "child", body: "hi", mode: "queue" });
+    wait(h);
+    h.store.putSession({
+      ...h.store.sessions.require("child"),
+      runtime: "running",
+      startedBy: undefined,
+    });
+    h.advance(61_000);
+    h.outcomes.watch();
+    await h.flush();
+    expect(h.notices()[0]!.text).not.toContain("pifi_stop_session");
   });
 });

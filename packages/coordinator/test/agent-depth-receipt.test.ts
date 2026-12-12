@@ -176,6 +176,7 @@ it("persists a depth denial across human reset and reevaluates a fresh tool call
       requestId: `fresh-${i}`,
       toolCallId: `fresh-${i}`,
       context: reset,
+      args: { sessionId: "target", body: "reply", subject: `fresh ${i}`, mode: "queue" },
     });
     expect(result).toMatchObject({ ok: true, result: { message: { depth: 0 } } });
   }

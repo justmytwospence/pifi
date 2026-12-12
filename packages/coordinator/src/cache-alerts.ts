@@ -16,6 +16,13 @@ export function cacheTtlSec(s: Session): number | null {
   return null;
 }
 
+/** The session's prompt cache is still live: a turn now would not re-read the conversation at full price. */
+export function promptCacheWarm(s: Session, nowMs: number): boolean {
+  const ttl = cacheTtlSec(s) ?? 300;
+  const since = s.promptCache?.at ?? s.lastActivityAt;
+  return nowMs < Date.parse(since) + ttl * 1000;
+}
+
 /** When the cache expires and when to warn, or null when there is nothing to warn about. */
 export function cacheWarning(
   s: Session,

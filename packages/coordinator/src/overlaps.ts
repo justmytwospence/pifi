@@ -362,6 +362,7 @@ export class OverlapService {
             },
             text,
             createdAt: store.nowIso(),
+            wake: "warm",
           });
           sent = true;
           delivered = true;

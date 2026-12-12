@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  type AttentionItem,
   type CheckResult,
   ChecksResult,
   type EventEnvelope,
@@ -257,6 +258,10 @@ export class SessionOutcomeService {
   }
 
   private readonly onEvent = (event: EventEnvelope) => {
+    if (event.type === "attention.updated") {
+      this.notifyNeedsInput(event.data as AttentionItem);
+      return;
+    }
     if (event.type !== "session.updated") return;
     const session = event.data as Session;
     if (!ended(session)) return;
@@ -288,8 +293,86 @@ export class SessionOutcomeService {
   constructor(
     private readonly ctx: CoordinatorContext,
     private readonly messages: MessageService,
-    private readonly opts: { checksTimeoutMs?: number } = {},
+    private readonly opts: {
+      checksTimeoutMs?: number;
+      /** A running session silent this long is reported to the session waiting on it. */
+      stallAfterMs?: number;
+      /** How often to look for one (default 1 minute; 0: never, for tests). */
+      watchTickMs?: number;
+    } = {},
   ) {}
+
+  private watcher: NodeJS.Timeout | null = null;
+
+  /** Tell whoever waits on a session that it needs the user, once for each request. */
+  private notifyNeedsInput(item: AttentionItem): void {
+    if (!item.sessionId || item.resolvedAt !== null || !isInputAttentionReason(item.reason)) return;
+    const { store } = this.ctx;
+    const session = store.sessions.get(item.sessionId);
+    if (!session) return;
+    let sent = false;
+    for (const row of this.open(session.id)) {
+      const subscriber = subscriberOf(row);
+      if (!subscriber) continue;
+      const key = `sessionOutcome.inputNoticed:${row.id}:${item.id}`;
+      if (store.getSetting<boolean>(key, false)) continue;
+      store.tx(() => {
+        store.setSetting(key, true);
+        this.messages.captureCompletion({
+          id: `ntc_${createHash("sha256")
+            .update(row.id + item.id)
+            .digest("hex")
+            .slice(0, 32)}`,
+          senderSessionId: null,
+          recipientSessionId: subscriber.sessionId,
+          body: { type: "needs_input", sessionId: session.id, attentionId: item.id },
+          text: `[PiFi notice] Session ${messageSenderTitle(session.title)} (${session.id}), which you are waiting on, needs input from the user:\n${fenceReply(item.summary)}\nOnly the user can answer it in PiFi; a message cannot. Your wait continues.`,
+          createdAt: store.nowIso(),
+        });
+      });
+      sent = true;
+    }
+    if (sent) this.messages.wake();
+  }
+
+  /** Tell whoever waits on a session that has been running without any activity for a long time. */
+  watch(): void {
+    const { store } = this.ctx;
+    const after = this.opts.stallAfterMs ?? 30 * 60_000;
+    const now = store.now().getTime();
+    let sent = false;
+    const rows = store.st
+      .get("SELECT * FROM session_subscriptions WHERE resolved_at IS NULL")
+      .all() as unknown as SubscriptionRow[];
+    for (const row of rows) {
+      const subscriber = subscriberOf(row);
+      const session = store.sessions.get(row.session_id);
+      if (!subscriber || !session || session.runtime !== "running") continue;
+      if (now - Date.parse(session.lastActivityAt) < after) continue;
+      const key = `sessionOutcome.stallNoticed:${row.id}`;
+      if (store.getSetting<string | null>(key, null) === session.lastActivityAt) continue;
+      const starter =
+        session.startedBy?.kind === "session" &&
+        session.startedBy.sessionId === subscriber.sessionId;
+      const minutes = Math.floor((now - Date.parse(session.lastActivityAt)) / 60_000);
+      store.tx(() => {
+        store.setSetting(key, session.lastActivityAt);
+        this.messages.captureCompletion({
+          id: `ntc_${createHash("sha256")
+            .update(`${row.id}stall${session.lastActivityAt}`)
+            .digest("hex")
+            .slice(0, 32)}`,
+          senderSessionId: null,
+          recipientSessionId: subscriber.sessionId,
+          body: { type: "stalled", sessionId: session.id, since: session.lastActivityAt },
+          text: `[PiFi notice] Session ${messageSenderTitle(session.title)} (${session.id}), which you are waiting on, has been running with no activity for ${minutes} minutes. It may be stuck, or running a long command. Read it with pifi_read_session${starter ? ", or interrupt it with pifi_stop_session" : ""}. Your wait continues.`,
+          createdAt: store.nowIso(),
+        });
+      });
+      sent = true;
+    }
+    if (sent) this.messages.wake();
+  }
 
   start(): void {
     if (this.running) return;
@@ -297,11 +380,18 @@ export class SessionOutcomeService {
     this.ctx.hub.on("session.settled", this.onSettled);
     this.ctx.hub.on("event", this.onEvent);
     this.ctx.hub.on("host.connected", this.sweep);
+    const tick = this.opts.watchTickMs ?? 60_000;
+    if (tick > 0) {
+      this.watcher = setInterval(() => this.watch(), tick);
+      this.watcher.unref();
+    }
     this.sweep();
   }
 
   stop(): void {
     this.running = false;
+    if (this.watcher) clearInterval(this.watcher);
+    this.watcher = null;
     this.ctx.hub.off("session.settled", this.onSettled);
     this.ctx.hub.off("event", this.onEvent);
     this.ctx.hub.off("host.connected", this.sweep);

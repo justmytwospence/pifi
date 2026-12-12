@@ -33,6 +33,7 @@ import type { PolicyOwner } from "../policies/contracts.js";
 import { LIVE_RUNTIMES } from "../sessions/service.js";
 import type { Store } from "../store.js";
 import { createTask } from "../tasks/service.js";
+import { expectedArrival } from "./messages.js";
 import { peersFor } from "./peers.js";
 import { canReachSession } from "./reach.js";
 import type { SessionSubscriptionInput } from "./session-outcomes.js";
@@ -774,7 +775,7 @@ export class AgentService {
   }
 
   private execute(method: ToolMethod, caller: Session, toolCallId: string, args: unknown): unknown {
-    if (method === "peers.read") return peersFor(this.store, caller);
+    if (method === "peers.read") return peersFor(this.store, caller, args as ReadAgentPeers);
     if (method === "session.spawn") {
       if (!this.options.spawn || !this.options.messages) {
         throw new PiFiError("unsupported_capability", "Starting sessions is not installed");
@@ -898,6 +899,12 @@ export class AgentService {
       });
     }
     this.store.afterCommit(() => this.options.messages!.wake());
-    return { message, replyReturns: awaited, recipientRuntime: target.runtime };
+    const wake = inline || awaited ? "always" : "warm";
+    return {
+      message,
+      replyReturns: awaited,
+      recipientRuntime: target.runtime,
+      ...expectedArrival(target, wake, this.store.now().getTime()),
+    };
   }
 }

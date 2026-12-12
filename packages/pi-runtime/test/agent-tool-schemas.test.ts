@@ -73,12 +73,13 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
       type: "object",
       properties: {
         sessionId: boundedId,
+        subject: { type: "string", minLength: 1, maxLength: 100 },
         body: { type: "string", minLength: 1, maxLength: 16000 },
         mode: { type: "string", enum: ["steer", "queue"] },
         replyTo: boundedId,
         awaitReply: { type: "boolean" },
       },
-      required: ["sessionId", "body", "mode"],
+      required: ["sessionId", "subject", "body", "mode"],
       additionalProperties: false,
     });
   });
@@ -132,11 +133,11 @@ describe.each(["rpc", "terminal"] as const)("registered agent tool JSON schemas 
 });
 
 describe.each(["rpc", "terminal"] as const)("project awareness tool schemas (%s)", (mode) => {
-  it("takes no arguments to list peers and bounds a session read", () => {
+  it("takes only all to list peers and bounds a session read", () => {
     const schemas = registeredTools(mode);
     expect(schemas.pifi_peers).toEqual({
       type: "object",
-      properties: {},
+      properties: { all: { type: "boolean" } },
       additionalProperties: false,
     });
     expect(schemas.pifi_read_session).toEqual({

@@ -78,8 +78,15 @@ describe("directed message quota after a coordinator database restart", () => {
     const clock = () => new Date(now);
     const initial = openCoordinatorDb(path, clock);
     for (const id of ["a", "b", "c"]) initial.store.putSession(session(id, clock().toISOString()));
+    let n = 0;
+    // Repeats of an unread message are refused, so each differs by subject.
     const send = (messages: MessageService, from = "a", to = "b") =>
-      messages.send(from, { sessionId: to, body: "durable message", mode: "queue" });
+      messages.send(from, {
+        sessionId: to,
+        body: "durable message",
+        subject: `n${++n}`,
+        mode: "queue",
+      });
     const captured = Array.from({ length: 5 }, () => send(initial.messages));
     now += 30_000;
     captured.push(...Array.from({ length: 5 }, () => send(initial.messages)));

@@ -993,6 +993,7 @@ describe("message and inbox integration", () => {
       messages.send("ses_target", {
         sessionId: "ses_caller",
         body: "x".repeat(16000),
+        subject: `big ${i}`,
         mode: "queue",
       });
     }
@@ -1132,7 +1133,7 @@ describe("message and inbox integration", () => {
     store.putSession({ ...store.sessions.require("ses_target"), runtime: "stopped" });
     expect(await send("m5")).toMatchObject({
       ok: true,
-      result: { replyReturns: false, recipientRuntime: "stopped" },
+      result: { replyReturns: false, recipientRuntime: "stopped", arrival: "when_resumed" },
     });
     expect(await send("m6", { awaitReply: true })).toMatchObject({
       ok: false,

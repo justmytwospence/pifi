@@ -163,6 +163,13 @@ describe("overlap notices", () => {
     );
     expect(text?.text).toContain("y.ts");
     expect(text?.text).toContain("branch-b"); // the first notice goes to sa, about wb
+    // A note for later: it never starts a turn in a session whose prompt cache has expired.
+    const ids = t.c.store.db.prepare("SELECT id FROM agent_messages").all() as { id: string }[];
+    for (const { id } of ids) {
+      expect(
+        t.c.store.getSetting<{ wake: string }>(`agentMessageMeta:${id}`, { wake: "" }).wake,
+      ).toBe("warm");
+    }
 
     await overlaps.measure(b);
     expect(notices()).toHaveLength(2); // same shared files: nothing new
