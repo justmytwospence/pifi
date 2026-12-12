@@ -29,6 +29,7 @@ import {
 import { Link, useNavigate } from "react-router";
 import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { BACK_STATE } from "../../app/useBackTo";
+import { useShortViewport } from "../../app/useBreakpoint";
 import { ActionSheet } from "../../components/ui/ActionSheet";
 import { Button } from "../../components/ui/Button";
 import { ChipTabs } from "../../components/ui/ChipTabs";
@@ -158,6 +159,10 @@ export function Navigator({
   style,
 }: NavigatorProps) {
   const screen = variant === "screen";
+  // A phone on its side keeps the search behind a button and the filters on one row, as a phone
+  // does, so the list keeps the height.
+  const short = useShortViewport();
+  const tuckSearch = screen || short;
   const defaults = defaultPrefs();
   const [stored, storePrefs] = useFilter<NavPrefs>(screen ? "sessionList" : "navigator", defaults);
   const setPrefs = (next: NavPrefs) => storePrefs({ ...next, rev: 1 });
@@ -364,7 +369,7 @@ export function Navigator({
   }));
   const scopeName = scope?.name ?? null;
   const whereName = where ? whereLabel(where, hostsMap) : null;
-  const searchShown = !screen || searchOpen || prefs.query !== "";
+  const searchShown = !tuckSearch || searchOpen || prefs.query !== "";
   // One Clear for all: shown once two filters are set (a single one has its own clear).
   const activeFilters =
     Number(!!scope) +
@@ -600,7 +605,7 @@ export function Navigator({
         placeholder="Search sessions"
         title={screen ? undefined : `Search everything: ${isMac() ? "⌘K" : "Ctrl+K"}`}
         value={prefs.query}
-        autoFocus={screen && searchOpen && !prefs.query}
+        autoFocus={tuckSearch && searchOpen && !prefs.query}
         onChange={(e) => setPrefs({ ...prefs, query: e.target.value })}
         className="h-9 rounded-lg border-transparent bg-surface pl-8"
       />
@@ -631,7 +636,7 @@ export function Navigator({
           }
           actions={
             <>
-              {screen && ready && (
+              {tuckSearch && ready && (
                 <IconButton
                   data-testid="toggle-search"
                   label="Search sessions"
@@ -661,17 +666,17 @@ export function Navigator({
             </>
           }
           search={
-            screen && ready && searchShown
+            tuckSearch && ready && searchShown
               ? { field: searchField, onCancel: closeSearch, cancelTestId: "toggle-search" }
               : null
           }
         >
-          {!screen && ready && <div className="flex pb-1.5">{searchField}</div>}
+          {!tuckSearch && ready && <div className="flex pb-1.5">{searchField}</div>}
           {ready && (
             <div data-testid="session-filters" className="flex min-w-0 items-start gap-1 pb-1">
               <ChipTabs
                 className="flex-1"
-                wrap={!screen}
+                wrap={!screen && !short}
                 label="Session filter"
                 options={filterOptions.map(({ count, ...option }) => ({
                   ...option,

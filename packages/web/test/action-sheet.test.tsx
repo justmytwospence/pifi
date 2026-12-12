@@ -7,6 +7,7 @@ const bp = vi.hoisted(() => ({ value: "mobile" }));
 vi.mock("../src/app/useBreakpoint", () => ({
   useBreakpoint: () => bp.value,
   useCoarsePointer: () => false,
+  useShortViewport: () => false,
 }));
 
 const trigger = (p: Record<string, unknown>) => (

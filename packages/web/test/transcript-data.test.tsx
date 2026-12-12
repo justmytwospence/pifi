@@ -8,6 +8,7 @@ const mode = vi.hoisted(() => ({ mobile: false }));
 vi.mock("../src/app/useBreakpoint", () => ({
   useBreakpoint: () => (mode.mobile ? "mobile" : "desktop"),
   useCoarsePointer: () => false,
+  useShortViewport: () => false,
 }));
 afterEach(() => {
   cleanup();

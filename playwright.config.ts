@@ -65,6 +65,17 @@ export default defineConfig({
       },
     },
     {
+      // An iPhone on its side: the rail-and-panes layout with little height.
+      name: "landscape-852x393",
+      testMatch: ["phone-landscape.spec.ts"],
+      use: {
+        viewport: { width: 852, height: 393 },
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: 3,
+      },
+    },
+    {
       name: "mobile-360x740",
       testMatch: ["shared.spec.ts"],
       use: {

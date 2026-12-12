@@ -319,7 +319,8 @@ These are binding product decisions, not copied upstream layouts.
 - Desktop: at least 1200 CSS pixels.
 - Compact/tablet: 768–1199.
 - Mobile: below 768.
-- Verify at 1440×900, 1024×768, 390×844, and 360×740.
+- A phone on its side (landscape, at most 540 high) gets the compact layout with its height kept for content: the rail keeps clear of the sensor housing (the left and right safe areas) and scrolls when its items do not fit, the session list keeps its search behind a button and its filters on one row, and the composer puts its buttons beside the text and keeps the rows above and below it to one row each.
+- Verify at 1440×900, 1024×768, 852×393, 390×844, and 360×740.
 
 Support light and dark with restrained surfaces, clear borders, readable text, and no decorative dashboard charts. Settings > This device > Display chooses the appearance (System, Light or Dark) and a light and a dark theme: PiFi (the default), Solarized, GitHub, Catppuccin, Gruvbox and Rosé Pine in light; PiFi, Solarized, GitHub, Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night and One Dark in dark. Every theme keeps text at WCAG AA contrast; code highlighting follows the theme, and the terminal uses the dark theme.
 

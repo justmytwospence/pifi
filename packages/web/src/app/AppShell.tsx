@@ -102,7 +102,9 @@ export function AppShell() {
     <div
       className={cn(
         "flex h-dvh min-h-0 w-full min-w-0 overflow-hidden",
-        mobile ? "flex-col" : "flex-row",
+        // A phone on its side has a sensor housing on one side: the rail keeps clear of the left
+        // inset, and the content of the right one.
+        mobile ? "flex-col" : "flex-row pr-[var(--safe-right)]",
       )}
     >
       <a
@@ -125,7 +127,8 @@ export function AppShell() {
           tabIndex={-1}
           className={cn(
             "relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none",
-            canvas && "pifi-canvas my-2 mr-2 rounded-xl border border-border shadow-xs",
+            canvas &&
+              "pifi-canvas my-2 mr-2 rounded-xl border border-border shadow-xs short:my-1.5",
           )}
           style={{ paddingBottom: mobile ? "var(--shell-bottom, 0px)" : undefined }}
         >
@@ -294,15 +297,22 @@ function Rail() {
   return (
     <div
       className="pifi-motion relative z-30 shrink-0 transition-[width] duration-200 ease-out"
-      style={{ width: expanded ? "var(--rail-expanded-width)" : "var(--rail-width)" }}
+      style={{
+        width: `calc(${expanded ? "var(--rail-expanded-width)" : "var(--rail-width)"} + var(--safe-left))`,
+      }}
     >
+      {/* Too short for every item (a phone on its side), it scrolls instead of cutting the end off. */}
       <nav
         aria-label="Primary"
         data-keyboard-scope
         tabIndex={-1}
-        className="flex h-full w-full flex-col overflow-hidden bg-bg safe-pt safe-pb"
+        data-testid="rail"
+        className="flex h-full w-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-bg pl-[var(--safe-left)] [scrollbar-width:none] safe-pt safe-pb [&::-webkit-scrollbar]:hidden"
       >
-        <div className="flex h-14 items-center gap-2 px-3.5" aria-hidden={!expanded}>
+        <div
+          className="flex h-14 shrink-0 items-center gap-2 px-3.5 short:hidden"
+          aria-hidden={!expanded}
+        >
           <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-lg" />
           <span
             className={cn(
@@ -315,21 +325,21 @@ function Rail() {
         </div>
         {desk && (
           <>
-            <ul className="flex flex-col gap-1 px-2 pt-2">{railItem(desk)}</ul>
+            <ul className="flex flex-col gap-1 px-2 pt-2 short:pt-1.5">{railItem(desk)}</ul>
             <hr className="mx-3 my-1 border-border" />
           </>
         )}
-        <ul className="flex flex-1 flex-col gap-1 px-2 py-2">
+        <ul className="flex flex-1 flex-col gap-1 px-2 py-2 short:gap-0.5 short:py-1">
           {nav.all.filter((d) => d.id !== "ask").map(railItem)}
         </ul>
-        <div className="flex flex-col gap-1 px-2 py-2">
+        <div className="flex flex-col gap-1 px-2 py-2 short:gap-0.5 short:py-1">
           <ThemeToggle expanded={expanded} />
           <button
             type="button"
             aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (?)"
             onClick={() => usePalette.getState().setHelpOpen(true)}
-            className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
+            className="tap flex h-11 items-center pointer-coarse:short:hidden gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
           >
             <Keyboard aria-hidden className="size-5 shrink-0" />
             <span className={cn("min-w-0 flex-1 truncate", !expanded && "sr-only")}>

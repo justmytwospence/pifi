@@ -11,6 +11,7 @@ import { checkAuth, initAuth } from "./app/auth";
 import { installDensity } from "./app/density";
 import { AppRoutes } from "./app/routes";
 import { installTheme } from "./app/theme";
+import { installShortViewport } from "./app/useBreakpoint";
 import { captureCatalogCallback } from "./features/settings/catalogCallback";
 import { closeResolvedNotifications } from "./push";
 
@@ -44,6 +45,7 @@ function ServiceWorkerNavigation() {
 captureCatalogCallback();
 initAuth();
 installDensity();
+installShortViewport();
 installTheme();
 installAppUpdates();
 installAppName();
