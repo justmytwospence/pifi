@@ -14,7 +14,7 @@ See [clients](../../docs/clients.md) for what every client has in common.
 
 ## What it mirrors
 
-Nothing, until you choose: `pifi clients bind tmux:<session> --all` (every session), `--scope <name>` (one scope, recorded by id) or `--none`, or Settings > Clients in the web app. A tmux session named like a scope mirrors nothing until you bind it. A mirror opens a window for each branch's primary while the branch is active: live or waiting for input, unread, or active in the last 48 hours. A window the mirror opened closes once its branch goes inactive, unless you are in it. Several tmux and herdr sessions can mirror one scope.
+Nothing, until you choose: `pifi clients bind tmux:<session> --all` (every session), `--scope <name>` (one scope, recorded by id) or `--none`, or Settings > Clients in the web app. A tmux session named like a scope mirrors nothing until you bind it. A mirror opens a window for each branch's primary while the branch is active: live or waiting for input, unread, or active in the last 48 hours. A window the mirror opened closes once its branch goes inactive, unless you are in it. Several tmux and herdr sessions can mirror one scope. Sessions started from a Pi in one of its panes (`pifi_start_session`) get a window here too, whatever it mirrors.
 
 ## What you can do in a mirroring session
 
