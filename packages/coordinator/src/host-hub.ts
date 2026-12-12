@@ -1425,7 +1425,7 @@ export class HostHub {
     }
     const failed = next.runtime === "failed" && prev !== "failed";
     // A session that started and went idle without a turn has nothing to review.
-    const produced = (next.stats?.tokens ?? 0) > 0 || !!next.lastAssistantText;
+    const produced = (next.stats?.tokens ?? 0) > 0 || !!next.lastAssistantText || !!next.runError;
     if (((finished && produced) || failed) && !next.unreadSince && !this.beingViewed(id)) {
       next.unreadSince = this.store.nowIso();
     }

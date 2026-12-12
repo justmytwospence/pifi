@@ -7,6 +7,7 @@ import {
   LEDGER_FEATURE,
   PiFiError,
   type Session,
+  waitingNotices,
 } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionSettled } from "../src/index.js";
@@ -702,6 +703,42 @@ describe("host link", () => {
     await h.event("session.updated", hostSession("ses_v", { runtime: "running" }));
     await h.event("session.updated", hostSession("ses_v", { runtime: "idle" }));
     expect(t.c.store.sessions.get("ses_v")?.unreadSince ?? null).toBeNull();
+  });
+
+  it("notifies on a first run that failed without output unless it was viewed", async () => {
+    t = await startCoordinator();
+    const { store } = t.c;
+    const dev = await enrollDevice(t);
+    const h = await connect(t, await enrollHost(t));
+    store.upsertPresence({
+      deviceId: dev.deviceId,
+      foregroundUntil: new Date(t.clock.now + 30_000).toISOString(),
+      interactedAt: null,
+      viewingSessionId: "ses_seen",
+      updatedAt: new Date(t.clock.now).toISOString(),
+    });
+    for (const id of ["ses_rejected", "ses_seen"]) {
+      await h.event("session.updated", hostSession(id, { runtime: "running" }));
+      await h.event(
+        "session.updated",
+        hostSession(id, { runtime: "idle", runError: "Provider rejected the request" }),
+      );
+    }
+    expect(store.sessions.require("ses_seen").unreadSince ?? null).toBeNull();
+    const notices = waitingNotices({
+      attention: [],
+      sessions: store.sessions.list(),
+      session: (id) => store.sessions.get(id),
+      task: (id) => store.tasks.get(id),
+      project: (id) => store.projects.get(id),
+    });
+    expect(notices).toEqual([
+      expect.objectContaining({
+        sessionId: "ses_rejected",
+        kind: "failed",
+        body: expect.stringContaining("Provider rejected the request"),
+      }),
+    ]);
   });
 
   it("keeps a host's terminal wait and run error", async () => {
