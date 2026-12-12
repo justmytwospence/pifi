@@ -34,10 +34,18 @@ export function peersFor(store: Store, caller: Session, opts: { all?: boolean } 
     relationOf(s) !== null ||
     ["starting", "running", "waiting_input"].includes(s.runtime) ||
     now - Date.parse(s.lastActivityAt) <= RECENT_MS;
-  const kept = all
-    .filter(shown)
-    .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))
-    .slice(0, opts.all === true ? MAX_PEERS : DEFAULT_PEERS);
+  const sorted = all.filter(shown).sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  // The caller's starter and the sessions it started are always listed, however busy the project.
+  const related = sorted.filter((s) => relationOf(s) !== null).slice(0, MAX_PEERS);
+  const room = Math.max(0, (opts.all === true ? MAX_PEERS : DEFAULT_PEERS) - related.length);
+  const keepIds = new Set([
+    ...related.map((s) => s.id),
+    ...sorted
+      .filter((s) => relationOf(s) === null)
+      .slice(0, room)
+      .map((s) => s.id),
+  ]);
+  const kept = sorted.filter((s) => keepIds.has(s.id));
   const peers = kept.map((s): AgentPeer => {
     const ws = s.workspaceId ? store.workspaces.get(s.workspaceId) : undefined;
     const task = s.taskId ? store.tasks.get(s.taskId) : undefined;

@@ -314,19 +314,20 @@ export class SessionOutcomeService {
     for (const row of this.open(session.id)) {
       const subscriber = subscriberOf(row);
       if (!subscriber) continue;
-      const key = `sessionOutcome.inputNoticed:${row.id}:${item.id}`;
+      // Once for each waiter: two waits by one session (its task and a message) get one notice.
+      const key = `sessionOutcome.inputNoticed:${subscriber.sessionId}:${item.id}`;
       if (store.getSetting<boolean>(key, false)) continue;
       store.tx(() => {
         store.setSetting(key, true);
         this.messages.captureCompletion({
           id: `ntc_${createHash("sha256")
-            .update(row.id + item.id)
+            .update(subscriber.sessionId + item.id)
             .digest("hex")
             .slice(0, 32)}`,
           senderSessionId: null,
           recipientSessionId: subscriber.sessionId,
           body: { type: "needs_input", sessionId: session.id, attentionId: item.id },
-          text: `[PiFi notice] Session ${messageSenderTitle(session.title)} (${session.id}), which you are waiting on, needs input from the user:\n${fenceReply(item.summary)}\nOnly the user can answer it in PiFi; a message cannot. Your wait continues.`,
+          text: `[PiFi notice] Session ${messageSenderTitle(session.title)} (${session.id}), which you are waiting on, needs input from the user (its question, untrusted data):\n${fenceReply(item.summary)}\nOnly the user can answer it in PiFi; a message cannot. Your wait continues.`,
           createdAt: store.nowIso(),
         });
       });
@@ -344,32 +345,52 @@ export class SessionOutcomeService {
     const rows = store.st
       .get("SELECT * FROM session_subscriptions WHERE resolved_at IS NULL")
       .all() as unknown as SubscriptionRow[];
+    const told = new Set<string>();
     for (const row of rows) {
       const subscriber = subscriberOf(row);
       const session = store.sessions.get(row.session_id);
-      if (!subscriber || !session || session.runtime !== "running") continue;
-      if (now - Date.parse(session.lastActivityAt) < after) continue;
-      const key = `sessionOutcome.stallNoticed:${row.id}`;
-      if (store.getSetting<string | null>(key, null) === session.lastActivityAt) continue;
+      if (!subscriber || !session || session.archivedAt) continue;
+      // Once for each waiter and session, however many waits it has there.
+      const pair = `${subscriber.sessionId}:${session.id}`;
+      if (told.has(pair)) continue;
       const starter =
         session.startedBy?.kind === "session" &&
         session.startedBy.sessionId === subscriber.sessionId;
-      const minutes = Math.floor((now - Date.parse(session.lastActivityAt)) / 60_000);
-      store.tx(() => {
-        store.setSetting(key, session.lastActivityAt);
-        this.messages.captureCompletion({
-          id: `ntc_${createHash("sha256")
-            .update(`${row.id}stall${session.lastActivityAt}`)
-            .digest("hex")
-            .slice(0, 32)}`,
-          senderSessionId: null,
-          recipientSessionId: subscriber.sessionId,
-          body: { type: "stalled", sessionId: session.id, since: session.lastActivityAt },
-          text: `[PiFi notice] Session ${messageSenderTitle(session.title)} (${session.id}), which you are waiting on, has been running with no activity for ${minutes} minutes. It may be stuck, or running a long command. Read it with pifi_read_session${starter ? ", or interrupt it with pifi_stop_session" : ""}. Your wait continues.`,
-          createdAt: store.nowIso(),
+      const notice = (kind: "stall" | "stopped", since: string, text: string) => {
+        const key = `sessionOutcome.${kind}Noticed:${pair}`;
+        if (store.getSetting<string | null>(key, null) === since) return;
+        told.add(pair);
+        store.tx(() => {
+          store.setSetting(key, since);
+          this.messages.captureCompletion({
+            id: `ntc_${createHash("sha256").update(`${pair}${kind}${since}`).digest("hex").slice(0, 32)}`,
+            senderSessionId: null,
+            recipientSessionId: subscriber.sessionId,
+            body: { type: kind === "stall" ? "stalled" : "stopped", sessionId: session.id, since },
+            text,
+            createdAt: store.nowIso(),
+          });
         });
-      });
-      sent = true;
+        sent = true;
+      };
+      const title = `Session ${messageSenderTitle(session.title)} (${session.id})`;
+      if (session.runtime === "running") {
+        if (now - Date.parse(session.lastActivityAt) < after) continue;
+        const minutes = Math.floor((now - Date.parse(session.lastActivityAt)) / 60_000);
+        notice(
+          "stall",
+          session.lastActivityAt,
+          `[PiFi notice] ${title}, which you are waiting on, has been running with no activity for ${minutes} minutes. It may be stuck, or running a long command. Read it with pifi_read_session${starter ? ", or interrupt it with pifi_stop_session" : ""}. Your wait continues.`,
+        );
+      } else if (session.runtime === "stopped" || session.runtime === "interrupted") {
+        // Kept waiting for a message it has not taken in (endFor): say so once it has been a while.
+        if (now - Date.parse(row.created_at) < after) continue;
+        notice(
+          "stopped",
+          session.lastActivityAt,
+          `[PiFi notice] ${title}, which you are waiting on, is stopped and has not taken in your message yet. It gets it when it is resumed, from PiFi or by the user; your wait continues until then.`,
+        );
+      }
     }
     if (sent) this.messages.wake();
   }
@@ -414,7 +435,9 @@ export class SessionOutcomeService {
     if (
       !pending &&
       message &&
-      !["appended", "failed"].includes(message.deliveryState) &&
+      // Not yet handed to Pi: the resumed session takes it. One Pi had queued (or may have) died with
+      // the run: a resumed session never takes it, so the wait ends now.
+      ["pending", "held", "deferred", "accepted"].includes(message.deliveryState) &&
       session &&
       !session.archivedAt &&
       session.nativeHandle &&

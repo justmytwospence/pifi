@@ -848,4 +848,77 @@ describe("notices to a waiting starter", () => {
     await h.flush();
     expect(h.notices()[0]!.text).not.toContain("pifi_stop_session");
   });
+
+  it("ends the wait when a host restart drops a message Pi had queued", async () => {
+    const h = setup();
+    const message = h.messages.send("parent", { sessionId: "child", body: "Do it", mode: "queue" });
+    subscribeToSession(h.store, {
+      sessionId: "child",
+      subscriber: { kind: "session", sessionId: "parent" },
+      trigger: "message",
+      messageId: message.id,
+      chainId: message.chainId,
+      depth: message.depth,
+    });
+    h.db
+      .prepare("UPDATE agent_messages SET delivery_state = 'uncertain' WHERE id = ?")
+      .run(message.id);
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "interrupted" });
+    await h.flush();
+    expect(h.notices()[0]!.text).toContain("The host restarted during its turn.");
+  });
+
+  it("tells the waiter once that a stopped session has not taken its message in", async () => {
+    const h = setup({ stallAfterMs: 60_000 });
+    const message = h.messages.send("parent", { sessionId: "child", body: "Do it", mode: "queue" });
+    for (const trigger of ["message", "launch"] as const)
+      subscribeToSession(h.store, {
+        sessionId: "child",
+        subscriber: { kind: "session", sessionId: "parent" },
+        trigger,
+        messageId: trigger === "message" ? message.id : undefined,
+      });
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "running" });
+    h.store.putSession({ ...h.store.sessions.require("child"), runtime: "stopped" });
+    await h.flush();
+    const before = h.notices().length;
+    h.advance(61_000);
+    h.outcomes.watch();
+    h.outcomes.watch();
+    await h.flush();
+    const stopped = h.notices().slice(before);
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0]!.text).toContain("is stopped and has not taken in your message yet");
+  });
+
+  it("sends one needs-input notice to a waiter with two waits on the session", async () => {
+    const h = setup();
+    const message = h.messages.send("parent", { sessionId: "child", body: "Do it", mode: "queue" });
+    for (const trigger of ["message", "launch"] as const)
+      subscribeToSession(h.store, {
+        sessionId: "child",
+        subscriber: { kind: "session", sessionId: "parent" },
+        trigger,
+        messageId: trigger === "message" ? message.id : undefined,
+      });
+    h.hub.emit("event", {
+      type: "attention.updated",
+      data: {
+        id: "att_9",
+        sessionId: "child",
+        taskId: null,
+        projectId: "project",
+        reason: "needs_input",
+        severity: "warning",
+        summary: "Which?",
+        interactionId: null,
+        deepLink: "/x",
+        acknowledgedAt: null,
+        resolvedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    } as never);
+    await h.flush();
+    expect(h.notices().filter((n) => n.text?.includes("needs input"))).toHaveLength(1);
+  });
 });

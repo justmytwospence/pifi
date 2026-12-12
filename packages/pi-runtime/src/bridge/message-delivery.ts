@@ -62,6 +62,9 @@ export function createMessageDelivery(
   // included, so one still missing from the transcript when the run settles was dropped: the
   // bridge gives it again, or it would stay queued forever and its awaited reply never come.
   const inRun = new Map<string, Owed>();
+  // Dropped by a Stop: given to the next run that starts, never starting one itself, or the Stop
+  // would be undone a moment later by a turn nobody asked for.
+  const afterStop = new Map<string, Owed>();
   let timer: ReturnType<typeof setInterval> | null = null;
   const stopTimer = () => {
     if (timer) clearInterval(timer);
@@ -132,10 +135,13 @@ export function createMessageDelivery(
   };
   on("agent_start", () => {
     runActive = true;
+    for (const [deliveryId, owed] of afterStop) waiting.set(deliveryId, owed);
+    afterStop.clear();
     flush();
   });
-  on("agent_settled", () => {
+  on("agent_settled", (event) => {
     runActive = false;
+    const stopped = event?.aborted === true;
     for (const [deliveryId, owed] of inRun) {
       inRun.delete(deliveryId);
       let appended = false;
@@ -144,7 +150,7 @@ export function createMessageDelivery(
       } catch {
         appended = true; // a changed offer is not ours to give again
       }
-      if (!appended) waiting.set(deliveryId, owed);
+      if (!appended) (stopped ? afterStop : waiting).set(deliveryId, owed);
     }
     if (waiting.size > 0) startTimer();
   });

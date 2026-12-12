@@ -86,4 +86,17 @@ describe("peersFor", () => {
     expect(hidden).toBe(5);
     expect(peers[0]?.sessionId).toBe("s0");
   });
+
+  it("always lists its starter and the sessions it started, even past the cap", () => {
+    const h = setup();
+    for (let i = 0; i < 25; i++) h.session(`s${i}`, { lastActivityAt: ago(i * 1000) });
+    h.session("kid", {
+      lastActivityAt: ago(DAY / 2),
+      startedBy: { kind: "session", sessionId: "caller" },
+    });
+    const { peers, hidden } = peersFor(h.store, h.caller);
+    expect(peers).toHaveLength(20);
+    expect(peers.map((p) => p.sessionId)).toContain("kid");
+    expect(hidden).toBe(6);
+  });
 });
