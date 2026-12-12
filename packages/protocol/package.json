@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./program-status": {
+      "types": "./dist/program-status.d.ts",
+      "default": "./dist/program-status.js"
     }
   },
   "scripts": {
