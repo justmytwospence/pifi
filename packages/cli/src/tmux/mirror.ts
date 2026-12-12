@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import type { Scope, Session } from "@pifi/protocol";
 import {
   lingeringSessions,
+  type MirrorScope,
   type MirrorState,
   NEW_SESSION_GRACE_MS,
   PENDING_MS,
@@ -88,7 +89,7 @@ export function titleFromWindowName(name: string, s: Session, st: MirrorState): 
  */
 export function planTmux(
   st: MirrorState,
-  scope: Scope | null,
+  scope: MirrorScope,
   windows: TmuxWindow[],
   mem: TmuxMemory,
   now: number,
@@ -101,7 +102,7 @@ export function planTmux(
     renames: [],
     offers: [],
   };
-  const M = new Map(scopedSessions(st, scope).map((s) => [s.id, s]));
+  const M = new Map(scopedSessions(st, scope, clientId).map((s) => [s.id, s]));
   const W = new Map(wantedSessions(st, scope, now, clientId).map((s) => [s.id, s]));
   const linger = lingeringSessions(st, scope);
   const claimed = new Set<string>();

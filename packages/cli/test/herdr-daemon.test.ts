@@ -208,6 +208,25 @@ describe("MirrorDaemon", () => {
     expect(logs.filter((l) => l.includes("; idle"))).toHaveLength(1);
   });
 
+  it("opens a tab for a session started from its own pane, though it mirrors nothing", async () => {
+    const { herdr, daemon, bound, logs } = setup([
+      session("ses_hand", {
+        runtime: "idle",
+        external: { client: "herdr:default@mac" },
+        place: { terminalId: "herdr:default@mac", pane: "w9:p1" },
+      }),
+      session("ses_kid", { startedBy: { kind: "session", sessionId: "ses_hand" } }),
+    ]);
+    bound.value = "off";
+    herdr.workspaces.push({ workspace_id: "w9", label: "x", number: 9 });
+    herdr.tabs.push({ tab_id: "w9:t1", workspace_id: "w9", label: "1" });
+    herdr.panes.push({ pane_id: "w9:p1", tab_id: "w9:t1", workspace_id: "w9" });
+    await daemon.reconcile();
+    expect(herdr.of("workspace.create")).toEqual([{ cwd: "/repo", label: "pifi", focus: false }]);
+    expect(herdr.of("tab.rename")[0]).toMatchObject({ label: "↳ Title ses_kid" });
+    expect(logs.filter((l) => l.includes("; idle"))).toEqual([]);
+  });
+
   it("opens a space and tabs, types pane commands, and reports claimed panes", async () => {
     const { herdr, daemon } = setup([session("ses_1"), session("ses_2")]);
     await daemon.reconcile();

@@ -43,6 +43,9 @@ export interface MirrorState {
   clients?: Client[];
 }
 
+/** What a client mirrors: a scope, everything (null) or nothing ("off"). */
+export type MirrorScope = Scope | null | "off";
+
 export type AgentState = "idle" | "working" | "blocked";
 
 export const LIVE_RUNTIMES: Session["runtime"][] = ["starting", "idle", "running", "waiting_input"];
@@ -110,12 +113,47 @@ export function mirrorStateOf(client: PiFiClient): MirrorState {
 }
 
 /** `mirroredSessions` limited to a scope (all of them without one). */
-export function scopedSessions(st: MirrorState, scope: Scope | null): Session[] {
+export function scopedSessions(
+  st: MirrorState,
+  scope: MirrorScope,
+  clientId: string | null = null,
+): Session[] {
   const all = mirroredSessions(st);
-  if (!scope) return all;
+  const followed = followedSessions(st, clientId);
+  if (scope === null) return all;
+  if (scope === "off") return all.filter((s) => followed.has(s.id));
   const workspaces = Object.fromEntries(st.workspaces.map((w) => [w.id, w]));
   const issueSet = issueBranchSet(scope, st.issues ?? []);
-  return all.filter((s) => sessionInScope(scope, s, workspaces, issueSet));
+  return all.filter((s) => followed.has(s.id) || sessionInScope(scope, s, workspaces, issueSet));
+}
+
+/**
+ * The sessions started, directly or through others, by a session whose Pi runs (or last ran) by
+ * hand in this client: the client shows them whatever it mirrors.
+ */
+export function followedSessions(
+  st: Pick<MirrorState, "sessions">,
+  clientId: string | null,
+): Set<string> {
+  const out = new Set<string>();
+  if (!clientId) return out;
+  const byId = new Map(st.sessions.map((s) => [s.id, s]));
+  for (const s of st.sessions) {
+    const seen = new Set([s.id]);
+    let cur = s;
+    for (let hops = 0; hops < 8; hops++) {
+      if (cur.startedBy?.kind !== "session") break;
+      const next = byId.get(cur.startedBy.sessionId);
+      if (!next || seen.has(next.id)) break;
+      if (placedIn(next) === clientId) {
+        out.add(s.id);
+        break;
+      }
+      seen.add(next.id);
+      cur = next;
+    }
+  }
+  return out;
 }
 
 /** A stopped session counts as active for this long after its last activity. */
@@ -161,11 +199,12 @@ export function isActive(s: Session, now: number): boolean {
  */
 export function wantedSessions(
   st: MirrorState,
-  scope: Scope | null,
+  scope: MirrorScope,
   now: number,
   clientId: string | null = null,
 ): Session[] {
-  const kept = new Map(scopedSessions(st, scope).map((s) => [s.id, s]));
+  const kept = new Map(scopedSessions(st, scope, clientId).map((s) => [s.id, s]));
+  const followed = followedSessions(st, clientId);
   const { branches } = buildBranches({
     workspaces: st.workspaces,
     sessions: st.sessions,
@@ -178,8 +217,10 @@ export function wantedSessions(
     if (isActive(s, now)) out.set(s.id, s);
   };
   const workspaces = Object.fromEntries(st.workspaces.map((w) => [w.id, w]));
-  const issueSet = scope ? issueBranchSet(scope, st.issues ?? []) : null;
-  const inScope = (x: Session) => !scope || sessionInScope(scope, x, workspaces, issueSet);
+  const issueSet = scope && scope !== "off" ? issueBranchSet(scope, st.issues ?? []) : null;
+  const inScope = (x: Session) =>
+    followed.has(x.id) ||
+    (scope !== "off" && (!scope || sessionInScope(scope, x, workspaces, issueSet)));
   for (const b of branches) {
     // The primary; when the scope holds only other sessions of the branch (pins), its latest one.
     const rep = b.primary && inScope(b.primary) ? b.primary : b.extras.find(inScope);
@@ -222,9 +263,9 @@ export function primaryIds(st: MirrorState): Set<string> {
 }
 
 /** Sessions that left a GitHub scope only by stopping: a focused tab or window of theirs stays until focus moves. */
-export function lingeringSessions(st: MirrorState, scope: Scope | null): Set<string> {
+export function lingeringSessions(st: MirrorState, scope: MirrorScope): Set<string> {
   const out = new Set<string>();
-  if (!scope?.source) return out;
+  if (scope === "off" || !scope?.source) return out;
   const workspaces = Object.fromEntries(st.workspaces.map((w) => [w.id, w]));
   const issueSet = issueBranchSet(scope, st.issues ?? []);
   for (const s of mirroredSessions(st)) {

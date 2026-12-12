@@ -3,7 +3,14 @@ import { join } from "node:path";
 import type { ApiClient } from "@pifi/terminal";
 import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
-import { type MirrorState, PENDING_MS, primaryIds, scopedSessions } from "../mirror/state.js";
+import {
+  followedSessions,
+  type MirrorState,
+  mirroredSessions,
+  PENDING_MS,
+  primaryIds,
+  scopedSessions,
+} from "../mirror/state.js";
 import { launcherCommand } from "../mirror/util.js";
 import { type TmuxControl, type TmuxEvent, type TmuxRun, tmuxTarget } from "./client.js";
 import {
@@ -199,7 +206,11 @@ export class TmuxDaemon {
     // Refresh the session's name: an older coordinator still binds by it.
     await this.currentName();
     const bound = this.deps.scope?.() ?? null;
-    if (bound === "off") {
+    const quiet =
+      bound === "off" &&
+      Object.keys(this.mem.ownWindows).length === 0 &&
+      !mirroredSessions(st).some((s) => followedSessions(st, this.deps.clientId ?? null).has(s.id));
+    if (quiet) {
       if (!this.scopeMissingLogged) log("mirrors nothing; idle");
       this.scopeMissingLogged = true;
       return [];
@@ -326,8 +337,10 @@ export class TmuxDaemon {
     const st = this.deps.state();
     if (!st) return;
     const bound = this.deps.scope?.() ?? null;
-    if (bound === "off") return;
-    const mirrored = new Map(scopedSessions(st, bound).map((s) => [s.id, s]));
+    const mirrored = new Map(
+      scopedSessions(st, bound, this.deps.clientId ?? null).map((s) => [s.id, s]),
+    );
+    if (mirrored.size === 0) return;
     if (e.type === "window-close") {
       if (this.closingByUs.has(e.windowId)) return;
       const sid = this.sessionOfWindow.get(e.windowId);
