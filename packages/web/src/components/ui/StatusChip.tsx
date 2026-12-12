@@ -1,5 +1,6 @@
 import type {
   AttentionReason,
+  BlockedKind,
   Connectivity,
   OccurrenceState,
   RunState,
@@ -23,6 +24,7 @@ import {
   Eye,
   Hourglass,
   Inbox,
+  KeyRound,
   ListChecks,
   LoaderCircle,
   type LucideIcon,
@@ -30,6 +32,7 @@ import {
   Moon,
   RefreshCw,
   Repeat,
+  ShieldQuestion,
   Square,
   Timer,
   TriangleAlert,
@@ -70,6 +73,40 @@ export const RUNTIME_STATUS: Record<RuntimeState, StatusInfo> = {
   failed: { label: "Failed", icon: CircleX, tone: "danger", glyph: "failed" },
   stopped: { label: "Stopped", icon: Square, tone: "neutral", glyph: "stopped" },
 };
+
+/** Pi waits in its terminal on something PiFi shows no card for, by what it needs. */
+export const TERMINAL_WAIT_STATUS: Record<BlockedKind, StatusInfo> = {
+  permission: {
+    label: "Needs approval",
+    icon: ShieldQuestion,
+    tone: "warning",
+    glyph: "needs_input",
+  },
+  question: RUNTIME_STATUS.waiting_input,
+  auth: { label: "Needs sign-in", icon: KeyRound, tone: "warning", glyph: "needs_input" },
+};
+
+/** The last run ended with an error; Pi is still there. */
+export const RUN_ERROR_STATUS: StatusInfo = {
+  label: "Error",
+  icon: CircleAlert,
+  tone: "danger",
+  glyph: "failed",
+};
+
+const LIVE_RUNTIMES: readonly RuntimeState[] = ["starting", "idle", "running", "waiting_input"];
+
+/** A live session's wait in its terminal or its run error, when either says more than its runtime. */
+export function outcomeStatus(s: {
+  runtime: RuntimeState;
+  terminalWait?: { kind: BlockedKind } | null;
+  runError?: string | null;
+}): StatusInfo | null {
+  if (!LIVE_RUNTIMES.includes(s.runtime)) return null;
+  if (s.terminalWait) return TERMINAL_WAIT_STATUS[s.terminalWait.kind];
+  if (s.runError && s.runtime === "idle") return RUN_ERROR_STATUS;
+  return null;
+}
 
 /** Pi is not running, but the session starts again as soon as you send to it. */
 export const ASLEEP_STATUS: StatusInfo = {

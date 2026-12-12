@@ -87,7 +87,7 @@ A scope never depends on the client a session was started in or is shown in, so 
 | Not started: a tracked issue with no linked branch or worktree | Board (Not started) and New session → From an issue |
 | Linked branch or worktree with no session | Board (Working, unless its PR is in review or merged); linked issues also appear under All tracked issues |
 | Active: its session is live (starting, idle, running, waiting for input) | Sessions and Board |
-| Needs input: its live session has a question you can still answer (a dialog, a plan to approve, an adapter's question) | Sessions under Active and Needs input, Attention, and Board |
+| Needs input: its live session has a question you can still answer (a dialog, a plan to approve, an adapter's question), or its Pi waits in the terminal on something with no card, such as the project trust prompt or a sign-in | Sessions under Active and Needs input, Attention, and Board (a wait in the terminal: Sessions and Board only) |
 | Stopped: its session is stopped, failed or interrupted, and not archived | Sessions under Current, and Board. In a GitHub scope, only when its branch is linked to one of the scope's issues or the session is pinned |
 | Archived: you let it go, its branch landed or its worktree was removed | Sessions under Archived (searchable) |
 
