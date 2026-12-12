@@ -43,7 +43,7 @@ import { isActive, useNavLayout } from "./navigation";
 import { useActiveScheme, useSchemeTheme, useSystemDark } from "./theme";
 import { THEMES, toggledMode } from "./themeRegistry";
 import { useAppBadge } from "./useAppBadge";
-import { useBreakpoint } from "./useBreakpoint";
+import { useBreakpoint, useShortViewport } from "./useBreakpoint";
 import { useComposingWithKeyboard } from "./useComposing";
 import { useEdgeSwipeBack } from "./useEdgeSwipeBack";
 
@@ -236,7 +236,9 @@ function ThemeToggle({ expanded }: { expanded: boolean }) {
 }
 
 function Rail() {
-  const expanded = usePrefs((s) => s.railExpanded);
+  const savedExpanded = usePrefs((s) => s.railExpanded);
+  const short = useShortViewport();
+  const expanded = savedExpanded && !short;
   const setPref = usePrefs((s) => s.set);
   const { pathname } = useLocation();
   const nav = useNavLayout();
@@ -385,7 +387,7 @@ function Rail() {
           </Link>
           <button
             type="button"
-            className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
+            className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text short:hidden"
             aria-expanded={expanded}
             aria-label={expanded ? "Collapse navigation labels" : "Expand navigation labels"}
             title={expanded ? "Collapse" : "Expand"}

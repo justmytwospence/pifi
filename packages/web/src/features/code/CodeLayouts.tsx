@@ -3,7 +3,7 @@ import { MousePointerClick, SearchX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
-import { useCoarsePointer } from "../../app/useBreakpoint";
+import { useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
 import { Drawer } from "../../components/ui/Overlay";
 import { Splitter } from "../../components/ui/Splitter";
 import { EmptyState, PageLoading } from "../../components/ui/states";
@@ -99,6 +99,7 @@ interface LayoutProps {
 /** Desktop (three panes) and compact (navigator + conversation, inspector drawer). */
 export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: boolean }) {
   const navigate = useNavigate();
+  const short = useShortViewport();
   const paneSizes = usePrefs((s) => s.paneSizes);
   const setPaneSize = usePrefs((s) => s.setPaneSize);
   const collapsed = usePrefs((s) => s.inspectorCollapsed);
@@ -153,7 +154,12 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
       />
       <div
         className="pifi-canvas relative my-2 mr-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border shadow-xs short:mt-1.5 short:mb-[max(0.375rem,calc(var(--safe-bottom)-0.375rem))]"
-        style={{ minWidth: CONVERSATION_MIN }}
+        style={{
+          minWidth:
+            compact && short
+              ? Math.max(0, Math.min(CONVERSATION_MIN, width - fit.nav - 8))
+              : CONVERSATION_MIN,
+        }}
       >
         {!props.hydrated && props.sessionId ? (
           <PageLoading label="Loading session…" />

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support";
+import { createSession, expect, test, uid } from "./support";
 
 /**
  * A phone on its side gets the rail-and-panes layout with little height. Chromium reports no
@@ -21,17 +21,26 @@ async function open(page: Page, path: string) {
 }
 
 /** Simulate the on-screen keyboard by shrinking (or restoring) `visualViewport.height`. */
-async function setKeyboard(page: Page, open: boolean) {
-  await page.evaluate((open) => {
-    const vv = window.visualViewport!;
-    if (open) {
-      const h = Math.round(window.innerHeight * 0.45);
-      Object.defineProperty(vv, "height", { configurable: true, get: () => h });
-    } else {
-      delete (vv as unknown as { height?: number }).height;
-    }
-    vv.dispatchEvent(new Event("resize"));
-  }, open);
+async function setKeyboard(page: Page, open: boolean, pan = false) {
+  await page.evaluate(
+    ({ open, pan }) => {
+      const vv = window.visualViewport!;
+      if (open) {
+        const h = Math.round(window.innerHeight * 0.45);
+        Object.defineProperty(vv, "height", { configurable: true, get: () => h });
+        if (pan) {
+          const top = window.innerHeight - h;
+          Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => top });
+        }
+      } else {
+        Reflect.deleteProperty(vv, "height");
+        Reflect.deleteProperty(vv, "offsetTop");
+      }
+      vv.dispatchEvent(new Event("resize"));
+      if (pan) vv.dispatchEvent(new Event("scroll"));
+    },
+    { open, pan },
+  );
 }
 
 /** The popover's middle is the popover itself, not something drawn over it or clipped away. */
@@ -61,21 +70,65 @@ test.describe("phone on its side", () => {
     await footer.getByRole("button", { name: /^Model: / }).tap();
     expect(await hitsItself(page, "Model")).toBe(true);
     // Its search keeps the focus with the keyboard up: the row it lives in stays.
-    const search = page.getByRole("dialog", { name: "Model" }).getByLabel("Search models");
-    await search.focus();
-    await setKeyboard(page, true);
+    const model = page.getByRole("dialog", { name: "Model" });
+    const search = model.getByLabel("Search models");
+    await search.fill("Mock 1");
+    await setKeyboard(page, true, true);
     await expect(footer).toBeVisible();
     await expect(search).toBeFocused();
+    const option = model.getByRole("button", { name: /Mock 1/ });
+    expect(await hitsItself(page, "Model")).toBe(true);
+    await option.tap({ trial: true });
+    expect(
+      await option.evaluate((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        const vv = window.visualViewport!;
+        const y = (top + bottom) / 2;
+        return (
+          y >= vv.offsetTop &&
+          y < vv.offsetTop + vv.height &&
+          el.contains(document.elementFromPoint((left + right) / 2, y))
+        );
+      }),
+    ).toBe(true);
     await setKeyboard(page, false);
     await page.keyboard.press("Escape");
     await footer.getByRole("button", { name: /^Context/ }).tap();
     expect(await hitsItself(page, "Context")).toBe(true);
   });
 
-  test("the rail keeps clear of the sensor housing and scrolls to its last item", async ({
+  test(
+    "a long Ask reply leaves the follow-up row reachable",
+    { tag: "@smoke" },
+    async ({ page, state, api }, info) => {
+      const id = await createSession(api, state, `Palette reply ${uid(info)}`, "hello");
+      // Use a disposable fixture session as Ask so the tests don't contend over the Desk.
+      await page.route("**/api/overseer/session", (route) =>
+        route.fulfill({ json: { sessionId: id } }),
+      );
+      await open(page, "/code");
+      await page.keyboard.press("ControlOrMeta+k");
+      const palette = page.getByRole("dialog", { name: "Command palette" });
+      const search = palette.getByRole("combobox", { name: "Search" });
+      await search.fill("? LONG-PALETTE-REPLY");
+      await search.press("Enter");
+      await expect(palette.getByTestId("desk-answer")).toContainText("Reply paragraph 24.");
+      await expect(search).toBeVisible();
+      const followUp = palette.getByRole("option", { name: /Ask a follow-up/ });
+      await followUp.tap();
+      await expect(search).toHaveValue("? ");
+    },
+  );
+
+  test("the collapsed rail and conversation clear both side insets", { tag: "@smoke" }, async ({
     page,
     state,
   }) => {
+    await page.addInitScript(() => {
+      const saved = JSON.parse(localStorage.getItem("pifi:prefs") ?? '{"state":{},"version":3}');
+      saved.state.railExpanded = true;
+      localStorage.setItem("pifi:prefs", JSON.stringify(saved));
+    });
     await open(page, `/code/${state.sessions.long}`);
     const rail = page.getByTestId("rail");
     await expect(rail).toBeVisible();
@@ -87,10 +140,16 @@ test.describe("phone on its side", () => {
     // The content keeps clear of the right inset (the housing is there when turned the other way).
     const conversation = await page.getByTestId("conversation").boundingBox();
     expect(conversation!.x + conversation!.width).toBeLessThanOrEqual(width - INSET);
-    // Too short for every item: the rail scrolls instead of cutting off its end.
-    const expand = rail.getByRole("button", { name: "Expand navigation labels" });
-    await expand.scrollIntoViewIfNeeded();
-    await expect(expand).toBeInViewport();
+    // Short mode does not allow expanding the rail.
+    await expect(rail.getByRole("button", { name: "Expand navigation labels" })).toBeHidden();
+    const context = page.getByTestId("status-footer").getByRole("button", { name: /^Context/ });
+    const box = await context.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width - INSET);
+    await context.tap();
+    expect(await hitsItself(page, "Context")).toBe(true);
+    expect(
+      await page.evaluate(() => JSON.parse(localStorage.getItem("pifi:prefs")!).state.railExpanded),
+    ).toBe(true);
   });
 
   test("the session list keeps its height", async ({ page, state }) => {

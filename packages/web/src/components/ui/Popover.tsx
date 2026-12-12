@@ -69,7 +69,10 @@ export function Popover({
       if (!rect) return;
       const width = Math.min(420, window.innerWidth - 16);
       const left = Math.min(Math.max(rect.left, 8), window.innerWidth - width - 8);
-      // As tall as the room between the trigger and the screen edge; taller content scrolls inside.
+      const viewport = window.visualViewport;
+      const visibleTop = viewport?.offsetTop ?? 0;
+      const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight);
+      // Fixed coordinates stay in layout space; available height follows the visual viewport.
       setFixed(
         side === "top"
           ? {
@@ -77,20 +80,27 @@ export function Popover({
               width,
               left,
               bottom: window.innerHeight - rect.top + 4,
-              maxHeight: rect.top - 12,
+              maxHeight: Math.max(0, rect.top - visibleTop - 12),
             }
           : {
               position: "fixed",
               width,
               left,
               top: rect.bottom + 4,
-              maxHeight: window.innerHeight - rect.bottom - 12,
+              maxHeight: Math.max(0, visibleBottom - rect.bottom - 12),
             },
       );
     };
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+    };
   }, [open, fitViewport, side]);
 
   useEffect(() => {

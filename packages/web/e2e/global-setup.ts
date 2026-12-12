@@ -97,6 +97,10 @@ export const MOCK_SCRIPT: MockScript = [
   },
   { when: when.toolResult("bash"), reply: { text: "Check finished." } },
   {
+    when: when.userSays("LONG-PALETTE-REPLY"),
+    reply: { text: Array.from({ length: 24 }, (_, i) => `Reply paragraph ${i + 1}.`).join("\n\n") },
+  },
+  {
     when: (req) => req.lastRole === "user",
     reply: (req) => ({ text: `Received: ${req.lastText.slice(0, 200)}` }),
   },
