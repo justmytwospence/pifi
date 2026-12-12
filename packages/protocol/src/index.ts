@@ -21,6 +21,7 @@ export * from "./ledger.js";
 export * from "./media.js";
 export * from "./notifications.js";
 export * from "./policies.js";
+export * from "./program-status.js";
 export * from "./project-settings.js";
 export * from "./projection.js";
 export * from "./repository-provider.js";
