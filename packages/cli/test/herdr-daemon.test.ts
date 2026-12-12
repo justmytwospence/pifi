@@ -250,7 +250,7 @@ describe("MirrorDaemon", () => {
     expect(logs.filter((l) => l.includes("; idle"))).toEqual([]);
   });
 
-  it("opens a worktree session in herdr's worktree space for that checkout, grouped and unrenamed", async () => {
+  const worktreeSetup = () => {
     const x = setup([
       session("ses_wt", {
         workspaceId: "wsp_wt",
@@ -268,48 +268,76 @@ describe("MirrorDaemon", () => {
       checkoutId: "chk",
     });
     st.checkouts.push({ id: "chk", projectId: "prj_sy", hostId: "hst_mac", path: "/repo" } as any);
-    await x.daemon.reconcile();
-    expect(x.herdr.of("workspace.create")).toEqual([]);
-    expect(x.herdr.of("worktree.open")).toEqual([
-      { cwd: "/repo", path: "/repo/.worktrees/feat", label: "feat", focus: false },
-    ]);
-    expect(x.herdr.of("tab.rename")[0]).toMatchObject({ label: "↳ Title ses_wt" });
-    x.herdr.claimTyped();
-    await x.daemon.reconcile();
-    await x.daemon.reconcile();
-    // herdr names and keeps its worktree spaces: the mirror never renames or closes them.
-    expect(x.herdr.of("workspace.rename")).toEqual([]);
-    expect(x.herdr.of("workspace.close")).toEqual([]);
-    expect(x.herdr.of("worktree.open")).toHaveLength(1);
-  });
+    st.clients = [{ id: "herdr:default@mac", hostId: "hst_mac" } as any];
+    return x;
+  };
 
-  it("adds a tab to an already open worktree space of that checkout", async () => {
-    const x = setup([session("ses_wt", { workspaceId: "wsp_wt", cwd: "/repo/.worktrees/feat" })]);
-    const st = x.daemon["deps"].state()!;
-    st.workspaces.push({
-      ...st.workspaces[0]!,
-      id: "wsp_wt",
-      path: "/repo/.worktrees/feat",
-      branch: "feat",
-      provenance: "managed",
-      checkoutId: "chk",
-    });
-    st.checkouts.push({ id: "chk", projectId: "prj_sy", hostId: "hst_mac", path: "/repo" } as any);
+  it("groups a local worktree's space under your own space for the repository", async () => {
+    const x = worktreeSetup();
     x.herdr.workspaces.push({
       workspace_id: "w7",
-      label: "feat",
+      label: "repo",
       number: 7,
-      worktree: { checkout_path: "/repo/.worktrees/feat", is_linked_worktree: true },
+      worktree: { checkout_path: "/repo", is_linked_worktree: false },
     });
     x.herdr.tabs.push({ tab_id: "w7:t1", workspace_id: "w7", label: "1" });
     x.herdr.panes.push({ pane_id: "w7:p1", tab_id: "w7:t1", workspace_id: "w7" });
     await x.daemon.reconcile();
-    expect(x.herdr.of("worktree.open")).toEqual([]);
-    expect(x.herdr.of("tab.create")).toMatchObject([{ workspace_id: "w7", focus: false }]);
-    // Your own space keeps its plain shell: no picker is offered there.
-    expect(x.herdr.of("pane.send_text").map((p) => p.text)).toEqual([
-      "sh '/state/pifi-herdr' 'pane' 'ses_wt'",
+    // Its own space, named by the branch like herdr's worktree spaces, then joined to the group.
+    expect(x.herdr.of("workspace.create")).toEqual([
+      { cwd: "/repo/.worktrees/feat", label: "feat", focus: false },
     ]);
+    expect(x.herdr.of("worktree.open")).toEqual([
+      { workspace_id: "w7", path: "/repo/.worktrees/feat", focus: false },
+    ]);
+    expect(x.herdr.of("workspace.move")).toEqual([]);
+  });
+
+  it("never groups under a space the mirror opened, nor when no repository space is open", async () => {
+    const none = worktreeSetup();
+    await none.daemon.reconcile();
+    expect(none.herdr.of("worktree.open")).toEqual([]);
+    const own = worktreeSetup();
+    own.herdr.workspaces.push({
+      workspace_id: "w7",
+      label: "pifi",
+      number: 7,
+      worktree: { checkout_path: "/repo", is_linked_worktree: false },
+    });
+    own.daemon["mem"].spaces.w7 = { key: "wsp_main", label: "pifi" };
+    await own.daemon.reconcile();
+    expect(own.herdr.of("worktree.open")).toEqual([]);
+  });
+
+  it("does not let go of a session when its own last-tab close closes the space", async () => {
+    const { herdr, daemon, api, st } = setup([session("ses_1")]);
+    await daemon.start();
+    await daemon.reconcile();
+    herdr.claimTyped();
+    await daemon.reconcile();
+    // ses_1 goes inactive: the mirror closes its tab, and herdr closes the space with it.
+    st.sessions[0] = {
+      ...st.sessions[0]!,
+      runtime: "stopped",
+      lastActivityAt: "2026-10-01T00:00:00Z",
+    };
+    const ws = herdr.workspaces[0]!.workspace_id;
+    await daemon.reconcile();
+    expect(herdr.of("tab.close")).toHaveLength(1);
+    herdr.onEvent?.({ type: "workspace_closed", workspace_id: ws });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.map((a) => a.path).filter((p) => p.endsWith("/release"))).toEqual([]);
+  });
+
+  it("mirroring nothing, leaves tabs it opened earlier for other sessions alone", async () => {
+    const { herdr, daemon, bound } = setup([session("ses_1")]);
+    await daemon.reconcile();
+    herdr.claimTyped();
+    await daemon.reconcile();
+    bound.value = "off";
+    const before = herdr.requests.length;
+    await daemon.reconcile();
+    expect(herdr.requests.slice(before).map((r) => r.method)).not.toContain("tab.close");
   });
 
   it("opens a space and tabs, types pane commands, and reports claimed panes", async () => {

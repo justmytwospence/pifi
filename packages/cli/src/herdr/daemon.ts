@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ApiClient } from "@pifi/terminal";
 import { releaseSession, renameSession } from "../mirror/actions.js";
@@ -23,6 +23,7 @@ import {
   planMirror,
   SOURCE,
   tabLabel,
+  type WorktreeTarget,
 } from "./mirror.js";
 import { isAtShell, launcherCommand, runInPane } from "./util.js";
 
@@ -237,10 +238,12 @@ export class MirrorDaemon {
     if (!st) return [];
     const { call, log } = this.deps;
     const bound = this.deps.scope?.() ?? null;
+    const followed =
+      bound === "off" ? followedSessions(st, this.deps.clientId ?? null) : new Set<string>();
     const quiet =
       bound === "off" &&
-      Object.keys(this.mem.ownTabs).length === 0 &&
-      !mirroredSessions(st).some((s) => followedSessions(st, this.deps.clientId ?? null).has(s.id));
+      !Object.values(this.mem.ownTabs).some((sid) => followed.has(sid)) &&
+      !mirroredSessions(st).some((s) => followed.has(s.id));
     if (quiet) {
       const cid = this.deps.clientId;
       if (
@@ -290,7 +293,16 @@ export class MirrorDaemon {
 
     for (const c of plan.closeTabs) {
       this.closingByUs.set(c.tabId, this.now());
-      await call("tab.close", { tab_id: c.tabId });
+      // Closing a space's last tab closes the space: that close is ours too, not the user's.
+      const space = h.tabs.find((t) => t.tab_id === c.tabId)?.workspace_id;
+      if (space) this.closingByUs.set(space, this.now());
+      try {
+        await call("tab.close", { tab_id: c.tabId });
+      } catch (err) {
+        // herdr can refuse (the last tab of a worktree group's space): leave it, go on.
+        note(`could not close the tab of ${c.sessionId}: ${(err as Error).message}`);
+        continue;
+      }
       delete this.mem.ownTabs[c.tabId];
       note(`closed the tab of ${c.sessionId}`);
     }
@@ -313,42 +325,6 @@ export class MirrorDaemon {
       note(`moved ${m.sessionId} to ${m.toWorkspaceId ?? `a new space (${m.label})`}`);
     }
     for (const c of plan.createSpaces) {
-      if (c.worktree && exists(c.worktree.path) && exists(c.worktree.root)) {
-        // herdr's own worktree space, grouped under the repository, as a herdr child's would be.
-        const r = await call("worktree.open", {
-          cwd: c.worktree.root,
-          path: c.worktree.path,
-          label: c.worktree.branch,
-          focus: false,
-        }).catch((err: Error) => {
-          note(`worktree.open failed for ${c.worktree!.path}: ${err.message}`);
-          return null;
-        });
-        const wsId: string | undefined = r?.workspace?.workspace_id;
-        let tabId: string | undefined = r?.already_open ? undefined : r?.tab?.tab_id;
-        let paneId: string | undefined = r?.already_open ? undefined : r?.root_pane?.pane_id;
-        if (wsId && (!tabId || !paneId)) {
-          // Already open (someone works there): the session gets a tab of its own in that space.
-          const t = await call("tab.create", {
-            workspace_id: wsId,
-            label: c.firstTabLabel,
-            cwd: c.worktree.path,
-            focus: false,
-          });
-          tabId = t?.tab?.tab_id;
-          paneId = t?.root_pane?.pane_id;
-        }
-        if (wsId && tabId && paneId) {
-          this.mem.ownTabs[tabId] = c.firstSessionId;
-          this.mem.offered.add(tabId);
-          this.mem.pending[c.firstSessionId] = { tabId, at: this.now() };
-          this.renamingByUs.set(tabId, { label: c.firstTabLabel, at: this.now() });
-          await call("tab.rename", { tab_id: tabId, label: c.firstTabLabel });
-          await runInPane(call, paneId, paneCmd(c.firstSessionId));
-          note(`opened worktree space ${c.worktree.branch} with ${c.firstSessionId}`);
-          continue;
-        }
-      }
       const cwd = c.cwd && exists(c.cwd) ? c.cwd : fallbackCwd();
       const r = await call("workspace.create", { cwd, label: c.label, focus: false });
       const wsId: string | undefined = r?.workspace?.workspace_id;
@@ -366,7 +342,8 @@ export class MirrorDaemon {
       this.renamingByUs.set(tabId, { label: c.firstTabLabel, at: this.now() });
       await call("tab.rename", { tab_id: tabId, label: c.firstTabLabel });
       await runInPane(call, paneId, paneCmd(c.firstSessionId));
-      if (c.insertIndex !== null) {
+      if (c.worktree) await this.joinWorktreeGroup(h, wsId, c.worktree, createdNow, note);
+      if (c.insertIndex !== null && !c.worktree) {
         await call("workspace.move", { workspace_id: wsId, insert_index: c.insertIndex });
       }
       note(`opened space ${c.label} with ${c.firstSessionId}`);
@@ -408,8 +385,13 @@ export class MirrorDaemon {
       note(`renamed space ${r.workspaceId} to ${r.label}`);
     }
     for (const ws of plan.closeSpaces) {
-      await call("workspace.close", { workspace_id: ws, close_group: false });
-      note(`closed space ${ws}`);
+      this.closingByUs.set(ws, this.now());
+      try {
+        await call("workspace.close", { workspace_id: ws, close_group: false });
+        note(`closed space ${ws}`);
+      } catch (err) {
+        note(`could not close space ${ws}: ${(err as Error).message}`);
+      }
     }
     for (const r of plan.reports) {
       const sig = `${r.sessionId}|${r.state}|${r.message}`;
@@ -530,6 +512,7 @@ export class MirrorDaemon {
       }
       case "workspace_closed": {
         const ws = String(data.workspace_id);
+        if (this.closingByUs.has(ws)) return;
         for (const sid of new Set(this.sessionsOfSpace.get(ws) ?? [])) {
           const s = mirrored.get(sid);
           if (s && primaries.has(s.id)) await this.release(s.id, s.title);
@@ -561,6 +544,55 @@ export class MirrorDaemon {
       }
       default:
         return;
+    }
+  }
+
+  /**
+   * Put the space just opened for a local linked worktree in herdr's group under its repository's
+   * space, as herdr's own worktree spaces are. Only under a space of yours for the repository (never
+   * one the mirror opened, which herdr would then refuse to close), and only when no other space is
+   * already at that checkout (herdr would take that one instead). Otherwise it stays a plain space.
+   */
+  private async joinWorktreeGroup(
+    h: HerdrSnapshot,
+    wsId: string,
+    wt: WorktreeTarget,
+    createdNow: Record<string, unknown>,
+    note: (line: string) => void,
+  ): Promise<void> {
+    const real = (p: string) => {
+      try {
+        return realpathSync(p);
+      } catch {
+        return p;
+      }
+    };
+    const root = real(wt.root);
+    const path = real(wt.path);
+    const parent = h.workspaces.find(
+      (w) =>
+        w.worktree &&
+        !w.worktree.is_linked_worktree &&
+        real(w.worktree.checkout_path) === root &&
+        !this.mem.spaces[w.workspace_id] &&
+        !(w.workspace_id in createdNow),
+    );
+    if (!parent) return;
+    const elsewhere =
+      h.workspaces.some((w) => w.worktree && real(w.worktree.checkout_path) === path) ||
+      h.panes.some((p) => p.cwd && real(p.cwd) === path);
+    if (elsewhere) return;
+    try {
+      const r = await this.deps.call("worktree.open", {
+        workspace_id: parent.workspace_id,
+        path: wt.path,
+        focus: false,
+      });
+      if (r?.workspace?.workspace_id !== wsId) {
+        note(`worktree.open grouped ${r?.workspace?.workspace_id ?? "nothing"}, not ${wsId}`);
+      }
+    } catch (err) {
+      note(`could not group ${wt.branch} under its repository: ${(err as Error).message}`);
     }
   }
 

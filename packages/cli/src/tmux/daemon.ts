@@ -206,10 +206,12 @@ export class TmuxDaemon {
     // Refresh the session's name: an older coordinator still binds by it.
     await this.currentName();
     const bound = this.deps.scope?.() ?? null;
+    const followed =
+      bound === "off" ? followedSessions(st, this.deps.clientId ?? null) : new Set<string>();
     const quiet =
       bound === "off" &&
-      Object.keys(this.mem.ownWindows).length === 0 &&
-      !mirroredSessions(st).some((s) => followedSessions(st, this.deps.clientId ?? null).has(s.id));
+      !Object.values(this.mem.ownWindows).some((sid) => followed.has(sid)) &&
+      !mirroredSessions(st).some((s) => followed.has(s.id));
     if (quiet) {
       if (!this.scopeMissingLogged) log("mirrors nothing; idle");
       this.scopeMissingLogged = true;

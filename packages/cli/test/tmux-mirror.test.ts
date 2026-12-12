@@ -175,4 +175,14 @@ describe("planTmux for sessions started from this client's panes", () => {
       [],
     );
   });
+
+  it("offers no picker in your own windows while it mirrors nothing", () => {
+    const parent = session("ses_1", { place: { terminalId: "tmux:w@m", pane: "%1" } });
+    const child = session("ses_2", { startedBy: { kind: "session", sessionId: "ses_1" } });
+    const st = state({ sessions: [parent, child] });
+    const mem = emptyTmuxMemory();
+    mem.added.add("@5");
+    const plan = planTmux(st, "off", [win("@5")], mem, NOW, "tmux:w@m");
+    expect(plan.offers).toEqual([]);
+  });
 });
