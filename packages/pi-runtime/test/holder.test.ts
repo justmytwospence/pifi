@@ -12,6 +12,7 @@ import {
 import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PROGRAM_STATUS_REPLY } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { fallbackSocketDir, shortSocketPath } from "../src/bridge/socket-paths.js";
 import { HOLDER_QUEUE_FULL } from "../src/terminal/holder.js";
@@ -191,6 +192,34 @@ describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
     await b.done;
     expect(existsSync(fallbackSocketDir(second.runtimeDir))).toBe(false);
   }, 30000);
+  it("reads OSC 7501 reports and keeps them out of viewer output", async () => {
+    const h = startHolder(
+      "sleep 0.5; printf 'a\\033]7501;state=blocked:kind=auth:msg=aGk=\\033\\\\b\\n'; exec cat",
+    );
+    const v = await connect(h.socketPath, { role: "viewer", cols: 80, rows: 24 });
+    await until(() => decoded(v.lines).includes("ab"));
+    expect(decoded(v.lines)).not.toContain("7501");
+    // A control that attaches afterwards still gets the latest report.
+    const control = await connect(h.socketPath, { role: "control" });
+    await until(() => control.lines.some((l) => l.type === "holder_program_status"));
+    expect(control.lines.find((l) => l.type === "holder_program_status").root).toEqual({
+      state: "blocked",
+      kind: "auth",
+      msg: "hi",
+    });
+  }, 30000);
+
+  it("answers the OSC 7501 support query", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sy-holder-reply-"));
+    dirs.push(dir);
+    const out = join(dir, "reply");
+    startHolder(`stty raw -echo; printf '\\033]7501;?\\033\\\\'; head -c 10 > "$OUT"; exec cat`, {
+      OUT: out,
+    });
+    await until(() => existsSync(out) && readFileSync(out, "utf8").length === 10);
+    expect(readFileSync(out, "utf8")).toBe(PROGRAM_STATUS_REPLY);
+  }, 30000);
+
   it("paints the screen for a viewer, echoes input, and resizes", async () => {
     const h = startHolder("printf ready; exec cat");
     await new Promise((r) => setTimeout(r, 300));

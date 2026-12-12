@@ -15,6 +15,14 @@ import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  BLOCKED_KINDS,
+  type BlockedKind,
+  clipText,
+  PROGRAM_STATES,
+  type ProgramState,
+  type ProgramStatus,
+} from "@pifi/protocol/program-status";
 import { tryBridgeFingerprint } from "./bridge/fingerprint.js";
 import {
   type BridgeAgentResult,
@@ -288,6 +296,10 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
     env.PIFI_TERMINAL_EXTENSION = terminalExtensionPath();
     env.TERM = "xterm-256color";
     env.COLORTERM = "truecolor";
+    // Pi reports OSC 7501 to the holder from the start, before any viewer attaches.
+    env.PI_PROGRAM_STATUS = "1";
+    // The holder is Pi's terminal; a token from the agent's own terminal must not reach Pi.
+    delete env.OSC7577_TOKEN;
     const cfg = {
       socketPath,
       piBin: opts.piBin ?? "pi",
@@ -617,6 +629,11 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
       case "holder_gap":
         this.emit("gap");
         return;
+      case "holder_program_status": {
+        const root = programStatusOf(rec.root);
+        if (root !== undefined) this.emit("program_status", root);
+        return;
+      }
       case "holder_exit":
         this.finish({
           code: typeof rec.code === "number" ? rec.code : null,
@@ -746,5 +763,17 @@ export async function sweepHolders(opts: {
       }
     }
   }
+  return out;
+}
+
+/** The holder's OSC 7501 root report: null after `clear`, undefined when malformed. */
+export function programStatusOf(raw: unknown): ProgramStatus | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!(PROGRAM_STATES as readonly unknown[]).includes(r.state)) return undefined;
+  const out: ProgramStatus = { state: r.state as ProgramState };
+  if ((BLOCKED_KINDS as readonly unknown[]).includes(r.kind)) out.kind = r.kind as BlockedKind;
+  if (typeof r.msg === "string" && r.msg) out.msg = clipText(r.msg);
   return out;
 }
