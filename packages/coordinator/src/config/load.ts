@@ -115,8 +115,22 @@ function filesOf(path: string): { files: string[] } | { error: ConfigError } {
     return { error: { message: `${path} does not exist`, file: path } };
   }
   if (!stat.isDirectory()) return { files: [path] };
-  const names = readdirSync(path)
-    .filter((n) => /\.ya?ml$/i.test(n) && statSync(join(path, n)).isFile())
+  let entries: string[];
+  try {
+    entries = readdirSync(path);
+  } catch (err) {
+    return { error: { message: `Cannot read ${path}: ${String(err)}`, file: path } };
+  }
+  // Editors leave hidden lock and backup files (`.#pifi.yaml`, a dangling link): never read them.
+  const isFile = (n: string) => {
+    try {
+      return statSync(join(path, n)).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const names = entries
+    .filter((n) => !n.startsWith(".") && /\.ya?ml$/i.test(n) && isFile(n))
     .sort();
   if (names.length === 0) {
     return { error: { message: `${path} has no .yaml or .yml files`, file: path } };

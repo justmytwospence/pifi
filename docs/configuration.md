@@ -119,7 +119,7 @@ A span without `days` is every day. `end` may be `24:00`. A span across midnight
 
 ## Secrets
 
-A value may reference the environment: `${NAME}`, `${NAME:-fallback}`, and `$$` for a literal `$`. A variable that is not set and has no fallback is an error that names the file and line.
+A value may reference the environment: `${NAME}`, `${NAME:-fallback}`, and `$$` for a literal `$` (the export writes every `$` as `$$`). Interpolated values are strings. `pifi config plan` never shows a variable's value, only its name. Hidden files (a name starting with `.`) in a configuration folder are ignored. A variable that is not set and has no fallback is an error that names the file and line.
 
 The secrets the coordinator reads from the environment can also be read from a file, which is how Docker and Kubernetes secrets arrive: `PIFI_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc` is the same as setting `PIFI_OIDC_CLIENT_SECRET` to the file's contents. A secret may come from one place only (the environment, its `_FILE`, or `server:` in the file); two is an error rather than a silent choice. This works without a `pifi.yaml` too.
 
@@ -170,12 +170,12 @@ Settings. A variable sets the setting over what the file says, and the web app s
 - **Locked.** The coordinator refuses to change what the file declares, with a 409 that says where: `Set in pifi.yaml (automations.workdays); change it there.` The web app shows those inputs read-only with the same note, and a `Copy as YAML` button that gives you the thing in the file's own terms. Automations, scopes, profiles and rules are locked whole; projects, hosts and settings per field, so declaring `delivery.base` of a project leaves its other settings editable. Locks apply only while a configuration source is in use.
 - **Running is not editing.** Run now, item actions, decisions, pausing dispatch, pinning sessions to a scope and syncing a scope are never locked.
 - **Removing is removing.** Taking a whole automation, scope, profile or rule out of the file deletes it (only if the file declared it; things made in the web app are never deleted by the file). Taking a field out of a project, host or settings section unlocks it and keeps its value.
-- **Taking over.** An automation, scope, profile or rule made in the web app with the same name as a new declaration becomes that declaration, keeping its history. When two automations share the name, the file does not guess: it is an error.
+- **Taking over.** An automation, scope, profile or rule made in the web app (or built in, such as the Default and Vanilla profiles) with the same name as a new declaration becomes that declaration, keeping its history; an automation is taken over only with the same kind of target (and the same project for one project). A profile changes only in the fields the file names. When two automations share the name, the file does not guess: it is an error. Taking a taken-over thing out of the file unlocks it and keeps it; only what the file itself created is deleted.
 - **Unchanged is untouched.** Applying compares what the file says with what is stored and writes only a difference.
 
 ## When the file is wrong
 
-An invalid file never stops PiFi and never half-applies. The previous configuration stays in force, and the error, with its file, line and path, appears in Settings > Configuration, as a banner across the web app, and in the log. A name that does not resolve (an unknown host, profile, scope or connection referenced by an automation, scope, project or rule) is an error of the whole file. If PiFi starts with a broken file, it starts without applying it; what an earlier file declared stays locked.
+An invalid file never stops PiFi and never half-applies. The previous configuration stays in force, and the error, with its file, line and path, appears in Settings > Configuration, as a banner across the web app, and in the log. A name that does not resolve (an unknown host, profile, scope or connection referenced by an automation, scope, project or rule) is an error of the whole file. If PiFi starts with a broken file, it starts without applying it and what an earlier file declared stays locked, unless the file has a `server:` section: server settings are read only at start, so PiFi then refuses to start until the file is fixed rather than listen or sign in on defaults.
 
 ## Reloading
 

@@ -39,6 +39,7 @@ import {
   errorsKey,
   type FixInfo,
   fixKey,
+  holdsSlot,
   ITEM_REQUESTER,
   ItemCore,
   isPublished,
@@ -609,8 +610,10 @@ export class AutomationEngine {
     // A "Start it" question holds one of this automation's own slots, so it asks about as
     // many items as it could start, not about its whole queue at once.
     const asking = mine.filter((i) => i.state === "gated" && !i.taskId).length;
-    const active = mine.filter((i) => ACTIVE.includes(i.state)).length + asking;
-    const everywhere = store.automationItems.count(`state IN (${sqlList(ACTIVE)})`);
+    const active = mine.filter(holdsSlot).length + asking;
+    const everywhere = store.automationItems
+      .list(`state IN (${sqlList(ACTIVE)})`)
+      .filter(holdsSlot).length;
     const most = l.maxConcurrent ?? this.settings().maxConcurrent;
     if (active >= most || everywhere >= this.settings().maxConcurrent) {
       return { code: "concurrency", message: "Waiting for a free slot" };
@@ -627,7 +630,9 @@ export class AutomationEngine {
     if (!followUp && l.maxAwaitingReview !== null) {
       const waiting = mine.filter(
         (i) =>
-          AWAITING.includes(i.state) && i.taskId && store.tasks.get(i.taskId)?.state === "review",
+          (AWAITING.includes(i.state) || (ACTIVE.includes(i.state) && !holdsSlot(i))) &&
+          i.taskId &&
+          store.tasks.get(i.taskId)?.state === "review",
       ).length;
       if (waiting >= l.maxAwaitingReview) {
         return { code: "review_backlog", message: `${waiting} items already await your review` };

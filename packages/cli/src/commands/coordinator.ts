@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   backup,
   type CreateCoordinatorOptions,
@@ -174,6 +174,26 @@ export function waitForSignal(): Promise<NodeJS.Signals> {
   });
 }
 
+/** Whether the configuration's files have a top-level `server:` section, read as plain text. */
+function declaresServer(path: string): boolean {
+  try {
+    const files = statSync(path).isDirectory()
+      ? readdirSync(path)
+          .filter((n) => !n.startsWith(".") && /\.ya?ml$/i.test(n))
+          .map((n) => join(path, n))
+      : [path];
+    return files.some((f) => {
+      try {
+        return /^server\s*:/m.test(readFileSync(f, "utf8"));
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promise<void> {
   const configPath = ctx.env.PIFI_CONFIG?.trim() || null;
   let doc: PifiConfigFile | null = null;
@@ -183,6 +203,13 @@ export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promi
     else {
       const e = loaded.error;
       const at = e.file ? `${e.file}${e.line !== undefined ? `:${e.line}` : ""}: ` : "";
+      // Server settings are read only now: starting without them could listen where it must not,
+      // or drop single sign-on. Everything else waits safely for the file to be fixed.
+      if (declaresServer(configPath)) {
+        throw new CliError(
+          `pifi.yaml: ${at}${e.message}. It has server settings, which are read only at start: fix it, then start again.`,
+        );
+      }
       ctx.err(`pifi.yaml: ${at}${e.message} (starting without it)`);
     }
   }
@@ -196,9 +223,17 @@ export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promi
     repositoryProvider,
     configFile: { path: configPath, serverHash: serverHash(doc), env: ctx.env },
   });
+  // A reload signal during startup must not end the process.
+  const onHup = () => {
+    c.reloadConfig().catch((error) => {
+      ctx.err(`pifi.yaml: reload failed: ${error instanceof Error ? error.message : error}`);
+    });
+  };
+  process.on("SIGHUP", onHup);
   try {
     await c.start();
   } catch (error) {
+    process.off("SIGHUP", onHup);
     repositoryProvider.stop();
     throw error;
   }
@@ -211,12 +246,6 @@ export async function coordinatorStart(ctx: Ctx, flags: CoordinatorFlags): Promi
       opts.webDist ? "" : "; web app not found, API only"
     })`,
   );
-  const onHup = () => {
-    c.reloadConfig().catch((error) => {
-      ctx.err(`pifi.yaml: reload failed: ${error instanceof Error ? error.message : error}`);
-    });
-  };
-  process.on("SIGHUP", onHup);
   const sig = await waitForSignal();
   ctx.err(`${sig}: stopping coordinator`);
   process.off("SIGHUP", onHup);

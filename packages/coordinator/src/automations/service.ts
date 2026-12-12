@@ -14,6 +14,7 @@ import {
 import { newToken, safeEqualHex, sha256 } from "../auth.js";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
+import { validTimeZone } from "../overseer/service.js";
 import { getService } from "../services.js";
 import { putTaskState, shortError, taskDoneAt } from "../tasks/common.js";
 import { createTask } from "../tasks/service.js";
@@ -175,6 +176,13 @@ export class AutomationService {
     if (input.profileId) store.profiles.require(input.profileId);
     if (input.trigger.kind === "dependency") store.tasks.require(input.trigger.taskId);
     validateTrigger(input.trigger);
+    const hoursZone = input.limits?.activeHours?.timezone;
+    if (hoursZone && !validTimeZone(hoursZone)) {
+      throw new PiFiError(
+        "invalid_request",
+        `Unknown time zone "${hoursZone}" in the allowed hours`,
+      );
+    }
     if (!usesItems(input)) {
       store.projects.require(input.projectId);
       return input;

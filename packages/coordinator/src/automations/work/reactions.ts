@@ -863,6 +863,7 @@ export class Reactions {
         branch: item.branch,
         cause: info.cause,
         failures: info.failures,
+        rerunAllowed: core.publishWait(item) === null,
       }),
       acceptanceCriteria: [],
       priority: a.template.priority,

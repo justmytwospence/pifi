@@ -298,21 +298,18 @@
         "type": "object",
         "properties": {
           "provider": {
-            "default": null,
             "type": [
               "string",
               "null"
             ]
           },
           "model": {
-            "default": null,
             "type": [
               "string",
               "null"
             ]
           },
           "thinking": {
-            "default": null,
             "anyOf": [
               {
                 "type": "string",
@@ -332,7 +329,6 @@
             ]
           },
           "projectTrust": {
-            "default": "ask",
             "type": "string",
             "enum": [
               "ask",
@@ -341,14 +337,12 @@
             ]
           },
           "extraArgs": {
-            "default": [],
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "resources": {
-            "default": "all",
             "type": "string",
             "enum": [
               "all",

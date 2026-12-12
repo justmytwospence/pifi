@@ -1551,6 +1551,23 @@ describe("automation items: publish hours", () => {
     expect(world.pushes).toHaveLength(1);
   });
 
+  it("frees the slot of work that waits for publish hours, so local work goes on", async () => {
+    const { h, world } = await setup();
+    const { hours } = tomorrowOnly(h);
+    await setPublishHours(h, hours);
+    world.issues = [issue(9), issue(10)];
+    const a = await automation(h, { limits: { maxConcurrent: 1 } });
+    await engine(h).tick();
+    const first = [byNumber(h, a.id, 9)!, byNumber(h, a.id, 10)!].find((i) => i.taskId)!;
+    await untilRun(h, first.taskId!, "running");
+    review(h, first.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    review(h, first.taskId!, "Done\nPIFI_OUTCOME: implemented\nPIFI: DONE");
+    await untilItem(h, first.id, (i) => i.waitReason?.code === "outside_publish_hours");
+    await engine(h).tick();
+    const other = [byNumber(h, a.id, 9)!, byNumber(h, a.id, 10)!].find((i) => i.id !== first.id)!;
+    await untilItem(h, other.id, (i) => !!i.taskId);
+  });
+
   it("keeps publishing as before when the project sets no hours, or they are open", async () => {
     const { h, world } = await setup();
     world.issues = [issue(9)];

@@ -29,6 +29,9 @@ export interface Declared {
   id: string;
   key: string;
   fields: string[] | null;
+  /** The file created it (rather than taking over one made in the web app, or a built-in one):
+   * only then does taking it out of the file delete it. */
+  created?: boolean;
 }
 
 export interface ApplyResult {
@@ -82,10 +85,13 @@ interface Env {
   out: ApplyResult;
   /** Only work out what would change: leave out what acts outside the transaction. */
   dry: boolean;
+  /** `kind:id` of what the file itself created on an earlier apply. */
+  createdBefore: Set<string>;
 }
 
 function declare(env: Env, d: Declared): void {
-  env.out.declared.push(d);
+  const created = d.created ?? env.createdBefore.has(`${d.kind}:${d.id}`);
+  env.out.declared.push(created ? { ...d, created } : d);
 }
 
 // ---- settings -------------------------------------------------------------------------------
@@ -201,20 +207,26 @@ function applyProfiles(env: Env, profiles: NonNullable<PifiConfigFile["profiles"
     const input = ProfileInput.parse({ name, ...cfg });
     const cur = env.names.profileIfAny(name);
     let id: string;
+    let created = false;
     if (!cur) {
       id = createProfile(env.ctx, input).id;
+      created = true;
       note(env, `create profile "${name}"`);
     } else {
       id = cur.id;
       const { id: _id, ...rest } = cur;
+      // Only what the file says: a profile it takes over (a built-in one, say) keeps the rest.
+      const declared = Object.fromEntries(
+        Object.keys(cfg).map((k) => [k, (input as Record<string, unknown>)[k]]),
+      );
       // As a new profile would read it: a stored one may lack fields added since.
-      const diff = changed(ProfileInput.parse({ ...rest, name: cur.name }), input);
+      const diff = changed(ProfileInput.parse({ ...rest, name: cur.name }), declared);
       if (diff.length > 0) {
-        updateProfile(env.ctx, id, input);
+        updateProfile(env.ctx, id, declared);
         note(env, `update profile "${name}"`, diff);
       }
     }
-    declare(env, { kind: "profile", id, key: path, fields: null });
+    declare(env, { kind: "profile", id, key: path, fields: null, ...(created ? { created } : {}) });
   }
 }
 
@@ -326,7 +338,15 @@ function applyPolicies(env: Env, cfg: NonNullable<PifiConfigFile["policies"]>): 
       }
       note(env, `${cur ? "replace" : "create"} rule "${name}"`);
     }
-    declare(env, { kind: "rule", id, key: path, fields: null });
+    const createdRule = !cur || id !== cur.id;
+    declare(env, {
+      kind: "rule",
+      id,
+      key: path,
+      fields: null,
+      ...(createdRule && !cur ? { created: true } : {}),
+      ...(cur && id !== cur.id && env.createdBefore.has(`rule:${cur.id}`) ? { created: true } : {}),
+    });
   }
 }
 
@@ -419,6 +439,7 @@ function applyScopes(env: Env, scopes: NonNullable<PifiConfigFile["scopes"]>): v
     }
     const cur: Scope | undefined = env.names.scopeIfAny(name);
     let id: string;
+    const created = !cur;
     if (!cur) {
       const created = createScope(
         ctx,
@@ -456,7 +477,7 @@ function applyScopes(env: Env, scopes: NonNullable<PifiConfigFile["scopes"]>): v
         }
       }
     }
-    declare(env, { kind: "scope", id, key: path, fields: null });
+    declare(env, { kind: "scope", id, key: path, fields: null, ...(created ? { created } : {}) });
   }
 }
 
@@ -521,8 +542,8 @@ function applyAutomations(env: Env, automations: NonNullable<PifiConfigFile["aut
     const sameName = all.filter(
       (a) =>
         a.name === name &&
-        (resolved.kind !== "project" ||
-          ((a.target?.kind ?? "project") === "project" && a.projectId === projectId)),
+        (a.target?.kind ?? "project") === resolved.kind &&
+        (resolved.kind !== "project" || a.projectId === projectId),
     );
     const mine = sameName.filter((a) => prefer.has(a.id));
     const candidates = mine.length > 0 ? mine : sameName;
@@ -534,6 +555,7 @@ function applyAutomations(env: Env, automations: NonNullable<PifiConfigFile["aut
     }
     const cur = candidates[0];
     let id: string;
+    const created = !cur;
     try {
       if (!cur) {
         id = svc.create(input).id;
@@ -557,7 +579,13 @@ function applyAutomations(env: Env, automations: NonNullable<PifiConfigFile["aut
       if (err instanceof PiFiError) throw new ConfigProblem(err.message, path);
       throw err;
     }
-    declare(env, { kind: "automation", id, key: path, fields: null });
+    declare(env, {
+      kind: "automation",
+      id,
+      key: path,
+      fields: null,
+      ...(created ? { created } : {}),
+    });
   }
 }
 
@@ -583,12 +611,14 @@ export function applyConfig(
     before.get(d.kind)!.add(d.id);
   }
   const out: ApplyResult = { declared: [], warnings: [], changes: [], after: [] };
-  const env: Env = { ctx, names: new Names(ctx, before), before, out, dry };
+  const createdBefore = new Set(previous.filter((d) => d.created).map((d) => `${d.kind}:${d.id}`));
+  const env: Env = { ctx, names: new Names(ctx, before), before, out, dry, createdBefore };
   try {
     ctx.store.tx(() => {
-      if (doc.settings) applySettings(env, doc.settings);
       if (doc.hosts) applyHosts(env, doc.hosts);
+      // Profiles before settings: Ask PiFi's settings can name a profile the file declares.
       if (doc.profiles) applyProfiles(env, doc.profiles);
+      if (doc.settings) applySettings(env, doc.settings);
       if (doc.policies) applyPolicies(env, doc.policies);
       if (doc.projects) applyProjects(env, doc.projects);
       if (doc.scopes) applyScopes(env, doc.scopes);
@@ -609,7 +639,9 @@ const REMOVAL_ORDER: ConfigKind[] = ["automation", "scope", "rule", "profile"];
 function removeUndeclared(env: Env, previous: Declared[]): void {
   const { ctx } = env;
   const still = new Set(env.out.declared.map((d) => `${d.kind}:${d.id}`));
-  const gone = previous.filter((d) => !still.has(`${d.kind}:${d.id}`));
+  // Only what the file itself created goes with it; what it took over (made in the web app, or
+  // built in) is only no longer locked.
+  const gone = previous.filter((d) => !still.has(`${d.kind}:${d.id}`) && d.created === true);
   for (const kind of REMOVAL_ORDER) {
     for (const d of gone.filter((g) => g.kind === kind)) {
       try {
