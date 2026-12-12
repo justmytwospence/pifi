@@ -8,6 +8,7 @@ import type {
   Workspace,
 } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
+import { outcomeStatus } from "../src/components/ui/StatusChip";
 import { normalizeEntries, normalizeFile } from "../src/features/code/api";
 import { prefillDecision } from "../src/features/code/branching";
 import {
@@ -992,6 +993,38 @@ describe("rowPreview", () => {
     expect(rowPreview(s({ lastAssistantText: "x".repeat(200) }), null)).toHaveLength(140);
     expect(rowPreview(s({ lastAssistantText: null }), null)).toBeNull();
     expect(rowPreview(s({ runtime: "interrupted", runtimeDetail: null }), null)).toBeNull();
+  });
+});
+
+describe("terminal waits and run errors", () => {
+  const s = (patch: Partial<Session>) => session("s", patch);
+  const wait = { kind: "auth", message: "Sign in" } as const;
+  it("sorts a terminal wait as needing input and a read run error as failed", () => {
+    expect(statusBucket(s({ runtime: "idle", terminalWait: wait }), false)).toBe("needs_input");
+    expect(statusBucket(s({ runtime: "stopped", terminalWait: wait }), false)).toBe("idle");
+    expect(
+      statusBucket(
+        s({ runtime: "idle", runError: "boom", unreadSince: "2026-01-01T00:00:00Z" }),
+        false,
+      ),
+    ).toBe("failed");
+  });
+  it("previews the wait and the error", () => {
+    expect(rowPreview(s({ terminalWait: wait, lastAssistantText: "x" }), null)).toBe(
+      "In the terminal: Sign in",
+    );
+    expect(rowPreview(s({ runtime: "idle", runError: "overloaded" }), null)).toBe("overloaded");
+  });
+  it("labels the wait by what Pi needs", () => {
+    expect(outcomeStatus(s({ runtime: "starting", terminalWait: wait }))?.label).toBe(
+      "Needs sign-in",
+    );
+    expect(
+      outcomeStatus(s({ runtime: "idle", terminalWait: { kind: "permission", message: null } }))
+        ?.label,
+    ).toBe("Needs approval");
+    expect(outcomeStatus(s({ runtime: "idle", runError: "boom" }))?.label).toBe("Error");
+    expect(outcomeStatus(s({ runtime: "stopped", terminalWait: wait }))).toBeNull();
   });
 });
 

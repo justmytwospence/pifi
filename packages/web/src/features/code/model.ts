@@ -293,8 +293,9 @@ const BUCKET_RANK: Record<StatusBucket, number> = {
 
 /** Where a session sits in the "what needs me" order. */
 export function statusBucket(s: Session, attention: boolean): StatusBucket {
-  if (attention || s.runtime === "waiting_input") return "needs_input";
-  if (s.runtime === "failed" && s.unreadSince) return "failed";
+  const live = isLiveRuntime(s.runtime);
+  if (attention || s.runtime === "waiting_input" || (live && s.terminalWait)) return "needs_input";
+  if ((s.runtime === "failed" || (live && s.runError)) && s.unreadSince) return "failed";
   if (s.runtime === "running" || s.runtime === "starting" || s.compacting) return "running";
   if (s.unreadSince) return "review";
   return "idle";
@@ -305,15 +306,22 @@ export function statusBucket(s: Session, attention: boolean): StatusBucket {
  * why it failed or stopped, else the first line of Pi's last reply. Null when there is nothing.
  */
 export function rowPreview(
-  s: Pick<Session, "runtime" | "runtimeDetail" | "lastAssistantText" | "compacting">,
+  s: Pick<
+    Session,
+    "runtime" | "runtimeDetail" | "lastAssistantText" | "compacting" | "terminalWait" | "runError"
+  >,
   pendingTitle: string | null,
 ): string | null {
   const clip = (t: string) => (t.length > 140 ? `${t.slice(0, 139)}…` : t);
   if (pendingTitle?.trim()) return clip(`Asks: ${pendingTitle.trim()}`);
+  const live = isLiveRuntime(s.runtime);
+  if (live && s.terminalWait)
+    return clip(`In the terminal: ${s.terminalWait.message?.trim() || "Pi is waiting"}`);
   const detail = s.runtimeDetail?.trim().split("\n")[0]?.trim();
   if (s.runtime === "failed") return clip(detail || "Pi exited with an error");
   if (s.runtime === "starting") return clip(detail || "Starting Pi…");
   if (s.runtime === "interrupted" && detail) return clip(detail);
+  if (live && s.runtime === "idle" && s.runError?.trim()) return clip(s.runError.trim());
   if (s.compacting) return "Compacting context…";
   for (const raw of (s.lastAssistantText ?? "").split("\n")) {
     // Markdown markers say nothing in one line of plain text.

@@ -13,6 +13,7 @@ import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu"
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import { Reveal } from "../../components/ui/Reveal";
 import {
+  outcomeStatus,
   REVIEW_STATUS,
   RUNTIME_STATUS,
   type StatusInfo,
@@ -39,6 +40,8 @@ function sessionStatusOf(s: Session, bucket: StatusBucket | null, attention: boo
   if (attention) return RUNTIME_STATUS.waiting_input;
   if (bucket === "review") return REVIEW_STATUS;
   if (bucket === "failed") return RUNTIME_STATUS.failed;
+  const o = outcomeStatus(s);
+  if (o) return o;
   const st = sessionRuntimeStatus(s);
   return s.runtime === "interrupted" ? { ...st, tone: "neutral" } : st;
 }

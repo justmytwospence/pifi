@@ -40,6 +40,7 @@ import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import { Reveal } from "../../components/ui/Reveal";
 import {
+  outcomeStatus,
   REVIEW_STATUS,
   RUNTIME_STATUS,
   StatusChip,
@@ -1399,7 +1400,7 @@ function SessionRow({
 function rowStatusFor(row: NavRow): StatusInfo {
   if (row.bucket === "review") return REVIEW_STATUS;
   if (row.bucket === "failed") return RUNTIME_STATUS.failed;
-  return rowStatus(row.session);
+  return outcomeStatus(row.session) ?? rowStatus(row.session);
 }
 
 /** List rows stay calm: only failed and needs input stand out; interrupted reads like stopped. */
