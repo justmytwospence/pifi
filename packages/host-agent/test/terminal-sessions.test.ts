@@ -50,6 +50,35 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the h
     await h?.dispose();
   });
 
+  it("reads Pi's OSC 7501 reports through the holder and keeps them off the relay", async () => {
+    const id = sid();
+    await h.coord.ok(startCommand(id, h.pi!.cwd, { initialPrompt: "hello" }));
+    await h.coord.waitEvent(isSettled(id), 30000, "settled");
+    const updated = h.coord
+      .eventsOf("session.updated", id)
+      .map((e) => e.data as any)
+      .at(-1);
+    expect(updated).toMatchObject({ terminalWait: null, runError: null });
+    // Pi reports `done` once the run settles; the holder hands it to the session.
+    await waitFor(
+      () => (h.agent.supervisor.managedSession(id) as any)?.piStatus?.state === "done",
+      10000,
+      "Pi's done report",
+    );
+    h.coord.sendTerm("trm_7501", { t: "open", sessionId: id, cols: 100, rows: 30 });
+    await h.coord.waitUntil(
+      () => h.coord.term.some((f) => f.streamId === "trm_7501" && f.msg.t === "out"),
+      10000,
+      "terminal output",
+    );
+    const shown = h.coord.term
+      .filter((f) => f.streamId === "trm_7501" && f.msg.t === "out")
+      .map((f) => Buffer.from((f.msg as any).d, "base64").toString("utf8"))
+      .join("");
+    expect(shown).not.toContain("\x1b]7501;");
+    h.coord.sendTerm("trm_7501", { t: "close" });
+  }, 60000);
+
   it("runs a terminal session, survives an agent restart, and relays its terminal", async () => {
     expect(h.agent.terminalSessions).toBe(true);
     expect(h.coord.hellos.at(-1)?.capabilities?.terminal).toBe(true);

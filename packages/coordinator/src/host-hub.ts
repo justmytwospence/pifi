@@ -166,6 +166,8 @@ const HOST_SESSION_FIELDS = [
   "mcp",
   "connectorStale",
   "piRefresh",
+  "terminalWait",
+  "runError",
   "lastAssistantText",
   "adapterGeneration",
   "lastActivityAt",

@@ -14,6 +14,7 @@ import { GitHubIssue, HostGitHub, WorkspaceGitHub } from "./github.js";
 import { GitHubSource } from "./issues.js";
 import { MediaRefList } from "./media.js";
 import { CompletedUsageWatermark, PolicyPermission, PolicyPhase } from "./policies.js";
+import { BLOCKED_KINDS } from "./program-status.js";
 import { ProjectSettingsManifest } from "./project-settings.js";
 import { ToolViewData } from "./tool-view.js";
 import { UINodeSchema } from "./ui.js";
@@ -537,6 +538,17 @@ export const Session = z.object({
    * it (quit and resume), or only by hand (a Pi the user started). Null when not live. Older hosts omit it.
    */
   piRefresh: z.enum(["reload", "restart", "manual"]).nullable().optional().catch(null),
+  /**
+   * Host-owned: Pi waits in its terminal on something PiFi shows no card for (OSC 7501
+   * `blocked`), such as a trust prompt or a sign-in. Older hosts omit it.
+   */
+  terminalWait: z
+    .object({ kind: z.enum(BLOCKED_KINDS), message: z.string().max(300).nullable() })
+    .nullable()
+    .optional()
+    .catch(null),
+  /** Host-owned: why the last run ended with an error, until the next run. Older hosts omit it. */
+  runError: z.string().max(300).nullable().optional().catch(null),
   /** Warn before the prompt cache expires; non-null means on (coordinator-owned). */
   cacheAlert: z
     .object({ ttlSec: z.number().int().min(60).max(86400).nullable(), warnedFor: Iso.nullable() })

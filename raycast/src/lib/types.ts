@@ -47,6 +47,10 @@ export interface Session {
   terminal?: boolean;
   primary?: boolean;
   unreadSince?: string | null;
+  /** Pi waits in its terminal on something PiFi shows no card for (newer hosts). */
+  terminalWait?: { kind: "permission" | "question" | "auth"; message: string | null } | null;
+  /** Why the last run ended with an error, until the next run (newer hosts). */
+  runError?: string | null;
 }
 
 export interface Host {

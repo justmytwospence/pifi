@@ -659,6 +659,24 @@ describe("host link", () => {
     expect(t.c.store.sessions.get("ses_v")?.unreadSince ?? null).toBeNull();
   });
 
+  it("keeps a host's terminal wait and run error", async () => {
+    t = await startCoordinator();
+    const h = await connect(t, await enrollHost(t));
+    await h.event(
+      "session.updated",
+      hostSession("ses_w", {
+        terminalWait: { kind: "permission", message: "Trust project folder?" },
+        runError: "overloaded",
+      }),
+    );
+    const s = t.c.store.sessions.get("ses_w");
+    expect(s?.terminalWait).toEqual({ kind: "permission", message: "Trust project folder?" });
+    expect(s?.runError).toBe("overloaded");
+    // An older host omits the fields: the last values stay.
+    await h.event("session.updated", hostSession("ses_w", { title: "Renamed" }));
+    expect(t.c.store.sessions.get("ses_w")?.runError).toBe("overloaded");
+  });
+
   it("leaves a session that went idle without a turn read", async () => {
     t = await startCoordinator();
     const h = await connect(t, await enrollHost(t));
