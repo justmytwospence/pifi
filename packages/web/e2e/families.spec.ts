@@ -75,14 +75,15 @@ test.describe("sessions that start sessions", () => {
     // Header: the session it started needs the user (which outranks "Waiting on" at this width).
     await expect(page.getByTestId("child-needs-input")).toContainText("needs you");
 
-    // Session list: the starter says it waits, and the started session is marked as started.
+    // Session list: the starter says it waits. The started session needs input, so it sits in
+    // another group than its starter, and the started arrow shows only under the starter.
     const rows = page.getByTestId("navigator").getByTestId("session-row");
     await expect(
       rows.filter({ hasText: "Long transcript session" }).getByTestId("row-waiting"),
     ).toContainText("waiting on 1");
     await expect(
       rows.filter({ hasText: "Question session" }).getByTestId("row-started"),
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     // Inspector: a peek at the started session and a way to answer it from here.
     const panel = page.getByTestId("family-panel");

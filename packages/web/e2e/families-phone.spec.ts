@@ -194,9 +194,11 @@ test.describe("session families at phone width", () => {
     ];
     expect(child).toBeGreaterThan(root);
     expect(grand).toBe(child);
-    for (const title of [family.childTitle, family.grandTitle, "Question session"]) {
+    for (const title of [family.childTitle, family.grandTitle]) {
       await expect(row(title).getByTestId("row-started")).toBeVisible();
     }
+    // The question session sits in another group, away from its starter: no arrow there.
+    await expect(row("Question session").getByTestId("row-started")).toHaveCount(0);
     // Order: a started session follows the one that started it.
     const titles = await rows.getByTestId("session-title").allTextContents();
     const at = (title: string) => titles.indexOf(title);

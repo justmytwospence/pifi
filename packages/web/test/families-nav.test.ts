@@ -67,7 +67,7 @@ describe("session list: started sessions", () => {
       ["One", ["a"]],
       ["Two", ["d", "c"]],
     ]);
-    // The marker still shows: it started elsewhere.
+    // Not nested: the row keeps who started it, but the list draws no arrow (startedDepth 0).
     expect(list.sections[1]!.rows[1]).toMatchObject({ startedBy: "a", startedDepth: 0 });
   });
 

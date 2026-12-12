@@ -1116,7 +1116,8 @@ function SessionRowContent({
       </span>
       <span className="flex min-w-0 flex-1 flex-col justify-center">
         <span className="flex min-w-0 items-baseline gap-2">
-          {row.startedBy && (
+          {/* Only under its starter: elsewhere the arrow points at a row that is not above it. */}
+          {row.startedDepth === 1 && (
             <span
               aria-hidden
               data-testid="row-started"
