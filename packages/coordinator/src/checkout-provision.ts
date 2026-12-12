@@ -5,6 +5,7 @@ import {
   CheckoutInfo,
   CheckoutLocateResult,
   CheckoutPreviewResult,
+  type EventEnvelope,
   type Host,
   PiFiError,
   type Project,
@@ -25,9 +26,27 @@ const PREVIEW_LIMIT = 1024;
 const INSPECT_MS = 10_000;
 const CLONE_MS = 5 * 60_000;
 const LOCATE_LIMIT = 16;
+const RECONCILE_MS = 60_000;
+const RECONCILE_LIMIT = 8;
+const RECONCILE_CONCURRENCY = 2;
+const RETRY_MS = 10 * 60_000;
+const RETRY_LIMIT = 1024;
 const PROJECT_SOURCE = "Projects come from your Git provider.";
 
 type Repository = { project: Project; connectionId: string; repo: CatalogRepository };
+type UnassignedPath = { hostId: string; cwd: string; updatedAt: string; session?: Session };
+const pathKey = (hostId: string, cwd: string) => JSON.stringify([hostId, cwd]);
+
+function eligibleImport(s: Session): boolean {
+  return (
+    s.provenance === "imported" &&
+    !s.archivedAt &&
+    !s.projectId &&
+    !s.workspaceId &&
+    !s.taskId &&
+    !s.runId
+  );
+}
 type Target = { path: string; root: string } & (
   | { action: "reuse"; info: CheckoutInfo; registered: boolean }
   | { action: "clone" }
@@ -93,8 +112,79 @@ export class CheckoutProvisionService {
   private readonly previews = new Map<string, Prepared>();
   private readonly destinations = new Set<string>();
   private readonly locating = new Set<string>();
+  private readonly retries = new Map<string, { hostId: string; after: number }>();
+  private readonly listed = new Map<string, string>();
+  private interval?: ReturnType<typeof setInterval>;
+  private debounce?: ReturnType<typeof setTimeout>;
+  private stopped = false;
+  private reconciling = false;
+  private cursor?: string;
+  private recentPending = true;
+  private budgetAt = -Infinity;
+  private budget = RECONCILE_LIMIT;
 
   constructor(private readonly ctx: CoordinatorContext) {}
+
+  private readonly onHostConnected = ({ hostId }: { hostId: string }) => {
+    for (const [key, retry] of this.retries) if (retry.hostId === hostId) this.retries.delete(key);
+    this.scheduleReconcile();
+  };
+
+  private readonly onEvent = (ev: EventEnvelope) => {
+    if (ev.type !== "project.updated") return;
+    if (this.noteListed(ev.data as Project)) {
+      this.retries.clear();
+      this.scheduleReconcile();
+    }
+  };
+
+  private noteListed(project: Project): boolean {
+    if (project.catalog?.state !== "listed") {
+      this.listed.delete(project.id);
+      return false;
+    }
+    const identity = JSON.stringify([
+      project.catalog.authority,
+      project.catalog.externalId,
+      project.repoIdentity,
+    ]);
+    if (this.listed.get(project.id) === identity) return false;
+    this.listed.set(project.id, identity);
+    return true;
+  }
+
+  start(): void {
+    if (this.interval) return;
+    this.stopped = false;
+    for (const project of this.ctx.store.projects.list()) this.noteListed(project);
+    this.ctx.hub.on("host.connected", this.onHostConnected);
+    this.ctx.hub.on("event", this.onEvent);
+    this.interval = setInterval(() => this.scheduleReconcile(), RECONCILE_MS);
+    this.interval.unref();
+    this.scheduleReconcile();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    clearInterval(this.interval);
+    clearTimeout(this.debounce);
+    this.interval = undefined;
+    this.debounce = undefined;
+    this.ctx.hub.off("host.connected", this.onHostConnected);
+    this.ctx.hub.off("event", this.onEvent);
+    this.listed.clear();
+  }
+
+  private scheduleReconcile(): void {
+    if (this.stopped || this.debounce) return;
+    this.debounce = setTimeout(() => {
+      this.debounce = undefined;
+      void this.reconcileUnassigned().catch((err: unknown) => {
+        this.ctx.log.warn({ err }, "Checkout attribution reconciliation failed");
+      });
+    }, 2_000);
+    this.debounce.unref();
+  }
 
   private catalog() {
     const catalog = getService(this.ctx, "catalog");
@@ -445,14 +535,21 @@ export class CheckoutProvisionService {
     hostId: string,
     info: CheckoutInfo,
     requiredWorktreePath?: string,
+    guard?: () => void,
   ) {
     return this.atDestination(hostId, info.root, async () => {
+      guard?.();
       const current = this.assertCurrent(initial, hostId);
       const checkout = recordInspectedCheckout(this.ctx, current.project.id, hostId, info);
+      this.ctx.ledger.invalidateAttribution(hostId);
       const workspaces = await refreshCheckoutWorkspaces(this.ctx, checkout, {
-        beforeRecord: () => this.assertCurrent(initial, hostId),
+        beforeRecord: () => {
+          guard?.();
+          this.assertCurrent(initial, hostId);
+        },
         requiredWorktreePath,
       });
+      this.ctx.ledger.invalidateAttribution(hostId);
       return { checkout, workspaces };
     });
   }
@@ -497,37 +594,138 @@ export class CheckoutProvisionService {
     throw new PiFiError("conflict", PROJECT_SOURCE);
   }
 
-  async adoptImported(session: Session) {
-    const { hostId, cwd } = session;
-    const key = JSON.stringify([hostId, cwd]);
-    if (
-      !absolute(cwd) ||
-      cwd.length > 4096 ||
-      this.locating.has(key) ||
-      this.locating.size >= LOCATE_LIMIT ||
-      !this.ctx.hostHub.supportsCheckoutProvision(hostId)
-    )
-      return;
+  private async locateListed(hostId: string, cwd: string) {
+    const located = await this.locate(hostId, cwd);
+    if (!located || this.stopped) return null;
+    const candidate = await this.matchListed(located.checkout);
+    return candidate ? { ...located, candidate } : null;
+  }
+
+  private canLocate(hostId: string, cwd: string): boolean {
+    return (
+      !this.stopped &&
+      cwd.length <= 4096 &&
+      absolute(cwd) &&
+      !this.locating.has(pathKey(hostId, cwd)) &&
+      this.ctx.hostHub.supportsCheckoutProvision(hostId)
+    );
+  }
+
+  async adoptImported(session: Session): Promise<void> {
+    if (!eligibleImport(session)) return;
+    await this.reconcilePath({
+      hostId: session.hostId,
+      cwd: session.cwd,
+      updatedAt: session.lastActivityAt,
+      session,
+    });
+  }
+
+  private async reconcilePath(path: UnassignedPath): Promise<boolean> {
+    const { hostId, cwd, session } = path;
+    const key = pathKey(hostId, cwd);
+    if (!this.canLocate(hostId, cwd) || this.locating.size >= LOCATE_LIMIT) return false;
     this.locating.add(key);
     try {
-      const located = await this.locate(hostId, cwd);
-      if (!located) return;
-      const candidate = await this.matchListed(located.checkout);
-      if (!candidate) return;
-      const current = this.ctx.store.sessions.get(session.id);
-      if (
-        !current ||
-        current.hostId !== hostId ||
-        current.cwd !== cwd ||
-        current.projectId ||
-        current.archivedAt
-      )
-        return;
-      await this.record(candidate, hostId, located.checkout, located.worktreePath);
+      const match = await this.locateListed(hostId, cwd);
+      if (!match || this.stopped) return false;
+      if (session) {
+        const guard = () => {
+          const current = this.ctx.store.sessions.get(session.id);
+          if (
+            this.stopped ||
+            !current ||
+            current.hostId !== hostId ||
+            current.cwd !== cwd ||
+            !eligibleImport(current)
+          )
+            throw changed();
+        };
+        await this.record(match.candidate, hostId, match.checkout, match.worktreePath, guard);
+        return true;
+      }
+      const current = this.assertCurrent(match.candidate, hostId);
+      if (!this.ctx.ledger.rows.fillProject(hostId, cwd, current.project.id)) return false;
+      this.ctx.ledger.invalidateAttribution(hostId);
+      return true;
     } catch {
-      // Offline, unresolved and ambiguous origins leave the session projectless.
+      // Offline, unresolved and ambiguous origins leave the work projectless.
+      return false;
     } finally {
       this.locating.delete(key);
+    }
+  }
+
+  async reconcileUnassigned(): Promise<void> {
+    if (this.stopped || this.reconciling) return;
+    this.reconciling = true;
+    try {
+      const now = this.ctx.store.now().getTime();
+      if (now - this.budgetAt >= RECONCILE_MS || now < this.budgetAt) {
+        this.budgetAt = now;
+        this.budget = RECONCILE_LIMIT;
+        this.recentPending = true;
+      }
+      for (const [key, retry] of this.retries) if (retry.after <= now) this.retries.delete(key);
+      const ledger = this.ctx.ledger;
+      ledger.resolveKnownPaths();
+      if (!this.budget || !getService(this.ctx, "catalog")?.provider) return;
+      const candidates = new Map<string, UnassignedPath>();
+      const add = (p: UnassignedPath) => {
+        const key = pathKey(p.hostId, p.cwd);
+        if (!candidates.has(key) && !this.retries.has(key) && this.canLocate(p.hostId, p.cwd))
+          candidates.set(key, p);
+      };
+      for (const session of this.ctx.store.sessions.list(
+        "archived_at IS NULL AND project_id IS NULL AND workspace_id IS NULL AND task_id IS NULL",
+        [],
+        "last_activity_at DESC, id",
+      )) {
+        if (eligibleImport(session))
+          add({
+            hostId: session.hostId,
+            cwd: session.cwd,
+            updatedAt: session.lastActivityAt,
+            session,
+          });
+      }
+      for (const p of ledger.rows.unassignedPaths()) {
+        if (!ledger.resolve(p.hostId, p.cwd, "").projectId) add(p);
+      }
+      const keys = [...candidates.keys()].sort();
+      const selected: string[] = [];
+      if (this.recentPending && keys.length) {
+        this.recentPending = false;
+        const newest = keys.reduce((a, b) =>
+          candidates.get(b)!.updatedAt > candidates.get(a)!.updatedAt ? b : a,
+        );
+        selected.push(newest);
+      }
+      const after = this.cursor;
+      const index = after === undefined ? 0 : keys.findIndex((key) => key > after);
+      const start = Math.max(index, 0);
+      for (let i = 0; i < keys.length && selected.length < this.budget; i++) {
+        const key = keys[(start + i) % keys.length]!;
+        this.cursor = key;
+        if (!selected.includes(key)) selected.push(key);
+      }
+      this.budget -= selected.length;
+      for (let i = 0; i < selected.length && !this.stopped; i += RECONCILE_CONCURRENCY) {
+        await Promise.all(
+          selected.slice(i, i + RECONCILE_CONCURRENCY).map(async (key) => {
+            const path = candidates.get(key)!;
+            if ((await this.reconcilePath(path)) || this.stopped) return;
+            this.retries.set(key, {
+              hostId: path.hostId,
+              after: this.ctx.store.now().getTime() + RETRY_MS,
+            });
+            if (this.retries.size > RETRY_LIMIT)
+              this.retries.delete(this.retries.keys().next().value!);
+          }),
+        );
+      }
+    } finally {
+      this.reconciling = false;
     }
   }
 }

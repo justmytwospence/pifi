@@ -438,6 +438,227 @@ describe("checkout provisioning", () => {
     expect((await attach(legacyBody.path)).body.error.code).toBe("conflict");
   });
 
+  it("retries a hand-started session after Git appears, respecting unresolved backoff", async () => {
+    const { tc, socket, project, issueCloneGrant } = await setup();
+    const service = requireService(tc.c.ctx, "checkoutProvision");
+    let initialized = false;
+    socket.handler = (cmd, id) => {
+      if (cmd.type === "checkout.locate") {
+        return initialized
+          ? { checkout: info(targetPath), worktreePath: targetPath }
+          : { __error: { code: "not_found", message: "not a repository" } };
+      }
+      return simulate(cmd, id);
+    };
+    await socket.event(
+      "session.updated",
+      hostSession("ses_late_git", {
+        cwd: `${targetPath}/src`,
+        provenance: "imported",
+      }),
+    );
+    await until(() => sent(socket, "checkout.locate").length === 1);
+    // Order the initial receipt before the sweep; the host was already connected.
+    await new Promise<void>((resolve) => {
+      socket.ws.once("pong", () => resolve());
+      socket.ws.ping();
+    });
+    await service.reconcileUnassigned();
+    const attempts = sent(socket, "checkout.locate").length;
+    expect(attempts).toBe(2);
+    initialized = true;
+    await service.reconcileUnassigned();
+    expect(sent(socket, "checkout.locate")).toHaveLength(attempts);
+    tc.clock.advance(10 * 60_000);
+    await service.reconcileUnassigned();
+    expect(tc.c.store.sessions.require("ses_late_git").projectId).toBe(project.id);
+    expect(issueCloneGrant).not.toHaveBeenCalled();
+  });
+
+  it("clears unmatched-origin backoff when the repository becomes listed", async () => {
+    const { tc, socket, setRepositories } = await setup();
+    const next = fixtureRepository("acme", "late-repo");
+    socket.handler = (cmd, id) =>
+      cmd.type === "checkout.locate"
+        ? { checkout: info(targetPath, next.webUrl), worktreePath: targetPath }
+        : simulate(cmd, id);
+    const session = await socket.event(
+      "session.updated",
+      hostSession("ses_late_repo", { cwd: targetPath, provenance: "imported" }),
+    );
+    expect(session).toBeTruthy();
+    await socket.waitForCommand("checkout.locate");
+    await new Promise<void>((resolve) => {
+      socket.ws.once("pong", () => resolve());
+      socket.ws.ping();
+    });
+    await requireService(tc.c.ctx, "checkoutProvision").reconcileUnassigned();
+    expect(tc.c.store.sessions.require("ses_late_repo").projectId).toBeNull();
+    await setRepositories([repository, next]);
+    await until(() => !!tc.c.store.sessions.require("ses_late_repo").projectId);
+    expect(
+      tc.c.store.projects.require(tc.c.store.sessions.require("ses_late_repo").projectId!)
+        .repoIdentity,
+    ).toBe(next.webUrl);
+  });
+
+  it("reconciles on a capable replacement host without probing an older or offline host", async () => {
+    const { tc, socket, connect, project } = await setup({ supported: false });
+    await socket.event(
+      "session.updated",
+      hostSession("ses_reconnect", { cwd: targetPath, provenance: "imported" }),
+    );
+    const service = requireService(tc.c.ctx, "checkoutProvision");
+    await service.reconcileUnassigned();
+    expect(sent(socket, "checkout.locate")).toEqual([]);
+    await socket.close();
+    await service.reconcileUnassigned();
+    expect(tc.c.store.sessions.require("ses_reconnect").projectId).toBeNull();
+    const capable = await connect(true);
+    capable.handler = (cmd, id) =>
+      cmd.type === "checkout.locate"
+        ? { checkout: info(targetPath), worktreePath: targetPath }
+        : simulate(cmd, id);
+    await until(() => tc.c.store.sessions.require("ses_reconnect").projectId === project.id);
+    expect(sent(capable, "checkout.locate")).toHaveLength(1);
+  });
+
+  it("does not overwrite a project assigned while lookup was pending", async () => {
+    const { tc, socket, project } = await setup();
+    socket.handler = (cmd, id) => (cmd.type === "checkout.locate" ? NO_REPLY : simulate(cmd, id));
+    await socket.event(
+      "session.updated",
+      hostSession("ses_manual", { cwd: targetPath, provenance: "imported" }),
+    );
+    const { commandId } = await socket.waitForCommand("checkout.locate");
+    tc.c.store.putSession({ ...tc.c.store.sessions.require("ses_manual"), projectId: project.id });
+    socket.sendRaw({
+      type: "receipt",
+      receipt: {
+        commandId,
+        ok: true,
+        result: { checkout: info(targetPath), worktreePath: targetPath },
+      },
+    });
+    await new Promise<void>((resolve) => {
+      socket.ws.once("pong", () => resolve());
+      socket.ws.ping();
+    });
+    expect(tc.c.store.sessions.require("ses_manual").projectId).toBe(project.id);
+    expect(tc.c.store.checkouts.list()).toEqual([]);
+  });
+
+  it("reconciles ledger-only paths without creating a checkout or session", async () => {
+    const { tc, host, socket, project, issueCloneGrant } = await setup();
+    socket.handler = (cmd, id) =>
+      cmd.type === "checkout.locate"
+        ? { checkout: info(targetPath), worktreePath: targetPath }
+        : simulate(cmd, id);
+    const now = tc.c.store.nowIso();
+    tc.c.store.db
+      .prepare(`INSERT INTO ledger_sessions
+      (host_id, native_id, session_file, cwd, started_at, parent_file, root, name, session_id, project_id, updated_at)
+      VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, ?)`)
+      .run(host.hostId, "historical", "/history.jsonl", `${targetPath}/src`, now, "sessions", now);
+    await requireService(tc.c.ctx, "checkoutProvision").reconcileUnassigned();
+    expect(
+      tc.c.store.db
+        .prepare("SELECT project_id, session_id FROM ledger_sessions WHERE native_id = ?")
+        .get("historical"),
+    ).toEqual({ project_id: project.id, session_id: null });
+    expect(tc.c.store.checkouts.list()).toEqual([]);
+    expect(tc.c.store.sessions.list()).toEqual([]);
+    expect(issueCloneGrant).not.toHaveBeenCalled();
+  });
+
+  it("does not write a ledger match when stopped during lookup", async () => {
+    const { tc, host, socket } = await setup();
+    let locateId: string | undefined;
+    socket.handler = (cmd, id) => {
+      if (cmd.type === "checkout.locate") {
+        locateId = id;
+        return NO_REPLY;
+      }
+      return simulate(cmd, id);
+    };
+    const now = tc.c.store.nowIso();
+    tc.c.store.db
+      .prepare(`INSERT INTO ledger_sessions
+      (host_id, native_id, session_file, cwd, started_at, parent_file, root, name, session_id, project_id, updated_at)
+      VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, ?)`)
+      .run(host.hostId, "stopped", "/stopped.jsonl", targetPath, now, "sessions", now);
+    const service = requireService(tc.c.ctx, "checkoutProvision");
+    const pass = service.reconcileUnassigned();
+    await socket.waitForCommand("checkout.locate");
+    service.stop();
+    socket.sendRaw({
+      type: "receipt",
+      receipt: {
+        commandId: locateId,
+        ok: true,
+        result: { checkout: info(targetPath), worktreePath: targetPath },
+      },
+    });
+    await pass;
+    expect(
+      tc.c.store.db
+        .prepare("SELECT project_id FROM ledger_sessions WHERE native_id = ?")
+        .get("stopped"),
+    ).toEqual({ project_id: null });
+    expect(tc.c.store.checkouts.list()).toEqual([]);
+  });
+
+  it("bounds concurrent lookups and rotates through more than eight unresolved ledger paths", async () => {
+    const { tc, host, socket } = await setup();
+    const missing = { code: "not_found", message: "not a repository" };
+    const held: string[] = [];
+    let hold = true;
+    socket.handler = (cmd, id) => {
+      if (cmd.type !== "checkout.locate") return simulate(cmd, id);
+      if (!hold) return { __error: missing };
+      held.push(id);
+      return NO_REPLY;
+    };
+    const now = tc.c.store.nowIso();
+    const insert = tc.c.store.db.prepare(`INSERT INTO ledger_sessions
+      (host_id, native_id, session_file, cwd, started_at, parent_file, root, name, session_id, project_id, updated_at)
+      VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL, ?)`);
+    for (let i = 0; i < 12; i++) {
+      insert.run(
+        host.hostId,
+        `history_${i}`,
+        `/history_${i}.jsonl`,
+        `/missing/${i}`,
+        now,
+        "sessions",
+        now,
+      );
+    }
+    const service = requireService(tc.c.ctx, "checkoutProvision");
+    const pass = service.reconcileUnassigned();
+    await until(() => held.length === 2);
+    await new Promise<void>((resolve) => {
+      socket.ws.once("pong", () => resolve());
+      socket.ws.ping();
+    });
+    expect(sent(socket, "checkout.locate")).toHaveLength(2);
+    hold = false;
+    for (const commandId of held) {
+      socket.sendRaw({ type: "receipt", receipt: { commandId, ok: false, error: missing } });
+    }
+    await pass;
+    expect(sent(socket, "checkout.locate")).toHaveLength(8);
+    await service.reconcileUnassigned();
+    expect(sent(socket, "checkout.locate")).toHaveLength(8);
+    tc.clock.advance(60_000);
+    await service.reconcileUnassigned();
+    const paths = socket.commands.flatMap(({ command }) =>
+      command.type === "checkout.locate" ? [command.cwd] : [],
+    );
+    expect(new Set(paths).size).toBe(12);
+    expect(paths.length).toBeLessThanOrEqual(16);
+  });
+
   it("deduplicates targeted inspection of hand-started sessions and rehomes the same IDs to the verified worktree", async () => {
     const { tc, socket, project, issueCloneGrant } = await setup();
     const linked = "/tmp/worktrees/topic";

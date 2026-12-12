@@ -271,7 +271,7 @@ export class HostHub {
     this.terminalSink = sink;
   }
 
-  setImportedCheckoutHandler(handler: (session: Session) => void): void {
+  setImportedCheckoutHandler(handler: ((session: Session) => void) | null): void {
     this.importedCheckoutHandler = handler;
   }
 

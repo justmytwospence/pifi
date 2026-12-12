@@ -303,6 +303,7 @@ export function installBuiltins(
       scheduler.start();
       automationEngine.start();
       catalog.start();
+      services.checkoutProvision.start();
       cacheAlerts.start();
       messages.start();
       services.overlaps.start();
@@ -314,6 +315,8 @@ export function installBuiltins(
     },
     async stop() {
       ctx.hostHub.setAgentHandler(null);
+      ctx.hostHub.setImportedCheckoutHandler(null);
+      services.checkoutProvision.stop();
       lifetime.abort(new PiFiError("host_unreachable", "The coordinator is stopping."));
       const messagesStopped = messages.stop();
       scopeSources.stop();
