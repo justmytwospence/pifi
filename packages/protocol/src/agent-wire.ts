@@ -101,6 +101,8 @@ export const SendAgentMessage = z.object({
   replyTo: Id.optional(),
   /** Return the recipient's final reply to this message (default: on for sessions you started). */
   awaitReply: z.boolean().optional(),
+  /** One standalone line, shown to the recipient before it reads the body. */
+  subject: z.string().min(1).max(300).optional(),
 });
 export type SendAgentMessage = z.infer<typeof SendAgentMessage>;
 export const ReadAgentInbox = z.object({
@@ -111,7 +113,7 @@ export const ReadAgentInbox = z.object({
 export type ReadAgentInbox = z.infer<typeof ReadAgentInbox>;
 
 /** `pifi_peers`: the other sessions in the caller's project. */
-export const ReadAgentPeers = z.object({}).strict();
+export const ReadAgentPeers = z.object({ all: z.boolean().optional() }).strict();
 export type ReadAgentPeers = z.infer<typeof ReadAgentPeers>;
 export const AgentPeer = z.object({
   sessionId: Id,
@@ -130,7 +132,12 @@ export const AgentPeer = z.object({
   relation: z.enum(["parent", "child"]).nullable(),
 });
 export type AgentPeer = z.infer<typeof AgentPeer>;
-export const AgentPeers = z.object({ projectId: Id, peers: z.array(AgentPeer) });
+export const AgentPeers = z.object({
+  projectId: Id,
+  peers: z.array(AgentPeer),
+  /** Sessions left out as old or beyond the cap; `all` lists them. */
+  hidden: z.number().int().nonnegative().default(0),
+});
 export type AgentPeers = z.infer<typeof AgentPeers>;
 
 /** `pifi_read_session`: a bounded, read-only look at another session's transcript. */
@@ -392,6 +399,9 @@ export const DeliveryState = z.enum([
   "failed",
 ]);
 export type DeliveryState = z.infer<typeof DeliveryState>;
+/** When a sent message reaches its recipient. */
+export const MessageArrival = z.enum(["turn", "current_run", "next_activity", "when_resumed"]);
+export type MessageArrival = z.infer<typeof MessageArrival>;
 const AgentMessageFields = {
   seq: z.number().int().positive(),
   id: Id,
@@ -400,6 +410,7 @@ const AgentMessageFields = {
   chainId: Id,
   depth: z.number().int().min(0).max(4),
   body: z.unknown(),
+  subject: z.string().nullable().optional(),
   requestedMode: z.enum(["steer", "queue"]),
   deliveryState: DeliveryState,
   holdUntil: z.string(),
@@ -415,6 +426,14 @@ export const AgentMessage = z.discriminatedUnion("kind", [
   }),
 ]);
 export type AgentMessage = z.infer<typeof AgentMessage>;
+export const SendAgentMessageResult = z.object({
+  message: AgentMessage,
+  replyReturns: z.boolean(),
+  recipientRuntime: RuntimeState,
+  arrival: MessageArrival,
+  note: z.string().nullable(),
+});
+export type SendAgentMessageResult = z.infer<typeof SendAgentMessageResult>;
 export const AgentInbox = z.object({
   messages: z.array(AgentMessage),
   nextAfter: z.number().int().nonnegative(),

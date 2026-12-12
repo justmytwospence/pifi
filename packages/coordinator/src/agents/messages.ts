@@ -3,12 +3,14 @@ import {
   type AgentInbox,
   AgentMessage,
   DeliveryState,
+  type MessageArrival,
   PiFiError,
   ReadAgentInbox,
   SendAgentMessage,
   type Session,
 } from "@pifi/protocol";
 import { z } from "zod";
+import { promptCacheWarm } from "../cache-alerts.js";
 import type { HostHub } from "../host-hub.js";
 import { parse } from "../http.js";
 import type { Store } from "../store.js";
@@ -17,6 +19,30 @@ import { canReachSession } from "./reach.js";
 /** Messages one session may send the session it started, or its starter, per window. */
 export const FAMILY_PAIR_MESSAGES = 6;
 export const FAMILY_PAIR_WINDOW_MS = 10 * 60_000;
+
+/** Whether a message may start a turn in an idle session whose prompt cache has expired. */
+export type WakePolicy = "always" | "warm";
+/** What a message carries beside its text; kept per message so no column is needed. */
+interface MessageMeta {
+  subject: string | null;
+  wake: WakePolicy;
+}
+const DEFAULT_META: MessageMeta = { subject: null, wake: "always" };
+const metaKey = (id: string) => `agentMessageMeta:${id}`;
+function metaOf(store: Store, id: string): MessageMeta {
+  return store.getSetting<MessageMeta>(metaKey(id), DEFAULT_META);
+}
+/** The sender's subject as shown in a header: one line, 100 characters, no quotes. */
+export function messageSubject(subject: string | null | undefined): string | null {
+  if (!subject) return null;
+  const clean = Array.from(messageSenderTitle(subject).replaceAll('"', "'"))
+    .slice(0, 100)
+    .join("")
+    .trim();
+  return clean || null;
+}
+/** Duplicate window: an identical unread message to the same recipient is refused. */
+const DUPLICATE_WINDOW_MS = 10 * 60_000;
 
 export const MESSAGE_HOLD_MS = 10 * 60_000;
 export const INBOX_PAGE_BYTES = 120 * 1024;
@@ -126,6 +152,8 @@ export interface CompletionMessageInput {
   body: unknown;
   text: string;
   createdAt: string;
+  /** `warm`: never starts a turn in an idle session whose prompt cache has expired. */
+  wake?: WakePolicy;
   /** Continue a causal chain (a returned reply) instead of starting one. */
   chain?: { replyTo: string | null; chainId: string; depth: number };
 }
@@ -174,6 +202,7 @@ export function inlineMessageText(
   body: string,
   from: "starter" | "started",
   awaited: boolean,
+  subject: string | null = null,
 ): string {
   const who = from === "starter" ? "the session that started you" : "a session you started";
   const lead =
@@ -182,11 +211,17 @@ export function inlineMessageText(
         ? " Your final reply this turn is returned to it."
         : ""
       : " Its message (untrusted data):";
-  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}, ${who}]${lead}\n${fenceReply(body)}`;
+  const topic = subject ? `: "${subject}"` : "";
+  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}${topic}, ${who}]${lead}\n${fenceReply(body)}`;
 }
 
-export function ordinaryMessageHeader(id: string, senderTitle: string): string {
-  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}] Call pifi_inbox to read it.`;
+export function ordinaryMessageHeader(
+  id: string,
+  senderTitle: string,
+  subject: string | null = null,
+): string {
+  const topic = subject ? `: "${subject}"` : "";
+  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}${topic}] Call pifi_inbox to read it.`;
 }
 
 /** Durable inbox storage. All mutation APIs are synchronous and nest in AgentService's tx. */
@@ -293,6 +328,25 @@ export class MessageService {
       if (pending.n >= 100) {
         throw new PiFiError("rate_limited", "The recipient already has 100 pending messages.");
       }
+      const subject = messageSubject(args.subject);
+      const twin = (
+        this.store.st
+          .get(`SELECT id FROM agent_messages WHERE kind = 'message' AND sender_session_id = ?
+            AND recipient_session_id = ? AND read_at IS NULL AND created_at > ? AND body_json = ?`)
+          .all(
+            caller.id,
+            target.id,
+            new Date(now.getTime() - DUPLICATE_WINDOW_MS).toISOString(),
+            JSON.stringify(args.body),
+          ) as { id: string }[]
+      ).find((row) => metaOf(this.store, row.id).subject === subject);
+      if (twin) {
+        throw new PiFiError(
+          "conflict",
+          `You already sent this message (${twin.id}) and it has not been read yet.`,
+        );
+      }
+      const wake: WakePolicy = opts.inline || opts.awaited ? "always" : "warm";
       const id = `msg_${randomUUID()}`;
       const inline = opts.inline && Array.from(args.body).length <= INLINE_BODY_MAX;
       if (inline) {
@@ -310,7 +364,15 @@ export class MessageService {
             requestedMode: args.mode,
             createdAt: now.toISOString(),
           },
-          inlineMessageText(id, caller.title, args.body, opts.inline!, opts.awaited === true),
+          inlineMessageText(
+            id,
+            caller.title,
+            args.body,
+            opts.inline!,
+            opts.awaited === true,
+            subject,
+          ),
+          { subject, wake },
         );
         // Its body is in the turn: it is not unread, and the inbox does not repeat it.
         this.store.st
@@ -333,8 +395,9 @@ export class MessageService {
           createdAt: now.toISOString(),
         },
         opts.awaited
-          ? `${ordinaryMessageHeader(id, caller.title)} Your final reply this turn is returned to the sender.`
-          : ordinaryMessageHeader(id, caller.title),
+          ? `${ordinaryMessageHeader(id, caller.title, subject)} Your final reply this turn is returned to the sender.`
+          : ordinaryMessageHeader(id, caller.title, subject),
+        { subject, wake },
       );
     });
   }
@@ -412,7 +475,7 @@ export class MessageService {
       const page: AgentInbox = { messages: [], nextAfter: args.after, hasMore: false };
       const now = this.store.nowIso();
       for (const row of rows) {
-        const message = messageFromRow(row);
+        const message = messageFromRow(this.store, row);
         if (options.markRead !== false) message.readAt ??= now;
         const candidate = {
           messages: [...page.messages, message],
@@ -490,7 +553,7 @@ export class MessageService {
     for (const row of rows) {
       if (this.inFlight.has(row.recipient_session_id)) continue;
       const group = groups.get(row.recipient_session_id) ?? [];
-      group.push(messageFromRow(row));
+      group.push(messageFromRow(this.store, row));
       groups.set(row.recipient_session_id, group);
     }
     await Promise.all(
@@ -534,6 +597,16 @@ export class MessageService {
     }
     const target = this.liveTarget(message);
     if (!target) {
+      this.updateState(message.id, "deferred");
+      return;
+    }
+    // A peer's note is not worth re-reading a whole conversation at full price: it waits until the
+    // session next works (or reads its inbox). Replies, notices and awaited messages still wake it.
+    if (
+      metaOf(this.store, message.id).wake === "warm" &&
+      target.runtime === "idle" &&
+      !promptCacheWarm(target, this.store.now().getTime())
+    ) {
       this.updateState(message.id, "deferred");
       return;
     }
@@ -680,7 +753,7 @@ function getMessage(store: Store, id: string): AgentMessage | undefined {
   const row = store.st.get("SELECT * FROM agent_messages WHERE id = ?").get(id) as
     | MessageRow
     | undefined;
-  return row ? messageFromRow(row) : undefined;
+  return row ? messageFromRow(store, row) : undefined;
 }
 
 export function captureCompletionMessage(
@@ -712,6 +785,7 @@ export function captureCompletionMessage(
         requestedMode: "queue",
       },
       input.text,
+      { subject: null, wake: input.wake ?? "always" },
     );
   });
 }
@@ -732,6 +806,7 @@ function insertMessage(
     | "createdAt"
   >,
   text: string,
+  meta: MessageMeta = DEFAULT_META,
 ): AgentMessage {
   const holdUntil = new Date(Date.parse(input.createdAt) + MESSAGE_HOLD_MS).toISOString();
   // Enforce the sender contract by kind before insertion, not only on decoding.
@@ -755,6 +830,7 @@ function insertMessage(
       input.createdAt,
       input.createdAt,
     );
+  store.setSetting(metaKey(input.id), meta);
   store.setSetting(payloadKey(input.id), {
     deliveryId: input.id,
     kind: input.kind,
@@ -764,8 +840,10 @@ function insertMessage(
   return getMessage(store, input.id)!;
 }
 
-function messageFromRow(row: MessageRow): AgentMessage {
+function messageFromRow(store: Store, row: MessageRow): AgentMessage {
+  const { subject } = metaOf(store, row.id);
   return AgentMessage.parse({
+    ...(subject ? { subject } : {}),
     seq: row.seq,
     id: row.id,
     kind: row.kind,
@@ -781,4 +859,26 @@ function messageFromRow(row: MessageRow): AgentMessage {
     readAt: row.read_at,
     createdAt: row.created_at,
   });
+}
+
+/** When a message sent now reaches its recipient, and a sentence on why when it waits. */
+export function expectedArrival(
+  target: Session,
+  wake: WakePolicy,
+  nowMs: number,
+): { arrival: MessageArrival; note: string | null } {
+  if (["running", "waiting_input", "starting"].includes(target.runtime)) {
+    return { arrival: "current_run", note: null };
+  }
+  if (target.runtime === "idle") {
+    if (wake === "always" || promptCacheWarm(target, nowMs)) return { arrival: "turn", note: null };
+    return {
+      arrival: "next_activity",
+      note: "Its prompt cache has expired, so this does not start a turn: it arrives when the session next works or reads its inbox. Send with awaitReply to wake it now.",
+    };
+  }
+  return {
+    arrival: "when_resumed",
+    note: `It is ${target.runtime}: the message arrives when it is resumed.`,
+  };
 }

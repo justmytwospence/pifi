@@ -71,6 +71,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
                 if (incoming)
                   return call("pifi_send", {
                     sessionId: incoming.senderSessionId,
+                    subject: "The reply",
                     body: REPLY_BODY,
                     mode: "queue",
                     replyTo: incoming.id,
@@ -93,6 +94,7 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
             if (req.lastText.includes("ORCHESTRATION_SEND"))
               return call("pifi_send", {
                 sessionId: receiverId,
+                subject: "A private note",
                 body: PRIVATE_BODY,
                 mode: "queue",
               });
@@ -239,7 +241,12 @@ describe("agent orchestration through installed Pi", { timeout: 180_000 }, () =>
                 context: "fork",
               });
             if (req.lastText.includes("SPAWN_FOLLOWUP"))
-              return call("pifi_send", { sessionId: childId, body: "One more", mode: "queue" });
+              return call("pifi_send", {
+                sessionId: childId,
+                subject: "One more",
+                body: "One more",
+                mode: "queue",
+              });
             return { text: DONE_TEXT };
           },
         },

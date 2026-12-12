@@ -2,6 +2,7 @@
 import type { AgentMessage, DeliveryState, Session } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  expectedArrival,
   INBOX_PAGE_BYTES,
   MESSAGE_HOLD_MS,
   type MessageDeliveryTransport,
@@ -82,10 +83,13 @@ function setup() {
   }
   session("a");
   session("b");
+  let sent = 0;
   function send(from = "a", to = "b", body = "private full body", replyTo?: string) {
     return service.send(from, {
       sessionId: to,
       body,
+      // A repeat of an unread message is refused: tests that send many differ by subject.
+      subject: `n${++sent}`,
       mode: "steer",
       ...(replyTo ? { replyTo } : {}),
     });
@@ -396,7 +400,7 @@ describe("causal context", () => {
       depth: 3,
     });
     restarted.recordContext("b", { humanInputId: "new-human", causalMessageId: root.id });
-    expect(restarted.send("b", { sessionId: "a", body: "reply", mode: "queue" })).toMatchObject({
+    expect(restarted.send("b", { sessionId: "a", body: "reply 2", mode: "queue" })).toMatchObject({
       replyTo: root.id,
       depth: 1,
     });
@@ -630,6 +634,7 @@ describe("inbox reads", () => {
     h.service.recordContext("b", { humanInputId: null, causalMessageId: m.id });
     h.advance(100 * 86_400_000);
     h.store.runRetention();
+    h.session("b"); // working again: a peer note does not wake a session that went cold
     const restarted = new MessageService(h.store, h.transport);
     expect(restarted.readInbox("b").messages[0]?.body).toBe(m.body);
     expect(restarted.send("b", { sessionId: "a", body: "reply", mode: "queue" }).replyTo).toBe(
@@ -654,7 +659,7 @@ describe("delivery worker", () => {
         payload: {
           deliveryId: message.id,
           kind: "message",
-          text: ordinaryMessageHeader(message.id, "Session a"),
+          text: ordinaryMessageHeader(message.id, "Session a", message.subject),
         },
         mode: "steer",
         holdUntil: message.holdUntil,
@@ -697,6 +702,7 @@ describe("delivery worker", () => {
     await h.service.deliverPending();
     expect(h.service.get(m.id)?.deliveryState).toBe("deferred");
     h.advance(MESSAGE_HOLD_MS + 1);
+    h.session("b");
     await h.service.deliverPending();
     expect(h.transport.accept.mock.calls[0]).toEqual(h.transport.accept.mock.calls[1]);
     expect(h.service.get(m.id)?.holdUntil).toBe(m.holdUntil);
@@ -824,5 +830,97 @@ describe("delivery worker", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(h.transport.status).toHaveBeenCalledTimes(count);
     expect(h.transport.accept).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("subjects, duplicates and cold sessions", () => {
+  const sendWith = (h: ReturnType<typeof setup>, over: Record<string, unknown> = {}) =>
+    h.service.send("a", { sessionId: "b", body: "the body", mode: "steer", ...over } as never);
+  const textOf = (h: ReturnType<typeof setup>, id: string) =>
+    h.store.getSetting<{ text: string }>(`agentMessagePayload:${id}`, { text: "" }).text;
+
+  it("shows the subject, cleaned to one line, in the header and the inbox", () => {
+    const h = setup();
+    const m = sendWith(h, { subject: `Rename "x"\nnow ${"y".repeat(150)}` });
+    const header = textOf(h, m.id);
+    expect(header.split("\n")).toHaveLength(1);
+    expect(header).toMatch(/^\[PiFi message msg_[^ ]+ from Session a: "Rename 'x'now y+"\] Call/);
+    expect(Array.from(header.match(/"(.*)"/)![1]!)).toHaveLength(100);
+    expect(h.service.readInbox("b").messages[0]?.subject).toMatch(/^Rename 'x'now/);
+    const plain = sendWith(h, { body: "other" });
+    expect(textOf(h, plain.id)).toBe(ordinaryMessageHeader(plain.id, "Session a"));
+    expect(plain.subject).toBeUndefined();
+  });
+
+  it("refuses an identical unread message, until it is read or differs", () => {
+    const h = setup();
+    const first = sendWith(h, { subject: "Hello" });
+    expect(() => sendWith(h, { subject: "Hello" })).toThrow(first.id);
+    expect(sendWith(h, { subject: "Other subject" }).id).toBeTruthy();
+    h.service.readInbox("b");
+    expect(sendWith(h, { subject: "Hello" }).id).toBeTruthy();
+  });
+
+  const cold = (h: ReturnType<typeof setup>) =>
+    h.session("b", { lastActivityAt: "2025-12-31T00:00:00.000Z" });
+
+  it("leaves a cold idle session asleep for a peer note, until it works", async () => {
+    const h = setup();
+    cold(h);
+    const m = sendWith(h);
+    await h.service.deliverPending();
+    expect(h.transport.accept).not.toHaveBeenCalled();
+    expect(h.service.get(m.id)?.deliveryState).toBe("deferred");
+    h.session("b", { runtime: "running", lastActivityAt: "2025-12-31T00:00:00.000Z" });
+    await h.service.deliverPending();
+    expect(h.transport.accept).toHaveBeenCalledOnce();
+  });
+
+  it("wakes a warm session, and a cold one for a reply or an awaited message", async () => {
+    const h = setup();
+    sendWith(h);
+    await h.service.deliverPending();
+    expect(h.transport.accept).toHaveBeenCalledTimes(1);
+    cold(h);
+    h.completion("done_1");
+    h.service.send("a", { sessionId: "b", body: "wake", mode: "queue" }, { awaited: true });
+    await h.service.deliverPending();
+    expect(h.transport.accept).toHaveBeenCalledTimes(3);
+  });
+
+  it("holds a warm-policy notice for a cold session", async () => {
+    const h = setup();
+    cold(h);
+    h.service.captureCompletion({
+      id: "ovl_1",
+      senderSessionId: null,
+      recipientSessionId: "b",
+      body: {},
+      text: "overlap",
+      createdAt: h.store.nowIso(),
+      wake: "warm",
+    });
+    await h.service.deliverPending();
+    expect(h.transport.accept).not.toHaveBeenCalled();
+  });
+
+  it("says when a message sent now would arrive", () => {
+    const h = setup();
+    const now = h.store.now().getTime();
+    const warm = h.store.sessions.require("b");
+    const coldOne = { ...warm, lastActivityAt: "2025-12-31T00:00:00.000Z" };
+    expect(expectedArrival(warm, "warm", now).arrival).toBe("turn");
+    expect(expectedArrival(coldOne, "always", now).arrival).toBe("turn");
+    expect(expectedArrival(coldOne, "warm", now)).toMatchObject({
+      arrival: "next_activity",
+      note: expect.stringContaining("awaitReply"),
+    });
+    expect(expectedArrival({ ...coldOne, runtime: "running" }, "warm", now).arrival).toBe(
+      "current_run",
+    );
+    expect(expectedArrival({ ...coldOne, runtime: "stopped" }, "warm", now)).toMatchObject({
+      arrival: "when_resumed",
+      note: expect.stringContaining("stopped"),
+    });
   });
 });
