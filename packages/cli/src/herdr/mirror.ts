@@ -2,6 +2,7 @@ import type { Scope, Session } from "@pifi/protocol";
 
 import {
   type AgentState,
+  agentReport,
   agentState,
   followedSessions,
   LIVE_RUNTIMES,
@@ -20,6 +21,7 @@ import {
 
 export type { AgentState, MirrorState };
 export {
+  agentReport,
   agentState,
   LIVE_RUNTIMES,
   mirroredSessions,
@@ -406,15 +408,12 @@ export function planMirror(
   for (const [sid, panes] of claimedPanes) {
     const s = M.get(sid);
     if (!s) continue;
-    const message =
-      (s.runtime === "failed" || s.runtime === "interrupted") && s.runtimeDetail
-        ? s.runtimeDetail
-        : s.runtime;
+    const { state, message } = agentReport(s);
     for (const p of panes) {
       plan.reports.push({
         paneId: p.pane_id,
         sessionId: sid,
-        state: agentState(s.runtime),
+        state,
         message,
         displayAgent: `pi · ${hostName(st, s.hostId)}`,
       });

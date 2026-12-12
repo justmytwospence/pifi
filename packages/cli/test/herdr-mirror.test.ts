@@ -1,6 +1,7 @@
 import type { Checkout, Host, Project, Scope, Workspace } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
+  agentReport,
   agentState,
   emptyMemory,
   type HerdrSnapshot,
@@ -504,6 +505,23 @@ describe("labels", () => {
     expect(spaceLabel("wsp_feat", two)).toBe("pifi · feat · mac");
     expect(agentState("starting")).toBe("working");
     expect(agentState("stopped")).toBe("idle");
+  });
+
+  it("reports a wait in Pi's terminal as blocked while Pi is live", () => {
+    const wait = { kind: "permission", message: "Trust project folder?" } as const;
+    expect(agentReport(session("ses_1", { runtime: "starting", terminalWait: wait }))).toEqual({
+      state: "blocked",
+      message: "Trust project folder?",
+    });
+    expect(agentReport(session("ses_1", { runtime: "stopped", terminalWait: wait }))).toEqual({
+      state: "idle",
+      message: "stopped",
+    });
+    expect(
+      agentReport(
+        session("ses_1", { runtime: "idle", terminalWait: { kind: "auth", message: null } }),
+      ),
+    ).toEqual({ state: "blocked", message: "Waiting in the terminal" });
   });
 });
 

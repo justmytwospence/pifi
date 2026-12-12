@@ -73,6 +73,18 @@ export function agentState(runtime: Session["runtime"]): AgentState {
   return "idle";
 }
 
+/** What a pane reports to herdr: its runtime, or blocked while Pi waits in its terminal. */
+export function agentReport(s: Session): { state: AgentState; message: string } {
+  if (LIVE_RUNTIMES.includes(s.runtime) && s.terminalWait) {
+    return { state: "blocked", message: s.terminalWait.message ?? "Waiting in the terminal" };
+  }
+  const message =
+    (s.runtime === "failed" || s.runtime === "interrupted") && s.runtimeDetail
+      ? s.runtimeDetail
+      : s.runtime;
+  return { state: agentState(s.runtime), message };
+}
+
 /** Connect a live client and read the mirror's view of PiFi. */
 export async function loadMirrorState(
   ctx: Ctx,
