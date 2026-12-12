@@ -14,7 +14,12 @@ import { session } from "./herdr-fixtures.js";
 
 /** An in-memory herdr: workspaces, tabs and panes, recording every request. */
 class FakeHerdr {
-  workspaces: { workspace_id: string; label: string; number: number }[] = [];
+  workspaces: {
+    workspace_id: string;
+    label: string;
+    number: number;
+    worktree?: { checkout_path: string; is_linked_worktree: boolean };
+  }[] = [];
   tabs: { tab_id: string; workspace_id: string; label: string }[] = [];
   panes: {
     pane_id: string;
@@ -49,6 +54,24 @@ class FakeHerdr {
         });
         const { tab, pane } = this.addTab(ws, "1");
         return {
+          workspace: { workspace_id: ws },
+          tab: { tab_id: tab },
+          root_pane: { pane_id: pane },
+        };
+      }
+      case "worktree.open": {
+        const open = this.workspaces.find((w) => w.worktree?.checkout_path === params.path);
+        if (open) return { already_open: true, workspace: { workspace_id: open.workspace_id } };
+        const ws = `w${++this.n}`;
+        this.workspaces.push({
+          workspace_id: ws,
+          label: params.label,
+          number: this.workspaces.length + 1,
+          worktree: { checkout_path: params.path, is_linked_worktree: true },
+        });
+        const { tab, pane } = this.addTab(ws, "1");
+        return {
+          already_open: false,
           workspace: { workspace_id: ws },
           tab: { tab_id: tab },
           root_pane: { pane_id: pane },
@@ -225,6 +248,68 @@ describe("MirrorDaemon", () => {
     expect(herdr.of("workspace.create")).toEqual([{ cwd: "/repo", label: "pifi", focus: false }]);
     expect(herdr.of("tab.rename")[0]).toMatchObject({ label: "↳ Title ses_kid" });
     expect(logs.filter((l) => l.includes("; idle"))).toEqual([]);
+  });
+
+  it("opens a worktree session in herdr's worktree space for that checkout, grouped and unrenamed", async () => {
+    const x = setup([
+      session("ses_wt", {
+        workspaceId: "wsp_wt",
+        cwd: "/repo/.worktrees/feat",
+        startedBy: { kind: "session", sessionId: "ses_x" },
+      }),
+    ]);
+    const st = x.daemon["deps"].state()!;
+    st.workspaces.push({
+      ...st.workspaces[0]!,
+      id: "wsp_wt",
+      path: "/repo/.worktrees/feat",
+      branch: "feat",
+      provenance: "managed",
+      checkoutId: "chk",
+    });
+    st.checkouts.push({ id: "chk", projectId: "prj_sy", hostId: "hst_mac", path: "/repo" } as any);
+    await x.daemon.reconcile();
+    expect(x.herdr.of("workspace.create")).toEqual([]);
+    expect(x.herdr.of("worktree.open")).toEqual([
+      { cwd: "/repo", path: "/repo/.worktrees/feat", label: "feat", focus: false },
+    ]);
+    expect(x.herdr.of("tab.rename")[0]).toMatchObject({ label: "↳ Title ses_wt" });
+    x.herdr.claimTyped();
+    await x.daemon.reconcile();
+    await x.daemon.reconcile();
+    // herdr names and keeps its worktree spaces: the mirror never renames or closes them.
+    expect(x.herdr.of("workspace.rename")).toEqual([]);
+    expect(x.herdr.of("workspace.close")).toEqual([]);
+    expect(x.herdr.of("worktree.open")).toHaveLength(1);
+  });
+
+  it("adds a tab to an already open worktree space of that checkout", async () => {
+    const x = setup([session("ses_wt", { workspaceId: "wsp_wt", cwd: "/repo/.worktrees/feat" })]);
+    const st = x.daemon["deps"].state()!;
+    st.workspaces.push({
+      ...st.workspaces[0]!,
+      id: "wsp_wt",
+      path: "/repo/.worktrees/feat",
+      branch: "feat",
+      provenance: "managed",
+      checkoutId: "chk",
+    });
+    st.checkouts.push({ id: "chk", projectId: "prj_sy", hostId: "hst_mac", path: "/repo" } as any);
+    x.herdr.workspaces.push({
+      workspace_id: "w7",
+      label: "feat",
+      number: 7,
+      worktree: { checkout_path: "/repo/.worktrees/feat", is_linked_worktree: true },
+    });
+    x.herdr.tabs.push({ tab_id: "w7:t1", workspace_id: "w7", label: "1" });
+    x.herdr.panes.push({ pane_id: "w7:p1", tab_id: "w7:t1", workspace_id: "w7" });
+    await x.daemon.reconcile();
+    expect(x.herdr.of("worktree.open")).toEqual([]);
+    expect(x.herdr.of("tab.create")).toMatchObject([{ workspace_id: "w7", focus: false }]);
+    // Your own space keeps its plain shell: no picker is offered there.
+    expect(x.herdr.of("pane.send_text").map((p) => p.text)).toEqual([
+      "sh '/state/pifi-herdr' 'pane' 'ses_wt'",
+    ]);
   });
 
   it("opens a space and tabs, types pane commands, and reports claimed panes", async () => {

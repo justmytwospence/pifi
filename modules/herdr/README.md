@@ -26,7 +26,7 @@ pifi clients bind herdr:scratch --none         # nothing
 
 or in the web app under Settings > Clients. A herdr session named like a scope mirrors nothing until you bind it. A mirror opens a tab for each branch's primary while the branch is active: live or waiting for input, unread, or active in the last 48 hours. So "everything" stays usable with hundreds of stopped sessions. A tab the mirror opened closes once its branch goes inactive, unless you are in it.
 
-A session started from a Pi in one of this herdr session's panes (`pifi_start_session`), and the ones it starts, get a `↳ title` tab here too, whatever the session mirrors, even nothing.
+A session started from a Pi in one of this herdr session's panes (`pifi_start_session`), and the ones it starts, get a `↳ title` tab here too, whatever the session mirrors, even nothing. A session on a linked worktree opens in herdr's own worktree space for that checkout, grouped under its repository's space as a herdr child's would be, or as a tab in that space when it is already open; herdr labels and keeps such spaces, and the mirror only opens and closes its tabs there.
 
 Several clients can mirror the same scope, herdr and tmux alike. Work in one herdr session for everything, keep a herdr session per scope (for example one per team or customer), or do both.
 

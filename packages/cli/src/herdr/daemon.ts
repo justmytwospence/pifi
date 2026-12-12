@@ -313,6 +313,42 @@ export class MirrorDaemon {
       note(`moved ${m.sessionId} to ${m.toWorkspaceId ?? `a new space (${m.label})`}`);
     }
     for (const c of plan.createSpaces) {
+      if (c.worktree && exists(c.worktree.path) && exists(c.worktree.root)) {
+        // herdr's own worktree space, grouped under the repository, as a herdr child's would be.
+        const r = await call("worktree.open", {
+          cwd: c.worktree.root,
+          path: c.worktree.path,
+          label: c.worktree.branch,
+          focus: false,
+        }).catch((err: Error) => {
+          note(`worktree.open failed for ${c.worktree!.path}: ${err.message}`);
+          return null;
+        });
+        const wsId: string | undefined = r?.workspace?.workspace_id;
+        let tabId: string | undefined = r?.already_open ? undefined : r?.tab?.tab_id;
+        let paneId: string | undefined = r?.already_open ? undefined : r?.root_pane?.pane_id;
+        if (wsId && (!tabId || !paneId)) {
+          // Already open (someone works there): the session gets a tab of its own in that space.
+          const t = await call("tab.create", {
+            workspace_id: wsId,
+            label: c.firstTabLabel,
+            cwd: c.worktree.path,
+            focus: false,
+          });
+          tabId = t?.tab?.tab_id;
+          paneId = t?.root_pane?.pane_id;
+        }
+        if (wsId && tabId && paneId) {
+          this.mem.ownTabs[tabId] = c.firstSessionId;
+          this.mem.offered.add(tabId);
+          this.mem.pending[c.firstSessionId] = { tabId, at: this.now() };
+          this.renamingByUs.set(tabId, { label: c.firstTabLabel, at: this.now() });
+          await call("tab.rename", { tab_id: tabId, label: c.firstTabLabel });
+          await runInPane(call, paneId, paneCmd(c.firstSessionId));
+          note(`opened worktree space ${c.worktree.branch} with ${c.firstSessionId}`);
+          continue;
+        }
+      }
       const cwd = c.cwd && exists(c.cwd) ? c.cwd : fallbackCwd();
       const r = await call("workspace.create", { cwd, label: c.label, focus: false });
       const wsId: string | undefined = r?.workspace?.workspace_id;

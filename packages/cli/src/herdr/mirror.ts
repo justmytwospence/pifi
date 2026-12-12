@@ -55,7 +55,29 @@ export interface HerdrWorkspace {
   workspace_id: string;
   label: string;
   number: number;
+  /** herdr's own worktree space: grouped under its repository's space, labelled by herdr. */
+  worktree?: { checkout_path: string; is_linked_worktree: boolean } | null;
 }
+
+/** A linked worktree's space as herdr groups it under its repository. */
+export interface WorktreeTarget {
+  /** The repository's main checkout. */
+  root: string;
+  /** The worktree's checkout. */
+  path: string;
+  branch: string;
+}
+
+/** The PiFi workspace behind a space key, when it is a linked worktree of a known checkout. */
+export function worktreeOfKey(key: string, st: MirrorState): WorktreeTarget | null {
+  const w = st.workspaces.find((x) => x.id === key);
+  if (!w || !w.branch) return null;
+  const c = st.checkouts.find((x) => x.id === w.checkoutId);
+  if (!c?.path || c.path === w.path) return null;
+  return { root: c.path, path: w.path, branch: w.branch };
+}
+
+const isWorktreeSpace = (w: HerdrWorkspace | undefined) => w?.worktree?.is_linked_worktree === true;
 
 export interface HerdrSnapshot {
   workspaces: HerdrWorkspace[];
@@ -95,6 +117,8 @@ export interface MirrorPlan {
     firstSessionId: string;
     firstTabLabel: string;
     insertIndex: number | null;
+    /** Open it as herdr's worktree space (grouped under the repository) when it is local. */
+    worktree: WorktreeTarget | null;
   }[];
   createTabs: { workspaceId: string; sessionId: string; label: string; cwd: string | null }[];
   restarts: { paneId: string; sessionId: string }[];
@@ -201,7 +225,19 @@ export function planMirror(
     if (!firstKey.has(p.workspace_id)) firstKey.set(p.workspace_id, key);
   }
   const keyOfSpace = new Map<string, string>();
+  // herdr's own worktree spaces are found by their checkout: a session of that worktree gets a tab
+  // there, as a herdr child would, instead of a space of its own.
+  const keyOfPath = new Map<string, string>();
+  for (const s of M.values()) {
+    const wt = worktreeOfKey(spaceKey(s), st);
+    if (wt) keyOfPath.set(wt.path, spaceKey(s));
+  }
   for (const w of workspaces) {
+    const byPath = isWorktreeSpace(w) ? keyOfPath.get(w.worktree!.checkout_path) : undefined;
+    if (byPath) {
+      keyOfSpace.set(w.workspace_id, byPath);
+      continue;
+    }
     const votes = keyVotes.get(w.workspace_id);
     if (votes && votes.size > 0) {
       let best = firstKey.get(w.workspace_id)!;
@@ -288,6 +324,7 @@ export function planMirror(
         firstSessionId: s.id,
         firstTabLabel: tabLabel(s, mem.titleOverrides),
         insertIndex,
+        worktree: worktreeOfKey(key, st),
       });
       continue;
     }
@@ -329,9 +366,11 @@ export function planMirror(
   }
 
   // 9. Space labels change only when PiFi's label changes.
+  const spaceById = new Map(workspaces.map((w) => [w.workspace_id, w]));
   for (const w of workspaces) {
     const key = keyOfSpace.get(w.workspace_id);
-    if (!key) continue;
+    // herdr labels and keeps its worktree spaces; the mirror only opens and closes its tabs there.
+    if (!key || isWorktreeSpace(w)) continue;
     const computed = spaceLabel(key, st);
     const last = mem.spaces[w.workspace_id]?.label;
     if (last !== computed && w.label !== computed) {
@@ -348,7 +387,7 @@ export function planMirror(
     h.panes.filter((p) => claimedSession(p) !== null).map((p) => p.workspace_id),
   );
   for (const [id, rec] of Object.entries(mem.spaces)) {
-    if (!present.has(id)) continue;
+    if (!present.has(id) || isWorktreeSpace(spaceById.get(id))) continue;
     if (claimedSpaces.has(id) || liveKeys.has(rec.key)) {
       plan.spaces[id] ??= rec;
       continue;
@@ -384,7 +423,7 @@ export function planMirror(
     if (mem.ownTabs[t.tab_id] !== undefined || mem.offered.has(t.tab_id)) continue;
     const key = keyOfSpace.get(t.workspace_id);
     // Only spaces the mirror owns: in a mixed session, your own spaces stay plain shells.
-    if (key === undefined) continue;
+    if (key === undefined || isWorktreeSpace(spaceById.get(t.workspace_id))) continue;
     plan.offers.push({
       tabId: t.tab_id,
       paneId: panes[0]!.pane_id,
