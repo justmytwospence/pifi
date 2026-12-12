@@ -160,3 +160,19 @@ describe("one window per active branch", () => {
     expect(planTmux(st, null, [], mem, NOW).createWindows).toEqual([]);
   });
 });
+
+describe("planTmux for sessions started from this client's panes", () => {
+  it("opens a window for the child of a hand-started session when mirroring nothing", () => {
+    const parent = session("ses_1", { place: { terminalId: "tmux:w@m", pane: "%1" } });
+    const child = session("ses_2", {
+      workspaceId: null,
+      startedBy: { kind: "session", sessionId: "ses_1" },
+    });
+    const st = state({ sessions: [parent, child] });
+    const plan = planTmux(st, "off", [], emptyTmuxMemory(), NOW, "tmux:w@m");
+    expect(plan.createWindows.map((w) => w.sessionId)).toEqual(["ses_2"]);
+    expect(planTmux(st, "off", [], emptyTmuxMemory(), NOW, "tmux:other@m").createWindows).toEqual(
+      [],
+    );
+  });
+});

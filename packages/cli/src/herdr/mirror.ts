@@ -5,6 +5,7 @@ import {
   agentState,
   LIVE_RUNTIMES,
   lingeringSessions,
+  type MirrorScope,
   type MirrorState,
   mirroredSessions,
   NEW_SESSION_GRACE_MS,
@@ -158,7 +159,7 @@ export function planMirror(
   h: HerdrSnapshot,
   mem: MirrorMemory,
   now: number,
-  scope: Scope | null = null,
+  scope: MirrorScope = null,
   clientId: string | null = null,
 ): MirrorPlan {
   const plan: MirrorPlan = {
@@ -174,7 +175,7 @@ export function planMirror(
     offers: [],
     spaces: {},
   };
-  const M = new Map(scopedSessions(st, scope).map((s) => [s.id, s]));
+  const M = new Map(scopedSessions(st, scope, clientId).map((s) => [s.id, s]));
   const W = new Map(wantedSessions(st, scope, now, clientId).map((s) => [s.id, s]));
   const linger = lingeringSessions(st, scope);
   const workspaces = [...h.workspaces].sort((a, b) => a.number - b.number);

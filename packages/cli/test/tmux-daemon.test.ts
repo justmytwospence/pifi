@@ -16,7 +16,11 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(sessions: Session[], windows: string[]) {
+function setup(
+  sessions: Session[],
+  windows: string[],
+  extra: { scope?: () => any; clientId?: string } = {},
+) {
   const runs: string[][] = [];
   const api: { path: string; body: unknown }[] = [];
   const responses = new Map<string, { status: number; body: unknown }>();
@@ -58,6 +62,7 @@ function setup(sessions: Session[], windows: string[]) {
     launcherPath: "/state/pifi-tmux",
     log: () => {},
     exists: () => true,
+    ...extra,
     debounceMs: 0,
     intervalMs: 0,
   });
@@ -129,5 +134,28 @@ describe("TmuxDaemon", () => {
     await new Promise((r) => setTimeout(r, 20));
     const msg = runs.find((r) => r[0] === "display-message");
     expect(msg?.at(-1)).toContain("is still running");
+  });
+
+  it("opens a window for a session started from its own pane, though it mirrors nothing", async () => {
+    const parent = session("ses_1", {
+      runtime: "idle",
+      external: { client: "tmux:work@mac" },
+      place: { terminalId: "tmux:work@mac", pane: "%1" },
+    });
+    const child = session("ses_2", {
+      workspaceId: null,
+      startedBy: { kind: "session", sessionId: "ses_1" },
+    });
+    const { daemon, runs } = setup([parent, child], [], {
+      scope: () => "off",
+      clientId: "tmux:work@mac",
+    });
+    await daemon.reconcile();
+    const nw = runs.find((r) => r[0] === "new-window")!;
+    expect(nw.at(-1)).toBe("sh '/state/pifi-tmux' 'pane' 'ses_2'");
+    // Nothing followed: idle, as before.
+    const idle = setup([child], [], { scope: () => "off", clientId: "tmux:work@mac" });
+    await idle.daemon.reconcile();
+    expect(idle.runs.filter((r) => r[0] === "new-window")).toEqual([]);
   });
 });

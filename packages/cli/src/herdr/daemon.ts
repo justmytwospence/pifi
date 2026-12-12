@@ -5,7 +5,9 @@ import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
 import {
   closedPaneSession,
+  followedSessions,
   LIVE_RUNTIMES,
+  mirroredSessions,
   primaryIds,
   scopedSessions,
   withoutStartedMark,
@@ -235,7 +237,11 @@ export class MirrorDaemon {
     if (!st) return [];
     const { call, log } = this.deps;
     const bound = this.deps.scope?.() ?? null;
-    if (bound === "off") {
+    const quiet =
+      bound === "off" &&
+      Object.keys(this.mem.ownTabs).length === 0 &&
+      !mirroredSessions(st).some((s) => followedSessions(st, this.deps.clientId ?? null).has(s.id));
+    if (quiet) {
       const cid = this.deps.clientId;
       if (
         cid &&
@@ -464,8 +470,10 @@ export class MirrorDaemon {
       );
     }
     const bound = this.deps.scope?.() ?? null;
-    if (bound === "off") return;
-    const mirrored = new Map(scopedSessions(st, bound).map((s) => [s.id, s]));
+    const mirrored = new Map(
+      scopedSessions(st, bound, this.deps.clientId ?? null).map((s) => [s.id, s]),
+    );
+    if (mirrored.size === 0) return;
     const primaries = primaryIds(st);
     switch (data.type) {
       case "tab_closed": {

@@ -11,7 +11,12 @@ import {
   spaceLabel,
   tabLabel,
 } from "../src/herdr/mirror.js";
-import { paneSession, scopedSessions, wantedSessions } from "../src/mirror/state.js";
+import {
+  followedSessions,
+  paneSession,
+  scopedSessions,
+  wantedSessions,
+} from "../src/mirror/state.js";
 import { session } from "./herdr-fixtures.js";
 
 const NOW = Date.parse("2026-11-03T00:00:00Z");
@@ -598,5 +603,61 @@ describe("one tab per active branch", () => {
     expect(planMirror(st, herdr(), mem, NOW).createSpaces).toEqual([]);
     mem.hidden.ses_1 = "2026-01-01T00:00:00Z";
     expect(planMirror(st, herdr(), mem, NOW).createSpaces).toHaveLength(1);
+  });
+});
+
+describe("sessions started from this client's panes", () => {
+  const CLIENT = "herdr:a@m";
+  const parent = () => session("ses_1", { place: { terminalId: CLIENT, pane: "w1:p1" } });
+  const child = (id: string, by: string, over = {}) =>
+    session(id, {
+      workspaceId: "wsp_feat",
+      startedBy: { kind: "session", sessionId: by },
+      ...over,
+    });
+
+  it("follows children and grandchildren, not the pane's own session or strangers", () => {
+    const st = state({
+      sessions: [parent(), child("ses_2", "ses_1"), child("ses_3", "ses_2"), session("ses_4")],
+    });
+    expect([...followedSessions(st, CLIENT)].sort()).toEqual(["ses_2", "ses_3"]);
+    expect(followedSessions(st, "herdr:b@m").size).toBe(0);
+    expect(followedSessions(st, null).size).toBe(0);
+    const loop = state({
+      sessions: [child("ses_2", "ses_3"), child("ses_3", "ses_2")],
+    });
+    expect(followedSessions(loop, CLIENT).size).toBe(0);
+  });
+
+  it("wants them whatever the client mirrors", () => {
+    const st = state({ sessions: [parent(), child("ses_2", "ses_1")] });
+    expect(wantedSessions(st, "off", NOW, CLIENT).map((s) => s.id)).toEqual(["ses_2"]);
+    expect(wantedSessions(st, "off", NOW, "herdr:b@m")).toEqual([]);
+    const scope = {
+      id: "scp_x",
+      mode: "pinned",
+      projectIds: [],
+      hostIds: null,
+      sessionIds: [],
+    } as unknown as Scope;
+    expect(wantedSessions(st, scope, NOW, CLIENT).map((s) => s.id)).toEqual(["ses_2"]);
+  });
+
+  it("plans a space with a started-by tab when it mirrors nothing, and nothing otherwise", () => {
+    const st = state({ sessions: [parent(), child("ses_2", "ses_1")] });
+    const plan = planMirror(st, herdr(), emptyMemory(), NOW, "off", CLIENT);
+    expect(plan.createSpaces).toMatchObject([
+      { firstSessionId: "ses_2", firstTabLabel: "↳ Title ses_2" },
+    ]);
+    const none = planMirror(
+      state({ sessions: [parent()] }),
+      herdr(),
+      emptyMemory(),
+      NOW,
+      "off",
+      CLIENT,
+    );
+    expect(none.createSpaces).toEqual([]);
+    expect(none.createTabs).toEqual([]);
   });
 });
