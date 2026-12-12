@@ -1,8 +1,11 @@
 import {
+  type Interaction,
   newId,
+  type Session,
   type TermCoordinatorMsg,
   type TermServerToViewer,
   TermViewerToServer,
+  terminalProgramStatus,
 } from "@pifi/protocol";
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
@@ -14,12 +17,17 @@ const WsOpen = 1;
 interface Stream {
   socket: WebSocket;
   hostId: string;
+  sessionId: string;
+  /** The viewer asked for `status` frames (`?status=1`). */
+  status: boolean;
+  lastStatus: string | null;
 }
 
 /**
  * `/ws/terminal/:sessionId`: relays a viewer's terminal stream to the session's host (`term`
  * frames with a stream id) and the host's output back. Only hosts that announce the `terminal`
- * capability get these frames.
+ * capability get these frames. Viewers that ask (`?status=1`) also get the session's state as an
+ * OSC 7501 root record, built from PiFi's state (cards, approvals, what was seen elsewhere).
  */
 export class TerminalHub {
   private readonly streams = new Map<string, Stream>();
@@ -28,7 +36,13 @@ export class TerminalHub {
     private readonly store: Store,
     private readonly hostHub: Pick<HostHub, "isConnected" | "sendTerm">,
     private readonly log: Logger,
-  ) {}
+  ) {
+    store.hub.on("event", (ev) => {
+      if (ev.type === "session.updated") this.sessionChanged((ev.data as Session).id);
+      else if (ev.type === "interaction.updated")
+        this.sessionChanged((ev.data as Interaction).sessionId);
+    });
+  }
 
   handleSocket(
     socket: WebSocket,
@@ -36,6 +50,7 @@ export class TerminalHub {
     cols: number,
     rows: number,
     passive = false,
+    status = false,
   ): void {
     const refuse = (reason: string) => {
       this.sendTo(socket, { t: "closed", reason });
@@ -56,7 +71,8 @@ export class TerminalHub {
       return;
     }
     const streamId = newId("trm");
-    this.streams.set(streamId, { socket, hostId: host.id });
+    const stream: Stream = { socket, hostId: host.id, sessionId, status, lastStatus: null };
+    this.streams.set(streamId, stream);
     socket.on("message", (raw) => {
       let json: unknown;
       try {
@@ -84,7 +100,31 @@ export class TerminalHub {
     ) {
       this.streams.delete(streamId);
       refuse(`Host ${host.name} is not connected`);
+      return;
     }
+    if (status) this.sendStatus(stream);
+  }
+
+  private sessionChanged(sessionId: string | null | undefined): void {
+    if (!sessionId) return;
+    for (const s of this.streams.values()) {
+      if (s.status && s.sessionId === sessionId) this.sendStatus(s);
+    }
+  }
+
+  private sendStatus(s: Stream): void {
+    const session = this.store.sessions.get(s.sessionId);
+    const question =
+      this.store.interactions.list(
+        "session_id = ? AND state = 'pending'",
+        [s.sessionId],
+        "created_at",
+      )[0]?.title ?? null;
+    const status = session ? terminalProgramStatus(session, question) : null;
+    const key = JSON.stringify(status);
+    if (key === s.lastStatus) return;
+    s.lastStatus = key;
+    this.sendTo(s.socket, { t: "status", status });
   }
 
   /** A `term` frame from a host. */
