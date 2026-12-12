@@ -21,6 +21,7 @@ import {
   type ToolItemData,
   type TranscriptItem,
 } from "@pifi/protocol";
+import type { BlockedKind, ProgramStatus } from "@pifi/protocol/program-status";
 import { z } from "zod";
 import { modelInfo } from "./bridge/pi-model.js";
 import type {
@@ -122,6 +123,8 @@ export interface ManagedSessionOptions {
   terminalSocket?: string;
   /** Terminal transport: the holder's Pi had not finished starting; wait for it like a start. */
   reattachStarting?: boolean;
+  /** Last outcome saved by the host, carried across a terminal reattach. */
+  initialOutcome?: SessionOutcome;
 }
 
 export const STARTING_IN_TERMINAL =
@@ -129,6 +132,16 @@ export const STARTING_IN_TERMINAL =
 export const GAP_NOTICE =
   "Some activity while the host agent was restarting is not shown here; open the terminal to see it";
 export const QUIT_IN_TERMINAL = "Pi was quit in the terminal";
+
+/** Pi waits in its terminal on something PiFi shows no card for (OSC 7501 `blocked`). */
+export type TerminalWait = { kind: BlockedKind; message: string | null };
+export interface SessionOutcome {
+  terminalWait: TerminalWait | null;
+  runError: string | null;
+}
+
+/** A blocked report must hold this long, with no card of PiFi's, before it is a terminal wait. */
+export const TERMINAL_WAIT_DELAY_MS = 500;
 
 export interface RuntimeChange {
   runtime: RuntimeState;
@@ -239,6 +252,8 @@ export interface ManagedSessionEventMap {
   bridge_features: [BridgeFeatures];
   bridge_lost: [];
   runtime: [RuntimeChange];
+  /** A wait in Pi's terminal PiFi has no card for, or the last run's error, changed. */
+  outcome: [SessionOutcome];
   settled: [SettledInfo];
   /** A PiFi message entered the conversation; its settle reports it in `deliveryIds` too. */
   delivery: [string];
@@ -336,6 +351,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private _queue: QueueState = { steering: [], followUp: [] };
   private readonly pending = new Map<string, PiDialogRequest>();
   private readonly policyWaiting = new Set<string>();
+  /** Pi's latest OSC 7501 root report; undefined while awaiting the holder snapshot. */
+  private piStatus: ProgramStatus | null | undefined;
+  private _terminalWait: TerminalWait | null;
+  private waitTimer: NodeJS.Timeout | null = null;
+  private _runError: string | null;
+  /** The error of the latest assistant response in this run; a successful retry clears it. */
+  private lastStopError: string | null = null;
   private _bridgeFeatures: BridgeFeatures | null = null;
   private _connectorStale = false;
   private _bridge: SessionBridgeState | null = null;
@@ -366,6 +388,9 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     this.now = opts.now ?? (() => new Date().toISOString());
     this._native = opts.nativeHandle ?? null;
     this.newNativeId = opts.newNativeSessionId ?? randomUUID();
+    this.piStatus = opts.transport === "terminal" && opts.terminalSocket ? undefined : null;
+    this._terminalWait = opts.initialOutcome?.terminalWait ?? null;
+    this._runError = opts.initialOutcome?.runError ?? null;
   }
 
   /** Create and start a session. */
@@ -380,6 +405,12 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   }
   get runtimeDetail(): string | null {
     return this._detail;
+  }
+  get terminalWait(): TerminalWait | null {
+    return this._terminalWait;
+  }
+  get runError(): string | null {
+    return this._runError;
   }
   get nativeHandle(): NativeHandle | null {
     return this._native;
@@ -729,6 +760,11 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     } finally {
       signal?.removeEventListener("abort", onAbort);
     }
+    // The holder replays its latest status before replying to get_state, if it has one.
+    if (this.piStatus === undefined) {
+      this.piStatus = null;
+      this.refreshTerminalWait();
+    }
     if (state.sessionFile) {
       this._native = { sessionId: state.sessionId, sessionFile: state.sessionFile };
       this.emit("native", { ...this._native });
@@ -752,6 +788,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     proc.on("error", () => {});
     proc.detach();
     this.proc = null;
+    this.clearWaitTimer();
     // Invalidate protection while retaining Pi's live runtime: only the controller detached.
     // Reset the start flag afterward so losing the bridge cannot emit a fictitious "starting".
     this.loseBridge();
@@ -1193,6 +1230,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   }
 
   private setRuntime(detail?: string | null): void {
+    // Pending dialogs and policy waits change through here; they decide whether a wait is shown.
+    this.refreshTerminalWait();
     const next = this.computeRuntime();
     const nextDetail = detail !== undefined ? detail : this.terminal ? this._detail : null;
     const endedBy = this.terminal ? this._endedBy : null;
@@ -1216,7 +1255,67 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     if (changed) this.emit("bridge_lost");
   }
 
+  private emitOutcome(): void {
+    this.emit("outcome", { terminalWait: this._terminalWait, runError: this._runError });
+  }
+
+  private clearWaitTimer(): void {
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+  }
+
+  private wantsTerminalWait(): boolean {
+    return (
+      this.piStatus?.state === "blocked" &&
+      this.pending.size === 0 &&
+      this.policyWaiting.size === 0 &&
+      !this.terminal
+    );
+  }
+
+  /**
+   * Publish Pi's blocked report as a terminal wait once it has held for a moment with no dialog or
+   * policy wait of PiFi's (those are cards already; Pi's report can arrive before the dialog does).
+   */
+  private refreshTerminalWait(): void {
+    if (this.piStatus === undefined && !this.terminal) return;
+    if (!this.wantsTerminalWait()) {
+      this.clearWaitTimer();
+      if (this._terminalWait) {
+        this._terminalWait = null;
+        this.emitOutcome();
+      }
+      return;
+    }
+    if (this._terminalWait) {
+      const next: TerminalWait = {
+        kind: this.piStatus?.kind ?? "question",
+        message: this.piStatus?.msg ?? null,
+      };
+      if (next.kind !== this._terminalWait.kind || next.message !== this._terminalWait.message) {
+        this._terminalWait = next;
+        this.emitOutcome();
+      }
+      return;
+    }
+    if (this.waitTimer) return;
+    this.waitTimer = setTimeout(() => {
+      this.waitTimer = null;
+      if (!this.wantsTerminalWait()) return;
+      this._terminalWait = {
+        kind: this.piStatus?.kind ?? "question",
+        message: this.piStatus?.msg ?? null,
+      };
+      this.emitOutcome();
+    }, TERMINAL_WAIT_DELAY_MS);
+    this.waitTimer.unref?.();
+  }
+
   private wire(proc: PiTransport): void {
+    proc.on("program_status", (s: ProgramStatus | null) => {
+      this.piStatus = s;
+      this.refreshTerminalWait();
+    });
     proc.on("agent_request", (frame: BridgeAgentRequest) => {
       if (
         frame.sessionId !== this.sessionId ||
@@ -1329,6 +1428,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   }
 
   private onExit(info: PiExit): void {
+    this.clearWaitTimer();
+    this.piStatus = null;
     this.loseBridge();
     if (this._connectorStale) {
       this._connectorStale = false;
@@ -1447,10 +1548,22 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
           this.runEndReason = null;
         }
         this.busy = true;
+        this.lastStopError = null;
+        if (this._runError) {
+          this._runError = null;
+          this.emitOutcome();
+        }
         this.setRuntime();
         break;
       case "agent_settled": {
         this.busy = false;
+        {
+          const runError = ev.aborted === true ? null : this.lastStopError;
+          if (runError !== this._runError) {
+            this._runError = runError;
+            this.emitOutcome();
+          }
+        }
         const aborted = ev.aborted === true;
         this.current = null;
         if (aborted) this.notice("warning", "Run aborted");
@@ -1787,6 +1900,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   }
 
   private onAssistantEnd(message: any): void {
+    if (message.stopReason === "error") {
+      const why = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
+      const line = why.split("\n")[0]?.trim() || "Error";
+      this.lastStopError = line.length > 300 ? `${line.slice(0, 299)}…` : line;
+    } else {
+      this.lastStopError = null;
+    }
     const content: any[] = Array.isArray(message.content) ? message.content : [];
     const texts: string[] = [];
     const emittedBlocks = new Map<number, { itemId: string; order: number; text: string }>();

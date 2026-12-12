@@ -228,6 +228,10 @@ export interface HostSessionRecord {
   external?: { client: string | null } | null;
   /** Where this Pi last ran by hand: kept after it stops, cleared when PiFi starts it. */
   place?: { terminalId: string; pane: string | null } | null;
+  /** A wait in Pi's terminal that PiFi shows no card for (OSC 7501 `blocked`). */
+  terminalWait?: Session["terminalWait"];
+  /** Why the last run ended with an error, until the next run. */
+  runError?: string | null;
   /** Dispatch whose launch prompt this session was sent; a retry dispatch with another key sends its own. */
   promptedDispatchKey?: string | null;
   /** When the session last left a live runtime (pruning age). */
@@ -594,6 +598,7 @@ export class SessionSupervisor {
     rec.runtime = next;
     rec.runtimeDetail = next === "interrupted" ? lost.detail : null;
     rec.endedBy = "lost";
+    rec.terminalWait = null;
     if (rec.bridge)
       rec.bridge = {
         ...rec.bridge,
@@ -710,6 +715,10 @@ export class SessionSupervisor {
       media: this.opts.media,
       terminalSocket: socketPath,
       reattachStarting: was.runtime === "starting",
+      initialOutcome: {
+        terminalWait: rec.terminalWait ?? null,
+        runError: rec.runError ?? null,
+      },
     });
     l.ms = ms;
     this.wire(l, ms);
@@ -1400,6 +1409,8 @@ export class SessionSupervisor {
       terminal: rec.terminal != null && !rec.external,
       external: rec.external ?? null,
       place: rec.place ?? null,
+      terminalWait: rec.terminalWait ?? null,
+      runError: rec.runError ?? null,
       ...(rec.bridge ? { bridge: rec.bridge } : {}),
       ...(rec.adapterGeneration ? { adapterGeneration: rec.adapterGeneration } : {}),
     };
@@ -1588,6 +1599,8 @@ export class SessionSupervisor {
       model: prev?.model ?? null,
       thinking: prev?.thinking ?? null,
       compacting: false,
+      terminalWait: null,
+      runError: null,
       lastAssistantText: prev?.lastAssistantText ?? null,
       lastActivityAt: now,
       createdAt: prev?.createdAt ?? now,
@@ -2771,6 +2784,12 @@ export class SessionSupervisor {
     });
     ms.on("prompt_cache", (p) => {
       rec.promptCache = p;
+      this.db.tx(() => this.saveAndEmit(rec));
+    });
+    ms.on("outcome", (o) => {
+      if (l.ms !== ms || this.live.get(rec.id) !== l) return;
+      rec.terminalWait = o.terminalWait;
+      rec.runError = o.runError;
       this.db.tx(() => this.saveAndEmit(rec));
     });
     ms.on("compacting", (c) => {

@@ -6,6 +6,8 @@ import type { HostEvent } from "@pifi/protocol";
 import { skipRealPi, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { socketDirs } from "../../pi-runtime/src/bridge/socket-paths.js";
+import { statePaths } from "../src/config.js";
+import { openHostDb } from "../src/db/index.js";
 import { NO_TERMINAL } from "../src/index.js";
 import { type HostHarness, slowPi, startCommand, startHarness, waitFor } from "./helpers.js";
 
@@ -49,6 +51,35 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the h
   afterAll(async () => {
     await h?.dispose();
   });
+
+  it("reads Pi's OSC 7501 reports through the holder and keeps them off the relay", async () => {
+    const id = sid();
+    await h.coord.ok(startCommand(id, h.pi!.cwd, { initialPrompt: "hello" }));
+    await h.coord.waitEvent(isSettled(id), 30000, "settled");
+    const updated = h.coord
+      .eventsOf("session.updated", id)
+      .map((e) => e.data as any)
+      .at(-1);
+    expect(updated).toMatchObject({ terminalWait: null, runError: null });
+    // Pi reports `done` once the run settles; the holder hands it to the session.
+    await waitFor(
+      () => (h.agent.supervisor.managedSession(id) as any)?.piStatus?.state === "done",
+      10000,
+      "Pi's done report",
+    );
+    h.coord.sendTerm("trm_7501", { t: "open", sessionId: id, cols: 100, rows: 30 });
+    await h.coord.waitUntil(
+      () => h.coord.term.some((f) => f.streamId === "trm_7501" && f.msg.t === "out"),
+      10000,
+      "terminal output",
+    );
+    const shown = h.coord.term
+      .filter((f) => f.streamId === "trm_7501" && f.msg.t === "out")
+      .map((f) => Buffer.from((f.msg as any).d, "base64").toString("utf8"))
+      .join("");
+    expect(shown).not.toContain("\x1b]7501;");
+    h.coord.sendTerm("trm_7501", { t: "close" });
+  }, 60000);
 
   it("runs a terminal session, survives an agent restart, and relays its terminal", async () => {
     expect(h.agent.terminalSessions).toBe(true);
@@ -141,6 +172,62 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the h
     await waitFor(() => agent2.supervisor.record(id)?.terminal == null, 10000, "terminal cleared");
     expect(agent2.supervisor.record(id)?.runtime).toBe("stopped");
   });
+
+  it("reconciles a saved wait and run error with the reattached terminal", async () => {
+    const h = await startHarness({
+      terminalSessions: true,
+      script: [
+        {
+          when: when.userSays("fail"),
+          reply: { error: { status: 400, message: "fixture failure" } },
+        },
+      ],
+    });
+    const id = sid();
+    try {
+      await h.coord.ok(startCommand(id, h.pi!.cwd, { initialPrompt: "fail" }));
+      await h.coord.waitEvent(isSettled(id), 30000, "failed turn settled");
+      const runError = h.agent.supervisor.record(id)?.runError;
+      expect(runError).toContain("fixture failure");
+
+      await h.agent.stop();
+      // Seed a last-seen wait as if it cleared while the host was away. The real holder now
+      // replays its nonblocked state; the host must persist the clear without losing runError.
+      const db = openHostDb(statePaths(h.stateDir).db);
+      try {
+        db.run(
+          "UPDATE sessions SET json = json_set(json, '$.terminalWait', json(?)) WHERE id = ?",
+          [JSON.stringify({ kind: "auth", message: "Sign in" }), id],
+        );
+      } finally {
+        db.close();
+      }
+      const hellos = h.coord.hellos.length;
+      const agent = await h.restartAgent();
+      expect(agent.supervisor.record(id)).toMatchObject({ terminalWait: null, runError });
+      expect(agent.supervisor.managedSession(id)?.runError).toBe(runError);
+      expect(agent.db.getJson("SELECT json FROM sessions WHERE id = ?", [id])).toMatchObject({
+        terminalWait: null,
+        runError,
+      });
+      await waitFor(() => h.coord.hellos.length > hellos, 10000, "second hello");
+
+      const t0 = Date.now();
+      await h.coord.ok({
+        type: "session.prompt",
+        sessionId: id,
+        text: "succeed",
+        images: [],
+        mode: "prompt",
+        origin: "human",
+        controlRevision: 1,
+      });
+      await h.coord.waitEvent(isSettled(id, t0), 30000, "successful turn settled");
+      expect(agent.supervisor.record(id)).toMatchObject({ terminalWait: null, runError: null });
+    } finally {
+      await h.dispose();
+    }
+  }, 60000);
 
   it("stamps user items with entry ids and rebuilds the transcript on navigate", async () => {
     const id = sid();
