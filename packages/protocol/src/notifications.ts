@@ -1,4 +1,5 @@
 import type { AttentionItem, AttentionReason, Project, Session, Task } from "./entities.js";
+import { isLiveRuntime } from "./scopes.js";
 
 /**
  * What is waiting on you, one notice per session (else per task): the single source for OS
@@ -145,16 +146,20 @@ export function waitingNotices(src: NoticeSources): Notice[] {
     // Ask PiFi's replies are ambient (its dot in the app); its approvals notify as attention.
     if (!s.unreadSince || s.archivedAt || s.taskId || s.role === "overseer") continue;
     if (s.runtime === "running" || s.runtime === "starting") continue;
-    const failed = s.runtime === "failed";
+    // A run that ended with an error fails too, though its Pi is still there.
+    const runFailed = s.runtime !== "failed" && isLiveRuntime(s.runtime) && !!s.runError;
+    const failed = s.runtime === "failed" || runFailed;
     out.push({
       tag: `session-${s.id}`,
       sessionId: s.id,
       id: `unread:${s.id}:${s.unreadSince}`,
       kind: failed ? "failed" : "finished",
       title: titleOf(s.projectId, s),
-      body: failed
-        ? labelled("Failed", plainLine(s.runtimeDetail) ?? "Pi exited with an error")
-        : labelled("Finished", plainLine(s.lastAssistantText)),
+      body: runFailed
+        ? labelled("Failed", plainLine(s.runError) ?? "The run ended with an error")
+        : failed
+          ? labelled("Failed", plainLine(s.runtimeDetail) ?? "Pi exited with an error")
+          : labelled("Finished", plainLine(s.lastAssistantText)),
       url: `/code/${s.id}`,
       at: s.unreadSince,
     });

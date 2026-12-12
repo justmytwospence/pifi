@@ -153,6 +153,14 @@ describe("waitingNotices", () => {
     });
   });
 
+  it("notifies a run that ended with an error as failed", () => {
+    const n = run(
+      [],
+      [ses({ id: "e", runError: "boom", unreadSince: "2026-01-02T00:00:00.000Z" })],
+    );
+    expect(n[0]).toMatchObject({ kind: "failed", body: "Failed: boom" });
+  });
+
   it("labels cache notices bare and falls back to the bare name without a project", () => {
     const n = waitingNotices({
       attention: [
