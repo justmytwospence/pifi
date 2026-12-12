@@ -103,6 +103,31 @@ describe("terminal relay", () => {
     expect(b.messages.at(-1)).toEqual({ t: "closed", reason: "Host disconnected" });
   });
 
+  it("sends the session's status to viewers that ask for it", async () => {
+    const { t, h, device } = await setup(true);
+    const plain = viewer(t, device.credential);
+    const v = viewer(t, device.credential, "?cols=90&rows=20&status=1");
+    await until(() => v.messages.some((m) => m.t === "status"));
+    expect(v.messages.find((m) => m.t === "status")).toEqual({
+      t: "status",
+      status: { state: "idle", app: "pi" },
+    });
+    await h.event(
+      "session.updated",
+      hostSession("ses_term", {
+        terminal: true,
+        terminalWait: { kind: "auth", message: "Sign in" },
+      }),
+      { hostSeq: 2 },
+    );
+    await until(() => v.messages.filter((m) => m.t === "status").length === 2);
+    expect(v.messages.filter((m) => m.t === "status").at(-1)).toEqual({
+      t: "status",
+      status: { state: "blocked", kind: "auth", app: "pi", msg: "Sign in" },
+    });
+    expect(plain.messages.filter((m) => m.t === "status")).toEqual([]);
+  });
+
   it("refuses hosts without terminal sessions and unknown sessions", async () => {
     const { t, h, device } = await setup(false);
     const v = viewer(t, device.credential);
