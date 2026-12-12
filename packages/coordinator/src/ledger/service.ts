@@ -146,6 +146,18 @@ export class LedgerService {
     return { sessionId: s?.id ?? null, projectId: hit?.projectId ?? null };
   };
 
+  /** Forget cached attribution after a verified checkout or workspace association. */
+  invalidateAttribution(hostId: string): void {
+    this.paths.delete(hostId);
+    this.cache = [];
+    this.rows.invalidateResolution();
+  }
+
+  /** Resolve a bounded page using known sessions and host-local paths, without network calls. */
+  resolveKnownPaths(): void {
+    this.rows.resolveUnassigned(this.resolve);
+  }
+
   inScope(
     scope: Scope | null,
     s: { projectId: string | null; sessionId: string | null; hostId: string },
@@ -188,7 +200,7 @@ export class LedgerService {
    * build is reused for more than a minute, so open waits and `now` keep moving.
    */
   private build(fromMs: number, toMs: number): Built {
-    this.rows.resolveUnassigned(this.resolve);
+    this.resolveKnownPaths();
     const now = this.store.now().getTime();
     const usable = (c: (typeof this.cache)[number]) =>
       now - c.at < BUILD_MAX_AGE_MS && (c.built.rev === this.rows.rev || now - c.at < BUILD_TTL_MS);
@@ -227,7 +239,7 @@ export class LedgerService {
         key: k,
         hostId: r.host_id,
         sessionId: r.session_id,
-        projectId: r.project_id ?? pi?.projectId ?? null,
+        projectId: pi?.projectId ?? r.project_id ?? null,
         title: pi?.title || r.name || basename(r.cwd) || "Session",
         subagent: r.root === "extra" || pi?.provenance === "subagent",
       });

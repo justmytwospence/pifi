@@ -75,7 +75,13 @@ const PLAN_FEES_KEY = "ledgerPlanFees";
 /** Rows of the Time ledger. `rev` changes on every write so derived results can be cached. */
 export class LedgerStore {
   rev = 0;
-  private lastResolve = 0;
+  private lastResolve = Number.NEGATIVE_INFINITY;
+  private resolveCursor: {
+    updated_at: string;
+    started_at: string;
+    host_id: string;
+    native_id: string;
+  } | null = null;
   private lastView = new Map<string, { id: number; sessionId: string; toMs: number }>();
   private lastActive = new Map<
     string,
@@ -308,6 +314,43 @@ export class LedgerStore {
     ).map((r) => r.host_id);
   }
 
+  unassignedPaths(): { hostId: string; cwd: string; updatedAt: string }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT host_id, cwd, MAX(updated_at) AS updated_at FROM ledger_sessions
+       WHERE project_id IS NULL AND cwd IS NOT NULL AND trim(cwd) != ''
+       GROUP BY host_id, cwd ORDER BY host_id, cwd`,
+      )
+      .all() as { host_id: string; cwd: string; updated_at: string }[];
+    return rows.map((r) => ({ hostId: r.host_id, cwd: r.cwd, updatedAt: r.updated_at }));
+  }
+
+  fillProject(hostId: string, cwd: string, projectId: string): number {
+    const result = this.db
+      .prepare(
+        `UPDATE ledger_sessions SET project_id = ?
+       WHERE host_id = ? AND cwd = ? AND project_id IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM ledger_sessions AS l
+         LEFT JOIN sessions AS s ON s.host_id = l.host_id
+           AND (s.id = l.session_id OR s.native_session_file = l.session_file)
+         LEFT JOIN workspaces AS w ON w.id = s.workspace_id
+         WHERE l.host_id = ? AND l.cwd = ?
+           AND ((l.project_id IS NOT NULL AND l.project_id != ?)
+             OR (COALESCE(s.project_id, w.project_id) IS NOT NULL
+               AND COALESCE(s.project_id, w.project_id) != ?))
+       )`,
+      )
+      .run(projectId, hostId, cwd, hostId, cwd, projectId, projectId);
+    const changed = Number(result.changes);
+    if (changed) this.rev++;
+    return changed;
+  }
+
+  invalidateResolution(): void {
+    this.lastResolve = Number.NEGATIVE_INFINITY;
+  }
+
   /**
    * Link sessions and projects that were not known when their facts arrived, newest first. At most
    * once a minute; writes (and bumps `rev`) only for a row whose link actually changes.
@@ -316,20 +359,48 @@ export class LedgerStore {
     const t = this.store.now().getTime();
     if (t - this.lastResolve < 60_000) return;
     this.lastResolve = t;
-    const rows = this.db
-      .prepare(
-        `SELECT host_id, native_id, session_file, cwd, session_id, project_id FROM ledger_sessions
-         WHERE project_id IS NULL OR session_id IS NULL
-         ORDER BY updated_at DESC, started_at DESC LIMIT 500`,
-      )
-      .all() as {
-      host_id: string;
-      native_id: string;
-      session_file: string;
-      cwd: string;
-      session_id: string | null;
-      project_id: string | null;
-    }[];
+    const query = (cursor: typeof this.resolveCursor) =>
+      this.db
+        .prepare(
+          `SELECT host_id, native_id, session_file, cwd, session_id, project_id, updated_at, started_at
+       FROM ledger_sessions WHERE (project_id IS NULL OR session_id IS NULL)
+       ${
+         cursor
+           ? `AND (updated_at < ? OR (updated_at = ? AND started_at < ?)
+         OR (updated_at = ? AND started_at = ? AND host_id > ?)
+         OR (updated_at = ? AND started_at = ? AND host_id = ? AND native_id > ?))`
+           : ""
+       }
+       ORDER BY updated_at DESC, started_at DESC, host_id, native_id LIMIT 500`,
+        )
+        .all(
+          ...(cursor
+            ? [
+                cursor.updated_at,
+                cursor.updated_at,
+                cursor.started_at,
+                cursor.updated_at,
+                cursor.started_at,
+                cursor.host_id,
+                cursor.updated_at,
+                cursor.started_at,
+                cursor.host_id,
+                cursor.native_id,
+              ]
+            : []),
+        ) as {
+        updated_at: string;
+        started_at: string;
+        host_id: string;
+        native_id: string;
+        session_file: string;
+        cwd: string;
+        session_id: string | null;
+        project_id: string | null;
+      }[];
+    let rows = query(this.resolveCursor);
+    if (rows.length === 0 && this.resolveCursor) rows = query(null);
+    this.resolveCursor = rows.length === 500 ? rows[rows.length - 1]! : null;
     const up = this.db.prepare(
       "UPDATE ledger_sessions SET session_id = ?, project_id = ? WHERE host_id = ? AND native_id = ?",
     );
@@ -338,7 +409,7 @@ export class LedgerStore {
       for (const r of rows) {
         const x = resolve(r.host_id, r.cwd, r.session_file);
         const sessionId = x.sessionId ?? r.session_id;
-        const projectId = x.projectId ?? r.project_id;
+        const projectId = r.project_id ?? x.projectId;
         if (sessionId === r.session_id && projectId === r.project_id) continue;
         up.run(sessionId, projectId, r.host_id, r.native_id);
         changed = true;

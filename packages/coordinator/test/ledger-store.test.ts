@@ -64,6 +64,78 @@ const none = () => ({ sessionId: null, projectId: null });
 const count = (s: Store, sql: string) => (s.db.prepare(sql).get() as { n: number }).n;
 
 describe("LedgerStore", () => {
+  it("rotates tied unresolved rows, throttles, wraps and preserves assigned projects", () => {
+    let now = Date.parse(T(0));
+    const { store, ledger } = make(() => new Date(now));
+    for (let i = 0; i < 501; i++)
+      ledger.ingestFacts("h", facts(String(i).padStart(3, "0"), 0, []), none);
+    store.db.prepare("UPDATE ledger_sessions SET project_id = 'old' WHERE native_id = '000'").run();
+    let visited: string[] = [];
+    const resolve = (_h: string, _cwd: string, file: string) => {
+      visited.push(file);
+      return { sessionId: "session", projectId: file.endsWith("500.jsonl") ? "new" : null };
+    };
+    ledger.resolveUnassigned(resolve);
+    expect(visited).toHaveLength(500);
+    ledger.resolveUnassigned(resolve);
+    expect(visited).toHaveLength(500);
+    now += 60_000;
+    ledger.resolveUnassigned(resolve);
+    expect(visited.at(-1)).toBe("/f/500.jsonl");
+    expect(
+      (
+        store.db
+          .prepare("SELECT project_id FROM ledger_sessions WHERE native_id = '000'")
+          .get() as { project_id: string }
+      ).project_id,
+    ).toBe("old");
+    now += 60_000;
+    visited = [];
+    ledger.resolveUnassigned(() => {
+      visited.push("visited");
+      return { sessionId: null, projectId: null };
+    });
+    expect(visited.length).toBeGreaterThan(0);
+    const rev = ledger.rev;
+    now += 60_000;
+    ledger.resolveUnassigned(none);
+    expect(ledger.rev).toBe(rev);
+  });
+
+  it("refuses a verified fill when a linked session belongs to another project", () => {
+    const { store, ledger } = make();
+    ledger.ingestFacts("h", facts("a", 0, []), none);
+    store.db
+      .prepare(`INSERT INTO sessions
+      (id, host_id, project_id, runtime, native_session_file, last_activity_at, json)
+      VALUES ('s', 'h', 'old', 'pi', '/f/a.jsonl', ?, '{}')`)
+      .run(T(0));
+    const rev = ledger.rev;
+    expect(ledger.fillProject("h", "/w", "new")).toBe(0);
+    expect(ledger.rev).toBe(rev);
+    expect(ledger.fillProject("h", "/w", "old")).toBe(1);
+  });
+
+  it("fills only exact unassigned paths and refuses conflicting historical ownership", () => {
+    const { store, ledger } = make();
+    ledger.ingestFacts("h", facts("a", 0, []), none);
+    ledger.ingestFacts("other", facts("b", 0, []), none);
+    const nested = facts("c", 0, []);
+    nested.sessions[0]!.cwd = "/w/nested";
+    ledger.ingestFacts("h", nested, none);
+    expect(ledger.unassignedPaths()).toHaveLength(3);
+    const rev = ledger.rev;
+    expect(ledger.fillProject("h", "/w", "p")).toBe(1);
+    expect(ledger.rev).toBe(rev + 1);
+    ledger.ingestFacts("h", facts("d", 0, []), none);
+    expect(ledger.fillProject("h", "/w", "other")).toBe(0);
+    expect(ledger.fillProject("h", "/w", "p")).toBe(1);
+    expect(ledger.fillProject("h", "/w", "p")).toBe(0);
+    expect(count(store, "SELECT COUNT(*) AS n FROM ledger_sessions WHERE project_id IS NULL")).toBe(
+      2,
+    );
+  });
+
   it("replaces only the authenticated session and active source", () => {
     const { ledger } = make();
     ledger.ingestFacts(

@@ -330,6 +330,52 @@ describe("ledger routes", () => {
     expect(block()).toEqual({ closed_at: resolved.resolution!.at, state: "resolved" });
   });
 
+  it("repairs cached historical attribution after a checkout is associated", async () => {
+    const { t: tc, bounds, mk } = await seed();
+    const ledger = tc.c.ctx.ledger;
+    ledger.rows.ingestFacts("h1", mk("late", "/late/sub", 7 * HOUR, 3), () => ({
+      sessionId: null,
+      projectId: null,
+    }));
+    const url = `/api/ledger/summary?bounds=${encodeURIComponent(bounds)}`;
+    const before = (await get<LedgerSummary>(url)).body;
+    expect(before.groups.find((g) => g.key === "p3")).toBeUndefined();
+    tc.c.store.putCheckout({
+      id: "chk_late",
+      projectId: "p3",
+      hostId: "h1",
+      path: "/late",
+      commonDir: "/late/.git",
+      defaultBranch: "main",
+      createdAt: tc.c.store.nowIso(),
+    });
+    ledger.invalidateAttribution("h1");
+    ledger.resolveKnownPaths();
+    const after = (await get<LedgerSummary>(url)).body;
+    expect(after.groups.find((g) => g.key === "p3")?.totals.apiCostUsd).toBe(3);
+    expect(after.totals).toEqual(before.totals);
+  });
+
+  it("prefers a linked session's explicit project to the stored path attribution", async () => {
+    const { t: tc, bounds, mk } = await seed();
+    const creds = await enrollHost(tc);
+    host = await FakeHost.connect(tc, creds);
+    await host.event("session.updated", hostSession("ses_assigned", { cwd: "/old-path" }));
+    tc.c.store.putSession({ ...tc.c.store.sessions.require("ses_assigned"), projectId: "p3" });
+    tc.c.ctx.ledger.rows.ingestFacts(
+      creds.hostId,
+      mk("assigned", "/old-path", 7 * HOUR, 4),
+      () => ({
+        sessionId: "ses_assigned",
+        projectId: "p1",
+      }),
+    );
+    const result = await get<LedgerSummary>(
+      `/api/ledger/summary?bounds=${encodeURIComponent(bounds)}`,
+    );
+    expect(result.body.groups.find((g) => g.key === "p3")?.totals.apiCostUsd).toBe(4);
+  });
+
   it("takes a linked session's project from its directory when the session has none", async () => {
     t = await startCoordinator();
     const creds = await enrollHost(t);
