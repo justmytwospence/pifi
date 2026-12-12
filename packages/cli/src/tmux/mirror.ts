@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { Scope, Session } from "@pifi/protocol";
 import {
+  followedSessions,
   lingeringSessions,
   type MirrorScope,
   type MirrorState,
@@ -106,9 +107,12 @@ export function planTmux(
   const W = new Map(wantedSessions(st, scope, now, clientId).map((s) => [s.id, s]));
   const linger = lingeringSessions(st, scope);
   const claimed = new Set<string>();
+  // A client that mirrors nothing acts only on the sessions started from its own panes.
+  const followed = scope === "off" ? followedSessions(st, clientId) : null;
   for (const w of windows) {
     if (!w.sessionId) continue;
     claimed.add(w.sessionId);
+    if (followed && !followed.has(w.sessionId)) continue;
     const s = M.get(w.sessionId);
     // A window the mirror opened goes once its branch is no longer active; one you opened stays.
     const inactive = !!s && !W.has(s.id) && mem.ownWindows[w.windowId] === s.id;
@@ -136,6 +140,7 @@ export function planTmux(
     });
   }
   for (const w of windows) {
+    if (followed) break; // your own windows stay plain shells
     if (w.sessionId || !mem.added.has(w.windowId) || mem.offered.has(w.windowId)) continue;
     if (!SHELLS.includes(w.paneCommand)) continue;
     plan.offers.push({ windowId: w.windowId, paneId: w.paneId });
