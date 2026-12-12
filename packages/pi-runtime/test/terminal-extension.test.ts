@@ -73,6 +73,7 @@ function fakePi() {
     sendMessage: vi.fn(),
     appendEntry: vi.fn(),
     registerTool: vi.fn(),
+    registerMessageRenderer: vi.fn(),
     setSessionName: vi.fn(),
     getSessionName: () => "named",
     commands: [] as any[],
@@ -160,6 +161,18 @@ afterEach(() => {
 });
 
 describe("pifi terminal extension", () => {
+  it("registers coordination renderers once for an active terminal extension", async () => {
+    const { ui } = fakeUi();
+    const { pi } = await load(ui);
+    expect(pi.registerMessageRenderer).toHaveBeenCalledTimes(2);
+    expect(pi.registerMessageRenderer.mock.calls.map(([type]) => type)).toEqual([
+      "pifi-inbox",
+      "pifi-completion",
+    ]);
+    await pifiTerminal(pi, { fresh: true });
+    expect(pi.registerMessageRenderer).toHaveBeenCalledTimes(2);
+  });
+
   it("exposes live read-only resources even without editor guard or delivery negotiation", async () => {
     const { ui } = fakeUi();
     const { pi, ctx } = await load(ui, { isProjectTrusted: () => false });

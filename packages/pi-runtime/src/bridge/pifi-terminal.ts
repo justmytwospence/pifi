@@ -27,6 +27,7 @@ import { createConnection, createServer, type Server, type Socket } from "node:n
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
+import { registerCoordinationRenderers } from "./coordination-renderer.js";
 import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from "./enroll.js";
 import { freshBridgeCopy, tryBridgeFingerprint } from "./fingerprint.js";
 import { launchEnv } from "./launch-env.js";
@@ -200,6 +201,7 @@ export default function pifiTerminal(
     );
   }
   g[LOADED] = true;
+  registerCoordinationRenderers(pi);
   /** A SIGHUP/SIGTERM that started Pi's shutdown: the terminal went away, not a quit. */
   let shutdownSignal: string | null = null;
   const onSignal = (sig: NodeJS.Signals): void => {
