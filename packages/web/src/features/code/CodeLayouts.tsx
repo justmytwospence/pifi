@@ -152,7 +152,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         className={cn("-ml-1.5", maximized && "hidden")}
       />
       <div
-        className="pifi-canvas relative my-2 mr-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border shadow-xs short:my-1.5"
+        className="pifi-canvas relative my-2 mr-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border shadow-xs short:mt-1.5 short:mb-[max(0.375rem,calc(var(--safe-bottom)-0.375rem))]"
         style={{ minWidth: CONVERSATION_MIN }}
       >
         {!props.hydrated && props.sessionId ? (

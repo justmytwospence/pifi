@@ -20,6 +20,7 @@ import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { useHideBottomNav } from "../../app/chrome";
 import { useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
+import { useTypingInComposer } from "../../app/useComposing";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
@@ -222,8 +223,12 @@ export function Composer({
     },
   });
   const coarse = useCoarsePointer();
-  // A phone on its side: what plugins report scrolls on one row, as on a phone.
+  // A phone on its side: what plugins report scrolls on one row, as on a phone. While the keyboard
+  // is up for this box it leaves room for only a few lines, so the rows around the box step aside
+  // for them (not for a search inside one of their popovers, which would lose its focus).
   const short = useShortViewport();
+  const typing = useTypingInComposer();
+  const tuck = short && typing;
   const vimPref = usePrefs((s) => s.vimEditing);
   const editorPanels = useAdapterSlot(session.id, "composer.editor");
   const piVim = editorPanels.some((p) => p.contribution?.editor?.mode === "vim");
@@ -945,6 +950,7 @@ export function Composer({
               data-testid="tracker-bar"
               className={cn(
                 "flex min-w-0 shrink-0 items-center gap-1.5",
+                tuck && "hidden",
                 // No fading mask on a phone on its side: a mask also clips the panels that open
                 // from the row (fixed to the viewport there).
                 mobile
@@ -1200,7 +1206,7 @@ export function Composer({
                 )}
                 value={shownDraft}
                 minRows={1}
-                maxHeight="33vh"
+                maxHeight={short ? "25vh" : "33vh"}
                 disabled={session.readOnly}
                 {...(slashOpen && controls
                   ? {
@@ -1539,7 +1545,7 @@ export function Composer({
             ) : (
               <div
                 data-testid="status-footer"
-                className="flex min-w-0 shrink-0 flex-col gap-0.5 px-0.5"
+                className={cn("flex min-w-0 shrink-0 flex-col gap-0.5 px-0.5", tuck && "hidden")}
               >
                 {
                   // A phone on its side keeps it to one row that scrolls sideways; its popovers are

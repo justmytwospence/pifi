@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
 
-/** The page title's type: large on touch screens, compact with a mouse. */
+/**
+ * The page title's type: large on touch screens, compact with a mouse, and inline (17 px, as iOS
+ * does at compact height) on a phone on its side.
+ */
 export const TITLE =
-  "truncate text-[22px] leading-7 font-bold tracking-tight pointer-fine:text-base pointer-fine:leading-6";
+  "truncate text-[22px] leading-7 font-bold tracking-tight pointer-fine:text-base pointer-fine:leading-6 short:text-[17px] short:leading-6";
 
 /**
  * One header pattern for every list page: a title row with its actions (or a search field that

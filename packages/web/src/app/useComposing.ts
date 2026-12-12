@@ -43,39 +43,58 @@ function orientedScreenHeight(): number {
   return landscape ? Math.min(width, height) : Math.max(width, height);
 }
 
-function compute(): boolean {
-  if (typeof window === "undefined") return false;
+/** The focused field is a session's composer (Composer.tsx marks it). */
+function inComposer(el: Element | null): boolean {
+  return !!el && el instanceof HTMLElement && el.hasAttribute("data-keyboard-composer");
+}
+
+interface KeyboardState {
+  /** The on-screen keyboard is up for some text field. */
+  keyboard: boolean;
+  /** ...and that field is a session's composer. */
+  composer: boolean;
+}
+
+function compute(): KeyboardState {
+  if (typeof window === "undefined") return { keyboard: false, composer: false };
   const vv = window.visualViewport;
-  if (!vv) return false;
-  const focused = isTextField(document.activeElement);
+  if (!vv) return { keyboard: false, composer: false };
+  const active = document.activeElement;
+  const focused = isTextField(active);
   const width = window.innerWidth; // changes on rotation, not with the keyboard
   // The latest unfocused height (not the maximum), so split-screen resizes leave no stale value.
   if (!focused) baselines.set(width, Math.max(window.innerHeight, vv.height));
-  return keyboardOpen({
+  const keyboard = keyboardOpen({
     focused,
     viewportHeight: Math.min(vv.height, window.innerHeight),
     baseline: baselines.get(width) ?? null,
     screenHeight: orientedScreenHeight(),
   });
+  return { keyboard, composer: keyboard && inComposer(active) };
 }
 
-let snapshot = false;
+/*
+ * One set of listeners for every component that asks, and every one of them is told about each
+ * change (a single shared snapshot compared per subscriber would tell only the first).
+ */
+let state: KeyboardState = { keyboard: false, composer: false };
+const listeners = new Set<() => void>();
+let detach: (() => void) | null = null;
 
-function subscribe(cb: () => void): () => void {
-  const update = () => {
-    const next = compute();
-    if (next !== snapshot) {
-      snapshot = next;
-      cb();
-    }
-  };
+function update(): void {
+  const next = compute();
+  if (next.keyboard === state.keyboard && next.composer === state.composer) return;
+  state = next;
+  for (const l of [...listeners]) l();
+}
+
+function attach(): () => void {
   const deferred = () => setTimeout(update, 0);
   const vv = window.visualViewport;
   vv?.addEventListener("resize", update);
   window.addEventListener("resize", update);
   document.addEventListener("focusin", update);
   document.addEventListener("focusout", deferred);
-  update();
   return () => {
     vv?.removeEventListener("resize", update);
     window.removeEventListener("resize", update);
@@ -84,10 +103,35 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb);
+  if (!detach) detach = attach();
+  update();
+  return () => {
+    listeners.delete(cb);
+    if (listeners.size === 0) {
+      detach?.();
+      detach = null;
+    }
+  };
+}
+
 export function useComposingWithKeyboard(): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => snapshot,
+    () => state.keyboard,
+    () => false,
+  );
+}
+
+/**
+ * True while the on-screen keyboard is up for a session's composer, not for another field (a
+ * search inside a popover beside it keeps everything around it in place).
+ */
+export function useTypingInComposer(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => state.composer,
     () => false,
   );
 }

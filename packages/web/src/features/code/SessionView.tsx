@@ -12,6 +12,8 @@ import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState 
 import { Link, useLocation, useNavigate } from "react-router";
 import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
 import { backLinkClick, useBackTo } from "../../app/useBackTo";
+import { useShortViewport } from "../../app/useBreakpoint";
+import { useTypingInComposer } from "../../app/useComposing";
 import { CountBadge } from "../../components/ui/Badge";
 import { buttonClasses } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
@@ -149,6 +151,10 @@ export function Conversation({
     if (dock.size === "full") dock.setSize("half");
   };
   const tree = useTreeControls(ctx);
+  // A phone on its side with the keyboard up has room for a few lines: the header steps aside
+  // (it stays mounted, so its menus and dialogs keep their state).
+  const keyboard = useTypingInComposer();
+  const short = useShortViewport();
   useProvideCommands("conversation", {
     "session.rename": () => actions.openRename(),
     "session.stop": () => {
@@ -243,14 +249,16 @@ export function Conversation({
       aria-label="Conversation"
       className="flex h-full min-h-0 min-w-0 flex-col bg-bg"
     >
-      {header ?? (
-        <ConversationHeader
-          ctx={ctx}
-          actions={actions}
-          surface={terminalOk ? { value: surface, onChange: setSurface } : null}
-          onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
-        />
-      )}
+      <div className={short && keyboard ? "hidden" : "contents"}>
+        {header ?? (
+          <ConversationHeader
+            ctx={ctx}
+            actions={actions}
+            surface={terminalOk ? { value: surface, onChange: setSurface } : null}
+            onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
+          />
+        )}
+      </div>
       {docs.docs.length > 0 && <DocumentTabs ctx={ctx} chat={surface} />}
       {surface === "terminal" ? (
         !viewing && <TerminalView session={ctx.session} />
