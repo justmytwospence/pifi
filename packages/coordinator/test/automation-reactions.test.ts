@@ -1505,6 +1505,10 @@ describe("automation items: events and reactions", () => {
 /** Publish hours that are closed today and open all day tomorrow (UTC), and when they open. */
 function tomorrowOnly(h: Harness) {
   const t = new Date(h.t.clock.now);
+  // Leave the tests' deliberate advances on the closed day even near UTC midnight.
+  t.setUTCHours(12, 0, 0, 0);
+  if (t.getTime() < h.t.clock.now) t.setUTCDate(t.getUTCDate() + 1);
+  h.t.clock.now = t.getTime();
   return {
     hours: {
       timezone: "UTC",
