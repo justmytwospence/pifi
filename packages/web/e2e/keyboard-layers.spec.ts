@@ -27,7 +27,19 @@ test.describe("keyboard layers", () => {
     await expect(search).toHaveValue("Boa");
     // Desktop blur dismisses the palette. On touch, the onscreen keyboard can blur the field.
     const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(search).toBeFocused();
+    await search.evaluate(async (el) => {
+      // Keep this page logically foreground through the blur handler's animation frame.
+      // Chromium may give window focus to another Playwright worker during this test.
+      const original = document.hasFocus;
+      document.hasFocus = () => true;
+      try {
+        el.blur();
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      } finally {
+        document.hasFocus = original;
+      }
+    });
     if (coarse) {
       await expect(palette).toBeVisible();
       await page.keyboard.press("Escape");
