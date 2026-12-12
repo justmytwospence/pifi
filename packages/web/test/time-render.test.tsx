@@ -25,7 +25,10 @@ vi.mock("../src/sync/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/sync/store")>()),
   useSyncStore: (selector: (state: SyncStore) => unknown) => selector(mock.state),
 }));
-vi.mock("../src/app/useBreakpoint", () => ({ useBreakpoint: () => "desktop" }));
+vi.mock("../src/app/useBreakpoint", () => ({
+  useBreakpoint: () => "desktop",
+  useShortViewport: () => false,
+}));
 
 const H = 3_600_000;
 const totals = (over: Partial<LedgerTotals> = {}): LedgerTotals => ({

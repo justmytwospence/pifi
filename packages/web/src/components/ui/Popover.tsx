@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useShortViewport } from "../../app/useBreakpoint";
 import { cn } from "../../lib/cn";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -30,7 +31,7 @@ export interface PopoverProps {
   initialFocus?: RefObject<HTMLElement | null>;
   /** Panel classes (width). */
   className?: string;
-  /** Position the panel `fixed` and keep it inside the viewport (phones). */
+  /** Position the panel `fixed` and keep it inside the viewport (phones; always on a phone on its side). */
   fitViewport?: boolean;
   children: ReactNode;
 }
@@ -45,9 +46,13 @@ export function Popover({
   align = "start",
   initialFocus,
   className,
-  fitViewport,
+  fitViewport: fitRequested,
   children,
 }: PopoverProps) {
+  // A phone on its side has little height, and its toolbars scroll sideways (which would clip an
+  // absolutely placed panel): the panel is fixed to the viewport there.
+  const short = useShortViewport();
+  const fitViewport = fitRequested || short;
   const id = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);

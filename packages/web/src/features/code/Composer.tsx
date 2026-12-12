@@ -19,7 +19,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { useHideBottomNav } from "../../app/chrome";
-import { useCoarsePointer } from "../../app/useBreakpoint";
+import { useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
@@ -222,6 +222,8 @@ export function Composer({
     },
   });
   const coarse = useCoarsePointer();
+  // A phone on its side: what plugins report scrolls on one row, as on a phone.
+  const short = useShortViewport();
   const vimPref = usePrefs((s) => s.vimEditing);
   const editorPanels = useAdapterSlot(session.id, "composer.editor");
   const piVim = editorPanels.some((p) => p.contribution?.editor?.mode === "vim");
@@ -885,9 +887,9 @@ export function Composer({
       className={cn(
         // The conversation fades out under the top edge; everything on the composer stays on a
         // solid ground, so neither it nor the text behind is hard to read.
-        "shrink-0 px-3 pt-4 md:px-6",
+        "shrink-0 px-3 pt-4 md:px-6 short:pt-2",
         full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--pifi-bg)_14px)]",
-        mobile ? "safe-pb-2" : "pb-2.5",
+        mobile ? "safe-pb-2" : "pb-2.5 short:pb-1.5",
         full && "flex min-h-0 flex-1 flex-col",
         className,
       )}
@@ -943,9 +945,13 @@ export function Composer({
               data-testid="tracker-bar"
               className={cn(
                 "flex min-w-0 shrink-0 items-center gap-1.5",
+                // No fading mask on a phone on its side: a mask also clips the panels that open
+                // from the row (fixed to the viewport there).
                 mobile
                   ? "pifi-scroll-x [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] pr-4"
-                  : "flex-wrap",
+                  : short
+                    ? "pifi-scroll-x"
+                    : "flex-wrap",
               )}
             >
               <ComposerTrackerRow sessionId={session.id} />
@@ -990,8 +996,9 @@ export function Composer({
           <div
             data-testid="composer-card"
             className={cn(
-              // Never squeezed by a full-height dock above it (shrink-0).
-              "flex min-w-0 shrink-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:ring-2",
+              // Never squeezed by a full-height dock above it (shrink-0). A phone on its side has
+              // the buttons beside the text instead of on a row of their own.
+              "flex min-w-0 shrink-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:ring-2 short:flex-row short:flex-wrap short:items-end",
               vim.mode
                 ? VIM_MODE[vim.mode].frame
                 : "focus-within:border-accent/70 focus-within:ring-accent/15",
@@ -1013,7 +1020,7 @@ export function Composer({
               ) : null,
             )}
             {showSuggestion && activeSuggestion && (
-              <div className="flex min-w-0 items-center gap-1.5 rounded-t-xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5">
+              <div className="flex min-w-0 items-center gap-1.5 rounded-t-xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5 short:basis-full">
                 <button
                   type="button"
                   data-testid="suggestion-chip"
@@ -1062,7 +1069,7 @@ export function Composer({
               </div>
             )}
             {(hasNotes || attachments.length > 0) && (
-              <div className="flex min-w-0 flex-col gap-2 px-3 pt-2.5">
+              <div className="flex min-w-0 flex-col gap-2 px-3 pt-2.5 short:basis-full">
                 {replyNotes && replyNotes.notes.length > 0 && (
                   <ul aria-label="Comments on the reply" className="flex flex-wrap gap-2">
                     {replyNotes.notes.map((n) => (
@@ -1121,7 +1128,7 @@ export function Composer({
               </div>
             )}
 
-            <div className="relative min-w-0">
+            <div className="relative min-w-0 short:flex-1">
               {completing && (
                 <SlashCompletions
                   className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-1 shadow-pop"
@@ -1185,7 +1192,8 @@ export function Composer({
                 ref={textRef}
                 bare
                 className={cn(
-                  "px-3 pt-2.5 pb-1",
+                  // Beside the buttons, a long placeholder would take a second line.
+                  "px-3 pt-2.5 pb-1 short:py-3 short:placeholder:truncate",
                   // A fixed-width font keeps Vim's block cursor one character wide.
                   vimOn && "font-mono",
                   vim.mode && vim.mode !== "insert" && "caret-transparent",
@@ -1307,7 +1315,10 @@ export function Composer({
               />
             </div>
 
-            <div className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5">
+            <div
+              data-testid="composer-buttons"
+              className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5 short:shrink-0 short:py-0.5 short:pl-0"
+            >
               <input
                 ref={fileRef}
                 type="file"
@@ -1531,7 +1542,9 @@ export function Composer({
                 className="flex min-w-0 shrink-0 flex-col gap-0.5 px-0.5"
               >
                 {
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+                  // A phone on its side keeps it to one row that scrolls sideways; its popovers are
+                  // fixed to the viewport there (Popover), so the scroller does not clip them.
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 short:flex-nowrap short:overflow-x-auto short:overscroll-x-contain short:[scrollbar-width:none] short:*:shrink-0">
                     {pills ? (
                       <div
                         data-testid="session-controls"

@@ -248,7 +248,7 @@ export function ConversationHeader({
   return (
     <header
       ref={ref}
-      className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-bg px-4 py-2"
+      className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-bg px-4 py-2 short:py-1"
     >
       {/* The title and its state read together; where it runs is a row of facts at the far end. */}
       <div className="flex min-w-24 flex-[1_1_16rem] items-center gap-2.5">

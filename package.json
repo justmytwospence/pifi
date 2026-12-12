@@ -19,7 +19,7 @@
     "skill:check": "node --test scripts/check-plugin-skill.test.mjs && node skills/pifi-plugin-development/scripts/check.mjs",
     "test:plugins": "node scripts/check-plugin-compat.mjs",
     "test:e2e": "playwright test",
-    "test:e2e:smoke": "playwright test --grep @smoke --project=desktop-1440x900 --project=mobile-390x844",
+    "test:e2e:smoke": "playwright test --grep @smoke --project=desktop-1440x900 --project=mobile-390x844 --project=landscape-852x393",
     "adapter:preview": "node scripts/preview-adapter.mjs",
     "lint": "biome check .",
     "format": "biome format --write .",

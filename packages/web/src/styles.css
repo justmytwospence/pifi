@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* A phone on its side: the rail-and-panes layout with little height (<html data-short>, set by
+   installShortViewport). */
+@custom-variant short (&:where([data-short], [data-short] *));
+
 /*
  * Design tokens. Components use the Tailwind utilities generated from @theme
  * (bg-surface, text-muted, border-border, ...); the raw values switch with the
