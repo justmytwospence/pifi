@@ -9,6 +9,10 @@
  * - `{"role":"viewer","cols":C,"rows":R}`: a terminal client; `{t:"in"|"resize"}` in,
  *   `{t:"out"|"closed"}` out. A headless xterm keeps the screen to paint new viewers.
  *
+ * Speaks OSC 7501: answers the support query, sends Pi's root report to the control as
+ * `holder_program_status`, and keeps the sequences out of viewer output (viewers get PiFi's own
+ * status from the coordinator).
+ *
  * Config comes from `PIFI_HOLDER_CONFIG` (JSON). Spawned detached by `PiTerminalProcess`,
  * so it outlives the host agent.
  */
@@ -18,6 +22,12 @@ import { createServer, type Socket } from "node:net";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  createOscFilter,
+  PROGRAM_STATUS_OSC,
+  PROGRAM_STATUS_REPLY,
+  parseProgramStatusBody,
+} from "@pifi/protocol/program-status";
 import { LineSplitter } from "../bridge/lines.js";
 import { ensureSpawnHelper } from "./spawn-helper.js";
 
@@ -143,6 +153,23 @@ export function runHolder(cfg: HolderConfig): void {
 
   let proc: Pty | null = null;
   let killRequested = false;
+
+  /** Pi's latest OSC 7501 root report, as the line sent to the control (only the latest). */
+  let statusLine: string | null = null;
+  term.parser.registerOscHandler(PROGRAM_STATUS_OSC, (data) => {
+    const report = parseProgramStatusBody(data);
+    if (report === "query") {
+      if (!exitInfo && proc) proc.write(PROGRAM_STATUS_REPLY);
+    } else if (report) {
+      const line = JSON.stringify({ type: "holder_program_status", root: report.root });
+      if (line !== statusLine) {
+        statusLine = line;
+        if (control && !control.destroyed) write(control, line);
+      }
+    }
+    return true;
+  });
+  const stripStatus = createOscFilter(PROGRAM_STATUS_OSC);
 
   const resize = (cols: number, rows: number) => {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2) return;
@@ -316,8 +343,9 @@ export function runHolder(cfg: HolderConfig): void {
     const started = proc;
     started.onData((d: string) => {
       term.write(d);
-      if (viewers.size === 0) return;
-      const line = JSON.stringify({ t: "out", d: Buffer.from(d, "utf8").toString("base64") });
+      const shown = stripStatus(d);
+      if (!shown || viewers.size === 0) return;
+      const line = JSON.stringify({ t: "out", d: Buffer.from(shown, "utf8").toString("base64") });
       for (const v of viewers) write(v, line);
     });
     started.onExit(onPiExit);
@@ -355,6 +383,7 @@ export function runHolder(cfg: HolderConfig): void {
             gap = false;
           }
           for (const l of buffer.splice(0)) write(socket, l);
+          if (statusLine) write(socket, statusLine);
           if (exitRecord) {
             write(socket, exitRecord);
             exitDelivered = true;
