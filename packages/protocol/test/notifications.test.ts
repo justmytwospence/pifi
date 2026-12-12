@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionItem, Project, Session } from "../src/index.js";
-import { noticeCounts, noticeSummary, plainLine, waitingNotices } from "../src/notifications.js";
+import {
+  iconBadgeCount,
+  noticeCounts,
+  noticeSummary,
+  plainLine,
+  waitingNotices,
+} from "../src/notifications.js";
 
 const att = (over: Partial<AttentionItem> = {}): AttentionItem => ({
   id: "att_1",
@@ -186,6 +192,12 @@ describe("noticeCounts", () => {
   it("counts a session once, as waiting", () => {
     const n = run([att()], [ses({ ...unread })]);
     expect(noticeCounts(n)).toEqual({ waiting: 1, done: 0 });
+  });
+
+  it("puts every session that needs a look on the app icon: waiting and finished", () => {
+    expect(iconBadgeCount({ waiting: 2, done: 3 })).toBe(5);
+    expect(iconBadgeCount({ waiting: 0, done: 2 })).toBe(2);
+    expect(iconBadgeCount({ waiting: 0, done: 0 })).toBe(0);
   });
 
   it("summarises", () => {

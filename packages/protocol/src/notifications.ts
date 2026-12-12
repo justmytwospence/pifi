@@ -189,6 +189,15 @@ export function noticeCounts(notices: readonly Notice[]): NoticeCounts {
   return c;
 }
 
+/**
+ * The app icon number: every session that needs a look (waiting on you, or finished and unread).
+ * Running sessions are not in it, so a number on the icon always means something to open. The
+ * coordinator's pushed badge and the open app both use this, so they cannot disagree.
+ */
+export function iconBadgeCount(c: NoticeCounts): number {
+  return c.waiting + c.done;
+}
+
 /** "2 waiting on you · 3 finished", "2 waiting on you", "Nothing waiting on you · 3 finished". */
 export function noticeSummary(c: NoticeCounts): string {
   const head = c.waiting > 0 ? `${c.waiting} waiting on you` : "Nothing waiting on you";

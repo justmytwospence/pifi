@@ -1,4 +1,4 @@
-import { noticeCounts } from "@pifi/protocol";
+import { iconBadgeCount, noticeCounts } from "@pifi/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "../components/ui/Toast";
 import { inApp, viewingSession } from "../presence";
@@ -7,7 +7,8 @@ import { useWaitingNotices } from "../sync/notices";
 import { useSyncStore } from "../sync/store";
 
 /**
- * What is waiting on you, from the app: the count of waiting sessions on the installed app's icon,
+ * What is waiting on you, from the app: the count of sessions that need a look (`iconBadgeCount`)
+ * on the installed app's icon,
  * and a quiet toast when something new needs you while you are in the app. The coordinator sends
  * no notification to a device whose app is focused, so this toast is the only alert there; it
  * skips the session already on screen. The icon is written only from live state (never the offline
@@ -18,7 +19,7 @@ export function useAppBadge(open: (url: string) => void): void {
   const list = useWaitingNotices();
   const synced = useSyncStore((s) => s.synced);
   const live = useSyncStore((s) => s.connection.state === "live");
-  const badge = useMemo(() => noticeCounts(list).waiting, [list]);
+  const badge = useMemo(() => iconBadgeCount(noticeCounts(list)), [list]);
   const current = useRef<number | null>(null);
   current.current = synced && live ? badge : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `current` already holds the value

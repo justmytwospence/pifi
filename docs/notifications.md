@@ -23,7 +23,7 @@ Sessions that start one another form a family: a root session, the sessions it s
 - A member that no longer needs you leaves the collapsed notification when a window is open (or the app closes it); with no window open it stays in it, quietly, as that session's name and last words, like any other ended notification, and the app clears it when it next opens. When one member is left, it is shown as itself again. A member shown as itself that settles quietly keeps its family, so the next member to need you collapses with it.
 - Workers from before this ignore `group` and show one notification per session. Safari's Declarative Web Push still carries the per-session notification, so a family there is collapsed once the worker runs.
 
-A session with several waits shows the most urgent (the order above). Task sessions notify through their task, so an automation does not buzz you on every run. Titles read `Project · session`, and the app icon badge counts the sessions waiting on you (needs input or failed). Finished and ready-for-review sessions notify but are not in that number; the Sessions item in the app shows them as a second count beside it, since an icon can show only one number.
+A session with several waits shows the most urgent (the order above). Task sessions notify through their task, so an automation does not buzz you on every run. Titles read `Project · session`, and the app icon badge counts the sessions that need a look: waiting on you (needs input or failed) plus finished or ready for review and unread. Running sessions are never in it, so any number on the icon means something to open. The Sessions item in the app splits it into a waiting count and a finished count, since an icon can show only one number.
 
 ## Where they go
 

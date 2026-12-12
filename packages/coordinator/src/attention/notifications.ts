@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type EventEnvelope,
   type FormFactor,
+  iconBadgeCount,
   type Notice,
   noticeCounts,
   noticeSummary,
@@ -64,8 +65,9 @@ function digest(n: Notice, family: { group: string } | null): string {
  * (`notifications.close`); otherwise it cannot vanish (a push must show something), so it is
  * quietly replaced by the session's name and the last thing it said, without alerting.
  *
- * The app icon badge is the number of waiting sessions (needs input or failed) for subscriptions
- * whose web app reports `badge.v2`, else every notice. A phone's app is frozen once it leaves the
+ * The app icon badge is the number of sessions that need a look (`iconBadgeCount`: waiting on you
+ * or finished and unread, never running) for subscriptions whose web app reports `badge.v2`, else
+ * every notice. A phone's app is frozen once it leaves the
  * screen, so its socket does not count as running: ended notifications are cleared by push unless
  * it holds a foreground lease. A pushed badge carries a revision (the coordinator clock) so a late
  * push cannot overwrite a newer one. When a sleeping phone's last delivered badge stays wrong for
@@ -255,7 +257,7 @@ export class NotificationReconciler {
         const mobile = factorOf(sub.formFactor) === "mobile";
         visited.add(sub.endpoint);
         const v2 = sub.features.includes(PUSH_FEATURE.badge);
-        const badge = v2 ? counts.waiting : legacyBadge;
+        const badge = v2 ? iconBadgeCount(counts) : legacyBadge;
         const rev = v2 ? { badgeRev } : {};
         // A computer's app runs in the background; a phone's is frozen once it leaves the screen.
         const appRuns = live && (!mobile || foreground);

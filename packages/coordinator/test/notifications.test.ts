@@ -626,18 +626,20 @@ describe("notification reconciler", () => {
     expect(closed).not.toContain(devices.phone.deviceId);
   });
 
-  it("a v2 subscription's badge counts only waiting sessions", async () => {
+  it("a v2 subscription's badge counts sessions that need a look, not running ones", async () => {
     const { sent, router } = await setup({}, { phone: ["badge.v2"] });
     const creds = await enrollHost(t!);
     const h = await FakeHost.connect(t!, creds);
+    await h.event("session.updated", hostSession("ses_r", { runtime: "running" }));
     await h.event("session.updated", hostSession("ses_u", { runtime: "running" }));
     await h.event(
       "session.updated",
       hostSession("ses_u", { runtime: "idle", lastAssistantText: "Done" }),
     );
     await router.reconcile();
+    // A finished, unread session is on the icon; the one still running is not.
     const phone = sent.find((x) => x.endpoint === phoneEndpoint)!.payload;
-    expect(phone).toMatchObject({ type: "show", badge: 0, badgeRev: expect.any(Number) });
+    expect(phone).toMatchObject({ type: "show", badge: 1, badgeRev: expect.any(Number) });
     const legacy = sent.find((x) => x.endpoint.endsWith("legacyPhone"))!.payload;
     expect(legacy).toMatchObject({ type: "show", badge: 1 });
     expect(legacy).not.toHaveProperty("badgeRev");
