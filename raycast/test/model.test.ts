@@ -233,6 +233,15 @@ test("attention rows: joins, severity order, acknowledged last, waiting sessions
   assert.equal(info!.branch, "login-retry");
 });
 
+test("a wait in Pi's terminal counts as waiting", () => {
+  const trust = { kind: "permission" as const, message: "Trust project folder?" };
+  const s = [session({ id: "s_trust", runtime: "starting", terminalWait: trust })];
+  assert.equal(attentionCount([], s), 1);
+  const rows = buildAttentionRows([], { sessions: s, tasks: [], projects: [], workspaces: [] });
+  assert.equal(rows[0]!.summary, "Trust project folder?");
+  assert.equal(attentionCount([], [session({ id: "s_old", runtime: "stopped", terminalWait: trust })]), 0);
+});
+
 test("attention count does not double count a waiting session that has an item", () => {
   const waiting = sessions.filter((s) => s.runtime === "waiting_input");
   assert.equal(attentionCount([], sessions), 1);
