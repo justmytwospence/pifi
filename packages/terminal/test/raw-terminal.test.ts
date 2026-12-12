@@ -1,11 +1,14 @@
+import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { PassThrough } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { PROGRAM_STATUS_QUERY, programStatusSequence } from "@pifi/protocol";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { runRawTerminal, TERMINAL_RESET, terminalWsUrl } from "../src/raw-terminal.js";
 
 let wss: WebSocketServer | null = null;
 afterEach(async () => {
+  for (const client of wss?.clients ?? []) client.terminate();
   await new Promise<void>((r) => (wss ? wss.close(() => r()) : r()));
   wss = null;
 });
@@ -19,15 +22,14 @@ function fakeTty() {
       return stdin;
     },
   });
-  let written = "";
+  const chunks: Buffer[] = [];
   const stdout = Object.assign(new PassThrough(), { columns: 100, rows: 30 });
-  stdout.on("data", (c: Buffer) => {
-    written += c.toString("utf8");
-  });
+  stdout.on("data", (c: Buffer) => chunks.push(c));
   return {
     stdin: stdin as unknown as NodeJS.ReadStream & { raw: boolean },
     stdout: stdout as unknown as NodeJS.WriteStream,
-    written: () => written,
+    written: () => Buffer.concat(chunks).toString("utf8"),
+    chunks,
   };
 }
 
@@ -40,10 +42,10 @@ async function server() {
 describe("terminalWsUrl", () => {
   it("maps http(s) and keeps path prefixes", () => {
     expect(terminalWsUrl("http://h:7400", "ses_1", 80, 24)).toBe(
-      "ws://h:7400/ws/terminal/ses_1?cols=80&rows=24",
+      "ws://h:7400/ws/terminal/ses_1?cols=80&rows=24&status=1",
     );
     expect(terminalWsUrl("https://x.example.com/sy/", "a b", 120, 40)).toBe(
-      "wss://x.example.com/sy/ws/terminal/a%20b?cols=120&rows=40",
+      "wss://x.example.com/sy/ws/terminal/a%20b?cols=120&rows=40&status=1",
     );
   });
 });
@@ -78,7 +80,7 @@ describe("runRawTerminal", () => {
     expect(tty.stdin.raw).toBe(false);
     expect(tty.written()).toContain(TERMINAL_RESET);
     expect(auth).toBe("Bearer tok");
-    expect(path).toBe("/ws/terminal/ses_1?cols=100&rows=30");
+    expect(path).toBe("/ws/terminal/ses_1?cols=100&rows=30&status=1");
   });
 
   it("returns the reason when the server closes the terminal", async () => {
@@ -100,5 +102,188 @@ describe("runRawTerminal", () => {
     await expect(
       runRawTerminal({ coordinatorUrl: "http://x", credential: null, sessionId: "s", stdin }),
     ).rejects.toThrow("interactive terminal");
+  });
+});
+
+describe("runRawTerminal program status and resume", () => {
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const blocked = { state: "blocked", kind: "auth", app: "pi", msg: "Sign in" } as const;
+
+  async function attach(env: NodeJS.ProcessEnv, extra: Record<string, unknown> = {}) {
+    const url = await server();
+    const received: any[] = [];
+    let socket: any;
+    wss!.on("connection", (ws) => {
+      socket = ws;
+      ws.on("message", (raw) => received.push(JSON.parse(raw.toString())));
+    });
+    const tty = fakeTty();
+    const done = runRawTerminal({
+      coordinatorUrl: url,
+      credential: null,
+      sessionId: "ses_1",
+      stdin: tty.stdin,
+      stdout: tty.stdout,
+      env,
+      ...extra,
+    });
+    while (!socket || !tty.stdin.raw) await tick();
+    const status = (s: unknown) => socket.send(JSON.stringify({ t: "status", status: s }));
+    const out = (data: string | Buffer) =>
+      socket.send(JSON.stringify({ t: "out", d: Buffer.from(data).toString("base64") }));
+    const keys = () => Buffer.concat(received.map((msg) => Buffer.from(msg.d, "base64")));
+    return { tty, done, received, status, out, keys };
+  }
+
+  it("reports status once the terminal answers the query, and hides the answer from Pi", async () => {
+    const a = await attach({});
+    expect(a.tty.written()).toContain(`${PROGRAM_STATUS_QUERY}\x1b[c`);
+    a.status(blocked);
+    await tick();
+    expect(a.tty.written()).not.toContain(programStatusSequence(blocked));
+    a.tty.stdin.write("\x1b]7501;?\x1b\\x\x1b[?62;22c");
+    while (!a.tty.written().includes(programStatusSequence(blocked))) await tick();
+    while (a.received.length === 0) await tick();
+    expect(a.received).toEqual([{ t: "in", d: Buffer.from("x").toString("base64") }]);
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+    expect(a.tty.written()).toContain(programStatusSequence({ state: "clear" }));
+  });
+
+  it("holds split replies and consumes delayed DA1 after enabling status", async () => {
+    const a = await attach({});
+    a.tty.stdin.write("a\x1b]75");
+    await vi.waitFor(() => expect(a.keys().toString()).toBe("a"));
+    a.tty.stdin.write("01;?\x1b");
+    a.tty.stdin.write("\\é\x1b[?62;");
+    a.status(blocked);
+    await vi.waitFor(() => expect(a.tty.written()).toContain(programStatusSequence(blocked)));
+    await vi.waitFor(() => expect(a.keys().toString()).toBe("aé"));
+    a.tty.stdin.write("22cb\x1b[?62;22cz"); // Not outstanding after the first DA1.
+    await vi.waitFor(() => expect(a.keys().toString()).toBe("aéb\x1b[?62;22cz"));
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+  });
+
+  it("reports nothing when device attributes answer first, but consumes the later OSC reply", async () => {
+    const a = await attach({});
+    a.tty.stdin.write("\x1b[?62;22c\x1b]7501;?\x07x");
+    a.status(blocked);
+    a.out("end");
+    await vi.waitFor(() => expect(a.tty.written()).toContain("end"));
+    expect(a.tty.written()).not.toContain("state=blocked");
+    await vi.waitFor(() => expect(a.keys().toString()).toBe("x"));
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+  });
+
+  it("passes nonmatches byte for byte, bounds candidates and flushes a partial reply at timeout", async () => {
+    const a = await attach({}, { probeTimeoutMs: 300 });
+    const nonmatch = Buffer.from([0x61, 0x1b, 0x5b, 0x41, 0xff]);
+    a.tty.stdin.write(nonmatch);
+    const oversized = Buffer.from(`\x1b]7501;?${"a".repeat(4096)}`);
+    a.tty.stdin.write(oversized);
+    a.tty.stdin.write("\x1b[?62;");
+    const beforeDeadline = Buffer.concat([nonmatch, oversized]);
+    await vi.waitFor(() => expect(a.keys()).toEqual(beforeDeadline), { interval: 5 });
+    await vi.waitFor(() =>
+      expect(a.keys()).toEqual(Buffer.concat([beforeDeadline, Buffer.from("\x1b[?62;")])),
+    );
+    a.tty.stdin.write("\x1b]7501;?\x07x");
+    await vi.waitFor(() => expect(a.keys().subarray(-10).toString()).toBe("\x1b]7501;?\x07x"));
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+  });
+
+  it.each([
+    ["ESC intermediate", Buffer.from("\x1b("), Buffer.from("B")],
+    ["CSI", Buffer.from("\x1b[?100"), Buffer.from("0h")],
+    ["OSC BEL", Buffer.from("\x1b]0;name"), Buffer.from("\x07")],
+    ["OSC split ST", Buffer.from("\x1b]0;name\x1b"), Buffer.from("\\")],
+    ["DCS", Buffer.from("\x1bPqstring\x07"), Buffer.from("\x1b\\")],
+    ["SOS", Buffer.from("\x1bXstring"), Buffer.from("\x18")],
+    ["PM", Buffer.from("\x1b^string"), Buffer.from("\x1a")],
+    ["APC", Buffer.from("\x1b_string"), Buffer.from("\xc2\x9c", "latin1")],
+    ["UTF-8", Buffer.from([0xf0, 0x9f]), Buffer.from([0x98, 0x8a])],
+  ])("writes only the newest status after split %s completes", async (_name, start, end) => {
+    const a = await attach({ PIFI_PROGRAM_STATUS: "1" });
+    const ready = { state: "idle" } as const;
+    a.out(start);
+    a.status(blocked);
+    a.status(ready);
+    a.out(end);
+    a.status(ready);
+    a.out("end");
+    await vi.waitFor(() => expect(a.tty.written()).toContain("end"));
+    expect(a.tty.chunks).toEqual([
+      start,
+      end,
+      Buffer.from(programStatusSequence(ready)),
+      Buffer.from("end"),
+    ]);
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+  });
+
+  it("cancels an unfinished control string before clearing status and resetting on detach", async () => {
+    const a = await attach({ PIFI_PROGRAM_STATUS: "1" });
+    a.status(blocked);
+    const partial = "\x1bPqstring";
+    a.out(partial);
+    await vi.waitFor(() => expect(a.tty.written()).toContain(partial));
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+    expect(a.tty.written()).toBe(
+      `${programStatusSequence(blocked)}${partial}\x18${programStatusSequence({ state: "clear" })}${TERMINAL_RESET}\r\n`,
+    );
+  });
+
+  it("follows PIFI_PROGRAM_STATUS without asking", async () => {
+    const on = await attach({ PIFI_PROGRAM_STATUS: "1" });
+    expect(on.tty.written()).not.toContain(PROGRAM_STATUS_QUERY);
+    on.tty.stdin.write("\x1b[?62;22c");
+    await vi.waitFor(() => expect(on.keys().toString()).toBe("\x1b[?62;22c"));
+    on.status(blocked);
+    while (!on.tty.written().includes(programStatusSequence(blocked))) await tick();
+    on.tty.stdin.write(Buffer.from([0x1d]));
+    await on.done;
+    await new Promise<void>((r) => wss!.close(() => r()));
+    wss = null;
+    const off = await attach({ PIFI_PROGRAM_STATUS: "0" });
+    expect(off.tty.written()).not.toContain(PROGRAM_STATUS_QUERY);
+    off.tty.stdin.write("\x1b]7501;?\x07");
+    await vi.waitFor(() => expect(off.keys().toString()).toBe("\x1b]7501;?\x07"));
+    off.status(blocked);
+    await tick();
+    expect(off.tty.written()).not.toContain("state=blocked");
+    off.tty.stdin.write(Buffer.from([0x1d]));
+    await off.done;
+  });
+
+  it("registers itself for OSC 7577 resume and clears it on leaving", async () => {
+    const token = "abcdefghijklmnopqrstuv_-12";
+    const a = await attach(
+      { PIFI_PROGRAM_STATUS: "0", OSC7577_TOKEN: token },
+      { resume: { argv: ["pifi", "tui", "ses_1"], cwd: "/tmp" }, now: () => 1_795_543_200_000 },
+    );
+    const b64 = (s: string) => Buffer.from(s).toString("base64");
+    const body = `pid=${process.pid}:time=1795543200:argv=${["pifi", "tui", "ses_1"].map(b64).join(",")}:cwd=${b64("/tmp")}`;
+    const mac = createHash("sha256").update(`${body}:${token}`).digest("hex");
+    expect(a.tty.written()).toContain(`\x1b]7577;${body}:mac=${mac}\x1b\\`);
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+    const clear = `pid=${process.pid}:time=1795543200:clear=1`;
+    const clearMac = createHash("sha256").update(`${clear}:${token}`).digest("hex");
+    expect(a.tty.written()).toContain(`\x1b]7577;${clear}:mac=${clearMac}\x1b\\`);
+  });
+
+  it("does not report resume without a token", async () => {
+    const a = await attach(
+      { PIFI_PROGRAM_STATUS: "0" },
+      { resume: { argv: ["pifi", "tui", "ses_1"], cwd: "/tmp" } },
+    );
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    await a.done;
+    expect(a.tty.written()).not.toContain("7577");
   });
 });

@@ -1,11 +1,56 @@
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import type { Session } from "@pifi/protocol";
 import { runRawTerminal } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { type Ctx, connect } from "../context.js";
+import type { Env } from "../paths.js";
 
 const LIVE = new Set(["starting", "idle", "running", "waiting_input"]);
 
 export const DETACHED_MESSAGE = "Detached; the session keeps running.";
+
+function real(path: string): string | null {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a `name` on PATH resolves to `target`. */
+function onPath(name: string, target: string | null, env: Env): boolean {
+  if (!target || env.PATH === undefined) return false;
+  for (const dir of env.PATH.split(delimiter)) {
+    const candidate = join(dir, name);
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+    } catch {
+      continue;
+    }
+    return real(candidate) === target;
+  }
+  return false;
+}
+
+/**
+ * The command a terminal runs to bring this `pifi tui` back (OSC 7577): bare `pifi` when that is
+ * this CLI on PATH, else node and the script's real path. Null when the script is unknown.
+ */
+export function tuiResumeArgv(
+  sessionId: string,
+  env: Env,
+  argv1: string | undefined,
+  execPath: string,
+): string[] | null {
+  if (!argv1) return null;
+  const self = real(argv1);
+  if (!self) return null;
+  if (onPath("pifi", self, env)) return ["pifi", "tui", sessionId];
+  const node = onPath("node", real(execPath), env) ? "node" : execPath;
+  return [node, self, "tui", sessionId];
+}
 
 /**
  * `pifi tui <sessionId>`: open the session's Pi terminal (terminal sessions only), resuming
@@ -23,10 +68,16 @@ export async function tuiCommand(
     ctx.err(`Resuming ${session.title}...`);
     await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/resume`);
   }
+  // Resume after a terminal restart only when the command alone names this connection.
+  const argv =
+    conn.source === "client.json" && !ctx.env.PIFI_CLIENT_CONFIG && !flags.dataDir
+      ? tuiResumeArgv(sessionId, ctx.env, process.argv[1], process.execPath)
+      : null;
   const result = await run({
     coordinatorUrl: conn.url,
     credential: conn.credential,
     sessionId,
+    ...(argv ? { resume: { argv, cwd: process.cwd() } } : {}),
   });
   if (result.reason === "detached") {
     ctx.err(DETACHED_MESSAGE);
