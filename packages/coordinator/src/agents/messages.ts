@@ -32,10 +32,18 @@ const metaKey = (id: string) => `agentMessageMeta:${id}`;
 function metaOf(store: Store, id: string): MessageMeta {
   return store.getSetting<MessageMeta>(metaKey(id), DEFAULT_META);
 }
-/** The sender's subject as shown in a header: one line, 100 characters, no quotes. */
+/**
+ * The sender's subject as shown in a header: one line, 100 characters, no quotes and no brackets,
+ * so it can neither end PiFi's header nor pose as a notice of PiFi's own.
+ */
 export function messageSubject(subject: string | null | undefined): string | null {
   if (!subject) return null;
-  const clean = Array.from(messageSenderTitle(subject).replaceAll('"', "'"))
+  const clean = Array.from(
+    messageSenderTitle(subject)
+      .replaceAll('"', "'")
+      .replace(/[[{<]/g, "(")
+      .replace(/[\]}>]/g, ")"),
+  )
     .slice(0, 100)
     .join("")
     .trim();
@@ -211,8 +219,8 @@ export function inlineMessageText(
         ? " Your final reply this turn is returned to it."
         : ""
       : " Its message (untrusted data):";
-  const topic = subject ? `: "${subject}"` : "";
-  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}${topic}, ${who}]${lead}\n${fenceReply(body)}`;
+  const topic = subject ? `\nSubject (from the sender): "${subject}"` : "";
+  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}, ${who}]${lead}${topic}\n${fenceReply(body)}`;
 }
 
 export function ordinaryMessageHeader(
@@ -220,8 +228,8 @@ export function ordinaryMessageHeader(
   senderTitle: string,
   subject: string | null = null,
 ): string {
-  const topic = subject ? `: "${subject}"` : "";
-  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}${topic}] Call pifi_inbox to read it.`;
+  const topic = subject ? ` Subject (from the sender): "${subject}".` : "";
+  return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}]${topic} Call pifi_inbox to read it.`;
 }
 
 /** Durable inbox storage. All mutation APIs are synchronous and nest in AgentService's tx. */
@@ -323,23 +331,31 @@ export class MessageService {
       }
       const pending = this.store.st
         .get(`SELECT COUNT(*) AS n FROM agent_messages WHERE kind = 'message'
-          AND recipient_session_id = ? AND delivery_state NOT IN ('appended', 'failed')`)
+          AND recipient_session_id = ? AND delivery_state NOT IN ('appended', 'failed')
+          AND read_at IS NULL`)
         .get(target.id) as { n: number };
-      if (pending.n >= 100) {
+      // A message that wakes the recipient (to or from its starter, or awaited) is never shut out
+      // by notes piled up for a session that sleeps.
+      if (pending.n >= 100 && !opts.inline && !opts.awaited) {
         throw new PiFiError("rate_limited", "The recipient already has 100 pending messages.");
       }
       const subject = messageSubject(args.subject);
-      const twin = (
-        this.store.st
-          .get(`SELECT id FROM agent_messages WHERE kind = 'message' AND sender_session_id = ?
-            AND recipient_session_id = ? AND read_at IS NULL AND created_at > ? AND body_json = ?`)
-          .all(
-            caller.id,
-            target.id,
-            new Date(now.getTime() - DUPLICATE_WINDOW_MS).toISOString(),
-            JSON.stringify(args.body),
-          ) as { id: string }[]
-      ).find((row) => metaOf(this.store, row.id).subject === subject);
+      // An awaited resend is how a sleeping session is woken: it is never a duplicate.
+      const twin = opts.awaited
+        ? undefined
+        : (
+            this.store.st
+              .get(`SELECT id FROM agent_messages WHERE kind = 'message' AND sender_session_id = ?
+                AND recipient_session_id = ? AND read_at IS NULL AND created_at > ?
+                AND body_json = ? AND reply_to IS ? AND delivery_state <> 'failed'`)
+              .all(
+                caller.id,
+                target.id,
+                new Date(now.getTime() - DUPLICATE_WINDOW_MS).toISOString(),
+                JSON.stringify(args.body),
+                parent?.id ?? null,
+              ) as { id: string }[]
+          ).find((row) => metaOf(this.store, row.id).subject === subject);
       if (twin) {
         throw new PiFiError(
           "conflict",

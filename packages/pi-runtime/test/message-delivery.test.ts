@@ -269,7 +269,7 @@ describe("message delivery", () => {
     f.delivery.close();
     f.channel.close();
   });
-  it("gives a queued message again when Stop drops it from Pi's queue", async () => {
+  it("gives a message Stop dropped from Pi's queue to the next run, starting none", async () => {
     const f = fixture();
     await f.configure("b1");
     const args = { offer: f.offer, offerHash: f.offerHash, attempt: f.attempt };
@@ -280,10 +280,15 @@ describe("message delivery", () => {
     // Stop: Pi's clearQueue drops the custom message, and the run settles without it.
     f.setIdle(true);
     f.emit("agent_settled", { aborted: true });
+    // A Stop is not undone: no turn starts for it; the next run takes it.
+    await new Promise((r) => setTimeout(r, 600));
+    expect(f.pi.sendMessage).toHaveBeenCalledTimes(1);
+    f.setIdle(false);
+    f.emit("agent_start", {});
     await vi.waitFor(() => expect(f.pi.sendMessage).toHaveBeenCalledTimes(2));
     expect(f.pi.sendMessage.mock.calls[1]).toEqual([
       f.pi.sendMessage.mock.calls[0][0],
-      { triggerTurn: true },
+      { deliverAs: "steer" },
     ]);
     const status = { deliveryId: f.offer.deliveryId, offerHash: f.offerHash, attempt: f.attempt };
     expect((await f.send("delivery.status", status)).result.state).toBe("queued");
