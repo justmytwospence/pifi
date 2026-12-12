@@ -59,6 +59,9 @@ export class Delivery {
   private async stop(itemId: string, note: string, patch: Partial<AutomationItem> = {}) {
     const { store } = this.core.ctx;
     if (store.getSetting<FixInfo | null>(fixKey(itemId), null)) {
+      // It leaves delivering: what it waited for no longer applies.
+      const cur = store.automationItems.get(itemId);
+      if (cur?.waitReason) this.core.putItem(cur, { waitReason: null });
       await this.hooks.fixFailed(itemId, note);
       return;
     }
@@ -73,6 +76,17 @@ export class Delivery {
     const place = core.placeOf(item);
     if (!place) return this.stop(itemId, "The worktree is gone");
     const { hostId, path } = place;
+    // Held for publish hours: nothing to look at again until they open (a worktree you touch
+    // meanwhile is judged then, not every minute).
+    if (item.waitReason?.code === "outside_publish_hours") {
+      const still = core.publishWait(item);
+      if (still) {
+        if (still !== item.waitReason.message) {
+          core.putItem(item, { waitReason: { code: "outside_publish_hours", message: still } });
+        }
+        return;
+      }
+    }
     if (!hostHub.isConnected(hostId)) return;
     const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
     const session = task?.sessionId ? store.sessions.get(task.sessionId) : undefined;

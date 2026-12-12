@@ -126,6 +126,8 @@ export function fixPrompt(opts: {
   cause: string | null;
   /** Failing check output, or where to read it. */
   failures: string;
+  /** Outside the project's publish hours a re-run is visible on GitHub: it waits. */
+  rerunAllowed?: boolean;
 }): string {
   return `The checks fail for the work on branch \`${opts.branch}\` (${opts.title}). You are working unattended: do not ask questions with tools.
 
@@ -137,7 +139,7 @@ CHECKS>>>
 
 ## This step: make the checks pass
 - Find out whether each failure is real, flaky or an infrastructure problem before changing anything, and fix only what this branch needs.
-- A flaky or infrastructure failure is not fixed by a commit: run the failed job again (with GitHub Actions, \`gh run rerun <run id> --failed\`), wait for its result, and say what you found. Do not report it as passing before it has passed.
+${opts.rerunAllowed === false ? "- A flaky or infrastructure failure is not fixed by a commit. Do not run failed jobs again now: the project's publish hours are closed, and a re-run is visible on GitHub. Say which failures look flaky and why, and end with `PIFI_OUTCOME: plan` if nothing else fails." : "- A flaky or infrastructure failure is not fixed by a commit: run the failed job again (with GitHub Actions, `gh run rerun <run id> --failed`), wait for its result, and say what you found. Do not report it as passing before it has passed."}
 - Follow the repository's AGENTS.md or CLAUDE.md. Commit your work on this branch. Leave nothing uncommitted.
 - Do not change files outside this worktree.
 ${PUBLISH_RULE}

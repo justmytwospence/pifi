@@ -7,6 +7,7 @@ import {
   type UpdateProjectRequest,
 } from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
+import { validTimeZone } from "./overseer/service.js";
 import { worktreeDirOf } from "./workspaces.js";
 
 /** Projects stored before 0.2 have no worktree folder: report the default. */
@@ -37,6 +38,10 @@ export function updateProject(
     const { delivery, ...rest } = body;
     if (delivery) {
       const merged = ProjectDelivery.parse({ ...deliveryOf(p), ...delivery });
+      const zone = merged.publishHours?.timezone;
+      if (zone && !validTimeZone(zone)) {
+        throw new PiFiError("invalid_request", `Unknown time zone "${zone}" in the publish hours`);
+      }
       try {
         renderWorkBranch(merged.branchTemplate, { number: 1, title: "example" });
       } catch {

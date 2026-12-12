@@ -300,9 +300,19 @@ function oneConfig(ctx: CoordinatorContext, kind: ConfigKind, id: string): Json 
   }
 }
 
+/** `$` in a value is written `$$`, so the file reads back as the same value, not as `${VAR}`. */
+function escapeDollars<T>(value: T): T {
+  if (typeof value === "string") return value.replaceAll("$", "$$$$") as T;
+  if (Array.isArray(value)) return value.map(escapeDollars) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, escapeDollars(v)])) as T;
+  }
+  return value;
+}
+
 /** YAML for the whole configuration (with its schema line), or for one thing to paste into it. */
 export function exportConfig(ctx: CoordinatorContext, kind?: ConfigKind, id?: string): string {
-  if (kind && id) return stringify(oneConfig(ctx, kind, id), { lineWidth: 100 });
+  if (kind && id) return stringify(escapeDollars(oneConfig(ctx, kind, id)), { lineWidth: 100 });
   const header = `# yaml-language-server: $schema=${CONFIG_SCHEMA_URL}\n`;
-  return header + stringify(wholeConfig(ctx), { lineWidth: 100 });
+  return header + stringify(escapeDollars(wholeConfig(ctx)), { lineWidth: 100 });
 }

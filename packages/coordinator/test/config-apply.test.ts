@@ -1,5 +1,5 @@
 // @module-tag slow
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_WORKTREE_DIR } from "@pifi/protocol";
 import {
@@ -510,5 +510,131 @@ scopes:
     // Other settings of the file do not need one.
     f.write("version: 1\nsettings:\n  sessions: { keepUnreadDays: 5 }\n");
     expect((await f.reload()).restartNeeded).toBe(false);
+  });
+
+  it("takes over a built-in profile field by field, and never deletes what it took over", async () => {
+    const f = await start("version: 1\nprofiles:\n  Vanilla:\n    model: haiku\n");
+    expect((await f.reload()).state).toBe("ok");
+    const { store } = t!.c;
+    const vanilla = () => store.profiles.list().find((p) => p.name === "Vanilla");
+    expect(vanilla()).toMatchObject({ model: "haiku", resources: "vanilla" });
+    const made = await t!.admin("POST", "/api/automations", {
+      name: "mine",
+      projectId: "prj_app",
+      trigger: { kind: "manual" },
+      template: { title: "T", objective: "", acceptanceCriteria: [], priority: 2 },
+    });
+    f.write(`${BASE.replace("workdays:", "mine:")}profiles2: {}\n`.replace("profiles2: {}\n", ""));
+    expect((await f.reload()).state).toBe("ok");
+    expect(store.automations.get(made.body.id)?.template.title).toBe("Tidy");
+    f.write("version: 1\n");
+    expect((await f.reload()).state).toBe("ok");
+    expect(vanilla()).toBeTruthy();
+    expect(store.automations.get(made.body.id)).toBeTruthy();
+    // What the file created itself goes with it.
+    expect(store.profiles.list().some((p) => p.name === "Fast")).toBe(false);
+  });
+
+  it("does not take over a same-named automation of another kind of target", async () => {
+    const f = await start(null);
+    const made = await t!.admin("POST", "/api/automations", {
+      name: "everywhere",
+      projectId: "prj_app",
+      trigger: { kind: "manual" },
+      template: { title: "T", objective: "", acceptanceCriteria: [], priority: 2 },
+    });
+    f.write(`version: 1
+automations:
+  everywhere:
+    target: { projects: [me/app] }
+    template: { title: Wide, objective: "" }
+`);
+    expect((await f.reload()).state).toBe("ok");
+    expect(t!.c.store.automations.get(made.body.id)?.template.title).toBe("T");
+    expect(t!.c.store.automations.list()).toHaveLength(2);
+  });
+
+  it("lets Ask PiFi's settings name a profile the same file declares", async () => {
+    const f = await start(`version: 1
+profiles:
+  Desk: {}
+settings:
+  askPifi:
+    profile: Desk
+`);
+    expect((await f.reload()).state).toBe("ok");
+  });
+
+  it("never says a coordinator variable's value in a plan", async () => {
+    t = await startCoordinator({
+      configFile: {
+        path: null,
+        serverHash: null,
+        env: { SECRET_TOKEN: "s3cr3t-value-123" },
+        pollMs: 0,
+      },
+    });
+    const plan = await t.admin("POST", "/api/config/plan", {
+      files: [
+        {
+          file: "pifi.yaml",
+          text: "version: 1\nautomations:\n  x:\n    project: ${SECRET_TOKEN}\n    template: { title: T }\n",
+        },
+      ],
+    });
+    expect(JSON.stringify(plan.body)).not.toContain("s3cr3t-value-123");
+    expect(plan.body.error.message).toContain("${SECRET_TOKEN}");
+  });
+
+  it("writes $ as $$ in an export, so the export reads back the same", async () => {
+    const f = await start(null);
+    t!.c.store.putProject({
+      ...t!.c.store.projects.require("prj_app"),
+      setupCommand: "echo $HOME $$",
+    });
+    const exported = (await t!.admin("GET", "/api/config/export")).body as string;
+    expect(exported).toContain("echo $$HOME $$$$");
+    f.write(exported);
+    expect((await f.reload()).state).toBe("ok");
+    expect(t!.c.store.projects.require("prj_app").setupCommand).toBe("echo $HOME $$");
+  });
+
+  it("refuses publish hours in a time zone that does not exist", async () => {
+    await start(null);
+    const r = await t!.admin("PATCH", "/api/projects/prj_app", {
+      delivery: {
+        publishHours: { timezone: "America/Los_Angels", spans: [{ start: "09:00", end: "17:00" }] },
+      },
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.error.message).toContain("Unknown time zone");
+  });
+
+  it("skips hidden and dangling files in a configuration folder", async () => {
+    const f = await start(BASE);
+    const dir = join(f.file, "..");
+    symlinkSync(join(dir, "missing.yaml"), join(dir, ".#pifi.yaml"));
+    symlinkSync(join(dir, "gone.yaml"), join(dir, "broken.yaml"));
+    expect((await f.reload()).state).toBe("ok");
+  });
+
+  it("keeps what an earlier file declared when only settings variables remain", async () => {
+    const f = await start(BASE);
+    await f.reload();
+    const { store } = t!.c;
+    const before = store.automations.list().length;
+    const dir = t!.dir;
+    await t!.stop();
+    t = await startCoordinator({
+      dir,
+      configFile: {
+        path: null,
+        serverHash: null,
+        env: { PIFI_SESSIONS_KEEP_UNREAD_DAYS: "3" },
+        pollMs: 0,
+      },
+    });
+    expect(t.c.store.automations.list()).toHaveLength(before);
+    void f;
   });
 });

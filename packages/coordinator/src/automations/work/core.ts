@@ -53,6 +53,15 @@ export const ITEM_REQUESTER = "automation_item";
 export const DAY_MS = 24 * 3_600_000;
 
 export const ACTIVE: AutomationItemState[] = ["running", "delivering"];
+
+/**
+ * Work that holds a slot: running, or delivering. Delivering held for publish hours is finished
+ * work waiting for its window, like work awaiting review: it holds no slot, or one closed window
+ * would stop every automation's local work until it opens.
+ */
+export function holdsSlot(i: Pick<AutomationItem, "state" | "waitReason">): boolean {
+  return ACTIVE.includes(i.state) && i.waitReason?.code !== "outside_publish_hours";
+}
 export const AWAITING: AutomationItemState[] = [
   "committed",
   "pushed",

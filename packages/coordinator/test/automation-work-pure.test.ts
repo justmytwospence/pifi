@@ -380,3 +380,13 @@ describe("retry", () => {
     }
   });
 });
+
+describe("fixPrompt outside publish hours", () => {
+  it("does not ask for a re-run, which GitHub would show", () => {
+    const opts = { title: "T", branch: "b", cause: null, failures: "x" };
+    expect(fixPrompt(opts)).toContain("gh run rerun");
+    const closed = fixPrompt({ ...opts, rerunAllowed: false });
+    expect(closed).not.toContain("gh run rerun");
+    expect(closed).toContain("publish hours are closed");
+  });
+});

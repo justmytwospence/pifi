@@ -35,6 +35,8 @@ export interface ConfigServiceOptions {
 }
 
 const STATUS_KEY = "config:status";
+/** `kind:id` of what the file itself created: only those are removed when it stops declaring them. */
+const CREATED_KEY = "config:created";
 
 interface Saved {
   appliedAt: string | null;
@@ -76,12 +78,21 @@ export class ConfigService {
   /** `server:` settings in the file differ from those PiFi started with. */
   private restartNeeded = false;
   private stopped = false;
+  /**
+   * What an earlier file declared beyond settings, kept as it was while no file is in use: it is
+   * neither locked nor removed, and a file that comes back finds it again.
+   */
+  private dormant: Declared[] = [];
 
   constructor(
     readonly ctx: CoordinatorContext,
     readonly options: ConfigServiceOptions,
   ) {
     this.loadManaged();
+    if (options.path === null) {
+      this.dormant = [...this.managed.values()].filter((d) => d.kind !== "settings");
+      for (const d of this.dormant) this.managed.delete(`${d.kind}:${d.id}`);
+    }
     this.saved = ctx.store.getSetting<Saved>(STATUS_KEY, this.saved);
     this.envFields(settingsFromEnv(options.env).byPath);
     this.current = this.build(null, []);
@@ -109,12 +120,20 @@ export class ConfigService {
   private async poll(): Promise<void> {
     const { path, env } = this.options;
     if (this.stopped || path === null) return;
-    const loaded = loadConfigSource(path, env);
-    const key = loaded.ok ? loaded.source.hash : `error:${JSON.stringify(loaded.error)}`;
-    const retry =
-      this.current.warnings.length > 0 &&
-      Date.now() - this.lastApplyAt >= (this.options.retryMs ?? 60_000);
-    if (key !== this.attempted || retry) await this.reload();
+    try {
+      const loaded = loadConfigSource(path, env);
+      const key = loaded.ok ? loaded.source.hash : `error:${JSON.stringify(loaded.error)}`;
+      // Applying again helps what waits for something to appear (warnings) and a file that read
+      // fine but could not be applied (a name that may resolve later); a file that cannot be read
+      // is only tried again when it changes.
+      const appliedBadly = this.current.state === "error" && !this.attempted?.startsWith("error:");
+      const retry =
+        (this.current.warnings.length > 0 || appliedBadly) &&
+        Date.now() - this.lastApplyAt >= (this.options.retryMs ?? 60_000);
+      if (key !== this.attempted || retry) await this.reload();
+    } catch (err) {
+      this.ctx.log.error({ err }, "pifi.yaml could not be read");
+    }
   }
 
   /** Read the file again and apply it now. Never throws: a problem is in the status. */
@@ -223,9 +242,9 @@ export class ConfigService {
       warnings: [],
     });
     const loaded = loadConfigTexts(request.files, this.options.env);
-    if (!loaded.ok) return failed(loaded.error);
+    if (!loaded.ok) return this.redact(failed(loaded.error));
     const prepared = this.prepare(loaded.source.doc);
-    if ("error" in prepared) return failed(prepared.error);
+    if ("error" in prepared) return this.redact(failed(prepared.error));
     try {
       await checkRules(this.ctx, loaded.source.doc.policies?.rules ?? {});
       const result = applyConfig(
@@ -235,16 +254,40 @@ export class ConfigService {
         undefined,
         true,
       );
-      return { ok: true, error: null, changes: result.changes, warnings: result.warnings };
+      return this.redact({
+        ok: true,
+        error: null,
+        changes: result.changes,
+        warnings: result.warnings,
+      });
     } catch (err) {
       if (err instanceof ConfigProblem || err instanceof PiFiError) {
-        return failed({
-          message: err.message,
-          ...(err instanceof ConfigProblem && err.path ? { path: err.path } : {}),
-        });
+        return this.redact(
+          failed({
+            message: err.message,
+            ...(err instanceof ConfigProblem && err.path ? { path: err.path } : {}),
+          }),
+        );
       }
       throw err;
     }
+  }
+  /**
+   * A plan names what the coordinator's environment filled in: it never says a value, so a client
+   * cannot read the coordinator's variables through `${NAME}` in a file it sends.
+   */
+  private redact(plan: ConfigPlan): ConfigPlan {
+    const secrets = Object.entries(this.options.env)
+      .filter((e): e is [string, string] => typeof e[1] === "string" && e[1].length >= 8)
+      .sort((a, b) => b[1].length - a[1].length);
+    const clean = (text: string) =>
+      secrets.reduce((t, [name, value]) => t.split(value).join(`\${${name}}`), text);
+    return {
+      ...plan,
+      changes: plan.changes.map(clean),
+      warnings: plan.warnings.map(clean),
+      error: plan.error ? { ...plan.error, message: clean(plan.error.message) } : null,
+    };
   }
 
   private fail(error: ConfigError): ConfigStatus {
@@ -264,12 +307,15 @@ export class ConfigService {
     const rows = this.ctx.store.db
       .prepare("SELECT kind, entity_id, key, fields FROM config_managed")
       .all() as Array<{ kind: ConfigKind; entity_id: string; key: string; fields: string | null }>;
+    const created = new Set(this.ctx.store.getSetting<string[]>(CREATED_KEY, []));
     for (const r of rows) {
-      this.managed.set(`${r.kind}:${r.entity_id}`, {
+      const id = `${r.kind}:${r.entity_id}`;
+      this.managed.set(id, {
         kind: r.kind,
         id: r.entity_id,
         key: r.key,
         fields: r.fields === null ? null : (JSON.parse(r.fields) as string[]),
+        ...(created.has(id) ? { created: true } : {}),
       });
     }
   }
@@ -281,10 +327,18 @@ export class ConfigService {
       "INSERT INTO config_managed(kind, entity_id, key, fields) VALUES (?,?,?,?)",
     );
     this.managed.clear();
-    for (const d of declared) {
+    const seen = new Set<string>();
+    for (const d of [...declared, ...this.dormant]) {
+      const id = `${d.kind}:${d.id}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
       insert.run(d.kind, d.id, d.key, d.fields === null ? null : JSON.stringify(d.fields));
-      this.managed.set(`${d.kind}:${d.id}`, d);
     }
+    for (const d of declared) this.managed.set(`${d.kind}:${d.id}`, d);
+    this.ctx.store.setSetting(
+      CREATED_KEY,
+      [...declared, ...this.dormant].filter((d) => d.created).map((d) => `${d.kind}:${d.id}`),
+    );
   }
 
   private envFields(byPath: Record<string, string>): void {

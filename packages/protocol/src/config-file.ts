@@ -42,9 +42,26 @@ const ConfigHoursSpan = z
   .refine((s) => s.start !== s.end, { message: "Start and end must differ", path: ["end"] });
 
 /** Hours with day names; read as the same `Hours` the API uses. */
+/** A time zone the runtime knows (`America/Los_Angeles`), never a silent fallback to UTC. */
+const KnownTimeZone = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine(
+    (tz) => {
+      try {
+        new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Unknown time zone" },
+  );
+
 export const ConfigHours = z
   .object({
-    timezone: z.string().min(1).max(64),
+    timezone: KnownTimeZone,
     spans: z.array(ConfigHoursSpan).min(1).max(14),
   })
   .transform(
@@ -115,7 +132,20 @@ export type ConfigSettings = z.infer<typeof ConfigSettings>;
 
 export const ConfigHost = z.object({ checkoutRoot: ProjectFolder.nullable() }).partial().strict();
 
-export const ConfigProfile = ProfileInput.omit({ name: true }).partial().strict();
+/**
+ * A profile in the file: only the fields it names, with no defaults filled in, so taking over a
+ * profile (a built-in one, say) changes those fields and keeps the rest.
+ */
+export const ConfigProfile = z
+  .object({
+    provider: ProfileInput.shape.provider.unwrap().optional(),
+    model: ProfileInput.shape.model.unwrap().optional(),
+    thinking: ProfileInput.shape.thinking.unwrap().optional(),
+    projectTrust: ProfileInput.shape.projectTrust.unwrap().optional(),
+    extraArgs: ProfileInput.shape.extraArgs.unwrap().optional(),
+    resources: ProfileInput.shape.resources.unwrap().optional(),
+  })
+  .strict();
 
 export const ConfigProject = z
   .object({
