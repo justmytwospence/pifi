@@ -71,8 +71,8 @@ function digest(n: Notice, family: { group: string } | null): string {
  * screen, so its socket does not count as running: ended notifications are cleared by push unless
  * it holds a foreground lease. A pushed badge carries a revision (the coordinator clock) so a late
  * push cannot overwrite a newer one. When a sleeping phone's last delivered badge stays wrong for
- * `BADGE_SETTLE_MS` (and the difference is not just a held notification), a quiet `badge` push
- * re-shows its newest notification, or one summary, with the right number.
+ * `BADGE_SETTLE_MS` while input is needed (and the difference is not just a held notification),
+ * a `badge` push re-shows its newest notification or one summary with the right number.
  */
 export class NotificationReconciler {
   private unsubscribe: (() => void)[] = [];
@@ -392,7 +392,9 @@ export class NotificationReconciler {
           } else {
             const stale =
               lastBadge !== null && lastBadge !== badge && !(badge > lastBadge && heldHere);
-            if (!stale) this.badgeSince.delete(sub.endpoint);
+            // Even a silent Web Push can show a banner. With nothing waiting, let the next
+            // real push or foreground visit correct the badge instead of sending an all-clear.
+            if (!stale || counts.waiting === 0) this.badgeSince.delete(sub.endpoint);
             else {
               const since = this.badgeSince.get(sub.endpoint) ?? now;
               this.badgeSince.set(sub.endpoint, since);

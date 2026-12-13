@@ -627,7 +627,7 @@ describe("notification reconciler", () => {
   });
 
   it("a v2 subscription's badge counts sessions that need a look, not running ones", async () => {
-    const { sent, router } = await setup({}, { phone: ["badge.v2"] });
+    const { sent, router } = await setup({}, { phone: REFRESH });
     const creds = await enrollHost(t!);
     const h = await FakeHost.connect(t!, creds);
     await h.event("session.updated", hostSession("ses_r", { runtime: "running" }));
@@ -643,7 +643,31 @@ describe("notification reconciler", () => {
     const legacy = sent.find((x) => x.endpoint.endsWith("legacyPhone"))!.payload;
     expect(legacy).toMatchObject({ type: "show", badge: 1 });
     expect(legacy).not.toHaveProperty("badgeRev");
+    // Finished work still counts, but never send a separate 'Nothing waiting' summary.
+    sent.length = 0;
+    t!.c.store.setSubscriptionBadge(phoneEndpoint, 3);
+    await router.reconcile();
+    t!.clock.advance(BADGE_SETTLE_MS + 1000);
+    await router.reconcile();
+    expect(sent).toHaveLength(0);
     await h.close();
+  });
+
+  it("never wakes a sleeping phone just to say nothing is waiting", async () => {
+    const { sent, devices, router } = await setup({}, { phone: REFRESH });
+    t!.c.store.setSubscriptionBadge(phoneEndpoint, 3);
+    await router.reconcile();
+    t!.clock.advance(BADGE_SETTLE_MS + 1000);
+    await router.reconcile();
+    expect(sent).toHaveLength(0);
+    // Don't claim a correction was delivered. The foreground app will actually clear it.
+    const badge = () => t!.c.store.listPushSubscriptions(devices.phone.deviceId)[0]!.badge;
+    expect(badge()).toBe(3);
+    t!.c.ctx.clientHub.deviceHas = (deviceId) => deviceId === devices.phone.deviceId;
+    presence(devices.phone.deviceId, { interactedAgoMs: 0, formFactor: "mobile" });
+    await router.reconcile();
+    expect(badge()).toBe(0);
+    expect(sent).toHaveLength(0);
   });
 
   it("a sleeping phone with a drifted badge gets one quiet refresh after it settles", async () => {
