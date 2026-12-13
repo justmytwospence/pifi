@@ -258,16 +258,35 @@ describe("transcript rows", () => {
     width: w,
     height: h,
   });
-  it("shows a tool's images under its line", () => {
+  it("stacks a tool's images under its line without a viewport height limit", () => {
     const html = renderToStaticMarkup(
-      <ToolRow data={tool({ name: "read", media: [ref("a")] })} stream={null} sessionId="s" />,
+      <ToolRow
+        data={tool({ name: "read", media: [ref("a", 500, 2200), ref("b")] })}
+        stream={null}
+        sessionId="s"
+      />,
     );
     expect(html).toContain(`src="/api/sessions/s/media/${"a".repeat(64)}"`);
-    expect(html).toContain('alt="Image from read"');
-    expect(html).toContain("aspect-ratio");
-    expect(html).toContain("70svh");
+    expect(html).toContain('alt="Image from read (1 of 2)"');
+    expect(html).toContain('alt="Image from read (2 of 2)"');
+    expect(html).toContain("grid-cols-1");
+    expect(html).toContain("aspect-ratio:500 / 2200");
+    expect(html).not.toContain("70svh");
+    expect(html).not.toContain("object-cover");
   });
-  it("shows a message's images as thumbnails and counts the rest", () => {
+  it("preserves small graphics and handles missing dimensions", () => {
+    const html = renderToStaticMarkup(
+      <ToolRow
+        data={tool({ media: [ref("a", 48, 24), ref("b", null, null)] })}
+        stream={null}
+        sessionId="s"
+      />,
+    );
+    expect(html).toContain("aspect-ratio:48 / 24;max-width:min(100%, 48px)");
+    expect(html.match(/aspect-ratio:/g)).toHaveLength(1);
+    expect(html).not.toContain("NaN");
+  });
+  it("uses the visible attachments to choose the message gallery and counts the rest", () => {
     const user = (data: object): TranscriptItem => ({
       id: "u",
       sessionId: "s",
@@ -282,10 +301,21 @@ describe("transcript rows", () => {
           <TimelineRow entry={entry(item)} {...rest} />
         </MemoryRouter>,
       );
-    const two = render(user({ images: 2, media: [ref("b")] }));
-    expect(two).toContain(`/media/${"b".repeat(64)}`);
-    expect(two).toContain("1 more image not shown");
+    const one = render(user({ images: 2, media: [ref("b")] }));
+    expect(one).toContain(`/media/${"b".repeat(64)}`);
+    expect(one).toContain('alt="Attached image"');
+    expect(one).toContain("grid-cols-1");
+    expect(one).toContain("1 more image not shown");
+    expect(one).not.toContain("height:80px");
+    expect(one).not.toContain("object-cover");
     expect(render(user({ images: 1 }))).toContain("1 image attached");
+    for (const count of [2, 3]) {
+      const html = render(
+        user({ images: count, media: [ref("a"), ref("b"), ref("c")].slice(0, count) }),
+      );
+      expect(html).toContain("grid-cols-2");
+      expect(html).toContain(`alt="Attached image (${count} of ${count})"`);
+    }
   });
   it("shows what a PiFi agent tool sent and what came back, with no language label", () => {
     const html = renderToStaticMarkup(

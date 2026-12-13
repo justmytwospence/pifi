@@ -71,6 +71,152 @@ test.describe("shared behavior", () => {
     expect(failures).toEqual([]);
   });
 
+  test("transcript images fit the column", async ({ page, signIn, state }, info) => {
+    await signIn();
+    const sessionId = state.sessions.long;
+    const images = [
+      { sha256: "1".repeat(64), width: 1600, height: 3200 },
+      { sha256: "2".repeat(64), width: 800, height: 400 },
+      { sha256: "3".repeat(64), width: null, height: null },
+    ];
+    const createdAt = new Date().toISOString();
+    // Deterministic PNGs: tall screenshot, landscape chart, small icon with no metadata.
+    const pngs = await page.evaluate(() => {
+      return [
+        [1600, 3200],
+        [800, 400],
+        [96, 64],
+      ].map(([width, height]) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width!;
+        canvas.height = height!;
+        const context = canvas.getContext("2d")!;
+        context.fillStyle = "#4677aa";
+        context.fillRect(0, 0, width!, height!);
+        return canvas.toDataURL("image/png").split(",")[1]!;
+      });
+    });
+    const media = (index: number) => ({
+      sha256: images[index]!.sha256,
+      mimeType: "image/png",
+      bytes: 1024,
+      width: images[index]!.width,
+      height: images[index]!.height,
+    });
+    await page.route(`**/api/sessions/${sessionId}/transcript*`, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const items: { order: number }[] = body.items;
+      const order = (items.at(-1)?.order ?? 0) + 1;
+      const extra = [
+        {
+          id: "itm_e2e_single_image",
+          sessionId,
+          order,
+          at: createdAt,
+          kind: "user",
+          data: { text: "Single screenshot fixture", images: 1, media: [media(0)] },
+        },
+        {
+          id: "itm_e2e_images_message",
+          sessionId,
+          order: order + 1,
+          at: createdAt,
+          kind: "user",
+          data: { text: "Image gallery fixture", images: 3, media: [media(0), media(1), media(2)] },
+        },
+        {
+          id: "itm_e2e_images_tool",
+          sessionId,
+          order: order + 2,
+          at: createdAt,
+          kind: "tool",
+          data: {
+            toolCallId: "e2e-image-tool",
+            name: "image fixture",
+            status: "ok",
+            args: {},
+            summary: "Image fixture",
+            output: "",
+            startedAt: createdAt,
+            durationMs: 1,
+            card: null,
+            adapterId: null,
+            media: [media(0), media(1)],
+          },
+        },
+      ];
+      await route.fulfill({ response, json: { ...body, items: [...items, ...extra] } });
+    });
+    for (const [index, image] of images.entries()) {
+      await page.route(`**/api/sessions/${sessionId}/media/${image.sha256}*`, (route) =>
+        route.fulfill({ contentType: "image/png", body: Buffer.from(pngs[index]!, "base64") }),
+      );
+    }
+    await page.goto(`/code/${sessionId}`);
+    const single = page
+      .locator("[data-user-message]")
+      .filter({ hasText: "Single screenshot fixture" });
+    const message = page
+      .locator("[data-user-message]")
+      .filter({ hasText: "Image gallery fixture" });
+    const rendered = message.locator("img");
+    await expect(rendered).toHaveCount(3);
+    await expect(rendered.nth(0)).toHaveAttribute("alt", "Attached image (1 of 3)");
+    await expect(rendered.nth(2)).toHaveAttribute("alt", "Attached image (3 of 3)");
+    const tool = page.getByTestId("tool-row").filter({ hasText: "Image fixture" });
+    await expect(tool.locator("img")).toHaveCount(2);
+    for (const screenshot of [single.locator("img"), tool.locator("img").first()]) {
+      const metrics = await screenshot.evaluate((img) => ({
+        width: img.getBoundingClientRect().width,
+        height: img.getBoundingClientRect().height,
+        parentWidth: img.parentElement!.parentElement!.getBoundingClientRect().width,
+      }));
+      expect(Math.abs(metrics.width - metrics.parentWidth)).toBeLessThan(1);
+      expect(metrics.height).toBeGreaterThan((await page.evaluate(() => innerHeight)) * 0.7);
+      expect(metrics.height / metrics.width).toBeCloseTo(2, 1);
+    }
+    const messageButtons = message.getByRole("button", { name: "Open image" });
+    const firstTwo = await Promise.all([
+      messageButtons.nth(0).boundingBox(),
+      messageButtons.nth(1).boundingBox(),
+    ]);
+    expect(Math.abs(firstTwo[0]!.y - firstTwo[1]!.y)).toBeLessThanOrEqual(1);
+    expect(firstTwo[1]!.x).toBeGreaterThan(firstTwo[0]!.x);
+    expect(Math.abs(firstTwo[0]!.width - firstTwo[1]!.width)).toBeLessThan(1);
+    const icon = rendered.nth(2);
+    await icon.scrollIntoViewIfNeeded();
+    await expect(icon).toHaveJSProperty("naturalWidth", 96);
+    await expect(icon).toHaveCSS("width", "96px");
+    await expect(icon).toHaveCSS("height", "64px");
+
+    const toolButtons = tool.getByRole("button", { name: "Open image" });
+    const [first, second] = await Promise.all([
+      toolButtons.nth(0).boundingBox(),
+      toolButtons.nth(1).boundingBox(),
+    ]);
+    expect(second!.y).toBeGreaterThan(first!.y + first!.height);
+    expect(second!.x).toBe(first!.x);
+    expect(second!.width).toBe(first!.width);
+    const overflow = await noHorizontalOverflow(page);
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+
+    await messageButtons.first().click();
+    if (isMobile(info)) {
+      await expect(page.getByRole("button", { name: "Rotate" })).toBeVisible();
+      await page.goBack();
+      await expect(page.getByRole("dialog", { name: "Image", exact: true })).toHaveCount(0);
+    } else {
+      await expect(page.getByRole("tab", { name: /image-1111111\.png/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(
+        page.getByTestId("document-view").getByRole("button", { name: "Download" }),
+      ).toBeVisible();
+    }
+  });
+
   test("the expanded rail pushes the content", async ({ page, signIn }, info) => {
     test.skip(viewportOf(info) === "mobile", "The rail is not shown on mobile");
     await signIn();

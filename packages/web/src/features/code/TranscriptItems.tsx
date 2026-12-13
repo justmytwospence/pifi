@@ -288,12 +288,12 @@ function UserMessage({
           </TextLink>
         )}
         {item.data.media?.length ? (
-          <div className="mt-2">
+          <div className="mt-2 max-md:-mx-2">
             <TranscriptImages
               sessionId={sessionId}
               media={item.data.media}
               alt="Attached image"
-              variant="thumb"
+              source="message"
             />
           </div>
         ) : null}
@@ -603,7 +603,7 @@ export function ToolRow({
             sessionId={sessionId}
             media={data.media}
             alt={`Image from ${data.name}`}
-            variant="full"
+            source="tool"
           />
         </div>
       ) : null}

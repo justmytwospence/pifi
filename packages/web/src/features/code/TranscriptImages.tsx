@@ -18,17 +18,17 @@ import { nextQuarter, type Quarter } from "../../lib/screenRotation";
 import { useCodeContext } from "./context";
 import { mediaFileName, mediaUrl } from "./media";
 
-/** Images of a transcript item: full width of the column under a tool's line, thumbnails in a message. */
+/** Stack tool images at reading width; group multiple sent images into a gallery. */
 export function TranscriptImages({
   sessionId,
   media,
   alt,
-  variant,
+  source,
 }: {
   sessionId: string;
   media: MediaRef[];
   alt: string;
-  variant: "full" | "thumb";
+  source: "message" | "tool";
 }) {
   const { openImage } = useCodeContext();
   const [local, setLocal] = useState<MediaRef | null>(null);
@@ -42,7 +42,8 @@ export function TranscriptImages({
     <>
       <div
         className={cn(
-          variant === "full" ? "flex min-w-0 flex-col gap-2" : "flex min-w-0 flex-wrap gap-2",
+          "grid min-w-0 items-start gap-2",
+          source === "message" && media.length > 1 ? "grid-cols-2" : "grid-cols-1",
         )}
       >
         {media.map((m, i) => (
@@ -51,7 +52,6 @@ export function TranscriptImages({
             sessionId={sessionId}
             media={m}
             alt={media.length > 1 ? `${alt} (${i + 1} of ${media.length})` : alt}
-            variant={variant}
             onOpen={() => open(m)}
           />
         ))}
@@ -67,38 +67,28 @@ function TranscriptImage({
   sessionId,
   media: m,
   alt,
-  variant,
   onOpen,
 }: {
   sessionId: string;
   media: MediaRef;
   alt: string;
-  variant: "full" | "thumb";
   onOpen: () => void;
 }) {
   const [retry, setRetry] = useState(0);
   const [failed, setFailed] = useState(false);
-  const known = m.width !== null && m.height !== null;
-  const ratio = known ? m.width! / m.height! : null;
-  // Never above its own size, nor 70% of the (small) viewport height: a phone turned sideways
-  // still shows the whole image, and the browser bar moving never resizes it.
-  const style =
-    variant === "full"
-      ? known
-        ? {
-            width: `min(100%, ${m.width}px, calc(70svh * ${ratio!.toFixed(4)}))`,
-            aspectRatio: `${m.width} / ${m.height}`,
-          }
-        : undefined
-      : { height: 80, width: ratio ? Math.min(160, Math.round(80 * ratio)) : 80 };
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const known = m.width !== null && m.height !== null && m.width > 0 && m.height > 0;
+  const dimensions = known ? { width: m.width!, height: m.height! } : natural;
+  const small = dimensions && dimensions.width <= 160 && dimensions.height <= 160;
+  const style = dimensions
+    ? {
+        aspectRatio: `${dimensions.width} / ${dimensions.height}`,
+        ...(small ? { maxWidth: `min(100%, ${dimensions.width}px)` } : {}),
+      }
+    : undefined;
   if (failed) {
     return (
-      <div
-        style={style}
-        className={cn(
-          "flex min-h-20 max-w-full flex-col items-center justify-center gap-1 rounded-md border border-border bg-surface-2 p-2 text-xs text-muted",
-        )}
-      >
+      <div className="flex min-h-20 min-w-0 flex-col items-center justify-center gap-1 rounded-md border border-border bg-surface-2 p-2 text-center text-xs text-muted">
         Image unavailable
         <TextLink
           size="xs"
@@ -118,10 +108,7 @@ function TranscriptImage({
       aria-label="Open image"
       onClick={onOpen}
       style={style}
-      className={cn(
-        "block max-w-full cursor-zoom-in overflow-hidden rounded-md border border-border bg-surface-2",
-        variant === "full" && !known && "w-fit",
-      )}
+      className="relative block w-full min-w-0 max-w-full cursor-zoom-in overflow-hidden rounded-md bg-surface-2 after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-border after:ring-inset"
     >
       <img
         src={mediaUrl(sessionId, m.sha256, retry)}
@@ -130,12 +117,13 @@ function TranscriptImage({
         height={m.height ?? undefined}
         loading="lazy"
         decoding="async"
+        onLoad={({ currentTarget: img }) => {
+          if (!known && img.naturalWidth > 0 && img.naturalHeight > 0) {
+            setNatural({ width: img.naturalWidth, height: img.naturalHeight });
+          }
+        }}
         onError={() => setFailed(true)}
-        className={cn(
-          "block",
-          known ? "size-full" : "max-h-[70svh] max-w-full",
-          variant === "thumb" ? "object-cover" : "object-contain",
-        )}
+        className="block h-auto w-full object-contain"
       />
     </button>
   );
