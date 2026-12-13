@@ -106,7 +106,9 @@ import {
   readNavPresentation,
   rowPreview,
   type StatusBucket,
+  sessionNameTooltip,
 } from "./model";
+import { useSessionName } from "./place";
 import { archiveWithUndo, clearNeedsInput } from "./rowActions";
 import { useSessionActions } from "./SessionActions";
 import { useSelectedScope } from "./scopes";
@@ -1106,26 +1108,23 @@ function SessionRowContent({
   /** The last-activity time, beside the title. */
   activity: ReactNode;
 }) {
-  const { session, where, issue } = row;
+  const { session, where, issue, name } = row;
   const status = row.attention ? RUNTIME_STATUS.waiting_input : rowStatusFor(row);
   const branch = row.branch !== session.title && row.branch !== row.project ? row.branch : null;
-  const identity = [
-    session.provenance === "subagent" ? "Subagent" : null,
-    groupBy === "project" ? null : row.project,
-    branch,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const identity =
+    session.provenance === "subagent"
+      ? ["Subagent", groupBy === "project" ? null : row.project, branch].filter(Boolean).join(" · ")
+      : name.context;
   const meta = [identity, issue ? `#${issue.number}` : null].filter(Boolean).join(" · ");
   // A question or a failure is shown at every density; an ordinary reply from Standard up.
   const urgent = !!pending?.trim() || session.runtime === "failed";
   const preview = rowPreview(session, pending);
-  const showPreview = !!preview && preview.trim() !== session.title.trim();
+  const showPreview = !!preview && preview.trim() !== name.primary;
   const previewOnLine2 = urgent && showPreview;
   const showWhere = !!where && (groupBy !== "host" || where.kind === "terminal");
   const identityLine = (
     <>
-      {row.project && groupBy !== "project" && <ProjectAvatar name={row.project} />}
+      {identity && row.project && groupBy !== "project" && <ProjectAvatar name={row.project} />}
       <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
         {meta}
       </span>
@@ -1152,9 +1151,9 @@ function SessionRowContent({
           <span
             data-testid="session-title"
             className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm"
-            title={session.title}
+            title={sessionNameTooltip(name, session.title)}
           >
-            {session.title}
+            {name.primary}
           </span>
           {activity}
         </span>
@@ -1403,7 +1402,7 @@ function SessionRow({
           className="sr-only focus:not-sr-only focus:absolute focus:inset-y-1 focus:left-1 focus:z-10 focus:rounded-md focus:bg-surface-2 focus:px-2"
           onClick={() => onRowActions?.(session.id, "sheet")}
         >
-          Actions for {session.title}
+          Actions for {row.name.header}
         </button>
       )}
     </div>
@@ -1473,7 +1472,8 @@ function RowActionsSheet({
     else if (intent === "rename") latest.current.openRename();
   }, [n]);
   const scopes = useSyncStore((st) => st.scopes);
-  const { session, project, workspace } = ctx;
+  const { session } = ctx;
+  const name = useSessionName(session);
   const items: (MenuItem | MenuHeading | "separator")[] = [
     ...(actions.canStop
       ? [
@@ -1493,9 +1493,9 @@ function RowActionsSheet({
       <ActionSheet
         open={open}
         onClose={onClose}
-        title={session.title}
-        description={[project?.name, workspace?.branch].filter(Boolean).join(" · ") || undefined}
-        label={`Actions for ${session.title}`}
+        title={name.primary}
+        description={name.context ?? undefined}
+        label={`Actions for ${name.header}`}
         items={items}
       />
       {actions.dialogs}

@@ -62,6 +62,7 @@ import {
   sendModes,
   sendPlan,
   sessionHostIds,
+  sessionNames,
   sessionPlace,
   sessionStatus,
   statusBucket,
@@ -298,7 +299,88 @@ describe("session navigator", () => {
     expect(ids(buildSessionList(input, { ...base, keepId: "d" }))).not.toContain("d");
   });
 
-  it("sorts independently within sections and breaks ties by session ID", () => {
+  it("names sessions by the actual checkout, with fallbacks for missing records", () => {
+    const workspaces = {
+      main: workspace("main", { path: "/repo", branch: "dev", provenance: "main" }),
+      w1: input.workspaces.w1!,
+      detached: workspace("detached", { branch: null }),
+      unknown: workspace("unknown", { projectId: "missing" }),
+      otherMain: workspace("otherMain", {
+        projectId: "missing",
+        path: "/path/repo2",
+        branch: "dev",
+        provenance: "main",
+      }),
+    };
+    const sessions = {
+      main: session("main", { workspaceId: "main" }),
+      linked: session("linked", { workspaceId: "w1", projectId: null }),
+      detached: session("detached", { workspaceId: "detached" }),
+      unknown: session("unknown", { workspaceId: "unknown", projectId: null }),
+      otherMain: session("otherMain", { workspaceId: "otherMain", projectId: null }),
+      cwd: session("cwd", { workspaceId: "gone", projectId: null, cwd: "/path/scratch/" }),
+      root: session("root", { projectId: null, cwd: "/", title: "  Saved title  " }),
+    };
+    const names = sessionNames({ projects: input.projects, workspaces, sessions });
+    expect(Object.fromEntries([...names].map(([id, name]) => [id, name.header]))).toEqual({
+      main: "Beta · dev",
+      linked: "Beta · feat/w1",
+      detached: "Beta · detached (detached)",
+      unknown: "unknown",
+      otherMain: "repo2 · dev",
+      cwd: "scratch",
+      root: "Saved title",
+    });
+  });
+
+  it("disambiguates before filtering and only within the same archive state", () => {
+    const spot = { workspaceId: "w1" };
+    const sessions = {
+      saved: session("saved", { ...spot, title: " Repair startup ", createdAt: "2026-11-02" }),
+      asleep: session("asleep", {
+        ...spot,
+        title: "repair startup",
+        hostId: "hst_2",
+        runtime: "stopped",
+      }),
+      blank: session("blank", { ...spot, title: " " }),
+      redundant: session("redundant", { ...spot, title: "Beta · feat/w1" }),
+      archived: session("archived", { ...spot, archivedAt: T0 }),
+      child: session("child", { ...spot, provenance: "subagent" }),
+      desk: session("desk", { ...spot, role: "overseer" }),
+    };
+    const data = { ...input, sessions };
+    const names = sessionNames(data);
+    expect(names.get("saved")).toEqual({
+      primary: "#2 Repair startup",
+      context: "Beta · feat/w1",
+      header: "#2 Repair startup — Beta · feat/w1",
+    });
+    expect(names.get("asleep")?.primary).toBe("#1 repair startup");
+    expect(names.get("blank")?.primary).toBe("Session #1");
+    expect(names.get("redundant")?.primary).toBe("Session #2");
+    expect(names.get("archived")?.header).toBe("Beta · feat/w1");
+    expect(names.get("child")?.header).toBe("Session child");
+    expect(names.get("desk")?.header).toBe("Session desk");
+    for (const query of ["Repair startup", "Beta · feat/w1"]) {
+      const list = buildSessionList(data, { ...base, query, where: { kind: "host", id: "hst_1" } });
+      expect(rows(list).find((row) => row.session.id === "saved")?.name).toEqual(
+        names.get("saved"),
+      );
+    }
+    const withoutPeers = {
+      ...data,
+      sessions: {
+        saved: sessions.saved,
+        archived: sessions.archived,
+        child: sessions.child,
+        desk: sessions.desk,
+      },
+    };
+    expect(sessionNames(withoutPeers).get("saved")?.header).toBe("Beta · feat/w1");
+  });
+
+  it("sorts by display name, not the saved title, and retains activity order", () => {
     const sessions = {
       z: session("z", { title: "Same", workspaceId: "w1", lastActivityAt: "2026-01-01" }),
       a: session("a", { title: "Same", workspaceId: "w1", lastActivityAt: "2026-02-01" }),
@@ -307,9 +389,9 @@ describe("session navigator", () => {
     const data = { ...input, sessions, attention: {} };
     for (const groupBy of ["none", "project", "host", "status"] as const) {
       expect(ids(buildSessionList(data, { ...base, groupBy, sort: "name" }))).toEqual([
-        "b",
         "a",
         "z",
+        "b",
       ]);
       expect(ids(buildSessionList(data, { ...base, groupBy, sort: "activity" }))).toEqual([
         "b",

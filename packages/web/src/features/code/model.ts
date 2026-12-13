@@ -350,6 +350,7 @@ export function pendingTitles(
 
 export interface NavRow {
   session: Session;
+  name: SessionName;
   attention: boolean;
   bucket: StatusBucket;
   project: string | null;
@@ -411,6 +412,96 @@ export function workspaceLabel(ws: Workspace | null | undefined, cwd?: string): 
   if (!ws) return cwd ? lastSegment(cwd) : "No workspace";
   if (ws.branch) return ws.branch;
   return `${lastSegment(ws.path)} (detached)`;
+}
+
+export type SessionName = { primary: string; context: string | null; header: string };
+
+function displayName(primary: string, context: string | null = null): SessionName {
+  return { primary, context, header: context ? `${primary} — ${context}` : primary };
+}
+
+export function sessionTitleFallback(session: Session): SessionName {
+  return displayName(session.title.trim() || "Untitled session");
+}
+
+export function sessionNameTooltip(name: SessionName, savedTitle: string): string {
+  const saved = savedTitle.trim();
+  return saved && saved !== name.header ? `${name.header}\n${saved}` : name.header;
+}
+
+function directoryName(path: string): string | undefined {
+  const trimmed = path.trim().replace(/\/+$/, "");
+  return trimmed ? lastSegment(trimmed) : undefined;
+}
+
+/** Use the whole synced inventory so filters never change a session's name. */
+export function sessionNames({
+  sessions,
+  projects,
+  workspaces,
+}: Pick<NavInput, "sessions" | "projects" | "workspaces">): Map<string, SessionName> {
+  const names = new Map<string, SessionName>();
+  const places = new Map<string, { place: string; sessions: Session[] }>();
+  for (const session of Object.values(sessions)) {
+    const ws = session.workspaceId ? workspaces[session.workspaceId] : undefined;
+    const projectId = session.projectId ?? ws?.projectId;
+    const project = projectId ? projects[projectId]?.name.trim() : undefined;
+    const folder = (ws && directoryName(ws.path)) || directoryName(session.cwd);
+    const workspace = ws && (ws.branch?.trim() || (directoryName(ws.path) && workspaceLabel(ws)));
+    const place = [
+      ...new Set(
+        project
+          ? [project, workspace]
+          : [folder, ws?.provenance === "main" ? workspace : undefined],
+      ),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    if (!place || session.role === "overseer" || session.provenance === "subagent") {
+      names.set(session.id, sessionTitleFallback(session));
+      continue;
+    }
+    const key = `${session.archivedAt === null ? "current" : "archived"}:${place}`;
+    const group = places.get(key);
+    if (group) group.sessions.push(session);
+    else places.set(key, { place, sessions: [session] });
+  }
+  const normalize = (value: string) => value.trim().toLowerCase();
+  for (const { place, sessions: peers } of places.values()) {
+    if (peers.length === 1) {
+      names.set(peers[0]!.id, displayName(place));
+      continue;
+    }
+    const placeKey = normalize(place);
+    const byTitle = new Map<string, Session[]>();
+    for (const peer of peers) {
+      const title = normalize(peer.title);
+      const key = title === placeKey ? "" : title;
+      const matches = byTitle.get(key);
+      if (matches) matches.push(peer);
+      else byTitle.set(key, [peer]);
+    }
+    const used = new Set(byTitle.keys());
+    for (const [title, matches] of byTitle) {
+      if (title && matches.length === 1) {
+        const [peer] = matches;
+        names.set(peer!.id, displayName(peer!.title.trim(), place));
+        continue;
+      }
+      matches.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+      let n = 0;
+      for (const peer of matches) {
+        let primary: string;
+        do {
+          n++;
+          primary = title ? `#${n} ${peer.title.trim()}` : `Session #${n}`;
+        } while (used.has(normalize(primary)));
+        used.add(normalize(primary));
+        names.set(peer.id, displayName(primary, place));
+      }
+    }
+  }
+  return names;
 }
 
 interface NavEntry {
@@ -487,6 +578,7 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
   const issueOf = issueLookup(Object.values(input.issues ?? {}));
   const multiHost = liveHostIds(input.hosts).length >= 2;
   const entries: NavEntry[] = [];
+  const names = sessionNames(input);
   for (const s of Object.values(input.sessions)) {
     // The Desk lives on its own page, never among the sessions.
     if (s.role === "overseer") continue;
@@ -524,6 +616,7 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
       q &&
       ![
         s.title,
+        names.get(s.id)?.header ?? "",
         s.subtitle ?? "",
         ws?.branch ?? "",
         project?.name ?? "",
@@ -568,10 +661,12 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
         sort === "created"
           ? b.session.createdAt.localeCompare(a.session.createdAt)
           : sort === "name"
-            ? a.session.title.localeCompare(b.session.title, undefined, {
-                numeric: true,
-                sensitivity: "base",
-              })
+            ? names
+                .get(a.session.id)!
+                .primary.localeCompare(names.get(b.session.id)!.primary, undefined, {
+                  numeric: true,
+                  sensitivity: "base",
+                })
             : sort === "status"
               ? BUCKET_RANK[a.bucket] - BUCKET_RANK[b.bucket]
               : b.session.lastActivityAt.localeCompare(a.session.lastActivityAt);
@@ -579,6 +674,7 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
     });
   const row = (e: NavEntry): NavRow => ({
     session: e.session,
+    name: names.get(e.session.id)!,
     attention: e.attention,
     bucket: e.bucket,
     project: projectLabel(e.projectId, e.project),

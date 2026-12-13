@@ -120,25 +120,26 @@ test.describe("mobile coding view", () => {
     );
   });
 
-  test("the header gives long titles two lines and keeps navigation in More", async ({
+  test("the header gives long titles one line and keeps navigation in More", async ({
     page,
     state,
     api,
   }, info) => {
-    const title = `A deliberately very long mobile session title that wraps across two lines ${uid(info)}`;
+    const title = `A deliberately very long mobile session title that must truncate ${uid(info)}`;
     const id = await createSession(api, state, title, "hello");
     const session = await api("GET", `/api/sessions/${id}`);
     await page.goto(`/code/${id}`);
-    const titleButton = page.getByRole("heading", { name: title }).getByRole("button");
+    const titleButton = page.getByRole("heading", { name: new RegExp(title) }).getByRole("button");
     await expect(titleButton).toBeVisible();
-    const lineCount = (el: Element) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return range.getClientRects().length;
+    const expectSingleLineOverflow = async () => {
+      // The touch target is 44 px tall even though its text takes just one line.
+      await expect(titleButton).toHaveCSS("white-space", "nowrap");
+      await expect(titleButton).toHaveCSS("text-overflow", "ellipsis");
+      expect(await titleButton.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     };
-    expect(await titleButton.evaluate(lineCount)).toBeGreaterThanOrEqual(2);
+    await expectSingleLineOverflow();
     await page.setViewportSize({ width: 360, height: 740 });
-    expect(await titleButton.evaluate(lineCount)).toBeGreaterThanOrEqual(2);
+    await expectSingleLineOverflow();
     await expect(page.getByRole("button", { name: "More actions" })).toBeInViewport();
     await titleButton.tap();
     const infoSheet = page.getByRole("dialog", { name: "Session details" });
@@ -159,7 +160,8 @@ test.describe("mobile coding view", () => {
     const shortTitle = page
       .getByRole("heading", { name: "Long transcript session" })
       .getByRole("button");
-    expect(await shortTitle.evaluate(lineCount)).toBe(1);
+    await expect(shortTitle).toHaveCSS("white-space", "nowrap");
+    await expect(shortTitle).toContainText(`${state.projectName} · main`);
     await page.getByRole("button", { name: "More actions" }).tap();
     await expect(
       page.getByRole("menuitem", { name: `Changes and details (${state.changedFiles.length})` }),

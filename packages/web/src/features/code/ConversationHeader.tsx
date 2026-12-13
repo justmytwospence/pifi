@@ -33,8 +33,8 @@ import { startedByDesk, startedBySession } from "../desk/provenance";
 import { familyPills } from "../families/attentionFamily";
 import { useFamilies } from "../families/useFamilies";
 import { type SessionContext, useElementWidth } from "./hooks";
-import { AUTOMATION_LABEL, scopeNote } from "./model";
-import { useSessionPlace } from "./place";
+import { AUTOMATION_LABEL, scopeNote, sessionNameTooltip } from "./model";
+import { useSessionName, useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
 import type { Surface } from "./surface";
 
@@ -197,6 +197,7 @@ export function ConversationHeader({
   onOpenTree?: () => void;
 }) {
   const { session, task } = ctx;
+  const name = useSessionName(session);
   const navigate = useNavigate();
   const scopes = useSyncStore((st) => st.scopes);
   const [ref, width] = useElementWidth<HTMLElement>();
@@ -256,8 +257,11 @@ export function ConversationHeader({
       {/* The title and its state read together; where it runs is a row of facts at the far end. */}
       <div className="flex min-w-24 flex-[1_1_16rem] items-center gap-2.5">
         {/* A shrink factor below 1 leaves overflow when the title is the only shrinking item. */}
-        <h1 className="min-w-0 truncate text-base font-semibold" title={session.title}>
-          {session.title}
+        <h1
+          className="min-w-0 truncate text-base font-semibold"
+          title={sessionNameTooltip(name, session.title)}
+        >
+          {name.header}
         </h1>
         <StatusChip
           kind="custom"

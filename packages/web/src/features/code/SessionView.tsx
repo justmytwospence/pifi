@@ -48,6 +48,7 @@ import { useImageRoute } from "./imageRoute";
 import { MobileFamilyPills } from "./MobileFamilyPills";
 import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
+import { useSessionName } from "./place";
 import { RequestDock } from "./RequestDock";
 import type { SessionActions } from "./SessionActions";
 import { TreeDialog } from "./SessionCommandDialogs";
@@ -376,6 +377,7 @@ export function MobileSession({
 }) {
   const back = useBackTo("/code");
   const { session, task } = ctx;
+  const name = useSessionName(session);
   const navigate = useNavigate();
   const location = useLocation();
   const pushed = panelOf(location.state);
@@ -552,9 +554,9 @@ export function MobileSession({
                     type="button"
                     aria-haspopup="dialog"
                     onClick={() => setInfoOpen(true)}
-                    className="tap line-clamp-2 w-full text-left leading-5 [overflow-wrap:anywhere]"
+                    className="tap block w-full truncate text-left leading-5"
                   >
-                    {session.title}
+                    {name.header}
                   </button>
                 </h1>
                 <Menu

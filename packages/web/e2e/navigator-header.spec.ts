@@ -359,12 +359,6 @@ test.describe("Sessions navigator header", () => {
       const session = await api("GET", `/api/sessions/${first.session.id}`);
       return session.workspaceId && session.runtime === "idle";
     });
-    const extra = await api("POST", "/api/branches/open", {
-      projectId: state.projectId,
-      branch,
-      title: `Extra ${branch}`,
-      another: true,
-    });
     await rewriteSync(page, (_key, value) =>
       value && typeof value === "object" && value.id === first.session.id && "runtime" in value
         ? {
@@ -374,14 +368,33 @@ test.describe("Sessions navigator header", () => {
           }
         : value,
     );
-    // Comfortable density can add a terminal-only details line; compare like-for-like rows.
     await densityPrefs(page, { density: "standard", densityFit: false });
     await page.goto(phone ? "/code" : `/code/${first.session.id}`);
     const nav = page.getByTestId("navigator");
+    const place = `${state.projectName} · ${branch}`;
+    const uniqueRow = nav.getByTestId("session-row").filter({ hasText: place });
+    await expect(uniqueRow.getByTestId("session-title")).toHaveText(place);
+    expect((await uniqueRow.innerText()).split(place)).toHaveLength(2);
+    if (phone) await uniqueRow.tap();
+    await expect(page.getByRole("heading", { name: place, exact: true })).toBeVisible();
+    if (phone) await page.getByRole("link", { name: "Back to sessions" }).tap();
+    const extra = await api("POST", "/api/branches/open", {
+      projectId: state.projectId,
+      branch,
+      title: `Extra ${branch}`,
+      another: true,
+    });
+    await page.reload();
+    // Comfortable density can add a terminal-only details line; compare like-for-like rows.
     const row = nav.getByTestId("session-row").filter({ hasText: title });
     const sibling = nav.getByTestId("session-row").filter({ hasText: `Extra ${branch}` });
-    await expect(row).toBeVisible();
-    await expect(sibling).toBeVisible();
+    await expect(row.getByTestId("session-title")).toHaveText(title);
+    await expect(row).toContainText(place);
+    await expect(sibling.getByTestId("session-title")).toHaveText(`Extra ${branch}`);
+    if (!phone)
+      await expect(
+        page.getByRole("heading", { name: `${title} — ${place}`, exact: true }),
+      ).toBeVisible();
     await expect(row.getByTestId("row-annotations")).toHaveCount(0);
     expect(await row.evaluate((el) => el.querySelector("button") === null)).toBe(true);
     if (phone) await nav.getByTestId("toggle-search").tap();

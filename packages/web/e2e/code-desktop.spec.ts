@@ -158,8 +158,9 @@ test.describe("desktop coding view", () => {
     const title = `Header ${uid(info)} ${"A long session title with plenty of words. ".repeat(6)}`;
     const id = await createSession(api, state, title, "hello");
     await page.goto(`/code/${id}`);
-    const heading = page.getByRole("heading", { name: title, exact: true });
+    const heading = page.getByRole("heading").filter({ hasText: title.slice(0, 24) });
     await expect(heading).toBeVisible();
+    await expect(heading).toContainText(`${state.projectName} · main`);
     const header = heading.locator("../..");
     await expect(
       header.getByRole("button", { name: "Conversation tree", exact: true }),
