@@ -118,10 +118,13 @@ export function uid(info: TestInfo): string {
 /** Phone: open the panel over the chat (Changes), then pick one of its tabs. */
 export async function openSessionPanel(page: Page, tab: "Changes" | "Details" | "PR" = "Changes") {
   const tabs = page.getByTestId("session-panel-tabs");
-  const button = page.getByTestId("session-panel-button");
+  const button = page.getByRole("button", { name: "More actions" });
   // A `?tab=` link opens the panel by itself.
   await expect(tabs.or(button)).toBeVisible();
-  if (!(await tabs.isVisible())) await button.click();
+  if (!(await tabs.isVisible())) {
+    await button.click();
+    await page.getByRole("menuitem", { name: /^Changes and details/ }).click();
+  }
   await tabs.getByRole("radio", { name: tab }).click();
 }
 

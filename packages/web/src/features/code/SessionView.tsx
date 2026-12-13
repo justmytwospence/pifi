@@ -452,6 +452,22 @@ export function MobileSession({
     tab === t || visited.has(t) || Math.abs(swipeIds.indexOf(t) - at) === 1;
   const scopes = useSyncStore((st) => st.scopes);
   const menuItems: MenuItem[] = [
+    {
+      id: "changes",
+      label: `Changes and details${changed > 0 ? ` (${changed})` : ""}`,
+      icon: <FileDiff className="size-4" />,
+      onSelect: () => setTab("changes"),
+    },
+    ...(session.nativeHandle
+      ? [
+          {
+            id: "tree",
+            label: "Conversation tree",
+            icon: <ListTree className="size-4" />,
+            onSelect: () => tree.setTreeOpen(true),
+          },
+        ]
+      : []),
     ...(github.snapshot?.pullRequest
       ? [{ id: "pr", label: "Pull request", onSelect: () => setTab("pr") }]
       : []),
@@ -498,13 +514,13 @@ export function MobileSession({
         >
           {tab === "chat" ? (
             <>
-              <header className="flex h-11 min-w-0 items-center gap-0.5 px-1.5">
+              <header className="flex min-h-11 min-w-0 items-center gap-0.5 px-1.5">
                 <Link
                   to="/code"
                   onClick={backLinkClick(back)}
                   aria-label="Back to sessions"
                   title="Back to sessions"
-                  className={buttonClasses("ghost", "md", "size-10 px-0")}
+                  className={buttonClasses("ghost", "md", "size-10 shrink-0 px-0")}
                 >
                   <ArrowLeft aria-hidden className="size-5" />
                 </Link>
@@ -514,37 +530,11 @@ export function MobileSession({
                     type="button"
                     aria-haspopup="dialog"
                     onClick={() => setInfoOpen(true)}
-                    className="tap block w-full truncate text-left"
+                    className="tap line-clamp-2 w-full text-left leading-5 [overflow-wrap:anywhere]"
                   >
                     {session.title}
                   </button>
                 </h1>
-                {session.nativeHandle && (
-                  <IconButton
-                    label="Conversation tree"
-                    icon={<ListTree className="size-4" />}
-                    onClick={() => tree.setTreeOpen(true)}
-                  />
-                )}
-                <button
-                  type="button"
-                  data-testid="session-panel-button"
-                  aria-label={
-                    changed > 0
-                      ? `Changes and details, ${changed} changed ${changed === 1 ? "file" : "files"}`
-                      : "Changes and details"
-                  }
-                  title="Changes and details"
-                  onClick={() => setTab("changes")}
-                  className={buttonClasses("ghost", "md", "h-10 min-w-10 shrink-0 gap-1 px-2")}
-                >
-                  <FileDiff aria-hidden className="size-5" />
-                  {changed > 0 && (
-                    <span aria-hidden className="text-xs text-muted tabular-nums">
-                      {changed}
-                    </span>
-                  )}
-                </button>
                 <Menu
                   label="Session actions"
                   items={menuItems}
@@ -552,6 +542,7 @@ export function MobileSession({
                     <IconButton
                       {...p}
                       label="More actions"
+                      className="shrink-0"
                       icon={<EllipsisVertical className="size-5" />}
                     />
                   )}

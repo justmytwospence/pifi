@@ -87,7 +87,7 @@ test.describe("mobile coding view", () => {
     await info.getByRole("button", { name: "Close" }).tap();
     await expect(info).toHaveCount(0);
 
-    await page.getByTestId("session-panel-button").tap();
+    await openSessionPanel(page);
     await expect(tabs.getByRole("radio", { name: "Changes" })).toHaveAttribute(
       "aria-checked",
       "true",
@@ -118,6 +118,44 @@ test.describe("mobile coding view", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
+  });
+
+  test("the header gives long titles two lines and keeps navigation in More", async ({
+    page,
+    state,
+    api,
+  }, info) => {
+    const title = `A deliberately very long mobile session title that wraps across two lines ${uid(info)}`;
+    const id = await createSession(api, state, title, "hello");
+    const session = await api("GET", `/api/sessions/${id}`);
+    await page.goto(`/code/${id}`);
+    const titleButton = page.getByRole("heading", { name: title }).getByRole("button");
+    await expect(titleButton).toBeVisible();
+    expect(await titleButton.evaluate((el) => el.scrollHeight)).toBeGreaterThanOrEqual(40);
+    await titleButton.tap();
+    const infoSheet = page.getByRole("dialog", { name: "Session details" });
+    await expect(infoSheet).toContainText(title);
+    await infoSheet.getByRole("button", { name: "Close" }).tap();
+
+    await page.getByRole("button", { name: "More actions" }).tap();
+    const changes = page.getByRole("menuitem", { name: /^Changes and details/ });
+    await expect(changes).toBeVisible();
+    const tree = page.getByRole("menuitem", { name: "Conversation tree" });
+    await expect(tree).toHaveCount(session.nativeHandle ? 1 : 0);
+    if (session.nativeHandle) {
+      await tree.tap();
+      await expect(page.getByRole("dialog", { name: "Conversation tree" })).toBeVisible();
+    }
+
+    await page.goto(`/code/${state.sessions.long}`);
+    const shortTitle = page
+      .getByRole("heading", { name: "Long transcript session" })
+      .getByRole("button");
+    expect(await shortTitle.evaluate((el) => el.scrollHeight)).toBeLessThanOrEqual(44);
+    await page.getByRole("button", { name: "More actions" }).tap();
+    await expect(
+      page.getByRole("menuitem", { name: `Changes and details (${state.changedFiles.length})` }),
+    ).toBeVisible();
   });
 
   test("Return inserts a newline and Send sends", async ({ page, state, api }, info) => {

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { createSession, expect, test, uid } from "./support";
+import { createSession, expect, openSessionPanel, test, uid } from "./support";
 
 test.skip(({ isMobile }) => !isMobile, "Phone layout only");
 
@@ -279,7 +279,7 @@ test.describe("session families at phone width", () => {
     page,
   }) => {
     await page.goto(`/code/${family.child}`);
-    await page.getByTestId("session-panel-button").click();
+    await openSessionPanel(page);
     const tabs = page.getByTestId("session-panel-tabs");
     await tabs.getByRole("radio", { name: "Sessions" }).click();
     const panel = page.getByTestId("family-panel");
