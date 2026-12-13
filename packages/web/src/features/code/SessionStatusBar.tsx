@@ -91,16 +91,20 @@ export function SessionStatusBar({
       testId={notice.kind === "outdated" ? "pi-outdated" : "policies-not-enforced"}
       icon={notice.kind === "outdated" ? CircleAlert : ShieldOff}
       pending={notice.pending}
-      text={notice.text}
+      text={
+        notice.action && canAct && running && !fix.busy
+          ? `${notice.text} ${ctx.session.runtime === "waiting_input" ? `Answer Pi first, then ${verb.toLowerCase()} when the turn finishes.` : `${verb} Pi when this turn finishes.`}`
+          : notice.text
+      }
       action={
         notice.action &&
-        canAct && (
+        canAct &&
+        (!running || fix.busy) && (
           <button
             type="button"
-            disabled={running || fix.busy}
-            title={running ? "Wait for the run to finish" : undefined}
+            disabled={fix.busy}
             onClick={() => void fix.run()}
-            className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 font-medium shadow-xs hover:bg-surface-2 disabled:opacity-55"
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 font-medium shadow-xs hover:bg-surface-2 disabled:opacity-55"
           >
             {fix.busy && <Spinner className="size-3" />}
             {fix.busy ? `${verb === "Reload" ? "Reloading" : "Restarting"}…` : `${verb} Pi`}
@@ -209,7 +213,7 @@ function Notice({
         role="status"
         data-testid={testId}
         className={cn(
-          "flex min-w-0 items-center gap-2 rounded-full bg-warning-soft py-1 pl-3 text-xs text-text",
+          "flex min-w-0 flex-wrap items-center gap-2 rounded-full bg-warning-soft py-1 pl-3 text-xs text-text",
           action ? "pr-1" : "pr-3",
         )}
       >
