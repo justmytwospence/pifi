@@ -255,8 +255,8 @@ export function ConversationHeader({
     >
       {/* The title and its state read together; where it runs is a row of facts at the far end. */}
       <div className="flex min-w-24 flex-[1_1_16rem] items-center gap-2.5">
-        {/* It gives up room more slowly than the pills beside it, so it stays readable. */}
-        <h1 className="min-w-0 shrink-[0.5] truncate text-base font-semibold" title={session.title}>
+        {/* A shrink factor below 1 leaves overflow when the title is the only shrinking item. */}
+        <h1 className="min-w-0 truncate text-base font-semibold" title={session.title}>
           {session.title}
         </h1>
         <StatusChip

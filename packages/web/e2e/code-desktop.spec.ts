@@ -150,6 +150,46 @@ test.describe("desktop coding view", () => {
     }
   });
 
+  test("long session titles do not overlap header controls @smoke", async ({
+    page,
+    state,
+    api,
+  }, info) => {
+    const title = `Header ${uid(info)} ${"A long session title with plenty of words. ".repeat(6)}`;
+    const id = await createSession(api, state, title, "hello");
+    await page.goto(`/code/${id}`);
+    const heading = page.getByRole("heading", { name: title, exact: true });
+    await expect(heading).toBeVisible();
+    const header = heading.locator("../..");
+    await expect(
+      header.getByRole("button", { name: "Conversation tree", exact: true }),
+    ).toBeVisible();
+
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 1024, height: 768 },
+    ]) {
+      await page.setViewportSize(viewport);
+      // Every title/state pill must stay inside its flex group, not paint over the tree or menu.
+      await expect
+        .poll(() =>
+          heading.locator("..").evaluate((group) => {
+            const bounds = group.getBoundingClientRect();
+            return Array.from(group.children).every((child) => {
+              const rect = child.getBoundingClientRect();
+              return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+            });
+          }),
+        )
+        .toBe(true);
+      const titleBox = (await heading.boundingBox())!;
+      expect(await heading.evaluate((el) => el.scrollWidth)).toBeGreaterThan(titleBox.width);
+      await header.getByRole("button", { name: "Session menu", exact: true }).click();
+      await expect(page.getByRole("menu", { name: "Session menu", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
+  });
+
   test("the inspector collapses", async ({ page, state }, info) => {
     await page.goto(`/code/${state.sessions.long}`);
     await expect(page.getByTestId("conversation")).toBeVisible();
