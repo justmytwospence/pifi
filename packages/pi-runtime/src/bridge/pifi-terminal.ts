@@ -226,6 +226,7 @@ export default function pifiTerminal(
     // Without expandPromptTemplates Pi sends the text to the model instead of running the command.
     pi.sendUserMessage(`/pifi-internal ${token}`, { expandPromptTemplates: true });
   };
+  let internalRegistered = false;
   try {
     pi.registerCommand?.("pifi-internal", {
       description: "Used by PiFi's web app",
@@ -236,6 +237,7 @@ export default function pifiTerminal(
         await run?.(c);
       },
     });
+    internalRegistered = typeof pi.registerCommand === "function";
   } catch {
     // an older Pi: no web views or reload
   }
@@ -403,6 +405,11 @@ export default function pifiTerminal(
         pid: process.pid,
         remoteDialogs,
         fingerprint: FINGERPRINT,
+        ...(internalRegistered &&
+        typeof ctx.sessionManager?.getEntry === "function" &&
+        typeof ctx.ui?.getEditorText === "function"
+          ? { treeNavigation: true }
+          : {}),
         sessionId: ctx.sessionManager.getSessionId(),
         sessionFile: ctx.sessionManager.getSessionFile() ?? null,
       });
@@ -882,6 +889,35 @@ export default function pifiTerminal(
           return;
         case "navigate_tree": {
           const entryId = String(cmd.entryId ?? "");
+          const enrolledGuard = (c: any, commandContext = false): string | null => {
+            try {
+              if (
+                !internalRegistered ||
+                typeof c?.ui?.getEditorText !== "function" ||
+                typeof c?.sessionManager?.getEntry !== "function" ||
+                (commandContext && typeof c?.navigateTree !== "function")
+              )
+                return "Rewind isn’t available in this Pi.";
+              const draft = c.ui.getEditorText();
+              if (typeof draft !== "string") return "Rewind isn’t available in this Pi.";
+              if ((cmd.sessionFile ?? null) !== (c.sessionManager.getSessionFile() ?? null))
+                return "The session changed; reload and try again";
+              if (!c.isIdle()) return "Wait for the current reply to finish";
+              if (pending.size > 0 || nativeDialogs > 0) return "Answer the open dialog first";
+              if (!c.sessionManager.getEntry(entryId)) return "That message is not in this session";
+              if (draft) return "Send or clear the draft in your terminal before rewinding.";
+              return null;
+            } catch {
+              return "Rewind isn’t available in this Pi.";
+            }
+          };
+          if (enrolled) {
+            const error = enrolledGuard(ctx);
+            if (error) {
+              respond(id, type, undefined, error);
+              return;
+            }
+          }
           if ((cmd.sessionFile ?? null) !== (ctx.sessionManager.getSessionFile() ?? null)) {
             respond(id, type, undefined, "The session changed; reload and try again");
             return;
@@ -902,6 +938,13 @@ export default function pifiTerminal(
           const summarize = cmd.summarize === true;
           runInternal(async (c) => {
             try {
+              if (enrolled) {
+                const error = enrolledGuard(c, true);
+                if (error) {
+                  respond(id, type, undefined, error);
+                  return;
+                }
+              }
               const r = await c.navigateTree(entryId, {
                 summarize,
                 customInstructions: cmd.instructions || undefined,

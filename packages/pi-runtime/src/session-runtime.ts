@@ -360,6 +360,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private lastStopError: string | null = null;
   private _bridgeFeatures: BridgeFeatures | null = null;
   private _connectorStale = false;
+  private _treeNavigation = false;
   private _bridge: SessionBridgeState | null = null;
   private resourceBinding: BridgeConfiguration | null = null;
   private reloading = false;
@@ -455,6 +456,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
    */
   get connectorStale(): boolean {
     return this._connectorStale;
+  }
+  /** Whether the attached terminal bridge supports safe tree navigation. */
+  get treeNavigation(): boolean {
+    return this.proc instanceof PiTerminalProcess && this._treeNavigation;
   }
   /** Whether remote clients can answer extension dialogs (always for RPC). */
   get remoteDialogs(): boolean {
@@ -654,6 +659,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       this.fail((err as Error).message);
       throw new PiFiError("internal", (err as Error).message);
     }
+    this._treeNavigation = this.proc instanceof PiTerminalProcess && this.proc.treeNavigation;
     this.wire(this.proc);
     if (this.proc instanceof PiTerminalProcess) {
       this.emit("terminal", { socketPath: this.proc.socketPath });
@@ -728,6 +734,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       this.fail((err as Error).message);
       throw new PiFiError("internal", (err as Error).message);
     }
+    this._treeNavigation = this.proc instanceof PiTerminalProcess && this.proc.treeNavigation;
     this.wire(this.proc);
     // A holder whose Pi had not finished starting when the last agent stopped: wait like a start.
     const starting = this.opts.reattachStarting === true;
@@ -788,6 +795,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     proc.on("error", () => {});
     proc.detach();
     this.proc = null;
+    this._treeNavigation = false;
     this.clearWaitTimer();
     // Invalidate protection while retaining Pi's live runtime: only the controller detached.
     // Reset the start flag afterward so losing the bridge cannot emit a fictitious "starting".
@@ -1325,10 +1333,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         return;
       this.emit("agent_request", frame);
     });
-    proc.on("capabilities", (c: { fingerprint?: string | null }) => {
+    proc.on("capabilities", (c: { fingerprint?: string | null; treeNavigation?: boolean }) => {
+      if (proc !== this.proc) return;
       const stale = isStaleConnector(c.fingerprint ?? null, currentTerminalFingerprint());
-      if (stale === this._connectorStale) return;
+      const treeNavigation = c.treeNavigation === true;
+      if (stale === this._connectorStale && treeNavigation === this._treeNavigation) return;
       this._connectorStale = stale;
+      this._treeNavigation = treeNavigation;
       this.emit("connector", { stale });
     });
     proc.on("bridge_features", (features: BridgeFeatures) => {
@@ -1431,6 +1442,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     this.clearWaitTimer();
     this.piStatus = null;
     this.loseBridge();
+    this._treeNavigation = false;
     if (this._connectorStale) {
       this._connectorStale = false;
       this.emit("connector", { stale: false });

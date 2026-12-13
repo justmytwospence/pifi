@@ -500,9 +500,10 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
   app.post("/api/sessions/:id/navigate", async (req) => {
     const s = get(idOf(req));
     const body = parse(NavigateRequest, req.body);
+    requireWritableSession(s);
     requireSessionControls(ctx, s);
     if (
-      s.terminal !== true ||
+      !(s.terminal === true || (s.external != null && s.treeNavigation === true)) ||
       ctx.store.hosts.get(s.hostId)?.capabilities?.treeNavigation !== true
     ) {
       throw new PiFiError("invalid_request", "Rewind needs a terminal session on an updated host");

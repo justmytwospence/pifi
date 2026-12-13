@@ -45,6 +45,7 @@ export interface Session {
   lastAssistantText: string | null;
   createdAt: string;
   terminal?: boolean;
+  treeNavigation?: boolean;
   primary?: boolean;
   unreadSince?: string | null;
   /** Pi waits in its terminal on something PiFi shows no card for (newer hosts). */

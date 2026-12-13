@@ -1408,6 +1408,7 @@ export class SessionSupervisor {
       createdAt: rec.createdAt,
       terminal: rec.terminal != null && !rec.external,
       external: rec.external ?? null,
+      treeNavigation: !!rec.external && ms?.isAlive === true && ms.treeNavigation,
       place: rec.place ?? null,
       terminalWait: rec.terminalWait ?? null,
       runError: rec.runError ?? null,
@@ -1975,6 +1976,9 @@ export class SessionSupervisor {
   ): Promise<{ items: TranscriptItem[]; prefill: string | null }> {
     const ms = this.requireLive(sessionId, "navigate");
     const l = this.live.get(sessionId)!;
+    if (l.rec.external && !ms.treeNavigation) {
+      throw new PiFiError("invalid_request", "Rewind isn’t available in this Pi.");
+    }
     this.cardGenerations.set(ms, (this.cardGenerations.get(ms) ?? 0) + 1);
     const r = await ms.navigate(entryId, summarize, instructions);
     const start = ms.snapshot().nextOrder;

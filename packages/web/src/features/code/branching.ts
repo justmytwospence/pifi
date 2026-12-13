@@ -51,7 +51,7 @@ export function useOpenBranch(session: Session) {
 
 /** Whether Rewind and Re-answer are offered for this session at all. */
 export function canNavigate(
-  session: Pick<Session, "terminal" | "readOnly">,
+  session: Pick<Session, "terminal" | "external" | "treeNavigation" | "readOnly">,
   host:
     | { capabilities?: { treeNavigation?: boolean; sessionControls?: boolean } | null }
     | undefined,
@@ -59,7 +59,7 @@ export function canNavigate(
   return (
     host?.capabilities?.sessionControls === true &&
     host.capabilities.treeNavigation === true &&
-    session.terminal === true &&
+    (session.terminal === true || (session.external != null && session.treeNavigation === true)) &&
     !session.readOnly
   );
 }

@@ -477,6 +477,8 @@ export const Session = z.object({
   createdAt: Iso,
   /** A live terminal session: `pifi tui` can attach to its Pi terminal. */
   terminal: z.boolean().optional(),
+  /** Live host evidence that this session can navigate its conversation tree. */
+  treeNavigation: z.boolean().optional(),
   /**
    * A Pi the user started in their own terminal and enrolled (`client`: the id of the herdr or
    * tmux client it runs in, when known). PiFi never shows or closes that terminal.

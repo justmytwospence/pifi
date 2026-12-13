@@ -153,6 +153,7 @@ export type AgentRequestHandler = (
 /** Session fields the host is authoritative for; the rest belong to the coordinator. */
 const HOST_SESSION_FIELDS = [
   "external",
+  "treeNavigation",
   "place",
   "title",
   "subtitle",
@@ -1329,6 +1330,14 @@ export class HostHub {
       next = { ...existing, connectivity };
       for (const k of HOST_SESSION_FIELDS) {
         if (partial[k] !== undefined) (next as Record<string, unknown>)[k] = partial[k];
+      }
+      // Full host session projections include external, including old hosts without this capability.
+      // Unrelated partial events must not erase live evidence.
+      if (
+        partial.external !== undefined &&
+        (partial.external === null || partial.treeNavigation === undefined)
+      ) {
+        next.treeNavigation = false;
       }
       // Never lose a native handle we already know.
       if (!next.nativeHandle && existing.nativeHandle) next.nativeHandle = existing.nativeHandle;

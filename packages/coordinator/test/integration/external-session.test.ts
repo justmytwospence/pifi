@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Session, sessionInScope } from "@pifi/protocol";
+import { type Session, sessionInScope, type TreeRow } from "@pifi/protocol";
 import {
   fixtureExtensionPath,
   makePiEnv,
@@ -206,7 +206,7 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
     },
   );
 
-  existingIt("enrols, joins its project's views, answers prompts and stops on quit", async () => {
+  existingIt("enrols, joins its project's views, rewinds in place and stops on quit", async () => {
     env = await Integration.create({ terminalSessions: true });
     const { terminal } = env.devices!;
     const client = `herdr:daily@${hostname()}`;
@@ -235,8 +235,11 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
     trackExit(proc);
 
     const found = await waitFor(
-      () => env.c.store.sessions.list().some((s) => s.external && s.runtime === "idle"),
-      "enrolled session",
+      () =>
+        env.c.store.sessions
+          .list()
+          .some((s) => s.external && s.runtime === "idle" && s.treeNavigation),
+      "enrolled session with tree navigation",
       60_000,
     ).then(() => env.c.store.sessions.list().find((s) => s.external)!);
     const s: Session = env.c.store.sessions.require(found.id);
@@ -258,11 +261,47 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
       "reply",
     );
 
+    const tree: { rows: TreeRow[] } = await env.ok("GET", `/api/sessions/${s.id}/tree`, {
+      as: terminal,
+    });
+    const firstUser = tree.rows.find(
+      (row) => row.role === "user" && row.text.startsWith("Say hi"),
+    )!;
+    expect(firstUser).toBeDefined();
+    const before = env.c.store.sessions.require(s.id);
+    const pid = proc.pid;
+    await expect(
+      env.ok("POST", `/api/sessions/${s.id}/navigate`, {
+        as: terminal,
+        body: { entryId: firstUser.entryId },
+      }),
+    ).resolves.toMatchObject({ prefill: firstUser.text, epoch: (before.transcriptEpoch ?? 0) + 1 });
+    expect(env.c.store.sessions.require(s.id)).toMatchObject({
+      terminal: false,
+      external: { client },
+      transcriptEpoch: (before.transcriptEpoch ?? 0) + 1,
+      nativeHandle: before.nativeHandle,
+    });
+    const settles = env.hostSettles(s.id);
+    await env.ok("POST", `/api/sessions/${s.id}/prompt`, {
+      as: terminal,
+      body: { text: `Try again ${steps("done")}` },
+    });
+    await waitFor(() => env.hostSettles(s.id) > settles, "rewound turn settled");
+    await env.waitSession(
+      s.id,
+      (x) => x.runtime === "idle" && /PIFI: DONE/.test(x.lastAssistantText ?? ""),
+      "rewound session replied",
+    );
+    expect(() => process.kill(pid, 0)).not.toThrow();
+
     // Stop never quits the user's Pi.
     await env.ok("POST", `/api/sessions/${s.id}/stop`, { as: terminal });
     expect(env.c.store.sessions.require(s.id).runtime).toBe("idle");
 
-    proc.write("/quit\r");
+    // Pi's native navigation can recall the old prompt into its local editor. The pane's
+    // owner clears that line before typing /quit; PiFi does not clear their editor for them.
+    proc.write("\u0015/quit\r");
     await env.waitSession(s.id, (x) => x.runtime === "stopped", "stopped after /quit");
     // Where it ran stays known after it stops, so a mirror there opens no tab for it.
     expect(env.c.store.sessions.require(s.id)).toMatchObject({

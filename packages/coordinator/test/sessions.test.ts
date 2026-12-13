@@ -1050,8 +1050,46 @@ describe("session controls", () => {
       ).toHaveLength(1);
     });
 
+    it("navigates capable enrolled sessions and clears stale host evidence", async () => {
+      await navSetup({ terminal: false, external: { client: null }, treeNavigation: true });
+      const body = { entryId: "e1" };
+      const result = await t!.admin("POST", "/api/sessions/ses_c/navigate", body);
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ prefill: "hi", epoch: 1 });
+      await host!.event("session.updated", { id: "ses_c", title: "Partial" });
+      expect(t!.c.store.sessions.require("ses_c").treeNavigation).toBe(true);
+      await host!.event(
+        "session.updated",
+        hostSession("ses_c", { terminal: false, external: { client: null } }),
+      );
+      expect(t!.c.store.sessions.require("ses_c").treeNavigation).toBe(false);
+      const count = host!.commands.length;
+      expect((await t!.admin("POST", "/api/sessions/ses_c/navigate", body)).status).toBe(400);
+      expect(host!.commands.length).toBe(count);
+      await host!.event("session.updated", {
+        id: "ses_c",
+        external: { client: null },
+        treeNavigation: true,
+      });
+      await host!.event("session.updated", { id: "ses_c", external: null });
+      expect(t!.c.store.sessions.require("ses_c").treeNavigation).toBe(false);
+    });
+
+    it("rejects archived and read-only sessions without an RPC", async () => {
+      await navSetup({ terminal: false, external: { client: null }, treeNavigation: true });
+      const body = { entryId: "e1" };
+      const original = t!.c.store.sessions.require("ses_c");
+      const count = host!.commands.length;
+      t!.c.store.sessions.upsert({ ...original, archivedAt: new Date().toISOString() });
+      expect((await t!.admin("POST", "/api/sessions/ses_c/navigate", body)).status).toBe(409);
+      t!.c.store.sessions.upsert({ ...original, readOnly: true });
+      expect((await t!.admin("POST", "/api/sessions/ses_c/navigate", body)).status).toBe(403);
+      expect(host!.commands.length).toBe(count);
+    });
+
     it("refuses non-terminal, busy and compacting sessions", async () => {
       await navSetup({ terminal: false });
+      const count = host!.commands.length;
       const body = { entryId: "e1" };
       expect((await t!.admin("POST", "/api/sessions/ses_c/navigate", body)).status).toBe(400);
       await host!.event(
@@ -1064,6 +1102,16 @@ describe("session controls", () => {
         hostSession("ses_c", { runtime: "idle", terminal: true, compacting: true }),
       );
       expect((await t!.admin("POST", "/api/sessions/ses_c/navigate", body)).status).toBe(409);
+      expect(host!.commands.length).toBe(count);
+    });
+
+    it("refuses navigation when the host lacks navigation support", async () => {
+      await navSetup({ terminal: false, external: { client: null }, treeNavigation: true }, false);
+      const count = host!.commands.length;
+      expect(
+        (await t!.admin("POST", "/api/sessions/ses_c/navigate", { entryId: "e1" })).status,
+      ).toBe(400);
+      expect(host!.commands.length).toBe(count);
     });
   });
 

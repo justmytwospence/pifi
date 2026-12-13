@@ -193,6 +193,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
   pid: number | undefined = undefined;
   bridgeConnected = false;
   remoteDialogs = false;
+  treeNavigation = false;
   /** Fingerprint of the extension code Pi loaded (bridge/fingerprint.ts); null from older ones. */
   fingerprint: string | null = null;
   readonly stderr = "";
@@ -507,11 +508,19 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
     this.socket.destroy();
   }
 
-  private resetBridge(reason: string): void {
+  private resetBridge(reason: string, resetTerminalCapabilities = true): void {
     this.bridgePending.cancel(reason);
     this.bridgeFeatures = null;
     this.agentRequests.clear();
     this.bridgeConnected = false;
+    if (resetTerminalCapabilities && this.treeNavigation) {
+      this.treeNavigation = false;
+      this.emit("capabilities", {
+        remoteDialogs: this.remoteDialogs,
+        fingerprint: this.fingerprint,
+        treeNavigation: false,
+      });
+    }
     this.emit("bridge_lost");
   }
 
@@ -609,6 +618,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         this.shutdown = null;
         this.bridgeConnected = true;
         this.remoteDialogs = rec.remoteDialogs === true;
+        this.treeNavigation = rec.treeNavigation === true;
         this.fingerprint = typeof rec.fingerprint === "string" ? rec.fingerprint : null;
         this.emit("bridge", {
           type: "hello",
@@ -620,6 +630,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         this.emit("capabilities", {
           remoteDialogs: this.remoteDialogs,
           fingerprint: this.fingerprint,
+          treeNavigation: this.treeNavigation,
         });
         return;
       }
@@ -666,7 +677,9 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           this.bridgeFeatures &&
           rec.sessionId !== this.bridgeFeatures.nativeSessionId
         ) {
-          this.resetBridge("Native session changed");
+          // The new session's extension hello precedes this event; its terminal capability is
+          // independent of the agent-request binding being reset here.
+          this.resetBridge("Native session changed", false);
         }
         this.emit("event", rec);
     }

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pifiTerminal from "../src/bridge/pifi-terminal.js";
+import { PiTerminalProcess } from "../src/terminal-process.js";
 
 let dir: string;
 let runtime: string;
@@ -109,6 +110,115 @@ afterEach(() => {
 const sockets = () => readdirSync(runtime).filter((f) => /^ext-[0-9a-f]{8}\.sock$/.test(f));
 
 describe("enrolled terminal extension", () => {
+  it("updates terminal navigation capability on each hello and clears it on detach", async () => {
+    const pi = fakePi();
+    const ctx = fakeCtx();
+    Object.assign(ctx.sessionManager, { getEntry: () => undefined });
+    pifiTerminal(pi);
+    pi.emit("session_start", { reason: "startup" }, ctx);
+    await until(() => sockets().length === 1);
+    const proc = await PiTerminalProcess.attach(join(runtime, sockets()[0]!));
+    await until(() => proc.treeNavigation);
+    const events: boolean[] = [];
+    proc.on("capabilities", (c) => events.push(c.treeNavigation));
+    Object.assign(ctx.sessionManager, { getEntry: undefined });
+    pi.emit("session_start", { reason: "startup" }, ctx);
+    await until(() => events.length === 1);
+    expect(events).toEqual([false]);
+    expect(proc.treeNavigation).toBe(false);
+    Object.assign(ctx.sessionManager, { getEntry: () => undefined });
+    pi.emit("session_start", { reason: "startup" }, ctx);
+    await until(() => proc.treeNavigation);
+    proc.detach();
+    expect(proc.treeNavigation).toBe(false);
+    expect(events).toEqual([false, true, false]);
+    pi.emit("session_shutdown", { reason: "quit" }, ctx);
+  });
+  it("advertises and safely guards enrolled tree navigation at receipt and execution", async () => {
+    const pi = fakePi();
+    const ctx = fakeCtx();
+    const entry = { id: "e1", type: "message", message: { role: "user", content: "hello" } };
+    Object.assign(ctx.sessionManager, {
+      getEntry: (id: string) => (id === "e1" ? entry : undefined),
+      getBranch: () => [entry],
+    });
+    let draft: unknown = "";
+    ctx.ui.getEditorText = () => draft as string;
+    pifiTerminal(pi);
+    pi.emit("session_start", { reason: "startup" }, ctx);
+    await until(() => sockets().length === 1);
+    const c = control(join(runtime, sockets()[0]!));
+    await until(() => c.lines.some((l) => l.type === "extension_hello"));
+    expect(c.lines.find((l) => l.type === "extension_hello").treeNavigation).toBe(true);
+    const handler = pi.registerCommand.mock.calls.find(([name]) => name === "pifi-internal")![1]
+      .handler;
+    const nav = { type: "navigate_tree", entryId: "e1", sessionFile: "/tmp/nat-1.jsonl" };
+    const send = (id: string, extra = {}) => c.send({ ...nav, ...extra, id });
+    const response = async (id: string) => {
+      await until(() => c.lines.some((l) => l.type === "response" && l.id === id));
+      return c.lines.find((l) => l.type === "response" && l.id === id);
+    };
+    const run = async (index: number, commandCtx: any) => {
+      await until(() => pi.sendUserMessage.mock.calls.length > index);
+      const token = String(pi.sendUserMessage.mock.calls[index]![0]).split(" ")[1];
+      await handler(token, commandCtx);
+    };
+    const navigateTree = vi.fn(async () => ({ cancelled: false }));
+    send("ok");
+    await run(0, { ...ctx, navigateTree });
+    expect((await response("ok")).data).toEqual({
+      leafId: null,
+      editorText: "hello",
+      entries: [entry],
+    });
+    expect(navigateTree).toHaveBeenCalledOnce();
+    draft = "local draft";
+    send("draft");
+    expect((await response("draft")).error).toBe(
+      "Send or clear the draft in your terminal before rewinding.",
+    );
+    expect(draft).toBe("local draft");
+    draft = "";
+    send("late");
+    await until(() => pi.sendUserMessage.mock.calls.length === 2);
+    draft = "new draft";
+    await run(1, { ...ctx, navigateTree });
+    expect((await response("late")).error).toBe(
+      "Send or clear the draft in your terminal before rewinding.",
+    );
+    draft = null;
+    send("missing");
+    expect((await response("missing")).error).toBe("Rewind isn’t available in this Pi.");
+    draft = "";
+    send("stale", { sessionFile: "/other" });
+    expect((await response("stale")).error).toBe("The session changed; reload and try again");
+    send("missing-late");
+    await run(2, { ...ctx, ui: { ...ctx.ui, getEditorText: () => undefined }, navigateTree });
+    expect((await response("missing-late")).error).toBe("Rewind isn’t available in this Pi.");
+    send("no-navigation");
+    await run(3, ctx);
+    expect((await response("no-navigation")).error).toBe("Rewind isn’t available in this Pi.");
+    send("throw-late");
+    await run(4, {
+      ...ctx,
+      ui: {
+        ...ctx.ui,
+        getEditorText: () => {
+          throw new Error("no UI");
+        },
+      },
+      navigateTree,
+    });
+    expect((await response("throw-late")).error).toBe("Rewind isn’t available in this Pi.");
+    ctx.ui.getEditorText = () => {
+      throw new Error("no UI");
+    };
+    send("throw");
+    expect((await response("throw")).error).toBe("Rewind isn’t available in this Pi.");
+    expect(navigateTree).toHaveBeenCalledOnce();
+    pi.emit("session_shutdown", { reason: "quit" }, ctx);
+    c.s.destroy();
+  });
   it("listens like a holder, never quits Pi, and cleans up on shutdown", async () => {
     const pi = fakePi();
     pifiTerminal(pi);
