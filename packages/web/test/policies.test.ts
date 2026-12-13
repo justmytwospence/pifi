@@ -1,7 +1,9 @@
+import type { Session } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { policiesApi } from "../src/features/settings/policiesApi";
 import {
   protectionLabel,
+  testablePhases,
   validateRule,
   validateSettings,
   validateTest,
@@ -12,6 +14,38 @@ import { compileSampleArgs, type SampleField } from "../src/features/settings/po
 afterEach(() => vi.unstubAllGlobals());
 
 describe("policy surfaces", () => {
+  it("offers only visibly supported test phases", () => {
+    const session = {
+      runtime: "idle",
+      connectivity: "connected",
+      readOnly: false,
+      archivedAt: null,
+      external: { client: null },
+      bridge: {
+        agentTools: true,
+        nativeSessionId: "native",
+        runtimeId: "runtime",
+        policyState: "unsupported",
+        policyPhases: [],
+      },
+    } as Session;
+    expect(testablePhases(session)).toEqual(["request"]);
+    expect(testablePhases({ ...session, connectivity: "reconnecting" })).toEqual([]);
+    expect(
+      testablePhases({ ...session, bridge: { ...session.bridge!, agentTools: false } }),
+    ).toEqual([]);
+    expect(
+      testablePhases({
+        ...session,
+        external: null,
+        bridge: {
+          ...session.bridge!,
+          policyState: "active",
+          policyPhases: ["tool_call", "request"],
+        },
+      }),
+    ).toEqual(["tool_call", "request"]);
+  });
   const rule = {
     scope: "server",
     scopeId: null,

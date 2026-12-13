@@ -217,6 +217,7 @@ export class AgentService {
       runtimeId: string;
       controllerEpoch?: string;
       agentTools: boolean;
+      enrolled: boolean;
       localShellGate: boolean;
       /** An enrolled Pi's boundary refused at bind (it was not placed yet); retried per call. */
       offeredBoundary?: HostPolicyBoundary;
@@ -522,6 +523,7 @@ export class AgentService {
       runtimeId: frame.runtimeId,
       controllerEpoch: args.controllerEpoch,
       agentTools: capabilities.agentTools,
+      enrolled,
       localShellGate,
       ...(offered ? { offeredBoundary: offered } : {}),
     });
@@ -558,17 +560,33 @@ export class AgentService {
     }
   }
 
-  private boundCaller(caller: Session, frame: AgentRequestFrame): void {
+  private matchesBinding(caller: Session, nativeSessionId: string, runtimeId: string): boolean {
     const binding = this.bindings.get(caller.id);
-    if (
-      !binding ||
-      binding.nativeSessionId !== frame.nativeSessionId ||
-      binding.runtimeId !== frame.runtimeId ||
-      binding.controllerEpoch !== caller.bridge?.controllerEpoch ||
-      (caller.bridge as BoundBridge | undefined)?.nativeSessionId !== frame.nativeSessionId ||
-      (caller.nativeHandle !== null && caller.nativeHandle.sessionId !== frame.nativeSessionId) ||
-      caller.bridge?.runtimeId !== frame.runtimeId
-    ) {
+    return (
+      !!binding &&
+      binding.nativeSessionId === nativeSessionId &&
+      binding.runtimeId === runtimeId &&
+      binding.controllerEpoch === caller.bridge?.controllerEpoch &&
+      (caller.bridge as BoundBridge | undefined)?.nativeSessionId === nativeSessionId &&
+      (caller.nativeHandle === null || caller.nativeHandle.sessionId === nativeSessionId) &&
+      caller.bridge?.runtimeId === runtimeId
+    );
+  }
+
+  hasEnrolledRequestBinding(caller: Session): boolean {
+    const binding = this.bindings.get(caller.id);
+    const features = this.options.negotiatedFeatures?.(caller.hostId);
+    return (
+      !!binding?.enrolled &&
+      binding.agentTools &&
+      !!features?.has("agentRequests.v1") &&
+      features.has("policies.v1") &&
+      this.matchesBinding(caller, binding.nativeSessionId, binding.runtimeId)
+    );
+  }
+
+  private boundCaller(caller: Session, frame: AgentRequestFrame): void {
+    if (!this.matchesBinding(caller, frame.nativeSessionId, frame.runtimeId)) {
       throw new PiFiError(
         "stale_control",
         "Agent session binding is missing or obsolete; bind again",

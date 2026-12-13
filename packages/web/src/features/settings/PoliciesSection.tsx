@@ -7,7 +7,7 @@ import type {
   PolicyTestResult,
 } from "@pifi/protocol";
 import { PolicyRequestAction } from "@pifi/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { StructuredValue } from "../../components/ui/StructuredValue";
 import { ApiClientError, errorMessage } from "../../sync/api";
@@ -18,6 +18,8 @@ import { PolicySampleFields } from "./PolicySampleFields";
 import { policiesApi } from "./policiesApi";
 import {
   CONTINUATION_BUDGET_HELP,
+  protectionLabel,
+  testablePhases,
   validateRule,
   validateSettings,
   validateTest,
@@ -74,6 +76,25 @@ export function PoliciesSection() {
   const [testErrorDetails, setTestErrorDetails] = useState<unknown>();
   const [result, setResult] = useState<PolicyTestResult | null>(null);
   const [testError, setTestError] = useState("");
+  const selectedSession = sessions[sessionId];
+  const availablePhases = selectedSession ? testablePhases(selectedSession) : [];
+  const eligible = availablePhases.includes(phase);
+  const testGeneration = useRef(0);
+  useEffect(() => {
+    if (!eligible) {
+      testGeneration.current++;
+      setResult(null);
+    }
+  }, [eligible]);
+  const changePhase = (p: PolicyPhase) => {
+    setPhase(p);
+    setAction(p === "tool_call" ? "bash" : "task.create");
+    setCommand("");
+    setFields([]);
+    setResult(null);
+    setTestError("");
+    setTestErrorDetails(undefined);
+  };
   const refresh = useCallback(async () => {
     const [nextRules, nextSettings] = await Promise.all([
       policiesApi.list(),
@@ -160,7 +181,9 @@ export function PoliciesSection() {
         throw new Error(
           parsed.error.issues.map((i) => `${i.path.join(".") || "Test"}: ${i.message}`).join("; "),
         );
-      setResult(await policiesApi.test(parsed.data));
+      const generation = testGeneration.current;
+      const nextResult = await policiesApi.test(parsed.data);
+      if (generation === testGeneration.current) setResult(nextResult);
     }, true);
   return (
     <SectionPage
@@ -450,7 +473,10 @@ export function PoliciesSection() {
             value={sessionId}
             disabled={busy}
             onChange={(e) => {
+              const next = sessions[e.target.value];
+              const phases = next ? testablePhases(next) : [];
               setSessionId(e.target.value);
+              if (phases.length && !phases.includes(phase)) changePhase(phases[0]);
               setResult(null);
               setTestError("");
               setTestErrorDetails(undefined);
@@ -458,29 +484,29 @@ export function PoliciesSection() {
           >
             <option value="">Choose…</option>
             {Object.values(sessions).map((s) => (
-              <option key={s.id} value={s.id}>
+              <option key={s.id} value={s.id} disabled={!testablePhases(s).length}>
                 {s.title}
               </option>
             ))}
           </select>
         </label>
+        {selectedSession?.external && (
+          <p className="text-sm text-muted">{protectionLabel(selectedSession)}</p>
+        )}
         <label>
           Phase
           <select
             className={control}
             value={phase}
             disabled={busy}
-            onChange={(e) => {
-              const p = e.target.value as PolicyPhase;
-              setPhase(p);
-              setAction(p === "tool_call" ? "bash" : "task.create");
-              setResult(null);
-              setTestError("");
-              setTestErrorDetails(undefined);
-            }}
+            onChange={(e) => changePhase(e.target.value as PolicyPhase)}
           >
-            <option value="tool_call">Tool call</option>
-            <option value="request">API request</option>
+            <option value="tool_call" disabled={!availablePhases.includes("tool_call")}>
+              Tool call
+            </option>
+            <option value="request" disabled={!availablePhases.includes("request")}>
+              API request
+            </option>
           </select>
         </label>
         {phase === "tool_call" ? (
@@ -531,7 +557,7 @@ export function PoliciesSection() {
           </label>
         )}
         <PolicySampleFields fields={fields} onChange={setFields} disabled={busy} />
-        <Button disabled={busy} onClick={test}>
+        <Button disabled={busy || !eligible} onClick={test}>
           Test
         </Button>
         {result && (

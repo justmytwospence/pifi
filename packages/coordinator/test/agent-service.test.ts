@@ -546,6 +546,18 @@ describe("authenticated agent binding", () => {
     });
     expect(options.launchRequirement).toHaveBeenCalledOnce();
     expect(options.bindPolicyBoundary).not.toHaveBeenCalled();
+    const current = store.sessions.require("ses_caller");
+    expect(service.hasEnrolledRequestBinding(current)).toBe(true);
+    expect(
+      service.hasEnrolledRequestBinding({
+        ...current,
+        bridge: { ...current.bridge!, controllerEpoch: "old" },
+      }),
+    ).toBe(false);
+    const negotiated = options.negotiatedFeatures;
+    options.negotiatedFeatures = () => new Set(["agentRequests.v1"]);
+    expect(service.hasEnrolledRequestBinding(current)).toBe(false);
+    options.negotiatedFeatures = negotiated;
     // Its boundary is pinned for request-phase checks, without enabling policies.
     const boundary = {
       cwd: "/repos/app",

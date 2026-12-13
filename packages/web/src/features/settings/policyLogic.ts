@@ -1,12 +1,33 @@
 import {
   CreatePolicyRuleRequest,
   POLICY_CAPABILITY_EXPLANATION,
+  type PolicyPhase,
   PolicyTestRequest,
   type Session,
   UpdatePolicySettingsRequest,
 } from "@pifi/protocol";
 
 export const CONTINUATION_BUDGET_HELP = `${POLICY_CAPABILITY_EXPLANATION} At 80% of a continuation budget, approval is required, including for cheap models. At 100%, the next continuation is stopped for expensive or unclassified models; explicitly cheap models have no hard budget stop. Missing or stale usage blocks continuation when a limit is configured. There is no mid-turn spending guarantee.`;
+
+export function testablePhases(session: Session): PolicyPhase[] {
+  const bridge = session.bridge;
+  if (
+    session.archivedAt ||
+    ["stopped", "failed", "interrupted"].includes(session.runtime) ||
+    !bridge
+  )
+    return [];
+  if (session.external) {
+    return session.connectivity === "connected" &&
+      !session.readOnly &&
+      bridge.agentTools &&
+      bridge.nativeSessionId &&
+      bridge.runtimeId
+      ? ["request"]
+      : [];
+  }
+  return bridge.policyState === "active" ? bridge.policyPhases : [];
+}
 
 export function protectionLabel(session: Pick<Session, "bridge" | "external">): string {
   if (session.external) return "Tool permissions are local. PiFi checks agent requests.";

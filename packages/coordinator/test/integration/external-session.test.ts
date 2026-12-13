@@ -176,6 +176,25 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
         body: { text: "ENROLLED_TASK", mode: "prompt" },
       });
       const approval = await env.pendingInteraction(session.id);
+      // The real ASK already proves the host has pinned the workspace for this binding. A dry
+      // run must return the same verdict without adding another interaction or releasing this one.
+      const pendingBefore = env.c.store.interactions.list("session_id = ? AND state = 'pending'", [
+        session.id,
+      ]);
+      expect(
+        await env.ok("POST", "/api/policies/test", {
+          as: env.devices!.terminal,
+          body: {
+            sessionId: session.id,
+            phase: "request",
+            tool: null,
+            request: { method: "task.create", args: { objective } },
+          },
+        }),
+      ).toMatchObject({ verdict: "ASK", reason: "Approve enrolled task" });
+      expect(
+        env.c.store.interactions.list("session_id = ? AND state = 'pending'", [session.id]),
+      ).toEqual(pendingBefore);
       expect(env.c.store.tasks.list().filter((task) => task.objective === objective)).toHaveLength(
         0,
       );

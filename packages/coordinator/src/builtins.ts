@@ -104,6 +104,7 @@ export function installBuiltins(
   const messages = new MessageService(ctx.store, createMessageDeliveryTransport(ctx.hostHub));
   const lifetime = new AbortController();
   const policies = new PolicyService({
+    hasEnrolledRequestBinding: (session) => agents.hasEnrolledRequestBinding(session),
     store: ctx.store,
     evaluator: opts.policyEvaluator,
     get publicUrl() {

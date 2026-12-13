@@ -84,6 +84,7 @@ export interface PolicyServiceOptions {
   store: Store;
   publicUrl: string;
   reconcileInputAttention(interaction: Interaction): void;
+  hasEnrolledRequestBinding?: (session: Session) => boolean;
   /** Current authenticated socket/welcome, never cached Host connectivity or capabilities. */
   hostPolicyConnection?: (hostId: string) => {
     connected: boolean;
@@ -511,9 +512,17 @@ export class PolicyService {
       const bridge = session.bridge;
       const host = this.store.hosts.require(session.hostId);
       if (
-        bridge?.policyState !== "active" ||
-        !bridge.policyPhases.includes(input.request.phase) ||
-        !bridge.nativeSessionId ||
+        (session.external
+          ? input.request.phase !== "request" ||
+            session.readOnly ||
+            host.connectivity !== "connected" ||
+            session.connectivity !== "connected" ||
+            !this.options.hostPolicyConnection?.(session.hostId).connected ||
+            !bridge?.agentTools ||
+            !this.options.hasEnrolledRequestBinding?.(session)
+          : bridge?.policyState !== "active" ||
+            !bridge.policyPhases.includes(input.request.phase)) ||
+        !bridge?.nativeSessionId ||
         !bridge.runtimeId ||
         (session.nativeHandle !== null &&
           session.nativeHandle.sessionId !== bridge.nativeSessionId) ||
@@ -1987,6 +1996,14 @@ export class PolicyService {
       sample: undefined as HostPolicySampleResult | undefined,
     };
     const before = this.build(input);
+    const enrolled = !!this.store.sessions.require(request.sessionId).external;
+    const testEnforcement = () =>
+      enrolled
+        ? {
+            ...this.enforcement(),
+            phases: ["request"] as PolicyTestResult["enforcement"]["phases"],
+          }
+        : this.enforcement();
     const reread = () => {
       try {
         return this.build(input);
@@ -2029,11 +2046,11 @@ export class PolicyService {
         reason: BUDGET_ACCOUNTING_UNAVAILABLE,
         trace: [],
         proposedStateUpdates: {},
-        enforcement: this.enforcement(),
+        enforcement: testEnforcement(),
       };
     const result = await abortable(this.evaluate(snapshot, true, signal), signal);
     signal?.throwIfAborted();
     if (reread().revisions !== snapshot.revisions) throw new PiFiError("stale_control", stale);
-    return result;
+    return { ...result, enforcement: testEnforcement() };
   }
 }
