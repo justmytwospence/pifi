@@ -92,29 +92,40 @@ class OutputBoundary {
 /** Filter only our two outstanding replies; the first answer selects capability. */
 class ProbeReplies {
   private candidate: number[] = [];
+  private candidateOffline = false;
   private status = true;
   private da1 = true;
 
   constructor(private readonly select: (mode: "on" | "off") => void) {}
 
-  feed(chunk: Buffer): Buffer {
+  feed(chunk: Buffer, offline = false): Buffer {
     const input: number[] = [];
-    for (const byte of chunk) this.readByte(byte, input);
+    for (const byte of chunk) this.readByte(byte, input, offline);
     return Buffer.from(input);
   }
 
+  discardBufferedInput(): void {
+    // Keep recognizing a split probe reply, but never flush old bytes into a new socket.
+    if (this.candidate.length > 0) this.candidateOffline = true;
+  }
+
   flush(): Buffer {
-    const input = Buffer.from(this.candidate);
+    const input = Buffer.from(this.candidateOffline ? [] : this.candidate);
     this.candidate = [];
+    this.candidateOffline = false;
     return input;
   }
 
-  private readByte(byte: number, input: number[]): void {
+  private readByte(byte: number, input: number[], offline: boolean): void {
     const n = this.candidate.length;
     if (n === 0) {
-      (byte === ESC && (this.status || this.da1) ? this.candidate : input).push(byte);
+      if (byte === ESC && (this.status || this.da1)) {
+        this.candidate.push(byte);
+        this.candidateOffline = offline;
+      } else if (!offline) input.push(byte);
       return;
     }
+    this.candidateOffline ||= offline;
 
     const prefix =
       (n === 1 ? byte : this.candidate[1]) === 0x5d
@@ -129,6 +140,7 @@ class ProbeReplies {
         if (osc) this.status = false;
         else this.da1 = false;
         this.candidate = [];
+        this.candidateOffline = false;
         this.select(osc ? "on" : "off");
         return;
       }
@@ -147,9 +159,11 @@ class ProbeReplies {
     // An OSC candidate can end with ESC awaiting ST. If ST didn't follow, that ESC can
     // instead start another reply. All other rejected bytes are ordinary input.
     const restart = n > 1 && this.candidate[n - 1] === ESC;
-    input.push(...(restart ? this.candidate.slice(0, -1) : this.candidate));
+    if (!this.candidateOffline)
+      input.push(...(restart ? this.candidate.slice(0, -1) : this.candidate));
     this.candidate = restart ? [ESC] : [];
-    this.readByte(byte, input);
+    if (!restart) this.candidateOffline = false;
+    this.readByte(byte, input, offline);
   }
 }
 
@@ -182,6 +196,11 @@ export interface RawTerminalOptions {
   now?: () => number;
   /** How long to wait for the terminal to answer the OSC 7501 query (default 1000 ms). */
   probeTimeoutMs?: number;
+  reconnectDelayMs?: (attempt: number) => number;
+  /** How long to wait for the WebSocket upgrade (default 10 seconds). */
+  connectTimeoutMs?: number;
+  /** How long to wait for the holder's initial output after the upgrade (default 10 seconds). */
+  attachTimeoutMs?: number;
 }
 
 export type RawTerminalResult = { reason: "detached" } | { reason: "closed"; message: string };
@@ -200,8 +219,14 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
   if (!stdin.isTTY) {
     return Promise.reject(new Error("pifi tui needs an interactive terminal"));
   }
-  const cols = Math.min(1000, Math.max(10, stdout.columns || 80));
-  const rows = Math.min(500, Math.max(5, stdout.rows || 24));
+  // Reject malformed URLs rather than retrying them forever.
+  try {
+    const url = new URL(opts.coordinatorUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:")
+      throw new Error("Invalid coordinator URL");
+  } catch (err) {
+    return Promise.reject(err);
+  }
   const Impl = opts.WebSocketImpl ?? WebSocket;
   const env = opts.env ?? process.env;
   const now = opts.now ?? Date.now;
@@ -211,10 +236,16 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
   if (opts.credential) headers.authorization = `Bearer ${opts.credential}`;
 
   return new Promise<RawTerminalResult>((resolve) => {
-    const ws = new Impl(terminalWsUrl(opts.coordinatorUrl, opts.sessionId, cols, rows), {
-      headers,
-    });
+    let ws: WebSocket | null = null;
     let opened = false;
+    let initialized = false;
+    let resumeRegistered = false;
+    let connected = false;
+    let attached = false;
+    let recovering = false;
+    let attempt = 0;
+    let retryTimer: NodeJS.Timeout | null = null;
+    let connectTimer: NodeJS.Timeout | null = null;
     let done = false;
     let statusMode: "probing" | "on" | "off" =
       env.PIFI_PROGRAM_STATUS === "1" ? "on" : env.PIFI_PROGRAM_STATUS === "0" ? "off" : "probing";
@@ -225,7 +256,8 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
     let written: string | null = null;
 
     const writeStatus = () => {
-      if (statusMode !== "on" || pendingStatus === undefined || !boundary.safe) return;
+      if (recovering || statusMode !== "on" || pendingStatus === undefined || !boundary.safe)
+        return;
       const report = programStatusSequence(pendingStatus ?? { state: "clear" });
       pendingStatus = undefined;
       if (report === written) return;
@@ -243,15 +275,19 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
       if (buf.length === 0) return;
       const i = buf.indexOf(DETACH_KEY);
       if (i >= 0) {
-        if (i > 0) send({ t: "in", d: buf.subarray(0, i).toString("base64") });
+        if (attached && i > 0) send({ t: "in", d: buf.subarray(0, i).toString("base64") });
         finish({ reason: "detached" });
         return;
       }
-      send({ t: "in", d: buf.toString("base64") });
+      if (attached) send({ t: "in", d: buf.toString("base64") });
     };
     const onInput = (chunk: Buffer | string) => {
       const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
-      forwardInput(probe ? probe.feed(buf) : buf);
+      if (!attached && buf.includes(DETACH_KEY)) {
+        finish({ reason: "detached" });
+        return;
+      }
+      forwardInput(probe ? probe.feed(buf, !attached) : buf);
     };
     const onResize = () => {
       send({
@@ -261,12 +297,13 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
       });
     };
     const send = (msg: unknown) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+      if (connected && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
     };
     const finish = (result: RawTerminalResult) => {
       if (done) return;
       done = true;
       if (probeTimer) clearTimeout(probeTimer);
+      if (retryTimer) clearTimeout(retryTimer);
       stdin.off("data", onInput);
       stdout.off("resize", onResize);
       if (opened) {
@@ -281,80 +318,168 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
           const clear = programStatusSequence({ state: "clear" });
           if (clear !== written) stdout.write(clear);
         }
-        if (resume && token)
+        if (resumeRegistered && token)
           stdout.write(
             resumeClearReport({ pid: process.pid, time: Math.floor(now() / 1000) }, token),
           );
         stdout.write(`${TERMINAL_RESET}\r\n`);
       }
-      ws.removeAllListeners();
-      ws.on("error", () => {});
-      try {
-        ws.close(1000, "detached");
-      } catch {
-        // not open
-      }
+      disposeSocket();
       resolve(result);
     };
 
-    ws.on("open", () => {
-      opened = true;
-      stdin.setRawMode?.(true);
-      stdin.resume();
-      stdin.on("data", onInput);
-      stdout.on("resize", onResize);
-      if (statusMode === "probing") {
-        const replies = new ProbeReplies(selectStatusMode);
-        probe = replies;
-        probeTimer = setTimeout(() => {
-          probe = null;
-          selectStatusMode("off");
-          forwardInput(replies.flush());
-        }, opts.probeTimeoutMs ?? 1000);
-        probeTimer.unref?.();
-        stdout.write(PROGRAM_STATUS_QUERY + DA1_QUERY);
-      }
-      if (resume && token) {
-        const report = resumeReport(
-          { pid: process.pid, time: Math.floor(now() / 1000), ...resume },
-          token,
-        );
-        if (report) stdout.write(report);
-      }
-    });
-    ws.on("message", (raw) => {
-      let json: unknown;
+    const clearConnectTimer = () => {
+      if (connectTimer) clearTimeout(connectTimer);
+      connectTimer = null;
+    };
+    const disposeSocket = () => {
+      const old = ws;
+      ws = null;
+      connected = false;
+      attached = false;
+      clearConnectTimer();
+      if (!old) return;
+      old.removeAllListeners();
+      old.on("error", () => {});
       try {
-        json = JSON.parse(raw.toString());
+        old.close();
       } catch {
+        /* already closed */
+      }
+    };
+    const retry = () => {
+      if (done || retryTimer) return;
+      probe?.discardBufferedInput();
+      disposeSocket();
+      if (!recovering) {
+        recovering = true;
+        if (!boundary.safe) {
+          stdout.write(String.fromCharCode(CAN));
+          boundary.feed(Buffer.from([CAN]));
+        }
+        if (written !== null) {
+          stdout.write(programStatusSequence({ state: "clear" }));
+          written = null;
+        }
+        pendingStatus = undefined;
+        stdout.write("\r\nReconnecting to session… (Ctrl+] to detach)");
+      }
+      const delay = opts.reconnectDelayMs?.(attempt) ?? Math.min(500 * 2 ** attempt, 5000);
+      attempt++;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        connect();
+      }, delay);
+    };
+    const connect = () => {
+      if (done) return;
+      const cols = Math.min(1000, Math.max(10, stdout.columns || 80));
+      const rows = Math.min(500, Math.max(5, stdout.rows || 24));
+      let socket: WebSocket;
+      try {
+        socket = new Impl(terminalWsUrl(opts.coordinatorUrl, opts.sessionId, cols, rows), {
+          headers,
+        });
+      } catch {
+        retry();
         return;
       }
-      const msg = TermServerToViewer.safeParse(json);
-      if (!msg.success) return;
-      if (msg.data.t === "out") {
-        const chunk = Buffer.from(msg.data.d, "base64");
-        boundary.feed(chunk);
-        stdout.write(chunk);
-        writeStatus();
-      } else if (msg.data.t === "status") {
-        if (statusMode !== "off") pendingStatus = msg.data.status;
-        writeStatus();
-      } else if (msg.data.t === "closed") finish({ reason: "closed", message: msg.data.reason });
-    });
-    ws.on("unexpected-response", (_req, res) => {
-      finish({
-        reason: "closed",
-        message:
-          res.statusCode === 401
-            ? "Not signed in to the coordinator (401)"
-            : `The coordinator refused the terminal (HTTP ${res.statusCode})`,
+      ws = socket;
+      connectTimer = setTimeout(retry, opts.connectTimeoutMs ?? 10_000);
+      socket.on("open", () => {
+        if (ws !== socket || done) return;
+        clearConnectTimer();
+        // The upgrade only reaches the coordinator. The holder paints a screen on attachment.
+        connectTimer = setTimeout(retry, opts.attachTimeoutMs ?? 10_000);
+        connected = true;
+        if (
+          initialized &&
+          !probe &&
+          env.PIFI_PROGRAM_STATUS !== "1" &&
+          env.PIFI_PROGRAM_STATUS !== "0"
+        ) {
+          statusMode = "probing";
+        }
+        if (statusMode === "probing" && !probe) {
+          const replies = new ProbeReplies(selectStatusMode);
+          probe = replies;
+          probeTimer = setTimeout(() => {
+            probe = null;
+            selectStatusMode("off");
+            forwardInput(replies.flush());
+          }, opts.probeTimeoutMs ?? 1000);
+          probeTimer.unref?.();
+          stdout.write(PROGRAM_STATUS_QUERY + DA1_QUERY);
+        }
+        if (!initialized && resume && token) {
+          const report = resumeReport(
+            { pid: process.pid, time: Math.floor(now() / 1000), ...resume },
+            token,
+          );
+          if (report) {
+            resumeRegistered = true;
+            stdout.write(report);
+          }
+        }
+        initialized = true;
       });
-    });
-    ws.on("error", (err) => {
-      finish({ reason: "closed", message: `Cannot reach the coordinator: ${err.message}` });
-    });
-    ws.on("close", () => {
-      finish({ reason: "closed", message: "Connection to the coordinator was lost" });
-    });
+      socket.on("message", (raw) => {
+        if (ws !== socket || done) return;
+        let json: unknown;
+        try {
+          json = JSON.parse(raw.toString());
+        } catch {
+          return;
+        }
+        const msg = TermServerToViewer.safeParse(json);
+        if (!msg.success) return;
+        if (msg.data.t === "out") {
+          clearConnectTimer();
+          attached = true;
+          attempt = 0;
+          if (recovering) {
+            stdout.write("\r\x1b[2K");
+            recovering = false;
+          }
+          const chunk = Buffer.from(msg.data.d, "base64");
+          boundary.feed(chunk);
+          stdout.write(chunk);
+          writeStatus();
+        } else if (msg.data.t === "status") {
+          if (statusMode !== "off") pendingStatus = msg.data.status;
+          writeStatus();
+        } else if (msg.data.t === "closed") {
+          if (msg.data.code === "host_unreachable") retry();
+          else finish({ reason: "closed", message: msg.data.reason });
+        }
+      });
+      socket.on("unexpected-response", (_req, res) => {
+        if (ws !== socket || done) return;
+        if (res.statusCode === 408 || res.statusCode === 429 || (res.statusCode ?? 0) >= 500) {
+          retry();
+          return;
+        }
+        finish({
+          reason: "closed",
+          message:
+            res.statusCode === 401
+              ? "Not signed in to the coordinator (401)"
+              : `The coordinator refused the terminal (HTTP ${res.statusCode})`,
+        });
+      });
+      socket.on("error", () => {
+        if (ws === socket) retry();
+      });
+      socket.on("close", () => {
+        if (ws === socket) retry();
+      });
+    };
+    // Own the terminal even if the first handshake fails, so Ctrl+] remains available.
+    stdin.setRawMode?.(true);
+    stdin.resume();
+    stdin.on("data", onInput);
+    stdout.on("resize", onResize);
+    opened = true;
+    connect();
   });
 }

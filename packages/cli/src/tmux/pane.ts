@@ -9,7 +9,7 @@ import { WINDOW_OPTION } from "./mirror.js";
 export interface TmuxPaneDeps {
   run: TmuxRun;
   runRaw: typeof runRawTerminal;
-  readKey: () => Promise<string>;
+  readKey: (signal?: AbortSignal) => Promise<string>;
 }
 
 const defaultDeps = (): TmuxPaneDeps => ({ run: tmuxRun, runRaw: runRawTerminal, readKey });

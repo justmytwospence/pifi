@@ -142,6 +142,7 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the h
     expect(h.coord.term.find((f) => f.streamId === "trm_2")?.msg).toEqual({
       t: "closed",
       reason: NO_TERMINAL,
+      code: "session_unavailable",
     });
 
     // A graceful agent stop detaches; the next agent reattaches instead of interrupting.

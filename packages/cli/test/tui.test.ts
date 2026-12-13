@@ -1,8 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { tuiResumeArgv } from "../src/commands/tui.js";
+import { ApiRequestError } from "@pifi/terminal";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { tuiCommand, tuiResumeArgv } from "../src/commands/tui.js";
+
+const connection = vi.hoisted(() => ({
+  api: { get: vi.fn(), post: vi.fn() },
+  conn: { url: "http://coordinator", credential: null },
+}));
+vi.mock("../src/context.js", () => ({ connect: () => connection }));
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -17,6 +24,70 @@ function fixture() {
   const bin = join(dir, "bin");
   return { dir, script, bin };
 }
+
+describe("tui recovery", () => {
+  it("does not resume a stopped session after a failed read", async () => {
+    vi.useFakeTimers();
+    try {
+      connection.api.get
+        .mockReset()
+        .mockRejectedValueOnce(new ApiRequestError(503, "internal", "offline"))
+        .mockResolvedValue({
+          title: "Test",
+          runtime: "stopped",
+          terminal: false,
+          archivedAt: null,
+        });
+      connection.api.post.mockClear();
+      const key = (signal?: AbortSignal) =>
+        new Promise<string>((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason)),
+        );
+      const run = vi.fn();
+      const result = tuiCommand({ err: vi.fn(), env: {} } as any, "s", {}, run, key);
+      const assertion = expect(result).rejects.toThrow("run pifi tui again");
+      await vi.advanceTimersByTimeAsync(500);
+      await assertion;
+      expect(connection.api.post).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resumes a stopped session even though it has no current terminal", async () => {
+    connection.api.get
+      .mockReset()
+      .mockResolvedValue({ title: "Test", runtime: "stopped", terminal: false, archivedAt: null });
+    connection.api.post.mockReset().mockResolvedValue({});
+    const run = vi.fn().mockResolvedValue({ reason: "detached" });
+    const key = (signal?: AbortSignal) =>
+      new Promise<string>((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      );
+    await tuiCommand({ err: vi.fn(), env: {} } as any, "s", {}, run, key);
+    expect(connection.api.post).toHaveBeenCalledWith("/api/sessions/s/resume");
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("rejects archived and headless sessions", async () => {
+    const run = vi.fn();
+    const ctx = { err: vi.fn(), env: {} } as any;
+    connection.api.get.mockResolvedValueOnce({
+      archivedAt: "now",
+      runtime: "idle",
+      terminal: true,
+    });
+    await expect(tuiCommand(ctx, "s", {}, run)).rejects.toThrow("archived");
+    connection.api.get.mockResolvedValueOnce({
+      archivedAt: null,
+      runtime: "idle",
+      terminal: false,
+    });
+    await expect(tuiCommand(ctx, "s", {}, run)).rejects.toThrow("without a terminal");
+    expect(run).not.toHaveBeenCalled();
+  });
+});
 
 describe("tuiResumeArgv", () => {
   it("uses bare pifi when it is this CLI on PATH", () => {

@@ -4,6 +4,8 @@ import type { Session } from "@pifi/protocol";
 import { runRawTerminal } from "@pifi/terminal";
 import { CliError, type ConnectionFlags } from "../config.js";
 import { type Ctx, connect } from "../context.js";
+import { recoverSession } from "../mirror/recover-session.js";
+import { readKey } from "../mirror/util.js";
 import type { Env } from "../paths.js";
 
 const LIVE = new Set(["starting", "idle", "running", "waiting_input"]);
@@ -61,12 +63,32 @@ export async function tuiCommand(
   sessionId: string,
   flags: ConnectionFlags,
   run: typeof runRawTerminal = runRawTerminal,
+  key: typeof readKey = readKey,
 ): Promise<void> {
   const { api, conn } = connect(ctx, flags);
-  const session = await api.get<Session>(`/api/sessions/${encodeURIComponent(sessionId)}`);
+  let recovered = false;
+  const session = await recoverSession(
+    (signal) => api.get<Session>(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal }),
+    key,
+    ctx.err,
+    () => {
+      recovered = true;
+    },
+  );
+  if (!session) {
+    ctx.err(DETACHED_MESSAGE);
+    return;
+  }
+  if (session.archivedAt !== null) throw new CliError("This session was archived.");
   if (!LIVE.has(session.runtime)) {
+    if (recovered)
+      throw new CliError(
+        `${session.title} is ${session.runtime}; run pifi tui again to resume it.`,
+      );
     ctx.err(`Resuming ${session.title}...`);
     await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/resume`);
+  } else if (!session.terminal && session.runtime !== "starting") {
+    throw new CliError("This session runs without a terminal.");
   }
   // Resume after a terminal restart only when the command alone names this connection.
   const argv =

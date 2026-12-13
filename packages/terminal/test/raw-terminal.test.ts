@@ -1,10 +1,17 @@
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
 import { PassThrough } from "node:stream";
 import { PROGRAM_STATUS_QUERY, programStatusSequence } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WebSocketServer } from "ws";
-import { runRawTerminal, TERMINAL_RESET, terminalWsUrl } from "../src/raw-terminal.js";
+import WebSocket, { WebSocketServer } from "ws";
+import { resumeClearReport, resumeReport } from "../src/program-resume.js";
+import {
+  type RawTerminalOptions,
+  runRawTerminal,
+  TERMINAL_RESET,
+  terminalWsUrl,
+} from "../src/raw-terminal.js";
 
 let wss: WebSocketServer | null = null;
 afterEach(async () => {
@@ -83,9 +90,107 @@ describe("runRawTerminal", () => {
     expect(path).toBe("/ws/terminal/ses_1?cols=100&rows=30&status=1");
   });
 
-  it("returns the reason when the server closes the terminal", async () => {
+  it("discards input after websocket open until terminal output arrives", async () => {
     const url = await server();
-    wss!.on("connection", (ws) => ws.send(JSON.stringify({ t: "closed", reason: "Pi exited" })));
+    let socket!: WebSocket;
+    const received: string[] = [];
+    wss!.on("connection", (ws) => {
+      socket = ws;
+      ws.on("message", (raw) => received.push(raw.toString()));
+    });
+    const tty = fakeTty();
+    const done = runRawTerminal({
+      coordinatorUrl: url,
+      credential: null,
+      sessionId: "s",
+      stdin: tty.stdin,
+      stdout: tty.stdout,
+      env: { PIFI_PROGRAM_STATUS: "0" },
+    });
+    await vi.waitFor(() => expect(socket).toBeDefined());
+    tty.stdin.write("discard");
+    socket.send(JSON.stringify({ t: "status", status: { state: "idle" } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(received).toEqual([]);
+    socket.send(JSON.stringify({ t: "out", d: Buffer.from("screen").toString("base64") }));
+    await vi.waitFor(() => expect(tty.written()).toContain("screen"));
+    tty.stdin.write("keep");
+    await vi.waitFor(() =>
+      expect(received).toEqual([
+        JSON.stringify({ t: "in", d: Buffer.from("keep").toString("base64") }),
+      ]),
+    );
+    tty.stdin.write(Buffer.from([0x1d]));
+    expect(await done).toEqual({ reason: "detached" });
+  });
+
+  it.each(["Pi exited", "Host disconnected"])(
+    "does not retry an untyped close: %s",
+    async (reason) => {
+      const url = await server();
+      wss!.on("connection", (ws) => ws.send(JSON.stringify({ t: "closed", reason })));
+      const tty = fakeTty();
+      const result = await runRawTerminal({
+        coordinatorUrl: url,
+        credential: null,
+        sessionId: "s",
+        stdin: tty.stdin,
+        stdout: tty.stdout,
+      });
+      expect(result).toEqual({ reason: "closed", message: reason });
+    },
+  );
+
+  it("reattaches after transport loss without replaying offline input", async () => {
+    const url = await server();
+    const sockets: import("ws").WebSocket[] = [];
+    const received: string[] = [];
+    const paths: string[] = [];
+    wss!.on("connection", (ws, req) => {
+      sockets.push(ws);
+      paths.push(req.url!);
+      ws.on("message", (data) => received.push(data.toString()));
+      ws.send(
+        JSON.stringify({ t: "out", d: Buffer.from(`screen${sockets.length}`).toString("base64") }),
+      );
+    });
+    const tty = fakeTty();
+    const done = runRawTerminal({
+      coordinatorUrl: url,
+      credential: null,
+      sessionId: "s",
+      stdin: tty.stdin,
+      stdout: tty.stdout,
+      env: { PIFI_PROGRAM_STATUS: "0" },
+      reconnectDelayMs: () => 100,
+    });
+    await vi.waitFor(() => expect(tty.written()).toContain("screen1"));
+    sockets[0].terminate();
+    await vi.waitFor(() => expect(tty.written()).toContain("Reconnecting to session"));
+    tty.stdin.write("discard me");
+    tty.stdout.columns = 123;
+    await vi.waitFor(() => expect(tty.written()).toContain("screen2"));
+    expect(paths[1]).toContain("cols=123");
+    expect(received).toEqual([]);
+    expect(tty.written().split("Reconnecting to session")).toHaveLength(2);
+    tty.stdin.write(Buffer.from([0x1d]));
+    expect(await done).toEqual({ reason: "detached" });
+    expect(tty.written().split(TERMINAL_RESET)).toHaveLength(2);
+  });
+
+  it("retries host-unreachable frames but stops on a classified terminal refusal", async () => {
+    const url = await server();
+    let connections = 0;
+    wss!.on("connection", (ws) => {
+      connections++;
+      ws.send(
+        JSON.stringify(
+          connections === 1
+            ? { t: "closed", code: "host_unreachable", reason: "offline" }
+            : { t: "closed", code: "forbidden", reason: "revoked" },
+        ),
+      );
+    });
     const tty = fakeTty();
     const result = await runRawTerminal({
       coordinatorUrl: url,
@@ -93,8 +198,25 @@ describe("runRawTerminal", () => {
       sessionId: "s",
       stdin: tty.stdin,
       stdout: tty.stdout,
+      reconnectDelayMs: () => 1,
     });
-    expect(result).toEqual({ reason: "closed", message: "Pi exited" });
+    expect(result).toEqual({ reason: "closed", message: "revoked" });
+    expect(connections).toBe(2);
+  });
+
+  it("detaches during initial connection failure", async () => {
+    const tty = fakeTty();
+    const done = runRawTerminal({
+      coordinatorUrl: "http://127.0.0.1:1",
+      credential: null,
+      sessionId: "s",
+      stdin: tty.stdin,
+      stdout: tty.stdout,
+      reconnectDelayMs: () => 1000,
+    });
+    await vi.waitFor(() => expect(tty.written()).toContain("Reconnecting to session"));
+    tty.stdin.write(Buffer.from([0x1d]));
+    expect(await done).toEqual({ reason: "detached" });
   });
 
   it("refuses a stdin that is not a terminal", async () => {
@@ -102,6 +224,268 @@ describe("runRawTerminal", () => {
     await expect(
       runRawTerminal({ coordinatorUrl: "http://x", credential: null, sessionId: "s", stdin }),
     ).rejects.toThrow("interactive terminal");
+  });
+});
+
+describe("runRawTerminal recovery", () => {
+  class Socket extends EventEmitter {
+    readyState: number = WebSocket.CONNECTING;
+    close = vi.fn();
+    send = vi.fn();
+
+    open() {
+      this.readyState = WebSocket.OPEN;
+      this.emit("open");
+    }
+
+    message(msg: unknown) {
+      this.emit("message", Buffer.from(JSON.stringify(msg)));
+    }
+
+    out(data: string) {
+      this.message({ t: "out", d: Buffer.from(data).toString("base64") });
+    }
+  }
+
+  function attach(opts: Partial<RawTerminalOptions> = {}, failFirst = false) {
+    vi.useFakeTimers();
+    const tty = fakeTty();
+    const sockets: Socket[] = [];
+    const construct = vi.fn();
+    class Impl extends Socket {
+      constructor() {
+        super();
+        construct();
+        if (failFirst && construct.mock.calls.length === 1) throw new Error("constructor failed");
+        sockets.push(this);
+      }
+    }
+    const delay = vi.fn((_attempt: number) => 20);
+    const done = runRawTerminal({
+      coordinatorUrl: "http://coordinator.test",
+      credential: null,
+      sessionId: "s",
+      stdin: tty.stdin,
+      stdout: tty.stdout,
+      WebSocketImpl: Impl as unknown as typeof WebSocket,
+      env: { PIFI_PROGRAM_STATUS: "0" },
+      reconnectDelayMs: delay,
+      connectTimeoutMs: 100,
+      ...opts,
+    });
+    const detach = () => {
+      tty.stdin.write(Buffer.from([0x1d]));
+      return done;
+    };
+    return { tty, sockets, construct, delay, detach };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it("retries a synchronous socket constructor failure in the same raw terminal", async () => {
+    const a = attach({}, true);
+    expect(a.construct).toHaveBeenCalledTimes(1);
+    expect(a.sockets).toHaveLength(0);
+    expect(a.tty.stdin.raw).toBe(true);
+    expect(a.tty.written()).toContain("Reconnecting to session");
+    vi.advanceTimersByTime(20);
+    expect(a.construct).toHaveBeenCalledTimes(2);
+    a.sockets[0].open();
+    a.sockets[0].out("screen");
+    expect(a.tty.written()).toContain("\r\x1b[2Kscreen");
+    expect(await a.detach()).toEqual({ reason: "detached" });
+    expect(a.tty.stdin.raw).toBe(false);
+  });
+
+  it("abandons a stalled handshake and cancels pending retries on detach", async () => {
+    const a = attach();
+    const [first] = a.sockets;
+    vi.advanceTimersByTime(99);
+    expect(first.close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(a.delay.mock.calls).toEqual([[0]]);
+    first.open();
+    first.out("stale");
+    expect(a.tty.written()).not.toContain("stale");
+    vi.advanceTimersByTime(20);
+    expect(a.sockets).toHaveLength(2);
+    vi.advanceTimersByTime(100);
+    expect(a.sockets[1].close).toHaveBeenCalledTimes(1);
+    expect(a.delay.mock.calls).toEqual([[0], [1]]);
+    expect(await a.detach()).toEqual({ reason: "detached" });
+    vi.advanceTimersByTime(1000);
+    expect(a.sockets).toHaveLength(2);
+  });
+
+  it("retries an open socket if the holder never sends initial output", async () => {
+    const a = attach({ attachTimeoutMs: 200 });
+    const [first] = a.sockets;
+    vi.advanceTimersByTime(99);
+    first.open();
+    vi.advanceTimersByTime(199);
+    first.message({ t: "status", status: { state: "idle" } });
+    a.tty.stdin.write("offline");
+    expect(first.send).not.toHaveBeenCalled();
+    expect(first.close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(a.delay.mock.calls).toEqual([[0]]);
+    first.out("stale");
+    expect(a.tty.written()).not.toContain("stale");
+
+    vi.advanceTimersByTime(20);
+    const second = a.sockets[1];
+    second.open();
+    // Even an empty screen is a valid attachment. A quiet attached terminal is not timed out.
+    second.out("");
+    vi.advanceTimersByTime(1000);
+    expect(second.close).not.toHaveBeenCalled();
+    expect(a.sockets).toHaveLength(2);
+    a.tty.stdin.write("live");
+    expect(second.send.mock.calls).toEqual([[JSON.stringify({ t: "in", d: "bGl2ZQ==" })]]);
+    expect(await a.detach()).toEqual({ reason: "detached" });
+  });
+
+  it.each(["error", "close"] as const)(
+    "ignores a racing socket failure after %s",
+    async (event) => {
+      const a = attach();
+      const [first] = a.sockets;
+      first.open();
+      first.out("first");
+      first.emit(event, new Error("transport lost"));
+      first.emit(event === "error" ? "close" : "error", new Error("same failure"));
+      expect(first.close).toHaveBeenCalledTimes(1);
+      expect(a.delay.mock.calls).toEqual([[0]]);
+      vi.advanceTimersByTime(20);
+      expect(a.sockets).toHaveLength(2);
+      const second = a.sockets[1];
+      second.open();
+      second.out("second");
+      first.emit("close");
+      first.emit("error", new Error("late error from the old socket"));
+      first.message({ t: "closed", reason: "stale" });
+      vi.advanceTimersByTime(1000);
+      expect(a.sockets).toHaveLength(2);
+      expect(second.close).not.toHaveBeenCalled();
+      expect(a.tty.written().split("Reconnecting to session")).toHaveLength(2);
+      expect(await a.detach()).toEqual({ reason: "detached" });
+    },
+  );
+
+  const token = "abcdefghijklmnopqrstuv_-12";
+  const resume = { argv: ["pifi", "tui", "s"], cwd: "/tmp" };
+  const time = 1_795_543_200;
+  const stamp = { pid: process.pid, time };
+
+  it("clears status across recovery without clearing or re-registering resume", async () => {
+    const a = attach({
+      env: { PIFI_PROGRAM_STATUS: "1", OSC7577_TOKEN: token },
+      resume,
+      now: () => time * 1000,
+    });
+    const [first] = a.sockets;
+    const status = { state: "idle" } as const;
+    const report = programStatusSequence(status);
+    const clear = programStatusSequence({ state: "clear" });
+    const registration = resumeReport({ ...stamp, ...resume }, token);
+    first.open();
+    first.out("first");
+    first.message({ t: "status", status });
+    first.out("\x1b]0;partial");
+    first.emit("close");
+    const offline = `${registration}first${report}\x1b]0;partial\x18${clear}\r\nReconnecting to session… (Ctrl+] to detach)`;
+    expect(a.tty.written()).toBe(offline);
+    vi.advanceTimersByTime(20);
+    const second = a.sockets[1];
+    second.open();
+    second.message({ t: "status", status });
+    expect(a.tty.written()).toBe(offline);
+    second.out("\x1b[0");
+    const repaint = `${offline}\r\x1b[2K\x1b[0`;
+    expect(a.tty.written()).toBe(repaint);
+    second.out("msecond");
+    expect(a.tty.written()).toBe(`${repaint}msecond${report}`);
+    expect(await a.detach()).toEqual({ reason: "detached" });
+    expect(a.tty.written()).toBe(
+      `${repaint}msecond${report}${clear}${resumeClearReport(stamp, token)}${TERMINAL_RESET}\r\n`,
+    );
+  });
+
+  it("does not clear a resume registration if detached before opening a socket", async () => {
+    const a = attach({ env: { OSC7577_TOKEN: token }, resume });
+    vi.advanceTimersByTime(100);
+    expect(await a.detach()).toEqual({ reason: "detached" });
+    expect(a.tty.written()).not.toContain("\x1b]7577;");
+    expect(a.tty.written()).toContain(TERMINAL_RESET);
+  });
+
+  it("discards input until output on every connection and permits detaching while waiting", async () => {
+    const a = attach({ env: {}, probeTimeoutMs: 100, attachTimeoutMs: 200 });
+    const first = a.sockets[0];
+    first.open();
+    a.tty.stdin.write("before\x1b[?");
+    first.out("first");
+    a.tty.stdin.write("62;22cafter");
+    expect(first.send.mock.calls).toEqual([
+      [JSON.stringify({ t: "in", d: Buffer.from("after").toString("base64") })],
+    ]);
+    first.emit("close");
+    vi.advanceTimersByTime(20);
+    const second = a.sockets[1];
+    second.open();
+    a.tty.stdin.write("discard");
+    expect(second.send).not.toHaveBeenCalled();
+    expect(await a.detach()).toEqual({ reason: "detached" });
+    expect(second.close).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1000);
+    expect(a.sockets).toHaveLength(2);
+    expect(a.delay.mock.calls).toEqual([[0]]);
+    expect(second.send).not.toHaveBeenCalled();
+  });
+
+  it("reprobes status after reconnect when the initial probe has expired", async () => {
+    const a = attach({ env: {}, probeTimeoutMs: 50 });
+    const [first] = a.sockets;
+    first.open();
+    first.out("first");
+    vi.advanceTimersByTime(50); // No terminal response to the initial query.
+    first.emit("close");
+    vi.advanceTimersByTime(20);
+    const second = a.sockets[1];
+    second.open();
+    expect(a.tty.written().split(`${PROGRAM_STATUS_QUERY}\x1b[c`)).toHaveLength(3);
+    const status = { state: "idle" } as const;
+    const report = programStatusSequence(status);
+    second.message({ t: "status", status });
+    a.tty.stdin.write("\x1b]7501;?\x1b\\\x1b[?62;22cx");
+    expect(a.tty.written()).not.toContain(report);
+    expect(second.send).not.toHaveBeenCalled();
+    second.out("second");
+    expect(a.tty.written()).toContain(`second${report}`);
+    a.tty.stdin.write("x");
+    expect(second.send.mock.calls).toEqual([[JSON.stringify({ t: "in", d: "eA==" })]]);
+    expect(await a.detach()).toEqual({ reason: "detached" });
+  });
+
+  it("does not forward a partial probe candidate from a previous socket", async () => {
+    const a = attach({ env: {}, probeTimeoutMs: 100 });
+    const [first] = a.sockets;
+    first.open();
+    first.out("first");
+    a.tty.stdin.write("\x1b[?62;");
+    expect(first.send).not.toHaveBeenCalled();
+    first.emit("close");
+    vi.advanceTimersByTime(20);
+    const second = a.sockets[1];
+    second.open();
+    second.out("second");
+    vi.advanceTimersByTime(80);
+    expect(second.send).not.toHaveBeenCalled();
+    a.tty.stdin.write("x");
+    expect(second.send.mock.calls).toEqual([[JSON.stringify({ t: "in", d: "eA==" })]]);
+    expect(await a.detach()).toEqual({ reason: "detached" });
   });
 });
 
@@ -128,6 +512,8 @@ describe("runRawTerminal program status and resume", () => {
       ...extra,
     });
     while (!socket || !tty.stdin.raw) await tick();
+    socket.send(JSON.stringify({ t: "out", d: "" }));
+    await tick();
     const status = (s: unknown) => socket.send(JSON.stringify({ t: "status", status: s }));
     const out = (data: string | Buffer) =>
       socket.send(JSON.stringify({ t: "out", d: Buffer.from(data).toString("base64") }));

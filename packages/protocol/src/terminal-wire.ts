@@ -21,7 +21,13 @@ export type TermViewerToServer = z.infer<typeof TermViewerToServer>;
 
 export const TermServerToViewer = z.discriminatedUnion("t", [
   z.object({ t: z.literal("out"), d: z.string() }),
-  z.object({ t: z.literal("closed"), reason: z.string() }),
+  z.object({
+    t: z.literal("closed"),
+    reason: z.string(),
+    code: z
+      .enum(["host_unreachable", "session_unavailable", "unsupported", "forbidden"])
+      .optional(),
+  }),
   z.object({ t: z.literal("size"), cols: Cols, rows: Rows, owner: z.boolean() }),
   z.object({
     t: z.literal("status"),

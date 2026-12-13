@@ -100,7 +100,11 @@ describe("terminal relay", () => {
     await until(() => termFrames(h).filter((f) => f.msg.t === "open").length === 2);
     await h.close();
     await until(() => b.isClosed());
-    expect(b.messages.at(-1)).toEqual({ t: "closed", reason: "Host disconnected" });
+    expect(b.messages.at(-1)).toEqual({
+      t: "closed",
+      reason: "Host disconnected",
+      code: "host_unreachable",
+    });
   });
 
   it("sends the session's status to viewers that ask for it", async () => {
@@ -133,7 +137,11 @@ describe("terminal relay", () => {
     const v = viewer(t, device.credential);
     await until(() => v.isClosed());
     expect(v.messages).toEqual([
-      { t: "closed", reason: "This session's host does not run terminal sessions" },
+      {
+        t: "closed",
+        reason: "This session's host does not run terminal sessions",
+        code: "unsupported",
+      },
     ]);
     expect(termFrames(h)).toEqual([]);
   });

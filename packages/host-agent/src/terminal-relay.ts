@@ -68,7 +68,7 @@ export class TerminalRelay {
     const rec = this.opts.supervisor.record(sessionId);
     // An enrolled Pi's terminal is the user's own; there is nothing to relay.
     if (!rec?.terminal || rec.external || !this.opts.supervisor.isLive(sessionId)) {
-      this.opts.send(streamId, { t: "closed", reason: NO_TERMINAL });
+      this.opts.send(streamId, { t: "closed", reason: NO_TERMINAL, code: "session_unavailable" });
       return;
     }
     const socket = createConnection(rec.terminal.socketPath);
@@ -78,7 +78,7 @@ export class TerminalRelay {
       if (entry.closed) return;
       entry.closed = true;
       if (this.streams.get(streamId) === entry) this.streams.delete(streamId);
-      this.opts.send(streamId, { t: "closed", reason });
+      this.opts.send(streamId, { t: "closed", reason, code: "session_unavailable" });
       socket.destroy();
     };
     socket.on("error", (err) => {

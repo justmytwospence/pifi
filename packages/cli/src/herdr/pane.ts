@@ -9,7 +9,7 @@ import { readKey, stableLauncherPath } from "./util.js";
 export interface PaneDeps {
   call: HerdrCall;
   runRaw: typeof runRawTerminal;
-  readKey: () => Promise<string>;
+  readKey: (signal?: AbortSignal) => Promise<string>;
 }
 
 const defaultDeps = (): PaneDeps => ({

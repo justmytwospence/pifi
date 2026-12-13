@@ -5,15 +5,32 @@ export function launcherCommand(launcher: string, args: string[]): string {
 }
 
 /** Read one key in raw mode. */
-export function readKey(): Promise<string> {
-  return new Promise((resolve) => {
+export function readKey(signal?: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
     const stdin = process.stdin;
+    const raw = stdin.isRaw;
+    const paused = stdin.isPaused();
+    const cleanup = () => {
+      stdin.off("data", onData);
+      signal?.removeEventListener("abort", onAbort);
+      stdin.setRawMode?.(raw);
+      if (paused) stdin.pause();
+    };
+    const onData = (d: Buffer) => {
+      cleanup();
+      resolve(d.toString("utf8"));
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(signal?.reason);
+    };
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
     stdin.setRawMode?.(true);
     stdin.resume();
-    stdin.once("data", (d: Buffer) => {
-      stdin.setRawMode?.(false);
-      stdin.pause();
-      resolve(d.toString("utf8"));
-    });
+    stdin.once("data", onData);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }

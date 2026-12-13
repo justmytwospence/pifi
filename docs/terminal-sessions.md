@@ -30,6 +30,10 @@ Requirements:
 pifi tui <session id>       # Ctrl+] detaches; the session keeps running
 ```
 
+The CLI retries temporary coordinator or host disconnections in the same terminal. It also retries if the WebSocket opens but the host's terminal holder does not send its initial screen within 10 seconds. Input typed while disconnected is discarded, not replayed. Ctrl+] explicitly detaches even while reconnecting; recovery never resumes or creates a session.
+
+After the initial screen, a quiet terminal is normal. If the viewer's connection to the coordinator silently drops without a socket error or close, it may appear attached until the transport reports the loss. Ctrl+] still detaches.
+
 `tui` resumes a stopped session first. Several viewers can watch the same session; they share one terminal size. By default the smallest attached viewer sets it (a phone viewer shrinks every other viewer); set `PIFI_TERMINAL_SIZING=latest` in the host agent's environment for the old behavior, where the last viewer to attach or resize wins. It applies to terminals started afterwards. Quitting Pi in the terminal (`/quit`, Ctrl+D) stops the session and archives it, unless it is the primary of a worktree branch that has not landed; the next prompt or `tui` resumes either.
 
 The [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules turn a herdr or tmux session into a mirror: a tab or window per active branch, showing Pi's own TUI in each ([clients.md](clients.md#what-a-client-mirrors)). RPC sessions are left out of it.

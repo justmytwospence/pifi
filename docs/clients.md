@@ -35,6 +35,8 @@ A client also shows the sessions started from its own panes: when a Pi you run b
 
 Closing a primary's tab lets its session go: it is archived everywhere, except the primary of a worktree branch that has not landed, which is stopped and kept (its tab stays hidden until it is active again). A running session is refused. Closing an extra's tab only hides it until it is active again. Closing the pane, tab or space of a Pi you started by hand in herdr also lets that session go, mirroring or not. A session whose Pi you started by hand in that client gets no mirror tab there. Only [terminal sessions](terminal-sessions.md) are mirrored: a session running over RPC has no Pi TUI to show.
 
+A mirrored terminal reconnects automatically after a temporary outage without sending keystrokes typed while disconnected. Ctrl+] stops recovery and leaves the pane at its detached menu without closing the tab or archiving the session. Enter reattaches; reconnecting does not resume a stopped session.
+
 A herdr tab reports its session as working, blocked or idle. Blocked covers a question PiFi shows as a card and a wait in Pi's terminal that has no card (the project trust prompt, a sign-in), with the reason as its message. A mirror tab runs `pifi tui`, which also reports the session's state in-band with OSC 7501 ([terminal-sessions.md](terminal-sessions.md)), for herdr versions and other terminals that read it.
 
 Starting a session in the web app with a scope selected does not pin it. `pifi herdr new` and `pifi tmux new` pin the new session to the scope their client mirrors only when the scope would not show it otherwise (a pinned-only scope, or a project or host outside it), and say so.

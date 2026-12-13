@@ -52,22 +52,33 @@ export class TerminalHub {
     passive = false,
     status = false,
   ): void {
-    const refuse = (reason: string) => {
-      this.sendTo(socket, { t: "closed", reason });
+    const refuse = (
+      reason: string,
+      code: NonNullable<Extract<TermServerToViewer, { t: "closed" }>["code"]>,
+    ) => {
+      this.sendTo(socket, { t: "closed", reason, code });
       socket.close(1000, "closed");
     };
     const session = this.store.sessions.get(sessionId);
-    if (!session) {
-      refuse("Session not found");
+    if (!session || session.archivedAt !== null) {
+      refuse(session ? "Session is archived" : "Session not found", "session_unavailable");
       return;
     }
     const host = this.store.hosts.get(session.hostId);
-    if (host?.capabilities?.terminal !== true) {
-      refuse("This session's host does not run terminal sessions");
+    if (!host) {
+      refuse("Session host not found", "session_unavailable");
+      return;
+    }
+    if (host.revokedAt) {
+      refuse(`Host ${host.name} was revoked`, "forbidden");
+      return;
+    }
+    if (host.capabilities?.terminal !== true) {
+      refuse("This session's host does not run terminal sessions", "unsupported");
       return;
     }
     if (!this.hostHub.isConnected(host.id)) {
-      refuse(`Host ${host.name} is not connected`);
+      refuse(`Host ${host.name} is not connected`, "host_unreachable");
       return;
     }
     const streamId = newId("trm");
@@ -99,7 +110,7 @@ export class TerminalHub {
       })
     ) {
       this.streams.delete(streamId);
-      refuse(`Host ${host.name} is not connected`);
+      refuse(`Host ${host.name} is not connected`, "host_unreachable");
       return;
     }
     if (status) this.sendStatus(stream);
@@ -143,7 +154,7 @@ export class TerminalHub {
     for (const [id, s] of this.streams) {
       if (s.hostId !== hostId) continue;
       this.streams.delete(id);
-      this.sendTo(s.socket, { t: "closed", reason: "Host disconnected" });
+      this.sendTo(s.socket, { t: "closed", reason: "Host disconnected", code: "host_unreachable" });
       s.socket.close(1000, "closed");
     }
   }

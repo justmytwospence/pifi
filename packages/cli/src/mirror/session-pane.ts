@@ -2,6 +2,7 @@ import type { Session } from "@pifi/protocol";
 import { ApiRequestError, type runRawTerminal } from "@pifi/terminal";
 import type { ConnectionFlags } from "../config.js";
 import { type Ctx, connect } from "../context.js";
+import { recoverSession } from "./recover-session.js";
 
 const LIVE = new Set(["starting", "idle", "running", "waiting_input"]);
 
@@ -17,7 +18,7 @@ export interface PaneHooks {
 
 export interface SessionPaneDeps {
   runRaw: typeof runRawTerminal;
-  readKey: () => Promise<string>;
+  readKey: (signal?: AbortSignal) => Promise<string>;
 }
 
 /**
@@ -45,13 +46,27 @@ export async function runSessionPane(
     }
   };
 
+  // Keep the pane claimed while detached. Returning to a shell would let the mirror
+  // restart its own tab, and closing the tab can archive the session.
+  const detachedMenu = (title = "session") =>
+    menu(`Detached from ${title}. Enter: reattach   q: close ${noun} (archives it)`);
+
   let announced = false;
-  for (;;) {
-    let session: Session | null = null;
-    try {
-      session = await api.get<Session>(`/api/sessions/${encodeURIComponent(sessionId)}`);
-    } catch (err) {
-      if (!(err instanceof ApiRequestError && err.code === "not_found")) {
+  try {
+    for (;;) {
+      let session: Session | null;
+      try {
+        session = await recoverSession(
+          (signal) =>
+            api.get<Session>(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal }),
+          deps.readKey,
+          ctx.err,
+        );
+      } catch (err) {
+        if (err instanceof ApiRequestError && err.code === "not_found") {
+          ctx.err("This session was archived.");
+          break;
+        }
         if (
           (await menu(`${(err as Error).message}. Enter: retry   q: close ${noun}`)) === "close"
         ) {
@@ -59,50 +74,72 @@ export async function runSessionPane(
         }
         continue;
       }
-    }
-    if (!session || session.archivedAt !== null) {
-      ctx.err("This session was archived.");
-      break;
-    }
-    if (session.runtime === "starting") {
-      // Wait until the host says whether it is a terminal session.
-      if (!announced) ctx.err(`Starting ${session.title}…`);
-      announced = true;
-      await new Promise((r) => setTimeout(r, 500));
-      continue;
-    }
-    if (!LIVE.has(session.runtime)) {
-      const choice = await menu(
-        `${session.title} is ${session.runtime}. Enter: resume   q: close ${noun} (archives it)`,
-      );
-      if (choice === "close") break;
-      try {
-        await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/resume`);
-      } catch (err) {
-        ctx.err(`Could not resume: ${(err as Error).message}`);
+      if (!session) {
+        if ((await detachedMenu()) === "close") break;
+        continue;
       }
-      continue;
+      if (session.archivedAt !== null) {
+        ctx.err("This session was archived.");
+        break;
+      }
+      if (session.runtime === "starting") {
+        // Wait until the host says whether it is a terminal session.
+        if (!announced) ctx.err(`Starting ${session.title}…`);
+        announced = true;
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
+      if (!LIVE.has(session.runtime)) {
+        const choice = await menu(
+          `${session.title} is ${session.runtime}. Enter: resume   q: close ${noun} (archives it)`,
+        );
+        if (choice === "close") break;
+        try {
+          await api.post(`/api/sessions/${encodeURIComponent(sessionId)}/resume`);
+        } catch (err) {
+          ctx.err(`Could not resume: ${(err as Error).message}`);
+        }
+        continue;
+      }
+      if (!session.terminal) {
+        // Headless (RPC) sessions have no Pi terminal; the mirror closes their containers.
+        const choice = await menu(
+          `This session runs without a terminal. Open it in the web app: ${conn.url}/code/${sessionId}\nEnter: retry   q: close ${noun}`,
+        );
+        if (choice === "close") break;
+        continue;
+      }
+      const r = await deps.runRaw({
+        coordinatorUrl: conn.url,
+        credential: conn.credential,
+        sessionId,
+      });
+      if (r.reason === "closed") {
+        let current: Session | null;
+        try {
+          current = await recoverSession(
+            (signal) =>
+              api.get<Session>(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal }),
+            deps.readKey,
+            ctx.err,
+          );
+        } catch (err) {
+          if (err instanceof ApiRequestError && err.code === "not_found") break;
+          throw err;
+        }
+        if (!current) {
+          if ((await detachedMenu(session.title)) === "close") break;
+          continue;
+        }
+        if (current.archivedAt !== null) break;
+        if (!LIVE.has(current.runtime)) continue;
+        if ((await menu(`${r.message}. Enter: retry   q: close ${noun}`)) === "close") break;
+        continue;
+      }
+      if ((await detachedMenu(session.title)) === "close") break;
     }
-    if (!session.terminal) {
-      // Headless (RPC) sessions have no Pi terminal; the mirror closes their containers.
-      const choice = await menu(
-        `This session runs without a terminal. Open it in the web app: ${conn.url}/code/${sessionId}\nEnter: retry   q: close ${noun}`,
-      );
-      if (choice === "close") break;
-      continue;
-    }
-    const r = await deps.runRaw({
-      coordinatorUrl: conn.url,
-      credential: conn.credential,
-      sessionId,
-    });
-    if (r.reason === "closed") ctx.err(r.message);
-    const choice = await menu(
-      `Detached from ${session.title}. Enter: reattach   q: close ${noun} (archives it)`,
-    );
-    if (choice === "close") break;
+  } finally {
+    await hooks.release();
   }
-
-  await hooks.release();
   await hooks.closeContainer();
 }
