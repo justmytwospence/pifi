@@ -122,6 +122,43 @@ test.describe("Sessions navigator header", () => {
     );
   });
 
+  test("project cards retain the selected session when folded", async ({ page, state }, info) => {
+    test.skip(viewportOf(info) !== "desktop", "desktop only");
+    await page.goto(`/code/${state.sessions.long}`);
+    const nav = page.getByTestId("navigator");
+    const open = nav.locator('[data-testid="session-row"][aria-current="page"]');
+    await expect(open).toBeVisible();
+
+    const statusGroup = nav
+      .getByTestId("session-group")
+      .filter({ has: page.locator('[data-testid="session-row"][aria-current="page"]') });
+    const backgroundColor = async (locator: typeof statusGroup) =>
+      locator.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const statusBackground = await backgroundColor(statusGroup);
+    expect(statusBackground === "transparent" || statusBackground === "rgba(0, 0, 0, 0)").toBe(
+      true,
+    );
+
+    await chooseGroup(page, /^Project\b/);
+    const projectGroup = nav
+      .getByTestId("session-group")
+      .filter({ has: page.locator('[data-testid="session-row"][aria-current="page"]') });
+    await expect(projectGroup).toBeVisible();
+    await expect.poll(() => backgroundColor(projectGroup)).not.toBe(statusBackground);
+    const radius = await projectGroup.evaluate((el) => getComputedStyle(el).borderRadius);
+    expect(parseFloat(radius)).toBeGreaterThan(0);
+    const selectedBackground = await open.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(selectedBackground).not.toBe("transparent");
+    expect(selectedBackground).not.toBe(statusBackground);
+
+    await projectGroup.getByRole("button", { name: /^Collapse / }).click();
+    await expect(open).toBeVisible();
+    await expect(projectGroup.getByTestId("session-row")).toHaveCount(1);
+    await projectGroup.getByRole("button", { name: /^Expand / }).click();
+    await expect(projectGroup.getByRole("button", { name: /^Collapse / })).toBeVisible();
+    await expect(projectGroup.getByRole("button", { name: "New session" })).toBeVisible();
+  });
+
   test("quiet filter rows above the first session; one action clears every filter", async ({
     page,
     api,
@@ -337,6 +374,8 @@ test.describe("Sessions navigator header", () => {
           }
         : value,
     );
+    // Comfortable density can add a terminal-only details line; compare like-for-like rows.
+    await densityPrefs(page, { density: "standard", densityFit: false });
     await page.goto(phone ? "/code" : `/code/${first.session.id}`);
     const nav = page.getByTestId("navigator");
     const row = nav.getByTestId("session-row").filter({ hasText: title });

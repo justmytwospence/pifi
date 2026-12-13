@@ -96,6 +96,60 @@ test.describe("desktop coding view", () => {
     }
   });
 
+  test("desktop panes separate and composer controls share the frame", async ({
+    page,
+    state,
+  }, info) => {
+    await page.goto(`/code/${state.sessions.long}`);
+    await expect(page.getByTestId("conversation")).toBeVisible();
+    const navigator = page.getByTestId("navigator");
+    const conversation = page.getByTestId("conversation");
+    const inspector = page.getByTestId("inspector");
+    if (viewportOf(info) === "desktop") {
+      const navBox = await navigator.boundingBox();
+      const convBox = await conversation.locator("..").boundingBox();
+      const inspBox = await inspector.locator("..").boundingBox();
+      expect(navBox).not.toBeNull();
+      expect(convBox).not.toBeNull();
+      expect(inspBox).not.toBeNull();
+      expect(Math.round(convBox!.x - navBox!.x - navBox!.width)).toBe(6);
+      expect(Math.round(inspBox!.x - convBox!.x - convBox!.width)).toBe(6);
+      expect(Math.abs(navBox!.y - convBox!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(convBox!.y - inspBox!.y)).toBeLessThanOrEqual(1);
+    }
+
+    const card = page.getByTestId("composer-card");
+    const footer = page.getByTestId("status-footer");
+    await expect(card).toBeVisible();
+    await expect(footer).toHaveCount(1);
+    if (viewportOf(info) === "desktop") {
+      await expect(card.getByTestId("status-footer")).toBeVisible();
+      expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    } else {
+      await expect(card.getByTestId("status-footer")).toHaveCount(0);
+      await expect(footer).toBeVisible();
+    }
+    const context = page.getByTestId("composer").getByRole("button", { name: /^Context/ });
+    await expect(context).toBeVisible();
+    await context.click();
+    await expect(page.getByRole("heading", { name: "Context" })).toBeVisible();
+
+    if (viewportOf(info) === "desktop") {
+      await page.setViewportSize({ width: 1200, height: 900 });
+      for (const name of ["Resize navigator", "Resize inspector"]) {
+        const separator = page.getByRole("separator", { name });
+        await separator.focus();
+        await page.keyboard.press("End");
+      }
+      await expect.poll(() => width(page, "conversation")).toBeGreaterThanOrEqual(420);
+      expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    } else {
+      await expect(footer).toBeVisible();
+      await expect(card.getByTestId("status-footer")).toHaveCount(0);
+      await expect(page.getByRole("separator", { name: "Resize inspector" })).toHaveCount(0);
+    }
+  });
+
   test("the inspector collapses", async ({ page, state }, info) => {
     await page.goto(`/code/${state.sessions.long}`);
     await expect(page.getByTestId("conversation")).toBeVisible();

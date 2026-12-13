@@ -29,7 +29,7 @@ import {
 import { Link, useNavigate } from "react-router";
 import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { BACK_STATE } from "../../app/useBackTo";
-import { useShortViewport } from "../../app/useBreakpoint";
+import { useBreakpoint, useShortViewport } from "../../app/useBreakpoint";
 import { ActionSheet } from "../../components/ui/ActionSheet";
 import { Button } from "../../components/ui/Button";
 import { ChipTabs } from "../../components/ui/ChipTabs";
@@ -163,6 +163,7 @@ export function Navigator({
   // A phone on its side keeps the search behind a button and the filters on one row, as a phone
   // does, so the list keeps the height.
   const short = useShortViewport();
+  const breakpoint = useBreakpoint();
   const tuckSearch = screen || short;
   const defaults = defaultPrefs();
   const [stored, storePrefs] = useFilter<NavPrefs>(screen ? "sessionList" : "navigator", defaults);
@@ -412,6 +413,7 @@ export function Navigator({
   }>({ id: "", open: false, intent: "sheet", n: 0 });
   const rowProps = {
     selectedId,
+    framed: !screen && !short && breakpoint === "desktop",
     now: new Date(),
     scopeName,
     outsideLabel,
@@ -919,6 +921,7 @@ function RunLocationDialog({
 
 interface RowProps {
   selectedId: string | null;
+  framed: boolean;
   now: Date;
   scopeName: string | null;
   /** The marker on the open session's row when a filter excludes it. */
@@ -973,11 +976,22 @@ function SessionGroup({
   const headingId = useId();
   const listId = useId();
   const count = section.rows.filter((row) => !row.outside).length;
+  const projectCard = rowProps.framed && groupBy === "project";
   return (
-    <section data-testid="session-group" aria-labelledby={headingId} className="min-w-0">
+    <section
+      data-testid="session-group"
+      aria-labelledby={headingId}
+      className={cn(
+        "min-w-0",
+        projectCard && "rounded-lg bg-surface-2/45 ring-1 ring-border ring-inset",
+      )}
+    >
       <div
         data-flip-id={`group:${section.key}`}
-        className="flex min-w-0 items-center gap-1.5 px-2 pt-2 pb-0.5"
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 px-2",
+          projectCard ? "py-1" : "pt-2 pb-0.5",
+        )}
       >
         <button
           type="button"
@@ -1052,7 +1066,14 @@ function SessionGroup({
           />
         )}
       </div>
-      <ul id={listId} aria-labelledby={headingId} className="mt-1 flex min-w-0 flex-col gap-0.5">
+      <ul
+        id={listId}
+        aria-labelledby={headingId}
+        className={cn(
+          "flex min-w-0 flex-col gap-0.5",
+          projectCard ? "pr-1 pb-1 pl-2 empty:hidden" : "mt-1",
+        )}
+      >
         {(collapsed
           ? section.rows.filter((r) => r.session.id === rowProps.selectedId)
           : section.rows
@@ -1349,7 +1370,9 @@ function SessionRow({
         aria-current={selected ? "page" : undefined}
         className={cn(
           "flex min-h-[52px] min-w-0 items-start gap-3 rounded-lg px-2 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1",
-          selected ? "bg-surface shadow-xs ring-1 ring-border" : "hover:bg-surface-2/70",
+          selected && rowProps.framed && "bg-accent-tint ring-1 ring-accent/35 ring-inset",
+          selected && !rowProps.framed && "bg-surface shadow-xs ring-1 ring-border",
+          !selected && "hover:bg-surface-2/70",
           swipeable && cn(LONG_PRESS_CLASS, "pifi-press-row"),
         )}
       >

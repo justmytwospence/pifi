@@ -520,12 +520,14 @@ export function ContextRing({
   enabled,
   mobile,
   showPercent = false,
+  bar = false,
 }: {
   session: Session;
   enabled: boolean;
   mobile: boolean;
   /** Show the percentage beside the ring (Status Footer). */
   showPercent?: boolean;
+  bar?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const meter = contextMeter(session);
@@ -567,6 +569,13 @@ export function ContextRing({
     >
       {session.compacting ? (
         <Spinner className="size-4" />
+      ) : bar && meter.percent !== null ? (
+        <span aria-hidden className="h-1 w-10 rounded-full bg-border">
+          <span
+            className={cn("block h-full rounded-full bg-current", tone)}
+            style={{ width: `${pct}%` }}
+          />
+        </span>
       ) : (
         <svg viewBox="0 0 20 20" aria-hidden className={cn("size-4 shrink-0 -rotate-90", tone)}>
           <circle

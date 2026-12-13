@@ -115,9 +115,12 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
   );
 
   const showInspector = !compact && !collapsed && !!ctx;
+  const framed = !compact && !short;
+  const split = framed && showInspector && !maximized;
   const navMax = compact ? COMPACT_NAVIGATOR_MAX : PANE_LIMITS.navigator.max;
   const fit = fitPanes(
-    width,
+    // The right margin and the conversation border sit outside its content width.
+    framed ? width - 10 : width,
     Math.min(paneSizes.navigator, navMax),
     showInspector ? paneSizes.inspector : null,
   );
@@ -139,7 +142,11 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         onBrowseRepository={(pid) =>
           setNewFor({ projectId: pid, mode: "issue", browseRepository: true })
         }
-        className={cn("shrink-0", maximized && "hidden")}
+        className={cn(
+          "shrink-0",
+          framed && "pifi-canvas my-2 overflow-hidden rounded-xl border border-border shadow-xs",
+          maximized && "hidden",
+        )}
         style={{ width: fit.nav }}
       />
       <Splitter
@@ -150,10 +157,13 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         max={navMax}
         onChange={(px) => setPaneSize("navigator", px)}
         onReset={() => setPaneSize("navigator", PANE_LIMITS.navigator.default)}
-        className={cn("-ml-1.5", maximized && "hidden")}
+        className={cn(!framed && "-ml-1.5", maximized && "hidden")}
       />
       <div
-        className="pifi-canvas relative my-2 mr-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border shadow-xs short:mt-1.5 short:mb-[max(0.375rem,calc(var(--safe-bottom)-0.375rem))]"
+        className={cn(
+          "relative my-2 mr-2 min-h-0 min-w-0 flex-1 overflow-hidden short:mt-1.5 short:mb-[max(0.375rem,calc(var(--safe-bottom)-0.375rem))]",
+          !split && "pifi-canvas rounded-xl border border-border shadow-xs",
+        )}
         style={{
           minWidth:
             compact && short
@@ -170,6 +180,7 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
             compact={compact}
             maximized={maximized}
             showInspector={showInspector}
+            split={split}
             inspectorWidth={fit.insp}
             setInspectorWidth={(px) => setPaneSize("inspector", px)}
             setCollapsed={(c) => setPref("inspectorCollapsed", c)}
@@ -205,6 +216,7 @@ function SessionPanes({
   compact,
   maximized,
   showInspector,
+  split,
   inspectorWidth,
   setInspectorWidth,
   setCollapsed,
@@ -217,6 +229,7 @@ function SessionPanes({
   compact: boolean;
   maximized: boolean;
   showInspector: boolean;
+  split: boolean;
   inspectorWidth: number | null;
   setInspectorWidth: (px: number) => void;
   setCollapsed: (c: boolean) => void;
@@ -307,7 +320,12 @@ function SessionPanes({
   return (
     <CodeContext.Provider value={codeCtx}>
       <div className="absolute inset-0 flex min-w-0">
-        <div className="min-h-0 min-w-0 flex-1">
+        <div
+          className={cn(
+            "min-h-0 min-w-0 flex-1",
+            split && "pifi-canvas overflow-hidden rounded-xl border border-border shadow-xs",
+          )}
+        >
           <Conversation
             ctx={ctx}
             actions={actions}
@@ -320,15 +338,20 @@ function SessionPanes({
             <Splitter
               label="Resize inspector"
               pane="after"
+              quiet={split}
               value={inspectorWidth}
               min={PANE_LIMITS.inspector.min}
               max={PANE_LIMITS.inspector.max}
               onChange={setInspectorWidth}
               onReset={() => setInspectorWidth(PANE_LIMITS.inspector.default)}
-              className={cn("-mr-1.5", maximized && "hidden")}
+              className={cn(!split && "-mr-1.5", maximized && "hidden")}
             />
             <div
-              className={cn("min-h-0 shrink-0 border-l border-border", maximized && "hidden")}
+              className={cn(
+                "min-h-0 shrink-0 border-border",
+                split ? "pifi-canvas overflow-hidden rounded-xl border shadow-xs" : "border-l",
+                maximized && "hidden",
+              )}
               style={{ width: inspectorWidth }}
             >
               <Inspector

@@ -19,7 +19,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { useHideBottomNav } from "../../app/chrome";
-import { useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
+import { useBreakpoint, useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
 import { useTypingInComposer } from "../../app/useComposing";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
@@ -227,6 +227,8 @@ export function Composer({
   // is up for this box it leaves room for only a few lines, so the rows around the box step aside
   // for them (not for a search inside one of their popovers, which would lose its focus).
   const short = useShortViewport();
+  const breakpoint = useBreakpoint();
+  const integrated = !mobile && !short && breakpoint === "desktop";
   const typing = useTypingInComposer();
   const tuck = short && typing;
   const vimPref = usePrefs((s) => s.vimEditing);
@@ -885,6 +887,50 @@ export function Composer({
     textRef.current?.focus();
   };
 
+  const desktopFooter = (
+    <div
+      data-testid="status-footer"
+      className={cn(
+        "flex min-w-0 shrink-0 flex-col gap-0.5",
+        integrated ? "mx-2 border-t border-border/60 py-1" : "px-0.5",
+        tuck && "hidden",
+      )}
+    >
+      {
+        // A phone on its side keeps it to one row that scrolls sideways; its popovers are
+        // fixed to the viewport there (Popover), so the scroller does not clip them.
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 short:flex-nowrap short:overflow-x-auto short:overscroll-x-contain short:[scrollbar-width:none] short:*:shrink-0">
+          {pills ? (
+            <div
+              data-testid="session-controls"
+              className="inline-flex max-w-full min-w-0 items-center gap-1"
+            >
+              {pills}
+            </div>
+          ) : (
+            <span
+              className="min-w-0 truncate px-1 text-xs text-muted"
+              title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
+            >
+              {modelSummary(session)}
+            </span>
+          )}
+          {controls && session.model && (
+            <ContextRing
+              session={session}
+              enabled={controls}
+              mobile={mobile}
+              showPercent
+              bar={integrated}
+            />
+          )}
+          <McpChip ctx={ctx} />
+          <PlaceChips ctx={ctx} className="ml-auto" changed={changed} />
+        </div>
+      }
+    </div>
+  );
+
   return (
     <section
       data-testid="composer"
@@ -1503,6 +1549,7 @@ export function Composer({
                 )}
               </div>
             </div>
+            {integrated && desktopFooter}
           </div>
 
           {/* Desktop always has this line: it also says which project and branch Pi works in. */}
@@ -1543,42 +1590,7 @@ export function Composer({
                 <span aria-hidden className="w-4 shrink-0" />
               </div>
             ) : (
-              <div
-                data-testid="status-footer"
-                className={cn("flex min-w-0 shrink-0 flex-col gap-0.5 px-0.5", tuck && "hidden")}
-              >
-                {
-                  // A phone on its side keeps it to one row that scrolls sideways; its popovers are
-                  // fixed to the viewport there (Popover), so the scroller does not clip them.
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 short:flex-nowrap short:overflow-x-auto short:overscroll-x-contain short:[scrollbar-width:none] short:*:shrink-0">
-                    {pills ? (
-                      <div
-                        data-testid="session-controls"
-                        className="inline-flex max-w-full min-w-0 items-center gap-1"
-                      >
-                        {pills}
-                      </div>
-                    ) : (
-                      <span
-                        className="min-w-0 truncate px-1 text-xs text-muted"
-                        title="Profile, model and effort come from the session's Pi profile (Settings › Profiles). They apply when a session starts."
-                      >
-                        {modelSummary(session)}
-                      </span>
-                    )}
-                    {controls && session.model && (
-                      <ContextRing
-                        session={session}
-                        enabled={controls}
-                        mobile={mobile}
-                        showPercent
-                      />
-                    )}
-                    <McpChip ctx={ctx} />
-                    <PlaceChips ctx={ctx} className="ml-auto" changed={changed} />
-                  </div>
-                }
-              </div>
+              !integrated && desktopFooter
             ))}
           {dictation.listening && (
             <span className="sr-only" role="status">
