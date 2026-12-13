@@ -328,6 +328,16 @@ html[data-density="comfortable"] {
     }
   }
 
+  /* Dense transcript summaries only; other touch targets keep their full size. */
+  @media (pointer: coarse) and (width < 768px) {
+    html[data-density="compact"] .pifi-activity-target {
+      min-height: 32px;
+    }
+    html[data-density="standard"] .pifi-activity-target {
+      min-height: 38px;
+    }
+  }
+
   /* Markdown body produced by react-markdown: serif reading text, sans headings. */
   .pifi-prose {
     min-width: 0;

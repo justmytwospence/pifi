@@ -418,6 +418,29 @@ test.describe("mobile coding view", () => {
     await expect(work).not.toHaveAttribute("open", "");
   });
 
+  test("phone density tightens folded activity but not the composer", async ({ page, state }) => {
+    await page.goto(`/code/${state.sessions.long}`);
+    const work = page
+      .getByTestId("transcript")
+      .getByTestId("work-row")
+      .first()
+      .locator("> summary");
+    const add = page.getByTestId("composer").getByRole("button", { name: "Add", exact: true });
+    const sizes = [
+      ["compact", "32px"],
+      ["standard", "38px"],
+      ["comfortable", "44px"],
+    ] as const;
+    await expect(work).toBeVisible();
+    for (const [density, height] of sizes) {
+      await page
+        .locator("html")
+        .evaluate((el, value) => el.setAttribute("data-density", value), density);
+      await expect(work).toHaveCSS("min-height", height);
+      await expect(add).toHaveCSS("min-height", "44px");
+    }
+  });
+
   test("bottom nav hides while composing with the keyboard", async ({ page, state }) => {
     // Any text field: the visual viewport shrinking under focus hides the nav.
     await page.goto("/tasks");
