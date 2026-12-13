@@ -1,8 +1,10 @@
 import { ArrowDown, ChevronDown, ChevronUp } from "lucide-react";
 import {
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -22,6 +24,7 @@ import {
   buildTimeline,
   countAfter,
   entrySpacing,
+  type FoldedEntry,
   foldTimeline,
   interactionDomId,
   isBusy,
@@ -30,7 +33,20 @@ import {
   workingSince,
 } from "./model";
 import { ReplySelectionMenu } from "./ReplySelection";
-import { StartingCard, TimelineRow, WorkingRow, WorkRow } from "./TranscriptItems";
+import {
+  ExpandedOutputContext,
+  StartingCard,
+  TimelineRow,
+  WorkingRow,
+  WorkRow,
+} from "./TranscriptItems";
+
+function visibleKey(entries: FoldedEntry[], key: string): string | undefined {
+  return entries.find(
+    (entry) =>
+      entry.key === key || (entry.type === "work" && entry.entries.some((e) => e.key === key)),
+  )?.key;
+}
 
 /**
  * Center `target` inside `container` by scrolling only the container
@@ -82,6 +98,9 @@ export interface TranscriptProps {
   hidden?: boolean;
   /** Height of the composer lying over the transcript's end; the last row clears it. */
   bottomInset?: number;
+  expandedOutput?: boolean;
+  /** Capture the reading position before the session menu changes the output layout. */
+  beforeOutputToggle?: Ref<() => void>;
 }
 
 /**
@@ -102,6 +121,8 @@ export function Transcript({
   jumpToEntry,
   hidden,
   bottomInset = 0,
+  expandedOutput = false,
+  beforeOutputToggle,
 }: TranscriptProps) {
   const t = useTranscript(sessionId);
   const streams = useStreams(sessionId);
@@ -111,7 +132,8 @@ export function Transcript({
   const conn = useSyncStore((s) => s.connection.state);
   const loadOlder = useSyncStore((s) => s.loadOlderTranscript);
   const loadTranscript = useSyncStore((s) => s.loadTranscript);
-  const level = usePrefs((s) => s.transcriptDetail);
+  const preferredLevel = usePrefs((s) => s.transcriptDetail);
+  const level = expandedOutput ? "detailed" : preferredLevel;
   const density = useDensity();
   const busy = session ? isBusy(session) : false;
   const interactions = useSyncStore((s) => s.interactions);
@@ -164,6 +186,39 @@ export function Transcript({
 
   const lastKey = entries.length ? entries[entries.length - 1]!.key : null;
   const firstKey = entries.length ? entries[0]!.key : null;
+  const outputSnapshot = useRef<{
+    expanded: boolean;
+    preceding: string[];
+    offset: number;
+    baseline: string | null;
+  } | null>(null);
+  useImperativeHandle(
+    beforeOutputToggle,
+    () => () => {
+      outputSnapshot.current = null;
+      const el = scrollRef.current;
+      if (!el?.clientHeight || atBottomRef.current) return;
+      const top = el.getBoundingClientRect().top;
+      const rows = [...el.querySelectorAll<HTMLElement>("[data-transcript-entry]")];
+      let i = rows.findIndex((row) => row.getBoundingClientRect().bottom > top);
+      if (i === -1) i = rows.length - 1;
+      const row = rows[i];
+      if (!row) return;
+      const baseline = entries.find((entry) => entry.key === baselineKey);
+      outputSnapshot.current = {
+        expanded: expandedOutput,
+        preceding: entries
+          .slice(0, i + 1)
+          .reverse()
+          .map((entry) =>
+            entry.type === "work" ? (entry.entries[0]?.key ?? entry.key) : entry.key,
+          ),
+        offset: row.getBoundingClientRect().top - top,
+        baseline: baseline?.type === "work" ? (baseline.entries.at(-1)?.key ?? null) : baselineKey,
+      };
+    },
+    [entries, expandedOutput, baselineKey],
+  );
   const streamSize = streams.reduce(
     (n, s) => n + s.text.length + s.thinking.length + s.toolArgs.length + s.toolOutput.length,
     0,
@@ -208,12 +263,34 @@ export function Transcript({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const snapshot = outputSnapshot.current;
+    const toggled = snapshot && snapshot.expanded !== expandedOutput;
+    if (toggled) {
+      outputSnapshot.current = null;
+      if (snapshot.baseline !== null) {
+        setBaselineKey(visibleKey(entries, snapshot.baseline) ?? snapshot.baseline);
+      }
+    }
     if (prependHeight.current !== null) {
       const delta = el.scrollHeight - prependHeight.current;
       prependHeight.current = null;
       if (!atBottomRef.current && delta > 0) {
         el.scrollTop += delta;
         return;
+      }
+    }
+    if (toggled && !atBottomRef.current) {
+      let key: string | undefined;
+      for (const preceding of snapshot.preceding) {
+        key = visibleKey(entries, preceding);
+        if (key) break;
+      }
+      const row =
+        key && el.querySelector<HTMLElement>(`[data-transcript-entry="${CSS.escape(key)}"]`);
+      if (row) {
+        el.scrollTop +=
+          row.getBoundingClientRect().top - el.getBoundingClientRect().top - snapshot.offset;
+        savedTop.current = el.scrollTop;
       }
     }
     if (atBottomRef.current) {
@@ -226,7 +303,7 @@ export function Transcript({
       if (doc) el.scrollTop = Math.max(0, doc.offsetTop - 8);
       else el.scrollTop = el.scrollHeight;
     }
-  }, [entries.length, lastKey, firstKey, streamSize, t.loaded, working]);
+  }, [entries.length, lastKey, firstKey, streamSize, t.loaded, working, expandedOutput]);
 
   // Keep the bottom in view when the scroller changes height (the dock appears, the phone keyboard
   // opens). A plan awaiting approval shows its start, not its end.
@@ -511,45 +588,47 @@ export function Transcript({
                 No messages yet. Write a prompt below to start.
               </p>
             ) : (
-              <div className="flex w-full min-w-0 flex-col">
-                {entries.map((entry, i) => (
-                  <div
-                    key={entry.key}
-                    data-transcript-entry={entry.key}
-                    tabIndex={-1}
-                    className={cn(
-                      ROW,
-                      SPACING[density][entrySpacing(entries[i - 1] ?? null, entry)],
-                      "rounded-lg outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-                    )}
-                  >
-                    {entry.type === "work" ? (
-                      <WorkRow
-                        entries={entry.entries}
-                        summary={entry.summary}
-                        live={entry.live}
-                        startAt={entry.startAt}
-                        sessionId={sessionId}
-                        interactionReadOnly={interactionReadOnly}
-                        highlightInteractionId={highlight}
-                      />
-                    ) : (
-                      <TimelineRow
-                        entry={entry}
-                        sessionId={sessionId}
-                        interactionReadOnly={interactionReadOnly}
-                        highlightInteractionId={highlight}
-                        highlightItemId={highlightItemId}
-                      />
-                    )}
-                  </div>
-                ))}
-                {working && (
-                  <div className={cn(ROW, entries.length > 0 && "mt-3")}>
-                    <WorkingRow since={workingSince(entries)} />
-                  </div>
-                )}
-              </div>
+              <ExpandedOutputContext.Provider value={expandedOutput}>
+                <div className="flex w-full min-w-0 flex-col">
+                  {entries.map((entry, i) => (
+                    <div
+                      key={entry.key}
+                      data-transcript-entry={entry.key}
+                      tabIndex={-1}
+                      className={cn(
+                        ROW,
+                        SPACING[density][entrySpacing(entries[i - 1] ?? null, entry)],
+                        "rounded-lg outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+                      )}
+                    >
+                      {entry.type === "work" ? (
+                        <WorkRow
+                          entries={entry.entries}
+                          summary={entry.summary}
+                          live={entry.live}
+                          startAt={entry.startAt}
+                          sessionId={sessionId}
+                          interactionReadOnly={interactionReadOnly}
+                          highlightInteractionId={highlight}
+                        />
+                      ) : (
+                        <TimelineRow
+                          entry={entry}
+                          sessionId={sessionId}
+                          interactionReadOnly={interactionReadOnly}
+                          highlightInteractionId={highlight}
+                          highlightItemId={highlightItemId}
+                        />
+                      )}
+                    </div>
+                  ))}
+                  {working && (
+                    <div className={cn(ROW, entries.length > 0 && "mt-3")}>
+                      <WorkingRow since={workingSince(entries)} />
+                    </div>
+                  )}
+                </div>
+              </ExpandedOutputContext.Provider>
             )}
             {starting && (
               <div className={ROW}>

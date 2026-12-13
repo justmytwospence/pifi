@@ -116,6 +116,20 @@ function useTreeControls(ctx: SessionContext) {
   return { treeOpen, setTreeOpen, jumpToEntry, canRewind, onPick, onJump };
 }
 
+function useOutputMenu() {
+  const [expanded, setExpanded] = useState(false);
+  const beforeToggle = useRef<(() => void) | null>(null);
+  const item: MenuItem = {
+    id: "toggle-output",
+    label: expanded ? "Collapse output" : "Expand output",
+    onSelect: () => {
+      beforeToggle.current?.();
+      setExpanded((v) => !v);
+    },
+  };
+  return [expanded, item, beforeToggle] as const;
+}
+
 /** Desktop/compact conversation pane: header, banners, transcript and composer. */
 export function Conversation({
   ctx,
@@ -133,6 +147,7 @@ export function Conversation({
   header?: ReactNode;
 }) {
   const d = useComposerDraft(ctx.session.id);
+  const [expandedOutput, outputItem, beforeOutputToggle] = useOutputMenu();
   const docs = useSessionDocuments(ctx.session.id);
   const viewing = docs.active !== null;
   const closeDoc = useDocuments((s) => s.close);
@@ -255,6 +270,7 @@ export function Conversation({
             ctx={ctx}
             actions={actions}
             surface={terminalOk ? { value: surface, onChange: setSurface } : null}
+            outputItem={outputItem}
             onOpenTree={ctx.session.nativeHandle ? () => tree.setTreeOpen(true) : undefined}
           />
         )}
@@ -270,6 +286,8 @@ export function Conversation({
         >
           <Transcript
             sessionId={ctx.session.id}
+            expandedOutput={expandedOutput}
+            beforeOutputToggle={beforeOutputToggle}
             onQuote={d.onQuote}
             onComment={d.onComment}
             interactionReadOnly={interactionReadOnly(ctx)}
@@ -399,6 +417,7 @@ export function MobileSession({
   };
   const [headerRef, headerHeight] = useElementHeight<HTMLDivElement>();
   const d = useComposerDraft(session.id);
+  const [expandedOutput, outputItem, beforeOutputToggle] = useOutputMenu();
   const tree = useTreeControls(ctx);
   useSubagentRefresh(session);
   useHideBottomNav(true); // Back replaces the bottom navigation here.
@@ -492,6 +511,7 @@ export function MobileSession({
           },
         ]
       : []),
+    outputItem,
     ...(actions.canStop
       ? [
           {
@@ -626,6 +646,8 @@ export function MobileSession({
             >
               <Transcript
                 sessionId={session.id}
+                expandedOutput={expandedOutput}
+                beforeOutputToggle={beforeOutputToggle}
                 onQuote={d.onQuote}
                 onComment={d.onComment}
                 interactionReadOnly={interactionReadOnly(ctx)}

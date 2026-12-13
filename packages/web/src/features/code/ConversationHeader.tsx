@@ -186,12 +186,14 @@ export function ConversationHeader({
   ctx,
   actions,
   surface,
+  outputItem,
   onOpenTree,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
   /** Chat/Terminal switch, shown when the session has a terminal. */
   surface?: { value: Surface; onChange: (v: Surface) => void } | null;
+  outputItem: MenuItem;
   onOpenTree?: () => void;
 }) {
   const { session, task } = ctx;
@@ -212,6 +214,7 @@ export function ConversationHeader({
           },
         ]
       : []),
+    ...(surface?.value === "terminal" ? [] : [outputItem]),
     // The composer has the Stop button; this one also works in the Terminal surface.
     ...(actions.canStop
       ? [

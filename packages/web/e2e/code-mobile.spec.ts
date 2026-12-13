@@ -137,6 +137,9 @@ test.describe("mobile coding view", () => {
       return range.getClientRects().length;
     };
     expect(await titleButton.evaluate(lineCount)).toBeGreaterThanOrEqual(2);
+    await page.setViewportSize({ width: 360, height: 740 });
+    expect(await titleButton.evaluate(lineCount)).toBeGreaterThanOrEqual(2);
+    await expect(page.getByRole("button", { name: "More actions" })).toBeInViewport();
     await titleButton.tap();
     const infoSheet = page.getByRole("dialog", { name: "Session details" });
     await expect(infoSheet).toContainText(title);
@@ -397,6 +400,22 @@ test.describe("mobile coding view", () => {
     await expect(sheet.locator("pre").filter({ hasText: /^tool-rows-out/ })).toBeVisible();
     await sheet.getByRole("button", { name: "Close" }).tap();
     await expect(sheet).toHaveCount(0);
+
+    const changeOutput = async (name: string) => {
+      await page.getByRole("button", { name: "More actions" }).tap();
+      await page.getByRole("menuitem", { name, exact: true }).tap();
+    };
+    await work.locator("> summary").tap();
+    await changeOutput("Expand output");
+    const inline = page.getByTestId("transcript").getByTestId("tool-row").first();
+    await expect(work).toHaveCount(0);
+    await expect(inline.locator("pre").filter({ hasText: /^tool-rows-out/ })).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+    await inline.getByRole("button").first().tap();
+    await expect(inline.locator("pre")).toHaveCount(0);
+    await changeOutput("Collapse output");
+    await expect(work.locator("> summary")).toBeVisible();
+    await expect(work).not.toHaveAttribute("open", "");
   });
 
   test("bottom nav hides while composing with the keyboard", async ({ page, state }) => {

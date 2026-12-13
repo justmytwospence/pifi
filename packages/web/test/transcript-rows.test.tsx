@@ -4,7 +4,12 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TimelineEntry } from "../src/features/code/model";
 import { summarizeWork } from "../src/features/code/model";
-import { TimelineRow, ToolRow, WorkRow } from "../src/features/code/TranscriptItems";
+import {
+  ExpandedOutputContext,
+  TimelineRow,
+  ToolRow,
+  WorkRow,
+} from "../src/features/code/TranscriptItems";
 
 // Server rendering reads the store's initial state, so the density is set here.
 const device = vi.hoisted(() => ({
@@ -66,6 +71,34 @@ describe("transcript rows", () => {
       expect(html).toContain(text.split(":")[0]);
       expect(html).not.toContain(">Reconnect<");
     }
+  });
+  it("expands ordinary tool details and previews output in expanded mode", () => {
+    const data = tool({
+      output: Array.from({ length: 15 }, (_, i) => `line ${i + 1} ${"x".repeat(50)}`).join("\\n"),
+    });
+    const html = renderToStaticMarkup(
+      <ExpandedOutputContext.Provider value={true}>
+        <ToolRow data={data} stream={null} sessionId="s" />
+      </ExpandedOutputContext.Provider>,
+    );
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain("line 15");
+    expect(html).not.toContain("line 1</code>");
+    expect(html).toContain("Show full output");
+    expect(html).toContain('class="tap pifi-activity-target');
+  });
+  it("keeps adapter cards open without changing the expanded context", () => {
+    const html = renderToStaticMarkup(
+      <ExpandedOutputContext.Provider value={false}>
+        <ToolRow
+          data={tool({ card: { t: "text", text: "adapter result" } })}
+          stream={null}
+          sessionId="s"
+        />
+      </ExpandedOutputContext.Provider>,
+    );
+    expect(html).toContain("adapter result");
+    expect(html).toContain('aria-expanded="true"');
   });
   it("shows a finished command as one closed line", () => {
     const html = renderToStaticMarkup(<ToolRow data={tool({})} stream={null} sessionId="s" />);
@@ -163,6 +196,25 @@ describe("transcript rows", () => {
     );
     expect(html).toContain('<span class="sr-only select-none">Pi: </span>');
     expect(html).toContain("Done.");
+  });
+  it("opens Thought by default only in expanded mode", () => {
+    const thought: TranscriptItem = {
+      id: "thought",
+      sessionId: "s",
+      order: 1,
+      at,
+      kind: "thinking",
+      data: { text: "considering carefully" },
+    };
+    const normal = renderToStaticMarkup(<TimelineRow entry={entry(thought)} {...rest} />);
+    const expanded = renderToStaticMarkup(
+      <ExpandedOutputContext.Provider value={true}>
+        <TimelineRow entry={entry(thought)} {...rest} />
+      </ExpandedOutputContext.Provider>,
+    );
+    expect(normal).not.toContain('open=""');
+    expect(expanded).toContain('open=""');
+    expect(expanded).toContain('class="tap pifi-activity-target');
   });
   it("folds a turn's work into a sentence", () => {
     const entries = [

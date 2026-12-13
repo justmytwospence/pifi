@@ -18,7 +18,7 @@ import {
   Square,
   TriangleAlert,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { useDensity } from "../../app/density";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { CodeBlock } from "../../components/intent/CodeBlock";
@@ -69,6 +69,8 @@ import { TranscriptImages } from "./TranscriptImages";
 import { type ToolPayloadPart, toolPayloadParts } from "./toolPayload";
 import { namesSession, type ToolView, toolLabel, toolViewOf } from "./toolView";
 
+export const ExpandedOutputContext = createContext(false);
+
 export interface TimelineRowProps {
   entry: TimelineEntry;
   sessionId: string;
@@ -104,7 +106,7 @@ export function WorkRow({
     : formatWorkSummary(summary);
   return (
     <details data-testid="work-row" data-live={live ? "" : undefined} className="group min-w-0">
-      <summary className="tap flex cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-muted">
+      <summary className="tap pifi-activity-target flex cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-muted">
         <ChevronRight
           aria-hidden
           className="size-3.5 shrink-0 text-subtle transition-transform group-open:rotate-90"
@@ -376,9 +378,10 @@ function AssistantMessage({
 }
 
 function ThinkingItem({ text, live }: { text: string; live?: boolean }) {
+  const expanded = useContext(ExpandedOutputContext);
   return (
-    <details data-thinking className="group min-w-0">
-      <summary className="tap flex cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-muted">
+    <details key={String(expanded)} data-thinking className="group min-w-0" open={expanded}>
+      <summary className="tap pifi-activity-target flex cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-muted">
         {live ? (
           <Spinner className="size-3.5" />
         ) : (
@@ -462,12 +465,20 @@ export function ToolRow({
 
   const view = toolViewOf(data, session?.cwd ?? null, sessionTitles);
   const label = toolLabel(view, data.name, data.status);
-  const [open, setOpen] = useState(!!data.card);
-  const inSheet = mobile && !data.card;
+  const expanded = useContext(ExpandedOutputContext);
+  // Adapter cards retain their usual disclosure and full detail in either mode.
+  const expandedOutput = expanded && !data.card;
+  const [mode, setMode] = useState(expandedOutput);
+  const [open, setOpen] = useState(!!data.card || expandedOutput);
+  if (mode !== expandedOutput) {
+    setMode(expandedOutput);
+    setOpen(expandedOutput);
+  }
+  const inSheet = mobile && !data.card && !expandedOutput;
   const density = useDensity();
   const peekable = failed || view.detail.t === "command" || view.detail.t === "search";
   const peek =
-    density === "comfortable" && !open && !running && !cutOff && peekable
+    !expanded && density === "comfortable" && !open && !running && !cutOff && peekable
       ? outputPreview(toolOutputForDisplay(data.name, data.output), 2).text.trim()
       : "";
   const showElapsed = elapsed !== null && (running || elapsed >= 1000);
@@ -478,6 +489,7 @@ export function ToolRow({
       view={view}
       output={data.output + (stream?.toolOutput ?? "")}
       pendingArgs={stream?.toolArgs ?? ""}
+      expandedOutput={expandedOutput}
       facts={[st.label, formatDuration(elapsed)]}
       mobile={mobile}
       openFile={openFile}
@@ -517,7 +529,7 @@ export function ToolRow({
         aria-haspopup={inSheet ? "dialog" : undefined}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "tap flex w-full min-w-0 items-center gap-1.5 rounded px-1 text-left text-sm hover:bg-surface-2",
+          "tap pifi-activity-target flex w-full min-w-0 items-center gap-1.5 rounded px-1 text-left text-sm hover:bg-surface-2",
           density === "compact" ? "py-0" : "py-0.5",
         )}
       >
@@ -605,7 +617,12 @@ export function ToolRow({
         </Sheet>
       ) : (
         open && (
-          <div className="mt-1 mb-1 ml-2.5 flex min-w-0 flex-col gap-2 border-l border-border pl-3">
+          <div
+            className={cn(
+              "mt-1 mb-1 ml-2.5 flex min-w-0 flex-col gap-2 border-l border-border pl-3",
+              expandedOutput && "[content-visibility:auto] [contain-intrinsic-size:auto_12rem]",
+            )}
+          >
             {detail}
           </div>
         )
@@ -621,6 +638,7 @@ function ToolDetailView({
   output,
   pendingArgs,
   facts,
+  expandedOutput,
   mobile,
   openFile,
   card,
@@ -631,6 +649,7 @@ function ToolDetailView({
   /** Arguments still streaming in, before the tool item has them. */
   pendingArgs: string;
   facts: string[];
+  expandedOutput: boolean;
   mobile: boolean;
   openFile?: (path: string) => void;
   card: ReactNode;
@@ -739,6 +758,7 @@ function ToolDetailView({
                 part={part}
                 running={running}
                 mobile={mobile}
+                expandedOutput={expandedOutput}
                 lang={view.detail.t === "read" ? view.target : undefined}
               />
             ))}
@@ -755,26 +775,30 @@ function PayloadPart({
   argument = false,
   running,
   mobile,
+  expandedOutput = false,
   lang,
 }: {
   part: ToolPayloadPart;
   argument?: boolean;
   running: boolean;
   mobile: boolean;
+  expandedOutput?: boolean;
   lang?: string;
 }) {
   if (part.kind === "data") return <StructuredValue value={part.value} />;
-  if (part.kind === "text")
+  if (part.kind === "text") {
     return argument ? (
       <StructuredValue value={part.text} />
     ) : (
-      <CodeBlock
-        text={running ? outputPreview(part.text, 12).text : part.text}
-        lang={lang || undefined}
-        className="mt-1"
-        maxHeight={mobile ? undefined : "24rem"}
+      <TextPayloadPart
+        text={part.text}
+        running={running}
+        mobile={mobile}
+        expandedOutput={expandedOutput}
+        lang={lang}
       />
     );
+  }
   const message =
     part.kind === "pending"
       ? "Receiving structured output…"
@@ -782,6 +806,38 @@ function PayloadPart({
         ? "Structured output could not be displayed."
         : "More output omitted.";
   return <p className="text-xs text-muted">{message}</p>;
+}
+
+function TextPayloadPart({
+  text,
+  running,
+  mobile,
+  expandedOutput,
+  lang,
+}: {
+  text: string;
+  running: boolean;
+  mobile: boolean;
+  expandedOutput: boolean;
+  lang?: string;
+}) {
+  const [showFull, setShowFull] = useState(false);
+  const preview = expandedOutput && !running ? outputPreview(text, 12) : null;
+  return (
+    <>
+      <CodeBlock
+        text={running ? outputPreview(text, 12).text : preview && !showFull ? preview.text : text}
+        lang={lang || undefined}
+        className="mt-1"
+        maxHeight={mobile ? undefined : "24rem"}
+      />
+      {preview?.truncated && (
+        <TextLink size="xs" onClick={() => setShowFull((value) => !value)}>
+          {showFull ? "Show less" : "Show full output"}
+        </TextLink>
+      )}
+    </>
+  );
 }
 
 const NOTICE_ICON = { info: Info, warning: TriangleAlert, error: CircleAlert } as const;

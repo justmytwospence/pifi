@@ -196,6 +196,53 @@ test.describe("desktop coding view", () => {
     await expect(row.locator("pre").filter({ hasText: /^tool-rows-out/ })).toBeVisible();
   });
 
+  test("expanded output keeps the reading position and resets on a new chat", async ({
+    page,
+    state,
+    api,
+  }, info) => {
+    const other = await createSession(
+      api,
+      state,
+      `Another chat ${uid(info)}`,
+      "TOOL-ROWS check",
+      (s) => s.runtime === "idle" && !!s.lastAssistantText,
+    );
+    const id = await createSession(
+      api,
+      state,
+      `Output layout ${uid(info)}`,
+      "LONG-TRANSCRIPT output",
+      (s) => s.runtime === "idle" && !!s.lastAssistantText,
+    );
+    await page.goto(`/code/${id}`);
+    const transcript = page.getByTestId("transcript");
+    const latest = transcript.getByText("Paragraph 40 of the long answer.");
+    await expect(latest).toBeInViewport();
+    const toggle = async (name: string) => {
+      await page.getByRole("button", { name: "Session menu" }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    await toggle("Expand output");
+    await expect(latest).toBeInViewport();
+    await expect(transcript.getByTestId("work-row")).toHaveCount(0);
+    await transcript.evaluate((el) => {
+      el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+    });
+    await expect(page.getByTestId("jump-to-latest")).toBeVisible();
+    const paragraph = transcript.getByText("Paragraph 22 of the long answer.");
+    const top = (await paragraph.boundingBox())!.y;
+    await toggle("Collapse output");
+    await expect(transcript.getByTestId("work-row")).toHaveCount(1);
+    expect(Math.abs((await paragraph.boundingBox())!.y - top)).toBeLessThan(2);
+    await toggle("Expand output");
+    await page
+      .getByTestId("session-row")
+      .and(page.locator(`[href="/code/${other}"]`))
+      .click();
+    await expect(page.getByTestId("transcript").getByTestId("work-row")).toHaveCount(1);
+  });
+
   test("Jump to latest does not autoscroll while reading", async ({ page, state, api }, info) => {
     const id = await createSession(
       api,
