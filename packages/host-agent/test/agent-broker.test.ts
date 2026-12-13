@@ -7,6 +7,7 @@ import {
   canonicalPolicyJson,
   type HostPolicyBoundary,
   type HostToolPolicyContext,
+  LOCAL_SHELL_GATE_FEATURE,
   PiFiError,
   type PolicyEvaluateRequest,
 } from "@pifi/protocol";
@@ -470,6 +471,18 @@ describe("AgentBroker binding and configuration", () => {
     });
   });
 
+  it.each([
+    ["agentRequests.v1", LOCAL_SHELL_GATE_FEATURE],
+    [...FEATURES, LOCAL_SHELL_GATE_FEATURE],
+  ])("rejects shell gate negotiation for an enrolled Pi: %j", async (features) => {
+    const f = fixture({ external: true, features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE] });
+    f.link.requestAgent.mockResolvedValueOnce(
+      bindResult("ses_one", "native1", "runtime1", false, features),
+    );
+    await expect(f.announce()).rejects.toBeInstanceOf(PiFiError);
+    expect(f.session.configureAgent).not.toHaveBeenCalled();
+  });
+
   it("binds a Pi the user started even when its boundary cannot be verified", async () => {
     const f = fixture({ external: true });
     f.session.getPolicyBoundary.mockRejectedValueOnce(new Error("no workspace"));
@@ -564,6 +577,102 @@ describe("AgentBroker binding and configuration", () => {
 });
 
 describe("AgentBroker direct request lane", () => {
+  it("copies negotiated shell evidence only onto the independently collected host proof", async () => {
+    const f = fixture({ features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE] });
+    await f.announce();
+    f.link.requestAgent.mockClear();
+    const args = { ...evaluation(), tool: { name: "bash", args: { command: "pwd" } } };
+    const frame = {
+      ...f.frame({ method: "policy.evaluate", args }),
+      localShellGate: "allowed" as const,
+    };
+    await f.handle.request(frame);
+    expect(f.session.getToolPolicyContext).toHaveBeenCalledWith(args, expect.any(AbortSignal));
+    expect(f.link.requestAgent).toHaveBeenCalledOnce();
+    const [, , , , forwardedArgs, options] = f.link.requestAgent.mock.calls[0];
+    expect(forwardedArgs).toEqual(args);
+    expect(options?.policyContext).toEqual({ ...policyContext(args), localShellGate: "allowed" });
+    expect(options).not.toHaveProperty("localShellGate");
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: true }));
+  });
+
+  it.each([
+    { method: "task.create" as const, args: { objective: "task" } },
+    { method: "policy.evaluate" as const, args: evaluation() },
+    {
+      method: "policy.evaluate" as const,
+      args: {
+        ...evaluation(),
+        toolCallId: "other",
+        tool: { name: "bash", args: { command: "pwd" } },
+      },
+    },
+  ])("rejects misplaced shell evidence: %j", async (change) => {
+    const f = fixture({ features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE] });
+    await f.announce();
+    f.link.requestAgent.mockClear();
+    await f.handle.request({ ...f.frame(change), localShellGate: "allowed" } as AgentBrokerRequest);
+    expect(f.link.requestAgent).not.toHaveBeenCalled();
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+  });
+
+  it("does not treat tool arguments as shell gate evidence", async () => {
+    const f = fixture({ features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE] });
+    await f.announce();
+    f.link.requestAgent.mockClear();
+    const args = {
+      ...evaluation(),
+      tool: { name: "bash", args: { command: "pwd", localShellGate: "allowed" } },
+    };
+    await f.handle.request(f.frame({ method: "policy.evaluate", args }));
+    expect(f.link.requestAgent.mock.calls[0][5]?.policyContext).toEqual(policyContext(args));
+  });
+
+  it("rejects shell evidence without feature negotiation", async () => {
+    const f = fixture();
+    await f.announce();
+    f.link.requestAgent.mockClear();
+    const args = { ...evaluation(), tool: { name: "bash", args: { command: "pwd" } } };
+    await f.handle.request({
+      ...f.frame({ method: "policy.evaluate", args }),
+      localShellGate: "allowed",
+    } as AgentBrokerRequest);
+    expect(f.link.requestAgent).not.toHaveBeenCalled();
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+  });
+
+  it("rejects evidence when the binding did not negotiate it even if the link did", async () => {
+    const f = fixture({ features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE] });
+    f.link.requestAgent.mockResolvedValueOnce(bindResult("ses_one", "native1", "runtime1"));
+    await f.announce();
+    f.link.requestAgent.mockClear();
+    const args = { ...evaluation(), tool: { name: "bash", args: { command: "pwd" } } };
+    await f.handle.request({
+      ...f.frame({ method: "policy.evaluate", args }),
+      localShellGate: "allowed",
+    });
+    expect(f.link.requestAgent).not.toHaveBeenCalled();
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+  });
+
+  it("never forwards evidence after the binding is lost during host proof collection", async () => {
+    const f = fixture({ features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE] });
+    await f.announce();
+    f.link.requestAgent.mockClear();
+    const proof = deferred<HostToolPolicyContext>();
+    f.session.getToolPolicyContext.mockReturnValueOnce(proof.promise);
+    const args = { ...evaluation(), tool: { name: "bash", args: { command: "pwd" } } };
+    const pending = f.handle.request({
+      ...f.frame({ method: "policy.evaluate", args }),
+      localShellGate: "allowed",
+    });
+    await flush();
+    f.disconnect();
+    proof.resolve(policyContext(args));
+    await pending;
+    expect(f.link.requestAgent).not.toHaveBeenCalled();
+  });
+
   it("uses the owning session, strips bindingId, copies trusted branch context, and restores local correlation", async () => {
     vi.useFakeTimers();
     const f = fixture();

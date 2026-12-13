@@ -171,6 +171,18 @@ describe("host policy boundary", () => {
 });
 
 describe("host-only tool policy context", () => {
+  it("accepts only positive local shell evidence on the host proof", () => {
+    expect(
+      HostToolPolicyContext.parse({ ...policyContext, localShellGate: "allowed" }).localShellGate,
+    ).toBe("allowed");
+    for (const value of ["blocked", true, null])
+      expect(
+        HostToolPolicyContext.safeParse({ ...policyContext, localShellGate: value }).success,
+      ).toBe(false);
+    expect(
+      PolicyEvaluateRequest.safeParse({ ...evaluation, localShellGate: "allowed" }).success,
+    ).toBe(false);
+  });
   it("requires every field, including a nullable unknown default branch", () => {
     expect(HostToolPolicyContext.parse(policyContext)).toEqual(policyContext);
     expect(

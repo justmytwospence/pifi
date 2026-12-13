@@ -903,9 +903,7 @@ export function piNotice(s: Session): PiNotice | null {
   if (s.external) {
     if (s.connectorStale === true)
       return { kind: "outdated", text: `This Pi runs an older PiFi version${manual}`, action };
-    return off
-      ? { kind: "policies", text: "Policies aren't enforced in a Pi you started", action: null }
-      : null;
+    return null;
   }
   if (s.connectorStale === true) {
     return {

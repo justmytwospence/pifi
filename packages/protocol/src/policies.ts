@@ -189,6 +189,8 @@ export const HostPolicyBoundary = z
     const relative = relativePosixPath(boundary.workspaceRootReal, boundary.cwdReal);
     return relative !== ".." && !relative.startsWith("../");
   }, "Real cwd must be within the real workspace boundary.");
+export const LOCAL_SHELL_GATE_FEATURE = "localShellGate.v1";
+
 export const HostToolPolicyContext = z
   .object({
     version: z.literal(1),
@@ -197,6 +199,7 @@ export const HostToolPolicyContext = z
     boundary: HostPolicyBoundary,
     defaultBranch: z.string().min(1).max(255).nullable(),
     safety: PolicyToolSafety,
+    localShellGate: z.literal("allowed").optional(),
   })
   .strict();
 export const PolicyToolContext = z

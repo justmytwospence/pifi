@@ -1,5 +1,5 @@
 // @module-tag slow
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -119,6 +119,92 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
     );
     expect(() => process.kill(pid, 0)).not.toThrow();
   });
+
+  realPiIt(
+    "waits for request approval in an enrolled Pi and leaves local tools and quit user-owned",
+    async () => {
+      if (!pty) throw new Error("node-pty is required for the external-session regression");
+      const objective = "Enrolled approval task";
+      const marker = "enrolled-local-tool.txt";
+      env = await Integration.create({
+        terminalSessions: true,
+        script: [
+          {
+            when: () => true,
+            reply: (req) => {
+              if (req.lastRole === "user" && req.lastText.includes("ENROLLED_TASK"))
+                return { toolCalls: [{ name: "pifi_create_task", arguments: { objective } }] };
+              if (req.lastRole === "user" && req.lastText.includes("LOCAL_BASH"))
+                return {
+                  toolCalls: [{ name: "bash", arguments: { command: `printf local > ${marker}` } }],
+                };
+              return { text: "Tool result observed." };
+            },
+          },
+        ],
+      });
+      await env.ok("POST", "/api/policies", {
+        body: {
+          scope: "server",
+          scopeId: null,
+          priority: -1000,
+          enabled: true,
+          phases: ["request"],
+          name: "Approve enrolled request",
+          expression: '{"verdict":"ASK","reason":"Approve enrolled task"}',
+        },
+      });
+      const { PIFI_CONTROL_SOCKET: _c, PIFI_BRIDGE_SOCKET: _b, ...base } = process.env;
+      proc = pty.spawn(piBin(), [...env.pi!.args, "-e", extension], {
+        cols: 100,
+        rows: 30,
+        cwd: env.repo!.path,
+        env: { ...base, ...env.pi!.env, PIFI_ENROLL_STATE_DIR: env.stateDir } as Record<
+          string,
+          string
+        >,
+      });
+      trackExit(proc);
+      await waitFor(
+        () => env.c.store.sessions.list().some((s) => s.external && s.runtime === "idle"),
+        "external Pi enrolled",
+        60_000,
+      );
+      const session = env.c.store.sessions.list().find((s) => s.external)!;
+      const prompting = env.ok("POST", `/api/sessions/${session.id}/prompt`, {
+        as: env.devices!.terminal,
+        body: { text: "ENROLLED_TASK", mode: "prompt" },
+      });
+      const approval = await env.pendingInteraction(session.id);
+      expect(env.c.store.tasks.list().filter((task) => task.objective === objective)).toHaveLength(
+        0,
+      );
+      await env.ok("POST", `/api/interactions/${approval.id}/answer`, {
+        as: env.devices!.terminal,
+        body: { revision: approval.revision, response: { kind: "confirm", confirmed: true } },
+      });
+      await prompting;
+      await waitFor(
+        () => env.c.store.tasks.list().filter((task) => task.objective === objective).length === 1,
+        "approved task created",
+      );
+      await env.waitSession(session.id, (s) => s.runtime === "idle", "task turn settled");
+      expect(env.c.store.tasks.list().filter((task) => task.objective === objective)).toHaveLength(
+        1,
+      );
+      await env.ok("POST", `/api/sessions/${session.id}/prompt`, {
+        as: env.devices!.terminal,
+        body: { text: "LOCAL_BASH", mode: "prompt" },
+      });
+      await waitFor(() => existsSync(join(env.repo!.path, marker)), "local bash executed");
+      expect(readFileSync(join(env.repo!.path, marker), "utf8")).toBe("local");
+      await env.waitSession(session.id, (s) => s.runtime === "idle", "local turn settled");
+      await env.ok("POST", `/api/sessions/${session.id}/stop`, { as: env.devices!.terminal });
+      expect(() => process.kill(proc!.pid, 0)).not.toThrow();
+      proc.write("/quit\r");
+      await env.waitSession(session.id, (s) => s.runtime === "stopped", "user quit");
+    },
+  );
 
   existingIt("enrols, joins its project's views, answers prompts and stops on quit", async () => {
     env = await Integration.create({ terminalSessions: true });

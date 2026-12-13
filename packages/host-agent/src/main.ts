@@ -13,6 +13,7 @@ import {
   HOST_QUEUE_ACTIVITY_FEATURE,
   LEDGER_FEATURE,
   LEDGER_WORK_FEATURE,
+  LOCAL_SHELL_GATE_FEATURE,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
   MEDIA_FEATURE,
@@ -244,7 +245,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
           }
         : null,
       features: [
-        ...(agentSupport ? ["agentRequests.v1", "policies.v1"] : []),
+        ...(agentSupport ? ["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE] : []),
         ADAPTER_CONTRACT_FEATURE,
         ...(reportActivity ? [HOST_ACTIVITY_FEATURE] : []),
         HOST_QUEUE_ACTIVITY_FEATURE,

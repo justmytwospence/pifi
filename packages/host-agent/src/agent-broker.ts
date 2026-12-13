@@ -7,6 +7,7 @@ import {
   AgentToolPolicyWait,
   HostPolicyBoundary,
   type HostToolPolicyContext,
+  LOCAL_SHELL_GATE_FEATURE,
   PiFiError,
   PolicyEvaluateRequest,
   type Session,
@@ -57,6 +58,7 @@ const Configured = z
 // Keep the shared receipt-mode refinements when adding the host-local binding fence.
 const LocalRequest = AgentRequestFrame.safeExtend({
   bindingId: Id,
+  localShellGate: z.literal("allowed").optional(),
   context: Context.strict(),
 }).strict();
 const ReplyIdentity = z.object({
@@ -71,7 +73,10 @@ export type AgentBrokerConfiguration = z.infer<typeof BindResult> & {
   bindingId: string;
   coordinatorConnected: boolean;
 };
-export type AgentBrokerRequest = AgentRequestFrame & { bindingId: string };
+export type AgentBrokerRequest = AgentRequestFrame & {
+  bindingId: string;
+  localShellGate?: "allowed";
+};
 export type AgentBrokerResult = AgentResultFrame & { bindingId: string };
 export type AgentBrokerState = NonNullable<Session["bridge"]> & {
   nativeSessionId: string;
@@ -299,6 +304,7 @@ export class AgentBrokerHandle {
     const generation = this.generation;
     const controller = new AbortController();
     let decisionId: string | null = null;
+    let decisionLease: NodeJS.Timeout | undefined;
     let keepWaiting = false;
     let timer: NodeJS.Timeout | undefined;
     const deadline = Math.min(
@@ -327,21 +333,29 @@ export class AgentBrokerHandle {
       if (frame.method === "receipt.peek" && !AgentReceiptPeekRequest.safeParse(frame.args).success)
         throw new PiFiError("invalid_request", "Invalid receipt lookup arguments");
       const policy = frame.method.startsWith("policy.");
-      if (
-        !this.configuration?.features.includes("agentRequests.v1") ||
-        (policy && !this.configuration.features.includes("policies.v1"))
-      )
-        throw new PiFiError("unsupported_capability", "Agent method is not negotiated");
-      if (!this.configuration.coordinatorConnected || !this.broker.link.connected)
-        throw new PiFiError("host_unreachable", "Coordinator is disconnected");
-      if (this.pending.size >= 256)
-        throw new PiFiError("rate_limited", "Too many pending broker requests");
       if (frame.method === "policy.status" || frame.method === "policy.cancel") {
         const decision = z.object({ decisionId: Id }).safeParse(frame.args);
         if (!decision.success)
           throw new PiFiError("invalid_request", "Policy request requires decisionId");
         decisionId = decision.data.decisionId;
       }
+      const enrolledWait =
+        this.session.external === true &&
+        this.state?.agentTools === true &&
+        !this.helloRecord?.capabilities.toolPolicy &&
+        this.broker.link.negotiatedFeatures.has("policies.v1") &&
+        decisionId !== null &&
+        this.decisions.has(decisionId);
+      if (
+        !this.configuration?.features.includes("agentRequests.v1") ||
+        (policy && !this.configuration.features.includes("policies.v1") && !enrolledWait)
+      )
+        throw new PiFiError("unsupported_capability", "Agent method is not negotiated");
+      if (decisionId) decisionLease = this.decisions.get(decisionId);
+      if (!this.configuration.coordinatorConnected || !this.broker.link.connected)
+        throw new PiFiError("host_unreachable", "Coordinator is disconnected");
+      if (this.pending.size >= 256)
+        throw new PiFiError("rate_limited", "Too many pending broker requests");
       if (!policy && !this.state?.agentTools)
         throw new PiFiError("unsupported_capability", "The extension has no agent tools installed");
       let evaluation: PolicyEvaluateRequest | undefined;
@@ -350,6 +364,21 @@ export class AgentBrokerHandle {
         if (!parsed.success || parsed.data.toolCallId !== frame.toolCallId)
           throw new PiFiError("invalid_request", "Invalid policy evaluation or toolCallId");
         evaluation = parsed.data;
+      }
+      if (frame.localShellGate !== undefined) {
+        if (
+          !evaluation ||
+          evaluation.tool.name !== "bash" ||
+          this.session.external === true ||
+          !this.helloRecord?.capabilities.toolPolicy ||
+          !this.configuration.features.includes(LOCAL_SHELL_GATE_FEATURE) ||
+          !this.broker.link.negotiatedFeatures.has("policies.v1") ||
+          !this.broker.link.negotiatedFeatures.has(LOCAL_SHELL_GATE_FEATURE)
+        )
+          throw new PiFiError(
+            "invalid_request",
+            "Local shell gate evidence is not negotiated for this call",
+          );
       }
       // This context was produced by the trusted local channel's native-branch scan.
       if (this.helloRecord) this.helloRecord.context = { ...frame.context };
@@ -369,6 +398,15 @@ export class AgentBrokerHandle {
         );
         this.check(generation, controller.signal);
         this.assertBinding(frame);
+        if (frame.localShellGate !== undefined) {
+          if (
+            !this.broker.link.connected ||
+            !this.broker.link.negotiatedFeatures.has("policies.v1") ||
+            !this.broker.link.negotiatedFeatures.has(LOCAL_SHELL_GATE_FEATURE)
+          )
+            throw new PiFiError("unsupported_capability", "Local shell gate negotiation was lost");
+          policyContext = { ...policyContext, localShellGate: frame.localShellGate };
+        }
       }
       const result = await this.withSignal(
         this.broker.link.requestAgent(
@@ -419,7 +457,13 @@ export class AgentBrokerHandle {
           throw new PiFiError("invalid_request", "Invalid tool policy wait result");
       }
       keepWaiting = frame.method === "policy.status" && reply?.state === "pending";
-      if (keepWaiting && decisionId) this.beginDecision(decisionId);
+      if (
+        keepWaiting &&
+        decisionId &&
+        decisionLease &&
+        this.decisions.get(decisionId) === decisionLease
+      )
+        this.beginDecision(decisionId);
       this.session.replyAgent({
         type: "agent.result",
         requestId: frame.requestId,
@@ -430,7 +474,13 @@ export class AgentBrokerHandle {
       });
     } catch (error) {
       if (generation === this.generation && !this.closed) {
-        if (decisionId && frame.method !== "policy.cancel") this.cancelDecision(decisionId);
+        if (
+          decisionId &&
+          decisionLease &&
+          this.decisions.get(decisionId) === decisionLease &&
+          frame.method !== "policy.cancel"
+        )
+          this.cancelDecision(decisionId);
         this.session.replyAgent({
           type: "agent.result",
           requestId: frame.requestId,
@@ -443,7 +493,13 @@ export class AgentBrokerHandle {
     } finally {
       clearTimeout(timer);
       this.pending.delete(controller);
-      if (generation === this.generation && decisionId && !keepWaiting)
+      if (
+        generation === this.generation &&
+        decisionId &&
+        decisionLease &&
+        !keepWaiting &&
+        this.decisions.get(decisionId) === decisionLease
+      )
         this.endDecision(decisionId);
     }
   }
@@ -654,11 +710,12 @@ export class AgentBrokerHandle {
         features.size !== bind.features.length ||
         bind.features.some(
           (feature) =>
-            !["agentRequests.v1", "policies.v1"].includes(feature) ||
+            !["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE].includes(feature) ||
             !link.negotiatedFeatures.has(feature),
         ) ||
         (features.has("policies.v1") &&
-          (!features.has("agentRequests.v1") || !hello.capabilities.toolPolicy))
+          (!features.has("agentRequests.v1") || !hello.capabilities.toolPolicy)) ||
+        (features.has(LOCAL_SHELL_GATE_FEATURE) && (enrolled || !features.has("policies.v1")))
       )
         throw new PiFiError(
           "invalid_request",

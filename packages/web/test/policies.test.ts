@@ -94,6 +94,9 @@ describe("policy surfaces", () => {
     ).toBe(false);
     expect(verdictLabel("ASK")).toBe("Ask");
     expect(protectionLabel({})).toContain("Not enforced");
+    expect(protectionLabel({ external: { client: null } })).toBe(
+      "Tool permissions are local. PiFi checks agent requests.",
+    );
     expect(
       protectionLabel({
         bridge: {

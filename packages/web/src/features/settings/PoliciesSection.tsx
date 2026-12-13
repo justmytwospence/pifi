@@ -176,6 +176,11 @@ export function PoliciesSection() {
       )}
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">Rules</h2>
+        <p className="text-sm text-muted">
+          PiFi checks agent requests and budgets. Managed sessions also enforce explicit tool rules
+          and use PiFi's default destructive-shell check when no local permission check has allowed
+          the call. Tool permissions in sessions you start yourself are local.
+        </p>
         {rules.length === 0 && <p className="text-sm text-muted">No rules.</p>}
         {rules.map((r) => (
           <article key={r.id} className="rounded-md border border-border p-3 text-sm">
@@ -429,7 +434,8 @@ export function PoliciesSection() {
         <h2 className="font-semibold">Test rules</h2>
         <p className="text-sm text-muted">
           Read-only policy test. The sample command is not executed. No approval or counter update
-          is applied; a test result is not permission to execute later.
+          is applied; a test result is not permission to execute later. Tool tests include the
+          fallback check without a local permission decision.
         </p>
         {testError && (
           <div role="alert" className="text-sm text-danger">

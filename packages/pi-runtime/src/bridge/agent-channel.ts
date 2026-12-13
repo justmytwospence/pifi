@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+// Mirrors @pifi/protocol: the standalone Pi extension imports only Node and sibling modules.
+export const LOCAL_SHELL_GATE_FEATURE = "localShellGate.v1";
+
 export type AgentContextIds = { humanInputId: string | null; causalMessageId: string | null };
 export type BridgeCapabilities = {
   agentTools: boolean;
@@ -34,6 +37,8 @@ export type AgentBindingIdentity = {
 };
 export type RequestOptions = {
   toolCallId?: string;
+  /** Bridge evidence for a negotiated policy evaluation, not part of the tool's arguments. */
+  localShellGate?: "allowed";
   /** Restricts a tool request to retrieving an already committed result, never execution. */
   receiptReplay?: { requestHash: string };
   signal?: AbortSignal;
@@ -634,6 +639,12 @@ export function createAgentChannel(options: {
         throw channelError("invalid_request", "Invalid receipt-only tool request");
       if ((method === "receipt.peek" || receiptReplay) && !opts.toolCallId)
         throw channelError("invalid_request", "Receipt requests require a tool call identity");
+      const localShellGate = opts.localShellGate;
+      if (
+        localShellGate !== undefined &&
+        (localShellGate !== "allowed" || method !== "policy.evaluate" || !opts.toolCallId)
+      )
+        throw channelError("invalid_request", "Invalid local shell gate evidence");
       if (activeRequests >= 64)
         throw channelError("rate_limited", "Too many pending agent requests");
       activeRequests++;
@@ -642,7 +653,13 @@ export function createAgentChannel(options: {
         const budget = deadline - now();
         const graceUntil = graceFor(opts.reconnectGraceMs);
         let seenReconnects = reconnects;
-        const feature = method.startsWith("policy.") ? "policies" : "agentRequests";
+        const caps = options.getCapabilities();
+        const enrolledWait =
+          (method === "policy.status" || method === "policy.cancel") &&
+          caps.agentTools &&
+          !caps.toolPolicy;
+        const feature =
+          method.startsWith("policy.") && !enrolledWait ? "policies" : "agentRequests";
         const binding = opts.binding ? { ...opts.binding } : undefined;
         let initialNative = syncNative();
         while (true) {
@@ -677,6 +694,11 @@ export function createAgentChannel(options: {
           if (syncNative() !== initialNative)
             throw channelError("conflict", "Native session changed");
           if (configuration !== c || !connected || !c.coordinatorConnected) continue;
+          if (localShellGate !== undefined && !c.features.includes(LOCAL_SHELL_GATE_FEATURE))
+            throw channelError(
+              "unsupported_capability",
+              "Local shell gate evidence was not negotiated",
+            );
           if (opts.bindingId !== undefined && c.bindingId !== opts.bindingId)
             throw channelError("conflict", "Bridge binding changed during tool authorization");
           const requestId = randomUUID();
@@ -693,6 +715,7 @@ export function createAgentChannel(options: {
             context: contextIds(),
             ...(opts.toolCallId ? { toolCallId: opts.toolCallId } : {}),
             ...(receiptReplay ? { receiptReplay } : {}),
+            ...(localShellGate ? { localShellGate } : {}),
             deadlineAt,
             method,
             args,

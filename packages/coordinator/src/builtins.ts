@@ -1,6 +1,7 @@
 import {
   type AgentRequestFrame,
   HostPolicySampleResult,
+  LOCAL_SHELL_GATE_FEATURE,
   PiFiError,
   PolicyCancelRequest,
   PolicyStatusRequest,
@@ -294,7 +295,9 @@ export function installBuiltins(
       // Before anything schedules work: what the file declares is in force from the first tick.
       await services.config.start();
       services.issueWork.recoverInterrupted();
-      ctx.hostHub.setAvailableAgentFeatures(new Set(["agentRequests.v1", "policies.v1"]));
+      ctx.hostHub.setAvailableAgentFeatures(
+        new Set(["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE]),
+      );
       push.vapid();
       runs.start();
       automations.start();

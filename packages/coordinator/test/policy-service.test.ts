@@ -1093,6 +1093,83 @@ describe("builtin policies on the real bounded CEL evaluator", () => {
       ).verdict,
     ).toBe("ASK");
   });
+  it("skips only the factory shell fallback for fresh host evidence and fences replay", async () => {
+    await useRealEvaluator();
+    const input = toolInput("local-gate");
+    const risky = {
+      ...input,
+      hostContext: { ...input.hostContext, safety: { ...safety, forcePush: true } },
+    };
+    expect((await service.authorize(risky)).verdict).toBe("ASK");
+    await expect(
+      service.authorize({
+        ...risky,
+        hostContext: { ...risky.hostContext, localShellGate: "allowed" },
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const fresh = toolInput("local-gate-fresh");
+    const proved = {
+      ...fresh,
+      hostContext: {
+        ...fresh.hostContext,
+        safety: { ...safety, forcePush: true },
+        localShellGate: "allowed" as const,
+      },
+    };
+    expect((await service.authorize(proved)).verdict).toBe("ALLOW");
+    const other = toolInput("local-gate-other");
+    const otherTool = { name: "read", args: {} };
+    await expect(
+      service.authorize({
+        ...other,
+        frame: { ...other.frame, args: { ...other.frame.args, tool: otherTool } },
+        hostContext: {
+          ...other.hostContext,
+          toolHash: createHash("sha256").update(canonicalPolicyJson(otherTool)).digest("hex"),
+          localShellGate: "allowed",
+        },
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service.authorize({
+        ...proved,
+        hostContext: { ...proved.hostContext, localShellGate: undefined },
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const custom = await service.createRule({
+      scope: "server",
+      scopeId: null,
+      priority: 0,
+      enabled: true,
+      phases: ["tool_call"],
+      name: "Custom denial",
+      expression: '{"verdict":"DENY", "reason":"Custom"}',
+    });
+    const customInput = toolInput("local-gate-custom");
+    expect(
+      (
+        await service.authorize({
+          ...customInput,
+          hostContext: { ...customInput.hostContext, localShellGate: "allowed" },
+        })
+      ).verdict,
+    ).toBe("DENY");
+    service.deleteRule(custom.id, custom.revision);
+    await service.updateRule("destructive-shell", {
+      expectedRevision: 1,
+      expression: '{"verdict":"DENY", "reason":"Owner rule"}',
+    });
+    const changed = toolInput("local-gate-edited");
+    expect(
+      (
+        await service.authorize({
+          ...changed,
+          hostContext: { ...changed.hostContext, localShellGate: "allowed" },
+        })
+      ).verdict,
+    ).toBe("DENY");
+  });
+
   it("asks tokens before USD under one decision and acknowledges each configured metric", async () => {
     const input = continuation(1000, 10);
     await useRealEvaluator();

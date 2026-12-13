@@ -15,7 +15,7 @@ async function flush() {
   for (let i = 0; i < 40; i++) await Promise.resolve();
 }
 
-function fixture() {
+function fixture(external = false) {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
   const sent: any[] = [];
@@ -40,9 +40,9 @@ function fixture() {
       agentTools: true,
       messageDelivery: true,
       editorDraftGuard: true,
-      toolPolicy: true,
+      toolPolicy: !external,
     }),
-    policyRequired: true,
+    policyRequired: !external,
   });
   channels.push(channel);
   installPolicyHooks({ on: (name: string, handler: any) => handlers.set(name, handler) }, channel);
@@ -67,9 +67,9 @@ function fixture() {
       nativeSessionId: native,
       runtimeId: channel.runtimeId,
       bindingId,
-      features: ["agentRequests.v1", "policies.v1"],
+      features: external ? ["agentRequests.v1"] : ["agentRequests.v1", "policies.v1"],
       coordinatorConnected: true,
-      policyRequired: true,
+      policyRequired: !external,
       sessionUrl: "https://pifi.test/session",
     });
   };
@@ -131,6 +131,46 @@ async function beginAsk(f: ReturnType<typeof fixture>, index = 0, args?: unknown
   await flush();
   return { outcome, method };
 }
+
+describe("enrolled request approval", () => {
+  it("polls and explicitly retries without installing tool policy", async () => {
+    const f = fixture(true);
+    const outcome = f.execute();
+    await flush();
+    f.reply(f.requests("task.create")[0], ask());
+    await flush();
+    for (let i = 0; i < 2; i++) {
+      const status = f.requests("policy.status").at(-1);
+      await vi.advanceTimersByTimeAsync(25000);
+      f.reply(status, { state: "pending" });
+      await flush();
+      expect(f.requests("task.create")).toHaveLength(1);
+    }
+    f.reply(f.requests("policy.status").at(-1), { state: "allowed" });
+    await flush();
+    expect(f.requests("task.create")).toHaveLength(2);
+    f.reply(f.requests("task.create")[1], { taskId: "task" });
+    await expect(outcome).resolves.toMatchObject({ details: { taskId: "task" } });
+    await expect(f.channel.request("policy.evaluate", {})).rejects.toMatchObject({
+      code: "unsupported_capability",
+    });
+  });
+
+  it.each(["denied", "abort"])("does not retry after %s", async (action) => {
+    const f = fixture(true);
+    const outcome = f.execute();
+    const rejected = expect(outcome).rejects.toBeInstanceOf(Error);
+    await flush();
+    f.reply(f.requests("task.create")[0], ask());
+    await flush();
+    if (action === "abort") f.controller.abort();
+    else f.reply(f.requests("policy.status")[0], { state: "denied" });
+    await rejected;
+    await flush();
+    expect(f.requests("task.create")).toHaveLength(1);
+    expect(f.requests("policy.cancel")).toHaveLength(1);
+  });
+});
 
 describe("request-phase tool policy resumption", () => {
   it.each([

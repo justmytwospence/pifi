@@ -1,7 +1,12 @@
 // @module-tag slow
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { type ContinuationPolicy, canonicalPolicyJson, type PolicyRule } from "@pifi/protocol";
+import {
+  type ContinuationPolicy,
+  canonicalPolicyJson,
+  LOCAL_SHELL_GATE_FEATURE,
+  type PolicyRule,
+} from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCoordinator, createLogger } from "../src/index.js";
 import { builtinPolicyRules } from "../src/policies/builtins.js";
@@ -260,7 +265,7 @@ describe("policy launch rollout and integration gates", () => {
       expect(validate).toHaveBeenCalledTimes(1);
       expect(policies.ready).toBe(true);
       expect(available).toHaveBeenCalledExactlyOnceWith(
-        new Set(["agentRequests.v1", "policies.v1"]),
+        new Set(["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE]),
       );
       expect(policies.getRule("destructive-shell")!.expression).toBe("owner invalid edit");
       expect(policies.launchRequirement(input).required).toBe(false);

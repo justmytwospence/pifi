@@ -344,6 +344,76 @@ describe("authenticated agent binding", () => {
     });
   });
 
+  it("negotiates local shell evidence only on managed policy bindings", async () => {
+    let features = new Set(["agentRequests.v1", "policies.v1", "localShellGate.v1"]);
+    options.negotiatedFeatures = () => features;
+    options.bindPolicyBoundary = vi.fn();
+    options.policyRequest = vi.fn(async () => ({ verdict: "ALLOW" }));
+    const boundary = {
+      cwd: "/repos/app",
+      workspaceRoot: "/repos/app",
+      cwdReal: "/repos/app",
+      workspaceRootReal: "/repos/app",
+    };
+    const args = {
+      version: 1,
+      sessionFile: null,
+      mode: "rpc",
+      capabilities: {
+        agentTools: true,
+        messageDelivery: false,
+        editorDraftGuard: false,
+        toolPolicy: true,
+      },
+      policyRequired: true,
+      controllerEpoch: "d56b0e03-6291-4bd1-b334-d924e559687f",
+      policyBoundary: boundary,
+    };
+    const request = frame({ method: "policy.evaluate", args: {} });
+    const proof = {
+      version: 1 as const,
+      toolCallId: "call-1",
+      toolHash: "a".repeat(64),
+      boundary,
+      defaultBranch: null,
+      safety: {
+        destructiveDelete: false,
+        forcePush: false,
+        defaultBranchPush: false,
+        uncertain: false,
+        reasons: [],
+      },
+      localShellGate: "allowed" as const,
+    };
+    expect(await bind({ args })).toMatchObject({
+      ok: true,
+      result: { features: ["agentRequests.v1", "policies.v1", "localShellGate.v1"] },
+    });
+    expect(await service.handle("hst_test", request, proof)).toMatchObject({ ok: true });
+    features = new Set(["agentRequests.v1", "policies.v1"]);
+    expect(await service.handle("hst_test", request, proof)).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+    expect(await bind({ args })).toMatchObject({
+      ok: true,
+      result: { features: ["agentRequests.v1", "policies.v1"] },
+    });
+    features.add("localShellGate.v1");
+    expect(await service.handle("hst_test", request, proof)).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+    expect(await bind({ args: { ...args, enrolled: true, policyRequired: false } })).toMatchObject({
+      ok: true,
+      result: { features: ["agentRequests.v1"] },
+    });
+    expect(await service.handle("hst_test", request, proof)).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+  });
+
   it("intersects actual capabilities and refuses tools from disabled bridges", async () => {
     options.bindPolicyBoundary = vi.fn();
     expect(

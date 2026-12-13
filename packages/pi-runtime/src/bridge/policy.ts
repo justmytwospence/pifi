@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type AgentBindingIdentity,
   type AgentChannel,
+  LOCAL_SHELL_GATE_FEATURE,
   obsoleteBinding,
   RECONNECT_GRACE_MS,
   reboundSameRuntime,
@@ -26,8 +27,11 @@ type PolicyContext = {
   sessionManager?: { getSessionId(): string };
   ui?: { notify(message: string, type?: string): void };
 };
-type Block = { block: true; reason: string; terminate: boolean };
+type Block = { block: true; reason?: string; terminate?: boolean };
+type LocalShellCheck = (event: ToolCall, ctx: PolicyContext) => Promise<unknown>;
+type LocalShellResult = { current: () => boolean } | { blocked: Block } | null;
 type PolicyPi = {
+  events?: { emit(channel: string, data: unknown): void };
   on(
     name: "tool_call",
     handler: (event: ToolCall, ctx: PolicyContext) => Promise<Block | undefined>,
@@ -62,6 +66,81 @@ function unreachable(error: unknown): boolean {
 function text(value: unknown): string {
   if (typeof value !== "string" || !value.length) throw new Error("Invalid policy reply.");
   return value;
+}
+
+async function checkLocalShell(
+  pi: PolicyPi,
+  event: ToolCall,
+  ctx: PolicyContext,
+): Promise<LocalShellResult> {
+  let offering = true;
+  let invalidOffer = false;
+  const offers: LocalShellCheck[] = [];
+  try {
+    pi.events?.emit("pifi.shell-gate.v1", {
+      offer(check: unknown) {
+        if (!offering) return;
+        if (typeof check === "function") offers.push(check as LocalShellCheck);
+        else invalidOffer = true;
+      },
+    });
+  } finally {
+    offering = false;
+  }
+  if (invalidOffer) throw new Error("Invalid local shell gate offer.");
+  if (offers.length !== 1) return null;
+  const input = JSON.stringify(event.input);
+  if (input === undefined) throw new Error("Cannot verify local shell gate input.");
+  const name = event.toolName;
+  const id = event.toolCallId;
+  const native = ctx.sessionManager?.getSessionId();
+  const signal = ctx.signal;
+  signal?.throwIfAborted();
+  let raw: unknown;
+  let onAbort: (() => void) | undefined;
+  try {
+    const check = Promise.resolve().then(() => {
+      signal?.throwIfAborted();
+      return offers[0]!(event, ctx);
+    });
+    raw = signal
+      ? await Promise.race([
+          check,
+          new Promise<never>((_resolve, reject) => {
+            onAbort = () => reject(new Error("Policy approval canceled."));
+            signal.addEventListener("abort", onAbort, { once: true });
+          }),
+        ])
+      : await check;
+  } catch (error) {
+    throw new Error("Local shell gate could not check this call.", { cause: error });
+  } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
+  }
+  const result = record(raw);
+  if (result.kind === "unavailable") return null;
+  if (result.kind === "blocked") {
+    const blocked = record(result.result);
+    if (
+      blocked.block === true &&
+      (blocked.reason === undefined || typeof blocked.reason === "string") &&
+      (blocked.terminate === undefined || typeof blocked.terminate === "boolean")
+    )
+      return { blocked: blocked as Block };
+  }
+  if (result.kind === "allowed" && typeof result.current === "function") {
+    const current = result.current as () => unknown;
+    return {
+      current: () =>
+        current() === true &&
+        !signal?.aborted &&
+        event.toolName === name &&
+        event.toolCallId === id &&
+        JSON.stringify(event.input) === input &&
+        ctx.sessionManager?.getSessionId() === native,
+    };
+  }
+  throw new Error("Invalid local shell gate decision.");
 }
 
 /**
@@ -116,11 +195,12 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
       // RECONNECT_GRACE_MS instead, and the 30 seconds start again once it is back.
       let deadline = Date.now() + 30000;
       let seenReconnects = channel.snapshot().reconnects;
+      let shellCheck: { bindingId: string; decision: LocalShellResult } | undefined;
       const grace = { reconnectGraceMs: RECONNECT_GRACE_MS };
       signal?.addEventListener("abort", cancel, { once: true });
       // One authorization under the binding in force; a binding replaced by the same Pi
       // reattaching (a host agent restart) starts it again from scratch under the new one.
-      const authorize = async () => {
+      const authorize = async (): Promise<Block | undefined> => {
         const configuration = await channel.waitReady({
           require: "policies",
           binding: binding ?? undefined,
@@ -203,8 +283,41 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
             return;
           }
         }
+        if (
+          !shellCheck &&
+          name === "bash" &&
+          configuration.features.includes(LOCAL_SHELL_GATE_FEATURE)
+        ) {
+          // Reserve the time left for the coordinator, not the time a human takes to answer.
+          remaining();
+          const started = Date.now();
+          const decision = await checkLocalShell(pi, event, ctx);
+          shellCheck = { bindingId: binding.bindingId, decision };
+          deadline += Date.now() - started;
+          if (decision && "blocked" in decision && !signal?.aborted) return decision.blocked;
+          checkAction();
+        }
+        const decision = shellCheck?.decision;
+        const localAllowed = decision && "current" in decision;
+        const assertLocalCurrent = () => {
+          if (!localAllowed) return;
+          try {
+            if (decision.current()) return;
+          } catch (error) {
+            throw new Error("Cannot verify local shell gate decision.", { cause: error });
+          }
+          throw new Error("Local shell gate decision changed; the action was blocked.");
+        };
+        assertLocalCurrent();
+        const evidence =
+          localAllowed &&
+          shellCheck?.bindingId === binding.bindingId &&
+          configuration.features.includes(LOCAL_SHELL_GATE_FEATURE)
+            ? { localShellGate: "allowed" as const }
+            : {};
         const evaluation = record(
           await channel.request("policy.evaluate", request, {
+            ...evidence,
             toolCallId,
             signal,
             binding,
@@ -241,11 +354,13 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
             if (status.state !== "pending") throw new Error("Invalid policy status reply.");
           }
           checkAction();
+          assertLocalCurrent();
           // Refresh host proof once after the WHOLE authorization completes. Reuse the exact
           // logical action so the service replays ALLOW without another permission/counter update.
           // A changed authorization must fail closed, not start another ASK/refresh loop.
           const refreshed = record(
             await channel.request("policy.evaluate", request, {
+              ...evidence,
               toolCallId,
               signal,
               binding,
@@ -262,6 +377,7 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
         }
 
         checkAction();
+        assertLocalCurrent();
         if (owner)
           rememberAgentToolPreflight(channel, owner, {
             method: owner.method,
@@ -294,8 +410,7 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
       };
       for (let rebinds = 0; ; rebinds++) {
         try {
-          await authorize();
-          break;
+          return await authorize();
         } catch (error) {
           if (rebinds >= 3 || !(await rebound(error))) throw error;
           // Nothing ran under the old binding: authorize this exact action again.
@@ -307,7 +422,6 @@ export function installPolicyHooks(pi: PolicyPi, channel: AgentChannel): true {
           seenReconnects = channel.snapshot().reconnects;
         }
       }
-      return;
     } catch (error) {
       if (owner) releaseAgentToolPreflight(channel, owner);
       if (error instanceof DuplicateAgentToolPreflightError)

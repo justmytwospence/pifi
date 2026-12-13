@@ -1105,12 +1105,8 @@ describe("piNotice", () => {
       text: "This Pi runs an older PiFi version. Restart it in its terminal.",
       action: null,
     });
-    // Policies are off by design there: say so, with nothing to fix.
-    expect(n({ external, bridge: bridge("unsupported"), piRefresh: "reload" })).toMatchObject({
-      kind: "policies",
-      text: "Policies aren't enforced in a Pi you started",
-      action: null,
-    });
+    expect(n({ external })).toBeNull();
+    expect(n({ external, bridge: bridge("unsupported"), piRefresh: "reload" })).toBeNull();
   });
 });
 

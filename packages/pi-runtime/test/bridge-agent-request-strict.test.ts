@@ -19,6 +19,24 @@ describe("BridgeAgentRequest trust boundary", () => {
     expect(BridgeAgentRequest.parse(request)).toEqual(request);
   });
 
+  it("preserves the local shell gate marker without changing the old wire shape", () => {
+    expect(BridgeAgentRequest.parse({ ...request, localShellGate: "allowed" })).toEqual({
+      ...request,
+      localShellGate: "allowed",
+    });
+    for (const value of [true, "blocked", null, {}]) {
+      expect(BridgeAgentRequest.safeParse({ ...request, localShellGate: value }).success).toBe(
+        false,
+      );
+    }
+    expect(
+      BridgeAgentRequest.safeParse({
+        ...request,
+        context: { ...request.context, localShellGate: "allowed" },
+      }).success,
+    ).toBe(false);
+  });
+
   it.each([
     ["policyContext", { safety: { trusted: true }, cwd: "/forged" }],
     ["safety", { trusted: true }],

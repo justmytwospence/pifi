@@ -1,7 +1,8 @@
 // @module-tag slow
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { when } from "@pifi/test-fixtures";
+import { LOCAL_SHELL_GATE_FEATURE } from "@pifi/protocol";
+import { fixtureExtensionPath, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BridgeAgentRequest, BridgeFeatures } from "../src/bridge-wire.js";
 import { type PiHarness, record, setupPi, skipRealPi, waitFor } from "./helpers.js";
@@ -16,7 +17,7 @@ describe.skipIf(skipRealPi)("real Pi policy hooks", () => {
     await h?.dispose();
   });
 
-  async function start(marker: string) {
+  async function start(marker: string, localGate?: string) {
     h.mock.setScript([
       {
         when: when.userSays("guarded"),
@@ -28,6 +29,7 @@ describe.skipIf(skipRealPi)("real Pi policy hooks", () => {
     const session = h.newSession({
       transport: "rpc",
       env: { ...h.env.env, PIFI_POLICY_REQUIRED: "1" },
+      ...(localGate ? { extensions: [fixtureExtensionPath(), localGate] } : {}),
     });
     const hello = waitFor<BridgeFeatures>(session, "bridge_features");
     await session.start();
@@ -40,7 +42,7 @@ describe.skipIf(skipRealPi)("real Pi policy hooks", () => {
         runtimeId: features.runtimeId,
         nativeSessionId: features.nativeSessionId,
         bindingId: "policy-test",
-        features: ["agentRequests.v1", "policies.v1"],
+        features: ["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE],
         coordinatorConnected: true,
         policyRequired: true,
         sessionUrl: "http://localhost/code/policy-test",
@@ -58,6 +60,53 @@ describe.skipIf(skipRealPi)("real Pi policy hooks", () => {
     return { session, reply, path: join(h.env.cwd, marker) };
   }
 
+  it.each(["allowed", "blocked"] as const)(
+    "uses the actual Pi event bus to check a shell call once when the local gate says %s",
+    async (kind) => {
+      const checked = join(h.env.cwd, `local-${kind}-checked`);
+      const localGate = join(h.env.cwd, `shell-gate-${kind}.ts`);
+      writeFileSync(
+        localGate,
+        `import { appendFileSync } from "node:fs";
+         export default function(pi) {
+           const results = new WeakMap();
+           const decide = (event) => {
+             if (!results.has(event)) {
+               appendFileSync(${JSON.stringify(checked)}, "check\\n");
+               results.set(event, ${kind === "blocked" ? '{ block: true, reason: "Local deny." }' : "undefined"});
+             }
+             return results.get(event);
+           };
+           pi.on("tool_call", (event) => event.toolName === "bash" ? decide(event) : undefined);
+           pi.events.on("pifi.shell-gate.v1", ({ offer }) => offer(async (event) => {
+             const result = decide(event);
+             return result ? { kind: "blocked", result } : { kind: "allowed", current: () => true };
+           }));
+         }`,
+      );
+      const { session, reply, path } = await start(`policy-local-${kind}`, localGate);
+      const requests = record(session, ["agent_request"]);
+      try {
+        const evaluation =
+          kind === "allowed" ? waitFor<BridgeAgentRequest>(session, "agent_request") : null;
+        const settled = waitFor(session, "settled");
+        await session.prompt("guarded");
+        if (evaluation) {
+          const request = await evaluation;
+          expect(request).toMatchObject({ method: "policy.evaluate", localShellGate: "allowed" });
+          expect(existsSync(path)).toBe(false);
+          reply(request, { verdict: "ALLOW" });
+        }
+        await settled;
+        expect(readFileSync(checked, "utf8")).toBe("check\n");
+        expect(existsSync(path)).toBe(kind === "allowed");
+        expect(requests.of("agent_request")).toHaveLength(kind === "allowed" ? 1 : 0);
+      } finally {
+        await session.stop({ graceMs: 3000, termMs: 1000 });
+      }
+    },
+  );
+
   it.each(["ALLOW", "DENY"] as const)(
     "actually awaits %s before running a built-in tool",
     async (verdict) => {
@@ -68,6 +117,7 @@ describe.skipIf(skipRealPi)("real Pi policy hooks", () => {
         await session.prompt("guarded");
         const evaluation = await request;
         expect(evaluation.method).toBe("policy.evaluate");
+        expect(evaluation).not.toHaveProperty("localShellGate");
         expect(evaluation.args).toMatchObject({
           toolCallId: evaluation.toolCallId,
           tool: { name: "bash" },

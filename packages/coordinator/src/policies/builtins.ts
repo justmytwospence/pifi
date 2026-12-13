@@ -10,6 +10,22 @@ export const CONTINUATION_SOFT_BUDGET_EXPRESSION =
 export const OVERSEER_CONFIRM_EXPRESSION =
   'action == "overseer.act" && (request.args.action in ["issue.open", "session.stop", "session.archive", "automation.run"] || (request.args.action == "task.move" && request.args.to != "backlog") || request.args.action == "dispatch.pause") ? dyn({"verdict":"ASK", "reason":"PiFi wants to start or stop work."}) : null';
 
+export function isFactoryShellFallback(rule: PolicyRule): boolean {
+  const factory = builtinPolicyRules(rule.createdAt)[0]!;
+  return (
+    rule.id === factory.id &&
+    rule.builtIn &&
+    rule.scope === "server" &&
+    rule.scopeId === null &&
+    rule.revision === 1 &&
+    rule.name === factory.name &&
+    rule.phases.length === 1 &&
+    rule.phases[0] === factory.phases[0] &&
+    rule.priority === factory.priority &&
+    rule.expression === factory.expression
+  );
+}
+
 /** Stable IDs are inserted only when absent; startup never resets owner edits. */
 export function builtinPolicyRules(now: string): PolicyRule[] {
   const common = {

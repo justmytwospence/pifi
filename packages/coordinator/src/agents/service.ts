@@ -11,6 +11,7 @@ import {
   type ErrorBody,
   HostPolicyBoundary,
   HostToolPolicyContext,
+  LOCAL_SHELL_GATE_FEATURE,
   OverseerAction,
   type Overview,
   PiFiError,
@@ -216,6 +217,7 @@ export class AgentService {
       runtimeId: string;
       controllerEpoch?: string;
       agentTools: boolean;
+      localShellGate: boolean;
       /** An enrolled Pi's boundary refused at bind (it was not placed yet); retried per call. */
       offeredBoundary?: HostPolicyBoundary;
     }
@@ -270,6 +272,13 @@ export class AgentService {
         return { ...envelope, ok: true, result: this.store.tx(() => this.bind(caller, frame)) };
       }
       this.boundCaller(caller, frame);
+      if (
+        trustedContext?.localShellGate &&
+        (!this.bindings.get(caller.id)?.localShellGate ||
+          !this.options.negotiatedFeatures?.(authenticatedHostId).has(LOCAL_SHELL_GATE_FEATURE))
+      ) {
+        throw new PiFiError("forbidden", "Local shell gate evidence was not negotiated.");
+      }
       if (!TOOL_METHODS.has(frame.method) && frame.method !== "receipt.peek") {
         if (!this.options.negotiatedFeatures?.(authenticatedHostId).has("policies.v1")) {
           throw new PiFiError("unsupported_capability", "Agent policies were not negotiated");
@@ -464,6 +473,8 @@ export class AgentService {
         ? ["agentRequests.v1"]
         : [];
     if (policyEnabled) features.push("policies.v1");
+    const localShellGate = policyEnabled && negotiated.has(LOCAL_SHELL_GATE_FEATURE);
+    if (localShellGate) features.push(LOCAL_SHELL_GATE_FEATURE);
     const bridge: BoundBridge = {
       version: 1,
       runtimeId: frame.runtimeId,
@@ -511,6 +522,7 @@ export class AgentService {
       runtimeId: frame.runtimeId,
       controllerEpoch: args.controllerEpoch,
       agentTools: capabilities.agentTools,
+      localShellGate,
       ...(offered ? { offeredBoundary: offered } : {}),
     });
     return {

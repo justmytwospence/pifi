@@ -19,6 +19,8 @@ The gate tests run the real installed `pi` (override with `PIFI_PI_BIN`) against
 
 Host and coordinator negotiate optional features without a global protocol version bump. Older hosts remain connected and browsable, but protected launches require a capable host and Pi `>=1.5.0 <1.10.0`. Actual bridge state, not host capability alone, determines protection. A live Pi process with an older bridge remains unprotected until explicitly reloaded or restarted; it is not silently restarted. See [operations.md](operations.md#upgrading) and [policies.md](policies.md). Feature negotiation is a permanent compatibility mechanism, not a temporary shim.
 
+The optional `localShellGate.v1` negotiation lets a managed bridge pass evidence of a local permission decision for the same shell call. Older bridges, hosts, coordinators and gates may still check the call twice; missing evidence never disables the fallback. Enrolled bridges do not negotiate tool policy, but updated bridges and brokers let enrolled agent requests wait for PiFi approval. If either is too old, an approval-required request cannot perform the action; reload the managed connector build after upgrading the host.
+
 Pre-provider `model_request` enforcement is deferred; no compatibility claim implies a spending cap during a running turn.
 
 ## Adapter development compatibility (dev tranche)

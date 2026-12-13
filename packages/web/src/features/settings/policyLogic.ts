@@ -8,7 +8,8 @@ import {
 
 export const CONTINUATION_BUDGET_HELP = `${POLICY_CAPABILITY_EXPLANATION} At 80% of a continuation budget, approval is required, including for cheap models. At 100%, the next continuation is stopped for expensive or unclassified models; explicitly cheap models have no hard budget stop. Missing or stale usage blocks continuation when a limit is configured. There is no mid-turn spending guarantee.`;
 
-export function protectionLabel(session: Pick<Session, "bridge">): string {
+export function protectionLabel(session: Pick<Session, "bridge" | "external">): string {
+  if (session.external) return "Tool permissions are local. PiFi checks agent requests.";
   const bridge = session.bridge;
   if (bridge?.policyState === "active") {
     const phases = bridge.policyPhases.map((p) =>

@@ -9,6 +9,7 @@ import {
   HOST_ACTIVITY_FEATURE,
   HOST_QUEUE_ACTIVITY_FEATURE,
   type HostToCoordinator,
+  LOCAL_SHELL_GATE_FEATURE,
   MEDIA_FEATURE,
   PI_KEYMAP_FEATURE,
   type Receipt,
@@ -71,6 +72,9 @@ describe("coordinator link", () => {
     expect(hello.features).toContain(CHECKOUT_PROVISION_FEATURE);
     expect(hello.features).toContain(HOST_QUEUE_ACTIVITY_FEATURE);
     expect(hello.features).toContain(MEDIA_FEATURE);
+    expect(hello.features?.includes(LOCAL_SHELL_GATE_FEATURE)).toBe(
+      hello.features?.includes("policies.v1"),
+    );
     await h.coord.waitEvent((e) => e.type === "adapters.updated", 5000, "adapters.updated");
     const adapters = h.coord.eventsOf("adapters.updated").at(-1)!.data as {
       adapters: { id: string; tier: string; status: string }[];
@@ -310,13 +314,22 @@ describe("agent request transport", () => {
   it("advertises optional features but sends no agent frames before negotiation or to old coordinators", async () => {
     expect(frames[0]).toMatchObject({
       type: "hello",
-      features: ["agentRequests.v1", "policies.v1"],
+      features: ["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE],
     });
     await expect(request()).rejects.toMatchObject({ code: "host_unreachable" });
     await welcome();
     expect([...link.negotiatedFeatures]).toEqual([]);
     await expect(request()).rejects.toMatchObject({ code: "unsupported_capability" });
     expect(requests()).toHaveLength(0);
+  });
+
+  it("negotiates the shell gate only when the coordinator returns it", async () => {
+    await welcome(["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE, "unknown.v1"]);
+    expect([...link.negotiatedFeatures]).toEqual([
+      "agentRequests.v1",
+      "policies.v1",
+      LOCAL_SHELL_GATE_FEATURE,
+    ]);
   });
 
   it("advertises known host features from the hello, and nothing unknown", async () => {
@@ -357,6 +370,8 @@ describe("agent request transport", () => {
       "fileIndex.v1",
       "queueClear.v1",
     ]);
+    await welcome(["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE]);
+    expect([...link.negotiatedFeatures]).toEqual(["agentRequests.v1"]);
   });
 
   it("sends activity only after the coordinator accepts hostActivity.v1", async () => {

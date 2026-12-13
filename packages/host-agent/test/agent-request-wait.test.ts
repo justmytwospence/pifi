@@ -43,7 +43,7 @@ function deferred<T>() {
 async function flush() {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
-async function fixture() {
+async function fixture(external = false) {
   let connected = true;
   const events: CoordinatorLink["events"] = new EventEmitter();
   const requestAgent = vi.fn<CoordinatorLink["requestAgent"]>(
@@ -54,8 +54,8 @@ async function fixture() {
             sessionId,
             nativeSessionId,
             runtimeId,
-            features: FEATURES,
-            policyRequired: true,
+            features: external ? ["agentRequests.v1"] : FEATURES,
+            policyRequired: !external,
             sessionUrl: WAIT.interactionUrl,
           }
         : {},
@@ -71,16 +71,17 @@ async function fixture() {
   const session = {
     sessionId: "session1",
     mode: "rpc" as const,
-    policyRequired: true,
+    policyRequired: !external,
+    external,
     getPolicyBoundary: vi.fn<AgentBrokerSession["getPolicyBoundary"]>(async () => BOUNDARY),
     getToolPolicyContext: vi.fn<AgentBrokerSession["getToolPolicyContext"]>(),
     configureAgent: vi.fn<AgentBrokerSession["configureAgent"]>(async () => ({
       configured: true,
       agentTools: true,
       messageDelivery: true,
-      policyRequired: true,
-      policyState: "active",
-      policyPhases: ["tool_call", "request"],
+      policyRequired: !external,
+      policyState: external ? "unsupported" : "active",
+      policyPhases: external ? [] : ["tool_call", "request"],
     })),
     bridgeRequest: vi.fn<AgentBrokerSession["bridgeRequest"]>(async () => ({})),
     replyAgent: vi.fn<AgentBrokerSession["replyAgent"]>(),
@@ -101,7 +102,7 @@ async function fixture() {
       agentTools: true,
       messageDelivery: true,
       editorDraftGuard: true,
-      toolPolicy: true,
+      toolPolicy: !external,
     },
     context: { humanInputId: "human1", causalMessageId: null },
   };
@@ -137,6 +138,75 @@ async function fixture() {
     },
   };
 }
+
+describe("enrolled request approval", () => {
+  it("only forwards owned waits and never forwards evaluation or executes on status", async () => {
+    const f = await fixture(true);
+    for (const method of ["policy.status", "policy.cancel", "policy.evaluate"] as const) {
+      await f.handle.request(f.frame({ method, args: { decisionId: "unknown" } }));
+      expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+    }
+    expect(f.link.requestAgent.mock.calls.map((call) => call[3])).toEqual(["session.bind"]);
+    await f.ask();
+    f.link.requestAgent.mockResolvedValueOnce({ state: "pending" });
+    await f.handle.request(f.frame({ method: "policy.status", args: { decisionId: "decision1" } }));
+    f.link.requestAgent.mockResolvedValueOnce({ state: "allowed" });
+    await f.handle.request(f.frame({ method: "policy.status", args: { decisionId: "decision1" } }));
+    expect(f.link.requestAgent.mock.calls.filter((call) => call[3] === "task.create")).toHaveLength(
+      1,
+    );
+    await f.handle.request(f.frame({ method: "policy.status", args: { decisionId: "decision1" } }));
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+  });
+
+  it("cancels an owned poll without clearing a newly issued lease", async () => {
+    const f = await fixture(true);
+    await f.ask();
+    const late = deferred<unknown>();
+    f.link.requestAgent.mockReturnValueOnce(late.promise);
+    const poll = f.handle.request(
+      f.frame({ method: "policy.status", args: { decisionId: "decision1" } }),
+    );
+    const cancel = f.handle.request(
+      f.frame({ method: "policy.cancel", args: { decisionId: "decision1" } }),
+    );
+    await f.ask();
+    await Promise.all([poll, cancel]);
+    late.resolve({ state: "allowed" });
+    await flush();
+    expect(f.session.setPolicyWaiting).toHaveBeenLastCalledWith("decision1", true);
+    f.link.requestAgent.mockResolvedValueOnce({ state: "denied" });
+    await f.handle.request(f.frame({ method: "policy.status", args: { decisionId: "decision1" } }));
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ok: true, result: { state: "denied" } }),
+    );
+  });
+
+  it("does not authorize a wait without host-link policy negotiation or from malformed replies", async () => {
+    const f = await fixture(true);
+    f.link.requestAgent.mockResolvedValueOnce({ ...WAIT, unexpected: true });
+    await f.handle.request(f.frame());
+    await f.handle.request(f.frame({ method: "policy.status", args: { decisionId: "decision1" } }));
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+    await f.ask();
+    f.link.negotiatedFeatures.delete("policies.v1");
+    const before = f.link.requestAgent.mock.calls.length;
+    await f.handle.request(f.frame({ method: "policy.cancel", args: { decisionId: "decision1" } }));
+    expect(f.link.requestAgent).toHaveBeenCalledTimes(before);
+    expect(f.session.setPolicyWaiting).toHaveBeenLastCalledWith("decision1", true);
+    f.link.negotiatedFeatures.add("policies.v1");
+  });
+
+  it("does not accept a decision from another binding", async () => {
+    const f = await fixture(true);
+    await f.ask();
+    await f.handle.hello(f.hello);
+    const before = f.link.requestAgent.mock.calls.length;
+    await f.handle.request(f.frame({ method: "policy.status", args: { decisionId: "decision1" } }));
+    expect(f.link.requestAgent).toHaveBeenCalledTimes(before);
+    expect(f.session.replyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ ok: false }));
+  });
+});
 
 describe("D.5 broker resumable request approval", () => {
   it.each(["task.create", "message.send", "inbox.read"] as const)(

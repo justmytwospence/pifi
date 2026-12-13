@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LOCAL_SHELL_GATE_FEATURE } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentChannel, RECONNECT_GRACE_MS } from "../src/bridge/agent-channel.js";
 import { installPolicyHooks } from "../src/bridge/policy.js";
@@ -45,7 +46,9 @@ function fixture(required = true) {
     policyRequired: required,
   });
   channels.push(channel);
+  const shellQuery = vi.fn<(channel: string, message: unknown) => void>();
   const pi = {
+    events: { emit: shellQuery },
     on: (name: string, handler: (...args: any[]) => any) => {
       handlers.set(name, handler);
       return () => handlers.delete(name);
@@ -113,6 +116,7 @@ function fixture(required = true) {
     reply,
     event,
     run,
+    shellQuery,
     setNative: (id: string) => {
       native = id;
     },
@@ -133,6 +137,130 @@ async function beginAsk(f: ReturnType<typeof fixture>) {
   await flush();
   return { outcome };
 }
+
+const shellFeatures = ["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE];
+type GateOffer = { offer(check: (...args: any[]) => unknown): void };
+
+describe("managed local shell gate", () => {
+  it.each(["old binding", "absent", "duplicate", "unavailable"])(
+    "keeps the PiFi check without evidence: %s",
+    async (scenario) => {
+      const f = fixture();
+      if (scenario === "old binding") f.configure();
+      else f.configure(shellFeatures);
+      const local = vi.fn(async () => ({ kind: "unavailable" }));
+      f.shellQuery.mockImplementation((_channel, query) => {
+        const { offer } = query as GateOffer;
+        if (scenario !== "absent") offer(local);
+        if (scenario === "duplicate") offer(local);
+      });
+      const outcome = f.run();
+      await flush();
+      expect(local).toHaveBeenCalledTimes(scenario === "unavailable" ? 1 : 0);
+      const [evaluation] = f.requests("policy.evaluate");
+      expect(evaluation).not.toHaveProperty("localShellGate");
+      f.reply(evaluation, { verdict: "DENY", reason: "Fallback denied." });
+      await expect(outcome).resolves.toMatchObject({ block: true, reason: "Fallback denied." });
+    },
+  );
+
+  it("keeps the coordinator deadline independent of local human wait and refreshes proof once", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.configure(shellFeatures);
+    const local = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+      return { kind: "allowed", current: () => true };
+    });
+    f.shellQuery.mockImplementation((name, query) => {
+      expect(name).toBe("pifi.shell-gate.v1");
+      (query as GateOffer).offer(local);
+    });
+    const outcome = f.run();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(f.requests("policy.evaluate")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    const [evaluation] = f.requests("policy.evaluate");
+    expect(evaluation).toMatchObject({
+      localShellGate: "allowed",
+      args: { tool: { name: "bash" } },
+    });
+    expect(evaluation.args).not.toHaveProperty("localShellGate");
+    f.reply(evaluation, ask);
+    await flush();
+    f.reply(f.requests("policy.status")[0], { state: "allowed" });
+    await flush();
+    const [, refresh] = f.requests("policy.evaluate");
+    expect(refresh).toMatchObject({ localShellGate: "allowed", args: evaluation.args });
+    f.reply(refresh, { verdict: "ALLOW" });
+    await expect(outcome).resolves.toBeUndefined();
+    expect(local).toHaveBeenCalledExactlyOnceWith(f.event, f.ctx);
+  });
+
+  it.each(["blocked", "stale", "malformed", "throw", "abort"])(
+    "does not fall back to release a %s local decision",
+    async (scenario) => {
+      const f = fixture();
+      f.configure(shellFeatures);
+      const block = { block: true, reason: "Local deny.", terminate: false };
+      f.shellQuery.mockImplementation((_name, query) => {
+        (query as GateOffer).offer(async () => {
+          if (scenario === "blocked") return { kind: "blocked", result: block };
+          if (scenario === "stale") return { kind: "allowed", current: () => false };
+          if (scenario === "malformed") return { kind: "allowed", current: true };
+          if (scenario === "throw") throw new Error("check failed");
+          return new Promise(() => {});
+        });
+      });
+      const outcome = f.run();
+      if (scenario === "abort") {
+        await flush();
+        f.controller.abort();
+      }
+      await expect(outcome).resolves.toMatchObject(
+        scenario === "blocked" ? block : { block: true },
+      );
+      expect(f.requests("policy.evaluate")).toHaveLength(0);
+    },
+  );
+
+  it("does not send an old local approval under a replacement binding", async () => {
+    const f = fixture();
+    f.configure(shellFeatures);
+    const local = vi.fn(async () => ({ kind: "allowed", current: () => true }));
+    f.shellQuery.mockImplementation((_name, query) => (query as GateOffer).offer(local));
+    const outcome = f.run();
+    await flush();
+    const [old] = f.requests("policy.evaluate");
+    expect(old).toMatchObject({ localShellGate: "allowed" });
+    f.channel.onControlAttached();
+    f.configure(shellFeatures, "replacement");
+    await flush();
+    const [, replacement] = f.requests("policy.evaluate");
+    expect(replacement).toMatchObject({ bindingId: "replacement" });
+    expect(replacement).not.toHaveProperty("localShellGate");
+    f.reply(replacement, { verdict: "DENY", reason: "Denied after rebind." });
+    await expect(outcome).resolves.toMatchObject({ block: true, reason: "Denied after rebind." });
+    expect(local).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks an approval that went stale while the coordinator was deciding", async () => {
+    const f = fixture();
+    f.configure(shellFeatures);
+    let current = true;
+    f.shellQuery.mockImplementation((_name, query) => {
+      (query as GateOffer).offer(async () => ({ kind: "allowed", current: () => current }));
+    });
+    const outcome = f.run();
+    await flush();
+    current = false;
+    f.reply(f.requests("policy.evaluate")[0], { verdict: "ALLOW" });
+    await expect(outcome).resolves.toMatchObject({
+      block: true,
+      reason: "Local shell gate decision changed; the action was blocked.",
+    });
+  });
+});
 
 describe("Pi policy hook", () => {
   it("installs the awaited tool hook synchronously and stops cache warming without I/O", () => {

@@ -123,6 +123,26 @@ describe("Pi refresh notice", () => {
     }
   });
 
+  it("does not show a policy warning for an enrolled session", () => {
+    const external = { client: null };
+    const { rerender } = render(view(context(stale({ external, connectorStale: false }))));
+    expect(screen.queryByTestId("policies-not-enforced")).toBeNull();
+    rerender(
+      view(
+        context(
+          stale({
+            external,
+            connectorStale: false,
+            bridge: { policyState: "unsupported" } as Session["bridge"],
+          }),
+        ),
+      ),
+    );
+    expect(screen.queryByTestId("policies-not-enforced")).toBeNull();
+    rerender(view(context(stale({ external, piRefresh: "reload" }))));
+    expect(screen.getByTestId("pi-outdated")).toBeTruthy();
+  });
+
   it("offers refresh for absent policy support but not while initialization is pending", () => {
     const { rerender } = render(
       view(context(stale({ connectorStale: false, runtime: "running" }))),

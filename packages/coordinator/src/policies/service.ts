@@ -59,6 +59,7 @@ import {
   BUDGET_ACCOUNTING_UNAVAILABLE,
   builtinPolicyRules,
   CONTINUATION_SOFT_BUDGET_EXPRESSION,
+  isFactoryShellFallback,
 } from "./builtins.js";
 import type {
   EvaluatedRule,
@@ -504,6 +505,7 @@ export class PolicyService {
     let tool: PolicyContext["tool"] = null;
     let logical: unknown;
     let defaultBranch: string | null = null;
+    let localShellGate: "allowed" | undefined;
     if (input.kind === "test") {
       session = this.store.sessions.require(input.request.sessionId);
       const bridge = session.bridge;
@@ -635,9 +637,16 @@ export class PolicyService {
           throw new PiFiError("forbidden", "Policy tool identity or hash mismatch.");
         if (!equal(proof.boundary, this.boundary(owner)))
           throw new PiFiError("stale_control", "The verified policy workspace boundary changed.");
+        if (proof.localShellGate && request.tool.name !== "bash")
+          throw new PiFiError("forbidden", "Local shell gate evidence is restricted to bash.");
+        localShellGate = proof.localShellGate;
         defaultBranch = proof.defaultBranch;
         tool = { ...request.tool, safety: proof.safety };
-        logical = { kind: "tool", tool: request.tool };
+        logical = {
+          kind: "tool",
+          tool: request.tool,
+          ...(localShellGate ? { localShellGate } : {}),
+        };
       } else {
         let normalized: Record<string, unknown>;
         switch (frame.method) {
@@ -820,6 +829,7 @@ export class PolicyService {
     const rules = this.listRules().filter(
       (r) =>
         r.enabled &&
+        !(localShellGate && isFactoryShellFallback(r)) &&
         r.phases.includes(context.phase) &&
         (r.scope === "server" ||
           (r.scope === "session" &&
@@ -863,6 +873,7 @@ export class PolicyService {
       rootStamp,
       revisions: json({
         context,
+        ...(localShellGate ? { localShellGate } : {}),
         rootStamp,
         boundary: pinned,
         workspaceId: session.workspaceId,
