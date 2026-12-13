@@ -170,6 +170,7 @@ const HOST_SESSION_FIELDS = [
   "promptCache",
   "mcp",
   "connectorStale",
+  "connectorUpdatePending",
   "piRefresh",
   "terminalWait",
   "runError",
@@ -1339,6 +1340,14 @@ export class HostHub {
       ) {
         next.treeNavigation = false;
       }
+      // Full projections from older hosts do not carry pending-update evidence. An exit or
+      // external detach also ends the attachment that owned it; partial events preserve it.
+      if (
+        (partial.external !== undefined && partial.connectorUpdatePending === undefined) ||
+        (existing.external && partial.external === null)
+      ) {
+        next.connectorUpdatePending = false;
+      }
       // Never lose a native handle we already know.
       if (!next.nativeHandle && existing.nativeHandle) next.nativeHandle = existing.nativeHandle;
     } else {
@@ -1378,6 +1387,9 @@ export class HostHub {
         hostId,
         connectivity,
       });
+    }
+    if (partial.runtime !== undefined && !isLiveRuntime(partial.runtime)) {
+      next.connectorUpdatePending = false;
     }
     if (next.bridge) {
       // Bind owns native identity even before Pi has created a session file. Preserve it across

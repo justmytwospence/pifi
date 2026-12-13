@@ -804,6 +804,33 @@ describe("host link", () => {
     ]);
   });
 
+  it("projects pending connector updates without retaining evidence from older snapshots or exits", async () => {
+    t = await startCoordinator();
+    const h = await connect(t, await enrollHost(t));
+    const id = "ses_update";
+    const pending = () => t!.c.store.sessions.require(id).connectorUpdatePending;
+    await h.event(
+      "session.updated",
+      hostSession(id, { external: null, connectorUpdatePending: true }),
+    );
+    expect(pending()).toBe(true);
+    await h.event("session.updated", { id, title: "Renamed" });
+    expect(pending()).toBe(true);
+    await h.event("session.updated", hostSession(id, { external: null }));
+    expect(pending()).toBe(false);
+    await h.event("session.updated", { id, connectorUpdatePending: true });
+    await h.event("session.updated", { id, runtime: "stopped" });
+    expect(pending()).toBe(false);
+    await h.event("session.updated", {
+      id,
+      runtime: "idle",
+      external: { client: null },
+      connectorUpdatePending: true,
+    });
+    await h.event("session.updated", { id, external: null, connectorUpdatePending: true });
+    expect(pending()).toBe(false);
+  });
+
   it("keeps a host's terminal wait and run error", async () => {
     t = await startCoordinator();
     const h = await connect(t, await enrollHost(t));

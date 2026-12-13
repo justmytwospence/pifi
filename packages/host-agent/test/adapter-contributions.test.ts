@@ -49,16 +49,9 @@ describe("host adapter contributions", () => {
   });
   const liveSession = (cwd: string) => {
     const supervisor = h.agent.supervisor as any;
-    const live = {
-      rec: { ...supervisor.getRecord(id), cwd },
-      // This persistence-only fixture supplies a ready runtime; no Pi process is launched.
-      ms: { isAlive: true, bridgeFeatures: null },
-      registry: null,
-      pluginState: new Map(),
-      adapters: null,
-      adapterActionCount: 0,
-      adapterMaintenance: false,
-    };
+    const live = supervisor.newLive({ ...supervisor.getRecord(id), cwd });
+    // This persistence-only fixture supplies a ready runtime; no Pi process is launched.
+    live.ms = { isAlive: true, bridgeFeatures: null };
     supervisor.live.set(id, live);
     return live;
   };

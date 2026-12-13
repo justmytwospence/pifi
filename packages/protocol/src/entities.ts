@@ -535,6 +535,8 @@ export const Session = z.object({
    * restarting Pi picks up PiFi updates (host-owned). Older hosts omit it.
    */
   connectorStale: z.boolean().optional(),
+  /** A safe connector update is scheduled or in flight (host-owned). Older hosts omit it. */
+  connectorUpdatePending: z.boolean().optional(),
   /**
    * How the host can bring this live Pi up to date (host-owned): reload its extensions, restart
    * it (quit and resume), or only by hand (a Pi the user started). Null when not live. Older hosts omit it.

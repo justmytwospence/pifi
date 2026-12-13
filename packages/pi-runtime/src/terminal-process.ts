@@ -194,6 +194,9 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
   bridgeConnected = false;
   remoteDialogs = false;
   treeNavigation = false;
+  safeReload = false;
+  helloRuntimeId: string | null = null;
+  helloSequence = 0;
   /** Fingerprint of the extension code Pi loaded (bridge/fingerprint.ts); null from older ones. */
   fingerprint: string | null = null;
   readonly stderr = "";
@@ -512,13 +515,20 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
     this.bridgePending.cancel(reason);
     this.bridgeFeatures = null;
     this.agentRequests.clear();
-    this.bridgeConnected = false;
-    if (resetTerminalCapabilities && this.treeNavigation) {
+    if (resetTerminalCapabilities) this.bridgeConnected = false;
+    if (
+      resetTerminalCapabilities &&
+      (this.treeNavigation || this.safeReload || this.fingerprint !== null)
+    ) {
       this.treeNavigation = false;
+      this.safeReload = false;
+      this.helloRuntimeId = null;
+      this.fingerprint = null;
       this.emit("capabilities", {
         remoteDialogs: this.remoteDialogs,
         fingerprint: this.fingerprint,
         treeNavigation: false,
+        safeReload: false,
       });
     }
     this.emit("bridge_lost");
@@ -619,6 +629,9 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         this.bridgeConnected = true;
         this.remoteDialogs = rec.remoteDialogs === true;
         this.treeNavigation = rec.treeNavigation === true;
+        this.safeReload = rec.safeReload === true;
+        this.helloSequence++;
+        this.helloRuntimeId = typeof rec.runtimeId === "string" ? rec.runtimeId : null;
         this.fingerprint = typeof rec.fingerprint === "string" ? rec.fingerprint : null;
         this.emit("bridge", {
           type: "hello",
@@ -631,6 +644,8 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           remoteDialogs: this.remoteDialogs,
           fingerprint: this.fingerprint,
           treeNavigation: this.treeNavigation,
+          safeReload: this.safeReload,
+          runtimeId: this.helloRuntimeId,
         });
         return;
       }

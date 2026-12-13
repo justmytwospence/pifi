@@ -899,13 +899,14 @@ export function piNotice(s: Session): PiNotice | null {
   const off = state === undefined || state === "unsupported";
   const action = refresh === "manual" ? null : refresh;
   const manual = refresh === "manual" ? ". Restart it in its terminal." : "";
+  const outdated = s.connectorStale === true && s.connectorUpdatePending !== true;
   // A Pi the user started never has policy hooks, whatever PiFi it runs (docs/policies.md).
   if (s.external) {
-    if (s.connectorStale === true)
+    if (outdated)
       return { kind: "outdated", text: `This Pi runs an older PiFi version${manual}`, action };
     return null;
   }
-  if (s.connectorStale === true) {
+  if (outdated) {
     return {
       kind: "outdated",
       text:

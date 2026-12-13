@@ -83,6 +83,7 @@ import {
 } from "@pifi/protocol";
 import type { AdapterCatalog } from "./adapters.js";
 import type { AgentBroker, AgentBrokerHandle } from "./agent-broker.js";
+import { ConnectorUpdate, type ConnectorUpdateState } from "./connector-update.js";
 import type { HostDb } from "./db/index.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import type { CoordinatorLink } from "./link.js";
@@ -331,6 +332,8 @@ interface Live {
   /** Pi request id -> interaction id. */
   byPiRequest: Map<string, string>;
   chain: Promise<void>;
+  queuedWork: number;
+  connectorUpdate: ConnectorUpdate;
   statuses: Map<string, string>;
   /** Latest structured plugin state per key (`pifi.state.v1`), replayed to adapters on every load. */
   pluginState: Map<string, unknown>;
@@ -364,6 +367,7 @@ interface Live {
   launchPromptPending: boolean;
   offeredStatusSlots: Set<string>;
   startReady: Promise<void>;
+  started: boolean;
   markStartReady(): void;
 }
 
@@ -728,6 +732,7 @@ export class SessionSupervisor {
     try {
       await ms.start();
       l.markStartReady();
+      l.connectorUpdate.reconcile();
       await l.chain;
       // Stopped while it was still starting: nothing to mark lost.
       if (ms.runtime === "stopped") return "stopped";
@@ -769,7 +774,7 @@ export class SessionSupervisor {
       const { watermark: _, ...stats } = rec.stats;
       rec.stats = stats;
     }
-    return {
+    const l: Live = {
       rec,
       ms: null,
       broker: null,
@@ -779,6 +784,20 @@ export class SessionSupervisor {
       claims: new Map(),
       byPiRequest: new Map(),
       chain: Promise.resolve(),
+      queuedWork: 0,
+      connectorUpdate: new ConnectorUpdate({
+        state: () => this.connectorUpdateState(l),
+        attempt: (target, isCurrent) => this.tryConnectorUpdate(l, target, isCurrent),
+        onPendingChange: () => {
+          if (!this.closing && this.live.get(rec.id) === l) this.db.tx(() => this.saveAndEmit(rec));
+        },
+        onFailure: (err) => {
+          this.opts.log.warn(
+            { sessionId: rec.id, err: errorMessage(err) },
+            "Automatic Pi connector reload failed; leaving manual reload available",
+          );
+        },
+      }),
       statuses: new Map(),
       pluginState: new Map(),
       mcp: null,
@@ -804,8 +823,13 @@ export class SessionSupervisor {
       launchPromptPending: false,
       offeredStatusSlots: new Set(),
       startReady,
-      markStartReady,
+      started: false,
+      markStartReady: () => {
+        l.started = true;
+        markStartReady();
+      },
     };
+    return l;
   }
 
   private async adapterResources(l: Live) {
@@ -1025,6 +1049,123 @@ export class SessionSupervisor {
     return null;
   }
 
+  private isAttached(l: Live, ms: ManagedSession): boolean {
+    return !this.closing && this.live.get(l.rec.id) === l && l.ms === ms && ms.isAlive;
+  }
+
+  private piRefresh(rec: HostSessionRecord, ms: ManagedSession | null | undefined) {
+    const capabilities = ms?.bridgeFeatures?.capabilities;
+    return piRefreshOf({
+      live: ms?.isAlive === true,
+      external: !!rec.external,
+      terminal: ms?.terminalSocket != null,
+      canReload: capabilities?.resourceSnapshot === true && capabilities.freshReload === true,
+    });
+  }
+
+  private connectorUpdateBinding(l: Live, ms: ManagedSession) {
+    const hello = ms.bridgeFeatures;
+    const binding = l.broker?.snapshot().configuration;
+    return hello &&
+      binding &&
+      binding.runtimeId === hello.runtimeId &&
+      binding.nativeSessionId === hello.nativeSessionId &&
+      ms.nativeHandle?.sessionId === binding.nativeSessionId
+      ? binding
+      : null;
+  }
+
+  private connectorUpdateState(l: Live): ConnectorUpdateState {
+    const ms = l.ms;
+    if (!ms || !this.isAttached(l, ms)) return { targetFingerprint: null, readiness: "detached" };
+    const update = ms.connectorUpdate;
+    const targetFingerprint = update?.targetFingerprint ?? null;
+    if (targetFingerprint !== null && update?.reportedFingerprint === targetFingerprint)
+      return { targetFingerprint, readiness: "current" };
+    if (
+      !targetFingerprint ||
+      !update?.reportedFingerprint ||
+      !update.safeReload ||
+      l.rec.readOnly ||
+      ms.transport !== "terminal" ||
+      ms.terminalSocket == null ||
+      // The raw hello can precede the resource hello. Keep waiting in that case, but do not
+      // send unless the resource hello actually establishes that the bridge is reloadable.
+      (ms.bridgeFeatures && this.piRefresh(l.rec, ms) !== "reload")
+    ) {
+      return { targetFingerprint, readiness: "ineligible" };
+    }
+    const queue = ms.queue;
+    if (
+      !l.started ||
+      l.rec.runtime !== "idle" ||
+      this.starts.has(l.rec.id) ||
+      l.awaitingSettled ||
+      l.deferredIdle ||
+      l.queuedWork > 0 ||
+      queue.steering.length > 0 ||
+      queue.followUp.length > 0 ||
+      l.rec.terminalWait != null ||
+      this.adapterReloadBlock(l)
+    ) {
+      return { targetFingerprint, readiness: "held" };
+    }
+    return {
+      targetFingerprint,
+      readiness: this.connectorUpdateBinding(l, ms) ? "ready" : "unbound",
+    };
+  }
+
+  private async tryConnectorUpdate(
+    l: Live,
+    targetFingerprint: string,
+    isCurrent: () => boolean,
+  ): Promise<"deferred" | "updated"> {
+    const ms = l.ms;
+    if (!ms) return "deferred";
+    const helloBinding = l.binding;
+    const expected = this.connectorUpdateBinding(l, ms);
+    const ready = () => {
+      if (!isCurrent() || !this.isAttached(l, ms) || l.binding !== helloBinding) return false;
+      const state = this.connectorUpdateState(l);
+      return (
+        state.readiness === "ready" &&
+        state.targetFingerprint === targetFingerprint &&
+        this.connectorUpdateBinding(l, ms)?.bindingId === expected?.bindingId
+      );
+    };
+    if (!expected || !ready()) return "deferred";
+    let snapshot: Awaited<ReturnType<ManagedSession["resources"]>>;
+    try {
+      snapshot = await ms.resources();
+    } catch (error) {
+      if (!ready()) return "deferred";
+      throw error;
+    }
+    if (!ready()) return "deferred";
+    if (
+      snapshot.runtimeId !== expected.runtimeId ||
+      snapshot.nativeSessionId !== expected.nativeSessionId ||
+      snapshot.bindingId !== expected.bindingId
+    ) {
+      throw new PiFiError("conflict", "Pi resource snapshot does not match its live binding");
+    }
+    if (snapshot.hasEditorDraft || snapshot.pendingDialogs > 0) return "deferred";
+    // Not on l.chain: the replacement hello and adapter events must be free to settle.
+    l.adapterMaintenance = true;
+    try {
+      return await ms.reloadIfSafe({
+        runtimeId: expected.runtimeId,
+        nativeSessionId: expected.nativeSessionId,
+        bindingId: expected.bindingId,
+        targetFingerprint,
+      });
+    } finally {
+      l.adapterMaintenance = false;
+      if (this.isAttached(l, ms)) this.scheduleAdapterRefresh(l);
+    }
+  }
+
   sessionAdapters(sessionId: string): SessionAdaptersResult {
     const rec = this.requireRecord(sessionId);
     const l = this.live.get(sessionId);
@@ -1143,10 +1284,16 @@ export class SessionSupervisor {
 
   /** Reopen the adapters for this native runtime once Pi is idle and no question is open. */
   private refreshAdaptersFor(l: Live, runtimeId: string): void {
-    l.adapterRefreshPending = runtimeId;
-    l.adapterRefreshAttempted = null;
-    void Promise.resolve(l.binding).then(
-      () => this.scheduleAdapterRefresh(l),
+    if (l.adapterRefreshPending !== runtimeId) {
+      l.adapterRefreshPending = runtimeId;
+      l.adapterRefreshAttempted = null;
+    }
+    const binding = l.binding;
+    void Promise.resolve(binding).then(
+      () => {
+        if (l.binding === binding && l.adapterRefreshPending === runtimeId)
+          this.scheduleAdapterRefresh(l);
+      },
       () => {},
     );
   }
@@ -1156,6 +1303,8 @@ export class SessionSupervisor {
     // disabled and each chip is generic. Dialogs, queued answers and compaction still block it.
     const firstLoad = l.adaptersWithoutResources;
     if (
+      this.closing ||
+      this.live.get(l.rec.id) !== l ||
       !l.adapterRefreshPending ||
       l.adapterRefreshAttempted === l.adapterRefreshPending ||
       !l.adapters ||
@@ -1367,7 +1516,8 @@ export class SessionSupervisor {
 
   /** The Session entity as the host knows it (coordinator-owned fields are placeholders). */
   toSession(rec: HostSessionRecord): Session {
-    const ms = this.live.get(rec.id)?.ms;
+    const l = this.live.get(rec.id);
+    const ms = l?.ms;
     return {
       id: rec.id,
       title: rec.title,
@@ -1396,14 +1546,8 @@ export class SessionSupervisor {
       promptCache: rec.promptCache ?? null,
       mcp: this.mcpOf(rec.id),
       connectorStale: ms?.connectorStale === true,
-      piRefresh: piRefreshOf({
-        live: ms?.isAlive === true,
-        external: !!rec.external,
-        terminal: ms?.terminalSocket != null,
-        canReload:
-          ms?.bridgeFeatures?.capabilities.resourceSnapshot === true &&
-          ms.bridgeFeatures.capabilities.freshReload === true,
-      }),
+      connectorUpdatePending: l?.connectorUpdate.pending === true,
+      piRefresh: this.piRefresh(rec, ms),
       lastAssistantText: rec.lastAssistantText,
       createdAt: rec.createdAt,
       terminal: rec.terminal != null && !rec.external,
@@ -1501,6 +1645,7 @@ export class SessionSupervisor {
         };
       }
       this.live.delete(p.sessionId);
+      existing.connectorUpdate.dispose();
     }
     const abort = new AbortController();
     const done = this.startNew(p, abort.signal);
@@ -1653,6 +1798,7 @@ export class SessionSupervisor {
     try {
       await ms.start(signal);
       l.markStartReady();
+      l.connectorUpdate.reconcile();
       await l.chain;
       if (policyRequired) {
         if (!l.broker) throw new PiFiError("unsupported_capability", "Agent broker is unavailable");
@@ -1905,6 +2051,7 @@ export class SessionSupervisor {
     const blocked = this.adapterReloadBlock(l);
     if (blocked) throw new PiFiError("conflict", blocked);
     const snapshot = await ms.resources();
+    if (!this.isAttached(l, ms)) throw new PiFiError("conflict", "Pi changed before reload.");
     // A terminal draft is carried across the reload by the bridge; an open dialog is not.
     if (snapshot.pendingDialogs > 0)
       throw new PiFiError("conflict", "Answer Pi's open question before reloading it.");
@@ -1915,7 +2062,9 @@ export class SessionSupervisor {
       await ms.reload();
     } finally {
       l.adapterMaintenance = false;
+      if (this.isAttached(l, ms)) l.connectorUpdate.reconcile();
     }
+    if (!this.isAttached(l, ms)) throw new PiFiError("conflict", "Pi changed during reload.");
     try {
       await this.reloadAdapters(sessionId);
     } catch (err) {
@@ -2345,6 +2494,7 @@ export class SessionSupervisor {
    */
   async stopAll(opts: { terminals?: "detach" | "stop" } = {}): Promise<void> {
     this.closing = true;
+    for (const l of this.live.values()) l.connectorUpdate.dispose();
     await this.signIns.closeAll();
     this.providerSignIns.shutdown();
     await Promise.allSettled(
@@ -2604,6 +2754,7 @@ export class SessionSupervisor {
         // Broker publishes the new controllerEpoch while initializing, before configure/active.
         // Persist that exact host proof; ManagedSession/Pi must never synthesize or overwrite it.
         rec.bridge = state;
+        l.connectorUpdate.reconcile();
         this.db.tx(() => this.saveAndEmit(rec));
         if (state.messageDelivery) this.opts.onDeliveryWake?.(rec.id);
       },
@@ -2663,6 +2814,7 @@ export class SessionSupervisor {
     };
     // These lanes must never wait behind a prompt, slash command or adapter callback.
     ms.on("bridge_features", (hello) => {
+      if (!this.isAttached(l, ms)) return;
       const previousRuntime = l.bridgeRuntimeId;
       policyGeneration++;
       policyIdentity = { runtimeId: hello.runtimeId, nativeSessionId: hello.nativeSessionId };
@@ -2674,7 +2826,8 @@ export class SessionSupervisor {
         l.bridgeRuntimeId = hello.runtimeId;
         l.accountingNativeSessionId = hello.nativeSessionId;
       }
-      l.binding = handle?.hello(hello) ?? null;
+      const binding = handle?.hello(hello) ?? null;
+      l.binding = binding;
       // A new native runtime (Pi reloaded), or the first report from a bridge that missed the
       // inspection deadline (a slow start, or an enrolled Pi announcing late): the adapters
       // opened without it would otherwise stay disabled for the life of this attachment.
@@ -2684,21 +2837,34 @@ export class SessionSupervisor {
           (l.adaptersWithoutResources && hello.capabilities.resourceSnapshot))
       )
         this.refreshAdaptersFor(l, hello.runtimeId);
-      void l.binding?.catch((err: unknown) =>
-        this.opts.log.warn(
-          { sessionId: rec.id, err: errorMessage(err) },
-          "agent bridge bind failed",
-        ),
+      l.connectorUpdate.reconcile();
+      void binding?.then(
+        () => {
+          if (!this.isAttached(l, ms) || l.binding !== binding) return;
+          l.connectorUpdate.reconcile();
+          this.scheduleAdapterRefresh(l);
+        },
+        (err: unknown) => {
+          if (!this.isAttached(l, ms) || l.binding !== binding) return;
+          this.opts.log.warn(
+            { sessionId: rec.id, err: errorMessage(err) },
+            "agent bridge bind failed",
+          );
+          l.connectorUpdate.reconcile();
+        },
       );
     });
     ms.on("agent_request", (frame) => {
       void handle?.request(frame);
     });
     ms.on("bridge_lost", () => {
+      if (l.ms !== ms || this.live.get(rec.id) !== l) return;
       policyGeneration++;
       policyIdentity = null;
       this.invalidateUsage(l);
+      l.binding = null;
       handle?.lost();
+      l.connectorUpdate.reconcile();
     });
     ms.on("custom_message", ({ itemId, message }) => {
       void this.applyCustomMessageCard(l, ms, itemId, message);
@@ -2744,6 +2910,7 @@ export class SessionSupervisor {
       if (runtime !== "running" && runtime !== "waiting_input") {
         rec.queue = runtime === "idle" ? rec.queue : { steering: [], followUp: [] };
       }
+      l.connectorUpdate.reconcile();
       this.db.tx(() => this.saveAndEmit(rec));
       if (runtime === "idle") this.opts.onDeliveryWake?.(rec.id);
     });
@@ -2805,7 +2972,11 @@ export class SessionSupervisor {
     ms.on("stderr", (text) =>
       this.opts.log.debug({ sessionId: rec.id, stderr: text.slice(0, 2000) }, "pi stderr"),
     );
-    ms.on("connector", () => this.db.tx(() => this.saveAndEmit(rec)));
+    ms.on("connector", () => {
+      if (this.closing || l.ms !== ms || this.live.get(rec.id) !== l) return;
+      l.connectorUpdate.reconcile();
+      this.db.tx(() => this.saveAndEmit(rec));
+    });
     ms.on("mcp_state", (state) => {
       l.mcp = state;
       for (const server of state.servers) {
@@ -2846,6 +3017,7 @@ export class SessionSupervisor {
     });
     ms.on("pi_event", (ev) => this.enqueue(l, () => this.onPiEvent(l, ev)));
     ms.on("exit", () => {
+      l.connectorUpdate.dispose();
       policyGeneration++;
       policyIdentity = null;
       handle?.close();
@@ -2874,6 +3046,7 @@ export class SessionSupervisor {
   }
 
   private teardown(l: Live): void {
+    l.connectorUpdate.dispose();
     l.markStartReady();
     l.broker?.close();
     l.broker = null;
@@ -2888,8 +3061,15 @@ export class SessionSupervisor {
   }
 
   private enqueue(l: Live, fn: () => Promise<void> | void): void {
+    l.queuedWork++;
     l.chain = l.chain
-      .then(fn)
+      .then(async () => {
+        try {
+          await fn();
+        } finally {
+          l.queuedWork--;
+        }
+      })
       .then(() => this.scheduleAdapterRefresh(l))
       .catch((err: unknown) => {
         // Queued startup/resource work may settle after Stop or host shutdown closed the DB.

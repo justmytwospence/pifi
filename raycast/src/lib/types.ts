@@ -45,6 +45,7 @@ export interface Session {
   lastAssistantText: string | null;
   createdAt: string;
   terminal?: boolean;
+  connectorUpdatePending?: boolean;
   treeNavigation?: boolean;
   primary?: boolean;
   unreadSince?: string | null;

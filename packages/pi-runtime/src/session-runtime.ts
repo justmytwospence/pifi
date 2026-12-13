@@ -360,6 +360,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private lastStopError: string | null = null;
   private _bridgeFeatures: BridgeFeatures | null = null;
   private _connectorStale = false;
+  private _reportedFingerprint: string | null = null;
+  private _targetFingerprint: string | null = null;
+  private _safeReload = false;
+  private readonly reloadIdentities = new Map<
+    string,
+    { nativeSessionId: string; pid: number; proc: PiTransport }
+  >();
   private _treeNavigation = false;
   private _bridge: SessionBridgeState | null = null;
   private resourceBinding: BridgeConfiguration | null = null;
@@ -455,7 +462,42 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
    * restarting Pi picks up the update. Always false for RPC (Pi restarts with the host agent).
    */
   get connectorStale(): boolean {
+    this.refreshConnector();
     return this._connectorStale;
+  }
+  get connectorUpdate(): {
+    reportedFingerprint: string | null;
+    targetFingerprint: string | null;
+    safeReload: boolean;
+  } {
+    this.refreshConnector();
+    return {
+      reportedFingerprint: this._reportedFingerprint,
+      targetFingerprint: this._targetFingerprint,
+      safeReload: this._safeReload,
+    };
+  }
+  private refreshConnector(): void {
+    const proc = this.proc instanceof PiTerminalProcess ? this.proc : null;
+    const reported = proc?.bridgeConnected ? proc.fingerprint : null;
+    const target = proc ? currentTerminalFingerprint() : null;
+    const safe = proc?.bridgeConnected === true && proc.safeReload === true;
+    const stale = isStaleConnector(reported, target);
+    const tree = proc?.treeNavigation === true;
+    if (
+      reported === this._reportedFingerprint &&
+      target === this._targetFingerprint &&
+      safe === this._safeReload &&
+      stale === this._connectorStale &&
+      tree === this._treeNavigation
+    )
+      return;
+    this._reportedFingerprint = reported;
+    this._targetFingerprint = target;
+    this._safeReload = safe;
+    this._connectorStale = stale;
+    this._treeNavigation = tree;
+    this.emit("connector", { stale });
   }
   /** Whether the attached terminal bridge supports safe tree navigation. */
   get treeNavigation(): boolean {
@@ -659,8 +701,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       this.fail((err as Error).message);
       throw new PiFiError("internal", (err as Error).message);
     }
-    this._treeNavigation = this.proc instanceof PiTerminalProcess && this.proc.treeNavigation;
     this.wire(this.proc);
+    this.refreshConnector();
     if (this.proc instanceof PiTerminalProcess) {
       this.emit("terminal", { socketPath: this.proc.socketPath });
     }
@@ -734,8 +776,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       this.fail((err as Error).message);
       throw new PiFiError("internal", (err as Error).message);
     }
-    this._treeNavigation = this.proc instanceof PiTerminalProcess && this.proc.treeNavigation;
     this.wire(this.proc);
+    this.refreshConnector();
     // A holder whose Pi had not finished starting when the last agent stopped: wait like a start.
     const starting = this.opts.reattachStarting === true;
     if (starting) this.setRuntime(STARTING_IN_TERMINAL);
@@ -928,6 +970,126 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
           throw error;
         }),
       ]);
+    } finally {
+      cleanup();
+      this.reloading = false;
+    }
+  }
+
+  async reloadIfSafe(expected: {
+    runtimeId: string;
+    nativeSessionId: string;
+    bindingId: string;
+    targetFingerprint: string;
+  }): Promise<"deferred" | "updated"> {
+    const proc = this.requireAlive();
+    if (!(proc instanceof PiTerminalProcess))
+      throw new PiFiError("invalid_request", "Reload needs a terminal session");
+    const before = this._bridgeFeatures;
+    const prior = this.reloadIdentities.get(expected.runtimeId);
+    const target = currentTerminalFingerprint();
+    if (
+      before &&
+      prior &&
+      prior.proc === proc &&
+      prior.pid === before.pid &&
+      prior.nativeSessionId === expected.nativeSessionId &&
+      before.nativeSessionId === expected.nativeSessionId &&
+      before.runtimeId !== expected.runtimeId &&
+      proc.bridgeConnected &&
+      (proc.pid === undefined || proc.pid === before.pid) &&
+      target === expected.targetFingerprint &&
+      proc.helloRuntimeId === before.runtimeId &&
+      proc.fingerprint === target
+    )
+      return "updated";
+    const binding = this.resourceBinding;
+    if (
+      !before?.capabilities.resourceSnapshot ||
+      !proc.safeReload ||
+      !binding ||
+      before.runtimeId !== expected.runtimeId ||
+      before.nativeSessionId !== expected.nativeSessionId ||
+      binding.runtimeId !== expected.runtimeId ||
+      binding.nativeSessionId !== expected.nativeSessionId ||
+      binding.bindingId !== expected.bindingId ||
+      !expected.targetFingerprint ||
+      target !== expected.targetFingerprint ||
+      (proc.pid !== undefined && proc.pid !== before.pid)
+    )
+      throw new PiFiError("conflict", "Reload binding or target changed");
+    if (this.reloading) throw new PiFiError("conflict", "Pi reload is already in progress");
+    this.reloading = true;
+    const initialHelloSequence = proc.helloSequence;
+    const unknown = () =>
+      new PiFiError(
+        "timeout",
+        "Pi reload was requested but completion could not be confirmed. Check the terminal before retrying.",
+      );
+    let cleanup = () => {};
+    try {
+      return await new Promise<"deferred" | "updated">((resolve, reject) => {
+        let ack = false;
+        let replacement: BridgeFeatures | null = null;
+        let done = false;
+        const finish = (error?: unknown, result?: "deferred" | "updated") => {
+          if (done) return;
+          done = true;
+          if (error) reject(error);
+          else resolve(result!);
+        };
+        const check = () => {
+          if (this.proc !== proc || proc.exited) return finish(unknown());
+          if (!replacement || !ack) return;
+          if (proc.helloRuntimeId !== replacement.runtimeId) {
+            if (proc.helloRuntimeId === null && proc.helloSequence > initialHelloSequence)
+              return finish(
+                new PiFiError("conflict", "Replacement connector cannot identify its runtime"),
+              );
+            return;
+          }
+          if (proc.fingerprint !== expected.targetFingerprint)
+            return finish(
+              new PiFiError(
+                "conflict",
+                "Replacement connector did not load the expected fingerprint",
+              ),
+            );
+          finish(undefined, "updated");
+        };
+        const changed = (next: BridgeFeatures) => {
+          if (next.nativeSessionId !== expected.nativeSessionId)
+            return finish(new PiFiError("conflict", "Native session changed during Pi reload"));
+          if (next.pid !== before.pid || (proc.pid !== undefined && proc.pid !== before.pid))
+            return finish(new PiFiError("conflict", "Pi process changed during reload"));
+          if (next.runtimeId !== expected.runtimeId) replacement = next;
+          check();
+        };
+        const exited = () => finish(unknown());
+        const timer = setTimeout(() => finish(unknown()), 30_000);
+        this.on("bridge_features", changed);
+        this.on("exit", exited);
+        proc.on("capabilities", check);
+        cleanup = () => {
+          clearTimeout(timer);
+          this.off("bridge_features", changed);
+          this.off("exit", exited);
+          proc.off("capabilities", check);
+        };
+        this.call<{ state?: unknown }>(proc, { type: "reload_if_safe", ...expected }, 30_000).then(
+          (data) => {
+            if (data?.state === "deferred") return finish(undefined, "deferred");
+            if (data?.state !== "started")
+              return finish(new PiFiError("invalid_request", "Invalid automatic reload response"));
+            ack = true;
+            check();
+          },
+          (error) =>
+            finish(
+              error?.code === "timeout" || error?.code === "host_unreachable" ? unknown() : error,
+            ),
+        );
+      });
     } finally {
       cleanup();
       this.reloading = false;
@@ -1333,16 +1495,18 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         return;
       this.emit("agent_request", frame);
     });
-    proc.on("capabilities", (c: { fingerprint?: string | null; treeNavigation?: boolean }) => {
-      if (proc !== this.proc) return;
-      const stale = isStaleConnector(c.fingerprint ?? null, currentTerminalFingerprint());
-      const treeNavigation = c.treeNavigation === true;
-      if (stale === this._connectorStale && treeNavigation === this._treeNavigation) return;
-      this._connectorStale = stale;
-      this._treeNavigation = treeNavigation;
-      this.emit("connector", { stale });
+    proc.on("capabilities", () => {
+      if (proc === this.proc) this.refreshConnector();
     });
     proc.on("bridge_features", (features: BridgeFeatures) => {
+      if (proc !== this.proc) return;
+      this.reloadIdentities.set(features.runtimeId, {
+        nativeSessionId: features.nativeSessionId,
+        pid: features.pid,
+        proc,
+      });
+      if (this.reloadIdentities.size > 16)
+        this.reloadIdentities.delete(this.reloadIdentities.keys().next().value!);
       this.policyWaiting.clear();
       this.resourceBinding = null;
       this._bridgeFeatures = structuredClone(features);

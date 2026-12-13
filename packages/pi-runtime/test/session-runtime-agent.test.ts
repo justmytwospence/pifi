@@ -8,7 +8,7 @@ import type {
 } from "../src/bridge-wire.js";
 import { type PiExit, PiRpcProcess } from "../src/rpc-process.js";
 import { ManagedSession } from "../src/session-runtime.js";
-import { PiTerminalProcess } from "../src/terminal-process.js";
+import { currentTerminalFingerprint, PiTerminalProcess } from "../src/terminal-process.js";
 
 const hello: BridgeHello = {
   type: "agent.hello",
@@ -482,6 +482,99 @@ describe("ManagedSession agent bridge contract", () => {
         expect(session.listenerCount("bridge_features")).toBe(0);
         expect(session.listenerCount("exit")).toBe(0);
         expect(proc.request).toHaveBeenCalledTimes(1);
+      },
+    );
+    async function automatic() {
+      const f = await terminal();
+      Object.assign(f.proc, {
+        bridgeConnected: true,
+        safeReload: true,
+        fingerprint: "0000000000000000",
+        helloRuntimeId: hello.runtimeId,
+        pid: hello.pid,
+      });
+      await f.session.configureAgent(configuration);
+      const targetFingerprint = currentTerminalFingerprint();
+      if (!targetFingerprint) throw new Error("Compiled connector is required for this test");
+      return {
+        ...f,
+        expected: {
+          runtimeId: hello.runtimeId,
+          nativeSessionId: hello.nativeSessionId,
+          bindingId: configuration.bindingId,
+          targetFingerprint,
+        },
+      };
+    }
+    it("cleans up immediately on explicit deferral", async () => {
+      const { session, proc, expected } = await automatic();
+      proc.request.mockResolvedValueOnce({ state: "deferred" } as any);
+      await expect(session.reloadIfSafe(expected)).resolves.toBe("deferred");
+      expect(session.listenerCount("bridge_features")).toBe(0);
+      expect(session.listenerCount("exit")).toBe(0);
+    });
+    it.each(["hello-first", "ack-first"])("verifies the replacement in %s order", async (order) => {
+      const { session, proc, expected } = await automatic();
+      let ack!: (value: any) => void;
+      proc.request.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            ack = resolve;
+          }),
+      );
+      const result = session.reloadIfSafe(expected);
+      const replace = () => {
+        Object.assign(proc, {
+          helloRuntimeId: "runtime-b",
+          fingerprint: expected.targetFingerprint,
+        });
+        proc.emit("capabilities", {});
+        proc.emit("bridge_features", { ...hello, runtimeId: "runtime-b" });
+      };
+      if (order === "hello-first") {
+        replace();
+        ack({ state: "started" });
+      } else {
+        ack({ state: "started" });
+        await Promise.resolve();
+        replace();
+      }
+      await expect(result).resolves.toBe("updated");
+      await expect(session.reloadIfSafe(expected)).resolves.toBe("updated");
+      expect(proc.request).toHaveBeenCalledTimes(1);
+    });
+    it("ignores a same-runtime reconnect and times out without retrying", async () => {
+      const { session, proc, expected } = await automatic();
+      vi.useFakeTimers();
+      proc.request.mockResolvedValueOnce({ state: "started" } as any);
+      const result = session.reloadIfSafe(expected);
+      const rejected = expect(result).rejects.toMatchObject({ code: "timeout" });
+      proc.emit("bridge_features", hello);
+      await vi.advanceTimersByTimeAsync(30000);
+      await rejected;
+      expect(proc.request).toHaveBeenCalledTimes(1);
+      expect(session.listenerCount("bridge_features")).toBe(0);
+    });
+    it.each(["wrong fingerprint", "changed pid", "changed native", "malformed ack"])(
+      "rejects %s",
+      async (reason) => {
+        const { session, proc, expected } = await automatic();
+        proc.request.mockResolvedValueOnce({
+          state: reason === "malformed ack" ? "other" : "started",
+        } as any);
+        const result = session.reloadIfSafe(expected);
+        const rejected = expect(result).rejects.toThrow();
+        if (reason !== "malformed ack") {
+          Object.assign(proc, { helloRuntimeId: "runtime-b", fingerprint: "ffffffffffffffff" });
+          proc.emit("bridge_features", {
+            ...hello,
+            runtimeId: "runtime-b",
+            pid: reason === "changed pid" ? hello.pid + 1 : hello.pid,
+            nativeSessionId: reason === "changed native" ? "other" : hello.nativeSessionId,
+          });
+        }
+        await rejected;
+        expect(session.listenerCount("bridge_features")).toBe(0);
       },
     );
     it("refuses an old holder before issuing any reload command", async () => {

@@ -1094,6 +1094,35 @@ describe("piNotice", () => {
     );
   });
 
+  it("hides only the outdated notice while an update is pending", () => {
+    for (const runtime of ["idle", "running", "waiting_input"] as const) {
+      expect(
+        n({
+          runtime,
+          connectorStale: true,
+          connectorUpdatePending: true,
+          bridge: bridge("active"),
+        }),
+      ).toBeNull();
+      expect(
+        n({
+          runtime,
+          external: { client: null },
+          connectorStale: true,
+          connectorUpdatePending: true,
+        }),
+      ).toBeNull();
+    }
+    for (const state of ["lost", "initializing", "unsupported"] as const) {
+      expect(
+        n({ connectorStale: true, connectorUpdatePending: true, bridge: bridge(state) })?.kind,
+      ).toBe("policies");
+    }
+    expect(
+      n({ connectorStale: true, connectorUpdatePending: false, bridge: bridge("active") })?.kind,
+    ).toBe("outdated");
+  });
+
   it("never blames policies in a Pi the user started on its PiFi version", () => {
     const external = { client: null };
     expect(n({ external, connectorStale: true, piRefresh: "reload" })).toMatchObject({

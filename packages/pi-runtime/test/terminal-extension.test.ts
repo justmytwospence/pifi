@@ -6,6 +6,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pifiTerminal, { sessionTotals } from "../src/bridge/pifi-terminal.js";
 
+vi.mock("../src/bridge/fingerprint.js", async (original) => ({
+  ...(await original<typeof import("../src/bridge/fingerprint.js")>()),
+  tryBridgeFingerprint: () => "aaaaaaaaaaaaaaaa",
+}));
+
 interface Holder {
   server: Server;
   path: string;
@@ -242,6 +247,161 @@ describe("pifi terminal extension", () => {
       expect(pi.sendUserMessage).not.toHaveBeenCalled();
     },
   );
+
+  it("fences automatic reloads and rechecks quiet, draft, holds and attachment at execution", async () => {
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    let input: (data: string) => unknown = () => {};
+    let draft = "";
+    const { ui } = fakeUi();
+    ui.getEditorText = () => draft;
+    ui.onTerminalInput = (fn: typeof input) => {
+      input = fn;
+      return () => {};
+    };
+    try {
+      const { pi, ctx } = await load(ui);
+      const hello = holder.lines.find((l) => l.type === "extension_hello");
+      expect(hello.safeReload).toBe(true);
+      await until(() => holder.lines.some((l) => l.type === "agent.hello"));
+      const agent = holder.lines.find((l) => l.type === "agent.hello");
+      const identity = {
+        runtimeId: agent.runtimeId,
+        nativeSessionId: "nat-1",
+        bindingId: "binding",
+      };
+      holder.send({
+        type: "bridge.command",
+        ...identity,
+        requestId: "configure-auto",
+        method: "configure",
+        args: {
+          version: 1,
+          sessionId: "session",
+          ...identity,
+          features: [],
+          coordinatorConnected: false,
+          policyRequired: false,
+          sessionUrl: null,
+        },
+      });
+      await until(() => holder.lines.some((l) => l.requestId === "configure-auto"));
+      const send = async (id: string, targetFingerprint: string) => {
+        holder.send({ type: "reload_if_safe", id, ...identity, targetFingerprint });
+        await until(() => holder.lines.some((l) => l.id === id));
+        return holder.lines.find((l) => l.id === id);
+      };
+      for (const target of ["bad", "AAAAAAAAAAAAAAAA", "aaaaaaaaaaaaaaaa"]) {
+        expect((await send(`bad-${target}`, target)).success).toBe(false);
+      }
+      const target = "bbbbbbbbbbbbbbbb";
+      expect((await send("quiet", target)).data.state).toBe("deferred");
+      now = 5000;
+      draft = " ";
+      expect((await send("draft", target)).data.state).toBe("deferred");
+      draft = "";
+      ctx.setIdle(false);
+      expect((await send("busy", target)).data.state).toBe("deferred");
+      ctx.setIdle(true);
+      ctx.hasPendingMessages = () => true;
+      expect((await send("queued", target)).data.state).toBe("deferred");
+      ctx.hasPendingMessages = () => false;
+      pi.emit("ui_prompt_start", { kind: "custom" }, ctx);
+      expect((await send("dialog", target)).data.state).toBe("deferred");
+      pi.emit("ui_prompt_end", { kind: "custom" }, ctx);
+      pi.emit("session_before_compact", { reason: "manual" }, ctx);
+      expect((await send("compact", target)).data.state).toBe("deferred");
+      pi.emit("session_compact_failed", { aborted: true }, ctx);
+      pi.events.on("pi:reload-readiness:v1", (probe) => probe.hold());
+      expect((await send("hold", target)).data.state).toBe("deferred");
+      // A fresh extension has no peer hold; its queued command must still recheck input.
+      pi.emit("session_shutdown", { reason: "new" }, ctx);
+      const fresh = await load(ui);
+      now += 5000;
+      await until(() => holder.lines.filter((l) => l.type === "agent.hello").length >= 2);
+      const next = holder.lines.filter((l) => l.type === "agent.hello").at(-1);
+      const nextIdentity = { ...identity, runtimeId: next.runtimeId };
+      holder.send({
+        type: "bridge.command",
+        ...nextIdentity,
+        requestId: "configure-next",
+        method: "configure",
+        args: {
+          version: 1,
+          sessionId: "session",
+          ...nextIdentity,
+          features: [],
+          coordinatorConnected: false,
+          policyRequired: false,
+          sessionUrl: null,
+        },
+      });
+      await until(() => holder.lines.some((l) => l.requestId === "configure-next"));
+      holder.send({
+        type: "reload_if_safe",
+        id: "race",
+        ...nextIdentity,
+        targetFingerprint: target,
+      });
+      await until(() => fresh.pi.sendUserMessage.mock.calls.length === 1);
+      input("paste");
+      const token = fresh.pi.sendUserMessage.mock.calls[0]![0].split(" ")[1];
+      const reload = vi.fn();
+      await fresh.pi.registered.get("pifi-internal").handler(token, { ...fresh.ctx, reload });
+      await until(() => holder.lines.some((l) => l.id === "race"));
+      expect(holder.lines.find((l) => l.id === "race").data.state).toBe("deferred");
+      expect(reload).not.toHaveBeenCalled();
+      now += 5000;
+      holder.send({
+        type: "reload_if_safe",
+        id: "start",
+        ...nextIdentity,
+        targetFingerprint: target,
+      });
+      await until(() => fresh.pi.sendUserMessage.mock.calls.length === 2);
+      const startedToken = fresh.pi.sendUserMessage.mock.calls[1]![0].split(" ")[1];
+      let finishReload!: () => void;
+      const inFlightReload = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishReload = resolve;
+          }),
+      );
+      const started = fresh.pi.registered
+        .get("pifi-internal")
+        .handler(startedToken, { ...fresh.ctx, reload: inFlightReload });
+      await until(() => holder.lines.some((l) => l.id === "start"));
+      expect(holder.lines.find((l) => l.id === "start").data.state).toBe("started");
+      holder.send({
+        type: "reload_if_safe",
+        id: "concurrent",
+        ...nextIdentity,
+        targetFingerprint: target,
+      });
+      await until(() => holder.lines.some((l) => l.id === "concurrent"));
+      expect(holder.lines.find((l) => l.id === "concurrent").data.state).toBe("deferred");
+      finishReload();
+      await started;
+      holder.send({
+        type: "reload_if_safe",
+        id: "detached",
+        ...nextIdentity,
+        targetFingerprint: target,
+      });
+      await until(() => fresh.pi.sendUserMessage.mock.calls.length === 3);
+      holder.send({ type: "control_attached" });
+      await until(() => holder.lines.filter((l) => l.type === "extension_hello").length >= 3);
+      const second = fresh.pi.sendUserMessage.mock.calls[2]![0].split(" ")[1];
+      await fresh.pi.registered.get("pifi-internal").handler(second, { ...fresh.ctx, reload });
+      expect(reload).not.toHaveBeenCalled();
+      expect(holder.lines.some((l) => l.id === "detached")).toBe(false);
+      fresh.pi.emit("session_shutdown", { reason: "new" }, fresh.ctx);
+    } finally {
+      clock.mockRestore();
+      delete (process.stdin as any).isTTY;
+    }
+  });
 
   it("carries the terminal draft across the reload", async () => {
     const { ui } = fakeUi();

@@ -1,8 +1,8 @@
 // @module-tag slow
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Session, sessionInScope, type TreeRow } from "@pifi/protocol";
 import {
@@ -13,7 +13,7 @@ import {
   skipRealPi,
 } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
-import { Integration, steps, waitFor } from "./harness.js";
+import { Integration, sleep, steps, waitFor, waitForValue } from "./harness.js";
 
 const runtimeRoot = new URL("../../../pi-runtime/", import.meta.url);
 const extension = fileURLToPath(new URL("dist/bridge/pifi-terminal.js", runtimeRoot));
@@ -119,6 +119,92 @@ describe("a Pi started in your own terminal", { timeout: 180_000 }, () => {
     );
     expect(() => process.kill(pid, 0)).not.toThrow();
   });
+
+  realPiIt(
+    "automatically updates an enrolled connector only after its terminal draft is clear",
+    async () => {
+      if (!pty) throw new Error("node-pty is required for the external-session regression");
+      env = await Integration.create({ terminalSessions: true });
+      const bridgeDir = join(env.stateDir, "stale-fixture-bridge");
+      const entry = join(bridgeDir, "pifi-terminal.js");
+      cpSync(dirname(extension), bridgeDir, { recursive: true });
+      const current = readFileSync(entry, "utf8");
+      writeFileSync(
+        entry,
+        `${current}\n// Different connector fingerprint in this fixture only.\n`,
+      );
+      const { PIFI_CONTROL_SOCKET: _c, PIFI_BRIDGE_SOCKET: _b, ...base } = process.env;
+      proc = pty.spawn(piBin(), [...env.pi!.args, "-e", entry], {
+        cols: 100,
+        rows: 30,
+        cwd: env.repo!.path,
+        env: {
+          ...base,
+          ...env.pi!.env,
+          PIFI_ENROLL_STATE_DIR: env.stateDir,
+          XDG_CACHE_HOME: join(env.stateDir, "fixture-cache"),
+        } as Record<string, string>,
+      });
+      trackExit(proc);
+      const pid = proc.pid;
+      const draft = "keep this unsent draft";
+      const session = await waitForValue(
+        () => env.c.store.sessions.list().find((s) => s.external && s.connectorUpdatePending),
+        "stale enrolled connector scheduled without a client",
+        60_000,
+      );
+      const managed = env.agent!.supervisor.managedSession(session.id)!;
+      const original = await waitForValue(
+        () => managed.bridgeFeatures ?? undefined,
+        "stale connector identity",
+      );
+      const replacements = new Set<string>();
+      managed.on("bridge_features", (hello) => {
+        if (hello.runtimeId !== original.runtimeId) replacements.add(hello.runtimeId);
+      });
+      proc.write(draft);
+      await waitForValue(async () => {
+        try {
+          if ((await managed.resources()).hasEditorDraft) return true;
+        } catch {
+          // Binding may still be settling after enrollment.
+        }
+        return undefined;
+      }, "native editor holds the draft");
+      writeFileSync(entry, current);
+      // More than the quiet period and a complete scheduler interval: the draft, not just
+      // recent typing, must keep the old native runtime live even with a new connector on disk.
+      await sleep(7500);
+      expect((await managed.resources()).hasEditorDraft).toBe(true);
+      expect(managed.bridgeFeatures?.runtimeId).toBe(original.runtimeId);
+      expect(env.c.store.sessions.require(session.id)).toMatchObject({
+        connectorStale: true,
+        connectorUpdatePending: true,
+        terminal: false,
+      });
+
+      proc.write("\u0015"); // Pi's delete-to-line-start binding, typed by the pane owner.
+      await env.waitSession(
+        session.id,
+        (s) =>
+          s.connectorStale === false &&
+          s.connectorUpdatePending !== true &&
+          !!s.bridge &&
+          s.bridge.runtimeId !== original.runtimeId,
+        "connector updated and rebound in the same session",
+      );
+      expect(managed.bridgeFeatures?.nativeSessionId).toBe(original.nativeSessionId);
+      expect(managed.bridgeFeatures?.pid).toBe(pid);
+      expect(managed.connectorUpdate).toMatchObject({
+        reportedFingerprint: managed.connectorUpdate.targetFingerprint,
+      });
+      expect(replacements.size).toBe(1);
+      expect(env.mock!.requests).toHaveLength(0);
+      expect(() => process.kill(pid, 0)).not.toThrow();
+      proc.write("/quit\r");
+      await env.waitSession(session.id, (s) => s.runtime === "stopped", "user quit after update");
+    },
+  );
 
   realPiIt(
     "waits for request approval in an enrolled Pi and leaves local tools and quit user-owned",

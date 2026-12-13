@@ -37,6 +37,7 @@ import { createMessageDelivery } from "./message-delivery.js";
 import { modelInfo } from "./pi-model.js";
 import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
+import { createReloadReadiness } from "./reload-readiness.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
 import { shortSocketPath } from "./socket-paths.js";
 import { FOCUS_IN, FOCUS_OFF, FOCUS_ON, FOCUS_OUT, terminalEvidence } from "./terminal-evidence.js";
@@ -249,6 +250,9 @@ export default function pifiTerminal(
   let socket: Socket | null = null;
   let remoteBacked = 0;
   let nativeDialogs = 0;
+  let compacting = false;
+  let attachment = 0;
+  const readiness = createReloadReadiness(pi.events);
   let toolPolicy = false;
   let snapshotRegistered = false;
   const channel = createAgentChannel({
@@ -340,9 +344,11 @@ export default function pifiTerminal(
       offTerminalInput?.();
       // Focus reports are bytes for us, not keystrokes for the editor: take only those two.
       offTerminalInput =
-        c?.ui?.onTerminalInput?.((d: string) =>
-          d === FOCUS_IN || d === FOCUS_OUT ? { consume: true } : undefined,
-        ) ?? null;
+        c?.ui?.onTerminalInput?.((d: string) => {
+          if (d === FOCUS_IN || d === FOCUS_OUT) return { consume: true };
+          readiness.noteInput();
+          return undefined;
+        }) ?? null;
     } catch {
       offTerminalInput = null;
     }
@@ -396,15 +402,31 @@ export default function pifiTerminal(
     }
   };
 
+  const supportsReloadInspection = (c: any): boolean => {
+    try {
+      return (
+        typeof c?.isIdle?.() === "boolean" &&
+        typeof c?.hasPendingMessages?.() === "boolean" &&
+        typeof c?.ui?.getEditorText?.() === "string"
+      );
+    } catch {
+      return false;
+    }
+  };
+
   /** Announce this session (and whether dialogs are remote-backed) to the host. */
   const hello = (): void => {
     if (!ctx) return;
     try {
       send({
         type: "extension_hello",
+        runtimeId: channel.runtimeId,
         pid: process.pid,
         remoteDialogs,
         fingerprint: FINGERPRINT,
+        ...(internalRegistered && FINGERPRINT && offTerminalInput && supportsReloadInspection(ctx)
+          ? { safeReload: true }
+          : {}),
         ...(internalRegistered &&
         typeof ctx.sessionManager?.getEntry === "function" &&
         typeof ctx.ui?.getEditorText === "function"
@@ -707,6 +729,11 @@ export default function pifiTerminal(
     const id = cmd.id;
     const type = String(cmd.type);
     if (!ctx) {
+      // Automatic requests are tied to this attachment and must never be replayed.
+      if (type === "reload_if_safe") {
+        respond(id, type, undefined, "Session is not ready");
+        return;
+      }
       // Commands that arrive before the session started run once it has.
       early.push(cmd);
       return;
@@ -970,9 +997,85 @@ export default function pifiTerminal(
           });
           return;
         }
+        case "reload_if_safe": {
+          const originalSocket = socket;
+          const originalAttachment = attachment;
+          const identity = (c: any) => {
+            const config = channel.snapshot().configuration;
+            return (
+              originalSocket &&
+              socket === originalSocket &&
+              !originalSocket.destroyed &&
+              attachment === originalAttachment &&
+              config &&
+              cmd.runtimeId === channel.runtimeId &&
+              cmd.runtimeId === config.runtimeId &&
+              cmd.nativeSessionId === config.nativeSessionId &&
+              cmd.nativeSessionId === c?.sessionManager?.getSessionId?.() &&
+              cmd.bindingId === config.bindingId &&
+              typeof cmd.targetFingerprint === "string" &&
+              /^[0-9a-f]{16}$/.test(cmd.targetFingerprint) &&
+              cmd.targetFingerprint !== FINGERPRINT &&
+              FINGERPRINT &&
+              internalRegistered &&
+              offTerminalInput &&
+              supportsReloadInspection(c)
+            );
+          };
+          const ready = (c: any) => {
+            try {
+              if (
+                typeof c?.isIdle !== "function" ||
+                typeof c?.hasPendingMessages !== "function" ||
+                typeof c?.ui?.getEditorText !== "function" ||
+                !c.isIdle() ||
+                c.hasPendingMessages() ||
+                compacting ||
+                readiness.held()
+              )
+                return false;
+              const snapshot = resourceSnapshot(pi, c, nativeDialogs + pending.size);
+              return !snapshot.hasEditorDraft && snapshot.pendingDialogs === 0;
+            } catch {
+              return false;
+            }
+          };
+          if (!identity(ctx)) {
+            respond(id, type, undefined, "Stale or unsupported reload identity");
+            return;
+          }
+          if (!ready(ctx)) {
+            respond(id, type, { state: "deferred" });
+            return;
+          }
+          runInternal(async (c) => {
+            if (!identity(c)) {
+              if (socket === originalSocket && attachment === originalAttachment)
+                respond(id, type, undefined, "Stale or unsupported reload identity");
+              return;
+            }
+            if (typeof c.reload !== "function") {
+              respond(id, type, undefined, "This Pi cannot reload extensions");
+              return;
+            }
+            if (!ready(c)) {
+              respond(id, type, { state: "deferred" });
+              return;
+            }
+            const end = readiness.begin();
+            respond(id, type, { state: "started" });
+            try {
+              await c.reload();
+            } finally {
+              end();
+            }
+          });
+          return;
+        }
         case "reload": {
           const guard = (c: any): string | null => {
             if (!c) return "Session is not ready";
+            if (readiness.active) return "Pi reload is already in progress";
             if (!c.isIdle() || c.hasPendingMessages?.()) return "Wait for Pi to become idle";
             const snapshot = resourceSnapshot(pi, c, nativeDialogs + pending.size);
             if (snapshot.pendingDialogs > 0) return "Answer the open dialog first";
@@ -1000,7 +1103,12 @@ export default function pifiTerminal(
             } catch {
               // no draft to carry
             }
-            await c.reload();
+            const end = readiness.begin();
+            try {
+              await c.reload();
+            } finally {
+              end();
+            }
             return;
           });
           return;
@@ -1066,6 +1174,7 @@ export default function pifiTerminal(
       return;
     }
     if (msg.type === "control_attached") {
+      attachment++;
       // A controller re-attached (host agent restart): it starts from scratch, so announce the
       // session again before re-sending the dialogs it has not answered.
       announce();
@@ -1378,22 +1487,25 @@ export default function pifiTerminal(
     }
   });
   on("session_compact", () => {
+    compacting = false;
     send({ type: "compaction_end", result: true });
     flushEntries();
   });
-  on("session_compact_failed", (event) =>
+  on("session_compact_failed", (event) => {
+    compacting = false;
     send({
       type: "compaction_end",
       result: null,
       aborted: event?.aborted === true,
       errorMessage: event?.errorMessage ?? "unknown error",
-    }),
-  );
+    });
+  });
   on("model_select", () => sendModelState());
   on("thinking_level_select", () => sendModelState());
-  on("session_before_compact", (event) =>
-    send({ type: "compaction_start", reason: event?.reason ?? "manual" }),
-  );
+  on("session_before_compact", (event) => {
+    compacting = true;
+    send({ type: "compaction_start", reason: event?.reason ?? "manual" });
+  });
   on("ui_prompt_start", (event) => {
     nativeDialogs++;
     send({
@@ -1413,6 +1525,7 @@ export default function pifiTerminal(
     if (evidenceOn) writeTty(FOCUS_ON);
   });
   on("session_shutdown", (event) => {
+    readiness.dispose();
     stopEvidence();
     mcp.stop();
     for (const sig of ["SIGHUP", "SIGTERM"] as const) process.off(sig, onSignal);

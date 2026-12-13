@@ -52,6 +52,21 @@ describe("Pi refresh notice", () => {
     expect(screen.getByRole("button", { name: "Reload Pi" }).className).toContain("min-h-11");
   });
 
+  it("suppresses only the outdated notice during an automatic update without calling the API", () => {
+    const reload = vi.spyOn(codeApi, "reload");
+    const restart = vi.spyOn(codeApi, "restart");
+    const { rerender } = render(view(context(stale({ connectorUpdatePending: true }))));
+    expect(screen.queryByTestId("pi-outdated")).toBeNull();
+    expect(screen.getByTestId("policies-not-enforced")).toBeTruthy();
+    rerender(view(context(stale({ connectorUpdatePending: true, external: { client: null } }))));
+    expect(screen.queryByTestId("pi-outdated")).toBeNull();
+    expect(screen.queryByTestId("policies-not-enforced")).toBeNull();
+    rerender(view(context(stale({ connectorUpdatePending: false }))));
+    expect(screen.getByRole("button", { name: "Reload Pi" })).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    expect(restart).not.toHaveBeenCalled();
+  });
+
   it("keeps a pending mutation visible and disabled, reports errors, retries, and waits for synced staleness", async () => {
     let reject!: (error: Error) => void;
     const reload = vi

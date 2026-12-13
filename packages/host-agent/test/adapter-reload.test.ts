@@ -9,6 +9,7 @@ import type { ManagedSession } from "@pifi/pi-runtime";
 import { when } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
+import type { AgentBroker } from "../src/agent-broker.js";
 import { HostDb } from "../src/db/index.js";
 import type { CoordinatorLink } from "../src/link.js";
 import { silentLogger } from "../src/logger.js";
@@ -19,6 +20,7 @@ let h: HostHarness | undefined;
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await h?.dispose();
   h = undefined;
@@ -72,7 +74,7 @@ function deferred() {
 }
 
 /** Real reload, registry, restore and event lanes; only Pi and catalog discovery are in memory. */
-async function reloadRace(candidateServer: Partial<ServerAdapter> = {}) {
+async function reloadRace(candidateServer: Partial<ServerAdapter> = {}, withConnector = false) {
   const db = new HostDb(":memory:");
   db.migrate();
   const now = new Date().toISOString();
@@ -159,8 +161,23 @@ async function reloadRace(candidateServer: Partial<ServerAdapter> = {}) {
     renderers: () => ({}),
     releaseSession() {},
   };
+  let binding: { runtimeId: string; nativeSessionId: string; bindingId: string } | null = null;
+  let bindingSeq = 0;
+  const broker = {
+    attach: () => ({
+      async hello(hello: { runtimeId: string; nativeSessionId: string }) {
+        binding = { ...hello, bindingId: `binding-${++bindingSeq}` };
+      },
+      lost: () => {
+        binding = null;
+      },
+      close: () => {},
+      snapshot: () => ({ configuration: binding }),
+    }),
+  } as unknown as AgentBroker;
   const sup = new SessionSupervisor({
     db,
+    ...(withConnector ? { broker } : {}),
     link: { emit: vi.fn(), negotiatedFeatures: new Set() } as unknown as CoordinatorLink,
     hostId: "hst_race",
     catalog: catalog as unknown as AdapterCatalog,
@@ -171,21 +188,33 @@ async function reloadRace(candidateServer: Partial<ServerAdapter> = {}) {
     isAlive: true,
     runtime: "idle",
     transport: "terminal",
+    terminalSocket: "/fixture/holder.sock",
     compacting: false,
     remoteDialogs: false,
     pendingDialogs: 0,
+    hasEditorDraft: false,
+    nativeHandle: rec.nativeHandle,
+    queue: { steering: [], followUp: [] },
+    connectorStale: false,
+    connectorUpdate: { reportedFingerprint: "old", targetFingerprint: "target", safeReload: false },
+    reload: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    reloadIfSafe: vi.fn<ManagedSession["reloadIfSafe"]>().mockResolvedValue("deferred"),
+    detach: vi.fn(),
     allocOrder: (nextOrder: number) => nextOrder,
     bridgeFeatures: {
       runtimeId: "runtime-old",
       nativeSessionId: "native",
-      capabilities: { resourceSnapshot: true },
+      capabilities: { resourceSnapshot: true, ...(withConnector ? { freshReload: true } : {}) },
     },
-    resources: vi.fn(async () => ({
+    resources: vi.fn<ManagedSession["resources"]>(async () => ({
       cwd: rec.cwd,
       projectTrusted: true,
       reportedExtensionPaths: [],
-      hasEditorDraft: false,
+      hasEditorDraft: ms.hasEditorDraft,
       pendingDialogs: ms.pendingDialogs,
+      runtimeId: binding?.runtimeId ?? ms.bridgeFeatures.runtimeId,
+      nativeSessionId: binding?.nativeSessionId ?? ms.bridgeFeatures.nativeSessionId,
+      bindingId: binding?.bindingId ?? "unbound",
     })),
   });
   const live = sup["newLive"](sup.record(rec.id)!);
@@ -222,6 +251,187 @@ async function reloadRace(candidateServer: Partial<ServerAdapter> = {}) {
   return { sup, ms, live, gate, restoring, candidate, catalog, assertUnchanged };
 }
 
+async function automaticReloadRace() {
+  vi.useFakeTimers();
+  const f = await reloadRace({}, true);
+  return {
+    ...f,
+    session: () => f.sup.toSession(f.live.rec),
+    announceStale() {
+      f.ms.connectorStale = true;
+      f.ms.connectorUpdate.safeReload = true;
+      f.ms.emit("connector");
+    },
+    replaceRuntime(updated: boolean) {
+      if (updated) {
+        f.ms.connectorStale = false;
+        f.ms.connectorUpdate.reportedFingerprint = "target";
+      }
+      // The capability event can arrive before the agent hello.
+      f.ms.emit("connector");
+      f.ms.bridgeFeatures = { ...f.ms.bridgeFeatures, runtimeId: "runtime-new" };
+      f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    },
+  };
+}
+
+const tickUpdate = (ms = 2_000) => vi.advanceTimersByTimeAsync(ms);
+
+describe("automatic connector reload races", () => {
+  it("keeps a raw safe hello pending before resource hello and binding settlement", async () => {
+    const f = await automaticReloadRace();
+    const hello = f.ms.bridgeFeatures;
+    Object.assign(f.ms, { bridgeFeatures: null });
+    f.ms.emit("bridge_lost");
+    f.announceStale();
+    expect(f.session()).toMatchObject({ connectorStale: true, connectorUpdatePending: true });
+    await tickUpdate(28_000);
+    expect(f.ms.resources).not.toHaveBeenCalled();
+    expect(f.ms.reloadIfSafe).not.toHaveBeenCalled();
+    f.ms.bridgeFeatures = hello;
+    f.ms.emit("bridge_features", hello);
+    await tickUpdate();
+    expect(f.ms.reloadIfSafe).toHaveBeenCalledExactlyOnceWith({
+      runtimeId: "runtime-old",
+      nativeSessionId: "native",
+      bindingId: "binding-2",
+      targetFingerprint: "target",
+    });
+  });
+
+  it("holds on adapter work, catches a native dialog during inspection, and defers on drafts", async () => {
+    const f = await automaticReloadRace();
+    const tools = vi.spyOn(f.live.adapters!, "activeToolCalls").mockReturnValue(["tool"]);
+    const answers = vi.spyOn(f.live.adapters!, "queuedAnswers").mockReturnValue({ answer: 1 });
+    f.announceStale();
+    await tickUpdate();
+    expect(f.ms.resources).not.toHaveBeenCalled();
+    tools.mockReturnValue([]);
+    await tickUpdate();
+    expect(f.ms.resources).not.toHaveBeenCalled();
+    answers.mockReturnValue({});
+
+    const inspection = Promise.withResolvers<Awaited<ReturnType<ManagedSession["resources"]>>>();
+    const snapshot = await f.ms.resources();
+    f.ms.resources.mockReturnValueOnce(inspection.promise);
+    await tickUpdate();
+    f.ms.emit("bridge", { type: "ui_prompt_start", kind: "custom", title: "Native question" });
+    inspection.resolve(snapshot);
+    await tickUpdate();
+    expect(f.ms.reloadIfSafe).not.toHaveBeenCalled();
+    f.ms.emit("bridge", { type: "ui_prompt_end", kind: "custom", title: "Native question" });
+    await f.live.chain;
+    f.ms.hasEditorDraft = true;
+    await tickUpdate();
+    expect(f.ms.reloadIfSafe).not.toHaveBeenCalled();
+    f.ms.hasEditorDraft = false;
+    f.ms.pendingDialogs = 1;
+    await tickUpdate();
+    expect(f.ms.reloadIfSafe).not.toHaveBeenCalled();
+    f.ms.pendingDialogs = 0;
+    await tickUpdate();
+    expect(f.ms.reloadIfSafe).toHaveBeenCalledOnce();
+  });
+
+  it("re-inspects a replaced binding even when the runtime ID has not changed", async () => {
+    const f = await automaticReloadRace();
+    const inspection = Promise.withResolvers<Awaited<ReturnType<ManagedSession["resources"]>>>();
+    const snapshot = await f.ms.resources();
+    f.ms.resources.mockReturnValueOnce(inspection.promise);
+    f.announceStale();
+    await tickUpdate();
+    f.ms.emit("bridge_features", f.ms.bridgeFeatures);
+    inspection.resolve(snapshot);
+    await tickUpdate(1_999);
+    expect(f.ms.reloadIfSafe).not.toHaveBeenCalled();
+    await tickUpdate(1);
+    expect(f.ms.reloadIfSafe).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ bindingId: "binding-2" }),
+    );
+  });
+
+  it("does not send after manual reload wins during resource inspection", async () => {
+    const f = await automaticReloadRace();
+    f.gate.resolve();
+    const inspection = Promise.withResolvers<Awaited<ReturnType<ManagedSession["resources"]>>>();
+    const snapshot = await f.ms.resources();
+    f.ms.resources.mockReturnValueOnce(inspection.promise);
+    f.ms.reload.mockImplementationOnce(async () => f.replaceRuntime(true));
+    f.announceStale();
+    await tickUpdate();
+    await f.sup.reload(f.live.rec.id);
+    inspection.resolve(snapshot);
+    await tickUpdate(60_000);
+    expect(f.ms.reloadIfSafe).not.toHaveBeenCalled();
+    expect(f.session()).toMatchObject({ connectorStale: false, connectorUpdatePending: false });
+    expect(f.candidate.commit).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])(
+    "refreshes adapters once after a replacement (current: %s)",
+    async (updated) => {
+      const f = await automaticReloadRace();
+      f.gate.resolve();
+      f.ms.reloadIfSafe.mockImplementationOnce(async () => {
+        expect(f.live.adapterMaintenance).toBe(true);
+        f.replaceRuntime(updated);
+        expect(f.live.adapterRefreshPending).toBe("runtime-new");
+        expect(f.catalog.prepareSession).toHaveBeenCalledOnce();
+        if (!updated) throw new Error("replacement still reports stale connector");
+        return "updated";
+      });
+      f.announceStale();
+      await tickUpdate(60_000);
+      await f.live.chain;
+      expect(f.ms.reloadIfSafe).toHaveBeenCalledOnce();
+      expect(f.candidate.commit).toHaveBeenCalledOnce();
+      expect(f.live.adapterRefreshPending).toBeNull();
+      expect(f.live.adapterMaintenance).toBe(false);
+      expect(f.session()).toMatchObject({
+        connectorStale: !updated,
+        connectorUpdatePending: false,
+        piRefresh: "reload",
+      });
+    },
+  );
+
+  it("uses the existing adapter diagnostic if refresh fails, without another native reload", async () => {
+    const f = await automaticReloadRace();
+    f.catalog.prepareSession.mockRejectedValueOnce(new Error("adapter refresh failed"));
+    f.ms.reloadIfSafe.mockImplementationOnce(async () => {
+      f.replaceRuntime(true);
+      return "updated";
+    });
+    f.announceStale();
+    await tickUpdate(60_000);
+    await f.live.chain;
+    expect(f.ms.reloadIfSafe).toHaveBeenCalledOnce();
+    expect(f.catalog.prepareSession).toHaveBeenCalledTimes(2);
+    expect(f.sup.sessionAdapters(f.live.rec.id).diagnostics).toContainEqual(
+      expect.objectContaining({
+        level: "warning",
+        message: "Adapters could not refresh after Pi reload: adapter refresh failed",
+      }),
+    );
+    expect(f.session().connectorUpdatePending).toBe(false);
+  });
+
+  it("does not send an inspected update after host shutdown detaches the terminal", async () => {
+    const f = await automaticReloadRace();
+    const inspection = Promise.withResolvers<Awaited<ReturnType<ManagedSession["resources"]>>>();
+    const snapshot = await f.ms.resources();
+    f.ms.resources.mockReturnValueOnce(inspection.promise);
+    f.announceStale();
+    await tickUpdate();
+    await f.sup.stopAll();
+    inspection.resolve(snapshot);
+    await tickUpdate(60_000);
+    expect(f.ms.detach).toHaveBeenCalledOnce();
+    expect(f.ms.reloadIfSafe).not.toHaveBeenCalled();
+    expect(f.session().connectorUpdatePending).toBe(false);
+  });
+});
+
 describe("session adapter reload races", () => {
   it("does not authorize another workspace's project resources", async () => {
     const f = await reloadRace();
@@ -234,6 +444,9 @@ describe("session adapter reload races", () => {
       reportedExtensionPaths: [],
       hasEditorDraft: false,
       pendingDialogs: 0,
+      runtimeId: "runtime-old",
+      nativeSessionId: "native",
+      bindingId: "unbound",
     });
     await expect(f.sup.reloadAdapters("ses_race")).rejects.toThrow(
       "Could not refresh Pi resources",
