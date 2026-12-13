@@ -397,6 +397,7 @@ export function MobileSession({
   const openComposer = () => {
     if (dock.size === "full") dock.setSize("half");
   };
+  const [headerRef, headerHeight] = useElementHeight<HTMLDivElement>();
   const d = useComposerDraft(session.id);
   const tree = useTreeControls(ctx);
   useSubagentRefresh(session);
@@ -509,8 +510,9 @@ export function MobileSession({
     <CodeContext.Provider value={codeCtx}>
       <div className="absolute inset-0 flex min-w-0 flex-col overflow-x-clip bg-bg">
         <div
+          ref={headerRef}
           data-testid="mobile-header-shell"
-          className="sticky top-0 z-20 shrink-0 border-b border-border bg-bg safe-pt"
+          className="pifi-session-header sticky top-0 z-20 shrink-0 border-b border-border bg-bg safe-pt"
         >
           {tab === "chat" ? (
             <>
@@ -604,6 +606,11 @@ export function MobileSession({
             </header>
           )}
         </div>
+        <div
+          aria-hidden="true"
+          className="pifi-session-header-spacer"
+          style={{ height: headerHeight }}
+        />
         {/* Chat and the panel's tabs sit side by side, in swipe order; the track slides. */}
         <div
           {...swipe.bind}

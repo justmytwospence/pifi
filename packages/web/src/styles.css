@@ -590,6 +590,28 @@ html[data-density="comfortable"] {
   }
 }
 
+/* Installed iOS sessions paint a real top bar instead of the invisible edge workaround. */
+.pifi-session-header-spacer {
+  display: none;
+}
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    body:has(.pifi-session-header) .pifi-edge-strip {
+      display: none;
+    }
+    .pifi-session-header {
+      position: fixed;
+      top: 0;
+      inset-inline: 0;
+      background: var(--pifi-bg);
+    }
+    .pifi-session-header-spacer {
+      display: block;
+      flex-shrink: 0;
+    }
+  }
+}
+
 /* Safe-area padding: the inset plus an optional spacing step (safe-pt-3 = 0.75rem + inset).
    Utilities, so never combine with p-*, py-*, pt-*, pb-* (or px-* for safe-px) on one element. */
 @utility safe-pt {

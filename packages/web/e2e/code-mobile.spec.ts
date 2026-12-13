@@ -131,7 +131,12 @@ test.describe("mobile coding view", () => {
     await page.goto(`/code/${id}`);
     const titleButton = page.getByRole("heading", { name: title }).getByRole("button");
     await expect(titleButton).toBeVisible();
-    expect(await titleButton.evaluate((el) => el.scrollHeight)).toBeGreaterThanOrEqual(40);
+    const lineCount = (el: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    };
+    expect(await titleButton.evaluate(lineCount)).toBeGreaterThanOrEqual(2);
     await titleButton.tap();
     const infoSheet = page.getByRole("dialog", { name: "Session details" });
     await expect(infoSheet).toContainText(title);
@@ -151,7 +156,7 @@ test.describe("mobile coding view", () => {
     const shortTitle = page
       .getByRole("heading", { name: "Long transcript session" })
       .getByRole("button");
-    expect(await shortTitle.evaluate((el) => el.scrollHeight)).toBeLessThanOrEqual(44);
+    expect(await shortTitle.evaluate(lineCount)).toBe(1);
     await page.getByRole("button", { name: "More actions" }).tap();
     await expect(
       page.getByRole("menuitem", { name: `Changes and details (${state.changedFiles.length})` }),
@@ -536,6 +541,64 @@ test.describe("mobile coding view", () => {
     await page.evaluate(() => document.documentElement.style.setProperty("--safe-top", "20px"));
     // The inset sits on a wrapper with no padding utility, so it is not lost to the header's py-1.
     await expect(top).toHaveCSS("padding-top", "20px");
+  });
+
+  test("installed session header reserves its measured height and safe inset", async ({
+    page,
+    state,
+  }) => {
+    await page.goto(`/code/${state.sessions.long}`);
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("--safe-top", "20px");
+      // Chromium cannot satisfy the iOS supports guard. Apply its actual guarded rules instead.
+      for (const sheet of Array.from(document.styleSheets)) {
+        for (const rule of Array.from(sheet.cssRules)) {
+          if (!(rule instanceof CSSSupportsRule) || !rule.cssText.includes(".pifi-session-header"))
+            continue;
+          const media = Array.from(rule.cssRules).find(
+            (r) => r instanceof CSSMediaRule,
+          ) as CSSMediaRule;
+          const style = document.createElement("style");
+          style.textContent = Array.from(media.cssRules, (r) => r.cssText).join("\n");
+          document.head.append(style);
+          return;
+        }
+      }
+      throw new Error("Installed session header rules not found");
+    });
+    const header = page.getByTestId("mobile-header-shell");
+    const spacer = page.locator(".pifi-session-header-spacer");
+    await expect(header).toHaveCSS("position", "fixed");
+    await expect(header).toHaveCSS("padding-top", "20px");
+    await expect(page.locator(".pifi-edge-strip")).toBeHidden();
+    await expect
+      .poll(async () => (await spacer.boundingBox())?.height)
+      .toBe((await header.boundingBox())!.height);
+    const geometry = await header.evaluate((el) => {
+      const css = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      const child = el.querySelector("header")!.getBoundingClientRect();
+      return {
+        top: box.top,
+        width: box.width,
+        inset: child.top - box.top,
+        background: css.backgroundColor,
+        filter: css.backdropFilter,
+        transform: css.transform,
+      };
+    });
+    expect(geometry.top).toBe(0);
+    expect(geometry.width).toBe(page.viewportSize()!.width);
+    expect(geometry.inset).toBe(20);
+    expect(geometry.background).not.toBe("rgba(0, 0, 0, 0)");
+    expect(geometry.filter).toBe("none");
+    expect(geometry.transform).toBe("none");
+    expect((await page.getByTestId("transcript").boundingBox())!.y).toBeGreaterThanOrEqual(
+      (await header.boundingBox())!.height,
+    );
+    await expect(page.getByRole("button", { name: "More actions" })).toBeInViewport();
+    await openSessionPanel(page);
+    await expect(page.getByRole("radio", { name: "Changes" })).toBeVisible();
   });
 
   test("issue browsing in the launcher never starts work", async ({ page, state }) => {
