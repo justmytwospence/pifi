@@ -328,6 +328,14 @@ html[data-density="comfortable"] {
     }
   }
 
+  /* Tool, thinking and work rows in the transcript: one height per density, whatever the row. */
+  .pifi-activity-target {
+    padding-block: 2px;
+  }
+  html[data-density="comfortable"] .pifi-activity-target {
+    padding-block: 4px;
+  }
+
   /* Dense transcript summaries only; other touch targets keep their full size. */
   @media (pointer: coarse) and (width < 768px) {
     html[data-density="compact"] .pifi-activity-target {

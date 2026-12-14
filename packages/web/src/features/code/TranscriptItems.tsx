@@ -538,7 +538,6 @@ export function ToolRow({
         onClick={() => setOpen((v) => !v)}
         className={cn(
           "tap pifi-activity-target flex w-full min-w-0 items-center gap-1.5 rounded px-1 text-left text-sm hover:bg-surface-2",
-          density === "compact" ? "py-0" : "py-0.5",
         )}
       >
         {running ? (
