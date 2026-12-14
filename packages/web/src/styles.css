@@ -426,7 +426,10 @@ html[data-density="comfortable"] {
     color: var(--pifi-accent);
     text-decoration: underline;
     text-decoration-thickness: 0.06em;
-    text-underline-offset: 0.2em;
+    /* Close enough to cross descenders, so the line breaks around g, j, p, q and y (skip ink)
+       instead of running under them; at 0.2em Chrome draws it below them and never skips. */
+    text-underline-offset: 0.12em;
+    text-decoration-skip-ink: auto;
     text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   }
   .pifi-prose a:hover {
