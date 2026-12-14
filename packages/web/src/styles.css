@@ -22,9 +22,9 @@
   --safe-left: env(safe-area-inset-left, 0px);
 
   /* Reading text (.pifi-prose); html[data-density] below changes them. */
-  --pifi-prose-size: 1rem;
-  --pifi-prose-leading: 1.6;
-  --pifi-prose-gap: 0.85em;
+  --pifi-prose-size: 0.9375rem;
+  --pifi-prose-leading: 1.55;
+  --pifi-prose-gap: 0.75em;
 }
 
 :root,
@@ -99,14 +99,14 @@
  * show (components/ui/Reveal.tsx).
  */
 html[data-density="compact"] {
-  --pifi-prose-size: 0.9375rem;
-  --pifi-prose-leading: 1.5;
-  --pifi-prose-gap: 0.7em;
+  --pifi-prose-size: 0.90625rem;
+  --pifi-prose-leading: 1.45;
+  --pifi-prose-gap: 0.6em;
 }
 html[data-density="comfortable"] {
-  --pifi-prose-size: 1.0625rem;
-  --pifi-prose-leading: 1.65;
-  --pifi-prose-gap: 0.95em;
+  --pifi-prose-size: 1rem;
+  --pifi-prose-leading: 1.6;
+  --pifi-prose-gap: 0.85em;
 }
 
 /* Reveal (components/ui/Reveal.tsx): content a list shows only at some densities. It stays

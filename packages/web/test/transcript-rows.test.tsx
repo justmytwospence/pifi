@@ -317,6 +317,30 @@ describe("transcript rows", () => {
       expect(html).toContain(`alt="Attached image (${count} of ${count})"`);
     }
   });
+  it("sizes a prompt like its reply and keeps its time out of the flow below it", () => {
+    const item: TranscriptItem = {
+      id: "u",
+      sessionId: "s",
+      order: 1,
+      at,
+      kind: "user",
+      data: { text: "why" },
+    };
+    const meta = () => {
+      const html = renderToStaticMarkup(
+        <MemoryRouter>
+          <TimelineRow entry={entry(item)} {...rest} />
+        </MemoryRouter>,
+      );
+      expect(html).toContain("text-(length:--pifi-prose-size)");
+      return html.match(/data-testid="user-message-meta" class="([^"]*)"/)?.[1] ?? "";
+    };
+    expect(meta()).toContain("absolute");
+    device.density = "compact";
+    expect(meta()).toContain("absolute");
+    device.density = "comfortable";
+    expect(meta()).not.toContain("absolute");
+  });
   it("shows what a PiFi agent tool sent and what came back, with no language label", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>

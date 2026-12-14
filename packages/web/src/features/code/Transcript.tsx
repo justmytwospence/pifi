@@ -73,9 +73,9 @@ const ROW =
   "mx-auto w-full min-w-0 max-w-[80ch] has-[[data-testid=document-interaction]]:max-w-none";
 /** Space above a row: tool lines sit close together, a new turn stands apart. */
 const SPACING = {
-  compact: { none: "", tight: "mt-0", normal: "mt-2", turn: "mt-4" },
-  standard: { none: "", tight: "mt-0.5", normal: "mt-3", turn: "mt-6" },
-  comfortable: { none: "", tight: "mt-1", normal: "mt-4", turn: "mt-8" },
+  compact: { none: "", tight: "mt-0", normal: "mt-1.5", turn: "mt-3" },
+  standard: { none: "", tight: "mt-0", normal: "mt-2", turn: "mt-4" },
+  comfortable: { none: "", tight: "mt-0.5", normal: "mt-3", turn: "mt-6" },
 } as const;
 
 export interface TranscriptProps {

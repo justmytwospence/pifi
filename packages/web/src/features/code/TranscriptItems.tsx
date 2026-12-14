@@ -267,7 +267,7 @@ function UserMessage({
       data-user-message={item.id}
       data-entry-id={item.data.entryId ?? undefined}
       aria-label={`You, ${formatTime(item.at)}`}
-      className="group/msg flex min-w-0 flex-col"
+      className="group/msg relative flex min-w-0 flex-col"
     >
       <div
         {...(phone ? press : {})}
@@ -277,8 +277,12 @@ function UserMessage({
           phone && LONG_PRESS_CLASS,
         )}
       >
+        {/* The reply's reading size, so a prompt and its answer read at the same scale. */}
         <p
-          className={cn("text-sm break-words whitespace-pre-wrap", long && !full && "line-clamp-8")}
+          className={cn(
+            "text-(length:--pifi-prose-size) leading-normal break-words whitespace-pre-wrap",
+            long && !full && "line-clamp-8",
+          )}
         >
           {text}
         </p>
@@ -305,14 +309,18 @@ function UserMessage({
           </p>
         ) : null}
       </div>
-      {/* Opacity only, so showing the row never changes the height of the transcript. */}
+      {/* Comfortable shows the time under the message. Elsewhere it floats over the bubble's top
+          edge on hover, taking no space: an invisible row below the bubble would make the gap
+          after a prompt larger than the gaps around it. Opacity only, so the height never changes. */}
       <div
+        data-testid="user-message-meta"
         className={cn(
-          "mt-0.5 flex items-center justify-start gap-1 text-xs text-subtle",
+          "flex items-center justify-start gap-1 text-xs text-subtle",
           density === "comfortable"
-            ? "opacity-100"
-            : "opacity-0 group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100",
-          phone && density === "compact" && "hidden",
+            ? "mt-0.5 opacity-100"
+            : "absolute top-0 right-2 z-10 -translate-y-1/2 rounded-full border border-border bg-surface pl-2 opacity-0 shadow-sm group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 pointer-coarse:opacity-100",
+          // A phone opens the menu with a long press instead.
+          phone && density !== "comfortable" && "hidden",
         )}
       >
         <span>{formatTime(item.at)}</span>
