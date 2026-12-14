@@ -348,6 +348,19 @@ html[data-density="comfortable"] {
     text-rendering: optimizeLegibility;
     hanging-punctuation: first;
   }
+  /* Justified reading text (Settings, This device, Text alignment), as in a book: hyphenated so
+     the space between words stays even, the last line of each paragraph left ragged. */
+  html[data-text-align="justify"] .pifi-prose:not(.pifi-prose-ui) :is(p, li, blockquote) {
+    text-align: justify;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+    hyphenate-limit-chars: 6 3 3;
+  }
+  /* Identifiers and paths are never split at a hyphen they do not have. */
+  .pifi-prose :is(code, kbd, samp) {
+    -webkit-hyphens: manual;
+    hyphens: manual;
+  }
   /* Smaller reading text for side panes and folded interim replies. */
   .pifi-prose-dense {
     font-size: calc(var(--pifi-prose-size) * 0.9375);

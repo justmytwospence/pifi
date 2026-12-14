@@ -18,6 +18,9 @@ export type PaneName = keyof typeof PANE_LIMITS;
 
 export type Density = "compact" | "standard" | "comfortable";
 
+/** Reading text: justified and hyphenated like a book, or ragged right. */
+export type TextAlign = "justify" | "start";
+
 export interface Prefs {
   /** Selected project for Board/Code filters; null means all projects. */
   selectedProjectId: string | null;
@@ -35,6 +38,8 @@ export interface Prefs {
   density: Density | null;
   /** Lists and boards with room to spare use a roomier density than `density`. */
   densityFit: boolean;
+  /** Alignment of reading text (.pifi-prose paragraphs and list items). */
+  textAlign: TextAlign;
   /** Light, dark, or follow the device. */
   themeMode: ThemeMode;
   /** Theme id used when the appearance is light. */
@@ -116,6 +121,7 @@ export const usePrefs = create<PrefsStore>()(
       sendWithEnter: defaultSendWithEnter(),
       density: null,
       densityFit: true,
+      textAlign: "justify",
       themeMode: "system",
       lightTheme: "pifi-light",
       darkTheme: "pifi-dark",

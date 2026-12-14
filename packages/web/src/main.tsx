@@ -10,6 +10,7 @@ import { installAppUpdates } from "./app/appUpdate";
 import { checkAuth, initAuth } from "./app/auth";
 import { installDensity } from "./app/density";
 import { AppRoutes } from "./app/routes";
+import { installTextAlign } from "./app/textAlign";
 import { installTheme } from "./app/theme";
 import { installShortViewport } from "./app/useBreakpoint";
 import { captureCatalogCallback } from "./features/settings/catalogCallback";
@@ -45,6 +46,7 @@ function ServiceWorkerNavigation() {
 captureCatalogCallback();
 initAuth();
 installDensity();
+installTextAlign();
 installShortViewport();
 installTheme();
 installAppUpdates();

@@ -27,6 +27,7 @@ export function DeviceSection() {
   const densityPref = usePrefs((s) => s.density);
   const density = useDensity();
   const densityFit = usePrefs((s) => s.densityFit);
+  const textAlign = usePrefs((s) => s.textAlign);
   const themeMode = usePrefs((s) => s.themeMode);
   const lightTheme = usePrefs((s) => s.lightTheme);
   const darkTheme = usePrefs((s) => s.darkTheme);
@@ -120,6 +121,25 @@ export function DeviceSection() {
             description="Session lists and boards with room to spare show more about each item, and return to this density as they fill up. Conversations always use this density."
             checked={densityFit}
             onChange={(v) => setPref("densityFit", v)}
+          />
+          <RadioCards
+            legend="Text alignment"
+            value={textAlign}
+            onChange={(v) => setPref("textAlign", v)}
+            hint="For replies and documents. Code, tables and headings keep their own alignment."
+            options={[
+              {
+                value: "justify",
+                label: "Justified",
+                explanation:
+                  "Lines fill the width evenly, with long words hyphenated, like a book or e-reader.",
+              },
+              {
+                value: "start",
+                label: "Left",
+                explanation: "Lines end where their last word does, with no hyphenation.",
+              },
+            ]}
           />
         </div>
       </Card>
