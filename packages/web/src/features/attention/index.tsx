@@ -1,10 +1,8 @@
-import type { AttentionItem, AttentionReason, DecisionRequest } from "@pifi/protocol";
+import type { AttentionItem, DecisionRequest } from "@pifi/protocol";
 import {
   Bell,
   BellOff,
   CheckCheck,
-  ChevronDown,
-  ChevronUp,
   CircleCheck,
   ExternalLink,
   Eye,
@@ -20,7 +18,6 @@ import { InteractionCard, isDocumentPresentation } from "../../components/intent
 import { UNSUPPORTED_FALLBACK_COPY } from "../../components/intent/unsupported";
 import { Button, buttonClasses } from "../../components/ui/Button";
 import { ChipTabs } from "../../components/ui/ChipTabs";
-import { IconButton } from "../../components/ui/IconButton";
 import { Sheet } from "../../components/ui/Overlay";
 import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { ATTENTION_STATUS, StatusChip } from "../../components/ui/StatusChip";
@@ -47,21 +44,37 @@ import { isSnoozed, useOpenDecisions } from "../decisions/useDecisions";
 import { useFamilies } from "../families/useFamilies";
 import { UnfilteredNote } from "../scopes/UnfilteredNote";
 import {
+  type AssessmentContext,
+  AssessmentDetail,
+  type AttentionNav,
+  assessmentStatus,
+  ItemDecisions,
+  ItemNav,
+} from "./AssessmentDetail";
+import {
+  ASSESSMENT_LABEL,
   ATTENTION_ACTION_HELP,
-  ATTENTION_GROUPS,
+  type AttentionDisplayGroup,
   type AttentionShow,
   annotateAttention,
+  assessmentKind,
   attachDecisions,
   attentionMeta,
+  DISPLAY_GROUPS,
+  displayAttention,
   type FamilyAttentionItem,
-  groupAttention,
   normalizeShow,
   openAttentionCount,
+  reviewTargetOf,
   visibleAttention,
 } from "./logic";
+import { type AutomationItemsState, useAutomationItemLists } from "./useAssessment";
 import { HISTORY_LIMIT, useAttentionHistory } from "./useAttentionHistory";
 
-const GROUP_HINT: Record<AttentionReason, string> = {
+export type { AttentionNav } from "./AssessmentDetail";
+
+const GROUP_HINT: Record<AttentionDisplayGroup, string> = {
+  plans: "Plans automations assessed, waiting for your approval or to read.",
   needs_input: "Questions from Pi waiting for your answer.",
   failed: "Runs that failed or were blocked. Open the task to see why.",
   ready_for_review: "Finished runs waiting for your review.",
@@ -73,12 +86,18 @@ const GROUP_HINT: Record<AttentionReason, string> = {
     "Idle sessions whose prompt cache is about to expire. Send a message to keep it warm.",
 };
 
-/** Position in the queue and the way to its neighbours, for the item view. */
-export interface AttentionNav {
-  position: number;
-  total: number;
-  onPrev?: () => void;
-  onNext?: () => void;
+const GROUP_LABEL = (g: AttentionDisplayGroup) =>
+  g === "plans" ? "Plans to review" : ATTENTION_STATUS[g].label;
+
+/**
+ * What the page knows about a Ready for review item whose task works on an automation item:
+ * whether that item's list is loaded and, when the item is an assessed plan, its context.
+ */
+export interface ReviewState {
+  status: AutomationItemsState["status"];
+  context: AssessmentContext | null;
+  error: unknown;
+  reload: () => void;
 }
 
 const count = (n: number) => <span className="text-xs tabular-nums opacity-60">{n}</span>;
@@ -108,7 +127,53 @@ export default function AttentionView() {
   // The same count as the nav badge: open items and the decisions that sit with none of them.
   const openCount = useMemo(() => openAttentionCount(all, decisions), [all, decisions]);
   const dismissedCount = useMemo(() => visibleAttention(all, "dismissed").length, [all]);
-  const groups = useMemo(() => groupAttention(items), [items]);
+  // Ready for review items from an automation's tasks may be assessed plans: their automations'
+  // items say so. Only those automations are read, once each.
+  const tasks = useSyncStore((s) => s.tasks);
+  const targets = useMemo(() => {
+    const out = new Map<string, NonNullable<ReturnType<typeof reviewTargetOf>>>();
+    for (const a of items) {
+      const t = reviewTargetOf(a, tasks);
+      if (t) out.set(a.id, t);
+    }
+    return out;
+  }, [items, tasks]);
+  const automationIds = useMemo(
+    () => [...new Set([...targets.values()].map((t) => t.automationId))],
+    [targets],
+  );
+  const refreshKey = useMemo(
+    () =>
+      [
+        ...[...targets.values()].map(
+          (t) => `${t.task.id}:${t.task.state}:${t.task.currentRunId}:${t.task.updatedAt}`,
+        ),
+        ...decisions.map((d) => d.id),
+      ].join(","),
+    [targets, decisions],
+  );
+  const { lists, reload: reloadItems } = useAutomationItemLists(automationIds, refreshKey);
+  const reviews = useMemo(() => {
+    const out = new Map<string, ReviewState>();
+    for (const a of items) {
+      const t = targets.get(a.id);
+      const list = t ? lists[t.automationId] : undefined;
+      if (!t || !list) continue;
+      const item = list.items.find((i) => i.id === t.itemId);
+      const kind = list.status === "done" ? assessmentKind(a, t.task, item) : null;
+      out.set(a.id, {
+        status: list.status,
+        context: kind && item ? { kind, item, siblings: list.items, capped: list.capped } : null,
+        error: list.error,
+        reload: reloadItems,
+      });
+    }
+    return out;
+  }, [items, targets, lists, reloadItems]);
+  const { groups, ordered } = useMemo(
+    () => displayAttention(items, (a) => reviews.get(a.id)?.context?.kind ?? null),
+    [items, reviews],
+  );
   const history = useAttentionHistory(show === "history");
   const phone = useBreakpoint() === "mobile";
 
@@ -124,7 +189,6 @@ export default function AttentionView() {
       },
       { replace },
     );
-  const ordered = useMemo(() => ATTENTION_GROUPS.flatMap((r) => groups[r]), [groups]);
   const index = ordered.findIndex((a) => a.id === selectedId);
   const selected = index >= 0 ? ordered[index]! : null;
 
@@ -269,9 +333,8 @@ export default function AttentionView() {
         />
       );
   } else {
-    const section = (reason: AttentionReason) => {
+    const section = (reason: AttentionDisplayGroup) => {
       if (groups[reason].length === 0) return null;
-      const info = ATTENTION_STATUS[reason];
       return (
         <section
           key={reason}
@@ -284,7 +347,7 @@ export default function AttentionView() {
             title={GROUP_HINT[reason]}
             className="flex items-center justify-between px-2 pt-2 pb-0.5 text-xs font-semibold text-subtle"
           >
-            <span>{info.label}</span>
+            <span>{GROUP_LABEL(reason)}</span>
             <span className="tabular-nums">{groups[reason].length}</span>
           </h2>
           <ul className="flex min-w-0 flex-col">
@@ -292,6 +355,7 @@ export default function AttentionView() {
               <AttentionListRow
                 key={a.id}
                 item={a}
+                assessment={reviews.get(a.id)?.context ?? undefined}
                 selected={a.id === selectedId}
                 onOpen={() => select(a.id)}
               />
@@ -302,7 +366,7 @@ export default function AttentionView() {
     };
     // One order for the page: what waits on your answer first (questions in live sessions, then
     // decisions), then failures, reviews and the rest; inside a group, what blocks something else.
-    const [first, ...rest] = ATTENTION_GROUPS;
+    const [first, ...rest] = DISPLAY_GROUPS;
     body = (
       <>
         {section(first!)}
@@ -330,8 +394,7 @@ export default function AttentionView() {
         {notes}
         {list}
         <Sheet open={!!selected} onClose={() => select(null)} title="Attention item" fullHeight>
-          {selected && <AttentionRow item={selected} nav={nav} />}
-          {selected && <ItemDecisions decisions={selected.decisions} />}
+          {selected && <SelectedItem item={selected} nav={nav} review={reviews.get(selected.id)} />}
         </Sheet>
       </div>
     );
@@ -345,9 +408,11 @@ export default function AttentionView() {
       </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         {selected && show !== "history" ? (
-          <div className="mx-auto w-full max-w-[90ch] p-4">
-            <AttentionRow item={selected} nav={nav} />
-            <ItemDecisions decisions={selected.decisions} />
+          <div
+            data-testid="attention-detail"
+            className="@container w-full min-w-0 px-4 py-4 @[40rem]:px-6 @[40rem]:py-5"
+          >
+            <SelectedItem item={selected} nav={nav} review={reviews.get(selected.id)} />
           </div>
         ) : (
           <EmptyState
@@ -361,17 +426,23 @@ export default function AttentionView() {
   );
 }
 
-/** The decision requests that sit with an item, under it where the item is open. */
-function ItemDecisions({ decisions }: { decisions: DecisionRequest[] }) {
-  if (decisions.length === 0) return null;
+/** The selected item in full, on the phone's sheet and beside the list alike. */
+function SelectedItem({
+  item,
+  nav,
+  review,
+}: {
+  item: AttentionItem & { decisions: DecisionRequest[] };
+  nav: AttentionNav;
+  review?: ReviewState;
+}) {
+  // An assessed plan shows its own decisions, once.
+  if (review?.context) return <AttentionRow item={item} nav={nav} review={review} />;
   return (
-    <ul data-testid="attention-item-decisions" className="flex min-w-0 flex-col gap-2 pt-3">
-      {decisions.map((d) => (
-        <li key={d.id} className="min-w-0">
-          <DecisionCard decision={d} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <AttentionRow item={item} nav={nav} review={review} />
+      <ItemDecisions decisions={item.decisions} />
+    </>
   );
 }
 
@@ -462,10 +533,13 @@ function DecisionsGroup({
 /** One fixed-height row of the queue. */
 function AttentionListRow({
   item,
+  assessment,
   selected,
   onOpen,
 }: {
   item: FamilyAttentionItem & { decisions: DecisionRequest[] };
+  /** The item is an automation's assessed plan: its issue and what it waits for. */
+  assessment?: AssessmentContext;
   selected: boolean;
   onOpen: () => void;
 }) {
@@ -477,9 +551,16 @@ function AttentionListRow({
   );
   const phone = useBreakpoint() === "mobile";
   const navigate = useNavigate();
-  const title = interaction?.title?.trim() || task?.title || session?.title || item.summary;
+  const planned = assessment?.item;
+  const title = planned
+    ? `${planned.subject.kind === "issue" ? `#${planned.subject.number} ` : ""}${
+        planned.coordination?.phase === "grouped" ? planned.coordination.title : planned.title
+      }`
+    : interaction?.title?.trim() || task?.title || session?.title || item.summary;
   const meta = [
-    attentionMeta(project, task, session),
+    assessment
+      ? [project?.name, ASSESSMENT_LABEL[assessment.kind]].filter(Boolean).join(" · ")
+      : attentionMeta(project, task, session),
     item.acknowledgedAt ? `Dismissed ${formatRelative(item.acknowledgedAt)}` : null,
   ]
     .filter(Boolean)
@@ -496,7 +577,9 @@ function AttentionListRow({
         selected ? "bg-surface-2" : "hover:bg-surface-2",
       )}
     >
-      <StatusGlyph status={ATTENTION_STATUS[item.reason]} />
+      <StatusGlyph
+        status={assessment ? assessmentStatus(assessment.kind) : ATTENTION_STATUS[item.reason]}
+      />
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm">
@@ -653,18 +736,10 @@ function attentionSwipeActions(
   return { leading, trailing };
 }
 
-/** One attention item in full: its question or plan, and what you can do about it. */
-export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: AttentionNav }) {
-  const project = useSyncStore((s) => (item.projectId ? s.projects[item.projectId] : undefined));
-  const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
-  const session = useSyncStore((s) => (item.sessionId ? s.sessions[item.sessionId] : undefined));
-  const host = useSyncStore((s) => (session ? s.hosts[session.hostId] : undefined));
-  const interaction = useSyncStore((s) =>
-    item.interactionId ? s.interactions[item.interactionId] : undefined,
-  );
+/** Clear and Dismiss for an item, with their errors: kept apart from answering it. */
+function ItemActions({ item, clearable }: { item: AttentionItem; clearable: boolean }) {
   const [busy, setBusy] = useState(false);
   const [ackError, setAckError] = useState<unknown>(null);
-
   const acknowledge = async () => {
     setBusy(true);
     setAckError(null);
@@ -692,31 +767,99 @@ export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: Attenti
       setClearing(false);
     }
   };
+  return (
+    <>
+      {clearable && (
+        <Button
+          size="sm"
+          variant="ghost"
+          busy={clearing}
+          onClick={() => void clear()}
+          description={ATTENTION_ACTION_HELP.clear}
+        >
+          Clear
+        </Button>
+      )}
+      {item.acknowledgedAt ? (
+        <span className="inline-flex items-center gap-1 text-xs text-muted">
+          <CircleCheck aria-hidden className="size-3.5" />
+          Dismissed {formatRelative(item.acknowledgedAt)}
+        </span>
+      ) : (
+        <Button
+          size="sm"
+          busy={busy}
+          onClick={() => void acknowledge()}
+          description={ATTENTION_ACTION_HELP.dismiss}
+        >
+          Dismiss
+        </Button>
+      )}
+      {ackError !== null && (
+        <ErrorState
+          compact
+          className="basis-full"
+          title="Could not dismiss"
+          error={errorMessage(ackError)}
+          onRetry={() => void acknowledge()}
+        />
+      )}
+      {clearError !== null && (
+        <ErrorState
+          compact
+          className="basis-full"
+          title="Could not clear"
+          error={errorMessage(clearError)}
+          onRetry={() => void clear()}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * One attention item in full: its question or plan, and what you can do about it. A Ready for
+ * review item whose automation item is an assessed plan (`review.context`) shows that plan.
+ */
+export function AttentionRow({
+  item,
+  nav,
+  review,
+}: {
+  item: AttentionItem & { decisions?: DecisionRequest[] };
+  nav?: AttentionNav;
+  /** Set when the item's task works on an automation item. */
+  review?: ReviewState;
+}) {
+  const project = useSyncStore((s) => (item.projectId ? s.projects[item.projectId] : undefined));
+  const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
+  const session = useSyncStore((s) => (item.sessionId ? s.sessions[item.sessionId] : undefined));
+  const host = useSyncStore((s) => (session ? s.hosts[session.hostId] : undefined));
+  const interaction = useSyncStore((s) =>
+    item.interactionId ? s.interactions[item.interactionId] : undefined,
+  );
+
   // A question Pi is still waiting on is answered, not cleared.
   const clearable = interaction?.state !== "pending";
-  const clearButton = clearable ? (
-    <Button
-      size="sm"
-      variant="ghost"
-      busy={clearing}
-      onClick={() => void clear()}
-      description={ATTENTION_ACTION_HELP.clear}
-    >
-      Clear
-    </Button>
-  ) : null;
-  const clearFailed =
-    clearError !== null ? (
-      <ErrorState
-        compact
-        title="Could not clear"
-        error={errorMessage(clearError)}
-        onRetry={() => void clear()}
+  const actions = <ItemActions item={item} clearable={clearable} />;
+
+  if (review?.context) {
+    return (
+      <AssessmentDetail
+        attention={item}
+        context={review.context}
+        nav={nav}
+        actions={actions}
+        onChanged={review.reload}
       />
-    ) : null;
+    );
+  }
 
   const sessionHref = sessionHrefOf(item);
   const hostOffline = !!host && host.connectivity !== "connected";
+  // An automation's item that is still loading may be a plan, not finished work: no diff link yet.
+  const pendingReview = item.reason === "ready_for_review" && review?.status === "loading";
+  const reviewFailed = item.reason === "ready_for_review" && review?.status === "error";
 
   let action: React.ReactNode = null;
   switch (item.reason) {
@@ -756,7 +899,24 @@ export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: Attenti
       ) : null;
       break;
     case "ready_for_review":
-      action = item.sessionId ? (
+      action = pendingReview ? (
+        <LoadingState label="Loading its automation…" className="py-3" />
+      ) : reviewFailed ? (
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <ErrorState
+            compact
+            title="Could not load its automation"
+            error={errorMessage(review?.error)}
+            onRetry={review?.reload}
+          />
+          {item.sessionId && (
+            <Link to={ROUTES.session(item.sessionId)} className={buttonClasses("primary", "sm")}>
+              <ExternalLink aria-hidden className="size-3.5" />
+              Open session
+            </Link>
+          )}
+        </div>
+      ) : item.sessionId ? (
         <Link
           to={`${ROUTES.session(item.sessionId)}?tab=changes`}
           className={buttonClasses("primary", "sm")}
@@ -800,6 +960,12 @@ export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: Attenti
   }
 
   const metaText = attentionMeta(project, task, session);
+  const title = task?.title ?? session?.title ?? item.summary;
+  // The title stands on its own line: the line above names what else there is, once each.
+  const context = [
+    project?.name,
+    task && session && session.title !== task.title ? session.title : null,
+  ].filter(Boolean);
 
   const showsCard =
     !!interaction && (item.reason === "needs_input" || item.reason === "unsupported_interaction");
@@ -813,38 +979,30 @@ export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: Attenti
       aria-label={
         plan
           ? `Plan awaiting approval: ${metaText}`
-          : `${ATTENTION_STATUS[item.reason].label}: ${task?.title ?? session?.title ?? item.summary}`
+          : `${ATTENTION_STATUS[item.reason].label}: ${title}`
       }
       tabIndex={-1}
       className="flex min-w-0 flex-col gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
     >
       <div className="flex min-w-0 items-center gap-1">
         <StatusGlyph status={ATTENTION_STATUS[item.reason]} className="mr-1" />
-        <span className="min-w-0 flex-1 truncate text-sm text-muted" title={metaText}>
-          {metaText}
-        </span>
-        <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle">
-          {formatRelative(item.createdAt)}
-        </time>
-        {nav && (
-          <>
-            <span className="shrink-0 px-1.5 text-xs text-subtle tabular-nums">
-              {nav.position} of {nav.total}
+        <span
+          className="flex min-w-0 flex-1 items-baseline gap-1.5 truncate text-sm text-muted"
+          title={metaText}
+        >
+          <span className="shrink-0 font-medium">{ATTENTION_STATUS[item.reason].label}</span>
+          {context.map((c) => (
+            <span key={c} className="min-w-0 truncate">
+              <span aria-hidden>· </span>
+              {c}
             </span>
-            <IconButton
-              label="Previous item"
-              icon={<ChevronUp className="size-4" />}
-              disabled={!nav.onPrev}
-              onClick={nav.onPrev}
-            />
-            <IconButton
-              label="Next item"
-              icon={<ChevronDown className="size-4" />}
-              disabled={!nav.onNext}
-              onClick={nav.onNext}
-            />
-          </>
-        )}
+          ))}
+          <span aria-hidden>·</span>
+          <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle">
+            {formatRelative(item.createdAt)}
+          </time>
+        </span>
+        <ItemNav nav={nav} />
         {sessionHref && (
           <Link
             to={sessionHref}
@@ -856,8 +1014,20 @@ export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: Attenti
           </Link>
         )}
       </div>
-      {!showsCard && <p className="min-w-0 text-sm break-words">{item.summary}</p>}
-      {action && <div className="flex min-w-0 flex-col items-stretch">{action}</div>}
+      <h2
+        data-testid="attention-title"
+        className="min-w-0 text-base leading-snug font-semibold break-words"
+      >
+        {title}
+      </h2>
+      {!showsCard && title !== item.summary && (
+        <p className="max-w-[80ch] min-w-0 text-sm break-words">{item.summary}</p>
+      )}
+      {action && (
+        <div className={cn("flex min-w-0 flex-col", showsCard ? "items-stretch" : "items-start")}>
+          {action}
+        </div>
+      )}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {item.reason !== "failed" && item.taskId && (
           <Link to={ROUTES.task(item.taskId)} className={buttonClasses("ghost", "sm")}>
@@ -875,32 +1045,8 @@ export function AttentionRow({ item, nav }: { item: AttentionItem; nav?: Attenti
           </Link>
         )}
         <span className="ml-auto" />
-        {clearButton}
-        {item.acknowledgedAt ? (
-          <span className="inline-flex items-center gap-1 text-xs text-muted">
-            <CircleCheck aria-hidden className="size-3.5" />
-            Dismissed {formatRelative(item.acknowledgedAt)}
-          </span>
-        ) : (
-          <Button
-            size="sm"
-            busy={busy}
-            onClick={() => void acknowledge()}
-            description={ATTENTION_ACTION_HELP.dismiss}
-          >
-            Dismiss
-          </Button>
-        )}
+        {actions}
       </div>
-      {ackError !== null && (
-        <ErrorState
-          compact
-          title="Could not dismiss"
-          error={errorMessage(ackError)}
-          onRetry={() => void acknowledge()}
-        />
-      )}
-      {clearFailed}
     </article>
   );
 }

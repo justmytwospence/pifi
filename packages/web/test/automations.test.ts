@@ -1,5 +1,6 @@
 import { type Automation, AutomationInput, type Occurrence } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
+import { runNowMessage } from "../src/features/automations/controls";
 import {
   type AutomationDraft,
   applicableStages,
@@ -19,6 +20,9 @@ import {
   normalizeHistory,
   PRESETS,
   presetDraft,
+  RUN_BATCH_HELP,
+  RUN_BATCH_LABEL,
+  startsBatch,
   summarizeAutomation,
   validateCron,
   validateDraft,
@@ -914,5 +918,79 @@ describe("history helpers", () => {
     expect(curlExample("tok", "https://h/api/hooks/a1")).toBe(
       "curl -X POST -H 'Authorization: Bearer tok' -H 'Content-Type: application/json' -d '{}' https://h/api/hooks/a1",
     );
+  });
+});
+
+describe("Run batch now", () => {
+  const watch = {
+    ...emptyDraft({ projectId: "p1", timezone: "UTC" }),
+    name: "Watcher",
+    title: "{{item.title}}",
+    sourceKind: "watch" as const,
+    recipeKind: "staged" as const,
+  };
+  const hours = {
+    activeHours: true,
+    activeSpans: [{ start: "04:00", end: "08:00", days: [3] }],
+    activeTimezone: "America/Los_Angeles",
+  };
+
+  it("is the Run now of an enabled automation that coordinates the issues it watches", () => {
+    const coordinated = stored(draftToInput({ ...watch, coordinateIssues: true }));
+    expect(startsBatch(coordinated)).toBe(true);
+    expect(startsBatch({ ...coordinated, enabled: false })).toBe(false);
+    expect(startsBatch(stored(draftToInput({ ...watch, coordinateIssues: false })))).toBe(false);
+    expect(
+      startsBatch(stored(draftToInput({ ...watch, coordinateIssues: true, recipeKind: "prompt" }))),
+    ).toBe(false);
+    expect(startsBatch(stored(draftToInput(emptyDraft({ projectId: "p1" }))))).toBe(false);
+    expect(RUN_BATCH_LABEL).toBe("Run batch now");
+    expect(RUN_BATCH_HELP).toBe(
+      "Starts this queue outside scheduled hours for up to four hours. Limits and approvals still apply.",
+    );
+  });
+
+  it("says in the summary that it does not change the saved hours, and how plans are answered", () => {
+    const text = summarizeAutomation(draftToInput({ ...watch, coordinateIssues: true, ...hours }));
+    expect(text).toContain(
+      "Starts new work only on Wednesday 04:00-08:00 (America/Los_Angeles). Work already started, including plans approved later, continues outside the window. Run batch now starts what is queued then outside these hours for up to four hours, within the same limits; the hours stay as saved.",
+    );
+    expect(text).toContain(
+      "When a plan needs your answer, you can send guidance from Attention for another assessment; it never approves implementation.",
+    );
+    const plain = summarizeAutomation(
+      draftToInput({ ...watch, coordinateIssues: false, ...hours }),
+    );
+    expect(plain).not.toContain("Run batch now");
+    expect(plain).not.toContain("guidance");
+  });
+
+  it("reads the occurrence of the response for its message", () => {
+    const occ = (state: Occurrence["state"], reason: string | null = null) => ({
+      id: "occ_1",
+      state,
+      reason,
+    });
+    expect(
+      runNowMessage("Nightly", { occurrence: occ("fired", "Batch start requested"), task: null }),
+    ).toEqual({ tone: "success", message: "Nightly: Batch start requested" });
+    expect(
+      runNowMessage("Nightly", { occurrence: occ("fired", "Checked for work"), task: null }),
+    ).toEqual({ tone: "success", message: "Nightly: Checking for work" });
+    expect(
+      runNowMessage("Nightly", {
+        occurrence: occ("fired"),
+        task: { id: "tsk_1", title: "Nightly", state: "ready" },
+      }),
+    ).toEqual({ tone: "success", message: "Nightly started" });
+    expect(
+      runNowMessage("Nightly", { occurrence: occ("skipped_overlap", "Still open"), task: null }),
+    ).toEqual({
+      tone: "success",
+      message: "Nightly: occurrence recorded (skipped overlap: Still open)",
+    });
+    expect(
+      runNowMessage("Nightly", { occurrence: occ("failed", "Project unavailable"), task: null }),
+    ).toEqual({ tone: "error", message: "Nightly could not run: Project unavailable" });
   });
 });

@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import type { AutomationItem, AutomationItemView, DecisionRequest } from "@pifi/protocol";
+import type {
+  Automation,
+  AutomationItem,
+  AutomationItemView,
+  DecisionRequest,
+} from "@pifi/protocol";
 import {
   act,
   cleanup,
@@ -12,7 +17,10 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useToasts } from "../src/components/ui/Toast";
+import AutomationsView from "../src/features/automations";
 import ActivityView from "../src/features/automations/Activity";
+import { draftToInput, emptyDraft } from "../src/features/automations/describe";
 import {
   countsLine,
   GROUP_ORDER,
@@ -752,5 +760,77 @@ describe("palette", () => {
     expect(action?.group).toBe("Actions");
     act(() => action?.run());
     expect(palette.result.current.location.pathname).toBe("/automations/activity");
+  });
+});
+
+describe("Run now on the Automations list", () => {
+  const automation = (id: string, name: string, coordinate: boolean): Automation => ({
+    ...draftToInput({
+      ...emptyDraft({ projectId: "alpha", timezone: "UTC" }),
+      name,
+      title: "{{item.title}}",
+      sourceKind: "watch",
+      recipeKind: "staged",
+      coordinateIssues: coordinate,
+    }),
+    id,
+    nextAt: null,
+    lastEvaluatedAt: null,
+    lastOutcome: null,
+    failureCount: 0,
+    webhookTokenSet: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  beforeEach(() => {
+    useToasts.setState({ toasts: [] });
+    useSyncStore.setState({
+      hydrated: true,
+      automations: {
+        aut_c: automation("aut_c", "Coordinated", true),
+        aut_p: automation("aut_p", "Plain", false),
+      },
+    });
+  });
+
+  const respond = (occurrence: Record<string, unknown>) =>
+    fetcher.mockImplementation(async (url, init) => {
+      if (init?.method === "POST" && String(url).endsWith("/run"))
+        return Response.json({ occurrence, task: null }, { status: 201 });
+      // Configuration and settings this coordinator does not have.
+      return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404 });
+    });
+
+  it("offers Run batch now for a coordinated automation and says only that a start was requested", async () => {
+    respond({ id: "occ_1", state: "fired", reason: "Batch start requested", outcome: null });
+    show(<AutomationsView />);
+    const batch = (await screen.findAllByRole("button", { name: "Run Coordinated batch now" }))[0]!;
+    expect(batch.textContent).toBe("Run batch now");
+    expect(batch.getAttribute("title")).toBe(
+      "Starts this queue outside scheduled hours for up to four hours. Limits and approvals still apply.",
+    );
+    expect(screen.getAllByRole("button", { name: "Run Plain now" })[0]!.textContent).toBe(
+      "Run now",
+    );
+    fireEvent.click(batch);
+    await waitFor(() =>
+      expect(useToasts.getState().toasts.map((t) => t.message)).toEqual([
+        "Coordinated: Batch start requested",
+      ]),
+    );
+    const run = fetcher.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(String(run[0])).toContain("/api/automations/aut_c/run");
+  });
+
+  it("says a poll-only run is checking for work, not that it started", async () => {
+    respond({ id: "occ_2", state: "fired", reason: "Checked for work", outcome: null });
+    show(<AutomationsView />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Run Plain now" }))[0]!);
+    await waitFor(() =>
+      expect(useToasts.getState().toasts.map((t) => t.message)).toEqual([
+        "Plain: Checking for work",
+      ]),
+    );
   });
 });

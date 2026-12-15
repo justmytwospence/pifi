@@ -60,6 +60,9 @@ import {
   modeLabel,
   PRESET_LABELS,
   PRESETS,
+  RUN_BATCH_HELP,
+  RUN_BATCH_LABEL,
+  startsBatch,
   type TriggerKind,
 } from "./describe";
 
@@ -416,10 +419,13 @@ function RunButton({
   running,
   onRun,
   name,
+  batch,
 }: {
   running: boolean;
   onRun: () => void;
   name: string;
+  /** Run now starts the automation's queued batch. */
+  batch?: boolean;
 }) {
   return (
     <Button
@@ -427,9 +433,10 @@ function RunButton({
       busy={running}
       icon={<Play className="size-3.5" />}
       onClick={onRun}
-      aria-label={`Run ${name} now`}
+      aria-label={batch ? `Run ${name} batch now` : `Run ${name} now`}
+      description={batch ? RUN_BATCH_HELP : undefined}
     >
-      Run now
+      {batch ? RUN_BATCH_LABEL : "Run now"}
     </Button>
   );
 }
@@ -478,7 +485,7 @@ function TableRow(p: RowProps) {
         offText="Disabled"
       />
       <div className="flex items-center gap-1">
-        <RunButton running={p.running} onRun={p.onRun} name={a.name} />
+        <RunButton running={p.running} onRun={p.onRun} name={a.name} batch={startsBatch(a)} />
         <Link
           to={editPath(a.id)}
           state={BACK_STATE}
@@ -542,7 +549,7 @@ function CardRow(p: RowProps) {
         </dd>
       </dl>
       <div className="flex flex-wrap gap-2">
-        <RunButton running={p.running} onRun={p.onRun} name={a.name} />
+        <RunButton running={p.running} onRun={p.onRun} name={a.name} batch={startsBatch(a)} />
         <Link to={editPath(a.id)} state={BACK_STATE} className={buttonClasses("ghost", "sm")}>
           Edit
           <ChevronRight aria-hidden className="size-3.5" />

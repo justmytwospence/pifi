@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from "@testing-library/react";
+import type { DecisionRequest } from "@pifi/protocol";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Menu } from "../src/components/ui/Menu";
+import { useToasts } from "../src/components/ui/Toast";
+import type { AssessmentContext } from "../src/features/attention/AssessmentDetail";
+import type { ReviewState } from "../src/features/attention/index";
 import { ATTENTION_ACTION_HELP } from "../src/features/attention/logic";
 import type { SyncStore } from "../src/sync/store";
-import { attention, interaction, session } from "./fixtures";
+import { assessment, attention, automationItem, interaction, session, task } from "./fixtures";
 
 const mock = vi.hoisted(() => ({ state: {} as SyncStore }));
 
@@ -153,5 +157,426 @@ describe("attention action help", () => {
     expect(document.getElementById(item.getAttribute("aria-describedby")!)?.textContent).toBe(
       ATTENTION_ACTION_HELP.clearNeedsInput,
     );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Assessed plans                                                      */
+/* ------------------------------------------------------------------ */
+
+const fetcher = vi.fn<typeof fetch>();
+const iso = "2026-11-02T10:00:00.000Z";
+
+function decision(id: string, patch: Partial<DecisionRequest> = {}): DecisionRequest {
+  return {
+    id,
+    requester: { kind: "automation_item", id: "wki_1" },
+    projectId: "prj_1",
+    sessionId: "ses_1",
+    title: `Implement the plan: ${id}`,
+    body: "The plan is ready.",
+    evidence: [],
+    choices: [
+      { id: "continue", kind: "continue", label: "Implement it", description: null },
+      { id: "skip", kind: "skip", label: "Leave it as a plan", description: null },
+    ],
+    state: "open",
+    snoozedUntil: null,
+    answer: null,
+    delivery: { kind: "internal" },
+    createdAt: iso,
+    updatedAt: iso,
+    ...patch,
+  };
+}
+
+const PLAN = [
+  "## Recommendation",
+  "",
+  "Ship it as three sequential PRs.",
+  "",
+  "```ts",
+  "const PIFI_BRIEF = 'example, kept';",
+  "```",
+].join("\n");
+
+const review = (
+  kind: AssessmentContext["kind"],
+  patch: Partial<AssessmentContext> = {},
+  itemPatch: Parameters<typeof automationItem>[1] = {},
+): ReviewState => ({
+  status: "done",
+  error: null,
+  reload: vi.fn(),
+  context: {
+    kind,
+    item: automationItem("wki_1", {
+      state: kind === "blocked" ? "needs_you" : kind === "approval" ? "gated" : "prepared",
+      gateStage: kind === "approval" ? "implement" : null,
+      stage: "assess",
+      taskId: "tsk_1",
+      sessionId: "ses_1",
+      title: "Make the login page remember the last account and explain why",
+      ...itemPatch,
+    }),
+    siblings: [],
+    capped: false,
+    ...patch,
+  },
+});
+
+const reviewItem = (patch = {}) =>
+  attention("att_1", {
+    reason: "ready_for_review",
+    taskId: "tsk_1",
+    sessionId: "ses_1",
+    summary: "Ready for review: the plan",
+    ...patch,
+  });
+
+function serveAssessment(byItem: Record<string, unknown>) {
+  fetcher.mockImplementation(async (url) => {
+    const u = String(url);
+    const m = u.match(/\/api\/automations\/items\/([^/]+)\/assessment/);
+    if (m) return Response.json({ assessment: byItem[m[1]!] ?? null });
+    if (u.includes("/api/decisions")) return Response.json({ decisions: [] });
+    return Response.json({});
+  });
+}
+
+const posts = () =>
+  fetcher.mock.calls.filter(([, init]) => init?.method === "POST") as [string, RequestInit][];
+
+describe("an assessed plan in Attention", () => {
+  beforeEach(() => {
+    fetcher.mockReset();
+    vi.stubGlobal("fetch", fetcher);
+    sessionStorage.clear();
+    useToasts.setState({ toasts: [] });
+    mock.state = {
+      ...mock.state,
+      projects: { prj_1: { id: "prj_1", name: "Web" } },
+      tasks: { tsk_1: task("tsk_1", { currentRunId: "run_1", sessionId: "ses_1" }) },
+      automations: { aut_1: { id: "aut_1", name: "Overnight issues" } },
+    } as unknown as SyncStore;
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const row = async (
+    item: ReturnType<typeof reviewItem>,
+    r?: ReviewState,
+    nav?: { position: number; total: number },
+  ) => {
+    const { AttentionRow } = await import("../src/features/attention/index");
+    return render(
+      <MemoryRouter>
+        <AttentionRow item={item} review={r} nav={nav} />
+      </MemoryRouter>,
+    );
+  };
+
+  it("keeps Review changes for finished work, and hides the position when it is alone", async () => {
+    await row(reviewItem(), undefined, { position: 1, total: 1 });
+    expect(screen.getByRole("link", { name: "Review changes" }).getAttribute("href")).toBe(
+      "/code/ses_1?tab=changes",
+    );
+    expect(screen.queryByText("1 of 1")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Previous item" })).toBeNull();
+    cleanup();
+    await row(reviewItem(), undefined, { position: 1, total: 2 });
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    // The title wraps on its own line; the line above names the status and project once.
+    expect(screen.getByTestId("attention-title").textContent).toBe("Task tsk_1");
+  });
+
+  it("offers no diff while its automation item loads, and the session with Retry if it fails", async () => {
+    await row(reviewItem(), { status: "loading", context: null, error: null, reload: vi.fn() });
+    expect(screen.queryByRole("link", { name: "Review changes" })).toBeNull();
+    cleanup();
+    const reload = vi.fn();
+    await row(reviewItem(), {
+      status: "error",
+      context: null,
+      error: new Error("Coordinator unreachable"),
+      reload,
+    });
+    expect(screen.queryByRole("link", { name: "Review changes" })).toBeNull();
+    const sessions = screen.getAllByRole("link", { name: "Open session" });
+    expect(sessions.map((l) => l.getAttribute("href"))).toContain("/code/ses_1");
+    expect(sessions.some((l) => l.textContent === "Open session")).toBe(true);
+    expect(screen.getByRole("link", { name: "Task" }).getAttribute("href")).toBe("/tasks/tsk_1");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("shows a blocked plan's question first, then the reply, the brief and the full plan", async () => {
+    serveAssessment({
+      wki_1: assessment({
+        brief: {
+          change: "Remember the last account.",
+          defaults: "",
+          blockers: "Should signing out forget the account?",
+          followUp: "Add a setting later.",
+        },
+        plan: PLAN,
+      }),
+    });
+    await row(reviewItem(), review("blocked"));
+    const detail = await screen.findByTestId("assessment-detail");
+    await within(detail).findByTestId("assessment-plan");
+    expect(within(detail).getByTestId("assessment-status").textContent).toBe("Needs your answer");
+    // The full title wraps, with the issue number linked.
+    const title = within(detail).getByTestId("assessment-title");
+    expect(title.textContent).toBe(
+      "#1: Make the login page remember the last account and explain why",
+    );
+    expect(within(title).getByRole("link", { name: "#1" }).getAttribute("href")).toBe(
+      "https://github.com/acme/web/issues/1",
+    );
+    // The question comes before the reply, which comes before the plan.
+    const order = [
+      "assessment-blockers",
+      "assessment-guidance",
+      "assessment-change",
+      "assessment-plan",
+    ]
+      .map((id) => within(detail).getByTestId(id))
+      .map((el) => [...detail.querySelectorAll("*")].indexOf(el));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(within(detail).getByTestId("assessment-blockers").textContent).toContain(
+      "Should signing out forget the account?",
+    );
+    // Empty brief parts are left out.
+    expect(within(detail).queryByTestId("assessment-defaults")).toBeNull();
+    expect(within(detail).getByTestId("assessment-follow-up").textContent).toContain(
+      "Add a setting later.",
+    );
+    // The plan is rendered as Markdown, its code kept as written.
+    const plan = within(detail).getByTestId("assessment-plan");
+    expect(within(plan).getByRole("heading", { name: "Recommendation" })).toBeTruthy();
+    expect(plan.textContent).toContain("const PIFI_BRIEF = 'example, kept';");
+    expect(
+      within(detail).getByText(
+        "Sends your guidance for another assessment. Does not approve implementation.",
+      ),
+    ).toBeTruthy();
+    // Links to the session, task and automation; never a diff for a plan.
+    const links = within(detail).getByTestId("assessment-links");
+    expect(within(links).getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
+      "/code/ses_1",
+    );
+    expect(within(links).getByRole("link", { name: "Task" }).getAttribute("href")).toBe(
+      "/tasks/tsk_1",
+    );
+    expect(within(links).getByRole("link", { name: "Automation" }).getAttribute("href")).toBe(
+      "/automations/aut_1",
+    );
+    expect(screen.queryByRole("link", { name: "Review changes" })).toBeNull();
+    // No approval is made up for a blocked plan; Clear and Dismiss stay apart.
+    expect(screen.queryByTestId(/^decision-/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+  });
+
+  it("sends guidance once: keeps the draft and says why on failure, clears it on success", async () => {
+    serveAssessment({ wki_1: assessment({ plan: PLAN }) });
+    await row(reviewItem(), review("blocked"));
+    const box = await screen.findByTestId("assessment-guidance");
+    const send = within(box).getByRole("button", { name: "Revise plan" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    const input = within(box).getByLabelText("Your guidance");
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(send.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "  Keep the account until sign out.  " } });
+    expect(sessionStorage.getItem("pifi:assessment-guidance:tsk_1:run_1")).toBe(
+      "  Keep the account until sign out.  ",
+    );
+    expect(send.disabled).toBe(false);
+
+    let fail = true;
+    fetcher.mockImplementation(async (url, init) => {
+      const u = String(url);
+      if (init?.method === "POST" && u.endsWith("/api/automations/items/wki_1/revise")) {
+        if (fail)
+          return Response.json(
+            { error: { code: "conflict", message: "The plan changed since you read it" } },
+            { status: 409 },
+          );
+        return Response.json(automationItem("wki_1", { state: "running", stage: "assess" }));
+      }
+      if (u.includes("/assessment"))
+        return Response.json({ assessment: assessment({ plan: PLAN }) });
+      return Response.json({});
+    });
+    fireEvent.click(send);
+    await within(box).findByText("The plan changed since you read it");
+    expect((input as HTMLTextAreaElement).value).toBe("  Keep the account until sign out.  ");
+    expect(sessionStorage.getItem("pifi:assessment-guidance:tsk_1:run_1")).not.toBeNull();
+    expect(posts()).toHaveLength(1);
+
+    fail = false;
+    fireEvent.click(send);
+    await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(""));
+    expect(posts()).toHaveLength(2);
+    expect(JSON.parse(String(posts()[1]![1].body))).toEqual({
+      runId: "run_1",
+      decisionId: null,
+      feedback: "Keep the account until sign out.",
+    });
+    expect(sessionStorage.getItem("pifi:assessment-guidance:tsk_1:run_1")).toBeNull();
+    expect(useToasts.getState().toasts.map((t) => t.message)).toContain("Plan revision queued");
+  });
+
+  it("keeps the draft of a reply across a reload of the page", async () => {
+    sessionStorage.setItem("pifi:assessment-guidance:tsk_1:run_1", "Draft from before");
+    serveAssessment({ wki_1: assessment() });
+    await row(reviewItem(), review("blocked"));
+    const box = await screen.findByTestId("assessment-guidance");
+    expect((within(box).getByLabelText("Your guidance") as HTMLTextAreaElement).value).toBe(
+      "Draft from before",
+    );
+  });
+
+  it("says why a reply cannot be sent, and does not send it", async () => {
+    serveAssessment({
+      wki_1: assessment({ replyUnavailable: "Its host is offline. Reply once it reconnects." }),
+    });
+    await row(reviewItem(), review("blocked"));
+    const box = await screen.findByTestId("assessment-guidance");
+    fireEvent.change(within(box).getByLabelText("Your guidance"), { target: { value: "Go" } });
+    expect(within(box).getByTestId("assessment-reply-unavailable").textContent).toBe(
+      "Its host is offline. Reply once it reconnects.",
+    );
+    expect(
+      (within(box).getByRole("button", { name: "Revise plan" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("shows the real approval once, other decisions once, and the revision folded away", async () => {
+    serveAssessment({
+      wki_1: assessment({ status: "approval", decisionId: "dcn_gate", plan: PLAN }),
+    });
+    const item = {
+      ...reviewItem(),
+      decisions: [
+        decision("dcn_gate"),
+        decision("dcn_other", { requester: { kind: "x", id: "y" } }),
+      ],
+    };
+    await row(item, review("approval", {}, { decisionId: "dcn_gate" }));
+    await screen.findByTestId("assessment-plan");
+    expect(screen.getByTestId("assessment-status").textContent).toBe("Awaiting approval");
+    expect(screen.getAllByTestId("decision-dcn_gate")).toHaveLength(1);
+    expect(
+      within(screen.getByTestId("assessment-approval")).getByTestId("decision-dcn_gate"),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("attention-item-decisions")).getByTestId("decision-dcn_other"),
+    ).toBeTruthy();
+    const revision = screen.getByTestId("assessment-request-revision") as HTMLDetailsElement;
+    expect(revision.open).toBe(false);
+    expect(within(revision).getByText("Request a revision")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Review changes" })).toBeNull();
+  });
+
+  it("makes up no approval when the decision is not attached (snoozed or missing)", async () => {
+    serveAssessment({ wki_1: assessment({ status: "approval", decisionId: "dcn_gate" }) });
+    await row(reviewItem(), review("approval", {}, { decisionId: "dcn_gate" }));
+    await screen.findByTestId("assessment-request-revision");
+    expect(screen.queryByTestId("assessment-approval")).toBeNull();
+    expect(screen.queryByTestId("decision-dcn_gate")).toBeNull();
+  });
+
+  it("leaves a plan-only item read-only", async () => {
+    serveAssessment({ wki_1: assessment({ status: "prepared", plan: PLAN }) });
+    await row(reviewItem(), review("prepared"));
+    await screen.findByTestId("assessment-plan");
+    expect(screen.getByTestId("assessment-status").textContent).toBe("Plan only");
+    expect(screen.queryByTestId("assessment-guidance")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Revise plan" })).toBeNull();
+  });
+
+  it("falls back to the summary and the session when the plan text is gone", async () => {
+    serveAssessment({ wki_1: assessment({ plan: null, brief: null }) });
+    await row(reviewItem(), review("blocked"));
+    await screen.findByTestId("assessment-guidance");
+    expect(screen.getByText("The full assessment is in its session.")).toBeTruthy();
+    expect(screen.getAllByText("Ready for review: the plan").length).toBeGreaterThan(0);
+  });
+
+  it("never shows an earlier selection's plan for a new one", async () => {
+    let release: (r: Response) => void = () => {};
+    fetcher.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes("/items/wki_1/assessment"))
+        return new Promise<Response>((resolve) => {
+          release = resolve;
+        });
+      if (u.includes("/items/wki_2/assessment"))
+        return Response.json({ assessment: assessment({ itemId: "wki_2", plan: "Second plan" }) });
+      return Response.json({});
+    });
+    const { AttentionRow } = await import("../src/features/attention/index");
+    const view = (r: ReviewState) => (
+      <MemoryRouter>
+        <AttentionRow item={reviewItem()} review={r} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view(review("blocked")));
+    expect(screen.getByText("Loading the plan…")).toBeTruthy();
+    rerender(view(review("blocked", {}, { id: "wki_2" })));
+    await screen.findByText("Second plan");
+    await act(async () => {
+      release(Response.json({ assessment: assessment({ plan: "First plan" }) }));
+    });
+    expect(screen.queryByText("First plan")).toBeNull();
+    expect(screen.getByText("Second plan")).toBeTruthy();
+  });
+
+  it("shows the batch: one session started, eight queued, with why each waits", async () => {
+    const grouped = (n: number) => ({
+      phase: "grouped" as const,
+      seedId: "wki_1",
+      title: `Group ${n}`,
+      reason: "Each issue is a separate change.",
+      after: [],
+    });
+    const siblings = Array.from({ length: 8 }, (_, i) =>
+      automationItem(`wki_${i + 2}`, {
+        coordination: grouped(i + 2),
+        waitReason: { code: "outside_hours", message: "Starts Wed 04:00" },
+      }),
+    );
+    serveAssessment({ wki_1: assessment({ plan: PLAN }) });
+    await row(
+      reviewItem(),
+      review("blocked", { siblings, capped: true }, { coordination: grouped(1) }),
+    );
+    const batch = await screen.findByTestId("assessment-batch");
+    expect(within(batch).getByTestId("batch-counts").textContent).toBe(
+      "9 issues · 9 changes · 1 session · 8 queued",
+    );
+    expect(within(batch).getByText("Showing recent items")).toBeTruthy();
+    expect(within(batch).getByText("Each issue is a separate change.")).toBeTruthy();
+    const members = within(batch).getAllByTestId("batch-member");
+    expect(members).toHaveLength(9);
+    expect(members[0]!.getAttribute("aria-current")).toBe("true");
+    expect(within(members[0]!).getByRole("link").getAttribute("href")).toBe("/code/ses_1");
+    expect(within(members[1]!).getByRole("link").getAttribute("href")).toBe("/automations/aut_1");
+    expect(within(members[1]!).getByText("Starts Wed 04:00")).toBeTruthy();
+    expect(within(batch).getByRole("link", { name: "Open the full batch" })).toBeTruthy();
+    // Narrow (unmeasured) panes fold the batch above the plan.
+    expect(batch.tagName).toBe("DETAILS");
+    const all = [...document.querySelectorAll("*")];
+    expect(all.indexOf(batch)).toBeLessThan(all.indexOf(screen.getByTestId("assessment-plan")));
+  });
+
+  it("hides the batch for ungrouped work", async () => {
+    serveAssessment({ wki_1: assessment({ plan: PLAN }) });
+    await row(reviewItem(), review("blocked"));
+    await screen.findByTestId("assessment-plan");
+    expect(screen.queryByTestId("assessment-batch")).toBeNull();
   });
 });

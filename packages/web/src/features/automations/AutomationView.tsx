@@ -78,8 +78,11 @@ import {
   newDraft,
   OVERLAP_OPTIONS,
   RECIPE_OPTIONS,
+  RUN_BATCH_HELP,
+  RUN_BATCH_LABEL,
   SINCE_OPTIONS,
   SOURCE_OPTIONS,
+  startsBatch,
   summarizeAutomation,
   TARGET_OPTIONS,
   TEMPLATE_VARIABLES,
@@ -418,6 +421,8 @@ function Editor({ automation }: { automation: Automation | null }) {
 
   const title = isNew ? "New automation" : automation.name;
 
+  // A coordinated automation's Run now starts its queued batch (the saved one, not the draft).
+  const batch = !!automation && startsBatch(automation);
   const actions = (
     <>
       {!isNew && (
@@ -425,9 +430,10 @@ function Editor({ automation }: { automation: Automation | null }) {
           icon={<Play className="size-4" />}
           busy={running}
           onClick={runNow}
-          title={dirty ? "Runs the saved version" : undefined}
+          description={batch ? RUN_BATCH_HELP : undefined}
+          {...(dirty ? { title: "Runs the saved version" } : {})}
         >
-          Run now
+          {batch ? RUN_BATCH_LABEL : "Run now"}
         </Button>
       )}
       {isNew && dirty && (

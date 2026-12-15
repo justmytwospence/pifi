@@ -1,5 +1,7 @@
 import type {
+  AssessmentReview,
   AttentionItem,
+  AutomationItem,
   EventEnvelope,
   EventType,
   Interaction,
@@ -89,6 +91,82 @@ export function attention(id: string, patch: Partial<AttentionItem> = {}): Atten
     acknowledgedAt: null,
     resolvedAt: null,
     createdAt: T0,
+    ...patch,
+  };
+}
+
+/** An issue item of automation `aut_1` in project `prj_1`, queued and not started. */
+export function automationItem(id: string, patch: Partial<AutomationItem> = {}): AutomationItem {
+  const n = Number(id.replace(/\D/g, "")) || 1;
+  return {
+    id,
+    automationId: "aut_1",
+    key: `issue:${n}`,
+    attempt: 1,
+    projectId: "prj_1",
+    title: `Issue ${n}`,
+    subject: {
+      kind: "issue",
+      nodeId: `I_${n}`,
+      repository: "acme/web",
+      number: n,
+      title: `Issue ${n}`,
+      url: `https://github.com/acme/web/issues/${n}`,
+      also: [],
+    },
+    coordination: null,
+    state: "queued",
+    stage: null,
+    level: "pr",
+    reached: "none",
+    declaredBranch: null,
+    aliases: [],
+    combined: [],
+    parent: null,
+    baseHead: null,
+    decisionId: null,
+    gateStage: null,
+    pending: [],
+    blocked: null,
+    resumeState: null,
+    restoreHead: null,
+    refreshedAt: null,
+    fixes: 0,
+    proposal: null,
+    hold: null,
+    waitReason: null,
+    note: null,
+    occurrenceId: null,
+    taskId: null,
+    sessionId: null,
+    hostId: null,
+    branch: null,
+    base: null,
+    head: null,
+    pullRequest: null,
+    previewUrl: null,
+    checks: null,
+    costUsd: null,
+    startedAt: null,
+    endedAt: null,
+    createdAt: T0,
+    updatedAt: T0,
+    ...patch,
+  };
+}
+
+/** What `GET /api/automations/items/:id/assessment` returns for a plan blocked on your answer. */
+export function assessment(patch: Partial<AssessmentReview> = {}): AssessmentReview {
+  return {
+    itemId: "wki_1",
+    taskId: "tsk_1",
+    runId: "run_1",
+    sessionId: "ses_1",
+    decisionId: null,
+    status: "blocked",
+    brief: null,
+    plan: null,
+    replyUnavailable: null,
     ...patch,
   };
 }

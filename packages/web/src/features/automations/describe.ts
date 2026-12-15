@@ -163,6 +163,27 @@ export function isPreset(value: string | null | undefined): value is Preset {
 /** The muted line shown in place of the trigger, filters and overlap for a watched source. */
 export const WATCHED_SOURCE_NOTE = "Starts when work turns up. Run now checks at once.";
 
+/** The Run now action of an automation that coordinates issues: it starts the queued batch. */
+export const RUN_BATCH_LABEL = "Run batch now";
+export const RUN_BATCH_HELP =
+  "Starts this queue outside scheduled hours for up to four hours. Limits and approvals still apply.";
+
+/**
+ * Whether Run now starts an automation's queued batch: it is enabled and coordinates the issues
+ * it watches through staged work. Any other automation's Run now only checks for work.
+ */
+export function startsBatch(
+  a: Partial<Pick<AutomationInput, "sources" | "recipe">> & { enabled?: boolean },
+): boolean {
+  if (a.enabled === false) return false;
+  const w = automationWork(a);
+  return (
+    w.recipe.kind === "staged" &&
+    !!w.recipe.coordinate &&
+    w.sources.some((s) => s.kind === "issues")
+  );
+}
+
 export const SINCE_OPTIONS: { value: SourceSince; label: string; hint: string }[] = [
   {
     value: "now",
@@ -702,11 +723,9 @@ function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
   if (w.sources.some((s) => s.kind === "issues" && s.since === "all")) {
     parts.push("Issues that already match are taken on too.");
   }
-  if (
-    w.recipe.kind === "staged" &&
-    w.recipe.coordinate &&
-    w.sources.some((s) => s.kind === "issues")
-  ) {
+  // Coordinated, whether or not the automation is enabled at the moment.
+  const batch = startsBatch({ sources: input.sources, recipe: input.recipe });
+  if (batch) {
     parts.push("Groups related issues into one PR before starting separate worktrees.");
   }
   const steps = w.recipe.kind === "staged" ? ["assessed", "implemented"] : ["worked on"];
@@ -720,7 +739,15 @@ function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
   const hours = w.limits.activeHours;
   if (hours)
     parts.push(
-      `Starts new work only ${hoursText(hours)}. Work already started, including plans approved later, continues outside the window.`,
+      `Starts new work only ${hoursText(hours)}. Work already started, including plans approved later, continues outside the window.${
+        batch
+          ? " Run batch now starts what is queued then outside these hours for up to four hours, within the same limits; the hours stay as saved."
+          : ""
+      }`,
+    );
+  if (batch)
+    parts.push(
+      "When a plan needs your answer, you can send guidance from Attention for another assessment; it never approves implementation.",
     );
   const asked = applicableStages(w.recipe.kind, w.deliver).filter((st) => w.gates[st] === "ask");
   if (asked.length > 0) {

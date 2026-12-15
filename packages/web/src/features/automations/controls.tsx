@@ -1,4 +1,4 @@
-import type { Automation } from "@pifi/protocol";
+import type { Automation, Occurrence, Task } from "@pifi/protocol";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -133,6 +133,40 @@ export function useToggleEnabled() {
   return { busy, toggle };
 }
 
+/** What the coordinator records for a manual start of a coordinated automation's queue. */
+export const BATCH_START_REASON = "Batch start requested";
+
+type RunResponse = {
+  occurrence?: Pick<Occurrence, "id" | "state" | "reason"> & Partial<Occurrence>;
+  task?: Pick<Task, "id" | "title" | "state"> | null;
+};
+
+/**
+ * The toast for a Run now response: a requested batch start, a check for work, a started task,
+ * or what was recorded instead. Only a task in the response counts as started.
+ */
+export function runNowMessage(
+  name: string,
+  res: RunResponse | undefined,
+): { tone: "success" | "error"; message: string } {
+  const occ = res && typeof res === "object" ? res.occurrence : undefined;
+  if (!occ) return { tone: "success", message: `${name}: run requested` };
+  if (occ.state === "failed")
+    return {
+      tone: "error",
+      message: `${name} could not run${occ.reason ? `: ${occ.reason}` : ""}`,
+    };
+  if (occ.state !== "fired")
+    return {
+      tone: "success",
+      message: `${name}: occurrence recorded (${occ.state.replace(/_/g, " ")}${occ.reason ? `: ${occ.reason}` : ""})`,
+    };
+  if (occ.reason === BATCH_START_REASON)
+    return { tone: "success", message: `${name}: ${BATCH_START_REASON}` };
+  if (res?.task) return { tone: "success", message: `${name} started` };
+  return { tone: "success", message: `${name}: Checking for work` };
+}
+
 /** Manual "Run now": busy until acknowledged; never reports success early. */
 export function useRunNow(onDone?: () => void) {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -140,13 +174,10 @@ export function useRunNow(onDone?: () => void) {
     async (a: Pick<Automation, "id" | "name">) => {
       setBusy((b) => ({ ...b, [a.id]: true }));
       try {
-        const res = await apiPost<{ state?: string } | undefined>(automationPath(a.id, "/run"));
-        const state = res && typeof res === "object" ? res.state : undefined;
-        toast.success(
-          state && state !== "fired"
-            ? `${a.name}: occurrence recorded (${state.replace(/_/g, " ")})`
-            : `${a.name} started`,
-        );
+        const res = await apiPost<RunResponse | undefined>(automationPath(a.id, "/run"));
+        const { tone, message } = runNowMessage(a.name, res);
+        if (tone === "error") toast.error(message);
+        else toast.success(message);
         onDone?.();
       } catch (e) {
         toast.error(`Could not run ${a.name}: ${errorMessage(e)}`);
