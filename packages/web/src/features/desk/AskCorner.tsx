@@ -121,11 +121,27 @@ export function AskPanel({
  * Whether the phone's bottom bar should offer Ask PiFi beside its tabs, and whether the panel is
  * open. AskCorner owns availability; the bar only draws the button.
  */
-export const useAskDock = create<{ offered: boolean; unread: boolean; open: boolean }>()(() => ({
+export const useAskDock = create<{
+  offered: boolean;
+  unread: boolean;
+  open: boolean;
+  /** Views with their own bottom composer (a plan's reply box) hide the corner pill. */
+  covered: number;
+}>()(() => ({
   offered: false,
   unread: false,
   open: false,
+  covered: 0,
 }));
+
+/** While mounted, the desktop corner pill steps aside for a composer at the bottom of the page. */
+export function useCoverAskCorner(active = true) {
+  useEffect(() => {
+    if (!active) return;
+    useAskDock.setState((s) => ({ covered: s.covered + 1 }));
+    return () => useAskDock.setState((s) => ({ covered: Math.max(0, s.covered - 1) }));
+  }, [active]);
+}
 
 const setOpen = (open: boolean) => useAskDock.setState({ open });
 
@@ -139,6 +155,7 @@ export function AskCorner() {
   const onCornerPage = mobile ? !ASK_PAGE.test(pathname) : CORNER_PAGES.test(pathname);
   const { state } = useOverseerState(onCornerPage);
   const open = useAskDock((s) => s.open);
+  const covered = useAskDock((s) => s.covered > 0);
   const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   // Leaving the page closes the panel: a trap left armed would swallow Tab and every shortcut.
@@ -155,6 +172,7 @@ export function AskCorner() {
   useEffect(() => () => useAskDock.setState({ offered: false }), []);
   if (!onCornerPage || !available) return null;
   if (mobile && !open) return null;
+  if (covered && !open && !mobile) return null;
   if (open && mobile) {
     return (
       <Sheet open title={ASK_LABEL} onClose={close} flush>

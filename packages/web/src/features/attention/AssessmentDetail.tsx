@@ -39,6 +39,7 @@ import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { itemLabel, itemStatus } from "../automations/items";
 import { DecisionCard } from "../decisions/DecisionCard";
+import { useCoverAskCorner } from "../desk/AskCorner";
 import { ASSESSMENT_LABEL, type AssessmentKind, type BatchSummary, batchOf } from "./logic";
 import { ReaderScroll } from "./Reader";
 import {
@@ -514,6 +515,7 @@ function GuidanceBox({
   autoFocus?: boolean;
   onChanged: () => void;
 }) {
+  useCoverAskCorner();
   const key = draftKey(review.taskId, review.runId);
   const [draft, setDraft] = useState(() => sessionStorage.getItem(key) ?? "");
   const [busy, setBusy] = useState(false);

@@ -487,6 +487,27 @@ describe("Attention page with coordinated batches", () => {
   const rows = () => screen.getAllByTestId("attention-row");
   const where = () => screen.getByTestId("where").textContent;
 
+  it("numbers a batch's requests in the order its list shows their changes", async () => {
+    // The question is about the third change and the finished review about the first: the
+    // inbox ranks the question first, the list keeps the planner's order, and "N of M" follows the list.
+    scene("/attention?batch=wki_1&item=a_q", {
+      pick: (items) =>
+        items.map((a) =>
+          a.id === "a_q"
+            ? { ...a, taskId: "tsk_3", sessionId: "ses_3" }
+            : a.id === "a_r"
+              ? { ...a, taskId: "tsk_1", sessionId: "ses_1" }
+              : a,
+        ),
+    });
+    const workspace = await screen.findByTestId("batch-attention");
+    await within(workspace).findAllByTestId("batch-group");
+    await waitFor(() => expect(screen.getByText("3 of 3 requests")).toBeTruthy());
+    const buttons = within(workspace).getAllByTestId("batch-group-button");
+    expect(buttons[2]!.getAttribute("aria-current")).toBe("true");
+    expect(screen.getByTestId("batch-request").dataset.request).toBe("a_q");
+  });
+
   it("lists one row for the batch, named by automation and start, and counts it once", async () => {
     scene("/attention?inbox=1");
     await waitFor(() => expect(screen.getAllByTestId("attention-row")).toHaveLength(2));

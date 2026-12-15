@@ -391,6 +391,16 @@ describe("an assessed plan in Attention", () => {
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 
+  it("moves the corner Ask PiFi pill aside while the reply box is on screen", async () => {
+    const { useAskDock } = await import("../src/features/desk/AskCorner");
+    serveAssessment({ wki_1: assessment({ plan: PLAN }) });
+    const view = await row(reviewItem(), review("blocked"));
+    await screen.findByTestId("assessment-guidance");
+    expect(useAskDock.getState().covered).toBe(1);
+    view.unmount();
+    expect(useAskDock.getState().covered).toBe(0);
+  });
+
   it("sends guidance once: keeps the draft and says why on failure, clears it on success", async () => {
     serveAssessment({ wki_1: assessment({ plan: PLAN }) });
     await row(reviewItem(), review("blocked"));

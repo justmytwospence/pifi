@@ -61,6 +61,23 @@ export const BATCH_PHASE_LABEL: Record<AutomationBatchSummary["phase"], string> 
   discarded: "Discarded",
 };
 
+/** "Working" only while something runs: a batch waiting only on you says so. */
+export function phaseLabel(
+  b: Pick<AutomationBatchSummary, "phase" | "runningCount" | "decisionIds">,
+) {
+  if (b.phase === "active" && b.runningCount === 0) return "Needs you";
+  return BATCH_PHASE_LABEL[b.phase];
+}
+
+function phaseTone(
+  b: Pick<AutomationBatchSummary, "phase" | "runningCount" | "decisionIds">,
+  discarded: boolean,
+) {
+  if (discarded) return "neutral" as const;
+  if (b.phase === "finished") return "success" as const;
+  return phaseLabel(b) === "Needs you" ? ("warning" as const) : ("info" as const);
+}
+
 /** Where a change shows: the order is what to look at first. */
 export type BatchSection = "needs" | "working" | "waiting" | "finished";
 
@@ -399,9 +416,7 @@ export function BatchOverview({
               Paused
             </Badge>
           ) : (
-            <Badge tone={discarded ? "neutral" : summary.phase === "finished" ? "success" : "info"}>
-              {BATCH_PHASE_LABEL[summary.phase]}
-            </Badge>
+            <Badge tone={phaseTone(summary, discarded)}>{phaseLabel(summary)}</Badge>
           )}
         </div>
         <p data-testid="batch-header-meta" className="min-w-0 text-sm break-words text-muted">

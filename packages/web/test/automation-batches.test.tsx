@@ -481,6 +481,16 @@ describe("one batch", () => {
     );
   });
 
+  it("says Needs you, not Working, when nothing in an open batch is running", async () => {
+    nineChanges({ phase: "active", runningCount: 0 });
+    mount("/automations/batches/wki_1");
+    const overview = await screen.findByTestId("batch-overview");
+    expect(
+      within(screen.getByTestId("batch-title").parentElement!).getByText("Needs you"),
+    ).toBeTruthy();
+    expect(overview).toBeTruthy();
+  });
+
   it("labels a queued revision under Waiting, not Not started", async () => {
     const groups = [
       batchGroup("wki_1", 101, {

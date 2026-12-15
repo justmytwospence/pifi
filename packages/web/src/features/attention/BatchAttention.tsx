@@ -1,6 +1,6 @@
 import type { AutomationBatchGroup, AutomationBatchSummary } from "@pifi/protocol";
 import { ArrowLeft, Layers } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, type To } from "react-router";
 import { ROUTES } from "../../app/routes";
 import { useBreakpoint } from "../../app/useBreakpoint";
@@ -382,7 +382,7 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
   batch,
   detail,
   onRetry,
-  requests,
+  requests: incoming,
   focusKey,
   onFocus,
   changeId,
@@ -416,6 +416,19 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
   const [ref, narrow] = useNarrow<HTMLDivElement>();
   const [pane, setPane] = useState<"list" | "reader">("reader");
   const groups = detail.status === "done" ? detail.batch.groups : [];
+  // Requests in the order the list shows their changes (the planner's), so "2 of 6" and the
+  // highlighted row agree; a request of no known change keeps its place after them.
+  const requests = useMemo(() => {
+    if (groups.length === 0) return incoming;
+    const rank = (c: BatchChild<T>) => {
+      const i = groups.findIndex((g) => requestKeysFor(g, incoming).includes(c.key));
+      return i < 0 ? groups.length : i;
+    };
+    return incoming
+      .map((c, i) => ({ c, i, r: rank(c) }))
+      .sort((x, y) => x.r - y.r || x.i - y.i)
+      .map((x) => x.c);
+  }, [groups, incoming]);
 
   // One effective request: the one linked, else the one that took the place of an answered one.
   const last = useRef(0);
