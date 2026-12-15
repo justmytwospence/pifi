@@ -207,6 +207,31 @@ describe("ItemList", () => {
     expect(screen.getByText("Waiting to start")).toBeTruthy();
   });
 
+  it("labels a queued revision on its own task as Revision queued, not Waiting to start", () => {
+    show(
+      <ItemList
+        items={[
+          item("1", {
+            state: "queued",
+            stage: "assess",
+            taskId: "tsk_1",
+            sessionId: "ses_1",
+            revisionRequested: true,
+            waitReason: {
+              code: "concurrency",
+              message: "Revision queued · waiting for a free slot",
+            },
+          }),
+          item("2", { state: "queued" }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Revision queued")).toBeTruthy();
+    expect(screen.getByText("Revision queued · waiting for a free slot")).toBeTruthy();
+    // The unstarted one keeps its own label.
+    expect(screen.getAllByText("Waiting to start")).toHaveLength(1);
+  });
+
   it("names the project and, when asked, the automation", () => {
     const { rerender } = show(<ItemList items={[item("1")]} />);
     expect(screen.getByText("Alpha")).toBeTruthy();

@@ -40,6 +40,7 @@ import { useSyncStore } from "../../sync/store";
 import { itemLabel, itemStatus } from "../automations/items";
 import { DecisionCard } from "../decisions/DecisionCard";
 import { ASSESSMENT_LABEL, type AssessmentKind, type BatchSummary, batchOf } from "./logic";
+import { ReaderScroll } from "./Reader";
 import {
   type AssessmentState,
   GUIDANCE_MAX,
@@ -171,7 +172,8 @@ function issueNumbers(item: AutomationItem): string {
 
 /**
  * An automation's assessed plan, as the selected Attention item: what it needs from you first,
- * a way to send guidance for another assessment, the plan itself and the batch it belongs to.
+ * the plan itself as the one document, and, pinned under that document, the reply that asks for
+ * a revised plan. The document scrolls; the reply does not.
  */
 export function AssessmentDetail({
   attention,
@@ -180,6 +182,7 @@ export function AssessmentDetail({
   actions,
   onChanged,
   embedded = false,
+  extra,
 }: {
   attention: AttentionItem & { decisions?: DecisionRequest[] };
   context: AssessmentContext;
@@ -190,6 +193,8 @@ export function AssessmentDetail({
   onChanged?: () => void;
   /** Shown inside a batch's pane, which lists the whole batch itself: no batch sidebar here. */
   embedded?: boolean;
+  /** More for the end of the document, such as why this is a separate change. */
+  extra?: ReactNode;
 }) {
   const { item } = context;
   const project = useSyncStore((s) => s.projects[item.projectId]);
@@ -205,12 +210,14 @@ export function AssessmentDetail({
   const { state, reload } = useAssessmentReview(item.id, refreshKey);
   const [ref, width] = useWidth<HTMLDivElement>();
   const wide = width >= WIDE;
+  const [revising, setRevising] = useState(false);
 
   const review = state.status === "done" ? state.assessment : null;
   const kind: AssessmentKind = review?.status ?? context.kind;
   const sessionId = review?.sessionId ?? item.sessionId ?? attention.sessionId;
   const batch = embedded ? null : batchOf(item, context.siblings);
   const reason = item.coordination?.phase === "grouped" ? item.coordination.reason : null;
+  const number = item.subject.kind === "issue" ? item.subject.number : null;
 
   // The decision to approve is the real one attached to this item, shown once.
   const approvalId = kind === "approval" ? (review?.decisionId ?? item.decisionId) : null;
@@ -223,7 +230,7 @@ export function AssessmentDetail({
   };
 
   const header = (
-    <header className="flex min-w-0 flex-col gap-2">
+    <header className="flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 items-center gap-1">
         <StatusGlyph status={assessmentStatus(kind)} className="mr-1" />
         <span
@@ -239,13 +246,13 @@ export function AssessmentDetail({
       </div>
       <h2
         data-testid="assessment-title"
-        className="min-w-0 text-lg leading-snug font-semibold break-words"
+        className="min-w-0 text-xl leading-snug font-semibold break-words"
       >
         <IssueTitle item={item} />
       </h2>
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
         {project && <span className="min-w-0 break-words">{project.name}</span>}
-        {automation && (
+        {!embedded && automation && (
           <>
             <span aria-hidden>·</span>
             <span className="min-w-0 break-words">{automation.name}</span>
@@ -254,7 +261,26 @@ export function AssessmentDetail({
         <span aria-hidden>·</span>
         <time dateTime={attention.createdAt}>{formatRelative(attention.createdAt)}</time>
       </p>
-      <div className="flex min-w-0 flex-wrap items-center gap-1" data-testid="assessment-links">
+    </header>
+  );
+
+  const batchPanel = batch ? (
+    <BatchPanel
+      batch={batch}
+      current={item}
+      reason={reason}
+      capped={context.capped}
+      disclosure={!wide}
+    />
+  ) : null;
+
+  const links = (
+    <details data-testid="assessment-details" className="max-w-[80ch] min-w-0">
+      <summary className="cursor-pointer text-sm font-medium text-muted">Details</summary>
+      <div
+        className="flex min-w-0 flex-wrap items-center gap-1 pt-1"
+        data-testid="assessment-links"
+      >
         {sessionId && (
           <Link to={ROUTES.session(sessionId)} className={buttonClasses("ghost", "sm")}>
             <ExternalLink aria-hidden className="size-3.5" />
@@ -272,18 +298,8 @@ export function AssessmentDetail({
           Automation
         </Link>
       </div>
-    </header>
+    </details>
   );
-
-  const batchPanel = batch ? (
-    <BatchPanel
-      batch={batch}
-      current={item}
-      reason={reason}
-      capped={context.capped}
-      disclosure={!wide}
-    />
-  ) : null;
 
   const main = (
     <div className="flex min-w-0 flex-col gap-4">
@@ -293,11 +309,15 @@ export function AssessmentDetail({
         attention={attention}
         item={item}
         approval={approval}
+        revising={revising}
+        onToggleRevising={() => setRevising((v) => !v)}
         batchPanel={wide ? null : batchPanel}
         onRetry={reload}
         onChanged={changed}
       />
       <ItemDecisions decisions={others} />
+      {extra}
+      {links}
       {actions && (
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
           {actions}
@@ -306,25 +326,36 @@ export function AssessmentDetail({
     </div>
   );
 
+  const composing = review && review.status !== "prepared" && (kind === "blocked" || revising);
   return (
     <article
-      ref={ref}
       aria-label={`${ASSESSMENT_LABEL[kind]}: ${issueNumbers(item)} ${item.coordination?.phase === "grouped" ? item.coordination.title : item.title}`.trim()}
       data-testid="assessment-detail"
       data-kind={kind}
       tabIndex={-1}
-      className="flex min-w-0 flex-col gap-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
     >
-      {header}
-      {wide && batchPanel ? (
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(260px,300px)] gap-6">
-          {main}
-          <aside aria-label="This batch" className="min-w-0 border-l border-border pl-6">
-            {batchPanel}
-          </aside>
-        </div>
-      ) : (
-        main
+      <ReaderScroll scrollRef={ref} className="flex flex-col gap-4">
+        {header}
+        {wide && batchPanel ? (
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(260px,300px)] gap-6">
+            {main}
+            <aside aria-label="This batch" className="min-w-0 border-l border-border pl-6">
+              {batchPanel}
+            </aside>
+          </div>
+        ) : (
+          main
+        )}
+      </ReaderScroll>
+      {composing && (
+        <GuidanceBox
+          key={`${review.taskId}:${review.runId}`}
+          review={review}
+          number={number}
+          autoFocus={kind === "approval"}
+          onChanged={changed}
+        />
       )}
     </article>
   );
@@ -346,6 +377,8 @@ function AssessmentBody({
   attention,
   item,
   approval,
+  revising,
+  onToggleRevising,
   batchPanel,
   onRetry,
   onChanged,
@@ -355,6 +388,8 @@ function AssessmentBody({
   attention: AttentionItem;
   item: AutomationItem;
   approval: DecisionRequest | null;
+  revising: boolean;
+  onToggleRevising: () => void;
   batchPanel: ReactNode;
   onRetry: () => void;
   onChanged: () => void;
@@ -384,59 +419,79 @@ function AssessmentBody({
       </div>
     );
   const brief = review.brief;
+  // What the agent said it needs, as it said it; the status line above already names the state.
   const blockers = brief?.blockers.trim() || (kind === "blocked" ? (item.note ?? "") : "");
-  const guidance = (
-    <GuidanceBox key={`${review.taskId}:${review.runId}`} review={review} onChanged={onChanged} />
-  );
+  const callout = blockers || (kind === "blocked" ? attention.summary : "");
+  const blocks = brief
+    ? [
+        { label: "Change", text: brief.change, testId: "assessment-change" },
+        { label: "Assumptions", text: brief.defaults, testId: "assessment-defaults" },
+        { label: "Follow-up", text: brief.followUp, testId: "assessment-follow-up" },
+      ].filter((b) => b.text.trim())
+    : [];
+  const summary =
+    blocks.length > 0 ? (
+      <div className="flex max-w-[80ch] min-w-0 flex-col gap-3">
+        {blocks.map((b) => (
+          <BriefBlock key={b.testId} {...b} />
+        ))}
+      </div>
+    ) : null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {kind === "blocked" && (
+      {callout && (
         <section
           data-testid="assessment-blockers"
-          aria-label="Needs your answer"
-          className="flex max-w-[80ch] min-w-0 flex-col gap-1 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2"
+          aria-label={kind === "blocked" ? "Needs your answer" : "Open questions"}
+          className="max-w-[80ch] min-w-0 rounded-lg border-l-4 border-warning bg-warning-soft px-3 py-2.5"
         >
-          <h3 className={cn("text-sm font-semibold", TONE_TEXT.warning)}>Needs your answer</h3>
-          <p className="min-w-0 text-sm whitespace-pre-wrap break-words">
-            {blockers || attention.summary}
+          <p className="min-w-0 text-sm font-medium whitespace-pre-wrap break-words text-text">
+            {callout}
           </p>
         </section>
       )}
-      {kind === "blocked" && guidance}
+      {review.plan ? (
+        <section data-testid="assessment-plan" className="max-w-[80ch] min-w-0">
+          <Markdown text={review.plan} variant="ui" />
+        </section>
+      ) : (
+        <>
+          {summary}
+          {!brief && !approval && (
+            <p className="max-w-[80ch] min-w-0 text-sm break-words">{attention.summary}</p>
+          )}
+          <p className="text-sm text-muted">The full assessment is in its session.</p>
+        </>
+      )}
+      {review.plan && summary && (
+        <details data-testid="assessment-summary" className="max-w-[80ch] min-w-0">
+          <summary className="cursor-pointer text-sm font-semibold">Summary</summary>
+          <div className="pt-2">{summary}</div>
+        </details>
+      )}
+      {batchPanel}
       {kind === "approval" && approval && (
         <div className="max-w-[80ch] min-w-0" data-testid="assessment-approval">
           <DecisionCard decision={approval} onAnswered={onChanged} />
         </div>
       )}
-      {kind === "approval" && (
-        <details data-testid="assessment-request-revision" className="max-w-[80ch] min-w-0">
-          <summary className="cursor-pointer text-sm font-medium">Request a revision</summary>
-          <div className="pt-2">{guidance}</div>
-        </details>
-      )}
-      {kind !== "blocked" && blockers && (
-        <BriefBlock label="Open questions" text={blockers} testId="assessment-blockers" />
-      )}
-      {brief && (
-        <div className="flex max-w-[80ch] min-w-0 flex-col gap-3">
-          <BriefBlock label="Change" text={brief.change} testId="assessment-change" />
-          <BriefBlock label="Assumptions" text={brief.defaults} testId="assessment-defaults" />
-          <BriefBlock label="Follow-up" text={brief.followUp} testId="assessment-follow-up" />
+      {kind === "approval" && !review.replyUnavailable && (
+        <div className="max-w-[80ch] min-w-0">
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="assessment-request-revision"
+            aria-expanded={revising}
+            onClick={onToggleRevising}
+          >
+            Request a revision
+          </Button>
         </div>
       )}
-      {!brief && !review.plan && !approval && (
-        <p className="max-w-[80ch] min-w-0 text-sm break-words">{attention.summary}</p>
-      )}
-      {batchPanel}
-      {review.plan ? (
-        <details open data-testid="assessment-plan" className="min-w-0">
-          <summary className="cursor-pointer text-sm font-semibold">Full assessment</summary>
-          <div className="max-w-[80ch] min-w-0 pt-2">
-            <Markdown text={review.plan} variant="ui" />
-          </div>
-        </details>
-      ) : (
-        <p className="text-sm text-muted">The full assessment is in its session.</p>
+      {kind === "approval" && review.replyUnavailable && (
+        <p data-testid="assessment-reply-unavailable" className="max-w-[80ch] text-sm text-muted">
+          {review.replyUnavailable}
+        </p>
       )}
     </div>
   );
@@ -444,8 +499,21 @@ function AssessmentBody({
 
 const draftKey = (taskId: string, runId: string) => `pifi:assessment-guidance:${taskId}:${runId}`;
 
-/** Guidance for another assessment of the same plan: kept as a draft in this tab until sent. */
-function GuidanceBox({ review, onChanged }: { review: AssessmentReview; onChanged: () => void }) {
+/**
+ * The reply that asks for another assessment of the same plan, pinned under the document: kept
+ * as a draft in this tab until it is queued. It requests a revised plan; it never approves.
+ */
+function GuidanceBox({
+  review,
+  number,
+  autoFocus,
+  onChanged,
+}: {
+  review: AssessmentReview;
+  number: number | null;
+  autoFocus?: boolean;
+  onChanged: () => void;
+}) {
   const key = draftKey(review.taskId, review.runId);
   const [draft, setDraft] = useState(() => sessionStorage.getItem(key) ?? "");
   const [busy, setBusy] = useState(false);
@@ -479,51 +547,16 @@ function GuidanceBox({ review, onChanged }: { review: AssessmentReview; onChange
     }
   };
 
-  if (review.status === "prepared") return null;
   return (
     <section
       data-testid="assessment-guidance"
-      className="flex max-w-[80ch] min-w-0 flex-col gap-1.5"
+      className="flex shrink-0 flex-col gap-1.5 border-t border-border bg-surface px-4 py-3 @[40rem]:px-6"
     >
-      <label htmlFor={id} className="text-sm font-medium">
-        Your guidance
-      </label>
-      <TextArea
-        id={id}
-        minRows={3}
-        maxHeight="40vh"
-        value={draft}
-        aria-invalid={tooLong || undefined}
-        aria-describedby={`${id}-help`}
-        disabled={busy}
-        onChange={(e) => setDraft(e.target.value)}
-      />
-      <p id={`${id}-help`} className="text-xs text-muted">
-        Sends your guidance for another assessment. Does not approve implementation.
-        {tooLong && (
-          <span className="text-danger">
-            {" "}
-            {text.length - GUIDANCE_MAX} characters over the {GUIDANCE_MAX} limit.
-          </span>
-        )}
-      </p>
       {unavailable && (
-        <p data-testid="assessment-reply-unavailable" className="text-sm text-muted">
+        <p data-testid="assessment-reply-unavailable" className="min-w-0 text-sm text-muted">
           {unavailable}
         </p>
       )}
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button
-          variant="primary"
-          size="sm"
-          icon={<MessageSquareReply className="size-3.5" />}
-          busy={busy}
-          disabled={!text || tooLong || !!unavailable}
-          onClick={() => void send()}
-        >
-          Revise plan
-        </Button>
-      </div>
       {error !== null && (
         <ErrorState
           compact
@@ -532,6 +565,45 @@ function GuidanceBox({ review, onChanged }: { review: AssessmentReview; onChange
           onRetry={text && !tooLong && !unavailable ? () => void send() : undefined}
         />
       )}
+      <label htmlFor={id} className="sr-only">
+        Your guidance
+      </label>
+      <div className="flex min-w-0 flex-col rounded-lg border border-border bg-bg focus-within:border-accent">
+        <TextArea
+          bare
+          id={id}
+          minRows={2}
+          maxHeight="30dvh"
+          value={draft}
+          placeholder={number !== null ? `Reply about #${number}…` : "Reply about this plan…"}
+          aria-invalid={tooLong || undefined}
+          aria-describedby={`${id}-help`}
+          disabled={busy}
+          autoFocus={autoFocus}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <div className="flex min-w-0 items-center gap-2 px-3 pb-2">
+          <p id={`${id}-help`} className="min-w-0 flex-1 text-xs text-muted">
+            Requests a revised plan. Does not approve implementation.
+            {tooLong && (
+              <span className="text-danger">
+                {" "}
+                {text.length - GUIDANCE_MAX} characters over the {GUIDANCE_MAX} limit.
+              </span>
+            )}
+          </p>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<MessageSquareReply className="size-3.5" />}
+            busy={busy}
+            disabled={!text || tooLong || !!unavailable}
+            onClick={() => void send()}
+          >
+            Queue reply
+          </Button>
+        </div>
+      </div>
     </section>
   );
 }

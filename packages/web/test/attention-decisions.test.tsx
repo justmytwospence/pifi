@@ -488,7 +488,7 @@ describe("Attention page with coordinated batches", () => {
   const where = () => screen.getByTestId("where").textContent;
 
   it("lists one row for the batch, named by automation and start, and counts it once", async () => {
-    scene();
+    scene("/attention?inbox=1");
     await waitFor(() => expect(screen.getAllByTestId("attention-row")).toHaveLength(2));
     const batchRow = rows().find((r) => r.dataset.kind === "batch")!;
     expect(batchRow.textContent).toContain(`Weekday work · ${startLabel(START)}`);
@@ -508,32 +508,103 @@ describe("Attention page with coordinated batches", () => {
     expect(within(batchRow).queryByText("Dismiss")).toBeNull();
   });
 
-  it("opens the most urgent request first, with the whole batch beside it and 1 of 3", async () => {
+  it("opens the most urgent request first in a workspace that takes the whole content area", async () => {
     scene();
-    await waitFor(() => expect(screen.getAllByTestId("attention-row")).toHaveLength(2));
-    // Wide screens open the first row on their own: the batch.
-    const attentionPane = await screen.findByTestId("batch-attention");
-    expect(await within(attentionPane).findByTestId("batch-title")).toBeTruthy();
-    expect(within(attentionPane).getByTestId("batch-header-counts").textContent).toBe(
+    // Wide screens open the first row on their own: the batch, with no Attention list beside it.
+    const workspace = await screen.findByTestId("batch-attention");
+    expect(screen.queryAllByTestId("attention-row")).toHaveLength(0);
+    expect(screen.queryByText("Nothing selected")).toBeNull();
+    expect(screen.getAllByTestId("batch-request")).toHaveLength(1);
+    const overview = await within(workspace).findByTestId("batch-overview");
+    expect(within(overview).getByTestId("batch-title").textContent).toBe("Weekday work");
+    expect(within(overview).getByTestId("batch-header-meta").textContent).toBe(
+      `${startLabel(START)} · 9 changes · 3 requests`,
+    );
+    expect(within(overview).getByTestId("batch-header-counts").textContent).toBe(
       "9 issues · 9 proposed changes · 3 assessed · 6 queued",
     );
-    await within(attentionPane).findByTestId("batch-why");
+    // Every change is one selectable row; the request's is highlighted.
+    await within(overview).findAllByTestId("batch-group");
+    const buttons = within(overview).getAllByTestId("batch-group-button");
+    expect(buttons).toHaveLength(9);
+    expect(buttons.filter((b) => b.getAttribute("aria-current") === "true")).toHaveLength(1);
+    expect(buttons[0]!.getAttribute("aria-current")).toBe("true");
     expect(screen.getByText("1 of 3 requests")).toBeTruthy();
-    const request = within(attentionPane).getByTestId("batch-request");
+    const request = within(workspace).getByTestId("batch-request");
     expect(request.dataset.request).toBe("a_q");
     expect(within(request).getByRole("link", { name: "Answer in session" })).toBeTruthy();
-    // The full batch is one click away, on its own route.
-    expect(within(attentionPane).getByTestId("open-full-batch").getAttribute("href")).toBe(
+    // The route link lives in the batch's details, not under a long list.
+    expect(within(workspace).getByTestId("open-full-batch").getAttribute("href")).toBe(
       "/automations/batches/wki_1",
     );
-    // One request at a time: the other two are not drawn.
-    expect(screen.getAllByTestId("batch-request")).toHaveLength(1);
     expect(screen.queryByRole("link", { name: "Review changes" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next item" }));
     await waitFor(() => expect(screen.getByText("2 of 3 requests")).toBeTruthy());
     expect(screen.getByTestId("batch-request").dataset.request).toBe("a_f");
     expect(where()).toContain("batch=wki_1");
     expect(where()).toContain("item=a_f");
+    // The highlighted change follows the request.
+    expect(
+      within(overview)
+        .getAllByTestId("batch-group-button")
+        .findIndex((b) => b.getAttribute("aria-current") === "true"),
+    ).toBe(1);
+  });
+
+  it("goes back to the list alone, focused on its batch row, and selects nothing", async () => {
+    scene();
+    await screen.findByTestId("batch-attention");
+    fireEvent.click(screen.getByRole("link", { name: "Attention" }));
+    await waitFor(() => expect(where()).toBe("?inbox=1"));
+    expect(screen.queryByTestId("batch-attention")).toBeNull();
+    // No empty half, and the list did not pick a row for you.
+    expect(screen.queryByText("Nothing selected")).toBeNull();
+    const batchRow = await waitFor(() => {
+      const r = rows().find((x) => x.dataset.kind === "batch");
+      if (!r) throw new Error("no batch row");
+      return r;
+    });
+    await waitFor(() => expect(document.activeElement).toBe(batchRow));
+    expect(where()).toBe("?inbox=1");
+    // An explicit choice opens it again.
+    fireEvent.click(batchRow);
+    await screen.findByTestId("batch-attention");
+    expect(where()).toBe("?batch=wki_1");
+  });
+
+  it("selects any change, in the link, and keeps the request one step away", async () => {
+    scene();
+    const workspace = await screen.findByTestId("batch-attention");
+    const overview = await within(workspace).findByTestId("batch-overview");
+    await within(overview).findAllByTestId("batch-group");
+    // A change nothing is asked about: its own reader, no reply, the next request offered.
+    fireEvent.click(within(document.getElementById("batch-group-wki_5")!).getByRole("button"));
+    await screen.findByTestId("batch-change");
+    expect(where()).toContain("change=wki_5");
+    expect(screen.getByTestId("change-title").textContent).toContain("#104");
+    expect(screen.queryByTestId("batch-request")).toBeNull();
+    expect(screen.queryByTestId("assessment-guidance")).toBeNull();
+    expect(
+      within(document.getElementById("batch-group-wki_5")!)
+        .getByTestId("batch-group-button")
+        .getAttribute("aria-current"),
+    ).toBe("true");
+    // Every one of the nine is selectable, and the reader matches the highlight.
+    for (let n = 4; n <= 9; n++) {
+      fireEvent.click(
+        within(document.getElementById(`batch-group-wki_${n}`)!).getByTestId("batch-group-button"),
+      );
+      expect(screen.getByTestId("batch-change").dataset.change).toBe(`wki_${n}`);
+    }
+    // A change with a request shows that request, and clears the link.
+    fireEvent.click(within(document.getElementById("batch-group-wki_2")!).getByRole("button"));
+    await waitFor(() => expect(screen.getByTestId("batch-request").dataset.request).toBe("a_f"));
+    expect(where()).not.toContain("change=");
+    fireEvent.click(within(document.getElementById("batch-group-wki_7")!).getByRole("button"));
+    await screen.findByTestId("batch-change");
+    fireEvent.click(screen.getByRole("button", { name: /Show the next of 3 requests/ }));
+    await waitFor(() => expect(screen.getByTestId("batch-request").dataset.request).toBe("a_q"));
+    expect(where()).not.toContain("change=");
   });
 
   it("opens an exact child deep link in its batch without rewriting the link", async () => {
@@ -575,12 +646,8 @@ describe("Attention page with coordinated batches", () => {
     expect(acks).toHaveLength(1);
     expect(String(acks[0]![0])).toContain("/api/attention/a_q/acknowledge");
     expect(screen.getByText("1 of 2 requests")).toBeTruthy();
-    expect(
-      within(rows().find((r) => r.dataset.kind === "batch")!).getByTestId("batch-row-meta")
-        .textContent,
-    ).toBe("2 need you · 6 queued");
-    // The Dismissed tab groups what was dismissed within itself.
-    expect(screen.getByText("Dismissed").closest("button")?.textContent).toBe("Dismissed1");
+    // The batch still counts once.
+    expect(screen.getByTitle("2 need attention")).toBeTruthy();
   });
 
   it("removes the row when its last request is resolved and moves to the next entry", async () => {
@@ -610,24 +677,41 @@ describe("Attention page with coordinated batches", () => {
       <MemoryRouter initialEntries={["/attention?decision=dcn_b"]}>
         <AttentionView />
         <Where />
+        <NavBadge kind="attention" compact={false} />
       </MemoryRouter>,
     );
     const request = await screen.findByTestId("batch-request");
     expect(request.dataset.request).toBe("dcn_b");
     expect(screen.getAllByTestId("decision-dcn_b")).toHaveLength(1);
     expect(screen.queryByTestId("attention-group-decisions")).toBeNull();
-    expect(screen.getByText("Open").closest("button")?.textContent).toBe("Open2");
+    expect(screen.getByTitle("2 need attention")).toBeTruthy();
   });
 
-  it("shows a compact header with the changes folded away on a phone", async () => {
+  it("shows one pane at a time on a phone, with a Batch button and no nested sheet", async () => {
     const width = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
     try {
       scene("/attention?batch=wki_1");
       const pane = await screen.findByTestId("batch-attention");
-      expect(within(pane).getByTestId("batch-changes-fold").tagName).toBe("DETAILS");
       expect(screen.queryByTestId("attention-detail")).toBeNull();
+      // The reader first; the list of changes is the other pane.
       expect(within(pane).getByTestId("batch-request")).toBeTruthy();
+      expect(within(pane).queryByTestId("batch-overview")).toBeNull();
+      expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+      fireEvent.click(within(pane).getByRole("button", { name: "Batch" }));
+      const overview = await within(pane).findByTestId("batch-overview");
+      expect(within(pane).queryByTestId("batch-request")).toBeNull();
+      expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+      // Choosing a change returns to the reader.
+      await within(overview).findAllByTestId("batch-group");
+      fireEvent.click(within(document.getElementById("batch-group-wki_5")!).getByRole("button"));
+      await within(pane).findByTestId("batch-change");
+      expect(within(pane).queryByTestId("batch-overview")).toBeNull();
+      expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+      // And the list can be left without choosing.
+      fireEvent.click(within(pane).getByRole("button", { name: "Batch" }));
+      fireEvent.click(await within(pane).findByRole("button", { name: "Back to change" }));
+      await within(pane).findByTestId("batch-change");
     } finally {
       Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
     }

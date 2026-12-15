@@ -1,5 +1,6 @@
 import type { AttentionItem, DecisionRequest, Task } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
+import { requestKeysFor } from "../src/features/attention/BatchAttention";
 import {
   type AssessmentKind,
   assessmentKind,
@@ -15,7 +16,8 @@ import {
   reviewTargetOf,
   visibleAttention,
 } from "../src/features/attention/logic";
-import { automationItem, batchSummary, task } from "./fixtures";
+import { sectionOf } from "../src/features/automations/BatchOverview";
+import { automationItem, batchGroup, batchSummary, task } from "./fixtures";
 
 const item = (id: string, patch: Partial<AttentionItem> = {}): AttentionItem => ({
   id,
@@ -378,5 +380,44 @@ describe("inbox rows: one row per actionable batch", () => {
     const asked = [{ requester: { kind: "automation_item", id: "wki_1" } }] as never;
     expect(linkedToAutomation([], tasks, asked)).toBe(true);
     expect(linkedToAutomation([], tasks, [decision("d")])).toBe(false);
+  });
+});
+
+describe("a batch workspace's selection", () => {
+  const request = (key: string, taskId: string | null, sessionId: string | null) => ({
+    kind: "item" as const,
+    key,
+    item: { taskId, sessionId } as never,
+  });
+
+  it("maps a request to its change by exact task, session or decision, and every one that shares it", () => {
+    const group = batchGroup("wki_1", 101, {
+      item: automationItem("wki_1", { taskId: "tsk_1", sessionId: "ses_1", decisionId: "dcn_1" }),
+    });
+    const decision = {
+      kind: "decision" as const,
+      key: "dcn_1",
+      decision: { id: "dcn_1" } as never,
+    };
+    const requests = [
+      request("a", "tsk_1", "ses_1"),
+      request("b", null, "ses_1"),
+      request("c", "tsk_2", "ses_1"),
+      decision,
+    ];
+    // The task's, the session-only notice's and the decision: a task elsewhere is not its.
+    expect(requestKeysFor(group, requests)).toEqual(["a", "b", "dcn_1"]);
+    expect(requestKeysFor(batchGroup("wki_9", 9, { item: null }), requests)).toEqual([]);
+  });
+
+  it("files a queued revision under Waiting, and other queued work by whether it has a task", () => {
+    const queued = automationItem("wki_1", { state: "queued" });
+    expect(sectionOf(queued, false)).toBe("waiting");
+    expect(
+      sectionOf({ ...queued, taskId: "tsk_1", sessionId: "ses_1", revisionRequested: true }, false),
+    ).toBe("waiting");
+    expect(sectionOf({ ...queued, taskId: "tsk_1", sessionId: "ses_1" }, false)).toBe("working");
+    // A request of yours always means it needs you.
+    expect(sectionOf({ ...queued, taskId: "tsk_1", revisionRequested: true }, true)).toBe("needs");
   });
 });

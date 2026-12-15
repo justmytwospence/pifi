@@ -114,8 +114,19 @@ export const GROUP_TITLE: Record<AutomationItemGroup, string> = {
   landed: "Landed",
 };
 
+/** A revised assessment waits for a free slot: the item is queued on its existing task. */
+export function isRevisionQueued(
+  item: Partial<Pick<AutomationItem, "state" | "taskId" | "revisionRequested">>,
+): boolean {
+  return item.state === "queued" && !!item.taskId && !!item.revisionRequested;
+}
+
 /** An item's status label: a running item says which stage it is in. */
-export function itemLabel(item: Pick<AutomationItem, "state" | "stage">): string {
+export function itemLabel(
+  item: Pick<AutomationItem, "state" | "stage"> &
+    Partial<Pick<AutomationItem, "taskId" | "revisionRequested">>,
+): string {
+  if (isRevisionQueued(item)) return "Revision queued";
   const stage = item.state === "running" && item.stage ? known(STAGE_LABEL, item.stage) : undefined;
   return stage ?? stateLabel(item.state);
 }

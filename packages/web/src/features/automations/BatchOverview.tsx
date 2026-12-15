@@ -3,18 +3,17 @@ import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../app/routes";
 import { Badge } from "../../components/ui/Badge";
-import { Button, buttonClasses } from "../../components/ui/Button";
 import { ErrorState, LoadingState } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { useSyncStore } from "../../sync/store";
-import { itemGroup, itemLabel, itemStatus } from "./items";
+import { isRevisionQueued, itemGroup, itemLabel, itemStatus } from "./items";
 import type { BatchState } from "./useBatches";
 
 /*
- * One planning pass for one project, as one overview: what the planner decided, which changes
- * started and what the rest waits for. The Batches page shows it full width; Attention shows the
- * same overview beside the one request being answered. Everything comes from the coordinator's
- * snapshot, never from an issue's title or a notification's words.
+ * One planning pass for one project, as the compact list of its changes: what needs you, what is
+ * working, what waits and what finished. Attention and the Batches page both show it as the
+ * sidebar of the same workspace, beside the one change being read. Everything comes from the
+ * coordinator's snapshot, never from an issue's title or a notification's words.
  */
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -65,11 +64,11 @@ export const BATCH_PHASE_LABEL: Record<AutomationBatchSummary["phase"], string> 
 /** Where a change shows: the order is what to look at first. */
 export type BatchSection = "needs" | "working" | "waiting" | "finished";
 
-export const BATCH_SECTIONS: { id: BatchSection; title: string }[] = [
-  { id: "needs", title: "Needs you" },
-  { id: "working", title: "Working" },
-  { id: "waiting", title: "Waiting to start" },
-  { id: "finished", title: "Finished" },
+export const BATCH_SECTIONS: { id: BatchSection; title: string; count: string }[] = [
+  { id: "needs", title: "Needs you", count: "need you" },
+  { id: "working", title: "Working", count: "working" },
+  { id: "waiting", title: "Waiting", count: "waiting" },
+  { id: "finished", title: "Finished", count: "finished" },
 ];
 
 /** The section of a change: from its live item, and whether a request of yours waits on it. */
@@ -79,11 +78,12 @@ export function sectionOf(item: AutomationItem | null, hasRequest: boolean): Bat
   const group = itemGroup(item);
   if (group === "ready" || group === "needs_you" || group === "failed") return "needs";
   if (group === "nothing" || group === "landed") return "finished";
-  if (group === "held" || (item.state === "queued" && !item.taskId)) return "waiting";
+  if (group === "held" || (item.state === "queued" && !item.taskId) || isRevisionQueued(item))
+    return "waiting";
   return "working";
 }
 
-function ExternalA({ href, children }: { href: string; children: ReactNode }) {
+export function ExternalA({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
@@ -98,7 +98,7 @@ function ExternalA({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /** "#12 + #13: Title", the numbers linking to their issues. */
-function GroupTitle({ group }: { group: AutomationBatchGroup }) {
+export function GroupTitle({ group }: { group: AutomationBatchGroup }) {
   const title = group.title.trim() || group.issues[0]?.title || "Untitled change";
   return (
     <>
@@ -114,185 +114,187 @@ function GroupTitle({ group }: { group: AutomationBatchGroup }) {
   );
 }
 
-const issueNumbers = (g: AutomationBatchGroup) => g.issues.map((i) => `#${i.number}`).join(" + ");
+export const issueNumbers = (g: AutomationBatchGroup) =>
+  g.issues.map((i) => `#${i.number}`).join(" + ");
+
+/** What a change is doing, in words: its real state, never a guess. */
+export function groupState(group: AutomationBatchGroup, batch: AutomationBatchSummary): string {
+  const item = group.item;
+  if (!item) return batch.phase === "discarded" ? "Discarded" : "No longer in this batch";
+  if (item.state === "queued" && !item.taskId && !isRevisionQueued(item)) return "Not started";
+  return itemLabel(item);
+}
+
+/** Why a change is where it is, when its item says so. */
+export function groupWhy(group: AutomationBatchGroup): string | null {
+  const item = group.item;
+  if (!item) return null;
+  return item.blocked?.message ?? item.hold?.message ?? item.waitReason?.message ?? item.note;
+}
+
+/** The changes a request of yours waits on are marked by `requestKeysOf`. */
+interface Classified {
+  group: AutomationBatchGroup;
+  keys: string[];
+  section: BatchSection;
+}
+
+export function classify(
+  groups: AutomationBatchGroup[],
+  requestKeysOf?: (g: AutomationBatchGroup) => string[],
+): Classified[] {
+  return groups.map((group) => {
+    const keys = requestKeysOf?.(group) ?? [];
+    return { group, keys, section: sectionOf(group.item, keys.length > 0) };
+  });
+}
+
+const DOT: Record<BatchSection, string> = {
+  needs: "bg-warning",
+  working: "border-2 border-info",
+  waiting: "border-2 border-border-strong",
+  finished: "bg-success",
+};
+const SEGMENT: Record<BatchSection, string> = {
+  needs: "bg-warning",
+  working: "bg-info",
+  waiting: "bg-border-strong",
+  finished: "bg-success",
+};
 
 function GroupRow({
-  group,
+  row,
   batch,
   groups,
-  disabled,
-  requestKey,
-  selectedKey,
-  onSelectRequest,
+  selected,
+  onSelect,
 }: {
-  group: AutomationBatchGroup;
+  row: Classified;
   batch: AutomationBatchSummary;
   groups: AutomationBatchGroup[];
-  /** The automation is turned off: a queued change will not start by itself. */
-  disabled: boolean;
-  requestKey: string | null;
-  selectedKey?: string | null;
-  onSelectRequest?: (key: string) => void;
+  selected: boolean;
+  onSelect?: (group: AutomationBatchGroup) => void;
 }) {
+  const { group, section } = row;
   const item = group.item;
-  const discarded = batch.phase === "discarded";
-  const status = item ? itemStatus(item.state) : null;
-  const notStarted = !!item && !item.taskId && item.state === "queued";
-  const state = !item
-    ? discarded
-      ? "Discarded"
-      : "No longer in this batch"
-    : notStarted
-      ? "Not started"
-      : itemLabel(item);
-  const why = item
-    ? (item.blocked?.message ??
-      item.hold?.message ??
-      (notStarted && disabled
-        ? "The automation is off, so this will not start until it is turned back on."
-        : (item.waitReason?.message ?? item.note)))
-    : null;
+  const state = groupState(group, batch);
+  const failed = !!item && itemStatus(item.state).tone === "danger";
+  const title = group.title.trim() || group.issues[0]?.title || "Untitled change";
   const after = group.after
     .map((id) => groups.find((g) => g.id === id))
     .filter((g): g is AutomationBatchGroup => !!g);
-  const selected = requestKey !== null && requestKey === selectedKey;
-  const reviewable =
-    !!item?.sessionId &&
-    (item.reached === "commit" || item.reached === "push" || item.reached === "pr");
   return (
     <li
       id={`batch-group-${group.id}`}
       data-testid="batch-group"
       data-state={item?.state ?? "missing"}
-      aria-current={selected ? "true" : undefined}
-      className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-lg border border-border px-3 py-2",
-        selected && "bg-surface-2",
-      )}
+      className="min-w-0"
     >
-      <p className="min-w-0 text-sm font-medium break-words">
-        <GroupTitle group={group} />
-      </p>
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-        <Badge tone={status?.tone ?? "neutral"}>{state}</Badge>
-        {why && <span className="min-w-0 break-words">{why}</span>}
-      </span>
-      {group.reason && (
-        <p data-testid="batch-group-reason" className="min-w-0 text-sm break-words text-muted">
-          {group.reason}
-        </p>
-      )}
-      {after.length > 0 && (
-        <p data-testid="batch-group-after" className="min-w-0 text-xs break-words text-muted">
-          After{" "}
-          {after.map((a, n) => (
-            <Fragment key={a.id}>
-              {n > 0 && ", "}
-              <button
-                type="button"
-                className="text-accent hover:underline"
-                onClick={() =>
-                  document
-                    .getElementById(`batch-group-${a.id}`)
-                    ?.scrollIntoView?.({ block: "center" })
-                }
-              >
-                {issueNumbers(a)}
-              </button>
-            </Fragment>
-          ))}
-        </p>
-      )}
-      {item && !discarded && (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-          {item.branch && !item.pullRequest && (
-            <span className="min-w-0 font-mono break-all">{item.branch}</span>
+      <button
+        type="button"
+        data-testid="batch-group-button"
+        aria-current={selected ? "true" : undefined}
+        onClick={() => onSelect?.(group)}
+        className={cn(
+          "flex w-full min-w-0 items-start gap-2.5 rounded-md px-2 py-1.5 text-left outline-offset-[-2px] hover:bg-surface-2",
+          selected && "bg-accent-soft shadow-[inset_3px_0_0_var(--color-accent)]",
+        )}
+      >
+        <span
+          aria-hidden
+          title={state}
+          className={cn(
+            "mt-[7px] size-2.5 shrink-0 rounded-full",
+            failed ? "bg-danger" : DOT[section],
           )}
-          {item.pullRequest && (
-            <ExternalA href={item.pullRequest.url}>PR #{item.pullRequest.number}</ExternalA>
-          )}
-        </div>
-      )}
-      {(requestKey !== null || (item && !discarded && (item.taskId || item.sessionId))) && (
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          {requestKey !== null && onSelectRequest && (
-            <Button
-              size="sm"
-              variant={selected ? "primary" : "secondary"}
-              aria-pressed={selected}
-              onClick={() => onSelectRequest(requestKey)}
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="line-clamp-2 min-w-0 text-sm leading-5 font-medium break-words">
+            <span className="sr-only">{state}. </span>
+            <span data-testid="batch-group-numbers" className="font-normal text-muted tabular-nums">
+              {issueNumbers(group)}
+            </span>{" "}
+            {title}
+          </span>
+          {after.length > 0 && (
+            <span
+              data-testid="batch-group-after"
+              className="min-w-0 text-xs break-words text-muted"
             >
-              {selected ? "Showing its request" : "Show its request"}
-            </Button>
+              After {after.map(issueNumbers).join(", ")}
+            </span>
           )}
-          {item && !discarded && item.sessionId && (
-            <Link to={ROUTES.session(item.sessionId)} className={buttonClasses("ghost", "sm")}>
-              Open session
-            </Link>
-          )}
-          {item && !discarded && reviewable && item.sessionId && (
-            <Link
-              to={`${ROUTES.session(item.sessionId)}?tab=changes`}
-              className={buttonClasses("ghost", "sm")}
-            >
-              Review changes
-            </Link>
-          )}
-          {item && !discarded && item.taskId && (
-            <Link to={ROUTES.task(item.taskId)} className={buttonClasses("ghost", "sm")}>
-              Task
-            </Link>
-          )}
-        </div>
-      )}
+        </span>
+      </button>
     </li>
   );
 }
 
-/**
- * Why the planner grouped the issues as it did, from the plan's own snapshot. A plan that kept
- * every issue on its own says so.
- */
-function WhyGrouping({ summary, groups }: { summary: string; groups: AutomationBatchGroup[] }) {
-  const separate = groups.length > 1 && groups.every((g) => g.issues.length === 1);
-  if (!summary.trim() && !separate) return null;
+/** One segment for each change, coloured by where it shows, with the counts as text. */
+function Progress({ rows }: { rows: Classified[] }) {
+  const ordered = BATCH_SECTIONS.map((s) => ({
+    ...s,
+    n: rows.filter((r) => r.section === s.id).length,
+  }));
   return (
-    <section data-testid="batch-why" className="flex max-w-[80ch] min-w-0 flex-col gap-1">
-      <h3 className="text-xs font-semibold text-subtle uppercase">Why this grouping</h3>
-      {summary.trim() && (
-        <p className="min-w-0 text-sm whitespace-pre-wrap break-words">{summary.trim()}</p>
-      )}
-      {separate && <p className="min-w-0 text-sm">The planner kept these issues separate.</p>}
-    </section>
+    <div data-testid="batch-progress" className="flex min-w-0 flex-col gap-1.5">
+      <div aria-hidden className="flex min-w-0 gap-1">
+        {ordered.flatMap((s) =>
+          Array.from({ length: s.n }, (_, i) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: segments of one section have no identity
+              key={`${s.id}-${i}`}
+              className={cn("h-1 min-w-1 flex-1 rounded-full", SEGMENT[s.id])}
+            />
+          )),
+        )}
+      </div>
+      <ul className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
+        {ordered
+          .filter((s) => s.n > 0)
+          .map((s) => (
+            <li key={s.id} data-testid={`batch-count-${s.id}`}>
+              <span className="font-medium tabular-nums">{s.n}</span> {s.count}
+            </li>
+          ))}
+      </ul>
+    </div>
   );
 }
 
 /**
- * The batch as one overview: its name and counts from the summary (always known), then, once its
- * detail loads, why it was grouped so and every proposed change in four compact sections. A
- * detail that is loading, failed or not offered by an older coordinator says so without hiding
- * the header. `requestKeyOf` marks the changes that a request of yours waits on.
+ * The sidebar of a batch workspace: the automation's name, when the batch started and how many
+ * changes it has, a strip of how far they are, then every change as one selectable row, and
+ * under them the planner's reasoning, the full counts and the links to the automation. A detail
+ * that is loading, failed or not offered by an older coordinator says so without hiding the
+ * header. `requestKeysOf` marks the changes that a request of yours waits on.
  */
 export function BatchOverview({
   summary,
   detail,
   heading = "h2",
-  compact = false,
   onRetry,
-  requestKeyOf,
-  selectedKey,
-  onSelectRequest,
+  requestKeysOf,
+  requestCount,
+  selectedGroupId,
+  onSelectGroup,
+  top,
+  footerLink,
   className,
 }: {
   summary: AutomationBatchSummary;
   detail: BatchState;
   heading?: "h1" | "h2" | "h3";
-  /** Narrow: the changes fold into a disclosure under the header. */
-  compact?: boolean;
   onRetry?: () => void;
-  requestKeyOf?: (group: AutomationBatchGroup) => string | null;
-  selectedKey?: string | null;
-  onSelectRequest?: (key: string) => void;
+  requestKeysOf?: (group: AutomationBatchGroup) => string[];
+  /** Requests waiting on you, when that differs from the changes. */
+  requestCount?: number;
+  selectedGroupId?: string | null;
+  onSelectGroup?: (group: AutomationBatchGroup) => void;
+  /** Above the header: the way back. */
+  top?: ReactNode;
+  /** A link to this batch's own page, for where it is not already open. */
+  footerLink?: ReactNode;
   className?: string;
 }) {
   const automation = useSyncStore((s) => s.automations?.[summary.automationId]);
@@ -301,6 +303,21 @@ export function BatchOverview({
   const batch = detail.status === "done" ? detail.batch : null;
   const groups = batch?.groups ?? [];
   const discarded = summary.phase === "discarded";
+  const rows = classify(groups, requestKeysOf);
+  const planning = summary.changeCount === 0 && summary.phase === "planning";
+  const meta = planning
+    ? batchCountsLine(summary)
+    : [
+        batchStart(summary.startedAt),
+        plural(summary.changeCount, "change", "changes"),
+        requestCount && requestCount !== summary.changeCount
+          ? plural(requestCount, "request", "requests")
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+  const paused = disabled && !discarded && summary.phase !== "finished";
+  const separate = groups.length > 1 && groups.every((g) => g.issues.length === 1);
 
   let changes: ReactNode;
   if (detail.status === "loading" || detail.status === "idle") {
@@ -311,7 +328,7 @@ export function BatchOverview({
     );
   } else if (detail.status === "unsupported" || detail.status === "missing") {
     changes = (
-      <p data-testid="batch-unavailable" className="text-sm text-muted">
+      <p data-testid="batch-unavailable" className="px-2 text-sm text-muted">
         {detail.status === "missing"
           ? "This batch's plan is not available."
           : "This coordinator does not describe the plan of a batch."}
@@ -319,41 +336,38 @@ export function BatchOverview({
     );
   } else if (groups.length === 0) {
     changes = (
-      <p data-testid="batch-no-changes" className="text-sm text-muted">
+      <p data-testid="batch-no-changes" className="px-2 text-sm text-muted">
         {summary.phase === "planning"
           ? "The planner has not proposed changes yet."
           : "No changes were proposed."}
       </p>
     );
   } else {
-    const keyed = groups.map((g) => ({ group: g, key: requestKeyOf?.(g) ?? null }));
-    const list = (
-      <div className="flex min-w-0 flex-col gap-3">
+    changes = (
+      <div className="flex min-w-0 flex-col gap-2">
         {BATCH_SECTIONS.map(({ id, title }) => {
-          const rows = keyed.filter((k) => sectionOf(k.group.item, k.key !== null) === id);
-          if (rows.length === 0) return null;
+          const inSection = rows.filter((r) => r.section === id);
+          if (inSection.length === 0) return null;
           return (
             <section
               key={id}
               data-testid={`batch-section-${id}`}
               aria-label={title}
-              className="flex min-w-0 flex-col gap-1.5"
+              className="flex min-w-0 flex-col gap-0.5"
             >
-              <h3 className="flex items-center justify-between text-xs font-semibold text-subtle">
+              <h3 className="flex items-center gap-2 px-2 pt-1 text-xs font-semibold text-subtle">
                 <span>{title}</span>
-                <span className="tabular-nums">{rows.length}</span>
+                <span className="tabular-nums">{inSection.length}</span>
               </h3>
-              <ul className="flex min-w-0 flex-col gap-1.5">
-                {rows.map(({ group, key }) => (
+              <ul className="flex min-w-0 flex-col">
+                {inSection.map((row) => (
                   <GroupRow
-                    key={group.id}
-                    group={group}
+                    key={row.group.id}
+                    row={row}
                     batch={summary}
                     groups={groups}
-                    disabled={disabled}
-                    requestKey={key}
-                    selectedKey={selectedKey}
-                    onSelectRequest={onSelectRequest}
+                    selected={row.group.id === selectedGroupId}
+                    onSelect={onSelectGroup}
                   />
                 ))}
               </ul>
@@ -362,16 +376,6 @@ export function BatchOverview({
         })}
       </div>
     );
-    changes = compact ? (
-      <details data-testid="batch-changes-fold" className="min-w-0">
-        <summary className="cursor-pointer text-sm font-semibold">
-          Changes <span className="font-normal text-muted">· {groups.length}</span>
-        </summary>
-        <div className="pt-2">{list}</div>
-      </details>
-    ) : (
-      list
-    );
   }
 
   return (
@@ -379,42 +383,79 @@ export function BatchOverview({
       data-testid="batch-overview"
       data-phase={summary.phase}
       aria-label={`Batch: ${batchTitle(summary)}`}
-      className={cn("flex min-w-0 flex-col gap-3", className)}
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
     >
-      <header className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {top}
+      <header className="flex min-w-0 flex-col gap-1.5 px-4 pt-3 pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Heading
             data-testid="batch-title"
             className="min-w-0 text-lg leading-snug font-semibold break-words"
           >
-            {batchTitle(summary)}
+            {summary.automationName}
           </Heading>
-          <Badge tone={discarded ? "neutral" : summary.phase === "finished" ? "success" : "info"}>
-            {BATCH_PHASE_LABEL[summary.phase]}
-          </Badge>
+          {paused ? (
+            <Badge tone="warning" label="Paused: the automation is off">
+              Paused
+            </Badge>
+          ) : (
+            <Badge tone={discarded ? "neutral" : summary.phase === "finished" ? "success" : "info"}>
+              {BATCH_PHASE_LABEL[summary.phase]}
+            </Badge>
+          )}
         </div>
-        <p className="min-w-0 text-sm break-words text-muted">{summary.projectName}</p>
-        <p data-testid="batch-header-counts" className="min-w-0 text-sm">
-          {batchCountsLine(summary)}
+        <p data-testid="batch-header-meta" className="min-w-0 text-sm break-words text-muted">
+          {meta}
         </p>
-        {!(summary.changeCount === 0 && summary.phase === "planning") && (
-          <p data-testid="batch-header-sessions" className="min-w-0 text-sm text-muted">
-            {batchSessionsLine(summary)}
-          </p>
-        )}
-        {disabled && !discarded && (
-          <p data-testid="batch-disabled" className="min-w-0 text-sm text-muted">
-            The automation is off, so nothing here starts by itself.
-          </p>
-        )}
         {discarded && (
           <p data-testid="batch-discarded" className="min-w-0 text-sm text-muted">
             This plan was discarded before its changes started. It is a record only.
           </p>
         )}
+        {rows.length > 0 && <Progress rows={rows} />}
       </header>
-      {batch && <WhyGrouping summary={batch.summary} groups={groups} />}
-      {changes}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">{changes}</div>
+      <details
+        data-testid="batch-why"
+        className="max-h-[40dvh] shrink-0 overflow-y-auto border-t border-border px-4 py-2.5"
+      >
+        <summary className="cursor-pointer text-sm font-medium">Why this grouping?</summary>
+        <div className="flex min-w-0 flex-col gap-2 pt-2">
+          {batch?.summary.trim() && (
+            <p
+              data-testid="batch-why-summary"
+              className="min-w-0 text-sm whitespace-pre-wrap break-words"
+            >
+              {batch.summary.trim()}
+            </p>
+          )}
+          {separate && <p className="min-w-0 text-sm">The planner kept these issues separate.</p>}
+          {paused && (
+            <p data-testid="batch-disabled" className="min-w-0 text-sm text-muted">
+              The automation is off, so unstarted changes will not start until it is turned back on.
+            </p>
+          )}
+          <p data-testid="batch-header-counts" className="min-w-0 text-sm">
+            {batchCountsLine(summary)}
+          </p>
+          {!planning && (
+            <p data-testid="batch-header-sessions" className="min-w-0 text-sm text-muted">
+              {batchSessionsLine(summary)}
+            </p>
+          )}
+          <p className="min-w-0 text-sm break-words text-muted">{summary.projectName}</p>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+            <Link
+              to={ROUTES.automation(summary.automationId)}
+              data-testid="batch-automation-link"
+              className="min-w-0 text-sm break-words text-accent hover:underline"
+            >
+              Open automation
+            </Link>
+            {footerLink}
+          </div>
+        </div>
+      </details>
     </article>
   );
 }

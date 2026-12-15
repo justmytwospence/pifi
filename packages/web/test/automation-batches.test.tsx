@@ -250,35 +250,44 @@ describe("the Batches list", () => {
   });
 });
 
+const rowOf = (id: string) => document.getElementById(`batch-group-${id}`)!;
+const pick = (id: string) => fireEvent.click(within(rowOf(id)).getByTestId("batch-group-button"));
+
 describe("one batch", () => {
-  it("shows the nine-change case: header, why, and every reason in compact sections", async () => {
+  it("shows the nine-change case: a compact list, a header, and the first live change", async () => {
     nineChanges();
     useSyncStore.setState({
       automations: { aut_1: { id: "aut_1", name: "Weekday work", enabled: true } } as never,
     });
     mount("/automations/batches/wki_1");
     const overview = await screen.findByTestId("batch-overview");
-    expect(screen.getByTestId("batch-title").textContent).toBe(
-      `Weekday work · ${startLabel(START)}`,
+    expect(screen.getByTestId("batch-title").textContent).toBe("Weekday work");
+    expect(screen.getByTestId("batch-header-meta").textContent).toBe(
+      `${startLabel(START)} · 9 changes`,
     );
-    expect(screen.getByTestId("batch-header-counts").textContent).toBe(
+    // The counts, sessions and links live in the grouping disclosure, closed.
+    const why = screen.getByTestId("batch-why") as HTMLDetailsElement;
+    expect(why.open).toBe(false);
+    expect(within(why).getByText("Why this grouping?")).toBeTruthy();
+    expect(within(why).getByTestId("batch-header-counts").textContent).toBe(
       "9 issues · 9 proposed changes · 1 assessed · 8 queued",
     );
-    expect(screen.getByTestId("batch-header-sessions").textContent).toBe("1 session · 1 worktree");
-    // A back link and a named link to the automation.
+    expect(within(why).getByTestId("batch-header-sessions").textContent).toBe(
+      "1 session · 1 worktree",
+    );
+    expect(within(why).getByTestId("batch-automation-link").getAttribute("href")).toBe(
+      "/automations/aut_1",
+    );
+    expect(within(why).getByText("The planner kept these issues separate.")).toBeTruthy();
+    // A back link, and the segmented strip says it in text.
     expect(screen.getByRole("link", { name: "Batches" }).getAttribute("href")).toBe(
       "/automations/batches",
     );
-    expect(screen.getByTestId("batch-automation-link").textContent).toBe("Weekday work");
-    expect(screen.getByTestId("batch-automation-link").getAttribute("href")).toBe(
-      "/automations/aut_1",
-    );
-    // Nothing is said about pull requests, and an all-singleton plan says so.
+    expect(screen.getByTestId("batch-count-needs").textContent).toBe("1 need you");
+    expect(screen.getByTestId("batch-count-waiting").textContent).toBe("8 waiting");
+    expect(screen.queryByTestId("batch-count-working")).toBeNull();
+    // Nothing is said about pull requests.
     expect(overview.textContent).not.toMatch(/pull request|PRs?\b(?! #)/);
-    await within(overview).findByTestId("batch-why");
-    expect(within(overview).getByTestId("batch-why").textContent).toContain(
-      "The planner kept these issues separate.",
-    );
 
     const sections = [...overview.querySelectorAll("section[data-testid^='batch-section-']")].map(
       (s) => [
@@ -290,35 +299,64 @@ describe("one batch", () => {
       ["batch-section-needs", 1],
       ["batch-section-waiting", 8],
     ]);
-    // Planner order inside the section, each with its issue, title, reason and real state.
+    // Planner order inside the section; each row is a button with its issue and title only.
     const waiting = within(screen.getByTestId("batch-section-waiting")).getAllByTestId(
       "batch-group",
     );
     expect(waiting.map((g) => g.id)).toEqual(
       Array.from({ length: 8 }, (_, i) => `batch-group-wki_${i + 2}`),
     );
-    expect(waiting[0]!.textContent).toContain("#102: Change 102");
-    expect(within(waiting[0]!).getByTestId("batch-group-reason").textContent).toBe("Reason 102");
-    expect(waiting[0]!.textContent).toContain("Not started");
-    expect(waiting[0]!.textContent).toContain("Starts Wed 04:00");
-    // Unstarted work offers no session, task or review link.
-    expect(within(waiting[0]!).queryByRole("link", { name: /session|Task|Review/ })).toBeNull();
-    // The one started change: its state, a session, the task, and a plain-text branch.
-    const first = within(screen.getByTestId("batch-section-needs")).getByTestId("batch-group");
-    expect(first.textContent).toContain(ITEM_LABEL.prepared);
-    expect(within(first).getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
+    expect(within(waiting[0]!).getByTestId("batch-group-numbers").textContent).toBe("#102");
+    expect(waiting[0]!.textContent).toContain("Change 102");
+    // The dot has a text alternative; the row says nothing else about waiting.
+    expect(within(waiting[0]!).getByText(/Not started/).className).toContain("sr-only");
+    expect(waiting[0]!.textContent).not.toContain("Starts Wed 04:00");
+    expect(within(waiting[0]!).queryByTestId("batch-group-reason")).toBeNull();
+    expect(within(waiting[0]!).queryByRole("link")).toBeNull();
+
+    // With nothing to review, the first live change is read: its state, session, task, branch.
+    const reader = await screen.findByTestId("batch-change");
+    expect(reader.dataset.change).toBe("wki_1");
+    expect(
+      within(rowOf("wki_1")).getByTestId("batch-group-button").getAttribute("aria-current"),
+    ).toBe("true");
+    expect(within(reader).getByText(ITEM_LABEL.prepared)).toBeTruthy();
+    expect(within(reader).getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
       "/code/ses_1",
     );
-    expect(within(first).getByRole("link", { name: "Task" }).getAttribute("href")).toBe(
+    expect(within(reader).getByRole("link", { name: "Task" }).getAttribute("href")).toBe(
       "/tasks/tsk_1",
     );
-    expect(within(first).queryByRole("link", { name: "Review changes" })).toBeNull();
-    const branch = within(first).getByText("feature/change-101");
+    expect(within(reader).queryByRole("link", { name: "Review changes" })).toBeNull();
+    const branch = within(reader).getByText("feature/change-101");
     expect(branch.tagName).toBe("SPAN");
-    // An issue number links to its issue.
-    expect(within(first).getByRole("link", { name: "#101" }).getAttribute("href")).toBe(
+    expect(within(reader).getByRole("link", { name: "#101" }).getAttribute("href")).toBe(
       "https://github.com/acme/web/issues/101",
     );
+    // No assessment is made up, and no reply offered.
+    expect(screen.queryByTestId("assessment-guidance")).toBeNull();
+
+    // Every change is selectable: a queued one shows why it waits and the planner's reason.
+    for (let n = 2; n <= 9; n++) {
+      pick(`wki_${n}`);
+      expect(screen.getByTestId("batch-change").dataset.change).toBe(`wki_${n}`);
+      expect(
+        within(rowOf(`wki_${n}`))
+          .getByTestId("batch-group-button")
+          .getAttribute("aria-current"),
+      ).toBe("true");
+    }
+    pick("wki_2");
+    const second = screen.getByTestId("batch-change");
+    expect(within(second).getByTestId("change-why").textContent).toBe("Starts Wed 04:00");
+    expect(within(second).getByTestId("batch-group-reason").textContent).toBe("Reason 102");
+    expect(second.textContent).toContain("Not started");
+    expect(within(second).queryByRole("link", { name: /session|Task|Review/ })).toBeNull();
+    expect(
+      within(overview)
+        .getAllByTestId("batch-group-button")
+        .filter((b) => b.getAttribute("aria-current")),
+    ).toHaveLength(1);
   });
 
   it("shows predecessors, a real pull request, a local review link, and holds", async () => {
@@ -371,25 +409,40 @@ describe("one batch", () => {
       "batch-section-waiting",
       "batch-section-finished",
     ]);
-    const group = (id: string) => document.getElementById(`batch-group-${id}`)!;
     // A real PR links out; the branch is then not repeated as text.
-    expect(within(group("wki_1")).getByRole("link", { name: "PR #7" }).getAttribute("href")).toBe(
+    pick("wki_1");
+    let reader = await screen.findByTestId("batch-change");
+    expect(within(reader).getByRole("link", { name: "PR #7" }).getAttribute("href")).toBe(
       "https://github.com/acme/web/pull/7",
     );
-    expect(within(group("wki_1")).queryByText("feature/one")).toBeNull();
+    expect(within(reader).queryByText("feature/one")).toBeNull();
     // Local review for work that reached a commit, with a branch but no PR as plain text.
-    expect(
-      within(group("wki_4")).getByRole("link", { name: "Review changes" }).getAttribute("href"),
-    ).toBe("/code/ses_4?tab=changes");
-    expect(within(group("wki_4")).getByText("feature/four").tagName).toBe("SPAN");
+    pick("wki_4");
+    reader = screen.getByTestId("batch-change");
+    expect(within(reader).getByRole("link", { name: "Review changes" }).getAttribute("href")).toBe(
+      "/code/ses_4?tab=changes",
+    );
+    expect(within(reader).getByText("feature/four").tagName).toBe("SPAN");
     // Predecessors, by their issue numbers; one that is gone is not invented.
-    expect(within(group("wki_2")).getByTestId("batch-group-after").textContent).toBe("After #101");
-    expect(within(group("wki_3")).getByTestId("batch-group-after").textContent).toBe("After #102");
-    expect(group("wki_2").textContent).toContain("Waiting for you to start it");
+    expect(within(rowOf("wki_2")).getByTestId("batch-group-after").textContent).toBe("After #101");
+    expect(within(rowOf("wki_3")).getByTestId("batch-group-after").textContent).toBe("After #102");
+    pick("wki_2");
+    reader = screen.getByTestId("batch-change");
+    expect(within(reader).getByTestId("change-why").textContent).toBe(
+      "Waiting for you to start it",
+    );
+    // A predecessor is one click away.
+    fireEvent.click(within(within(reader).getByTestId("batch-group-after")).getByRole("button"));
+    expect(screen.getByTestId("batch-change").dataset.change).toBe("wki_1");
     // A change that is no longer there is named so and offers nothing.
-    expect(group("wki_3").textContent).toContain("No longer in this batch");
-    expect(within(group("wki_3")).queryByRole("link", { name: /session|Task/ })).toBeNull();
-    expect(within(group("wki_5")).getByRole("link", { name: "Task" })).toBeTruthy();
+    pick("wki_3");
+    reader = screen.getByTestId("batch-change");
+    expect(reader.textContent).toContain("No longer in this batch");
+    expect(within(reader).queryByRole("link", { name: /session|Task/ })).toBeNull();
+    pick("wki_5");
+    expect(
+      within(screen.getByTestId("batch-change")).getByRole("link", { name: "Task" }),
+    ).toBeTruthy();
   });
 
   it("says Planning before any change is proposed", async () => {
@@ -409,18 +462,51 @@ describe("one batch", () => {
     expect(screen.queryByTestId("batch-header-sessions")).toBeNull();
   });
 
-  it("shows a turned-off automation instead of a stale start time", async () => {
-    nineChanges();
+  it("shows Paused once for a turned-off automation, not Working or a repeated off message", async () => {
+    nineChanges({ phase: "active", runningCount: 1 });
     useSyncStore.setState({
       automations: { aut_1: { id: "aut_1", name: "Weekday work", enabled: false } } as never,
     });
     mount("/automations/batches/wki_1");
     const waiting = await screen.findByTestId("batch-section-waiting");
-    expect(screen.getByTestId("batch-disabled").textContent).toContain("The automation is off");
+    const overview = screen.getByTestId("batch-overview");
+    expect(within(overview).getAllByText("Paused")).toHaveLength(1);
+    expect(within(overview).queryByText("Working")).toBeNull();
     expect(waiting.textContent).not.toContain("Starts Wed 04:00");
-    expect(
-      within(waiting).getAllByText(/The automation is off, so this will not start/),
-    ).toHaveLength(8);
+    expect(waiting.textContent).not.toMatch(/automation is off/);
+    // The explanation is said once, in the grouping details.
+    expect(within(overview).getAllByText(/The automation is off/)).toHaveLength(1);
+    expect(screen.getByTestId("batch-disabled").closest("details")).toBe(
+      screen.getByTestId("batch-why"),
+    );
+  });
+
+  it("labels a queued revision under Waiting, not Not started", async () => {
+    const groups = [
+      batchGroup("wki_1", 101, {
+        item: automationItem("wki_1", {
+          state: "queued",
+          stage: "assess",
+          taskId: "tsk_1",
+          sessionId: "ses_1",
+          revisionRequested: true,
+          waitReason: { code: "concurrency", message: "Revision queued · waiting for a free slot" },
+        }),
+      }),
+      batchGroup("wki_2", 102, { item: automationItem("wki_2") }),
+    ];
+    const batch = batchDetail("wki_1", groups, { phase: "active" });
+    list = [batch];
+    details = { wki_1: batch };
+    mount("/automations/batches/wki_1");
+    const waiting = await screen.findByTestId("batch-section-waiting");
+    expect(within(waiting).getAllByTestId("batch-group")).toHaveLength(2);
+    expect(within(rowOf("wki_1")).getByText(/Revision queued/).className).toContain("sr-only");
+    expect(rowOf("wki_1").textContent).not.toContain("Not started");
+    expect(within(rowOf("wki_2")).getByText(/Not started/)).toBeTruthy();
+    expect(screen.queryByTestId("batch-section-working")).toBeNull();
+    pick("wki_1");
+    expect(screen.getByTestId("batch-change").textContent).toContain("Revision queued");
   });
 
   it("keeps a discarded plan read-only, with no links to deleted work", async () => {
@@ -444,9 +530,16 @@ describe("one batch", () => {
     await screen.findByTestId("batch-discarded");
     const overview = screen.getByTestId("batch-overview");
     expect(overview.dataset.phase).toBe("discarded");
-    expect(within(overview).queryByRole("link", { name: /session|Task|Review/i })).toBeNull();
-    expect(within(overview).queryByRole("button")).toBeNull();
-    expect(within(overview).getAllByText("Discarded").length).toBeGreaterThan(1);
+    // Both changes can be read; neither offers work to open or an action to take.
+    pick("wki_1");
+    expect(screen.getByTestId("batch-change")).toBeTruthy();
+    pick("wki_2");
+    expect(screen.getByTestId("batch-change").textContent).toContain("Discarded");
+    expect(screen.queryByRole("link", { name: /session|Task|Review/i })).toBeNull();
+    expect(screen.queryByTestId("batch-request")).toBeNull();
+    expect(screen.queryByTestId("assessment-guidance")).toBeNull();
+    expect(within(overview).getByText("Discarded")).toBeTruthy();
+    expect(within(rowOf("wki_2")).getByText(/Discarded/)).toBeTruthy();
   });
 
   it("shows loading, an error with Retry, a missing batch and an older coordinator", async () => {
@@ -497,20 +590,28 @@ describe("one batch", () => {
     expect(screen.getByTestId("batch-header-counts")).toBeTruthy();
   });
 
-  it("reads the same on a phone: wrapping text, no horizontal layout", async () => {
+  it("reads one pane at a time on a phone: wrapping text, no horizontal layout", async () => {
     const width = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
     try {
       nineChanges();
       mount("/automations/batches/wki_1");
+      // The reader first, with a Batch button to the list and no second pane beside it.
+      const reader = await screen.findByTestId("batch-change");
+      expect(screen.queryByTestId("batch-overview")).toBeNull();
+      expect(reader.className).toContain("min-w-0");
+      fireEvent.click(screen.getByRole("button", { name: "Batch" }));
       const overview = await screen.findByTestId("batch-overview");
-      await screen.findByTestId("batch-section-waiting");
+      expect(screen.queryByTestId("batch-change")).toBeNull();
       expect(screen.getByTestId("batch-title").className).toContain("break-words");
       for (const g of within(overview).getAllByTestId("batch-group")) {
         expect(g.className).toContain("min-w-0");
-        expect(within(g).getByTestId("batch-group-reason").className).toContain("break-words");
       }
-      // The page shows all of it: a phone's page is not the compact Attention header.
+      // A change chosen in the list is read in the other pane.
+      pick("wki_4");
+      expect((await screen.findByTestId("batch-change")).dataset.change).toBe("wki_4");
+      expect(screen.queryByTestId("batch-overview")).toBeNull();
+      // The page shows no compact fold: a phone's page is the same workspace.
       expect(screen.queryByTestId("batch-changes-fold")).toBeNull();
     } finally {
       Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
@@ -572,9 +673,10 @@ describe("outstanding requests on the batch page", () => {
     expect(request.dataset.request).toBe("att_1");
     expect(within(body).queryByText(/of \d+ requests?/)).toBeNull();
     expect(within(request).getAllByTestId("decision-dcn_gate")).toHaveLength(1);
-    // The overview marks the change the request is about, and shows it selected.
-    const marked = within(body).getAllByRole("button", { name: /its request/ });
-    expect(marked.length).toBeGreaterThan(0);
+    // The list marks the change the request is about, and shows it selected.
+    expect(
+      within(rowOf("wki_1")).getByTestId("batch-group-button").getAttribute("aria-current"),
+    ).toBe("true");
     fireEvent.click(within(request).getByTestId("decision-choice-continue"));
     await waitFor(() =>
       expect(fetcher.mock.calls.filter(([u]) => String(u).includes("/answer"))).toHaveLength(1),

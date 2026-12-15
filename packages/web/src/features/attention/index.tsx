@@ -10,7 +10,7 @@ import {
   ListTodo,
   Server,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, type NavigateFunction, useNavigate, useSearchParams } from "react-router";
 import { ROUTES } from "../../app/routes";
 import { useBreakpoint } from "../../app/useBreakpoint";
@@ -52,7 +52,7 @@ import {
   ItemDecisions,
   ItemNav,
 } from "./AssessmentDetail";
-import { BatchAttention, BatchListRow } from "./BatchAttention";
+import { BackLink, BatchAttention, BatchListRow } from "./BatchAttention";
 import {
   ASSESSMENT_LABEL,
   ATTENTION_ACTION_HELP,
@@ -71,6 +71,7 @@ import {
   openAttentionCount,
   reviewTargetOf,
 } from "./logic";
+import { ReaderScroll } from "./Reader";
 import { type AutomationItemsState, useAutomationItemLists } from "./useAssessment";
 import { HISTORY_LIMIT, useAttentionHistory } from "./useAttentionHistory";
 
@@ -194,14 +195,16 @@ export function useInbox(show: AttentionShow, forceBatches = false) {
   return { inbox, reviews, openCount, dismissedCount, batchStatus, linked, decisionsLoading };
 }
 
-/** The links that select a row; selecting one clears the other's. */
-const EMPTY_PARAMS = ["item", "batch"] as const;
+/** The links that select a row; selecting one clears the others (and the list-only state). */
+const EMPTY_PARAMS = ["item", "batch", "change", "inbox"] as const;
 
 /**
  * /attention: a queue of one-line items (Needs input, Failed, Ready for review, ...) and one
  * row for each coordinated batch with requests waiting. A row opens in a full-height sheet on
  * the phone and beside the list on wider screens (`?item=` a request, `?batch=` a batch row,
- * `?decision=` a decision request, which opens the row it sits with).
+ * `?decision=` a decision request, which opens the row it sits with). A batch takes the whole
+ * content area, with an `Attention` link back to the list alone (`?inbox=1`, which selects
+ * nothing); `?change=` selects a change of the batch that no request waits on.
  */
 export default function AttentionView() {
   const hydrated = useSyncStore((s) => s.hydrated);
@@ -218,6 +221,17 @@ export default function AttentionView() {
   const itemParam = params.get("item");
   const batchParam = params.get("batch");
   const decisionTarget = params.get("decision");
+  const changeParam = params.get("change");
+  /** The list alone, from the batch's back link: nothing is selected until you choose. */
+  const inboxOnly =
+    params.get("inbox") === "1" && !itemParam && !batchParam && !decisionTarget && !changeParam;
+  /** The batch whose row takes focus again when its back link was used. */
+  const returnTo = useRef<string | null>(null);
+  /** The list's scroll position, kept across a batch that replaces it. */
+  const listScroll = useRef(0);
+  const listRef = useCallback((el: HTMLDivElement | null) => {
+    if (el) el.scrollTop = listScroll.current;
+  }, []);
   /** Selecting a row clears what another row's link left in the URL. */
   const selectRow = (row: ListedRow<AnnotatedItem> | null, replace = false) =>
     setParams(
@@ -242,8 +256,22 @@ export default function AttentionView() {
         next.set("batch", row.seedId);
         next.delete("item");
         next.delete("decision");
+        next.delete("change");
         if (child?.kind === "item") next.set("item", key);
         if (child?.kind === "decision") next.set("decision", key);
+        return next;
+      },
+      { replace: true },
+    );
+  /** Chooses a change of the batch that no request waits on. */
+  const focusChange = (row: Extract<ListedRow<AnnotatedItem>, { kind: "batch" }>, id: string) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.set("batch", row.seedId);
+        next.delete("item");
+        next.delete("decision");
+        next.set("change", id);
         return next;
       },
       { replace: true },
@@ -276,14 +304,36 @@ export default function AttentionView() {
     if (!selectedKey) {
       // A link to a decision may name a batch's request: its row cannot exist before both load.
       if (decisionTarget && (decisionsLoading || batchesLoading)) return;
-      if (!phone && show !== "history" && ordered[0]) selectRow(ordered[0], true);
+      if (!phone && !inboxOnly && show !== "history" && ordered[0]) selectRow(ordered[0], true);
       return;
     }
     // A batch link waits for the batches: its row cannot exist before they load.
     if (batchParam && !itemParam && batchesLoading) return;
     const next = ordered[Math.min(Math.max(lastIndex.current, 0), ordered.length - 1)] ?? null;
     selectRow(next, true);
-  }, [index, selectedKey, ordered, phone, show, hydrated, batchesLoading, decisionsLoading]);
+  }, [
+    index,
+    selectedKey,
+    ordered,
+    phone,
+    show,
+    hydrated,
+    batchesLoading,
+    decisionsLoading,
+    inboxOnly,
+  ]);
+  // The list comes back with the focus on the batch row it came from.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the row exists once `ordered` has it
+  useEffect(() => {
+    const seed = returnTo.current;
+    if (!inboxOnly || !seed) return;
+    const row = [...document.querySelectorAll<HTMLElement>('[data-testid="attention-row"]')].find(
+      (r) => r.dataset.batch === seed,
+    );
+    if (!row) return;
+    returnTo.current = null;
+    row.focus();
+  }, [inboxOnly, ordered]);
   // A request of the selected batch that is gone from it (answered) leaves the link: the next
   // outstanding one of the same batch is shown.
   const knownDecision = (id: string) =>
@@ -503,6 +553,17 @@ export default function AttentionView() {
       {body}
     </section>
   );
+  const scrollingList = (
+    <div
+      ref={listRef}
+      onScroll={(e) => {
+        listScroll.current = e.currentTarget.scrollTop;
+      }}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+    >
+      {list}
+    </div>
+  );
 
   const renderSelected = (row: ListedRow<AnnotatedItem>) =>
     row.kind === "item" ? (
@@ -513,7 +574,20 @@ export default function AttentionView() {
         row={row}
         focusKey={focusKey}
         onFocus={(key) => focusChild(row, key)}
+        changeId={changeParam}
+        onSelectChange={(id) => focusChange(row, id)}
         reviews={reviews}
+        back={
+          phone ? null : (
+            <BackLink
+              to={{ search: "?inbox=1" }}
+              label="Attention"
+              onClick={() => {
+                returnTo.current = row.seedId;
+              }}
+            />
+          )
+        }
       />
     );
 
@@ -523,9 +597,43 @@ export default function AttentionView() {
         {header}
         {notes}
         {list}
-        <Sheet open={!!selected} onClose={() => selectRow(null)} title="Attention item" fullHeight>
-          {selected && renderSelected(selected)}
+        <Sheet
+          open={!!selected}
+          onClose={() => selectRow(null)}
+          title="Attention item"
+          fullHeight
+          flush
+          bodyClassName="flex flex-col"
+        >
+          {selected && (
+            <div className="@container flex min-h-0 flex-1 flex-col">
+              {renderSelected(selected)}
+            </div>
+          )}
         </Sheet>
+      </div>
+    );
+  }
+  // A batch takes the whole content area: its own list of changes replaces the inbox's.
+  if (selected?.kind === "batch" && show !== "history") {
+    return (
+      <div data-testid="attention-detail" className="absolute inset-0 flex min-w-0 flex-col">
+        {renderSelected(selected)}
+      </div>
+    );
+  }
+  // From a batch's back link: the list alone, with no empty half beside it.
+  if (inboxOnly) {
+    return (
+      <div className="absolute inset-0 flex min-w-0 flex-col">
+        <div
+          data-testid="attention-inbox"
+          className="mx-auto flex min-h-0 w-full max-w-[640px] flex-1 flex-col gap-1"
+        >
+          {header}
+          {notes}
+          {scrollingList}
+        </div>
       </div>
     );
   }
@@ -534,13 +642,13 @@ export default function AttentionView() {
       <div className="flex w-[360px] shrink-0 flex-col gap-1 border-r border-border">
         {header}
         {notes}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{list}</div>
+        {scrollingList}
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {selected && show !== "history" ? (
           <div
             data-testid="attention-detail"
-            className="@container w-full min-w-0 px-4 py-4 @[40rem]:px-6 @[40rem]:py-5"
+            className="@container flex min-h-0 min-w-0 flex-1 flex-col"
           >
             {renderSelected(selected)}
           </div>
@@ -562,21 +670,25 @@ function SelectedItem({
   nav,
   review,
   embedded,
+  extra,
 }: {
   item: AttentionItem & { decisions: DecisionRequest[] };
   nav: AttentionNav;
   review?: ReviewState;
   /** Inside a batch's pane, which already lists the whole batch. */
   embedded?: boolean;
+  /** For the end of the document: why this is a change of its own. */
+  extra?: ReactNode;
 }) {
-  // An assessed plan shows its own decisions, once.
+  // An assessed plan shows its own decisions, once, and scrolls its own document.
   if (review?.context)
-    return <AttentionRow item={item} nav={nav} review={review} embedded={embedded} />;
+    return <AttentionRow item={item} nav={nav} review={review} embedded={embedded} extra={extra} />;
   return (
-    <>
+    <ReaderScroll>
       <AttentionRow item={item} nav={nav} review={review} embedded={embedded} />
       <ItemDecisions decisions={item.decisions} />
-    </>
+      {extra && <div className="pt-4">{extra}</div>}
+    </ReaderScroll>
   );
 }
 
@@ -608,12 +720,18 @@ function SelectedBatch({
   row,
   focusKey,
   onFocus,
+  changeId,
+  onSelectChange,
   reviews,
+  back,
 }: {
   row: Extract<ListedRow<AnnotatedItem>, { kind: "batch" }>;
   focusKey: string | null;
   onFocus: (key: string) => void;
+  changeId: string | null;
+  onSelectChange: (id: string) => void;
   reviews: Map<string, ReviewState>;
+  back: ReactNode;
 }) {
   const { state, reload } = useBatch(row.seedId, row.children.map((c) => c.key).join(","));
   const changed = () => {
@@ -628,12 +746,25 @@ function SelectedBatch({
       requests={row.children}
       focusKey={focusKey}
       onFocus={onFocus}
-      renderItem={(item, nav) => {
+      changeId={changeId}
+      onSelectChange={onSelectChange}
+      back={back}
+      footerLink={
+        <Link
+          to={ROUTES.batch(row.seedId)}
+          data-testid="open-full-batch"
+          className="text-sm text-accent hover:underline"
+        >
+          Open batch page
+        </Link>
+      }
+      renderItem={(item, nav, extra) => {
         const review = reviews.get(item.id);
         return (
           <SelectedItem
             item={item}
             nav={nav}
+            extra={extra}
             embedded
             review={
               review
@@ -654,41 +785,70 @@ function SelectedBatch({
 }
 
 /**
- * One batch on its own page: the same requests, drawn the same way, outside the Attention
- * queue. A batch with nothing waiting on you is only its overview.
+ * One batch on its own page: the same workspace and requests, drawn the same way, outside the
+ * Attention queue. A batch with nothing waiting on you opens on its first live change.
  */
 export function StandaloneBatch({
   summary,
   detail,
   onReload,
+  back,
 }: {
   summary: AutomationBatchSummary;
   detail: BatchState;
   onReload: () => void;
+  /** The way back to the list of batches. */
+  back: ReactNode;
 }) {
   const { inbox, reviews } = useInbox("open", true);
   const row = inbox.ordered.find((r) => r.kind === "batch" && r.seedId === summary.id);
   const children = row?.kind === "batch" ? row.children : [];
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const changeId = params.get("change");
   const changed = () => {
     onReload();
     void refreshBatches();
   };
   return (
     <BatchAttention
-      layout="stack"
+      variant="page"
       batch={summary}
       detail={detail}
       onRetry={onReload}
       requests={children}
       focusKey={focusKey}
-      onFocus={setFocusKey}
-      renderItem={(item, nav) => {
+      onFocus={(key) => {
+        setFocusKey(key);
+        if (changeId)
+          setParams(
+            (p) => {
+              const next = new URLSearchParams(p);
+              next.delete("change");
+              return next;
+            },
+            { replace: true },
+          );
+      }}
+      changeId={changeId}
+      onSelectChange={(id) =>
+        setParams(
+          (p) => {
+            const next = new URLSearchParams(p);
+            next.set("change", id);
+            return next;
+          },
+          { replace: true },
+        )
+      }
+      back={back}
+      renderItem={(item, nav, extra) => {
         const review = reviews.get(item.id);
         return (
           <SelectedItem
             item={item}
             nav={nav}
+            extra={extra}
             embedded
             review={
               review
@@ -1088,6 +1248,7 @@ export function AttentionRow({
   nav,
   review,
   embedded,
+  extra,
 }: {
   item: AttentionItem & { decisions?: DecisionRequest[] };
   nav?: AttentionNav;
@@ -1095,6 +1256,8 @@ export function AttentionRow({
   review?: ReviewState;
   /** Shown inside a batch's pane: its plan leaves the batch sidebar to the pane. */
   embedded?: boolean;
+  /** For the end of an assessed plan's document. */
+  extra?: ReactNode;
 }) {
   const project = useSyncStore((s) => (item.projectId ? s.projects[item.projectId] : undefined));
   const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
@@ -1117,6 +1280,7 @@ export function AttentionRow({
         actions={actions}
         onChanged={review.reload}
         embedded={embedded}
+        extra={extra}
       />
     );
   }

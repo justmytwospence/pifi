@@ -1,5 +1,5 @@
 import type { AutomationBatchSummary } from "@pifi/protocol";
-import { ArrowLeft, Layers } from "lucide-react";
+import { Layers } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ROUTES } from "../../app/routes";
@@ -11,9 +11,9 @@ import {
   LoadingState,
   UnsupportedCapability,
 } from "../../components/ui/states";
-import { cn } from "../../lib/cn";
 import { useSyncStore } from "../../sync/store";
 import { StandaloneBatch } from "../attention";
+import { BackLink } from "../attention/BatchAttention";
 import {
   BATCH_PHASE_LABEL,
   BatchOverview,
@@ -182,8 +182,8 @@ export function BatchesView() {
 }
 
 /**
- * `/automations/batches/:seedId`: one batch full width, with the requests that wait on you
- * answered exactly as in Attention. Discarded plans are read-only.
+ * `/automations/batches/:seedId`: one batch as the same full-height workspace as in Attention,
+ * with the requests that wait on you answered exactly as there. Discarded plans are read-only.
  */
 export function BatchView() {
   const { seedId = "" } = useParams();
@@ -192,39 +192,24 @@ export function BatchView() {
   const cached = batches.find((b) => b.id === seedId);
   const summary = state.status === "done" ? state.batch : cached;
 
-  const back = (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-      <Link
-        to={ROUTES.batches}
-        className="tap inline-flex items-center gap-1 self-start rounded text-sm text-muted hover:text-text"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        Batches
-      </Link>
-      {summary && (
-        <Link
-          to={ROUTES.automation(summary.automationId)}
-          data-testid="batch-automation-link"
-          className="min-w-0 text-sm break-words text-accent hover:underline"
-        >
-          {summary.automationName}
-        </Link>
-      )}
-    </div>
-  );
+  const back = <BackLink to={ROUTES.batches} label="Batches" />;
 
-  let body: React.ReactNode;
   if (summary) {
-    body = (
-      <StandaloneBatch
-        summary={summary}
-        detail={state}
-        onReload={() => {
-          reload();
-        }}
-      />
+    return (
+      <div data-testid="automation-batch" className="absolute inset-0 flex min-w-0 flex-col">
+        <StandaloneBatch
+          summary={summary}
+          detail={state}
+          back={back}
+          onReload={() => {
+            reload();
+          }}
+        />
+      </div>
     );
-  } else if (state.status === "error") {
+  }
+  let body: React.ReactNode;
+  if (state.status === "error") {
     body = <ErrorState title="Could not load the batch" error={state.error} onRetry={reload} />;
   } else if (state.status === "missing" || state.status === "unsupported") {
     body = (
@@ -244,7 +229,7 @@ export function BatchView() {
   return (
     <div
       data-testid="automation-batch"
-      className={cn("flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6")}
+      className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6"
     >
       {back}
       {body}
