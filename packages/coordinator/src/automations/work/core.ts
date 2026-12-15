@@ -164,6 +164,10 @@ export class ItemCore {
         next.restoreHead = null;
         next.gateStage = null;
       }
+      // A batch start (Run now) lets queued work start; what is held or ended is no longer in it.
+      if (next.manualStart && (next.state === "held" || isTerminal(next.state))) {
+        next.manualStart = null;
+      }
       // A request is open only while the item waits for it.
       if (cur.decisionId && (next.state !== "gated" || next.decisionId !== cur.decisionId)) {
         requireService(this.ctx, "decisions").withdraw(cur.decisionId);

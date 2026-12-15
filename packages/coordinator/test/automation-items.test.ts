@@ -1,5 +1,12 @@
 // @module-tag slow
-import type { AutomationItem, HostCommand, SyncedIssue, Task } from "@pifi/protocol";
+import {
+  type AssessmentReview,
+  type AutomationItem,
+  type HostCommand,
+  newId,
+  type SyncedIssue,
+  type Task,
+} from "@pifi/protocol";
 import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { requireService } from "../src/index.js";
@@ -1066,5 +1073,436 @@ describe("automation items", () => {
     const summary = overviewSummary(buildOverview(h.t.c.ctx, {}));
     expect(summary).toContain("Automations in the last day: 0 ready to review, 1 need Spencer");
     expect(summary).toContain("- Needs you: Issues, App, Issue 1");
+  });
+});
+
+describe("assessment replies", () => {
+  const blocked =
+    'Plan\n\n## Question\nWhich option?\nPIFI_BRIEF: {"change":"Add it","defaults":"","blockers":"Which option","followUp":"Later"}\nPIFI_OUTCOME: plan\nPIFI: DONE';
+  const ready =
+    'Plan\nPIFI_BRIEF: {"change":"Add it","defaults":"","blockers":"","followUp":""}\nPIFI_OUTCOME: ready\nPIFI: DONE';
+
+  /** A real host reports the policy bridge that reusing an idle session needs. */
+  function bind(h: Harness, sessionId: string) {
+    const session = h.t.c.store.sessions.require(sessionId);
+    const nativeSessionId = session.nativeHandle!.sessionId;
+    h.t.c.store.putSession({
+      ...session,
+      connectivity: "connected",
+      bridge: {
+        version: 1,
+        runtimeId: "runtime",
+        controllerEpoch: "controller-epoch",
+        nativeSessionId,
+        agentTools: true,
+        messageDelivery: true,
+        policyState: "active",
+        policyPhases: ["tool_call", "request"],
+      },
+    });
+    requireService(h.t.c.ctx, "policies").bindBoundary(
+      {
+        authenticatedHostId: session.hostId,
+        sessionId: session.id,
+        nativeSessionId,
+        runtimeId: "runtime",
+      },
+      {
+        cwd: session.cwd,
+        cwdReal: session.cwd,
+        workspaceRoot: session.cwd,
+        workspaceRootReal: session.cwd,
+      },
+    );
+  }
+
+  /** An item whose first assessment ended with `reply`. */
+  async function assessed(reply: string, over: Record<string, unknown> = {}, ceiling?: "plan") {
+    const { h, world } = await setup();
+    world.issues = [issue(7)];
+    if (ceiling) {
+      await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { ceiling } });
+    }
+    const a = await automation(h, over);
+    const { item, t } = await started(h, a.id);
+    bind(h, item.sessionId!);
+    const firstRun = t.currentRunId!;
+    review(h, t.id, reply);
+    return { h, a, item, t, firstRun };
+  }
+
+  const get = async (h: Harness, id: string) =>
+    (await h.t.admin("GET", `/api/automations/items/${id}/assessment`)).body
+      .assessment as AssessmentReview | null;
+  const revise = (h: Harness, id: string, body: Record<string, unknown>) =>
+    h.t.admin("POST", `/api/automations/items/${id}/revise`, body);
+  /** Nothing about the item, task or its feedback changed. */
+  function unchanged(h: Harness, item: AutomationItem, t: Task, runId: string) {
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: item.state === "gated" ? "gated" : "needs_you",
+    });
+    expect(task(h, t.id)).toMatchObject({ state: "review", currentRunId: runId });
+    expect(task(h, t.id).review.feedback).toEqual([]);
+  }
+
+  it("shows a blocked assessment without its markers, then revises it on the same task and session", async () => {
+    const { h, item, t, firstRun } = await assessed(blocked);
+    const waiting = await untilItem(h, item.id, (i) => i.state === "needs_you");
+    const a = await get(h, item.id);
+    expect(a).toMatchObject({
+      itemId: item.id,
+      taskId: t.id,
+      runId: firstRun,
+      sessionId: item.sessionId,
+      decisionId: null,
+      status: "blocked",
+      brief: { change: "Add it", blockers: "Which option", followUp: "Later" },
+      replyUnavailable: null,
+    });
+    expect(a?.plan).toBe("Plan\n\n## Question\nWhich option?");
+    const res = await revise(h, item.id, {
+      runId: firstRun,
+      decisionId: null,
+      feedback: "  Use option A  ",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      id: item.id,
+      state: "running",
+      stage: "assess",
+      revisionRequested: true,
+      taskId: t.id,
+      sessionId: item.sessionId,
+      branch: waiting.branch,
+    });
+    expect(task(h, t.id).review.feedback).toEqual(["Use option A"]);
+    expect(task(h, t.id).sessionId).toBe(item.sessionId);
+    await until(() => task(h, t.id).currentRunId !== firstRun, 5000);
+    await untilRun(h, t.id, "running");
+    expect(task(h, t.id).sessionId).toBe(item.sessionId);
+    expect(h.host.commands.some((c) => JSON.stringify(c.command).includes("Use option A"))).toBe(
+      true,
+    );
+    // The stale page cannot reply again, and nothing is offered while it works.
+    expect(await get(h, item.id)).toBeNull();
+    review(h, t.id, blocked);
+    const settled = await untilItem(h, item.id, (i) => i.state === "needs_you");
+    expect(settled.revisionRequested).toBeUndefined();
+    expect(await get(h, item.id)).toMatchObject({ status: "blocked", replyUnavailable: null });
+  });
+
+  it("withdraws the approval a ready plan asked for, and asks again for the revised one", async () => {
+    const { h, item, t, firstRun } = await assessed(ready, { gates: { implement: "ask" } });
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    expect(await get(h, item.id)).toMatchObject({
+      status: "approval",
+      decisionId: gated.decisionId,
+      runId: firstRun,
+    });
+    const res = await revise(h, item.id, {
+      runId: firstRun,
+      decisionId: gated.decisionId,
+      feedback: "Cover the edge case too",
+    });
+    expect(res.status).toBe(200);
+    expect(h.t.c.store.decisions.require(gated.decisionId!).state).toBe("withdrawn");
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "running",
+      decisionId: null,
+      gateStage: null,
+    });
+    // The old approval cannot advance the revised work.
+    const late = await h.t.admin("POST", `/api/decisions/${gated.decisionId}/answer`, {
+      choice: "continue",
+    });
+    expect(late.status).toBe(409);
+    await until(() => task(h, t.id).currentRunId !== firstRun, 5000);
+    await untilRun(h, t.id, "running");
+    review(h, t.id, ready);
+    const again = await untilItem(h, item.id, (i) => i.state === "gated");
+    expect(again.decisionId).not.toBe(gated.decisionId);
+    expect(again.revisionRequested).toBeUndefined();
+    expect(itemOf(h, item.id).stage).toBe("assess");
+  });
+
+  it("always asks again for a revised ready plan, even when the implement gate is automatic", async () => {
+    const { h, item, t, firstRun } = await assessed(blocked, { gates: { implement: "auto" } });
+    await untilItem(h, item.id, (i) => i.state === "needs_you");
+    expect(
+      (await revise(h, item.id, { runId: firstRun, decisionId: null, feedback: "Go with A" }))
+        .status,
+    ).toBe(200);
+    await until(() => task(h, t.id).currentRunId !== firstRun, 5000);
+    await untilRun(h, t.id, "running");
+    const starts = commandsOf(h.host, "dispatch.start").length;
+    review(h, t.id, ready);
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    expect(gated).toMatchObject({ stage: "assess", gateStage: "implement" });
+    expect(h.t.c.store.decisions.require(gated.decisionId!).state).toBe("open");
+    // Nothing implements or delivers on its own.
+    await engine(h).tick();
+    expect(itemOf(h, item.id)).toMatchObject({ state: "gated", stage: "assess" });
+    expect(task(h, t.id).state).toBe("review");
+    expect(commandsOf(h.host, "dispatch.start")).toHaveLength(starts);
+    expect(await get(h, item.id)).toMatchObject({ status: "approval" });
+  });
+
+  it("rejects a stale run or approval without writing anything", async () => {
+    const { h, item, t, firstRun } = await assessed(blocked);
+    await untilItem(h, item.id, (i) => i.state === "needs_you");
+    const old = await revise(h, item.id, {
+      runId: newId("run"),
+      decisionId: null,
+      feedback: "x",
+    });
+    expect(old.status).toBe(409);
+    expect(old.body.error.message).toContain("Refresh");
+    const decision = await revise(h, item.id, {
+      runId: firstRun,
+      decisionId: newId("dec"),
+      feedback: "x",
+    });
+    expect(decision.status).toBe(409);
+    unchanged(h, item, t, firstRun);
+    // Empty and oversized guidance never reach the engine.
+    for (const feedback of ["   ", "x".repeat(4001)]) {
+      const bad = await revise(h, item.id, { runId: firstRun, decisionId: null, feedback });
+      expect(bad.status).toBe(400);
+    }
+    unchanged(h, item, t, firstRun);
+  });
+
+  it("refuses a double click: one revision, one new run", async () => {
+    const { h, item, t, firstRun } = await assessed(blocked);
+    await untilItem(h, item.id, (i) => i.state === "needs_you");
+    const body = { runId: firstRun, decisionId: null, feedback: "Use A" };
+    expect((await revise(h, item.id, body)).status).toBe(200);
+    const again = await revise(h, item.id, body);
+    expect(again.status).toBe(409);
+    expect(again.body.error.message).toContain("already sent");
+    expect(task(h, t.id).review.feedback).toEqual(["Use A"]);
+    await until(() => task(h, t.id).currentRunId !== firstRun, 5000);
+    await untilRun(h, t.id, "running");
+    expect(h.t.c.store.runs.list("task_id = ?", [t.id])).toHaveLength(2);
+  });
+
+  describe("when it cannot be answered", () => {
+    async function refused(
+      h: Harness,
+      item: AutomationItem,
+      t: Task,
+      runId: string,
+      message: RegExp,
+    ) {
+      const a = await get(h, item.id);
+      expect(a?.replyUnavailable).toMatch(message);
+      const res = await revise(h, item.id, { runId, decisionId: null, feedback: "x" });
+      expect(res.status).toBe(409);
+      expect(res.body.error.message).toMatch(message);
+      unchanged(h, item, t, runId);
+    }
+
+    it("a plan only is read-only", async () => {
+      const { h, item, t, firstRun } = await assessed(ready, {}, "plan");
+      await untilItem(h, item.id, (i) => i.state === "prepared");
+      const a = await get(h, item.id);
+      expect(a).toMatchObject({ status: "prepared", decisionId: null });
+      expect(a?.replyUnavailable).toMatch(/plan only/);
+      const res = await revise(h, item.id, { runId: firstRun, decisionId: null, feedback: "x" });
+      expect(res.status).toBe(409);
+      expect(itemOf(h, item.id).state).toBe("prepared");
+      expect(task(h, t.id).review.feedback).toEqual([]);
+    });
+
+    it("a disabled automation", async () => {
+      const { h, a: auto, item, t, firstRun } = await assessed(blocked);
+      await untilItem(h, item.id, (i) => i.state === "needs_you");
+      await h.t.admin("PATCH", `/api/automations/${auto.id}`, { enabled: false });
+      await refused(h, item, t, firstRun, /automation is off/);
+    });
+
+    it("a project with Auto-start off", async () => {
+      const { h, item, t, firstRun } = await assessed(blocked);
+      await untilItem(h, item.id, (i) => i.state === "needs_you");
+      await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { automationEnabled: false });
+      await refused(h, item, t, firstRun, /Auto-start is off/);
+    });
+
+    it("paused dispatch", async () => {
+      const { h, item, t, firstRun } = await assessed(blocked);
+      await untilItem(h, item.id, (i) => i.state === "needs_you");
+      h.t.c.store.setDispatchPaused(true);
+      await refused(h, item, t, firstRun, /Dispatch is paused/);
+    });
+
+    it("a session that is busy", async () => {
+      const { h, item, t, firstRun } = await assessed(blocked);
+      await untilItem(h, item.id, (i) => i.state === "needs_you");
+      const session = h.t.c.store.sessions.require(item.sessionId!);
+      h.t.c.store.putSession({ ...session, runtime: "running" });
+      await refused(h, item, t, firstRun, /busy/);
+    });
+
+    it("an archived session", async () => {
+      const { h, item, t, firstRun } = await assessed(blocked);
+      await untilItem(h, item.id, (i) => i.state === "needs_you");
+      const session = h.t.c.store.sessions.require(item.sessionId!);
+      h.t.c.store.putSession({ ...session, archivedAt: new Date().toISOString() });
+      await refused(h, item, t, firstRun, /archived/);
+    });
+
+    it("a host that is offline", async () => {
+      const { h, item, t, firstRun } = await assessed(blocked);
+      await untilItem(h, item.id, (i) => i.state === "needs_you");
+      await h.host.close();
+      await refused(h, item, t, firstRun, /offline/);
+    });
+  });
+
+  it("is not an assessment while it works, or for a review a person took over", async () => {
+    const { h, item, t } = await assessed(blocked);
+    await untilItem(h, item.id, (i) => i.state === "needs_you");
+    const run = h.t.c.store.runs.require(t.currentRunId!);
+    h.t.c.store.putRun({ ...run, controlMode: "human" });
+    expect(await get(h, item.id)).toBeNull();
+    expect((await get(h, "aitm_missing")) ?? null).toBeNull();
+  });
+});
+
+describe("batch start (Run now)", () => {
+  const night = { start: "23:00", end: "06:00", timezone: "UTC" };
+  const NOON = Date.parse("2026-12-01T12:00:00Z");
+  const singles = (ns: number[]) =>
+    `PIFI_GROUPS: ${JSON.stringify(ns.map((n) => ({ issues: [n], title: `Change ${n}`, reason: "A separate change", after: [] })))}\nPIFI: DONE`;
+
+  /** A coordinated automation outside its allowed hours, with its issues queued. */
+  async function queuedAtNoon(limits: Record<string, unknown>, n = 3) {
+    const { h, world } = await setup();
+    world.issues = Array.from({ length: n }, (_, i) => issue(i + 1));
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 4 });
+    h.t.clock.now = NOON;
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      limits: { activeHours: night, ...limits },
+    });
+    await engine(h).tick();
+    expect(items(h, a.id)).toHaveLength(n);
+    expect(items(h, a.id).every((i) => i.waitReason?.code === "outside_hours")).toBe(true);
+    return { h, world, a };
+  }
+
+  async function runNow(h: Harness, automationId: string) {
+    const r = await h.t.admin("POST", `/api/automations/${automationId}/run`, {});
+    expect(r.status).toBe(201);
+    expect(r.body.occurrence).toMatchObject({ reason: "Batch start requested", outcome: null });
+    const id: string = r.body.occurrence.id;
+    await until(() => !!h.t.c.store.occurrences.require(id).outcome, 5000);
+    return h.t.c.store.occurrences.require(id);
+  }
+
+  /** A start counted in the last day, as an earlier discarded attempt is. */
+  function startedBefore(h: Harness, automationId: string) {
+    const first = items(h, automationId)[0]!;
+    const now = h.t.c.store.nowIso();
+    h.t.c.store.automationItems.upsert({
+      ...first,
+      id: newId("wki"),
+      key: "issue:I_99",
+      aliases: [],
+      state: "rejected",
+      taskId: newId("tsk"),
+      startedAt: now,
+      endedAt: now,
+    });
+  }
+
+  it("starts the seed outside the hours, then waits for a slot, not the hours", async () => {
+    const { h, a } = await queuedAtNoon({ maxConcurrent: 2 });
+    const occ = await runNow(h, a.id);
+    const until4h = new Date(Date.parse(occ.createdAt) + 4 * 3_600_000).toISOString();
+    const seed = items(h, a.id).find((i) => i.state === "running")!;
+    expect(seed.coordination).toMatchObject({ phase: "planning" });
+    expect(occ.outcome).toBe("3 queued issues: 1 starting, 2 waiting (Reviewing issues together)");
+    await untilRun(h, seed.taskId!, "running");
+    // Its first launch used the batch start: it is spent.
+    expect(itemOf(h, seed.id).manualStart ?? null).toBeNull();
+    const followers = items(h, a.id).filter((i) => i.id !== seed.id);
+    for (const f of followers) {
+      expect(f).toMatchObject({
+        state: "queued",
+        taskId: null,
+        manualStart: { occurrenceId: occ.id, until: until4h },
+      });
+    }
+
+    review(h, seed.taskId!, singles([1, 2, 3]));
+    await until(() => itemOf(h, seed.id).coordination?.phase === "grouped", 5000);
+    // Two slots: the seed and one more. The third waits for a slot, not for the hours.
+    await until(() => items(h, a.id).filter((i) => i.state === "running").length === 2, 5000);
+    const third = items(h, a.id).find((i) => i.state === "queued")!;
+    await untilItem(h, third.id, (i) => i.waitReason?.code === "concurrency");
+    expect(itemOf(h, third.id)).toMatchObject({
+      taskId: null,
+      waitReason: { message: "Waiting for a free slot" },
+      manualStart: { occurrenceId: occ.id },
+    });
+    expect(items(h, a.id).filter((i) => i.taskId)).toHaveLength(2);
+  });
+
+  it("does not let what arrives later in, and a second click starts nothing twice", async () => {
+    const { h, world, a } = await queuedAtNoon({ maxConcurrent: 1 }, 2);
+    const occ = await runNow(h, a.id);
+    const seed = items(h, a.id).find((i) => i.state === "running")!;
+    await untilRun(h, seed.taskId!, "running");
+    world.issues.push(issue(3));
+    h.t.clock.advance(16 * 60_000);
+    await engine(h).tick();
+    const late = items(h, a.id).find((i) => i.subject.kind === "issue" && i.subject.number === 3)!;
+    expect(late).toMatchObject({ state: "queued", taskId: null });
+    expect(late.manualStart ?? null).toBeNull();
+    expect(itemOf(h, items(h, a.id)[1]!.id).manualStart?.occurrenceId).toBe(occ.id);
+
+    const again = await runNow(h, a.id);
+    expect(again.id).not.toBe(occ.id);
+    expect(items(h, a.id).filter((i) => i.taskId)).toHaveLength(1);
+    expect(h.t.c.store.tasks.list("automation_id = ?", [a.id])).toHaveLength(1);
+    expect(commandsOf(h.host, "dispatch.start")).toHaveLength(1);
+  });
+
+  it("keeps the daily start limit and ends after four hours", async () => {
+    const { h, a } = await queuedAtNoon({ maxStartsPerDay: 1 }, 2);
+    startedBefore(h, a.id);
+    const occ = await runNow(h, a.id);
+    expect(occ.outcome).toBe(
+      "2 queued issues: none started yet, 2 waiting (Today's limit of 1 starts was reached)",
+    );
+    const queued = items(h, a.id).filter((i) => i.state === "queued");
+    expect(queued).toHaveLength(2);
+    for (const i of queued) {
+      expect(i).toMatchObject({
+        taskId: null,
+        waitReason: { code: "daily_cap" },
+        manualStart: { occurrenceId: occ.id },
+      });
+    }
+    h.t.clock.advance(4 * 3_600_000 + 60_000);
+    await engine(h).tick();
+    for (const i of items(h, a.id).filter((x) => x.state === "queued")) {
+      expect(i.manualStart ?? null).toBeNull();
+      expect(i).toMatchObject({ taskId: null, waitReason: { code: "outside_hours" } });
+    }
+  });
+
+  it("is withdrawn when the automation is turned off", async () => {
+    const { h, a } = await queuedAtNoon({ maxStartsPerDay: 1 }, 2);
+    startedBefore(h, a.id);
+    const occ = await runNow(h, a.id);
+    expect(items(h, a.id).filter((i) => i.manualStart?.occurrenceId === occ.id).length).toBe(2);
+    const off = await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: false });
+    expect(off.status).toBe(200);
+    expect(items(h, a.id).filter((i) => i.manualStart)).toEqual([]);
+    // Turned off, Run now is only a check: nothing is marked.
+    const r = await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
+    expect(r.body.occurrence.reason).not.toBe("Batch start requested");
   });
 });

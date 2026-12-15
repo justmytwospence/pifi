@@ -1,4 +1,5 @@
 import {
+  type AssessmentReview,
   type Automation,
   type AutomationActivity,
   type AutomationHoldCode,
@@ -20,6 +21,7 @@ import {
   PiFiError,
   type PreviewItem,
   type Project,
+  type ReviseAssessment,
   type Run,
   renderWorkBranch,
   type Task,
@@ -65,6 +67,7 @@ import {
 import { Delivery } from "./delivery.js";
 import { coordinationPrompt, type IssueBody } from "./prompts.js";
 import {
+  assessmentText,
   formatBrief,
   insideHours,
   openingText,
@@ -75,7 +78,7 @@ import {
 } from "./pure.js";
 import { Reactions } from "./reactions.js";
 import { RECIPES } from "./recipes.js";
-import { Selecting } from "./selecting.js";
+import { type PollResult, Selecting } from "./selecting.js";
 
 export type { ProjectError } from "./core.js";
 export { ITEM_REQUESTER } from "./core.js";
@@ -87,6 +90,13 @@ const issueRefs = (i: AutomationItem): IssueRef[] =>
   i.subject.kind === "issue" ? [i.subject, ...i.subject.also] : [];
 const GROUP_FAILURE =
   "Could not group these issues. Review the session and request changes to retry.";
+/** How long a batch start (Run now) lets what it marked start outside the allowed hours. */
+export const MANUAL_START_MS = 4 * 3_600_000;
+
+/** Whether a batch start (Run now) still lets this item start outside the allowed hours. */
+export function manualStartActive(item: Pick<AutomationItem, "manualStart">, now: Date): boolean {
+  return !!item.manualStart && Date.parse(item.manualStart.until) > now.getTime();
+}
 
 /**
  * Automations that work through items. An item is long-lived work on a subject, in one branch and
@@ -286,12 +296,82 @@ export class AutomationEngine {
 
   // ---- selecting (selecting.ts) ----------------------------------------------------------
 
-  poll(automationId: string): Promise<void> {
-    return this.selecting.poll(automationId);
+  async poll(automationId: string): Promise<void> {
+    await this.selecting.poll(automationId);
   }
 
-  onFired(automationId: string, occurrenceId: string, vars: TemplateVars): void {
+  onFired(
+    automationId: string,
+    occurrenceId: string,
+    vars: TemplateVars,
+    opts: { manualBatch?: boolean } = {},
+  ): void {
+    if (opts.manualBatch) {
+      void this.startBatch(automationId, occurrenceId);
+      return;
+    }
     this.selecting.onFired(automationId, occurrenceId, vars);
+  }
+
+  /**
+   * Run now on a coordinated issue watch: check the sources (after a check already under way),
+   * let what is queued then start outside the allowed hours for a while, start what the other
+   * limits allow, and say on the occurrence what happened.
+   */
+  private async startBatch(automationId: string, occurrenceId: string): Promise<void> {
+    const { store } = this.ctx;
+    const report = (patch: { outcome?: string; state?: "failed"; reason?: string }) => {
+      const occ = store.occurrences.get(occurrenceId);
+      if (occ) store.putOccurrence({ ...occ, ...patch });
+    };
+    try {
+      const occ = store.occurrences.require(occurrenceId);
+      const until = new Date(Date.parse(occ.createdAt) + MANUAL_START_MS).toISOString();
+      const result = await this.selecting.poll(automationId, { occurrenceId, until });
+      await this.admit();
+      report({ outcome: this.batchOutcome(occ.createdAt, result) });
+    } catch (err) {
+      const message = shortError(err).message.slice(0, 500);
+      this.ctx.log.warn({ err: message, automationId }, "automation batch start failed");
+      report({ state: "failed", reason: message });
+    }
+  }
+
+  /** What a batch start did: how many of its issues started, and why the rest wait. */
+  private batchOutcome(firedAt: string, result: PollResult | null): string {
+    const { store } = this.ctx;
+    if (!result) return "The automation no longer exists";
+    const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    const failed = result.errors.length
+      ? `Could not check ${plural(result.errors.length, "project")}: ${result.errors[0]!.message}`
+      : "";
+    if (result.marked.length === 0)
+      return ["No queued issues to start", failed].filter(Boolean).join(". ").slice(0, 500);
+    let starting = 0;
+    let asking = 0;
+    let held = 0;
+    const waits = new Map<string, number>();
+    for (const id of result.marked) {
+      const i = store.automationItems.get(id);
+      if (!i) continue;
+      if (i.taskId && i.startedAt && i.startedAt >= firedAt && i.state !== "queued") starting++;
+      else if (i.state === "gated") asking++;
+      else if (i.state === "held") held++;
+      else if (i.state === "queued") {
+        const why = i.waitReason?.message ?? "Waiting to start";
+        waits.set(why, (waits.get(why) ?? 0) + 1);
+      }
+    }
+    const waiting = [...waits.values()].reduce((s, n) => s + n, 0);
+    const why = [...waits.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+    const parts = [
+      starting ? `${starting} starting` : "none started yet",
+      waiting ? `${waiting} waiting (${why})` : "",
+      asking ? `${asking} awaiting your go-ahead` : "",
+      held ? `${held} held` : "",
+    ].filter(Boolean);
+    const head = `${plural(result.marked.length, "queued issue")}: ${parts.join(", ")}`;
+    return [head, failed].filter(Boolean).join(". ").slice(0, 500);
   }
 
   preview(
@@ -326,6 +406,13 @@ export class AutomationEngine {
   /** An automation was turned off: its sources start afresh when it is turned on again. */
   onDisabled(automationId: string): void {
     this.selecting.forgetCursor(automationId);
+    // A batch start (Run now) does not outlast turning it off or on.
+    for (const item of this.ctx.store.automationItems.list(
+      "automation_id = ? AND state IN ('queued', 'gated', 'running')",
+      [automationId],
+    )) {
+      if (item.manualStart) this.core.putItem(item, { manualStart: null });
+    }
     // Nothing of it starts any more: its open "Start it" questions are withdrawn.
     for (const item of this.ctx.store.automationItems.list(
       "automation_id = ? AND state = 'gated'",
@@ -642,11 +729,21 @@ export class AutomationEngine {
   private wait(a: Automation, code: AutomationWaitCode, message: string): void {
     const { store } = this.ctx;
     const queued = store.automationItems.list("automation_id = ? AND state = 'queued'", [a.id]);
+    const now = store.now();
+    const hours = automationWork(a).limits.activeHours;
+    const closed = hours && !insideHours(now, hours) ? `Starts ${openingText(now, hours)}` : null;
     store.tx(() => {
       for (const i of queued) {
         if (i.gateStage === "implement" && i.taskId) continue;
-        if (i.waitReason?.code === code && i.waitReason.message === message) continue;
-        this.core.putItem(i, { waitReason: { code, message } });
+        const marked = manualStartActive(i, now);
+        // What a batch start marked does not wait for the hours; the rest waits for them first.
+        if (code === "outside_hours" && marked) continue;
+        const why: { code: AutomationWaitCode; message: string } =
+          closed && !marked && code !== "dispatch_paused"
+            ? { code: "outside_hours", message: closed }
+            : { code, message };
+        if (i.waitReason?.code === why.code && i.waitReason.message === why.message) continue;
+        this.core.putItem(i, { waitReason: why });
       }
     });
   }
@@ -661,7 +758,8 @@ export class AutomationEngine {
     if (!automation?.enabled) return "The automation is off";
     const hours = automationWork(automation).limits.activeHours;
     const now = store.now();
-    return hours && !insideHours(now, hours) ? `Starts ${openingText(now, hours)}` : null;
+    if (!hours || insideHours(now, hours) || manualStartActive(item, now)) return null;
+    return `Starts ${openingText(now, hours)}`;
   }
 
   /** The first limit that stops this automation from starting another item, if any. */
@@ -669,11 +767,18 @@ export class AutomationEngine {
     a: Automation,
     /** A later agent stage of work that already started: the slot and cost limits only. */
     followUp = false,
+    /** The item about to start: one a batch start marked may start outside the hours. */
+    item?: Pick<AutomationItem, "manualStart">,
   ): { code: AutomationWaitCode; message: string } | null {
     const { store } = this.ctx;
     const l = automationWork(a).limits;
     const now = store.now();
-    if (!followUp && l.activeHours && !insideHours(now, l.activeHours)) {
+    if (
+      !followUp &&
+      l.activeHours &&
+      !insideHours(now, l.activeHours) &&
+      !(item && manualStartActive(item, now))
+    ) {
       return {
         code: "outside_hours",
         message: `Starts ${openingText(now, l.activeHours)}`,
@@ -737,22 +842,25 @@ export class AutomationEngine {
       return;
     }
     for (const a of automations) {
+      const now = store.now();
+      this.expireManualStarts(a, now);
       const hours = automationWork(a).limits.activeHours;
-      if (hours && !insideHours(store.now(), hours)) this.sendBackOutsideHours(a);
+      if (hours && !insideHours(now, hours)) this.sendBackOutsideHours(a);
       const queued = takeTurns(
         store.automationItems.list("automation_id = ? AND state = 'queued'", [a.id]),
       );
+      // A batch start (Run now) is under way: what it marked may start outside the hours.
+      const batch = queued.some((i) => manualStartActive(i, now));
       // What an open proposal would take into other work waits for your answer to it.
       const proposed = new Map<string, string>();
       for (const i of store.automationItems.list("automation_id = ? AND state = 'gated'", [a.id])) {
         for (const ref of i.proposal?.combine ?? []) proposed.set(`issue:${ref.nodeId}`, i.title);
       }
       const targets = new Set(automationProjects(this.ctx, a).map((p) => p.id));
-      queued.sort(
-        (x, y) =>
-          Number(!!y.taskId && y.gateStage === "implement") -
-          Number(!!x.taskId && x.gateStage === "implement"),
-      );
+      // Plans you let go ahead first, then what a batch start marked, then the rest.
+      const rank = (i: AutomationItem) =>
+        i.taskId && i.gateStage === "implement" ? 0 : manualStartActive(i, now) ? 1 : 2;
+      queued.sort((x, y) => rank(x) - rank(y));
       for (const queuedItem of queued) {
         const q = store.automationItems.get(queuedItem.id);
         if (q?.state !== "queued") continue;
@@ -811,8 +919,13 @@ export class AutomationEngine {
           }
           continue;
         }
-        const stop = this.pace(a);
+        const stop = this.pace(a, false, q);
         if (stop) {
+          if (stop.code === "outside_hours" && batch) {
+            // Not part of the batch: it waits for the hours while the batch goes on.
+            if (q.waitReason?.message !== stop.message) this.core.putItem(q, { waitReason: stop });
+            continue;
+          }
           this.wait(a, stop.code, stop.message);
           break;
         }
@@ -831,9 +944,21 @@ export class AutomationEngine {
     }
   }
 
+  /** A batch start (Run now) lets its items start outside the hours only for a while. */
+  private expireManualStarts(a: Automation, now: Date): void {
+    for (const item of this.ctx.store.automationItems.list(
+      "automation_id = ? AND state IN ('queued', 'gated', 'running')",
+      [a.id],
+    )) {
+      if (item.manualStart && !manualStartActive(item, now))
+        this.core.putItem(item, { manualStart: null });
+    }
+  }
+
   /** Allowed hours ended: items whose task never launched go back to the queue. */
   private sendBackOutsideHours(a: Automation): void {
     const { store } = this.ctx;
+    const now = store.now();
     for (const item of store.automationItems.list("automation_id = ? AND state = 'running'", [
       a.id,
     ])) {
@@ -842,6 +967,7 @@ export class AutomationEngine {
         task?.state !== "ready" ||
         item.stage === "fix" ||
         item.stage === "implement" ||
+        manualStartActive(item, now) ||
         this.sendingBack.has(item.id)
       )
         continue;
@@ -1006,9 +1132,20 @@ export class AutomationEngine {
       this.core.gated(a, "assess") && seed.coordination?.phase === "planning"
         ? new Set(seed.coordination.candidates.map((c) => c.id))
         : null;
+    // Started by a batch start outside the allowed hours: only what that batch marked is
+    // planned with it, so nothing that arrived later starts with it.
+    const now = this.ctx.store.now();
+    const hours = automationWork(a).limits.activeHours;
+    const batchOnly = manualStartActive(seed, now) && !!hours && !insideHours(now, hours);
     const pool = [
       seed,
-      ...all.filter((i) => i.id !== seed.id && eligible(i) && (!approved || approved.has(i.id))),
+      ...all.filter(
+        (i) =>
+          i.id !== seed.id &&
+          eligible(i) &&
+          (!approved || approved.has(i.id)) &&
+          (!batchOnly || manualStartActive(i, now)),
+      ),
     ].slice(0, 20);
     const refs = pool.flatMap(issueRefs);
     const selected = await this.selecting.freshCandidates(
@@ -1374,7 +1511,7 @@ export class AutomationEngine {
       JSON.stringify(latest.subject) !== JSON.stringify(item.subject) ||
       !store.projects.get(project.id)?.automationEnabled ||
       !automationProjects(this.ctx, current).some((p) => p.id === project.id) ||
-      this.pace(current)
+      this.pace(current, false, latest)
     )
       return;
     const members =
@@ -1550,6 +1687,179 @@ export class AutomationEngine {
     };
   }
 
+  // ---- assessments: what a plan says, and your answer to it -------------------------------
+
+  /** The assess item's task, run and session when the plan it reviewed still waits for you. */
+  private reviewedPlan(item: AutomationItem) {
+    const { store } = this.ctx;
+    if (item.stage !== "assess" || !item.taskId || !item.sessionId || item.blocked) return null;
+    if (item.coordination?.phase === "planning") return null;
+    const waiting =
+      item.state === "needs_you" ||
+      (item.state === "gated" && item.gateStage === "implement" && !!item.decisionId) ||
+      (item.state === "prepared" && item.reached === "plan");
+    if (!waiting) return null;
+    const a = store.automations.get(item.automationId);
+    if (a?.recipe?.kind !== "staged") return null;
+    const task = store.tasks.get(item.taskId);
+    if (
+      task?.state !== "review" ||
+      task.origin.kind !== "automation" ||
+      task.origin.itemId !== item.id ||
+      task.sessionId !== item.sessionId
+    ) {
+      return null;
+    }
+    const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
+    if (
+      run?.state !== "succeeded" ||
+      run.controlMode !== "automation" ||
+      run.outcome?.kind !== "review" ||
+      (run.sessionId && run.sessionId !== task.sessionId)
+    ) {
+      return null;
+    }
+    const session = store.sessions.get(item.sessionId);
+    if (!session) return null;
+    const decision = item.decisionId ? store.decisions.get(item.decisionId) : undefined;
+    if (item.state === "gated" && decision?.state !== "open") return null;
+    return { a, task, run, session, decision };
+  }
+
+  /** What the reviewed run said: the session's last reply, unless the session moved on since. */
+  private reviewedReply(
+    session: NonNullable<ReturnType<typeof this.reviewedPlan>>["session"],
+    run: Run,
+  ) {
+    const { store } = this.ctx;
+    const movedOn =
+      session.runId !== run.id ||
+      (!!run.endedAt && Date.parse(session.lastActivityAt) > Date.parse(run.endedAt) + 2000);
+    if (!movedOn) return session.lastAssistantText;
+    const from = Date.parse(run.startedAt ?? run.createdAt);
+    const to = run.endedAt ? Date.parse(run.endedAt) + 2000 : store.now().getTime();
+    const last = store
+      .listItems(session.id, { limit: 1000 })
+      .items.filter((i) => i.kind === "assistant" && !i.data.streaming)
+      .filter((i) => Date.parse(i.at) >= from && Date.parse(i.at) <= to)
+      .sort((x, y) => x.order - y.order)
+      .at(-1);
+    return last?.kind === "assistant" ? last.data.text : null;
+  }
+
+  /** Why guidance cannot be sent for this plan now (null: it can). */
+  private replyBlock(
+    item: AutomationItem,
+    plan: NonNullable<ReturnType<typeof this.reviewedPlan>>,
+  ) {
+    const { store } = this.ctx;
+    const { a, task, session } = plan;
+    if (item.state === "prepared") {
+      return "This is a plan only: the project does not allow implementing it. Open its session to continue.";
+    }
+    if (!a.enabled) return "This automation is off. Turn it on to revise the plan.";
+    const project = store.projects.get(item.projectId);
+    if (!project) return "The project no longer exists.";
+    if (!project.automationEnabled) {
+      return `Auto-start is off for project ${project.name}. Turn it on to revise the plan.`;
+    }
+    if (!automationProjects(this.ctx, a).some((p) => p.id === project.id)) {
+      return "Its project is no longer one of this automation's.";
+    }
+    if (store.dispatchPaused) return "Dispatch is paused. Resume it to revise the plan.";
+    if (session.archivedAt) return "Its session is archived.";
+    if (session.readOnly) return "Its session is read-only.";
+    if (["starting", "running", "waiting_input"].includes(session.runtime)) {
+      return "Its session is busy. Wait for it to finish, then revise the plan.";
+    }
+    if (!this.ctx.hostHub.isConnected(session.hostId)) {
+      return "The host that has its session is offline.";
+    }
+    const stop = this.pace(a, true);
+    if (stop) return `${stop.message}. Try again when it frees up.`;
+    const dispatcher = getService(this.ctx, "dispatcher");
+    if (!dispatcher) return "Starting work is not available.";
+    const ev = dispatcher.eligibility({ ...task, state: "ready" });
+    if (!ev.eligible) return ev.message.endsWith(".") ? ev.message : `${ev.message}.`;
+    return null;
+  }
+
+  /** An assessed plan waiting for you, as the Attention page shows it. Null for anything else. */
+  assessmentReview(itemId: string): AssessmentReview | null {
+    const item = this.ctx.store.automationItems.get(itemId);
+    const plan = item ? this.reviewedPlan(item) : null;
+    if (!item || !plan) return null;
+    const reply = this.reviewedReply(plan.session, plan.run);
+    return {
+      itemId: item.id,
+      taskId: plan.task.id,
+      runId: plan.run.id,
+      sessionId: plan.session.id,
+      decisionId: item.state === "gated" ? item.decisionId : null,
+      status:
+        item.state === "needs_you" ? "blocked" : item.state === "gated" ? "approval" : "prepared",
+      brief: parseBrief(reply),
+      plan: assessmentText(reply),
+      replyUnavailable: this.replyBlock(item, plan),
+    };
+  }
+
+  /**
+   * Your guidance for another assessment: the same task and session assess again with it, and the
+   * old approval (if any) is withdrawn. A revised plan that is ready always asks again.
+   */
+  reviseAssessment(id: string, body: ReviseAssessment): AutomationItem {
+    const { store } = this.ctx;
+    const stale = (message: string) => new PiFiError("conflict", message);
+    const revised = store.tx(() => {
+      const item = store.automationItems.require(id);
+      if (item.revisionRequested && (item.state === "running" || item.state === "waiting")) {
+        throw stale("Your guidance was already sent. The plan is being revised.");
+      }
+      const plan = this.reviewedPlan(item);
+      if (!plan) {
+        throw stale("This plan is no longer waiting for your answer. Refresh to see where it is.");
+      }
+      if (body.runId !== plan.run.id) {
+        throw stale("This plan was updated since you opened it. Refresh to read the new one.");
+      }
+      if (body.decisionId !== (item.state === "gated" ? item.decisionId : null)) {
+        throw stale("Its approval changed since you opened it. Refresh and try again.");
+      }
+      const blocked = this.replyBlock(item, plan);
+      if (blocked) throw stale(blocked);
+      const feedback = body.feedback.trim();
+      this.core.putItem(item, {
+        state: "running",
+        stage: "assess",
+        decisionId: null,
+        gateStage: null,
+        proposal: null,
+        waitReason: null,
+        note: null,
+        blocked: null,
+        resumeState: null,
+        revisionRequested: true,
+      });
+      putTaskState(this.ctx, plan.task, "ready", {
+        blocked: null,
+        hiddenFromBoard: false,
+        review: {
+          feedback: [...plan.task.review.feedback, feedback],
+          changesRequested: false,
+        },
+        policy: {
+          ...plan.task.policy,
+          continuation: { enabled: false },
+          completion: { checks: [], requireHumanReview: true },
+        },
+      });
+      store.afterCommit(() => getService(this.ctx, "dispatcher")?.schedule());
+      return store.automationItems.require(id);
+    });
+    return revised;
+  }
+
   private onReview(item: AutomationItem, task: Task): void {
     const { store } = this.ctx;
     const { core } = this;
@@ -1573,10 +1883,14 @@ export class AutomationEngine {
         state: isPublished(item) ? standingState(item) : "committed",
         resumeState: null,
         restoreHead: null,
+        revisionRequested: undefined,
         note: a && project ? "Finished by hand: publish it yourself" : "The automation is gone",
       });
       return;
     }
+    // A revised plan is never delivered or started by default: it asks again.
+    const revised = item.revisionRequested === true && stage === "assess";
+    if (item.revisionRequested !== undefined) core.putItem(item, { revisionRequested: undefined });
     const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
     const reply = session?.lastAssistantText ?? null;
     const brief = stage === "assess" ? parseBrief(reply) : null;
@@ -1640,7 +1954,7 @@ export class AutomationEngine {
       });
       return;
     }
-    if (core.gated(a, step.spec.stage)) {
+    if (core.gated(a, step.spec.stage) || (revised && step.spec.stage === "implement")) {
       core.ask(item, step.spec.stage, {
         body: summary
           ? [
@@ -1694,6 +2008,8 @@ export class AutomationEngine {
     if (!task || task.currentRunId !== run.id) return;
     const item = this.itemOfTask(task);
     if (!item) return;
+    // Its first launch is what a batch start (Run now) allowed: it has done its part.
+    if (item.manualStart) this.core.putItem(item, { manualStart: null });
     if (item.state === "waiting" && run.state !== "waiting_input") {
       this.core.putItem(item, { state: "running" });
     }

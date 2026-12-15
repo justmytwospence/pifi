@@ -538,6 +538,45 @@ export const ItemBlockCode = z.enum([
 ]);
 export type ItemBlockCode = z.infer<typeof ItemBlockCode>;
 
+/** What the agent said about a plan it assessed: shown on a review page, never parsed for readiness. */
+export const AssessmentBrief = z.object({
+  change: z.string(),
+  defaults: z.string(),
+  blockers: z.string(),
+  followUp: z.string(),
+});
+export type AssessmentBrief = z.infer<typeof AssessmentBrief>;
+
+/** An assessed plan waiting for you: blocked on an answer, awaiting approval, or a plan only. */
+export const AssessmentReview = z.object({
+  itemId: Id,
+  taskId: Id,
+  runId: Id,
+  sessionId: Id,
+  decisionId: Id.nullable(),
+  status: z.enum(["blocked", "approval", "prepared"]),
+  brief: AssessmentBrief.nullable(),
+  /** The plan as written, without PiFi's marker lines. */
+  plan: z.string().nullable(),
+  /** Why a reply cannot be sent now (null: it can). */
+  replyUnavailable: z.string().nullable(),
+});
+export type AssessmentReview = z.infer<typeof AssessmentReview>;
+
+/** Guidance for another assessment of the same plan. It never approves implementation. */
+export const ReviseAssessment = z
+  .object({
+    runId: Id,
+    decisionId: Id.nullable(),
+    feedback: z.string().trim().min(1).max(4000),
+  })
+  .strict();
+export type ReviseAssessment = z.infer<typeof ReviseAssessment>;
+
+/** A manual start of the queue lets what was queued then start outside the allowed hours, for a while. */
+export const ManualStart = z.object({ occurrenceId: Id, until: Iso });
+export type ManualStart = z.infer<typeof ManualStart>;
+
 export const CombineItems = z.object({ from: Id }).strict();
 export type CombineItems = z.infer<typeof CombineItems>;
 
@@ -580,6 +619,10 @@ export const AutomationItem = z.object({
   title: z.string(),
   subject: ItemSubject,
   coordination: AutomationCoordination.nullable().optional(),
+  /** Set by Run now on a coordinated automation: this item may start outside the allowed hours until `until`. */
+  manualStart: ManualStart.nullable().optional(),
+  /** A revised assessment is running after you replied; its result is never delivered directly. */
+  revisionRequested: z.boolean().optional(),
   state: AutomationItemState,
   stage: ItemStage.nullable(),
   level: DeliveryCeiling,

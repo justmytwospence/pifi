@@ -487,3 +487,71 @@ describe("selecting: earlier attempts", () => {
     expect(itemOf(h, one.id)).toMatchObject({ state: "queued", hold: null });
   });
 });
+
+describe("selecting: batch start (Run now)", () => {
+  const night = { start: "23:00", end: "06:00", timezone: "UTC" };
+
+  async function outsideHours(recipe: Record<string, unknown>) {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    h.t.clock.now = Date.parse("2026-12-01T12:00:00Z");
+    const a = await automation(h, { recipe, limits: { activeHours: night } });
+    await engine(h).tick();
+    expect(items(h, a.id).every((i) => i.waitReason?.code === "outside_hours")).toBe(true);
+    return { h, world, a };
+  }
+
+  it("waits for a check already under way instead of dropping a batch start", async () => {
+    const { h, a } = await outsideHours({ kind: "staged", coordinate: true });
+    const selecting = new Selecting(new ItemCore(h.t.c.ctx));
+    const until = new Date(h.t.clock.now + 4 * 60 * MIN).toISOString();
+    const first = selecting.poll(a.id);
+    const dropped = selecting.poll(a.id);
+    const batch = selecting.poll(a.id, { occurrenceId: "occ_batch", until });
+    expect(await dropped).toBeNull();
+    expect(await first).toMatchObject({ marked: [] });
+    const result = await batch;
+    expect(result?.marked.sort()).toEqual(
+      items(h, a.id)
+        .map((i) => i.id)
+        .sort(),
+    );
+    expect(items(h, a.id).every((i) => i.manualStart?.occurrenceId === "occ_batch")).toBe(true);
+  });
+
+  it("a scheduled check outside the allowed hours still waits for them", async () => {
+    const { h, a } = await outsideHours({ kind: "staged", coordinate: true });
+    const fired = requireService(h.t.c.ctx, "automations").fire(a.id, {
+      key: "cron:2026-12-01T12:00:00Z",
+      scheduledFor: "2026-12-01T12:00:00.000Z",
+    });
+    expect(fired.occurrence.reason).toBe("Checked for work");
+    await engine(h).tick();
+    for (const i of items(h, a.id)) {
+      expect(i.manualStart ?? null).toBeNull();
+      expect(i).toMatchObject({
+        state: "queued",
+        taskId: null,
+        waitReason: { code: "outside_hours" },
+      });
+    }
+  });
+
+  it("Run now on an automation that does not coordinate only checks for work", async () => {
+    const { h, a } = await outsideHours({ kind: "staged" });
+    const r = await h.t.admin("POST", `/api/automations/${a.id}/run`, {
+      manualBatch: true,
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.occurrence.reason).toBe("Checked for work");
+    await engine(h).tick();
+    for (const i of items(h, a.id)) {
+      expect(i.manualStart ?? null).toBeNull();
+      expect(i).toMatchObject({
+        state: "queued",
+        taskId: null,
+        waitReason: { code: "outside_hours" },
+      });
+    }
+  });
+});

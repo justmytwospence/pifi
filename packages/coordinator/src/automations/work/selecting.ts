@@ -40,9 +40,18 @@ const KEY_PREFIX: Record<string, string> = { issues: "issue:", branches: "branch
 
 const overlaps = (a: string[], b: string[]) => a.some((k) => b.includes(k));
 
+/** Run now on a coordinated issue watch: what it marks may start outside the allowed hours. */
+export type BatchMark = NonNullable<AutomationItem["manualStart"]>;
+
+/** What one check selected: the items a batch start marked, and the projects it could not read. */
+export interface PollResult {
+  marked: string[];
+  errors: ProjectError[];
+}
+
 /** Sources to items: what an automation's sources select becomes its items. */
 export class Selecting {
-  private polling = new Set<string>();
+  private polling = new Map<string, Promise<PollResult | null>>();
 
   constructor(private readonly core: ItemCore) {}
 
@@ -154,42 +163,91 @@ export class Selecting {
     return this.gather(a, project, true, { members: new Set(members.map((m) => m.nodeId)), seed });
   }
 
-  /** Check an automation's watched sources now, in every target project. */
-  async poll(automationId: string): Promise<void> {
-    if (this.polling.has(automationId)) return;
-    this.polling.add(automationId);
+  /**
+   * Check an automation's watched sources now, in every target project. A check already under
+   * way makes another one unnecessary, except for a batch start: it waits for that check and
+   * then checks again itself, so what it marks is what is queued after its own selection.
+   */
+  async poll(automationId: string, batch?: BatchMark): Promise<PollResult | null> {
+    let running = this.polling.get(automationId);
+    if (running && !batch) return null;
+    while (running) {
+      await running.catch(() => null);
+      running = this.polling.get(automationId);
+    }
+    const once = this.pollOnce(automationId, batch);
+    this.polling.set(automationId, once);
+    let result: PollResult | null;
     try {
-      const { store } = this.ctx;
-      const a = store.automations.get(automationId);
-      if (!a) return;
-      store.setSetting(pollKey(a.id), store.nowIso());
-      const replace = this.watched(a).map((s) => KEY_PREFIX[s.kind] ?? `${s.kind}:`);
-      const errors: ProjectError[] = [];
-      const projects = automationProjects(this.ctx, a);
-      // What waits to start in a project it no longer works in goes away.
-      const targeted = new Set(projects.map((p) => p.id));
-      store.tx(() => {
-        for (const i of store.automationItems.list("automation_id = ?", [a.id])) {
-          if (i.taskId || !UNSTARTED.includes(i.state) || targeted.has(i.projectId)) continue;
-          this.drop(i);
-        }
-      });
-      for (const project of projects) {
-        try {
-          this.apply(a, project, await this.gather(a, project, false), replace);
-        } catch (err) {
-          errors.push({
-            projectId: project.id,
-            message: shortError(err).message.slice(0, 500),
-            at: store.nowIso(),
-          });
-        }
-      }
-      store.setSetting(errorsKey(a.id), errors);
+      result = await once;
     } finally {
-      this.polling.delete(automationId);
+      if (this.polling.get(automationId) === once) this.polling.delete(automationId);
     }
     this.core.onChange();
+    return result;
+  }
+
+  private async pollOnce(automationId: string, batch?: BatchMark): Promise<PollResult | null> {
+    const { store } = this.ctx;
+    const a = store.automations.get(automationId);
+    if (!a) return null;
+    store.setSetting(pollKey(a.id), store.nowIso());
+    const replace = this.watched(a).map((s) => KEY_PREFIX[s.kind] ?? `${s.kind}:`);
+    const errors: ProjectError[] = [];
+    const marked: string[] = [];
+    const projects = automationProjects(this.ctx, a);
+    // What waits to start in a project it no longer works in goes away.
+    const targeted = new Set(projects.map((p) => p.id));
+    store.tx(() => {
+      for (const i of store.automationItems.list("automation_id = ?", [a.id])) {
+        if (i.taskId || !UNSTARTED.includes(i.state) || targeted.has(i.projectId)) continue;
+        this.drop(i);
+      }
+    });
+    for (const project of projects) {
+      try {
+        const candidates = await this.gather(a, project, false);
+        store.tx(() => {
+          this.apply(a, project, candidates, replace);
+          if (batch) marked.push(...this.markBatch(a, project, candidates, batch));
+        });
+      } catch (err) {
+        errors.push({
+          projectId: project.id,
+          message: shortError(err).message.slice(0, 500),
+          at: store.nowIso(),
+        });
+      }
+    }
+    store.setSetting(errorsKey(a.id), errors);
+    return { marked, errors };
+  }
+
+  /**
+   * Run now: the issues queued in this project that this check selected (not held, not left
+   * for a later check, not started) may start outside the allowed hours until `batch.until`.
+   * What arrives later is not marked; every other limit still applies when they start.
+   */
+  private markBatch(
+    a: Automation,
+    project: Project,
+    candidates: Candidate[],
+    batch: BatchMark,
+  ): string[] {
+    const { store } = this.ctx;
+    if (!store.automations.get(a.id)?.enabled) return [];
+    const selected = new Set(candidates.filter((c) => !c.deferred && !c.hold).flatMap(keysOf));
+    const marked: string[] = [];
+    for (const i of store.automationItems.list(
+      "automation_id = ? AND project_id = ? AND state = 'queued'",
+      [a.id, project.id],
+    )) {
+      if (i.taskId || i.subject.kind !== "issue" || !keysOf(i).some((k) => selected.has(k)))
+        continue;
+      this.core.putItem(i, { manualStart: { ...batch } });
+      marked.push(i.id);
+    }
+    return marked;
   }
 
   /** A trigger fired: check the watched sources, or make one item per target project. */

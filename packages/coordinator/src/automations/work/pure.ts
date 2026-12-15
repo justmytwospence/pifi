@@ -341,6 +341,28 @@ export function parseBrief(text: string | null): Brief | null {
   }
 }
 
+const MARKER_LINE =
+  /^(PIFI_BRIEF:.*|PIFI_COMBINE: .+|PIFI_OUTCOME: (ready|plan|no_change|implemented)|PIFI: DONE)$/;
+
+/**
+ * A reply as written, without the marker lines that close it (`PIFI_BRIEF`, `PIFI_COMBINE`,
+ * `PIFI_OUTCOME`, `PIFI: DONE`). Only the unfenced block at the very end is removed; headings,
+ * code and marker-like text elsewhere stay.
+ */
+export function assessmentText(reply: string | null): string | null {
+  if (!reply) return null;
+  const lines = reply.split(/\r?\n/);
+  let start = lines.length;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!;
+    if (!line.trim()) continue;
+    if (!MARKER_LINE.test(line) || !outsideFence(lines, i, 0)) break;
+    start = i;
+  }
+  const text = lines.slice(0, start).join("\n").trim();
+  return text || null;
+}
+
 export function formatBrief(brief: Brief): string {
   return (
     [

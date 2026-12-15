@@ -5,11 +5,12 @@ import {
   CombineItems,
   newId,
   PiFiError,
+  ReviseAssessment,
   UpdateAutomationsSettings,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { filtersMatch } from "../automations/service.js";
+import { filtersMatch, startsBatch } from "../automations/service.js";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
 import { getService, requireService } from "../services.js";
@@ -79,6 +80,16 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
     engine().combine(idOf(req), parse(CombineItems, req.body).from),
   );
 
+  /** What an assessed plan says and whether it can be answered with guidance. */
+  app.get("/api/automations/items/:id/assessment", async (req) => ({
+    assessment: engine().assessmentReview(idOf(req)),
+  }));
+
+  /** Send guidance for another assessment of the same plan; never approves implementation. */
+  app.post("/api/automations/items/:id/revise", async (req) =>
+    engine().reviseAssessment(idOf(req), parse(ReviseAssessment, req.body)),
+  );
+
   app.get("/api/automations/:id/items", async (req) => {
     const q = parse(ItemsQuery, req.query, "query");
     store.automations.require(idOf(req));
@@ -124,13 +135,14 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
     });
   });
 
-  /** Manual fire. */
+  /** Manual fire. On a coordinated issue watch it also starts what is queued now (a batch). */
   app.post("/api/automations/:id/run", async (req, reply) => {
     const a = store.automations.require(idOf(req));
     const r = svc().fire(a.id, {
       key: `manual:${newId("occ")}`,
       scheduledFor: null,
       payload: (req.body as unknown) ?? {},
+      ...(startsBatch(a) ? { manualBatch: true } : {}),
     });
     return reply.code(201).send({ occurrence: r.occurrence, task: r.task });
   });

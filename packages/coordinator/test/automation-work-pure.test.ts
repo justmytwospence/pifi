@@ -2,6 +2,7 @@ import { automationWork, type Hours, hoursOf } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { fixPrompt, workBlock } from "../src/automations/work/prompts.js";
 import {
+  assessmentText,
   declaredBase,
   declaredBranch,
   describeDays,
@@ -388,5 +389,50 @@ describe("fixPrompt outside publish hours", () => {
     const closed = fixPrompt({ ...opts, rerunAllowed: false });
     expect(closed).not.toContain("gh run rerun");
     expect(closed).toContain("publish hours are closed");
+  });
+});
+
+describe("assessmentText", () => {
+  const brief = 'PIFI_BRIEF: {"change":"c","defaults":"","blockers":"b","followUp":""}';
+
+  it("strips only the terminal marker block", () => {
+    const reply = `## Plan\n\nDo it in two steps.\n\n${brief}\nPIFI_COMBINE: #2 same code\nPIFI_OUTCOME: plan\nPIFI: DONE\n`;
+    expect(assessmentText(reply)).toBe("## Plan\n\nDo it in two steps.");
+  });
+
+  it("keeps marker-like text inside the plan and in code fences", () => {
+    const reply = [
+      "Say `PIFI_OUTCOME: ready` at the end.",
+      "PIFI_OUTCOME: plan is what a blocked plan ends with",
+      "```",
+      "PIFI_OUTCOME: ready",
+      "PIFI: DONE",
+      "```",
+      "PIFI_OUTCOME: plan",
+      "PIFI: DONE",
+    ].join("\n");
+    expect(assessmentText(reply)).toBe(reply.split("\n").slice(0, -2).join("\n"));
+  });
+
+  it("leaves a block that sits inside an unclosed fence", () => {
+    const reply = "Plan\n```\nPIFI_OUTCOME: plan\nPIFI: DONE";
+    expect(assessmentText(reply)).toBe(reply);
+  });
+
+  it("returns a reply without markers as it is, and nothing for nothing", () => {
+    expect(assessmentText("  Just text.\n\n")).toBe("Just text.");
+    expect(assessmentText(null)).toBeNull();
+    expect(assessmentText("")).toBeNull();
+    expect(assessmentText(`${brief}\nPIFI_OUTCOME: ready\nPIFI: DONE`)).toBeNull();
+  });
+
+  it("does not strip a marker line followed by prose", () => {
+    const reply = "Plan\nPIFI_OUTCOME: plan\nand then more";
+    expect(assessmentText(reply)).toBe(reply);
+  });
+
+  it("does not treat a malformed marker as one", () => {
+    expect(assessmentText("Plan\nPIFI_OUTCOME: maybe")).toBe("Plan\nPIFI_OUTCOME: maybe");
+    expect(assessmentText("Plan\nPIFI: DONE soon")).toBe("Plan\nPIFI: DONE soon");
   });
 });

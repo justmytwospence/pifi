@@ -57,6 +57,22 @@ export interface FireInput {
   payload?: unknown;
   /** Record this state without firing (skipped_missed, filtered). */
   record?: { state: OccurrenceState; reason: string };
+  /**
+   * Run now on an enabled coordinated issue watch: what is queued now may start outside the
+   * allowed hours for a while. Set by the coordinator itself, never from a request's payload.
+   */
+  manualBatch?: boolean;
+}
+
+/** Whether Run now starts a batch: an enabled automation that coordinates the issues it watches. */
+export function startsBatch(a: Automation): boolean {
+  if (!a.enabled || !usesItems(a)) return false;
+  const w = automationWork(a);
+  return (
+    w.recipe.kind === "staged" &&
+    w.recipe.coordinate === true &&
+    w.sources.some((s) => s.kind === "issues")
+  );
 }
 
 export interface FireResult {
@@ -432,9 +448,11 @@ export class AutomationService {
           scheduledFor: input.scheduledFor,
           state: "fired",
           taskId: null,
-          reason: automationWork(a).sources.some((s) => s.kind !== "template")
-            ? "Checked for work"
-            : null,
+          reason: input.manualBatch
+            ? "Batch start requested"
+            : automationWork(a).sources.some((s) => s.kind !== "template")
+              ? "Checked for work"
+              : null,
           outcome: null,
           createdAt: store.nowIso(),
         };
@@ -449,8 +467,9 @@ export class AutomationService {
           occurrence: input.scheduledFor ?? input.key,
           payload: input.payload ?? {},
         };
+        const manualBatch = input.manualBatch === true;
         store.afterCommit(() =>
-          getService(this.ctx, "automationEngine")?.onFired(a.id, occ.id, vars),
+          getService(this.ctx, "automationEngine")?.onFired(a.id, occ.id, vars, { manualBatch }),
         );
         const latest = store.automations.require(automationId);
         if (latest.lastOutcome !== "Fired") {
