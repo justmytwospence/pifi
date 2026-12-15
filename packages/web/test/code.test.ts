@@ -696,7 +696,7 @@ describe("transcript timeline", () => {
     ]);
   });
 
-  it("groups changing MCP summaries using the newest content and the first key", () => {
+  it("leaves MCP attention notices out of the chat", () => {
     const notice = (id: string, text: string): TranscriptItem => ({
       id,
       sessionId: "ses_1",
@@ -705,16 +705,14 @@ describe("transcript timeline", () => {
       kind: "notice",
       data: { level: "warning", text },
     });
-    const latest = notice("n2", "  MCP servers need attention: beta");
-    const entries = buildTimeline(
-      [notice("n1", "MCP servers need attention: alpha"), latest],
-      [],
-      [],
-    );
-    expect(entries).toEqual([{ type: "item", key: "n1", item: latest, stream: null, repeat: 2 }]);
+    const hidden = notice("n2", "  MCP servers need attention: beta");
     expect(
-      buildTimeline([notice("n1", "Other MCP servers need attention: alpha"), latest], [], []),
-    ).toHaveLength(2);
+      buildTimeline([notice("n1", "MCP servers need attention: alpha"), hidden], [], []),
+    ).toEqual([]);
+    const other = notice("n3", "Other MCP servers need attention: alpha");
+    expect(buildTimeline([other, hidden], [], [])).toEqual([
+      { type: "item", key: "n3", item: other, stream: null },
+    ]);
   });
 
   it("ends notice bursts at activity, streams and adapter notices", () => {

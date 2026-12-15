@@ -43,6 +43,7 @@ import {
   sessionWhereToken,
   type Where,
 } from "../scopes/where";
+import { isMcpAttentionNotice } from "./mcpNotice";
 import { hasMedia } from "./media";
 import { plainNoticeGroupKey } from "./noticeGrouping";
 import { toolViewOf } from "./toolView";
@@ -1246,6 +1247,15 @@ export function buildTimeline(
     const stream = byItem.get(item.id) ?? null;
     if (stream) byItem.delete(item.id);
     if (item.kind === "interaction") seenInteractions.add(item.data.interactionId);
+    // Which MCP servers need attention is the footer's MCP chip, not a line in the chat.
+    if (
+      item.kind === "notice" &&
+      !item.data.card &&
+      !item.data.adapterId &&
+      isMcpAttentionNotice(item.data.text)
+    ) {
+      continue;
+    }
     const group = item.kind === "notice" && !stream ? plainNoticeGroupKey(item.data) : null;
     if (group !== null) {
       const index = noticeGroups.get(group);

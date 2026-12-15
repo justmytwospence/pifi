@@ -9,11 +9,10 @@ import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../sync/api";
-import { useSyncStore } from "../../sync/store";
 import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
-import { type SessionContext, useSessionContext } from "./hooks";
+import type { SessionContext } from "./hooks";
 import { isLive } from "./model";
 
 /** Servers connected, enabled (not disabled) and down (not connected). */
@@ -411,31 +410,6 @@ export function McpServerList({
         />
       ))}
     </ul>
-  );
-}
-
-/** Recovery for a historical attention notice, using the current session state. */
-export function McpNoticeRecovery({
-  sessionId,
-  readOnly,
-}: {
-  sessionId: string;
-  readOnly: string | null;
-}) {
-  const session = useSyncStore((s) => s.sessions[sessionId]);
-  const ctx = useSessionContext(session);
-  if (!ctx || readOnly || !ctx.session.mcp) return null;
-  if (!ctx.session.mcp.servers.some((s) => s.state === "not_connected")) {
-    return <p className="text-xs text-muted">MCP servers are connected.</p>;
-  }
-  return (
-    <section
-      aria-label="MCP servers need attention"
-      className="rounded-md border border-border bg-surface p-3"
-    >
-      <h3 className="mb-2 text-sm font-medium">MCP servers need attention</h3>
-      <McpServerList ctx={ctx} onlyDisconnected />
-    </section>
   );
 }
 

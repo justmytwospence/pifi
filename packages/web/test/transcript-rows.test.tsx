@@ -51,10 +51,7 @@ const rest = {
 
 describe("transcript rows", () => {
   it("keeps warnings readable without a live MCP capability", () => {
-    for (const text of [
-      "tool-gate policy diagnostics: bad config",
-      "MCP servers need attention:\n  docs: needs sign-in",
-    ]) {
+    for (const text of ["tool-gate policy diagnostics: bad config"]) {
       const item: TranscriptItem = {
         id: "n",
         sessionId: "s",
