@@ -65,6 +65,7 @@ import {
   sessionNames,
   sessionPlace,
   sessionStatus,
+  shortTitle,
   statusBucket,
   summarizeWork,
   TERMINAL_COMMANDS,
@@ -351,14 +352,15 @@ describe("session navigator", () => {
     };
     const data = { ...input, sessions };
     const names = sessionNames(data);
+    // The newest session in a checkout keeps the plain name; older ones take a short suffix.
     expect(names.get("saved")).toEqual({
-      primary: "#2 Repair startup",
-      context: "Beta · feat/w1",
-      header: "#2 Repair startup — Beta · feat/w1",
+      primary: "Beta · feat/w1",
+      context: null,
+      header: "Beta · feat/w1",
     });
-    expect(names.get("asleep")?.primary).toBe("#1 repair startup");
-    expect(names.get("blank")?.primary).toBe("Session #1");
-    expect(names.get("redundant")?.primary).toBe("Session #2");
+    expect(names.get("asleep")?.primary).toBe("Beta · feat/w1 · repair startup");
+    expect(names.get("blank")?.primary).toBe("Beta · feat/w1 · #1");
+    expect(names.get("redundant")?.primary).toBe("Beta · feat/w1 · #2");
     expect(names.get("archived")?.header).toBe("Beta · feat/w1");
     expect(names.get("child")?.header).toBe("Session child");
     expect(names.get("desk")?.header).toBe("Session desk");
@@ -380,6 +382,25 @@ describe("session navigator", () => {
     expect(sessionNames(withoutPeers).get("saved")?.header).toBe("Beta · feat/w1");
   });
 
+  it("tells older sessions in a checkout apart with a short suffix", () => {
+    const spot = { workspaceId: "w1" };
+    const sessions = {
+      newest: session("newest", { ...spot, title: "Anything at all", createdAt: "2026-11-03" }),
+      status: session("status", {
+        ...spot,
+        title: "Npm trust for pifi and pifi-client not set; awaiting your browser steps",
+        createdAt: "2026-11-02",
+      }),
+      short: session("short", { ...spot, title: "Fix login", createdAt: "2026-11-01" }),
+    };
+    const names = sessionNames({ ...input, sessions });
+    expect(names.get("newest")?.header).toBe("Beta · feat/w1");
+    expect(names.get("status")?.header).toBe("Beta · feat/w1 · Npm trust for pifi…");
+    expect(names.get("short")?.header).toBe("Beta · feat/w1 · Fix login");
+    expect(shortTitle("Supercalifragilisticexpialidocious words")).toBe("Supercalifragilistic…");
+    expect(shortTitle("Review: the plan")).toBe("Review");
+  });
+
   it("sorts by display name, not the saved title, and retains activity order", () => {
     const sessions = {
       z: session("z", { title: "Same", workspaceId: "w1", lastActivityAt: "2026-01-01" }),
@@ -389,9 +410,9 @@ describe("session navigator", () => {
     const data = { ...input, sessions, attention: {} };
     for (const groupBy of ["none", "project", "host", "status"] as const) {
       expect(ids(buildSessionList(data, { ...base, groupBy, sort: "name" }))).toEqual([
-        "a",
         "z",
         "b",
+        "a",
       ]);
       expect(ids(buildSessionList(data, { ...base, groupBy, sort: "activity" }))).toEqual([
         "b",

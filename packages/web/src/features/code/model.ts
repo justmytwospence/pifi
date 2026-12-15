@@ -434,6 +434,21 @@ function directoryName(path: string): string | undefined {
   return trimmed ? lastSegment(trimmed) : undefined;
 }
 
+/** Longest suffix that tells sessions in one checkout apart. */
+const SHORT_TITLE_CHARS = 20;
+
+/** A saved title cut to its first clause and about 20 characters, at a word boundary. */
+export function shortTitle(title: string): string {
+  const clause = title
+    .trim()
+    .split(/\s*(?:[.;:!?]\s|[—–(]|\s-\s)/)[0]!
+    .trim();
+  if (clause.length <= SHORT_TITLE_CHARS) return clause;
+  const cut = clause.slice(0, SHORT_TITLE_CHARS + 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 8 ? cut.slice(0, space) : cut.slice(0, SHORT_TITLE_CHARS)).replace(/[\s,]+$/, "")}…`;
+}
+
 /** Use the whole synced inventory so filters never change a session's name. */
 export function sessionNames({
   sessions,
@@ -468,36 +483,36 @@ export function sessionNames({
   }
   const normalize = (value: string) => value.trim().toLowerCase();
   for (const { place, sessions: peers } of places.values()) {
-    if (peers.length === 1) {
-      names.set(peers[0]!.id, displayName(place));
-      continue;
-    }
+    // Newest first: the session started last in a checkout keeps its plain name, and only the
+    // older ones there take a short suffix, so the usual one-session-per-checkout case (and the
+    // session just started) always reads as just the project and branch.
+    peers.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    const [newest, ...older] = peers;
+    names.set(newest!.id, displayName(place));
     const placeKey = normalize(place);
-    const byTitle = new Map<string, Session[]>();
-    for (const peer of peers) {
-      const title = normalize(peer.title);
-      const key = title === placeKey ? "" : title;
-      const matches = byTitle.get(key);
+    const byLabel = new Map<string, Session[]>();
+    for (const peer of older) {
+      const title = normalize(peer.title) === placeKey ? "" : shortTitle(peer.title);
+      const matches = byLabel.get(normalize(title));
       if (matches) matches.push(peer);
-      else byTitle.set(key, [peer]);
+      else byLabel.set(normalize(title), [peer]);
     }
-    const used = new Set(byTitle.keys());
-    for (const [title, matches] of byTitle) {
-      if (title && matches.length === 1) {
-        const [peer] = matches;
-        names.set(peer!.id, displayName(peer!.title.trim(), place));
+    const used = new Set([...byLabel.keys()].filter(Boolean));
+    for (const [label, matches] of byLabel) {
+      if (label && matches.length === 1) {
+        names.set(matches[0]!.id, displayName(`${place} · ${shortTitle(matches[0]!.title)}`));
         continue;
       }
       matches.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
       let n = 0;
       for (const peer of matches) {
-        let primary: string;
+        let suffix: string;
         do {
           n++;
-          primary = title ? `#${n} ${peer.title.trim()}` : `Session #${n}`;
-        } while (used.has(normalize(primary)));
-        used.add(normalize(primary));
-        names.set(peer.id, displayName(primary, place));
+          suffix = label ? `${shortTitle(peer.title)} #${n}` : `#${n}`;
+        } while (used.has(normalize(suffix)));
+        used.add(normalize(suffix));
+        names.set(peer.id, displayName(`${place} · ${suffix}`));
       }
     }
   }

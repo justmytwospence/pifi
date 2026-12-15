@@ -386,15 +386,19 @@ test.describe("Sessions navigator header", () => {
     });
     await page.reload();
     // Comfortable density can add a terminal-only details line; compare like-for-like rows.
-    const row = nav.getByTestId("session-row").filter({ hasText: title });
-    const sibling = nav.getByTestId("session-row").filter({ hasText: `Extra ${branch}` });
-    await expect(row.getByTestId("session-title")).toHaveText(title);
-    await expect(row).toContainText(place);
-    await expect(sibling.getByTestId("session-title")).toHaveText(`Extra ${branch}`);
-    if (!phone)
-      await expect(
-        page.getByRole("heading", { name: `${title} — ${place}`, exact: true }),
-      ).toBeVisible();
+    // The newest session keeps the plain name; the older one takes its title's first words.
+    const older = `${place} · A long primary…`;
+    const titled = (text: string) =>
+      nav.getByTestId("session-row").filter({
+        has: page.getByTestId("session-title").filter({
+          hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+        }),
+      });
+    const row = titled(older);
+    const sibling = titled(place);
+    await expect(row.getByTestId("session-title")).toHaveAttribute("title", new RegExp(title));
+    await expect(sibling.getByTestId("session-title")).toHaveText(place);
+    if (!phone) await expect(page.getByRole("heading", { name: older, exact: true })).toBeVisible();
     await expect(row.getByTestId("row-annotations")).toHaveCount(0);
     expect(await row.evaluate((el) => el.querySelector("button") === null)).toBe(true);
     if (phone) await nav.getByTestId("toggle-search").tap();
