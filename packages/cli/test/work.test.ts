@@ -248,6 +248,24 @@ describe("automation items", () => {
     expect(ctx.lines).toEqual(["Occurrence occ_2: checking for work"]);
   });
 
+  it("says a coordinated automation's batch start was requested, without claiming starts", async () => {
+    const { fetch } = stubFetch({
+      "POST /api/automations/aut_1/run": () => ({
+        status: 201,
+        body: {
+          occurrence: { id: "occ_3", state: "fired", reason: "Batch start requested" },
+          task: null,
+        },
+      }),
+    });
+    const ctx = testCtx(fetch);
+    await automationsRun(ctx, "aut_1", conn);
+    expect(ctx.lines).toEqual([
+      "Occurrence occ_3: batch start requested. What is queued now may start outside scheduled hours for up to four hours; limits and approvals still apply.",
+    ]);
+    expect(ctx.lines[0]).not.toMatch(/started/);
+  });
+
   it("prints activity", async () => {
     const { fetch, calls } = stubFetch({
       "GET /api/automations/activity": () => ({

@@ -245,6 +245,13 @@ export async function automationsRun(
     return;
   }
   const o = res.occurrence;
+  // A coordinated automation's queue may start outside its hours for a while; limits still apply.
+  if (!res.task && o.state === "fired" && o.reason === "Batch start requested") {
+    ctx.out(
+      `Occurrence ${o.id}: batch start requested. What is queued now may start outside scheduled hours for up to four hours; limits and approvals still apply.`,
+    );
+    return;
+  }
   if (!res.task && o.state === "fired") {
     ctx.out(`Occurrence ${o.id}: checking for work`);
     return;
