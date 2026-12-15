@@ -47,6 +47,13 @@ function drag(el: HTMLElement, type: "touch" | "mouse", from: number, to: number
 afterEach(cleanup);
 
 describe("SwipeRow", () => {
+  it("is transparent at rest and opaque only while its actions show", () => {
+    const { fg } = setup();
+    expect(fg.className).not.toMatch(/\bbg-/);
+    drag(fg, "touch", 250, 140);
+    expect(fg.className).toMatch(/\bbg-bg\b/);
+  });
+
   it("leaves both trailing buttons open after a short swipe", () => {
     const { fg, onAction } = setup();
     drag(fg, "touch", 250, 140);

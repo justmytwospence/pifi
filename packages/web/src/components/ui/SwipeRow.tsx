@@ -249,7 +249,13 @@ export function SwipeRow({
       )}
       <div
         ref={fg}
-        className={cn("relative touch-pan-y rounded-[inherit] bg-surface", contentClassName)}
+        // Opaque only while the actions show, and in the page's own background: at rest the row
+        // is transparent, so it reads like any other row instead of a raised tile.
+        className={cn(
+          "relative touch-pan-y rounded-[inherit]",
+          offset !== 0 && "bg-bg",
+          contentClassName,
+        )}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
