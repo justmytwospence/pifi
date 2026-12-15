@@ -24,4 +24,11 @@ describe("tracker tone and icon", () => {
     expect(trackerIconFor(undefined)).toBeNull();
     expect(TRACKER_TONE.neutral).toBe("");
   });
+  it("keeps a toned chip outlined like its neighbours", () => {
+    for (const [tone, classes] of Object.entries(TRACKER_TONE)) {
+      if (tone === "neutral") continue;
+      expect(classes).not.toContain("border-transparent");
+      expect(classes).toContain(`border-${tone}/30`);
+    }
+  });
 });

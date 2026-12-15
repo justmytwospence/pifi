@@ -145,14 +145,20 @@ export function trackerIconFor(icon?: TrackerIcon): LucideIcon | null {
   return icon ? TRACKER_ICON[icon] : null;
 }
 
-/** Soft fill and coloured text; `neutral` and absent keep the default chip. */
+/**
+ * Soft fill, coloured text and a border in the tone; `neutral` and absent keep the default chip.
+ * The border stays: where a theme's soft fill is close to the page, a toned chip would otherwise
+ * lose its outline and read as bare text beside its outlined neighbours.
+ */
 export const TRACKER_TONE: Record<TrackerTone, string> = {
   neutral: "",
-  accent: "border-transparent bg-accent-soft text-accent hover:bg-accent-soft",
-  info: "border-transparent bg-info-soft text-info hover:bg-info-soft",
-  success: "border-transparent bg-success-soft text-success hover:bg-success-soft",
-  warning: "border-transparent bg-warning-soft text-warning hover:bg-warning-soft",
-  danger: "border-transparent bg-danger-soft text-danger hover:bg-danger-soft",
+  accent: "border-accent/30 bg-accent-soft text-accent hover:border-accent/50 hover:bg-accent-soft",
+  info: "border-info/30 bg-info-soft text-info hover:border-info/50 hover:bg-info-soft",
+  success:
+    "border-success/30 bg-success-soft text-success hover:border-success/50 hover:bg-success-soft",
+  warning:
+    "border-warning/30 bg-warning-soft text-warning hover:border-warning/50 hover:bg-warning-soft",
+  danger: "border-danger/30 bg-danger-soft text-danger hover:border-danger/50 hover:bg-danger-soft",
 };
 
 /** The class that lets a toned chip's title take the tone's colour. */
