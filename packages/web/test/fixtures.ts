@@ -1,6 +1,9 @@
 import type {
   AssessmentReview,
   AttentionItem,
+  AutomationBatch,
+  AutomationBatchGroup,
+  AutomationBatchSummary,
   AutomationItem,
   EventEnvelope,
   EventType,
@@ -223,4 +226,78 @@ export function snapshot(patch: Partial<SyncState> = {}): SyncState {
 let nextSeq = 1;
 export function ev<T extends EventType>(type: T, data: unknown, seq = nextSeq++): EventEnvelope {
   return { seq, id: `evt_${seq}`, type, at: T0, data };
+}
+
+/** A batch summary of automation `aut_1` in project `prj_1`: planning 2 issues, nothing started. */
+export function batchSummary(
+  id: string,
+  patch: Partial<AutomationBatchSummary> = {},
+): AutomationBatchSummary {
+  return {
+    id,
+    automationId: "aut_1",
+    projectId: "prj_1",
+    automationName: "Weekday work",
+    projectName: "Acme web",
+    startedAt: "2026-12-15T09:34:00.000Z",
+    updatedAt: "2026-12-15T09:40:00.000Z",
+    phase: "waiting",
+    issueCount: 2,
+    changeCount: 2,
+    assessedCount: 0,
+    queuedCount: 2,
+    runningCount: 0,
+    sessionCount: 0,
+    workspaceCount: 0,
+    memberIds: [],
+    taskIds: [],
+    sessionIds: [],
+    decisionIds: [],
+    ...patch,
+  };
+}
+
+/** One proposed change of a batch: issue `number` alone, carried by `item` (null: no longer there). */
+export function batchGroup(
+  id: string,
+  number: number,
+  patch: Partial<AutomationBatchGroup> = {},
+): AutomationBatchGroup {
+  return {
+    id,
+    issues: [
+      {
+        nodeId: `I_${number}`,
+        repository: "acme/web",
+        number,
+        title: `Issue ${number}`,
+        url: `https://github.com/acme/web/issues/${number}`,
+      },
+    ],
+    title: `Change for ${number}`,
+    reason: `Why ${number} stands alone`,
+    after: [],
+    item: automationItem(id, { key: `issue:${number}`, title: `Issue ${number}` }),
+    workspaceId: null,
+    assessed: false,
+    ...patch,
+  };
+}
+
+/** A batch in full: its summary, the planner's overview and its changes. */
+export function batchDetail(
+  id: string,
+  groups: AutomationBatchGroup[],
+  patch: Partial<AutomationBatch> = {},
+): AutomationBatch {
+  return {
+    ...batchSummary(id, {
+      issueCount: groups.reduce((n, g) => n + g.issues.length, 0),
+      changeCount: groups.length,
+      memberIds: groups.flatMap((g) => (g.item ? [g.item.id] : [])),
+    }),
+    summary: "",
+    groups,
+    ...patch,
+  };
 }

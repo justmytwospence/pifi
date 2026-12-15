@@ -10,9 +10,11 @@ import {
   annotateAttention,
   attachDecisions,
   groupAttention,
+  inboxRows,
   openAttentionCount,
 } from "../src/features/attention/logic";
 import { familyPills } from "../src/features/families/attentionFamily";
+import { batchSummary } from "./fixtures";
 
 const ses = (id: string, over: Record<string, unknown> = {}) =>
   ({
@@ -281,5 +283,41 @@ describe("familyPills", () => {
       ),
     );
     expect(pills.childNeedsInput).toBeNull();
+  });
+});
+
+describe("inbox rows keep the family order", () => {
+  const decision = (id: string, sessionId: string | null) =>
+    ({ id, sessionId, requester: { kind: "some_tool", id }, title: id }) as DecisionRequest;
+  const sessions = byId(ses("boss"), ses("k1", startedBy("boss")), ses("k2", startedBy("boss")));
+  const batch = batchSummary("wki_1", { sessionIds: ["k1", "k2"] });
+
+  it("lets a batch row lead where its awaited request sits, and keeps each child's starter", () => {
+    const annotated = annotateAttention(
+      [item("plain", "solo"), item("a", "k1"), item("b", "k2"), item("last", "solo")],
+      sessions,
+      fam(wait("k2", "boss")),
+    );
+    const inbox = inboxRows(annotated, [], {}, [batch], "open");
+    // What another session waits on is first in its group: the batch row is there.
+    expect(inbox.groups.needs_input.map((r) => r.key)).toEqual(["batch:wki_1", "plain", "last"]);
+    const row = inbox.ordered[0]!;
+    if (row.kind !== "batch") throw new Error("expected a batch row");
+    expect(row.children.map((c) => c.key)).toEqual(["b", "a"]);
+    expect(row.children[0]).toMatchObject({ item: { awaited: true, starter: { id: "boss" } } });
+  });
+
+  it("counts the way the nav badge does", () => {
+    const items = [item("a", "k1"), item("b", "k2"), item("solo", "solo")];
+    const open = [decision("d1", "k1"), decision("free", null)];
+    const now = Date.parse("2026-11-02T10:00:00.000Z");
+    const count = openAttentionCount(items, open, now, {}, [batch]);
+    expect(count).toBe(
+      inboxRows(annotateAttention(items, sessions, fam()), open, {}, [batch], "open", now).count,
+    );
+    // One batch row for its two sessions, the solo item and the loose decision.
+    expect(count).toBe(3);
+    // The same list without batches is the plain count.
+    expect(openAttentionCount(items, open, now)).toBe(4);
   });
 });

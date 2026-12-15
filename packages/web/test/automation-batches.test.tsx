@@ -1,0 +1,687 @@
+// @vitest-environment happy-dom
+import type {
+  AutomationBatch,
+  AutomationBatchGroup,
+  AutomationBatchSummary,
+  DecisionRequest,
+} from "@pifi/protocol";
+import { ITEM_LABEL } from "@pifi/protocol";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BatchesView, BatchView } from "../src/features/automations/Batches";
+import {
+  refreshBatches,
+  resetBatches,
+  useBatch,
+  useBatches,
+} from "../src/features/automations/useBatches";
+import { resetDecisions } from "../src/features/decisions/useDecisions";
+import { useSyncStore } from "../src/sync/store";
+import {
+  attention,
+  automationItem,
+  batchDetail,
+  batchGroup,
+  batchSummary,
+  session,
+  task,
+} from "./fixtures";
+
+/* Synthetic batches only: no real issue titles or bodies. */
+
+const iso = "2026-12-15T10:00:00.000Z";
+const START = "2026-12-15T09:34:00.000Z";
+const startLabel = (i: string) =>
+  new Date(i).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+const fetcher = vi.fn<typeof fetch>();
+let list: AutomationBatchSummary[] = [];
+let details: Record<string, AutomationBatch> = {};
+/** Status the batch endpoints answer with instead of data, for the list and for one batch. */
+let listFails: number | null = null;
+let detailFails: number | null = null;
+let openDecisions: DecisionRequest[] = [];
+
+const failure = (status: number) =>
+  Response.json({ error: { code: "internal", message: "Boom" } }, { status });
+
+beforeEach(() => {
+  list = [];
+  details = {};
+  listFails = null;
+  detailFails = null;
+  openDecisions = [];
+  fetcher.mockReset();
+  vi.stubGlobal("fetch", fetcher);
+  fetcher.mockImplementation(async (url) => {
+    const u = String(url);
+    if (u.includes("/api/session-families")) return Response.json({ waits: [], outcomes: [] });
+    const one = u.match(/\/api\/automations\/batches\/([^/?]+)/);
+    if (one) {
+      if (detailFails) return failure(detailFails);
+      const batch = details[decodeURIComponent(one[1]!)];
+      return batch
+        ? Response.json({ batch })
+        : Response.json({ error: { code: "not_found", message: "no" } }, { status: 404 });
+    }
+    if (u.includes("/api/automations/batches")) {
+      return listFails ? failure(listFails) : Response.json({ batches: list });
+    }
+    if (u.includes("/api/decisions")) return Response.json({ decisions: openDecisions });
+    if (u.includes("/answer")) return Response.json({ ...openDecisions[0], state: "answered" });
+    if (u.includes("/assessment")) return Response.json({ assessment: null });
+    if (/\/api\/automations\/[^/]+\/items/.test(u)) return Response.json([]);
+    return Response.json({});
+  });
+});
+afterEach(() => {
+  cleanup();
+  resetBatches();
+  resetDecisions();
+  useSyncStore.getState().reset();
+  vi.unstubAllGlobals();
+});
+
+function Where() {
+  const l = useLocation();
+  return <output data-testid="where">{l.pathname + l.search}</output>;
+}
+
+function mount(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/automations/batches" element={<BatchesView />} />
+        <Route path="/automations/batches/:seedId" element={<BatchView />} />
+        <Route path="*" element={<Where />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** The observed shape: nine issues, nine separate changes, one assessed, eight queued. */
+function nineChanges(patch: Partial<AutomationBatch> = {}) {
+  const groups: AutomationBatchGroup[] = Array.from({ length: 9 }, (_, i) => {
+    const id = `wki_${i + 1}`;
+    const number = 101 + i;
+    return batchGroup(id, number, {
+      title: `Change ${number}`,
+      reason: `Reason ${number}`,
+      item:
+        i === 0
+          ? automationItem(id, {
+              state: "prepared",
+              stage: "assess",
+              reached: "plan",
+              taskId: "tsk_1",
+              sessionId: "ses_1",
+              branch: "feature/change-101",
+            })
+          : automationItem(id, {
+              waitReason: { code: "outside_hours", message: "Starts Wed 04:00" },
+            }),
+      workspaceId: i === 0 ? "wsp_1" : null,
+      assessed: i === 0,
+    });
+  });
+  const batch = batchDetail("wki_1", groups, {
+    startedAt: START,
+    phase: "waiting",
+    assessedCount: 1,
+    queuedCount: 8,
+    runningCount: 0,
+    sessionCount: 1,
+    workspaceCount: 1,
+    memberIds: groups.map((g) => g.id),
+    taskIds: ["tsk_1"],
+    sessionIds: ["ses_1"],
+    ...patch,
+  });
+  list = [batch];
+  details = { wki_1: batch };
+  return batch;
+}
+
+describe("the Batches list", () => {
+  it("lists working batches above finished ones, newest first, with discarded ones folded", async () => {
+    list = [
+      batchSummary("b_old", { startedAt: "2026-12-10T09:00:00.000Z", phase: "finished" }),
+      batchSummary("b_new", { startedAt: "2026-12-14T09:00:00.000Z", phase: "finished" }),
+      batchSummary("b_live", {
+        startedAt: "2026-12-01T09:00:00.000Z",
+        phase: "active",
+        issueCount: 3,
+        changeCount: 2,
+        assessedCount: 1,
+        queuedCount: 1,
+        runningCount: 1,
+        sessionCount: 1,
+        workspaceCount: 1,
+      }),
+      batchSummary("b_plan", {
+        startedAt: "2026-12-16T09:00:00.000Z",
+        phase: "planning",
+        issueCount: 4,
+        changeCount: 0,
+        queuedCount: 0,
+      }),
+      batchSummary("b_gone", { startedAt: "2026-12-12T09:00:00.000Z", phase: "discarded" }),
+    ];
+    mount("/automations/batches");
+    await screen.findAllByTestId("batch-link");
+    const open = within(screen.getByRole("region", { name: "Open batches" })).getAllByTestId(
+      "batch-link",
+    );
+    expect(open.map((l) => l.getAttribute("href"))).toEqual([
+      "/automations/batches/b_plan",
+      "/automations/batches/b_live",
+    ]);
+    // Named by automation and start, with counts: never an issue title or a poll date.
+    expect(open[0]!.textContent).toContain(
+      `Weekday work · ${startLabel("2026-12-16T09:00:00.000Z")}`,
+    );
+    expect(open[0]!.textContent).toContain("Planning 4 issues");
+    expect(open[0]!.textContent).not.toContain("proposed change");
+    expect(open[1]!.textContent).toContain(
+      "3 issues · 2 proposed changes · 1 assessed · 1 working · 1 queued",
+    );
+    expect(open[1]!.textContent).toContain("1 session · 1 worktree");
+    const finished = within(screen.getByRole("region", { name: "Finished batches" }));
+    expect(finished.getAllByTestId("batch-link").map((l) => l.getAttribute("href"))).toEqual([
+      "/automations/batches/b_new",
+      "/automations/batches/b_old",
+    ]);
+    const discarded = screen.getByTestId("batches-discarded") as HTMLDetailsElement;
+    expect(discarded.open).toBe(false);
+    expect(within(discarded).getByTestId("batch-link").getAttribute("href")).toBe(
+      "/automations/batches/b_gone",
+    );
+  });
+
+  it("filters by the automation in the link and can show all", async () => {
+    list = [
+      batchSummary("b_1", { automationId: "aut_1", automationName: "Weekday work" }),
+      batchSummary("b_2", { automationId: "aut_2", automationName: "Nightly cleanup" }),
+    ];
+    mount("/automations/batches?automationId=aut_2");
+    await screen.findAllByTestId("batch-link");
+    expect(screen.getAllByTestId("batch-link").map((l) => l.getAttribute("href"))).toEqual([
+      "/automations/batches/b_2",
+    ]);
+    expect(screen.getByTestId("batches-filter").textContent).toContain("Showing Nightly cleanup");
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    await waitFor(() => expect(screen.getAllByTestId("batch-link")).toHaveLength(2));
+  });
+
+  it("says when there are none, and when the read fails, and lets you retry", async () => {
+    mount("/automations/batches");
+    expect(await screen.findByText("No batches yet")).toBeTruthy();
+    cleanup();
+    resetBatches();
+    listFails = 500;
+    mount("/automations/batches");
+    expect(await screen.findByText("Could not load batches")).toBeTruthy();
+    listFails = null;
+    list = [batchSummary("b_1")];
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect((await screen.findAllByTestId("batch-link")).length).toBe(1);
+  });
+
+  it("explains an older coordinator that has no batches", async () => {
+    listFails = 404;
+    mount("/automations/batches");
+    expect(await screen.findByText(/does not list batches/)).toBeTruthy();
+    expect(screen.queryByText("Could not load batches")).toBeNull();
+  });
+});
+
+describe("one batch", () => {
+  it("shows the nine-change case: header, why, and every reason in compact sections", async () => {
+    nineChanges();
+    useSyncStore.setState({
+      automations: { aut_1: { id: "aut_1", name: "Weekday work", enabled: true } } as never,
+    });
+    mount("/automations/batches/wki_1");
+    const overview = await screen.findByTestId("batch-overview");
+    expect(screen.getByTestId("batch-title").textContent).toBe(
+      `Weekday work · ${startLabel(START)}`,
+    );
+    expect(screen.getByTestId("batch-header-counts").textContent).toBe(
+      "9 issues · 9 proposed changes · 1 assessed · 8 queued",
+    );
+    expect(screen.getByTestId("batch-header-sessions").textContent).toBe("1 session · 1 worktree");
+    // A back link and a named link to the automation.
+    expect(screen.getByRole("link", { name: "Batches" }).getAttribute("href")).toBe(
+      "/automations/batches",
+    );
+    expect(screen.getByTestId("batch-automation-link").textContent).toBe("Weekday work");
+    expect(screen.getByTestId("batch-automation-link").getAttribute("href")).toBe(
+      "/automations/aut_1",
+    );
+    // Nothing is said about pull requests, and an all-singleton plan says so.
+    expect(overview.textContent).not.toMatch(/pull request|PRs?\b(?! #)/);
+    await within(overview).findByTestId("batch-why");
+    expect(within(overview).getByTestId("batch-why").textContent).toContain(
+      "The planner kept these issues separate.",
+    );
+
+    const sections = [...overview.querySelectorAll("section[data-testid^='batch-section-']")].map(
+      (s) => [
+        s.getAttribute("data-testid"),
+        within(s as HTMLElement).getAllByTestId("batch-group").length,
+      ],
+    );
+    expect(sections).toEqual([
+      ["batch-section-needs", 1],
+      ["batch-section-waiting", 8],
+    ]);
+    // Planner order inside the section, each with its issue, title, reason and real state.
+    const waiting = within(screen.getByTestId("batch-section-waiting")).getAllByTestId(
+      "batch-group",
+    );
+    expect(waiting.map((g) => g.id)).toEqual(
+      Array.from({ length: 8 }, (_, i) => `batch-group-wki_${i + 2}`),
+    );
+    expect(waiting[0]!.textContent).toContain("#102: Change 102");
+    expect(within(waiting[0]!).getByTestId("batch-group-reason").textContent).toBe("Reason 102");
+    expect(waiting[0]!.textContent).toContain("Not started");
+    expect(waiting[0]!.textContent).toContain("Starts Wed 04:00");
+    // Unstarted work offers no session, task or review link.
+    expect(within(waiting[0]!).queryByRole("link", { name: /session|Task|Review/ })).toBeNull();
+    // The one started change: its state, a session, the task, and a plain-text branch.
+    const first = within(screen.getByTestId("batch-section-needs")).getByTestId("batch-group");
+    expect(first.textContent).toContain(ITEM_LABEL.prepared);
+    expect(within(first).getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
+      "/code/ses_1",
+    );
+    expect(within(first).getByRole("link", { name: "Task" }).getAttribute("href")).toBe(
+      "/tasks/tsk_1",
+    );
+    expect(within(first).queryByRole("link", { name: "Review changes" })).toBeNull();
+    const branch = within(first).getByText("feature/change-101");
+    expect(branch.tagName).toBe("SPAN");
+    // An issue number links to its issue.
+    expect(within(first).getByRole("link", { name: "#101" }).getAttribute("href")).toBe(
+      "https://github.com/acme/web/issues/101",
+    );
+  });
+
+  it("shows predecessors, a real pull request, a local review link, and holds", async () => {
+    const groups = [
+      batchGroup("wki_1", 101, {
+        item: automationItem("wki_1", {
+          state: "pr_open",
+          reached: "pr",
+          taskId: "tsk_1",
+          sessionId: "ses_1",
+          branch: "feature/one",
+          pullRequest: { number: 7, url: "https://github.com/acme/web/pull/7", draft: false },
+        }),
+      }),
+      batchGroup("wki_2", 102, {
+        after: ["wki_1"],
+        item: automationItem("wki_2", {
+          hold: { code: "backlog", message: "Waiting for you to start it" },
+        }),
+      }),
+      batchGroup("wki_3", 103, { after: ["wki_2", "wki_gone"], item: null }),
+      batchGroup("wki_4", 104, {
+        item: automationItem("wki_4", {
+          state: "committed",
+          reached: "commit",
+          taskId: "tsk_4",
+          sessionId: "ses_4",
+          branch: "feature/four",
+        }),
+      }),
+      batchGroup("wki_5", 105, {
+        item: automationItem("wki_5", { state: "merged", reached: "pr", taskId: "tsk_5" }),
+      }),
+    ];
+    const batch = batchDetail("wki_1", groups, {
+      phase: "active",
+      summary: "The first two share a data model; the rest are separate.",
+    });
+    list = [batch];
+    details = { wki_1: batch };
+    mount("/automations/batches/wki_1");
+    await screen.findByTestId("batch-why");
+    expect(screen.getByTestId("batch-why").textContent).toContain("share a data model");
+    // Not all singletons? They are, but a stated summary does not replace nothing: both show.
+    const sectionIds = [...document.querySelectorAll("section[data-testid^='batch-section-']")].map(
+      (s) => s.getAttribute("data-testid"),
+    );
+    expect(sectionIds).toEqual([
+      "batch-section-needs",
+      "batch-section-waiting",
+      "batch-section-finished",
+    ]);
+    const group = (id: string) => document.getElementById(`batch-group-${id}`)!;
+    // A real PR links out; the branch is then not repeated as text.
+    expect(within(group("wki_1")).getByRole("link", { name: "PR #7" }).getAttribute("href")).toBe(
+      "https://github.com/acme/web/pull/7",
+    );
+    expect(within(group("wki_1")).queryByText("feature/one")).toBeNull();
+    // Local review for work that reached a commit, with a branch but no PR as plain text.
+    expect(
+      within(group("wki_4")).getByRole("link", { name: "Review changes" }).getAttribute("href"),
+    ).toBe("/code/ses_4?tab=changes");
+    expect(within(group("wki_4")).getByText("feature/four").tagName).toBe("SPAN");
+    // Predecessors, by their issue numbers; one that is gone is not invented.
+    expect(within(group("wki_2")).getByTestId("batch-group-after").textContent).toBe("After #101");
+    expect(within(group("wki_3")).getByTestId("batch-group-after").textContent).toBe("After #102");
+    expect(group("wki_2").textContent).toContain("Waiting for you to start it");
+    // A change that is no longer there is named so and offers nothing.
+    expect(group("wki_3").textContent).toContain("No longer in this batch");
+    expect(within(group("wki_3")).queryByRole("link", { name: /session|Task/ })).toBeNull();
+    expect(within(group("wki_5")).getByRole("link", { name: "Task" })).toBeTruthy();
+  });
+
+  it("says Planning before any change is proposed", async () => {
+    const batch = batchDetail("wki_1", [], {
+      phase: "planning",
+      issueCount: 9,
+      changeCount: 0,
+      queuedCount: 0,
+    });
+    list = [batch];
+    details = { wki_1: batch };
+    mount("/automations/batches/wki_1");
+    expect((await screen.findByTestId("batch-header-counts")).textContent).toBe(
+      "Planning 9 issues",
+    );
+    expect(await screen.findByTestId("batch-no-changes")).toBeTruthy();
+    expect(screen.queryByTestId("batch-header-sessions")).toBeNull();
+  });
+
+  it("shows a turned-off automation instead of a stale start time", async () => {
+    nineChanges();
+    useSyncStore.setState({
+      automations: { aut_1: { id: "aut_1", name: "Weekday work", enabled: false } } as never,
+    });
+    mount("/automations/batches/wki_1");
+    const waiting = await screen.findByTestId("batch-section-waiting");
+    expect(screen.getByTestId("batch-disabled").textContent).toContain("The automation is off");
+    expect(waiting.textContent).not.toContain("Starts Wed 04:00");
+    expect(
+      within(waiting).getAllByText(/The automation is off, so this will not start/),
+    ).toHaveLength(8);
+  });
+
+  it("keeps a discarded plan read-only, with no links to deleted work", async () => {
+    const groups = [
+      batchGroup("wki_1", 101, {
+        item: automationItem("wki_1", {
+          state: "rejected",
+          taskId: "tsk_gone",
+          sessionId: "ses_gone",
+        }),
+      }),
+      batchGroup("wki_2", 102, { item: null }),
+    ];
+    const batch = batchDetail("wki_1", groups, {
+      phase: "discarded",
+      queuedCount: 0,
+    });
+    list = [batch];
+    details = { wki_1: batch };
+    mount("/automations/batches/wki_1");
+    await screen.findByTestId("batch-discarded");
+    const overview = screen.getByTestId("batch-overview");
+    expect(overview.dataset.phase).toBe("discarded");
+    expect(within(overview).queryByRole("link", { name: /session|Task|Review/i })).toBeNull();
+    expect(within(overview).queryByRole("button")).toBeNull();
+    expect(within(overview).getAllByText("Discarded").length).toBeGreaterThan(1);
+  });
+
+  it("shows loading, an error with Retry, a missing batch and an older coordinator", async () => {
+    // Loading: the detail has not answered yet.
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const inner = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (String(url).includes("/batches/wki_1")) await gate;
+      return inner(url, init);
+    });
+    nineChanges();
+    mount("/automations/batches/wki_1");
+    expect(await screen.findByLabelText(`Batch: Weekday work · ${startLabel(START)}`)).toBeTruthy();
+    expect(screen.getByText("Loading the plan…")).toBeTruthy();
+    await act(async () => release?.());
+    await screen.findByTestId("batch-section-waiting");
+
+    // Error: the header from the list stays, the plan retries.
+    cleanup();
+    resetBatches();
+    fetcher.mockImplementation(inner);
+    detailFails = 500;
+    mount("/automations/batches/wki_1");
+    expect(await screen.findByText("Could not load the plan")).toBeTruthy();
+    expect(screen.getByTestId("batch-header-counts")).toBeTruthy();
+    detailFails = null;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByTestId("batch-section-waiting");
+
+    // Unknown seed.
+    cleanup();
+    resetBatches();
+    list = [];
+    details = {};
+    mount("/automations/batches/wki_nope");
+    expect(await screen.findByText("Batch not found")).toBeTruthy();
+
+    // An older coordinator: only the list's summary, said plainly.
+    cleanup();
+    resetBatches();
+    nineChanges();
+    detailFails = 501;
+    mount("/automations/batches/wki_1");
+    expect(await screen.findByTestId("batch-unavailable")).toBeTruthy();
+    expect(screen.getByTestId("batch-header-counts")).toBeTruthy();
+  });
+
+  it("reads the same on a phone: wrapping text, no horizontal layout", async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    try {
+      nineChanges();
+      mount("/automations/batches/wki_1");
+      const overview = await screen.findByTestId("batch-overview");
+      await screen.findByTestId("batch-section-waiting");
+      expect(screen.getByTestId("batch-title").className).toContain("break-words");
+      for (const g of within(overview).getAllByTestId("batch-group")) {
+        expect(g.className).toContain("min-w-0");
+        expect(within(g).getByTestId("batch-group-reason").className).toContain("break-words");
+      }
+      // The page shows all of it: a phone's page is not the compact Attention header.
+      expect(screen.queryByTestId("batch-changes-fold")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+    }
+  });
+});
+
+describe("outstanding requests on the batch page", () => {
+  const approval = (): DecisionRequest => ({
+    id: "dcn_gate",
+    requester: { kind: "automation_item", id: "wki_1" },
+    projectId: "prj_1",
+    sessionId: "ses_1",
+    title: "Implement the plan",
+    body: "The plan is ready.",
+    evidence: [],
+    choices: [
+      { id: "continue", kind: "continue", label: "Implement it", description: null },
+      { id: "skip", kind: "skip", label: "Leave it as a plan", description: null },
+    ],
+    state: "open",
+    snoozedUntil: null,
+    answer: null,
+    delivery: { kind: "internal" },
+    createdAt: iso,
+    updatedAt: iso,
+  });
+
+  it("answers a request exactly as Attention does, once and for that request only", async () => {
+    nineChanges({ decisionIds: ["dcn_gate"] });
+    openDecisions = [approval()];
+    useSyncStore.setState({
+      hydrated: true,
+      tasks: {
+        tsk_1: task("tsk_1", {
+          origin: {
+            kind: "automation",
+            automationId: "aut_1",
+            occurrenceId: "occ_1",
+            routine: false,
+            itemId: "wki_1",
+          },
+        }),
+      },
+      sessions: { ses_1: session("ses_1") },
+      attention: {
+        att_1: attention("att_1", {
+          reason: "failed",
+          taskId: "tsk_1",
+          sessionId: "ses_1",
+          summary: "The run failed",
+        }),
+      },
+    });
+    mount("/automations/batches/wki_1");
+    const body = await screen.findByTestId("batch-page-body");
+    const request = await within(body).findByTestId("batch-request");
+    // The one request on this batch's page: the failed run, carrying its decision, shown once.
+    expect(request.dataset.request).toBe("att_1");
+    expect(within(body).queryByText(/of \d+ requests?/)).toBeNull();
+    expect(within(request).getAllByTestId("decision-dcn_gate")).toHaveLength(1);
+    // The overview marks the change the request is about, and shows it selected.
+    const marked = within(body).getAllByRole("button", { name: /its request/ });
+    expect(marked.length).toBeGreaterThan(0);
+    fireEvent.click(within(request).getByTestId("decision-choice-continue"));
+    await waitFor(() =>
+      expect(fetcher.mock.calls.filter(([u]) => String(u).includes("/answer"))).toHaveLength(1),
+    );
+    const [url, init] = fetcher.mock.calls.find(([u]) => String(u).includes("/answer"))!;
+    expect(String(url)).toContain("/api/decisions/dcn_gate/answer");
+    expect(JSON.parse(String(init?.body))).toEqual({ choice: "continue" });
+    // Nothing else was posted: no bulk action across the batch.
+    expect(fetcher.mock.calls.filter(([, i]) => i?.method === "POST")).toHaveLength(1);
+  });
+
+  it("shows only the overview when nothing waits on you", async () => {
+    nineChanges();
+    useSyncStore.setState({ hydrated: true });
+    mount("/automations/batches/wki_1");
+    await screen.findByTestId("batch-section-waiting");
+    expect(screen.queryByTestId("batch-request")).toBeNull();
+    expect(screen.queryByText("Waiting on you")).toBeNull();
+  });
+});
+
+describe("the shared batch cache", () => {
+  const batchCalls = () =>
+    fetcher.mock.calls.filter(([u]) => /\/api\/automations\/batches(\?|$)/.test(String(u)));
+
+  it("makes one request for any number of subscribers and none while nobody needs batches", async () => {
+    list = [batchSummary("b_1")];
+    const off = renderHook(() => useBatches({ enabled: false }));
+    expect(batchCalls()).toHaveLength(0);
+    expect(off.result.current.status).toBe("idle");
+    const a = renderHook(() => useBatches());
+    const b = renderHook(() => useBatches());
+    await waitFor(() => expect(a.result.current.status).toBe("done"));
+    expect(b.result.current.batches.map((x) => x.id)).toEqual(["b_1"]);
+    expect(batchCalls()).toHaveLength(1);
+    // Both read the same list after a refresh.
+    list = [batchSummary("b_1"), batchSummary("b_2")];
+    await act(async () => refreshBatches());
+    expect(a.result.current.batches).toHaveLength(2);
+    expect(b.result.current.batches).toHaveLength(2);
+  });
+
+  it("keeps what was shown when a refresh fails, and ignores an answer from before a reset", async () => {
+    list = [batchSummary("b_1")];
+    const a = renderHook(() => useBatches());
+    await waitFor(() => expect(a.result.current.status).toBe("done"));
+    listFails = 500;
+    await act(async () => refreshBatches());
+    expect(a.result.current.status).toBe("done");
+    expect(a.result.current.batches).toHaveLength(1);
+
+    listFails = null;
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const inner = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (/\/api\/automations\/batches(\?|$)/.test(String(url))) await gate;
+      return inner(url, init);
+    });
+    const slow = refreshBatches();
+    act(() => resetBatches());
+    await act(async () => {
+      release?.();
+      await slow;
+    });
+    expect(a.result.current.batches).toHaveLength(0);
+    expect(a.result.current.status).toBe("idle");
+  });
+
+  it("refreshes when the records that decide a batch change", async () => {
+    list = [batchSummary("b_1")];
+    const { rerender } = renderHook(({ key }) => useBatches({ refreshKey: key }), {
+      initialProps: { key: "a" },
+    });
+    await waitFor(() => expect(batchCalls()).toHaveLength(1));
+    rerender({ key: "a,b" });
+    await waitFor(() => expect(batchCalls()).toHaveLength(2));
+  });
+
+  it("starts a batch's detail from loading, and drops an answer for a batch it left", async () => {
+    nineChanges();
+    const other = batchDetail("wki_9", [batchGroup("wki_9", 9)], { summary: "Other" });
+    details.wki_9 = other;
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const inner = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (String(url).includes("/batches/wki_1")) await gate;
+      return inner(url, init);
+    });
+    const { result, rerender } = renderHook(({ id }) => useBatch(id), {
+      initialProps: { id: "wki_1" },
+    });
+    expect(result.current.state.status).toBe("loading");
+    rerender({ id: "wki_9" });
+    await waitFor(() => expect(result.current.state.status).toBe("done"));
+    await act(async () => {
+      release?.();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(result.current.state).toMatchObject({ status: "done", batch: { id: "wki_9" } });
+    // No selection, nothing to read.
+    rerender({ id: null as unknown as string });
+    expect(result.current.state.status).toBe("idle");
+  });
+});

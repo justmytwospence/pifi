@@ -53,6 +53,8 @@ export interface AttentionNav {
   total: number;
   onPrev?: () => void;
   onNext?: () => void;
+  /** What the queue holds, said after the position: "1 of 3 requests". */
+  unit?: string;
 }
 
 /** "2 of 5" with previous and next; nothing when the queue holds only this item. */
@@ -62,6 +64,7 @@ export function ItemNav({ nav }: { nav?: AttentionNav }) {
     <>
       <span className="shrink-0 px-1.5 text-xs text-subtle tabular-nums">
         {nav.position} of {nav.total}
+        {nav.unit ? ` ${nav.unit}` : ""}
       </span>
       <IconButton
         label="Previous item"
@@ -176,6 +179,7 @@ export function AssessmentDetail({
   nav,
   actions,
   onChanged,
+  embedded = false,
 }: {
   attention: AttentionItem & { decisions?: DecisionRequest[] };
   context: AssessmentContext;
@@ -184,6 +188,8 @@ export function AssessmentDetail({
   actions?: ReactNode;
   /** After a reply: reload the item list. */
   onChanged?: () => void;
+  /** Shown inside a batch's pane, which lists the whole batch itself: no batch sidebar here. */
+  embedded?: boolean;
 }) {
   const { item } = context;
   const project = useSyncStore((s) => s.projects[item.projectId]);
@@ -203,7 +209,7 @@ export function AssessmentDetail({
   const review = state.status === "done" ? state.assessment : null;
   const kind: AssessmentKind = review?.status ?? context.kind;
   const sessionId = review?.sessionId ?? item.sessionId ?? attention.sessionId;
-  const batch = batchOf(item, context.siblings);
+  const batch = embedded ? null : batchOf(item, context.siblings);
   const reason = item.coordination?.phase === "grouped" ? item.coordination.reason : null;
 
   // The decision to approve is the real one attached to this item, shown once.
@@ -588,10 +594,7 @@ function BatchPanel({
           );
         })}
       </ul>
-      <Link
-        to={ROUTES.automation(current.automationId)}
-        className="text-sm text-accent hover:underline"
-      >
+      <Link to={ROUTES.batch(batch.seedId)} className="text-sm text-accent hover:underline">
         Open the full batch
       </Link>
     </div>

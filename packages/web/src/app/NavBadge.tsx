@@ -1,9 +1,15 @@
+import { useMemo } from "react";
 import { CountBadge } from "../components/ui/Badge";
-import { openAttentionCount } from "../features/attention/logic";
+import {
+  batchRefreshKey,
+  linkedToAutomation,
+  openAttentionCount,
+} from "../features/attention/logic";
+import { useBatches } from "../features/automations/useBatches";
 import { useOpenDecisions } from "../features/decisions/useDecisions";
 import { cn } from "../lib/cn";
 import { useNoticeCounts } from "../sync/notices";
-import { useOpenAttention } from "../sync/store";
+import { useOpenAttention, useSyncStore } from "../sync/store";
 import { sessionsBadgeItems } from "./navigation";
 
 /**
@@ -24,10 +30,21 @@ export function NavBadge({
 }
 
 function AttentionBadge({ compact, className }: { compact: boolean; className?: string }) {
-  // A decision that sits with an open item is that item: only the others add to the count.
+  // One row per item, per coordinated batch with requests, and per decision that sits with
+  // neither: the Attention page's Open tab counts with the same selector.
   const open = useOpenAttention();
+  const tasks = useSyncStore((s) => s.tasks);
   const { decisions } = useOpenDecisions();
-  const count = openAttentionCount(open, decisions);
+  const linked = useMemo(
+    () => linkedToAutomation(open, tasks, decisions),
+    [open, tasks, decisions],
+  );
+  const refreshKey = useMemo(
+    () => batchRefreshKey(open, decisions, tasks),
+    [open, decisions, tasks],
+  );
+  const { batches } = useBatches({ enabled: linked, refreshKey });
+  const count = openAttentionCount(open, decisions, Date.now(), tasks, batches);
   return <CountBadge count={count} label="need attention" solid={compact} className={className} />;
 }
 

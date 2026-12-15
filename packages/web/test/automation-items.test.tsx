@@ -28,7 +28,7 @@ import {
   ITEM_STATUS,
   ItemList,
 } from "../src/features/automations/items";
-import { PreviewItems } from "../src/features/automations/panels";
+import { ItemsSection, PreviewItems } from "../src/features/automations/panels";
 import { resetDecisions } from "../src/features/decisions/useDecisions";
 import { useGlobalItems } from "../src/features/palette/useGlobalItems";
 import { useSyncStore } from "../src/sync/store";
@@ -513,6 +513,44 @@ describe("ItemList work that stays open", () => {
     expect(screen.getByText(/Change: shared/).className).toContain("whitespace-pre-wrap");
   });
 
+  it("links grouped work, and a planning seed, to its batch and plain work to none", () => {
+    show(
+      <ItemList
+        items={[
+          item("g", {
+            coordination: {
+              phase: "grouped",
+              seedId: "wki_seed",
+              title: "Shared change",
+              reason: "One behavior",
+              after: [],
+            },
+          }),
+          item("p", {
+            coordination: {
+              phase: "planning",
+              refreshed: false,
+              candidates: [
+                { id: "p", number: 1, nodeId: "n1", digest: "a".repeat(64) },
+                { id: "q", number: 2, nodeId: "n2", digest: "b".repeat(64) },
+              ],
+            },
+          }),
+          item("plain"),
+        ]}
+      />,
+    );
+    const links = screen.getAllByTestId("item-batch-link");
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([
+      "/automations/batches/wki_seed",
+      "/automations/batches/p",
+    ]);
+    const plain = screen
+      .getAllByTestId("automation-item")
+      .find((a) => a.getAttribute("aria-label")?.includes("Item plain"))!;
+    expect(within(plain).queryByTestId("item-batch-link")).toBeNull();
+  });
+
   it("embeds the decision card of a gated item with its proposal, then reloads on answer", async () => {
     const onChanged = vi.fn();
     fetcher.mockImplementation(async (url) =>
@@ -680,6 +718,30 @@ describe("ItemList work that stays open", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: "Combine with…" })).toBeNull();
+  });
+});
+
+describe("Batches in the automation pages", () => {
+  it("puts Batches between Automations and Activity in the page tabs", async () => {
+    fetcher.mockResolvedValue(Response.json({ items: [], errors: [] }));
+    show(<ActivityView />);
+    const nav = await screen.findByRole("navigation", { name: "Automation pages" });
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Automations", "/automations"],
+      ["Batches", "/automations/batches"],
+      ["Activity", "/automations/activity"],
+    ]);
+    expect(links[2]!.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("offers View batches for the automation next to its items", async () => {
+    fetcher.mockResolvedValue(Response.json([item("1")]));
+    show(<ItemsSection automationId="a 1" />);
+    await screen.findByTestId("automation-item");
+    expect(screen.getByRole("link", { name: "View batches" }).getAttribute("href")).toBe(
+      "/automations/batches?automationId=a%201",
+    );
   });
 });
 

@@ -3,6 +3,7 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { create } from "zustand";
+import { ROUTES } from "../../app/routes";
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { apiPatch, apiPost, errorMessage } from "../../sync/api";
@@ -28,9 +29,9 @@ export function FailureCount({ count }: { count: number }) {
   );
 }
 
-/** The Automations and Activity pages, as two links styled as tabs. */
-export function AutomationsTabs({ current }: { current: "list" | "activity" }) {
-  const tab = (id: "list" | "activity", to: string, label: string) => (
+/** The Automations, Batches and Activity pages, as links styled as tabs. */
+export function AutomationsTabs({ current }: { current: "list" | "batches" | "activity" }) {
+  const tab = (id: "list" | "batches" | "activity", to: string, label: string) => (
     <Link
       to={to}
       aria-current={current === id ? "page" : undefined}
@@ -46,8 +47,9 @@ export function AutomationsTabs({ current }: { current: "list" | "activity" }) {
   );
   return (
     <nav aria-label="Automation pages" className="flex min-w-0 gap-1 border-b border-border">
-      {tab("list", "/automations", "Automations")}
-      {tab("activity", "/automations/activity", "Activity")}
+      {tab("list", ROUTES.automations, "Automations")}
+      {tab("batches", ROUTES.batches, "Batches")}
+      {tab("activity", ROUTES.automationActivity, "Activity")}
     </nav>
   );
 }

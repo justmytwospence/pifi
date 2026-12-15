@@ -566,11 +566,53 @@ describe("an assessed plan in Attention", () => {
     expect(within(members[0]!).getByRole("link").getAttribute("href")).toBe("/code/ses_1");
     expect(within(members[1]!).getByRole("link").getAttribute("href")).toBe("/automations/aut_1");
     expect(within(members[1]!).getByText("Starts Wed 04:00")).toBeTruthy();
-    expect(within(batch).getByRole("link", { name: "Open the full batch" })).toBeTruthy();
+    // The full batch is its own page, not the automation's settings.
+    expect(
+      within(batch).getByRole("link", { name: "Open the full batch" }).getAttribute("href"),
+    ).toBe("/automations/batches/wki_1");
     // Narrow (unmeasured) panes fold the batch above the plan.
     expect(batch.tagName).toBe("DETAILS");
     const all = [...document.querySelectorAll("*")];
     expect(all.indexOf(batch)).toBeLessThan(all.indexOf(screen.getByTestId("assessment-plan")));
+  });
+
+  it("leaves the batch to its pane when embedded, and sends guidance once for that request", async () => {
+    const { AttentionRow } = await import("../src/features/attention/index");
+    const grouped = {
+      phase: "grouped" as const,
+      seedId: "wki_1",
+      title: "Group 1",
+      reason: "Separate.",
+      after: [],
+    };
+    const siblings = [
+      automationItem("wki_1", { coordination: grouped, sessionId: "ses_1", taskId: "tsk_1" }),
+      automationItem("wki_2", { coordination: { ...grouped, title: "Group 2" } }),
+    ];
+    serveAssessment({ wki_1: assessment({ plan: PLAN }) });
+    const r = review("blocked", { siblings }, { coordination: grouped });
+    render(
+      <MemoryRouter>
+        <AttentionRow item={reviewItem()} review={r} embedded />
+      </MemoryRouter>,
+    );
+    const box = await screen.findByTestId("assessment-guidance");
+    expect(screen.queryByTestId("assessment-batch")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open the full batch" })).toBeNull();
+    fetcher.mockImplementation(async (url, init) => {
+      if (init?.method === "POST") return Response.json(automationItem("wki_1"));
+      if (String(url).includes("/assessment"))
+        return Response.json({ assessment: assessment({ plan: PLAN }) });
+      return Response.json({});
+    });
+    fireEvent.change(within(box).getByLabelText("Your guidance"), {
+      target: { value: "Use the existing store." },
+    });
+    fireEvent.click(within(box).getByRole("button", { name: "Revise plan" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]![0]).toContain("/api/automations/items/wki_1/revise");
+    // The batch's other change is not touched, and no approval is sent.
+    expect(posts().some(([u]) => u.includes("wki_2") || u.includes("/api/decisions"))).toBe(false);
   });
 
   it("hides the batch for ungrouped work", async () => {

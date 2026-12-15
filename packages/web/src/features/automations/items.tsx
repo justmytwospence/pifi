@@ -17,6 +17,7 @@ import {
   GitCommitHorizontal,
   GitMerge,
   GitPullRequest,
+  Layers,
   ListTodo,
   Loader,
   type LucideIcon,
@@ -389,6 +390,13 @@ function ItemRow({
   if (item.costUsd !== null) facts.push(<span key="cost">${item.costUsd.toFixed(2)}</span>);
 
   const message = item.hold?.message ?? item.waitReason?.message ?? item.note;
+  // Grouped work belongs to the batch its seed planned; a planning seed is that batch's own item.
+  const batchSeed =
+    item.coordination?.phase === "grouped"
+      ? item.coordination.seedId
+      : item.coordination?.phase === "planning"
+        ? item.id
+        : null;
   const candidates = combineCandidates(item, siblings);
   // Held from the start (an old match, or skipped at its start): you start it by hand.
   const startable = item.hold?.code === "backlog" || item.hold?.code === "skipped";
@@ -530,6 +538,7 @@ function ItemRow({
       <ItemDecision item={item} onChanged={onChanged} />
       {(item.sessionId ||
         item.taskId ||
+        batchSeed ||
         item.hold?.code === "retry_blocked" ||
         startable ||
         candidates.length > 0) && (
@@ -544,6 +553,16 @@ function ItemRow({
             <Link to={ROUTES.task(item.taskId)} className={buttonClasses("ghost", "sm")}>
               <ListTodo aria-hidden className="size-3.5" />
               Task
+            </Link>
+          )}
+          {batchSeed && (
+            <Link
+              to={ROUTES.batch(batchSeed)}
+              data-testid="item-batch-link"
+              className={buttonClasses("ghost", "sm")}
+            >
+              <Layers aria-hidden className="size-3.5" />
+              Batch
             </Link>
           )}
           {startable && (

@@ -17,6 +17,12 @@ const AutomationView = lazyWithReload(() => import("../features/automations/Auto
 const ActivityView = lazyWithReload(() =>
   import("../features/automations/Activity").then((m) => ({ default: m.ActivityView })),
 );
+const BatchesView = lazyWithReload(() =>
+  import("../features/automations/Batches").then((m) => ({ default: m.BatchesView })),
+);
+const BatchView = lazyWithReload(() =>
+  import("../features/automations/Batches").then((m) => ({ default: m.BatchView })),
+);
 const TimeView = lazyWithReload(() => import("../features/time"));
 const SettingsView = lazyWithReload(() => import("../features/settings"));
 const MoreView = lazyWithReload(() => import("../features/more"));
@@ -37,6 +43,8 @@ export const ROUTES = {
   queue: "/queue",
   automations: "/automations",
   automationActivity: "/automations/activity",
+  batches: "/automations/batches",
+  batch: (seedId: string) => `/automations/batches/${encodeURIComponent(seedId)}`,
   time: "/time",
   automation: (id: string) => `/automations/${encodeURIComponent(id)}`,
   settings: (section?: string) => (section ? `/settings/${section}` : "/settings"),
@@ -62,6 +70,8 @@ const MAIN_VIEWS = [
   MoreView,
   AutomationView,
   ActivityView,
+  BatchesView,
+  BatchView,
 ];
 let warmed = false;
 
@@ -200,6 +210,22 @@ export function AppRoutes() {
             element={
               <Page>
                 <ActivityView />
+              </Page>
+            }
+          />
+          <Route
+            path="automations/batches"
+            element={
+              <Page>
+                <BatchesView />
+              </Page>
+            }
+          />
+          <Route
+            path="automations/batches/:seedId"
+            element={
+              <Page>
+                <BatchView />
               </Page>
             }
           />

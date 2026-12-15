@@ -23,6 +23,8 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
+import { ROUTES } from "../../app/routes";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { copyText } from "../../components/ui/Copy";
@@ -345,6 +347,13 @@ export function ItemsSection({ automationId }: { automationId: string }) {
       description="Each piece of work this automation took on, and how far it got."
       testId="automation-items"
     >
+      <Link
+        to={`${ROUTES.batches}?automationId=${encodeURIComponent(automationId)}`}
+        data-testid="view-batches"
+        className="self-start text-sm text-accent hover:underline"
+      >
+        View batches
+      </Link>
       {state.status === "loading" && <LoadingState label="Loading items…" className="py-4" />}
       {state.status === "unsupported" && (
         <UnsupportedCapability

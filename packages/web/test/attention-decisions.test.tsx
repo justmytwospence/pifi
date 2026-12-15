@@ -2,19 +2,30 @@
 import type {
   AssessmentReview,
   AttentionItem,
+  AutomationBatch,
+  AutomationBatchSummary,
   AutomationItem,
   DecisionRequest,
   Session,
   Task,
 } from "@pifi/protocol";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NavBadge } from "../src/app/NavBadge";
 import AttentionView from "../src/features/attention";
+import { resetBatches } from "../src/features/automations/useBatches";
 import { resetDecisions } from "../src/features/decisions/useDecisions";
 import { useSyncStore } from "../src/sync/store";
-import { assessment, attention, automationItem, session, task } from "./fixtures";
+import {
+  assessment,
+  attention,
+  automationItem,
+  batchDetail,
+  batchGroup,
+  session,
+  task,
+} from "./fixtures";
 
 const iso = "2026-11-02T10:00:00.000Z";
 
@@ -46,6 +57,10 @@ const fetcher = vi.fn<typeof fetch>();
 let open: DecisionRequest[] = [];
 let automationItems: Record<string, AutomationItem[]> = {};
 let assessments: Record<string, AssessmentReview> = {};
+let batchList: AutomationBatchSummary[] = [];
+let batchDetails: Record<string, AutomationBatch> = {};
+/** An HTTP status the batch endpoints answer with instead of their data. */
+let batchesFail: number | null = null;
 
 function show(items: AttentionItem[], sessions: Session[], path = "/attention") {
   useSyncStore.setState({
@@ -64,6 +79,9 @@ beforeEach(() => {
   open = [];
   automationItems = {};
   assessments = {};
+  batchList = [];
+  batchDetails = {};
+  batchesFail = null;
   fetcher.mockReset();
   vi.stubGlobal("fetch", fetcher);
   fetcher.mockImplementation(async (url, init) => {
@@ -80,6 +98,23 @@ beforeEach(() => {
         answer: { choice: body.choice, kind: "continue", deviceId: "dev_1", at: iso },
       });
     }
+    if (u.includes("/api/automations/batches")) {
+      if (batchesFail)
+        return Response.json(
+          { error: { code: "internal", message: "Boom" } },
+          { status: batchesFail },
+        );
+      const one = u.match(/\/api\/automations\/batches\/([^/?]+)/);
+      if (!one) return Response.json({ batches: batchList });
+      const batch = batchDetails[decodeURIComponent(one[1]!)];
+      return batch
+        ? Response.json({ batch })
+        : Response.json({ error: { code: "not_found", message: "no" } }, { status: 404 });
+    }
+    if (u.endsWith("/acknowledge")) {
+      const id = u.split("/").at(-2)!;
+      return Response.json({ ...useSyncStore.getState().attention[id], acknowledgedAt: iso });
+    }
     if (u.includes("/api/decisions")) return Response.json({ decisions: open });
     const items = u.match(/\/api\/automations\/([^/]+)\/items/);
     if (items) return Response.json(automationItems[items[1]!] ?? []);
@@ -91,6 +126,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetDecisions();
+  resetBatches();
   vi.unstubAllGlobals();
   useSyncStore.setState({ attention: {}, sessions: {}, tasks: {} });
 });
@@ -338,5 +374,270 @@ describe("Attention page with assessed plans", () => {
     } finally {
       Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
     }
+  });
+});
+
+/** Location probe: the URL the page left behind. */
+function Where() {
+  const l = useLocation();
+  return <output data-testid="where">{l.search}</output>;
+}
+
+describe("Attention page with coordinated batches", () => {
+  const fromAutomation = (id: string, itemId: string): Task =>
+    task(id, {
+      origin: {
+        kind: "automation",
+        automationId: "aut_1",
+        occurrenceId: "occ_1",
+        routine: false,
+        itemId,
+      },
+      state: "review",
+    });
+  const startLabel = (i: string) =>
+    new Date(i).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  const START = "2026-12-15T09:34:00.000Z";
+
+  /** Nine changes, three of them asking: a question, a failure and a finished change to review. */
+  function nine(extra: Partial<AutomationBatchSummary> = {}) {
+    const ids = Array.from({ length: 9 }, (_, i) => `wki_${i + 1}`);
+    const groups = ids.map((id, i) =>
+      batchGroup(id, 100 + i, {
+        item:
+          i < 3
+            ? automationItem(id, {
+                taskId: `tsk_${i + 1}`,
+                sessionId: `ses_${i + 1}`,
+                state: "needs_you",
+                stage: "assess",
+              })
+            : automationItem(id),
+      }),
+    );
+    const detail = batchDetail("wki_1", groups, {
+      startedAt: START,
+      summary: "Nine separate changes.",
+      queuedCount: 6,
+      assessedCount: 3,
+      sessionCount: 3,
+      workspaceCount: 3,
+      taskIds: ["tsk_1", "tsk_2", "tsk_3"],
+      sessionIds: ["ses_1", "ses_2", "ses_3"],
+      ...extra,
+    });
+    batchList = [detail];
+    batchDetails = { wki_1: detail };
+    return detail;
+  }
+
+  function scene(
+    path = "/attention",
+    opts: { pick?: (items: AttentionItem[]) => AttentionItem[]; noDetail?: boolean } = {},
+  ) {
+    nine();
+    if (opts.noDetail) batchDetails = {};
+    useSyncStore.setState({
+      tasks: {
+        tsk_1: fromAutomation("tsk_1", "wki_1"),
+        tsk_2: fromAutomation("tsk_2", "wki_2"),
+        tsk_3: fromAutomation("tsk_3", "wki_3"),
+      },
+    });
+    const items = [
+      attention("a_q", {
+        reason: "needs_input",
+        taskId: "tsk_1",
+        sessionId: "ses_1",
+        summary: "Which database?",
+      }),
+      attention("a_f", { reason: "failed", taskId: "tsk_2", summary: "Run failed" }),
+      attention("a_r", {
+        reason: "ready_for_review",
+        taskId: "tsk_3",
+        sessionId: "ses_3",
+        summary: "Done",
+      }),
+      attention("a_other", { reason: "failed", sessionId: null, summary: "Elsewhere" }),
+    ];
+    load(opts.pick ? opts.pick(items) : items);
+    return {
+      items,
+      view: render(
+        <MemoryRouter initialEntries={[path]}>
+          <AttentionView />
+          <Where />
+          <NavBadge kind="attention" compact={false} />
+        </MemoryRouter>,
+      ),
+    };
+  }
+  const load = (items: AttentionItem[]) => {
+    useSyncStore.setState({
+      hydrated: true,
+      attention: Object.fromEntries(items.map((a) => [a.id, a])),
+      sessions: Object.fromEntries(["ses_1", "ses_2", "ses_3"].map((id) => [id, session(id)])),
+    });
+  };
+  const rows = () => screen.getAllByTestId("attention-row");
+  const where = () => screen.getByTestId("where").textContent;
+
+  it("lists one row for the batch, named by automation and start, and counts it once", async () => {
+    scene();
+    await waitFor(() => expect(screen.getAllByTestId("attention-row")).toHaveLength(2));
+    const batchRow = rows().find((r) => r.dataset.kind === "batch")!;
+    expect(batchRow.textContent).toContain(`Weekday work · ${startLabel(START)}`);
+    expect(batchRow.textContent).not.toContain("Issue");
+    expect(batchRow.textContent).not.toContain("#100");
+    expect(within(batchRow).getByTestId("batch-row-meta").textContent).toBe(
+      "3 need you · 6 queued",
+    );
+    // The batch row, the unrelated failure: the same count on the tab and on the badge.
+    expect(screen.getByText("Open").closest("button")?.textContent).toBe("Open2");
+    expect(screen.getByTitle("2 need attention")).toBeTruthy();
+    // The question leads the batch, so the row sits in Needs input.
+    expect(
+      within(screen.getByTestId("attention-group-needs_input")).getAllByTestId("attention-row"),
+    ).toEqual([batchRow]);
+    // No batch-level swipe or dismiss.
+    expect(within(batchRow).queryByText("Dismiss")).toBeNull();
+  });
+
+  it("opens the most urgent request first, with the whole batch beside it and 1 of 3", async () => {
+    scene();
+    await waitFor(() => expect(screen.getAllByTestId("attention-row")).toHaveLength(2));
+    // Wide screens open the first row on their own: the batch.
+    const attentionPane = await screen.findByTestId("batch-attention");
+    expect(await within(attentionPane).findByTestId("batch-title")).toBeTruthy();
+    expect(within(attentionPane).getByTestId("batch-header-counts").textContent).toBe(
+      "9 issues · 9 proposed changes · 3 assessed · 6 queued",
+    );
+    await within(attentionPane).findByTestId("batch-why");
+    expect(screen.getByText("1 of 3 requests")).toBeTruthy();
+    const request = within(attentionPane).getByTestId("batch-request");
+    expect(request.dataset.request).toBe("a_q");
+    expect(within(request).getByRole("link", { name: "Answer in session" })).toBeTruthy();
+    // The full batch is one click away, on its own route.
+    expect(within(attentionPane).getByTestId("open-full-batch").getAttribute("href")).toBe(
+      "/automations/batches/wki_1",
+    );
+    // One request at a time: the other two are not drawn.
+    expect(screen.getAllByTestId("batch-request")).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "Review changes" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next item" }));
+    await waitFor(() => expect(screen.getByText("2 of 3 requests")).toBeTruthy());
+    expect(screen.getByTestId("batch-request").dataset.request).toBe("a_f");
+    expect(where()).toContain("batch=wki_1");
+    expect(where()).toContain("item=a_f");
+  });
+
+  it("opens an exact child deep link in its batch without rewriting the link", async () => {
+    scene("/attention?item=a_r");
+    const request = await screen.findByTestId("batch-request");
+    expect(request.dataset.request).toBe("a_r");
+    expect(screen.getByText("3 of 3 requests")).toBeTruthy();
+    expect(where()).toBe("?item=a_r");
+    // The same link before the batches load opens the request on its own.
+  });
+
+  it("selects the batch row by its seed ID and waits for the batches before giving it up", async () => {
+    scene("/attention?batch=wki_1");
+    const pane = await screen.findByTestId("batch-attention");
+    expect(pane.dataset.batch).toBe("wki_1");
+    expect(where()).toBe("?batch=wki_1");
+  });
+
+  it("lists every request on its own when the batch read fails or the coordinator is older", async () => {
+    for (const status of [500, 404]) {
+      cleanup();
+      resetBatches();
+      batchesFail = status;
+      scene();
+      await waitFor(() => expect(screen.getAllByTestId("attention-row")).toHaveLength(4));
+      expect(rows().every((r) => r.dataset.kind !== "batch")).toBe(true);
+      expect(screen.getByText("Open").closest("button")?.textContent).toBe("Open4");
+      expect(screen.queryByTestId("batch-attention")).toBeNull();
+    }
+  });
+
+  it("dismisses only the selected request and shows the batch's next one", async () => {
+    scene();
+    const request = await screen.findByTestId("batch-request");
+    expect(request.dataset.request).toBe("a_q");
+    fireEvent.click(within(request).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.getByTestId("batch-request").dataset.request).toBe("a_f"));
+    const acks = fetcher.mock.calls.filter(([u]) => String(u).endsWith("/acknowledge"));
+    expect(acks).toHaveLength(1);
+    expect(String(acks[0]![0])).toContain("/api/attention/a_q/acknowledge");
+    expect(screen.getByText("1 of 2 requests")).toBeTruthy();
+    expect(
+      within(rows().find((r) => r.dataset.kind === "batch")!).getByTestId("batch-row-meta")
+        .textContent,
+    ).toBe("2 need you · 6 queued");
+    // The Dismissed tab groups what was dismissed within itself.
+    expect(screen.getByText("Dismissed").closest("button")?.textContent).toBe("Dismissed1");
+  });
+
+  it("removes the row when its last request is resolved and moves to the next entry", async () => {
+    scene("/attention", { pick: (items) => [items[0]!, items[3]!] });
+    const request = await screen.findByTestId("batch-request");
+    // A lone request is not "1 of 1".
+    expect(screen.queryByText(/of 1 request/)).toBeNull();
+    fireEvent.click(within(request).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByTestId("batch-attention")).toBeNull());
+    await waitFor(() => expect(where()).toBe("?item=a_other"));
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByText("Open").closest("button")?.textContent).toBe("Open1");
+  });
+
+  it("opens the batch a decision belongs to, once, and counts a decision-only batch", async () => {
+    nine({ decisionIds: ["dcn_b"] });
+    open = [
+      decision("dcn_b", {
+        title: "Pick the base",
+        requester: { kind: "automation_item", id: "wki_2" },
+        createdAt: "2026-12-15T10:00:00.000Z",
+      }),
+    ];
+    useSyncStore.setState({ tasks: { tsk_1: fromAutomation("tsk_1", "wki_1") } });
+    load([attention("a_other", { reason: "failed", sessionId: null, summary: "x" })]);
+    render(
+      <MemoryRouter initialEntries={["/attention?decision=dcn_b"]}>
+        <AttentionView />
+        <Where />
+      </MemoryRouter>,
+    );
+    const request = await screen.findByTestId("batch-request");
+    expect(request.dataset.request).toBe("dcn_b");
+    expect(screen.getAllByTestId("decision-dcn_b")).toHaveLength(1);
+    expect(screen.queryByTestId("attention-group-decisions")).toBeNull();
+    expect(screen.getByText("Open").closest("button")?.textContent).toBe("Open2");
+  });
+
+  it("shows a compact header with the changes folded away on a phone", async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    try {
+      scene("/attention?batch=wki_1");
+      const pane = await screen.findByTestId("batch-attention");
+      expect(within(pane).getByTestId("batch-changes-fold").tagName).toBe("DETAILS");
+      expect(screen.queryByTestId("attention-detail")).toBeNull();
+      expect(within(pane).getByTestId("batch-request")).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+    }
+  });
+
+  it("keeps the batch's header and its requests when only the detail fails to load", async () => {
+    scene("/attention", { noDetail: true });
+    const pane = await screen.findByTestId("batch-attention");
+    expect(within(pane).getByTestId("batch-title")).toBeTruthy();
+    expect(await within(pane).findByTestId("batch-unavailable")).toBeTruthy();
+    expect(within(pane).getByTestId("batch-request").dataset.request).toBe("a_q");
   });
 });

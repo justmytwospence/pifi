@@ -1,4 +1,4 @@
-import type { AttentionItem, DecisionRequest } from "@pifi/protocol";
+import type { AttentionItem, AutomationBatchSummary, DecisionRequest } from "@pifi/protocol";
 import {
   Bell,
   BellOff,
@@ -38,6 +38,7 @@ import { formatRelative } from "../../lib/time";
 import { useFilter } from "../../prefs";
 import { apiPost, errorMessage } from "../../sync/api";
 import { useOpenAttention, useSyncStore } from "../../sync/store";
+import { type BatchState, refreshBatches, useBatch, useBatches } from "../automations/useBatches";
 import { dismissAttentionItem } from "../code/SessionActions";
 import { DecisionCard } from "../decisions/DecisionCard";
 import { isSnoozed, useOpenDecisions } from "../decisions/useDecisions";
@@ -51,6 +52,7 @@ import {
   ItemDecisions,
   ItemNav,
 } from "./AssessmentDetail";
+import { BatchAttention, BatchListRow } from "./BatchAttention";
 import {
   ASSESSMENT_LABEL,
   ATTENTION_ACTION_HELP,
@@ -58,15 +60,16 @@ import {
   type AttentionShow,
   annotateAttention,
   assessmentKind,
-  attachDecisions,
   attentionMeta,
+  batchRefreshKey,
   DISPLAY_GROUPS,
-  displayAttention,
   type FamilyAttentionItem,
+  inboxRows,
+  type ListedRow,
+  linkedToAutomation,
   normalizeShow,
   openAttentionCount,
   reviewTargetOf,
-  visibleAttention,
 } from "./logic";
 import { type AutomationItemsState, useAutomationItemLists } from "./useAssessment";
 import { HISTORY_LIMIT, useAttentionHistory } from "./useAttentionHistory";
@@ -103,33 +106,35 @@ export interface ReviewState {
 const count = (n: number) => <span className="text-xs tabular-nums opacity-60">{n}</span>;
 
 /**
- * /attention: a queue of one-line items (Needs input, Failed, Ready for review, ...). An item
- * opens in a full-height sheet on the phone and beside the list on wider screens (`?item=`).
+ * The Attention page's data, shared with a batch's own page: what is open, the decisions, the
+ * assessed plans behind Ready for review items, and the one projection (`inboxRows`) of them
+ * that the count, the list and the selection all use. Batches are read only when some open item
+ * belongs to an automation's task (or `forceBatches`): a declined or missing read leaves every
+ * request listed on its own.
  */
-export default function AttentionView() {
+export function useInbox(show: AttentionShow, forceBatches = false) {
   const all = useOpenAttention();
-  const hydrated = useSyncStore((s) => s.hydrated);
-  const [stored, setStored] = useFilter<AttentionShow | "all">("attentionShow", "open");
-  const show = normalizeShow(stored);
-  const setShow = (v: AttentionShow) => setStored(v);
   const sessions = useSyncStore((s) => s.sessions);
+  const tasks = useSyncStore((s) => s.tasks);
   const families = useFamilies();
-  const { decisions } = useOpenDecisions();
-  // A decision about a session sits with that session's item; the others form their own group.
-  const { items, loose } = useMemo(() => {
-    const now = Date.now();
-    const annotated = annotateAttention(visibleAttention(all, show), sessions, families);
-    const due = show === "open" ? decisions.filter((d) => !isSnoozed(d, now)) : [];
-    const split = attachDecisions(annotated, due);
-    const snoozed = show === "open" ? decisions.filter((d) => isSnoozed(d, now)) : [];
-    return { items: split.items, loose: [...split.loose, ...snoozed] };
-  }, [all, show, sessions, families, decisions]);
-  // The same count as the nav badge: open items and the decisions that sit with none of them.
-  const openCount = useMemo(() => openAttentionCount(all, decisions), [all, decisions]);
-  const dismissedCount = useMemo(() => visibleAttention(all, "dismissed").length, [all]);
+  const { decisions, loading: decisionsLoading } = useOpenDecisions();
+  const linked = useMemo(() => linkedToAutomation(all, tasks, decisions), [all, tasks, decisions]);
+  const batchKey = useMemo(() => batchRefreshKey(all, decisions, tasks), [all, decisions, tasks]);
+  const { batches, status: batchStatus } = useBatches({
+    enabled: forceBatches || linked,
+    refreshKey: batchKey,
+  });
+  const annotated = useMemo(
+    () => annotateAttention(all, sessions, families),
+    [all, sessions, families],
+  );
+  // Which items exist does not depend on how they are grouped or ordered.
+  const items = useMemo(
+    () => inboxRows(annotated, decisions, tasks, batches, show).items,
+    [annotated, decisions, tasks, batches, show],
+  );
   // Ready for review items from an automation's tasks may be assessed plans: their automations'
   // items say so. Only those automations are read, once each.
-  const tasks = useSyncStore((s) => s.tasks);
   const targets = useMemo(() => {
     const out = new Map<string, NonNullable<ReturnType<typeof reviewTargetOf>>>();
     for (const a of items) {
@@ -170,57 +175,148 @@ export default function AttentionView() {
     }
     return out;
   }, [items, targets, lists, reloadItems]);
-  const { groups, ordered } = useMemo(
-    () => displayAttention(items, (a) => reviews.get(a.id)?.context?.kind ?? null),
-    [items, reviews],
+  const inbox = useMemo(
+    () =>
+      inboxRows(annotated, decisions, tasks, batches, show, Date.now(), (a) => {
+        return reviews.get(a.id)?.context?.kind ?? null;
+      }),
+    [annotated, decisions, tasks, batches, show, reviews],
   );
+  // The same selector as the nav badge for Open; Dismissed groups its own tab the same way.
+  const openCount = useMemo(
+    () => openAttentionCount(all, decisions, Date.now(), tasks, batches),
+    [all, decisions, tasks, batches],
+  );
+  const dismissedCount = useMemo(
+    () => inboxRows(all, decisions, tasks, batches, "dismissed").count,
+    [all, decisions, tasks, batches],
+  );
+  return { inbox, reviews, openCount, dismissedCount, batchStatus, linked, decisionsLoading };
+}
+
+/** The links that select a row; selecting one clears the other's. */
+const EMPTY_PARAMS = ["item", "batch"] as const;
+
+/**
+ * /attention: a queue of one-line items (Needs input, Failed, Ready for review, ...) and one
+ * row for each coordinated batch with requests waiting. A row opens in a full-height sheet on
+ * the phone and beside the list on wider screens (`?item=` a request, `?batch=` a batch row,
+ * `?decision=` a decision request, which opens the row it sits with).
+ */
+export default function AttentionView() {
+  const hydrated = useSyncStore((s) => s.hydrated);
+  const [stored, setStored] = useFilter<AttentionShow | "all">("attentionShow", "open");
+  const show = normalizeShow(stored);
+  const setShow = (v: AttentionShow) => setStored(v);
+  const { inbox, reviews, openCount, dismissedCount, batchStatus, linked, decisionsLoading } =
+    useInbox(show);
+  const { groups, ordered, loose, items } = inbox;
   const history = useAttentionHistory(show === "history");
   const phone = useBreakpoint() === "mobile";
 
   const [params, setParams] = useSearchParams();
-  const selectedId = params.get("item");
-  const select = (id: string | null, replace = false) =>
+  const itemParam = params.get("item");
+  const batchParam = params.get("batch");
+  const decisionTarget = params.get("decision");
+  /** Selecting a row clears what another row's link left in the URL. */
+  const selectRow = (row: ListedRow<AnnotatedItem> | null, replace = false) =>
     setParams(
       (p) => {
         const next = new URLSearchParams(p);
-        if (id) next.set("item", id);
-        else next.delete("item");
+        for (const k of EMPTY_PARAMS) next.delete(k);
+        if (row?.kind === "item") next.set("item", row.item.id);
+        if (row?.kind === "batch") {
+          next.set("batch", row.seedId);
+          next.delete("decision");
+        }
         return next;
       },
       { replace },
     );
-  const index = ordered.findIndex((a) => a.id === selectedId);
+  /** Chooses one request of a batch: the batch stays selected, the request is its child link. */
+  const focusChild = (row: Extract<ListedRow<AnnotatedItem>, { kind: "batch" }>, key: string) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        const child = row.children.find((c) => c.key === key);
+        next.set("batch", row.seedId);
+        next.delete("item");
+        next.delete("decision");
+        if (child?.kind === "item") next.set("item", key);
+        if (child?.kind === "decision") next.set("decision", key);
+        return next;
+      },
+      { replace: true },
+    );
+  const holds = (r: ListedRow<AnnotatedItem>, key: string) =>
+    r.kind === "item" ? r.item.id === key : r.children.some((c) => c.key === key);
+  // An exact request link finds its row, alone or in its batch; a batch link finds the batch.
+  let index = itemParam ? ordered.findIndex((r) => holds(r, itemParam)) : -1;
+  if (index < 0 && decisionTarget)
+    index = ordered.findIndex((r) => r.kind === "batch" && holds(r, decisionTarget));
+  if (index < 0 && batchParam)
+    index = ordered.findIndex((r) => r.kind === "batch" && r.seedId === batchParam);
   const selected = index >= 0 ? ordered[index]! : null;
+  const selectedKey = itemParam ?? batchParam;
+  const focusKey =
+    selected?.kind === "batch"
+      ? ([itemParam, decisionTarget].find((k) => !!k && holds(selected, k)) ?? null)
+      : null;
+  const batchesLoading = linked && (batchStatus === "idle" || batchStatus === "loading");
 
   // An answered or dismissed item leaves the list: the next one takes its place.
   const lastIndex = useRef(-1);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: select is rebuilt each render
+  // biome-ignore lint/correctness/useExhaustiveDependencies: selectRow is rebuilt each render
   useEffect(() => {
     if (!hydrated) return;
     if (index >= 0) {
       lastIndex.current = index;
       return;
     }
-    if (!selectedId) {
-      if (!phone && show !== "history" && ordered[0]) select(ordered[0].id, true);
+    if (!selectedKey) {
+      // A link to a decision may name a batch's request: its row cannot exist before both load.
+      if (decisionTarget && (decisionsLoading || batchesLoading)) return;
+      if (!phone && show !== "history" && ordered[0]) selectRow(ordered[0], true);
       return;
     }
+    // A batch link waits for the batches: its row cannot exist before they load.
+    if (batchParam && !itemParam && batchesLoading) return;
     const next = ordered[Math.min(Math.max(lastIndex.current, 0), ordered.length - 1)] ?? null;
-    select(next ? next.id : null, true);
-  }, [index, selectedId, ordered, phone, show, hydrated]);
+    selectRow(next, true);
+  }, [index, selectedKey, ordered, phone, show, hydrated, batchesLoading, decisionsLoading]);
+  // A request of the selected batch that is gone from it (answered) leaves the link: the next
+  // outstanding one of the same batch is shown.
+  const knownDecision = (id: string) =>
+    loose.some((d) => d.id === id) || items.some((a) => a.decisions.some((d) => d.id === id));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the link and the batch matter
+  useEffect(() => {
+    if (selected?.kind !== "batch" || batchParam !== selected.seedId) return;
+    const itemGone = !!itemParam && !holds(selected, itemParam);
+    const decisionGone =
+      !!decisionTarget && !holds(selected, decisionTarget) && !knownDecision(decisionTarget);
+    if (!itemGone && !decisionGone) return;
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (itemGone) next.delete("item");
+        if (decisionGone) next.delete("decision");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [selected, itemParam, decisionTarget, batchParam]);
 
   const nav: AttentionNav = {
     position: index + 1,
     total: ordered.length,
-    onPrev: index > 0 ? () => select(ordered[index - 1]!.id, true) : undefined,
+    onPrev: index > 0 ? () => selectRow(ordered[index - 1]!, true) : undefined,
     onNext:
       index >= 0 && index < ordered.length - 1
-        ? () => select(ordered[index + 1]!.id, true)
+        ? () => selectRow(ordered[index + 1]!, true)
         : undefined,
   };
 
   const hasDecisions = loose.length > 0;
-  const decisionTarget = params.get("decision");
   const decisionsGroup = hasDecisions ? (
     <DecisionsGroup decisions={loose} targetId={decisionTarget} />
   ) : null;
@@ -228,9 +324,18 @@ export default function AttentionView() {
   const targetItemId = decisionTarget
     ? (items.find((a) => a.decisions.some((d) => d.id === decisionTarget))?.id ?? null)
     : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: select is rebuilt each render
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the target decides
   useEffect(() => {
-    if (targetItemId && targetItemId !== selectedId) select(targetItemId, true);
+    if (!targetItemId || targetItemId === itemParam) return;
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.set("item", targetItemId);
+        next.delete("batch");
+        return next;
+      },
+      { replace: true },
+    );
   }, [targetItemId]);
 
   const header = (
@@ -302,7 +407,7 @@ export default function AttentionView() {
     );
   } else if (!hydrated) {
     body = <ListLoading label="Loading attention…" rows={4} />;
-  } else if (items.length === 0 && !hasDecisions) {
+  } else if (ordered.length === 0 && !hasDecisions) {
     body =
       show === "dismissed" ? (
         <EmptyState
@@ -351,15 +456,27 @@ export default function AttentionView() {
             <span className="tabular-nums">{groups[reason].length}</span>
           </h2>
           <ul className="flex min-w-0 flex-col">
-            {groups[reason].map((a) => (
-              <AttentionListRow
-                key={a.id}
-                item={a}
-                assessment={reviews.get(a.id)?.context ?? undefined}
-                selected={a.id === selectedId}
-                onOpen={() => select(a.id)}
-              />
-            ))}
+            {groups[reason].map((row) =>
+              row.kind === "item" ? (
+                <AttentionListRow
+                  key={row.key}
+                  item={row.item}
+                  assessment={reviews.get(row.item.id)?.context ?? undefined}
+                  selected={row === selected}
+                  onOpen={() => selectRow(row)}
+                />
+              ) : (
+                <BatchListRow
+                  key={row.key}
+                  batch={row.batch}
+                  requests={row.children.length}
+                  status={leadStatus(row, reviews)}
+                  createdAt={leadCreatedAt(row)}
+                  selected={row === selected}
+                  onOpen={() => selectRow(row)}
+                />
+              ),
+            )}
           </ul>
         </section>
       );
@@ -387,14 +504,27 @@ export default function AttentionView() {
     </section>
   );
 
+  const renderSelected = (row: ListedRow<AnnotatedItem>) =>
+    row.kind === "item" ? (
+      <SelectedItem item={row.item} nav={nav} review={reviews.get(row.item.id)} />
+    ) : (
+      <SelectedBatch
+        key={row.key}
+        row={row}
+        focusKey={focusKey}
+        onFocus={(key) => focusChild(row, key)}
+        reviews={reviews}
+      />
+    );
+
   if (phone) {
     return (
       <div className="flex w-full min-w-0 flex-col gap-1">
         {header}
         {notes}
         {list}
-        <Sheet open={!!selected} onClose={() => select(null)} title="Attention item" fullHeight>
-          {selected && <SelectedItem item={selected} nav={nav} review={reviews.get(selected.id)} />}
+        <Sheet open={!!selected} onClose={() => selectRow(null)} title="Attention item" fullHeight>
+          {selected && renderSelected(selected)}
         </Sheet>
       </div>
     );
@@ -412,7 +542,7 @@ export default function AttentionView() {
             data-testid="attention-detail"
             className="@container w-full min-w-0 px-4 py-4 @[40rem]:px-6 @[40rem]:py-5"
           >
-            <SelectedItem item={selected} nav={nav} review={reviews.get(selected.id)} />
+            {renderSelected(selected)}
           </div>
         ) : (
           <EmptyState
@@ -431,18 +561,150 @@ function SelectedItem({
   item,
   nav,
   review,
+  embedded,
 }: {
   item: AttentionItem & { decisions: DecisionRequest[] };
   nav: AttentionNav;
   review?: ReviewState;
+  /** Inside a batch's pane, which already lists the whole batch. */
+  embedded?: boolean;
 }) {
   // An assessed plan shows its own decisions, once.
-  if (review?.context) return <AttentionRow item={item} nav={nav} review={review} />;
+  if (review?.context)
+    return <AttentionRow item={item} nav={nav} review={review} embedded={embedded} />;
   return (
     <>
-      <AttentionRow item={item} nav={nav} review={review} />
+      <AttentionRow item={item} nav={nav} review={review} embedded={embedded} />
       <ItemDecisions decisions={item.decisions} />
     </>
+  );
+}
+
+type AnnotatedItem = FamilyAttentionItem;
+
+/** The glyph of a batch row: that of its most urgent request. */
+function leadStatus(
+  row: Extract<ListedRow<AnnotatedItem>, { kind: "batch" }>,
+  reviews: Map<string, ReviewState>,
+) {
+  const lead = row.children[0];
+  if (!lead || lead.kind === "decision") return ATTENTION_STATUS.needs_input;
+  const kind = reviews.get(lead.item.id)?.context?.kind;
+  return kind ? assessmentStatus(kind) : ATTENTION_STATUS[lead.item.reason];
+}
+
+function leadCreatedAt(row: Extract<ListedRow<AnnotatedItem>, { kind: "batch" }>): string {
+  const lead = row.children[0];
+  if (!lead) return row.batch.updatedAt;
+  return lead.kind === "item" ? lead.item.createdAt : lead.decision.createdAt;
+}
+
+/**
+ * A batch selected in Attention: its overview and one expanded request at a time. The request
+ * is drawn by `SelectedItem` and `DecisionCard`, so a reply, approval, dismissal or diff review
+ * acts on that request only. After one, the batch and its requests are read again.
+ */
+function SelectedBatch({
+  row,
+  focusKey,
+  onFocus,
+  reviews,
+}: {
+  row: Extract<ListedRow<AnnotatedItem>, { kind: "batch" }>;
+  focusKey: string | null;
+  onFocus: (key: string) => void;
+  reviews: Map<string, ReviewState>;
+}) {
+  const { state, reload } = useBatch(row.seedId, row.children.map((c) => c.key).join(","));
+  const changed = () => {
+    reload();
+    void refreshBatches();
+  };
+  return (
+    <BatchAttention
+      batch={row.batch}
+      detail={state}
+      onRetry={reload}
+      requests={row.children}
+      focusKey={focusKey}
+      onFocus={onFocus}
+      renderItem={(item, nav) => {
+        const review = reviews.get(item.id);
+        return (
+          <SelectedItem
+            item={item}
+            nav={nav}
+            embedded
+            review={
+              review
+                ? {
+                    ...review,
+                    reload: () => {
+                      review.reload();
+                      changed();
+                    },
+                  }
+                : undefined
+            }
+          />
+        );
+      }}
+    />
+  );
+}
+
+/**
+ * One batch on its own page: the same requests, drawn the same way, outside the Attention
+ * queue. A batch with nothing waiting on you is only its overview.
+ */
+export function StandaloneBatch({
+  summary,
+  detail,
+  onReload,
+}: {
+  summary: AutomationBatchSummary;
+  detail: BatchState;
+  onReload: () => void;
+}) {
+  const { inbox, reviews } = useInbox("open", true);
+  const row = inbox.ordered.find((r) => r.kind === "batch" && r.seedId === summary.id);
+  const children = row?.kind === "batch" ? row.children : [];
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const changed = () => {
+    onReload();
+    void refreshBatches();
+  };
+  return (
+    <BatchAttention
+      layout="stack"
+      batch={summary}
+      detail={detail}
+      onRetry={onReload}
+      requests={children}
+      focusKey={focusKey}
+      onFocus={setFocusKey}
+      renderItem={(item, nav) => {
+        const review = reviews.get(item.id);
+        return (
+          <SelectedItem
+            item={item}
+            nav={nav}
+            embedded
+            review={
+              review
+                ? {
+                    ...review,
+                    reload: () => {
+                      review.reload();
+                      changed();
+                    },
+                  }
+                : undefined
+            }
+          />
+        );
+      }}
+    />
   );
 }
 
@@ -825,11 +1087,14 @@ export function AttentionRow({
   item,
   nav,
   review,
+  embedded,
 }: {
   item: AttentionItem & { decisions?: DecisionRequest[] };
   nav?: AttentionNav;
   /** Set when the item's task works on an automation item. */
   review?: ReviewState;
+  /** Shown inside a batch's pane: its plan leaves the batch sidebar to the pane. */
+  embedded?: boolean;
 }) {
   const project = useSyncStore((s) => (item.projectId ? s.projects[item.projectId] : undefined));
   const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
@@ -851,6 +1116,7 @@ export function AttentionRow({
         nav={nav}
         actions={actions}
         onChanged={review.reload}
+        embedded={embedded}
       />
     );
   }

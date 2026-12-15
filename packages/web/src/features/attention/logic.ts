@@ -1,6 +1,7 @@
 import type {
   AttentionItem,
   AttentionReason,
+  AutomationBatchSummary,
   AutomationItem,
   DecisionRequest,
   Project,
@@ -77,20 +78,239 @@ export function attachDecisions<T extends AttentionItem>(
 }
 
 /**
- * What needs you now, as the nav badge and the Attention page's Open tab both count it: open,
- * unacknowledged items, plus the decisions that are not snoozed and sit with none of them.
+ * What needs you now, as the nav badge and the Attention page's Open tab both count it: one per
+ * inbox row (an item, a batch, or a decision that sits with neither). `tasks` and `batches` let
+ * the requests of one coordinated batch count as its one row; without them every open item counts.
  */
 export function openAttentionCount(
   attention: AttentionItem[],
   decisions: DecisionRequest[],
   now = Date.now(),
+  tasks: Record<string, Task> = {},
+  batches: AutomationBatchSummary[] = [],
 ): number {
-  const open = visibleAttention(attention, "open");
-  const { loose } = attachDecisions(
-    open,
-    decisions.filter((d) => !isSnoozed(d, now)),
+  return inboxRows(attention, decisions, tasks, batches, "open", now).count;
+}
+
+/** One request of a batch: an attention item or a due decision that no item stands for. */
+export type BatchChild<T> =
+  | { kind: "item"; key: string; item: T & { decisions: DecisionRequest[] } }
+  | { kind: "decision"; key: string; decision: DecisionRequest };
+
+/** One row of the inbox: a single item, one coordinated batch's requests, or a loose decision. */
+export type InboxRow<T> =
+  | {
+      kind: "item";
+      key: string;
+      group: AttentionDisplayGroup;
+      item: T & { decisions: DecisionRequest[] };
+    }
+  | {
+      kind: "batch";
+      key: string;
+      group: AttentionDisplayGroup;
+      seedId: string;
+      batch: AutomationBatchSummary;
+      /** Outstanding requests, the most urgent first. */
+      children: BatchChild<T>[];
+    }
+  | { kind: "decision"; key: string; decision: DecisionRequest };
+
+/** The inbox rows a row of the page lists: items and batches (decisions have their own group). */
+export type ListedRow<T> = Exclude<InboxRow<T>, { kind: "decision" }>;
+
+export interface Inbox<T> {
+  /** Every visible item, with the decisions attached to it, batched or not. */
+  items: (T & { decisions: DecisionRequest[] })[];
+  /** Listed rows by display group, each group in display order. */
+  groups: Record<AttentionDisplayGroup, ListedRow<T>[]>;
+  /** Listed rows in the one order of the page, for the list, keyboard and phone navigation. */
+  ordered: ListedRow<T>[];
+  /** Decisions that belong to no batch: the ones to answer now, then the snoozed ones. */
+  loose: DecisionRequest[];
+  /** Rows to answer now: items, batches and due loose decisions; the nav badge and tab count. */
+  count: number;
+}
+
+/** The IDs that tie a request to a batch, each to the seeds that list it. */
+function indexBatches(batches: AutomationBatchSummary[]) {
+  const byTask = new Map<string, Set<string>>();
+  const bySession = new Map<string, Set<string>>();
+  const byDecision = new Map<string, Set<string>>();
+  const byMember = new Map<string, Set<string>>();
+  const add = (m: Map<string, Set<string>>, id: string, seed: string) => {
+    const cur = m.get(id) ?? new Set<string>();
+    cur.add(seed);
+    m.set(id, cur);
+  };
+  for (const b of batches) {
+    // A discarded plan has no live work: nothing can belong to it.
+    if (b.phase === "discarded") continue;
+    for (const id of b.taskIds) add(byTask, id, b.id);
+    for (const id of b.sessionIds) add(bySession, id, b.id);
+    for (const id of b.decisionIds) add(byDecision, id, b.id);
+    for (const id of b.memberIds) add(byMember, id, b.id);
+  }
+  return { byTask, bySession, byDecision, byMember };
+}
+
+/**
+ * Where a request belongs: the one batch that every exact ID it carries points to. A task-backed
+ * request matches by its task or the automation item its task works on, a session-only one by
+ * its session, a decision by its own ID. Never by repo, title or date: a request that matches
+ * two batches, or none, stays on its own.
+ */
+function batchSeedOf(
+  ids: { taskId?: string | null; sessionId?: string | null; decisionId?: string },
+  tasks: Record<string, Task>,
+  index: ReturnType<typeof indexBatches>,
+  byId: Map<string, AutomationBatchSummary>,
+): string | null {
+  const seeds = new Set<string>();
+  const take = (m: Map<string, Set<string>>, id: string | null | undefined) => {
+    for (const s of (id ? m.get(id) : undefined) ?? []) seeds.add(s);
+  };
+  if (ids.decisionId) take(index.byDecision, ids.decisionId);
+  else {
+    take(index.byTask, ids.taskId);
+    take(index.bySession, ids.sessionId);
+    const origin = ids.taskId ? tasks[ids.taskId]?.origin : undefined;
+    if (origin?.kind === "automation" && origin.itemId) {
+      for (const s of index.byMember.get(origin.itemId) ?? []) {
+        if (byId.get(s)?.automationId === origin.automationId) seeds.add(s);
+      }
+    }
+  }
+  return seeds.size === 1 ? ([...seeds][0] ?? null) : null;
+}
+
+/**
+ * The inbox of the Attention page and the nav badge: what `visibleAttention`, `attachDecisions`
+ * and `displayAttention` give, with the requests of one coordinated batch (its items and the due
+ * decisions that sit with no item) folded into one row at its most urgent request's place. Only
+ * the current tab's requests are grouped; snoozed and unmatched decisions stay loose. Without
+ * batches this is the plain list.
+ */
+export function inboxRows<T extends AttentionItem & { awaited?: boolean }>(
+  attention: T[],
+  decisions: DecisionRequest[],
+  tasks: Record<string, Task>,
+  batches: AutomationBatchSummary[],
+  show: AttentionShow,
+  now = Date.now(),
+  kindOf: (a: T & { decisions: DecisionRequest[] }) => AssessmentKind | null = () => null,
+): Inbox<T> {
+  const visible = visibleAttention(attention, show);
+  const due = show === "open" ? decisions.filter((d) => !isSnoozed(d, now)) : [];
+  const snoozed = show === "open" ? decisions.filter((d) => isSnoozed(d, now)) : [];
+  const split = attachDecisions(visible, due);
+  const { ordered } = displayAttention(split.items, kindOf);
+  const index = indexBatches(batches);
+  const byId = new Map(batches.map((b) => [b.id, b]));
+
+  const batchRows = new Map<string, Extract<InboxRow<T>, { kind: "batch" }>>();
+  const rows: ListedRow<T>[] = [];
+  for (const item of ordered) {
+    const seed = batchSeedOf(item, tasks, index, byId);
+    const batch = seed ? byId.get(seed) : undefined;
+    const group = displayGroupOf(item, kindOf(item));
+    if (!seed || !batch) {
+      rows.push({ kind: "item", key: item.id, group, item });
+      continue;
+    }
+    let row = batchRows.get(seed);
+    if (!row) {
+      row = { kind: "batch", key: `batch:${seed}`, group, seedId: seed, batch, children: [] };
+      batchRows.set(seed, row);
+      rows.push(row);
+    }
+    row.children.push({ kind: "item", key: item.id, item });
+  }
+
+  // A due decision that no item stands for joins the one batch that lists it.
+  const loose: DecisionRequest[] = [];
+  const looseDue: DecisionRequest[] = [];
+  for (const d of split.loose) {
+    const seed = batchSeedOf({ decisionId: d.id }, tasks, index, byId);
+    const batch = seed ? byId.get(seed) : undefined;
+    if (!seed || !batch) {
+      loose.push(d);
+      looseDue.push(d);
+      continue;
+    }
+    let row = batchRows.get(seed);
+    if (!row) {
+      row = {
+        kind: "batch",
+        key: `batch:${seed}`,
+        group: "needs_input",
+        seedId: seed,
+        batch,
+        children: [],
+      };
+      batchRows.set(seed, row);
+      rows.push(row);
+    }
+    row.children.push({ kind: "decision", key: d.id, decision: d });
+  }
+  // A request that waits on your answer leads: decisions follow the questions and precede the rest.
+  for (const row of batchRows.values()) {
+    const decisionsOf = row.children.filter((c) => c.kind === "decision");
+    if (decisionsOf.length === 0) continue;
+    const items = row.children.filter((c) => c.kind === "item");
+    const asking = (c: BatchChild<T>) =>
+      c.kind === "item" && displayGroupOf(c.item, kindOf(c.item)) === "needs_input";
+    row.children = [...items.filter(asking), ...decisionsOf, ...items.filter((c) => !asking(c))];
+    row.group = "needs_input";
+  }
+
+  const groups = Object.fromEntries(DISPLAY_GROUPS.map((g) => [g, [] as ListedRow<T>[]])) as Record<
+    AttentionDisplayGroup,
+    ListedRow<T>[]
+  >;
+  for (const r of rows) groups[r.group].push(r);
+  return {
+    items: split.items,
+    groups,
+    ordered: DISPLAY_GROUPS.flatMap((g) => groups[g]),
+    loose: [...loose, ...snoozed],
+    count: rows.length + looseDue.length,
+  };
+}
+
+/**
+ * Whether anything open belongs to an automation: an item of one of its tasks, or a decision an
+ * automation item asked for. Only then can a batch matter, so only then are batches read.
+ */
+export function linkedToAutomation(
+  attention: Pick<AttentionItem, "taskId">[],
+  tasks: Record<string, Task>,
+  decisions: Pick<DecisionRequest, "requester">[] = [],
+): boolean {
+  return (
+    attention.some((a) => !!a.taskId && tasks[a.taskId]?.origin.kind === "automation") ||
+    decisions.some((d) => d.requester.kind === "automation_item")
   );
-  return open.length + loose.length;
+}
+
+/**
+ * What a fresh read of the batches answers to: the open items, the decisions, and the state and
+ * run of each automation task an item is about. A change in any of them can move a batch.
+ */
+export function batchRefreshKey(
+  attention: Pick<AttentionItem, "id" | "taskId" | "acknowledgedAt">[],
+  decisions: Pick<DecisionRequest, "id">[],
+  tasks: Record<string, Task>,
+): string {
+  const runs = attention.flatMap((a) => {
+    const t = a.taskId ? tasks[a.taskId] : undefined;
+    return t?.origin.kind === "automation" ? [`${t.id}:${t.state}:${t.currentRunId ?? ""}`] : [];
+  });
+  return [
+    ...attention.map((a) => `${a.id}:${a.acknowledgedAt ?? ""}`),
+    ...decisions.map((d) => d.id),
+    ...runs,
+  ].join(",");
 }
 
 /**
@@ -272,7 +492,7 @@ export function normalizeShow(v: unknown): AttentionShow {
 }
 
 /** Unacknowledged items for "open", acknowledged for "dismissed"; [] for "history". */
-export function visibleAttention(all: AttentionItem[], show: AttentionShow): AttentionItem[] {
+export function visibleAttention<T extends AttentionItem>(all: T[], show: AttentionShow): T[] {
   if (show === "history") return [];
   return all.filter((a) => (show === "open" ? !a.acknowledgedAt : !!a.acknowledgedAt));
 }
