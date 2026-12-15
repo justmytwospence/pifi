@@ -1469,6 +1469,35 @@ describe("batch start (Run now)", () => {
     expect(commandsOf(h.host, "dispatch.start")).toHaveLength(1);
   });
 
+  it("plans a stale batch again from what it offered, not from what arrived later", async () => {
+    const { h, world, a } = await queuedAtNoon({ maxConcurrent: 1 }, 2);
+    await runNow(h, a.id);
+    const seed = items(h, a.id).find((i) => i.state === "running")!;
+    await untilRun(h, seed.taskId!, "running");
+    // Its grant is used up at launch; issue 3 arrives while it plans.
+    expect(itemOf(h, seed.id).manualStart ?? null).toBeNull();
+    world.issues.push(issue(3));
+    h.t.clock.advance(16 * 60_000);
+    await engine(h).tick();
+    const late = items(h, a.id).find((i) => i.subject.kind === "issue" && i.subject.number === 3)!;
+    expect(late).toMatchObject({ state: "queued", taskId: null });
+    // Issue 2 changed while it was planned: the partition is stale.
+    world.bodies[2] = "Changed while planning";
+    review(h, seed.taskId!, singles([1, 2]));
+    const refreshed = await untilItem(
+      h,
+      seed.id,
+      (i) => i.coordination?.phase === "planning" && i.coordination.refreshed,
+    );
+    expect(
+      refreshed.coordination?.phase === "planning" &&
+        refreshed.coordination.candidates.map((c) => c.number),
+    ).toEqual([1, 2]);
+    expect(task(h, seed.taskId!).title).toBe("Plan 2 issues for App");
+    expect(itemOf(h, late.id)).toMatchObject({ state: "queued", taskId: null });
+    expect(itemOf(h, late.id).coordination ?? null).toBeNull();
+  });
+
   it("keeps the daily start limit and ends after four hours", async () => {
     const { h, a } = await queuedAtNoon({ maxStartsPerDay: 1 }, 2);
     startedBefore(h, a.id);
@@ -1504,5 +1533,445 @@ describe("batch start (Run now)", () => {
     // Turned off, Run now is only a check: nothing is marked.
     const r = await h.t.admin("POST", `/api/automations/${a.id}/run`, {});
     expect(r.body.occurrence.reason).not.toBe("Batch start requested");
+  });
+});
+
+describe("batches", () => {
+  const ref = (n: number) => ({
+    nodeId: `I_${n}`,
+    repository: "me/app",
+    number: n,
+    title: `Issue ${n}`,
+    url: `https://github.com/me/app/issues/${n}`,
+  });
+  const overview =
+    "Issues 1 and 2 share one behavior and go together. Issue 3 relies on that contract, so it runs after them.";
+  const planned = `## Approach\n\n${overview}\n\nPIFI_GROUPS: [{"issues":[1,2],"title":"Shared change","reason":"One behavior","after":[]},{"issues":[3],"title":"Dependent change","reason":"Needs the shared contract","after":[1]}]\nPIFI: DONE`;
+  const blocked =
+    'PIFI_BRIEF: {"change":"Implement it","defaults":"","blockers":"Which unit should it use?","followUp":""}\nPIFI_OUTCOME: ready';
+  const singles = (ns: number[]) =>
+    `PIFI_GROUPS: ${JSON.stringify(ns.map((n) => ({ issues: [n], title: `Change ${n}`, reason: `Separate behavior ${n}`, after: [] })))}\nPIFI: DONE`;
+  const get = async (h: Harness, path: string) => {
+    const r = await h.t.admin("GET", path);
+    return r;
+  };
+  const byNumber = (h: Harness, id: string, n: number) =>
+    items(h, id).find((i) => i.subject.kind === "issue" && i.subject.number === n)!;
+
+  /** A real host reports its active policy bridge; reusing an idle session requires it. */
+  function trusted(h: Harness, sessionId: string) {
+    const session = h.t.c.store.sessions.require(sessionId);
+    const nativeSessionId = session.nativeHandle!.sessionId;
+    h.t.c.store.putSession({
+      ...session,
+      connectivity: "connected",
+      bridge: {
+        version: 1,
+        runtimeId: "runtime",
+        controllerEpoch: "controller-epoch",
+        nativeSessionId,
+        agentTools: true,
+        messageDelivery: true,
+        policyState: "active",
+        policyPhases: ["tool_call", "request"],
+      },
+    });
+    requireService(h.t.c.ctx, "policies").bindBoundary(
+      {
+        authenticatedHostId: session.hostId,
+        sessionId: session.id,
+        nativeSessionId,
+        runtimeId: "runtime",
+      },
+      {
+        cwd: session.cwd,
+        cwdReal: session.cwd,
+        workspaceRoot: session.cwd,
+        workspaceRootReal: session.cwd,
+      },
+    );
+  }
+
+  /** The second turn of the seed's task (its grouped assessment) is running. */
+  async function assessing(h: Harness, taskId: string, before: string | null) {
+    await until(() => task(h, taskId).currentRunId !== before, 5000);
+    await untilRun(h, taskId, "running");
+  }
+
+  it("plans, stores the plan as applied, and keeps it when the reply changes", async () => {
+    const { h, world } = await setup();
+    world.issues = [1, 2, 3].map((n) => issue(n));
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      limits: { maxConcurrent: 1 },
+    });
+    const { item: seed, t } = await started(h, a.id);
+    expect(t.title).toBe("Plan 3 issues for App");
+    const planning = (await get(h, "/api/automations/batches")).body.batches;
+    expect(planning).toEqual([
+      expect.objectContaining({
+        id: seed.id,
+        automationId: a.id,
+        automationName: "Issues",
+        projectName: "App",
+        phase: "planning",
+        issueCount: 3,
+        changeCount: 0,
+        assessedCount: 0,
+        queuedCount: 0,
+        runningCount: 1,
+        sessionCount: 1,
+        taskIds: [t.id],
+        sessionIds: [seed.sessionId],
+        memberIds: [seed.id, byNumber(h, a.id, 2).id, byNumber(h, a.id, 3).id],
+      }),
+    ]);
+    expect(planning[0]).not.toHaveProperty("groups");
+    const during = (await get(h, `/api/automations/batches/${seed.id}`)).body.batch;
+    expect(during).toMatchObject({ phase: "planning", groups: [], summary: "" });
+
+    const firstRun = t.currentRunId;
+    trusted(h, seed.sessionId!);
+    review(h, t.id, planned);
+    await until(() => itemOf(h, seed.id).coordination?.phase === "grouped", 5000);
+    const third = byNumber(h, a.id, 3);
+    const stored = itemOf(h, seed.id).batchPlan;
+    expect(stored).toEqual({
+      plannedAt: expect.any(String),
+      summary: overview,
+      groups: [
+        {
+          id: seed.id,
+          issues: [ref(1), ref(2)],
+          title: "Shared change",
+          reason: "One behavior",
+          after: [],
+        },
+        {
+          id: third.id,
+          issues: [ref(3)],
+          title: "Dependent change",
+          reason: "Needs the shared contract",
+          after: [seed.id],
+        },
+      ],
+    });
+    await assessing(h, t.id, firstRun);
+    expect(task(h, t.id).title).toBe("#1 + #2: Shared change");
+
+    // The assessment's reply replaces the planner's: the stored plan does not change.
+    review(h, t.id, blocked);
+    await untilItem(h, seed.id, (i) => i.state === "needs_you");
+    expect(itemOf(h, seed.id).batchPlan).toEqual(stored);
+    const r = await get(h, `/api/automations/batches/${seed.id}`);
+    expect(r.status).toBe(200);
+    expect(r.body.batch).toMatchObject({
+      id: seed.id,
+      phase: "active",
+      summary: overview,
+      issueCount: 3,
+      changeCount: 2,
+      assessedCount: 1,
+      queuedCount: 1,
+      runningCount: 0,
+      sessionCount: 1,
+      memberIds: [seed.id, third.id],
+      taskIds: [t.id],
+      groups: [
+        {
+          id: seed.id,
+          after: [],
+          assessed: true,
+          item: { id: seed.id, state: "needs_you" },
+        },
+        {
+          id: third.id,
+          after: [seed.id],
+          assessed: false,
+          workspaceId: null,
+          item: { id: third.id, state: "queued", taskId: null },
+        },
+      ],
+    });
+  });
+
+  it("reads an older plan from its items: nine changes, one assessed, eight waiting", async () => {
+    const { h, world } = await setup();
+    const ns = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    world.issues = ns.map((n) => issue(n));
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      limits: { maxConcurrent: 1, maxAwaitingReview: 1 },
+    });
+    const { item: seed, t } = await started(h, a.id);
+    const firstRun = t.currentRunId;
+    trusted(h, seed.sessionId!);
+    review(h, t.id, singles(ns));
+    await until(() => itemOf(h, seed.id).coordination?.phase === "grouped", 5000);
+    await assessing(h, t.id, firstRun);
+    review(h, t.id, blocked);
+    await untilItem(h, seed.id, (i) => i.state === "needs_you");
+    const { store } = h.t.c;
+    // Stored before plans were kept: the batch is read from its members.
+    const { batchPlan: _plan, ...legacy } = itemOf(h, seed.id);
+    store.automationItems.upsert(legacy);
+    // Many newer, unrelated rows do not push the batch out of view.
+    const now = store.nowIso();
+    for (let n = 100; n < 700; n++) {
+      store.automationItems.upsert({
+        ...legacy,
+        id: newId("wki"),
+        key: `issue:I_${n}`,
+        subject: { kind: "issue", ...ref(n), also: [] },
+        coordination: null,
+        state: "no_change",
+        reached: "none",
+        taskId: null,
+        sessionId: null,
+        occurrenceId: null,
+        startedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    const followers = ns.slice(1).map((n) => byNumber(h, a.id, n));
+    for (const f of followers) expect(f).toMatchObject({ state: "queued", taskId: null });
+    const expected = {
+      id: seed.id,
+      phase: "active",
+      issueCount: 9,
+      changeCount: 9,
+      assessedCount: 1,
+      queuedCount: 8,
+      runningCount: 0,
+      sessionCount: 1,
+      workspaceCount: 1,
+      memberIds: [seed.id, ...followers.map((f) => f.id)],
+      taskIds: [t.id],
+      sessionIds: [seed.sessionId],
+      decisionIds: [],
+    };
+    const list = (await get(h, `/api/automations/batches?automationId=${a.id}&activeOnly=true`))
+      .body.batches;
+    expect(list).toEqual([expect.objectContaining(expected)]);
+    const batch = (await get(h, `/api/automations/batches/${seed.id}`)).body.batch;
+    expect(batch).toMatchObject({ ...expected, summary: "" });
+    expect(batch.groups.map((g: { issues: { number: number }[] }) => g.issues[0]!.number)).toEqual(
+      ns,
+    );
+    expect(batch.groups[4]).toMatchObject({
+      title: "Change 5",
+      reason: "Separate behavior 5",
+      after: [],
+      assessed: false,
+      workspaceId: null,
+    });
+    expect(batch.groups[0].workspaceId).toEqual(expect.any(String));
+    // Only the batch: none of the unrelated rows is one.
+    expect((await get(h, "/api/automations/batches")).body.batches).toHaveLength(1);
+  });
+
+  it("reads batches from stored items alone, without a provider or a running engine", async () => {
+    // Nothing is read from the repository provider: every issue read fails.
+    const unavailable = () => {
+      throw new Error("Repository provider is unavailable");
+    };
+    h = await setupHarness({
+      coordinator: {
+        repositoryProvider: new FakeRepositoryProvider(
+          () => [fixtureRepository("me", "app")],
+          "github.com",
+          "pifi-fixture",
+          { repoIssuesPage: unavailable, describeIssue: unavailable, repoIssue: unavailable },
+        ),
+      },
+    });
+    engine(h).stop();
+    const { store } = h.t.c;
+    const project = h.project.id;
+    const now = Date.parse("2026-12-15T09:34:00Z");
+    const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+    const a = await automation(h, {
+      name: "uplft workdays",
+      enabled: false,
+      recipe: { kind: "staged", coordinate: true },
+    });
+    const ids = Object.fromEntries(
+      ["s1", "f3", "s2", "c11", "s3", "f21", "s4", "s5"].map((k) => [k, newId("wki")]),
+    );
+    const put = (n: number, over: Partial<AutomationItem> = {}) =>
+      store.automationItems.upsert({
+        id: newId("wki"),
+        automationId: a.id,
+        key: `issue:I_${n}`,
+        attempt: 1,
+        projectId: project,
+        title: `Issue ${n}`,
+        subject: { kind: "issue", ...ref(n), also: [] },
+        coordination: null,
+        state: "queued",
+        stage: null,
+        level: "pr",
+        reached: "none",
+        declaredBranch: null,
+        aliases: [],
+        combined: [],
+        parent: null,
+        baseHead: null,
+        decisionId: null,
+        gateStage: null,
+        pending: [],
+        blocked: null,
+        resumeState: null,
+        restoreHead: null,
+        refreshedAt: null,
+        fixes: 0,
+        proposal: null,
+        hold: null,
+        waitReason: null,
+        note: null,
+        occurrenceId: null,
+        taskId: null,
+        sessionId: null,
+        hostId: null,
+        branch: null,
+        base: null,
+        head: null,
+        pullRequest: null,
+        previewUrl: null,
+        checks: null,
+        costUsd: null,
+        startedAt: null,
+        endedAt: null,
+        createdAt: at(0),
+        updatedAt: at(0),
+        ...over,
+      });
+    const grouped = (seedId: string, after: string[] = [], title = "Change") => ({
+      coordination: { phase: "grouped" as const, seedId, title, reason: "Why", after },
+    });
+    // A plan with a pair, a dependent change and a change no longer in it.
+    put(1, {
+      id: ids.s1,
+      subject: { kind: "issue", ...ref(1), also: [ref(2)] },
+      ...grouped(ids.s1!, [], "Pair"),
+      state: "committed",
+      stage: "implement",
+      reached: "commit",
+      startedAt: at(1),
+      batchPlan: {
+        plannedAt: at(2),
+        summary: "Do the pair first.",
+        groups: [
+          { id: ids.s1!, issues: [ref(1), ref(2)], title: "Pair", reason: "Same", after: [] },
+          { id: ids.f3!, issues: [ref(3)], title: "Next", reason: "Needs it", after: [ids.s1!] },
+          { id: "wki_gone", issues: [ref(4)], title: "Gone", reason: "Left", after: [] },
+        ],
+      },
+    });
+    put(3, { id: ids.f3, ...grouped(ids.s1!, [ids.s1!], "Next") });
+    // Not members: a new attempt at issue 4, work in another project, a takeover, an
+    // ungrouped attempt that ended, and items of a seed that is gone.
+    put(4, { attempt: 2 });
+    put(5, { projectId: "prj_other", ...grouped(ids.s1!) });
+    put(6, {
+      state: "pr_open",
+      reached: "pr",
+      branch: "my-fix",
+      startedAt: at(1),
+      pullRequest: { number: 7, url: "https://github.com/me/app/pull/7", draft: false },
+    });
+    put(7, { state: "rejected", taskId: newId("tsk"), startedAt: at(0), endedAt: at(0) });
+    put(8, { ...grouped("wki_missing"), state: "running", startedAt: at(0) });
+    // A second pass of the same project, still planning.
+    put(10, {
+      id: ids.s2,
+      state: "running",
+      stage: "assess",
+      startedAt: at(5),
+      coordination: {
+        phase: "planning",
+        refreshed: false,
+        candidates: [10, 11].map((n) => ({
+          id: n === 10 ? ids.s2! : ids.c11!,
+          number: n,
+          nodeId: `I_${n}`,
+          digest: "a".repeat(64),
+        })),
+      },
+    });
+    put(11, { id: ids.c11 });
+    // Its seed ended, but a change of it still works.
+    put(20, { id: ids.s3, ...grouped(ids.s3!), state: "rejected", startedAt: at(3) });
+    put(21, {
+      id: ids.f21,
+      ...grouped(ids.s3!),
+      state: "running",
+      stage: "assess",
+      startedAt: at(4),
+    });
+    // Finished, and discarded.
+    put(30, { id: ids.s4, ...grouped(ids.s4!), state: "merged", reached: "pr", startedAt: at(-2) });
+    put(40, {
+      id: ids.s5,
+      ...grouped(ids.s5!),
+      state: "rejected",
+      startedAt: at(-1),
+      batchDiscardedAt: at(6),
+    });
+
+    const list = (await get(h, "/api/automations/batches")).body.batches;
+    expect(list.map((b: { id: string; phase: string }) => [b.id, b.phase])).toEqual([
+      [ids.s2, "planning"],
+      [ids.s3, "active"],
+      [ids.s1, "active"],
+      [ids.s5, "discarded"],
+      [ids.s4, "finished"],
+    ]);
+    const active = (await get(h, "/api/automations/batches?activeOnly=true")).body.batches;
+    expect(active.map((b: { id: string }) => b.id)).toEqual([ids.s2, ids.s3, ids.s1]);
+    expect(active[1]).toMatchObject({ runningCount: 1, assessedCount: 0, changeCount: 2 });
+    expect(active[0]).toMatchObject({
+      issueCount: 2,
+      changeCount: 0,
+      memberIds: [ids.s2, ids.c11],
+    });
+
+    const one = (await get(h, `/api/automations/batches/${ids.s1}`)).body.batch;
+    expect(one).toMatchObject({
+      automationName: "uplft workdays",
+      startedAt: at(1),
+      summary: "Do the pair first.",
+      issueCount: 4,
+      changeCount: 3,
+      assessedCount: 1,
+      queuedCount: 1,
+      runningCount: 0,
+      sessionCount: 0,
+      workspaceCount: 0,
+      memberIds: [ids.s1, ids.f3],
+      taskIds: [],
+    });
+    expect(
+      one.groups.map((g: { id: string; item: AutomationItem | null }) => [
+        g.id,
+        g.item?.id ?? null,
+      ]),
+    ).toEqual([
+      [ids.s1, ids.s1],
+      [ids.f3, ids.f3],
+      ["wki_gone", null],
+    ]);
+    expect(one.groups[1].after).toEqual([ids.s1]);
+
+    for (const missing of ["wki_missing", "wki_nothing"]) {
+      expect((await get(h, `/api/automations/batches/${missing}`)).status).toBe(404);
+    }
+    const takeover = items(h, a.id).find((i) => i.state === "pr_open")!;
+    expect((await get(h, `/api/automations/batches/${takeover.id}`)).status).toBe(404);
+    expect((await get(h, "/api/automations/batches?automationId=aut_other")).body.batches).toEqual(
+      [],
+    );
+    expect((await get(h, "/api/automations/batches?activeOnly=yes")).status).toBe(400);
   });
 });

@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   AnswerDecision,
   AUTOMATION_WORK_DEFAULTS,
+  AutomationBatch,
+  AutomationBatchSummary,
   AutomationCoordination,
   AutomationInput,
   AutomationItem,
   AutomationItemState,
   AutomationRecipe,
   automationWork,
+  BatchPlan,
   DELIVERY_CEILINGS,
   DecisionRequest,
+  DiscardQueuedBatch,
   deliveryOf,
   effectiveLevel,
   ITEM_GROUP,
@@ -269,6 +273,133 @@ describe("items", () => {
       blocked: null,
       fixes: 0,
     });
+    const parsed = AutomationItem.parse(stored);
+    expect(parsed.batchPlan).toBeUndefined();
+    expect(parsed.batchDiscardedAt).toBeUndefined();
+  });
+});
+
+describe("batches", () => {
+  const ref = (number: number) => ({
+    nodeId: `I_${number}`,
+    repository: "me/app",
+    number,
+    title: `Issue ${number}`,
+    url: `https://github.com/me/app/issues/${number}`,
+  });
+  const plan = {
+    plannedAt: "2026-12-15T09:34:00.000Z",
+    summary: "Ship the shared change first; the rest stay separate.",
+    groups: [
+      { id: "wki_1", issues: [ref(1), ref(2)], title: "Shared", reason: "One behavior", after: [] },
+      { id: "wki_3", issues: [ref(3)], title: "Later", reason: "Needs it", after: ["wki_1"] },
+    ],
+  };
+  const item = {
+    id: "wki_1",
+    automationId: "aut_1",
+    key: "issue:I_1",
+    attempt: 1,
+    projectId: "prj_1",
+    title: "t",
+    subject: { kind: "issue", ...ref(1), also: [ref(2)] },
+    coordination: { phase: "grouped", seedId: "wki_1", title: "Shared", reason: "x", after: [] },
+    state: "rejected",
+    stage: "assess",
+    level: "pr",
+    reached: "plan",
+    declaredBranch: null,
+    hold: null,
+    waitReason: null,
+    note: null,
+    occurrenceId: null,
+    taskId: null,
+    sessionId: null,
+    hostId: null,
+    branch: null,
+    base: null,
+    head: null,
+    pullRequest: null,
+    previewUrl: null,
+    checks: null,
+    costUsd: null,
+    startedAt: null,
+    endedAt: null,
+    createdAt: "2026-12-15T09:34:00.000Z",
+    updatedAt: "2026-12-15T09:34:00.000Z",
+  };
+
+  it("keeps a seed's plan and discard time through a round trip", () => {
+    const stored = { ...item, batchPlan: plan, batchDiscardedAt: "2026-12-16T00:00:00.000Z" };
+    const parsed = AutomationItem.parse(JSON.parse(JSON.stringify(stored)));
+    expect(parsed.batchPlan).toEqual(plan);
+    expect(parsed.batchDiscardedAt).toBe("2026-12-16T00:00:00.000Z");
+  });
+
+  it("bounds a plan: its overview, its groups and their issues", () => {
+    expect(BatchPlan.parse(plan)).toEqual(plan);
+    expect(BatchPlan.safeParse({ ...plan, summary: "x".repeat(1200) }).success).toBe(true);
+    expect(BatchPlan.safeParse({ ...plan, summary: "x".repeat(1201) }).success).toBe(false);
+    expect(BatchPlan.safeParse({ ...plan, groups: [] }).success).toBe(false);
+    expect(BatchPlan.safeParse({ ...plan, groups: Array(21).fill(plan.groups[1]) }).success).toBe(
+      false,
+    );
+    const group = plan.groups[0]!;
+    for (const bad of [
+      { ...group, issues: [] },
+      { ...group, issues: Array(7).fill(ref(1)) },
+      { ...group, title: "x".repeat(121) },
+      { ...group, reason: "x".repeat(301) },
+      { ...group, after: Array(20).fill("wki_1") },
+    ]) {
+      expect(BatchPlan.safeParse({ ...plan, groups: [bad] }).success).toBe(false);
+    }
+  });
+
+  it("describes a batch and its changes", () => {
+    const summary = {
+      id: "wki_1",
+      automationId: "aut_1",
+      projectId: "prj_1",
+      automationName: "Issues",
+      projectName: "app",
+      startedAt: "2026-12-15T09:34:00.000Z",
+      updatedAt: "2026-12-15T10:00:00.000Z",
+      phase: "active",
+      issueCount: 3,
+      changeCount: 2,
+      assessedCount: 1,
+      queuedCount: 1,
+      runningCount: 0,
+      sessionCount: 1,
+      workspaceCount: 1,
+      memberIds: ["wki_1", "wki_3"],
+      taskIds: ["tsk_1"],
+      sessionIds: ["ses_1"],
+      decisionIds: [],
+    };
+    expect(AutomationBatchSummary.parse(summary)).toEqual(summary);
+    expect(AutomationBatchSummary.safeParse({ ...summary, phase: "paused" }).success).toBe(false);
+    const batch = {
+      ...summary,
+      summary: plan.summary,
+      groups: [
+        { ...plan.groups[0]!, item, workspaceId: "wsp_1", assessed: true },
+        { ...plan.groups[1]!, item: null, workspaceId: null, assessed: false },
+      ],
+    };
+    const parsed = AutomationBatch.parse(batch);
+    expect(parsed.groups[1]!.item).toBeNull();
+    expect(parsed.groups[0]!.item).toMatchObject({ id: "wki_1", aliases: [] });
+    // A summary carries no plan or live items.
+    expect(AutomationBatchSummary.parse(batch)).toEqual(summary);
+  });
+
+  it("discards only a short list of named changes", () => {
+    expect(DiscardQueuedBatch.parse({ memberIds: ["wki_2"] })).toEqual({ memberIds: ["wki_2"] });
+    expect(DiscardQueuedBatch.safeParse({ memberIds: [] }).success).toBe(false);
+    expect(DiscardQueuedBatch.safeParse({ memberIds: Array(21).fill("x") }).success).toBe(false);
+    expect(DiscardQueuedBatch.safeParse({ memberIds: ["x"], all: true }).success).toBe(false);
   });
 });
 

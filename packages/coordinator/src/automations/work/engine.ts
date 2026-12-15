@@ -8,6 +8,7 @@ import {
   AutomationsSettings as AutomationsSettingsSchema,
   type AutomationWaitCode,
   automationWork,
+  type BatchPlanGroup,
   type CoordinationPlanning,
   type DecisionRequest,
   deliveryOf,
@@ -39,6 +40,7 @@ import {
   type CandidateSnapshot,
   eligible,
   parseGroups,
+  planningSummary,
   predecessorWait,
   snapshot,
 } from "./coordination.js";
@@ -88,6 +90,9 @@ const DEFAULT_SETTINGS: AutomationsSettings = { maxConcurrent: 3 };
 const coordinated = (a: Automation) => a.recipe?.kind === "staged" && a.recipe.coordinate === true;
 const issueRefs = (i: AutomationItem): IssueRef[] =>
   i.subject.kind === "issue" ? [i.subject, ...i.subject.also] : [];
+/** The title of a planning pass's task, until its grouped assessment names it. */
+const planTitle = (n: number, project: Pick<Project, "name">) =>
+  `Plan ${n} issues for ${project.name}`.slice(0, 300);
 const GROUP_FAILURE =
   "Could not group these issues. Review the session and request changes to retry.";
 /** How long a batch start (Run now) lets what it marked start outside the allowed hours. */
@@ -298,6 +303,11 @@ export class AutomationEngine {
 
   async poll(automationId: string): Promise<void> {
     await this.selecting.poll(automationId);
+  }
+
+  /** Whether a check of this automation's sources is under way. */
+  isPolling(automationId: string): boolean {
+    return this.selecting.isPolling(automationId);
   }
 
   onFired(
@@ -1121,6 +1131,8 @@ export class AutomationEngine {
     a: Automation,
     project: Project,
     seed: AutomationItem,
+    /** A retry plans again only these candidates (the ones originally offered). */
+    only?: ReadonlySet<string>,
   ): Promise<{ snapshot: CoordinationPlanning; objective: string } | null> {
     const all = takeTurns(
       this.ctx.store.automationItems.list("automation_id = ? AND project_id = ?", [
@@ -1144,6 +1156,7 @@ export class AutomationEngine {
           i.id !== seed.id &&
           eligible(i) &&
           (!approved || approved.has(i.id)) &&
+          (!only || only.has(i.id)) &&
           (!batchOnly || manualStartActive(i, now)),
       ),
     ].slice(0, 20);
@@ -1229,8 +1242,9 @@ export class AutomationEngine {
     try {
       const { seed, planning, task, a, project } = initial;
       const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
-      const groups = parseGroups(session?.lastAssistantText ?? null, planning.candidates);
-      if (!groups) throw new Error("Planner did not return a complete partition");
+      const reply = session?.lastAssistantText ?? null;
+      const groups = parseGroups(reply, planning.candidates);
+      if (!groups || !reply) throw new Error("Planner did not return a complete partition");
       const offered = planning.candidates.map((c) => store.automationItems.get(c.id));
       const selected = await this.selecting.freshCandidates(
         a,
@@ -1271,7 +1285,14 @@ export class AutomationEngine {
       }
       if (stale) {
         if (planning.refreshed) throw new Error("The queue changed again while planning");
-        const retry = await this.prepareCoordination(a, project, seed);
+        // Only what was offered is planned again: a batch start's grant is used up by now, and
+        // what arrived since waits for the next planning pass.
+        const retry = await this.prepareCoordination(
+          a,
+          project,
+          seed,
+          new Set(planning.candidates.map((c) => c.id)),
+        );
         const fresh = read();
         if (!fresh || JSON.stringify(fresh.planning) !== JSON.stringify(planning)) return;
         const recipe = RECIPES.get("staged")!;
@@ -1288,17 +1309,21 @@ export class AutomationEngine {
             coordination: retry ? { ...retry.snapshot, refreshed: true } : null,
           });
           if (retry) {
-            this.core.readyTask(fresh.task, {
-              title: fresh.task.title,
-              objective: retry.objective,
-              acceptanceCriteria: [],
-              priority: fresh.task.priority,
-              stage: "assess",
-              continuation: { enabled: false },
-              completion: { checks: [], requireHumanReview: true },
-            });
+            this.core.readyTask(
+              fresh.task,
+              {
+                title: planTitle(retry.snapshot.candidates.length, project),
+                objective: retry.objective,
+                acceptanceCriteria: [],
+                priority: fresh.task.priority,
+                stage: "assess",
+                continuation: { enabled: false },
+                completion: { checks: [], requireHumanReview: true },
+              },
+              { updateTitle: true },
+            );
           } else if (singleton && !("hold" in singleton))
-            this.core.readyTask(fresh.task, singleton);
+            this.core.readyTask(fresh.task, singleton, { updateTitle: true });
         });
         getService(this.ctx, "dispatcher")?.schedule();
         return;
@@ -1306,6 +1331,10 @@ export class AutomationEngine {
       if (!seed.branch) throw new Error("The planning item has no branch");
       const branch = seed.branch;
       const byNumber = new Map(planning.candidates.map((c) => [c.number, c.id]));
+      const refOf = new Map(
+        offered.flatMap((i) => (i ? issueRefs(i) : [])).map((r) => [r.number, r] as const),
+      );
+      const summary = planningSummary(reply);
       const recipe = RECIPES.get("staged")!;
       store.tx(() => {
         const latest = read();
@@ -1326,18 +1355,31 @@ export class AutomationEngine {
             throw new Error("An issue changed during planning");
           }
         }
+        const applied: BatchPlanGroup[] = [];
         for (const g of groups) {
           const id = byNumber.get(g.issues[0]!)!;
           for (const n of g.issues.slice(1)) this.absorb(id, byNumber.get(n)!, itemId);
+          const after = g.after.map((n) => byNumber.get(n)!);
           const group = this.core.putItem(store.automationItems.require(id), {
             coordination: {
               phase: "grouped",
               seedId: itemId,
               title: g.title,
               reason: g.reason,
-              after: g.after.map((n) => byNumber.get(n)!),
+              after,
             },
             waitReason: null,
+          });
+          const byRef = new Map(issueRefs(group).map((r) => [r.number, r] as const));
+          applied.push({
+            id,
+            issues: g.issues.map((n) => {
+              const { nodeId, repository, number, title, url } = (byRef.get(n) ?? refOf.get(n))!;
+              return { nodeId, repository, number, title, url };
+            }),
+            title: g.title,
+            reason: g.reason,
+            after,
           });
           if (id === itemId) {
             for (const ref of issueRefs(group).slice(1))
@@ -1349,6 +1391,10 @@ export class AutomationEngine {
             this.core.readyTask(latest.task, spec, { updateTitle: true });
           }
         }
+        // The plan as applied, kept on the seed: the next turn replaces the reply it came from.
+        this.core.putItem(store.automationItems.require(itemId), {
+          batchPlan: { plannedAt: store.nowIso(), summary, groups: applied },
+        });
       });
       getService(this.ctx, "dispatcher")?.schedule();
       this.scheduleAdmit();
@@ -1536,7 +1582,10 @@ export class AutomationEngine {
     };
     const spec = recipe.start(core.recipeContext(a, project, planned, bodies));
     if ("hold" in spec) return void hold(spec.hold.code, spec.hold.message);
-    if (planning) spec.objective = planning.objective;
+    if (planning) {
+      spec.objective = planning.objective;
+      spec.title = planTitle(planning.snapshot.candidates.length, project);
+    }
 
     store.tx(() => {
       const cur = store.automationItems.get(item.id);

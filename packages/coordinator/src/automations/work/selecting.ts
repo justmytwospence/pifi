@@ -128,7 +128,9 @@ export class Selecting {
           ? list.filter((c) => !overlaps(keysOf(c), [...open.keys()])).flatMap(keysOf)
           : [];
         // Turned off, a check (Run now) is a dry run: "from now on" starts when it is turned on.
-        if (!dry && a.enabled) store.setSetting(key, baseline);
+        // Read again: it may have been turned off while the source was read.
+        if (!dry && a.enabled && store.automations.get(a.id)?.enabled)
+          store.setSetting(key, baseline);
       }
       for (const found of list) {
         const keys = keysOf(found);
@@ -161,6 +163,11 @@ export class Selecting {
     seed?: AutomationItem,
   ): Promise<Candidate[]> {
     return this.gather(a, project, true, { members: new Set(members.map((m) => m.nodeId)), seed });
+  }
+
+  /** Whether a check of this automation's sources is under way. */
+  isPolling(automationId: string): boolean {
+    return this.polling.has(automationId);
   }
 
   /**
@@ -204,10 +211,18 @@ export class Selecting {
         this.drop(i);
       }
     });
+    // A check that began while it was on applies nothing once it is turned off (or deleted):
+    // what it read belongs to a run of the automation that has ended.
+    const ended = () => {
+      const now = store.automations.get(a.id);
+      return !now || (a.enabled && !now.enabled);
+    };
     for (const project of projects) {
+      if (ended()) break;
       try {
         const candidates = await this.gather(a, project, false);
         store.tx(() => {
+          if (ended()) return;
           this.apply(a, project, candidates, replace);
           if (batch) marked.push(...this.markBatch(a, project, candidates, batch));
         });

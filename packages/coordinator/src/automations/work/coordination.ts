@@ -132,6 +132,48 @@ export function parseGroups(reply: string | null, candidates: CandidateSnapshot[
   }
 }
 
+const SUMMARY_MAX = 1200;
+
+/**
+ * The planner's overview of a partition: the opening prose paragraph before its marker (a leading
+ * Markdown heading skipped), on one line, clipped at a word boundary. Empty when there is none,
+ * or when it is quoted issue text, a fence or machine data rather than prose.
+ */
+export function planningSummary(reply: string): string {
+  const lines = reply.split(/\r?\n/);
+  let marker = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/^PIFI_GROUPS:/.test(lines[i]!)) {
+      marker = i;
+      break;
+    }
+  }
+  if (marker < 0) return "";
+  const before = lines.slice(0, marker);
+  let i = 0;
+  while (i < before.length && !before[i]!.trim()) i++;
+  if (i < before.length && /^#{1,6}\s/.test(before[i]!.trim())) {
+    i++;
+    while (i < before.length && !before[i]!.trim()) i++;
+  }
+  const paragraph: string[] = [];
+  while (i < before.length && before[i]!.trim()) paragraph.push(before[i++]!.trim());
+  if (!paragraph.length) return "";
+  const raw = paragraph.join("\n");
+  if (
+    hasControlCharacters(raw.replace(/[\t\n]/g, " ")) ||
+    /<<<|>>>|```|~~~/.test(raw) ||
+    paragraph.some((line) => /^(?:PIFI[_:]|[[{]|#{1,6}\s)/.test(line)) ||
+    !/[A-Za-z]{2,}/.test(raw)
+  )
+    return "";
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (text.length <= SUMMARY_MAX) return text;
+  const cut = text.slice(0, SUMMARY_MAX - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 /** Missing or unsuccessful predecessors require review; successful ones no longer block. */
 export function predecessorWait(item: AutomationItem, siblings: AutomationItem[]): string | null {
   if (item.coordination?.phase !== "grouped") return null;

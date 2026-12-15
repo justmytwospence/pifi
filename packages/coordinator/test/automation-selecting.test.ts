@@ -2,11 +2,12 @@
 import type { AutomationItem, HostCommand, OpenPullRequest, SyncedIssue } from "@pifi/protocol";
 import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
-import { ItemCore } from "../src/automations/work/core.js";
+import { baselineKey, ItemCore } from "../src/automations/work/core.js";
 import { Selecting } from "../src/automations/work/selecting.js";
 import { requireService } from "../src/index.js";
+import { putTaskState, saveRun } from "../src/tasks/common.js";
 import { until } from "./helpers.js";
-import { cleanupHarness, type Harness, setupHarness } from "./task-helpers.js";
+import { cleanupHarness, type Harness, setupHarness, untilRun } from "./task-helpers.js";
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -49,6 +50,8 @@ interface World {
   pushes: { branch: string; lease?: string | undefined }[];
   retargets: { number: number; base: string }[];
   head: string;
+  /** While set, reading the issues waits for it. */
+  gate: Promise<void> | null;
 }
 
 async function setup(opts: { checks?: string[] } = {}) {
@@ -64,6 +67,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     pushes: [],
     retargets: [],
     head: HEAD,
+    gate: null,
   };
   let prs = 40;
   const provider = new FakeRepositoryProvider(
@@ -71,7 +75,10 @@ async function setup(opts: { checks?: string[] } = {}) {
     "github.com",
     "pifi-fixture",
     {
-      repoIssuesPage: () => ({ items: world.issues, nextCursor: null }),
+      repoIssuesPage: () => {
+        const page = () => ({ items: world.issues, nextCursor: null });
+        return world.gate ? world.gate.then(page) : page();
+      },
       describeIssue: (_c, input) => ({
         body: world.bodies[input.number] ?? "Do the thing",
         truncated: false,
@@ -552,6 +559,203 @@ describe("selecting: batch start (Run now)", () => {
         taskId: null,
         waitReason: { code: "outside_hours" },
       });
+    }
+  });
+});
+
+describe("selecting: turned off during a check", () => {
+  it("applies nothing a check under way read once the automation is off", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [issue(1)];
+    const a = await automation(h, { sources: [{ kind: "issues", statuses: ["Todo"] }] });
+    let release!: () => void;
+    world.gate = new Promise((r) => {
+      release = r;
+    });
+    const poll = engine(h).poll(a.id);
+    expect(engine(h).isPolling(a.id)).toBe(true);
+    const off = await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: false });
+    expect(off.status).toBe(200);
+    world.gate = null;
+    release();
+    await poll;
+    expect(engine(h).isPolling(a.id)).toBe(false);
+    expect(items(h, a.id)).toEqual([]);
+    // Nothing of where it started is remembered: turned on, it starts from then.
+    const { store } = h.t.c;
+    expect(store.getSetting(baselineKey(a.id, "issues", h.project.id), null)).toBeNull();
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: true });
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 1)).toMatchObject({ state: "held", hold: { code: "backlog" } });
+    world.issues.push(issue(2));
+    await later(h, 16 * MIN);
+    expect(byNumber(h, a.id, 2)).toMatchObject({ state: "queued", hold: null });
+  });
+});
+
+describe("batches: discarding what never started", () => {
+  const singles = (ns: number[]) =>
+    `PIFI_GROUPS: ${JSON.stringify(ns.map((n) => ({ issues: [n], title: `Change ${n}`, reason: `Separate behavior ${n}`, after: [] })))}\nPIFI: DONE`;
+
+  function review(h: Harness, taskId: string, text: string) {
+    const { store } = h.t.c;
+    const ctx = h.t.c.ctx;
+    store.tx(() => {
+      const t = store.tasks.require(taskId);
+      const session = store.sessions.require(t.sessionId!);
+      store.putSession({ ...session, runtime: "idle", lastAssistantText: text });
+      const run = store.runs.require(t.currentRunId!);
+      saveRun(ctx, run, {
+        state: "succeeded",
+        controlMode: "automation",
+        outcome: { kind: "review", summary: "Ready for review" },
+      });
+      putTaskState(ctx, store.tasks.require(taskId), "review", { blocked: null });
+    });
+  }
+
+  /** A coordinated plan of three single changes: the seed started, two followers queued. */
+  async function planned() {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2), issue(3)];
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      limits: { maxConcurrent: 1 },
+    });
+    await engine(h).tick();
+    const seed = items(h, a.id).find((i) => i.state === "running")!;
+    await untilRun(h, seed.taskId!, "running");
+    review(h, seed.taskId!, singles([1, 2, 3]));
+    await until(() => itemOf(h, seed.id).coordination?.phase === "grouped", 5000);
+    const followers = [byNumber(h, a.id, 2)!, byNumber(h, a.id, 3)!];
+    for (const f of followers) expect(f).toMatchObject({ state: "queued", taskId: null });
+    return { h, world, a, seed: itemOf(h, seed.id), followers };
+  }
+
+  const discard = (h: Harness, seedId: string, memberIds: string[]) =>
+    h.t.admin("POST", `/api/automations/batches/${seedId}/discard-queued`, { memberIds });
+
+  it("refuses live, mismatched, published, claimed and polled plans without writing", async () => {
+    const { h, world, a, seed, followers } = await planned();
+    const { store } = h.t.c;
+    const ids = followers.map((f) => f.id);
+    const before = () => JSON.stringify(items(h, a.id));
+    let snapshot = before();
+    const refused = async (memberIds: string[], status = 409) => {
+      const r = await discard(h, seed.id, memberIds);
+      expect(r.status).toBe(status);
+      expect(before()).toBe(snapshot);
+    };
+    // On, and its seed still at work.
+    await refused(ids);
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: false });
+    snapshot = before();
+    await refused(ids);
+    const moved = await h.t.admin("POST", `/api/tasks/${seed.taskId}/move`, {
+      to: "canceled",
+      confirm: true,
+    });
+    expect(moved.status).toBe(200);
+    await until(() => itemOf(h, seed.id).state === "rejected", 5000);
+    snapshot = before();
+    // A stale or wrong list.
+    await refused([ids[0]!]);
+    await refused([...ids, seed.id]);
+    await refused([ids[0]!, ids[0]!], 400);
+    await refused([], 400);
+    expect((await discard(h, "wki_nothing", ids)).status).toBe(404);
+    // A follower with a grant to start, or claimed by other work.
+    const first = itemOf(h, ids[0]!);
+    store.automationItems.upsert({
+      ...first,
+      manualStart: { occurrenceId: "occ_x", until: store.nowIso() },
+    });
+    snapshot = before();
+    await refused(ids);
+    store.automationItems.upsert(first);
+    store.putIssueWork({
+      projectId: h.project.id,
+      nodeId: "I_3",
+      number: 3,
+      url: "https://github.com/me/app/issues/3",
+      title: "Issue 3",
+      branch: "elsewhere",
+      remote: false,
+      workspaceId: null,
+      pendingSessionId: null,
+    });
+    snapshot = before();
+    await refused(ids);
+    store.deleteIssueWork(h.project.id, "I_3");
+    // A published seed.
+    const ended = itemOf(h, seed.id);
+    store.automationItems.upsert({ ...ended, reached: "push" });
+    snapshot = before();
+    await refused(ids);
+    store.automationItems.upsert(ended);
+    // A check under way.
+    let release!: () => void;
+    world.gate = new Promise((r) => {
+      release = r;
+    });
+    const poll = engine(h).poll(a.id);
+    snapshot = before();
+    await refused(ids);
+    world.gate = null;
+    release();
+    await poll;
+    expect(itemOf(h, seed.id).batchDiscardedAt).toBeUndefined();
+  });
+
+  it("removes exactly the unstarted changes, keeps history, and selects afresh when on", async () => {
+    const { h, a, seed, followers } = await planned();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: false });
+    await h.t.admin("POST", `/api/tasks/${seed.taskId}/move`, { to: "canceled", confirm: true });
+    await until(() => itemOf(h, seed.id).state === "rejected", 5000);
+    const r = await discard(
+      h,
+      seed.id,
+      followers.map((f) => f.id),
+    );
+    expect(r.status).toBe(200);
+    expect(r.body.batch).toMatchObject({
+      id: seed.id,
+      phase: "discarded",
+      issueCount: 3,
+      changeCount: 3,
+      queuedCount: 0,
+      memberIds: [seed.id],
+    });
+    expect(r.body.batch.groups.map((g: { item: unknown }) => g.item === null)).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    for (const f of followers) expect(h.t.c.store.automationItems.get(f.id)).toBeUndefined();
+    expect(itemOf(h, seed.id)).toMatchObject({ state: "rejected", taskId: seed.taskId });
+    expect(itemOf(h, seed.id).batchDiscardedAt).toEqual(expect.any(String));
+    expect(
+      (
+        await discard(
+          h,
+          seed.id,
+          followers.map((f) => f.id),
+        )
+      ).status,
+    ).toBe(409);
+    const active = await h.t.admin("GET", "/api/automations/batches?activeOnly=true");
+    expect(active.body.batches).toEqual([]);
+    // Turned on again, its sources pick the issues up as new work, not as the old plan.
+    await h.t.admin("PATCH", `/api/automations/${a.id}`, { enabled: true });
+    await later(h, 16 * MIN);
+    for (const n of [2, 3]) {
+      const fresh = byNumber(h, a.id, n)!;
+      expect(followers.map((f) => f.id)).not.toContain(fresh.id);
+      expect(fresh).toMatchObject({ state: "queued", taskId: null, attempt: 1 });
+      expect(fresh.coordination ?? null).toBeNull();
     }
   });
 });

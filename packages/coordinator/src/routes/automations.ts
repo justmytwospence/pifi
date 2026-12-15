@@ -3,6 +3,7 @@ import {
   AutomationInput,
   type AutomationView,
   CombineItems,
+  DiscardQueuedBatch,
   newId,
   PiFiError,
   ReviseAssessment,
@@ -11,6 +12,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { filtersMatch, startsBatch } from "../automations/service.js";
+import { discardQueued, getBatch, listBatches } from "../automations/work/batches.js";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
 import { getService, requireService } from "../services.js";
@@ -18,6 +20,10 @@ import { getService, requireService } from "../services.js";
 const ListQuery = z.object({ projectId: z.string().optional() });
 const HistoryQuery = z.object({ limit: z.coerce.number().int().min(1).max(1000).default(100) });
 const ItemsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).default(200) });
+const BatchesQuery = z.object({
+  automationId: z.string().min(1).optional(),
+  activeOnly: z.enum(["true", "false"]).optional(),
+});
 const ActivityQuery = z.object({
   since: z.string().datetime({ offset: true }).optional(),
   automationId: z.string().optional(),
@@ -59,6 +65,25 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
     const since = q.since ?? new Date(store.now().getTime() - 24 * 3_600_000).toISOString();
     return engine().activity({ since, automationId: q.automationId });
   });
+
+  /** Coordinated planning passes, newest first: every active one and the latest finished ones. */
+  app.get("/api/automations/batches", async (req) => {
+    const q = parse(BatchesQuery, req.query, "query");
+    return {
+      batches: listBatches(ctx, {
+        automationId: q.automationId,
+        activeOnly: q.activeOnly === "true",
+      }),
+    };
+  });
+
+  /** One batch: its plan and where each of its changes is. */
+  app.get("/api/automations/batches/:id", async (req) => ({ batch: getBatch(ctx, idOf(req)) }));
+
+  /** Forget the unstarted changes of a plan whose automation is off (exactly these). */
+  app.post("/api/automations/batches/:id/discard-queued", async (req) => ({
+    batch: discardQueued(ctx, idOf(req), parse(DiscardQueuedBatch, req.body).memberIds),
+  }));
 
   app.get("/api/settings/automations", async () => engine().settings());
   app.put("/api/settings/automations", async (req) => {

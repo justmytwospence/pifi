@@ -610,6 +610,27 @@ export const AutomationCoordination = z.discriminatedUnion("phase", [
 ]);
 export type AutomationCoordination = z.infer<typeof AutomationCoordination>;
 
+/** One proposed change of a coordinated plan, as applied: its item, issues, why, and what runs first. */
+export const BatchPlanGroup = z.object({
+  /** The item that carries this change (the seed's own group carries the seed's ID). */
+  id: Id,
+  issues: z.array(IssueRef).min(1).max(6),
+  title: z.string().max(120),
+  reason: z.string().max(300),
+  /** The groups (item IDs) that must finish first. */
+  after: z.array(Id).max(19),
+});
+export type BatchPlanGroup = z.infer<typeof BatchPlanGroup>;
+
+/** What a planning pass decided, stored once on its seed when the partition is applied. */
+export const BatchPlan = z.object({
+  plannedAt: Iso,
+  /** The planner's overview of the set; empty when it gave none usable. */
+  summary: z.string().max(1200),
+  groups: z.array(BatchPlanGroup).min(1).max(20),
+});
+export type BatchPlan = z.infer<typeof BatchPlan>;
+
 export const AutomationItem = z.object({
   id: Id,
   automationId: Id,
@@ -619,6 +640,10 @@ export const AutomationItem = z.object({
   title: z.string(),
   subject: ItemSubject,
   coordination: AutomationCoordination.nullable().optional(),
+  /** On a coordination seed: the plan as applied. */
+  batchPlan: BatchPlan.optional(),
+  /** On a coordination seed: its unstarted changes were discarded at this time. */
+  batchDiscardedAt: Iso.optional(),
   /** Set by Run now on a coordinated automation: this item may start outside the allowed hours until `until`. */
   manualStart: ManualStart.nullable().optional(),
   /** A revised assessment is running after you replied; its result is never delivered directly. */
@@ -707,6 +732,63 @@ export const AutomationItemView = AutomationItem.extend({
   projectName: z.string(),
 });
 export type AutomationItemView = z.infer<typeof AutomationItemView>;
+
+export const AutomationBatchPhase = z.enum([
+  "planning",
+  "active",
+  "waiting",
+  "finished",
+  "discarded",
+]);
+export type AutomationBatchPhase = z.infer<typeof AutomationBatchPhase>;
+
+/** One planning pass for one project: its seed's ID, its scope and how far its changes got. */
+export const AutomationBatchSummary = z.object({
+  /** The seed item's ID (or a lone coordinated item's own ID). */
+  id: Id,
+  automationId: Id,
+  projectId: Id,
+  automationName: z.string(),
+  projectName: z.string(),
+  startedAt: Iso,
+  updatedAt: Iso,
+  phase: AutomationBatchPhase,
+  issueCount: z.number().int().min(0),
+  /** Proposed changes (groups); 0 while planning. */
+  changeCount: z.number().int().min(0),
+  /** Changes whose assessment produced a result. */
+  assessedCount: z.number().int().min(0),
+  /** Changes not started yet (no task). */
+  queuedCount: z.number().int().min(0),
+  /** Changes working now. */
+  runningCount: z.number().int().min(0),
+  sessionCount: z.number().int().min(0),
+  workspaceCount: z.number().int().min(0),
+  memberIds: z.array(Id),
+  taskIds: z.array(Id),
+  sessionIds: z.array(Id),
+  decisionIds: z.array(Id),
+});
+export type AutomationBatchSummary = z.infer<typeof AutomationBatchSummary>;
+
+export const AutomationBatchGroup = BatchPlanGroup.extend({
+  /** The live item carrying this change; null when it is no longer in the batch. */
+  item: AutomationItem.nullable(),
+  /** Its managed, nonarchived workspace, once its session has one. */
+  workspaceId: Id.nullable(),
+  assessed: z.boolean(),
+});
+export type AutomationBatchGroup = z.infer<typeof AutomationBatchGroup>;
+
+export const AutomationBatch = AutomationBatchSummary.extend({
+  summary: z.string(),
+  groups: z.array(AutomationBatchGroup),
+});
+export type AutomationBatch = z.infer<typeof AutomationBatch>;
+
+/** Discard a disabled automation's unstarted changes of a finished plan: exactly these items. */
+export const DiscardQueuedBatch = z.object({ memberIds: z.array(Id).min(1).max(20) }).strict();
+export type DiscardQueuedBatch = z.infer<typeof DiscardQueuedBatch>;
 
 export const AutomationActivity = z.object({
   items: z.array(AutomationItemView),

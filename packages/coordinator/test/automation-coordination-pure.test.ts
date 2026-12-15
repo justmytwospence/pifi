@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   eligible,
   parseGroups,
+  planningSummary,
   predecessorWait,
   snapshot,
 } from "../src/automations/work/coordination.js";
@@ -151,6 +152,66 @@ describe("coordination helpers", () => {
     expect(
       implementPrompt({ title: "x", branch: "b", base: "main", level: "pr", issueNumbers: [1, 3] }),
     ).toContain("#1, #3");
+  });
+});
+
+describe("planning overview", () => {
+  const marker = `PIFI_GROUPS: ${JSON.stringify(groups)}\nPIFI: DONE`;
+
+  it("asks for an overview and reasons that compare related work, without a quota", () => {
+    const prompt = coordinationPrompt(
+      [1, 2].map((n) => ({ issue: issue(n), body: { body: "b", truncated: false } })),
+      [],
+      "objective",
+    );
+    const overview = prompt.indexOf("Before the marker, write one short plain-language paragraph");
+    expect(overview).toBeGreaterThan(0);
+    expect(overview).toBeLessThan(prompt.indexOf("PIFI_GROUPS:"));
+    expect(prompt).toContain("what must stay separate and what should run first");
+    expect(prompt).toContain("compare it with the closest related candidates");
+    expect(prompt).toContain('do not just repeat a label such as "independent"');
+    expect(prompt).toContain("Do not turn research");
+    expect(prompt).toContain("at most six issues each");
+    expect(prompt).toContain("The first group must start with #1");
+    // No number of groups is asked for: nine unrelated issues may stay nine.
+    expect(prompt).not.toMatch(/at (?:least|most) \d+ groups|exactly \d+ groups/);
+  });
+
+  it("keeps the opening paragraph before the marker, on one line, without a heading", () => {
+    const reply = `## Plan\n\nShip the shared behavior first.\n#2 waits for its contract.\n\nMore detail.\n${marker}`;
+    expect(planningSummary(reply)).toBe(
+      "Ship the shared behavior first. #2 waits for its contract.",
+    );
+    expect(parseGroups(reply, candidates)).not.toBeNull();
+  });
+
+  it("clips a long overview at a word boundary", () => {
+    const long = `${"word ".repeat(400)}end`;
+    const summary = planningSummary(`${long}\n${marker}`);
+    expect(summary.length).toBeLessThanOrEqual(1200);
+    expect(summary.endsWith("word\u2026")).toBe(true);
+  });
+
+  it("is empty for a prose-free marker, quoted issue text, fences or machine data", () => {
+    expect(planningSummary(marker)).toBe("");
+    expect(parseGroups(marker, candidates)).not.toBeNull();
+    for (const opening of [
+      "<<<ISSUE\nDo the thing\nISSUE>>>",
+      "```\nnot prose\n```",
+      '{"groups": []}',
+      "PIFI_BRIEF: x",
+      "1, 2, 3",
+    ])
+      expect(planningSummary(`${opening}\n\n${marker}`)).toBe("");
+    expect(planningSummary("No marker here")).toBe("");
+  });
+
+  it("does not change which partitions are accepted", () => {
+    const overview = "Keep these apart.\n\n";
+    expect(parseGroups(`${overview}${reply(groups)}`, candidates)).toEqual(
+      parseGroups(reply(groups), candidates),
+    );
+    expect(parseGroups(`${overview}${reply([groups[0]])}`, candidates)).toBeNull();
   });
 });
 
