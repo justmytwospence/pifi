@@ -27,6 +27,7 @@ import {
   GROUP_TITLE,
   ITEM_STATUS,
   ItemList,
+  itemLabel,
 } from "../src/features/automations/items";
 import { ItemsSection, PreviewItems } from "../src/features/automations/panels";
 import { resetDecisions } from "../src/features/decisions/useDecisions";
@@ -277,6 +278,34 @@ describe("ItemList", () => {
     const { projectName: _name, automationName: _auto, ...plain } = item("1");
     show(<ItemList items={[plain as AutomationItem]} />);
     expect(screen.getByText("Unknown project")).toBeTruthy();
+  });
+});
+
+describe("itemLabel for an assessment", () => {
+  const base = { state: "gated" as const, stage: "assess" as const };
+  it("says what the assessment asks of you", () => {
+    expect(itemLabel({ ...base, assessmentDisposition: "choice" })).toBe("Choose an approach");
+    expect(itemLabel({ ...base, state: "needs_you", assessmentDisposition: "choice" })).toBe(
+      "Choose an approach",
+    );
+    expect(itemLabel({ ...base, gateStage: "implement" })).toBe("Approve plan");
+    expect(itemLabel({ ...base, state: "prepared", assessmentDisposition: "verification" })).toBe(
+      "Waiting for evidence",
+    );
+  });
+  it("leaves other states, and a revision queued, as they were", () => {
+    expect(itemLabel({ ...base, gateStage: "deliver" })).toBe("Waiting for your go-ahead");
+    expect(itemLabel({ ...base, state: "prepared" })).toBe("Plan ready");
+    expect(itemLabel({ state: "needs_you", stage: "assess" })).toBe("Needs you");
+    expect(
+      itemLabel({
+        ...base,
+        state: "queued",
+        taskId: "tsk_1",
+        revisionRequested: true,
+        assessmentDisposition: "choice",
+      }),
+    ).toBe("Revision queued");
   });
 });
 
@@ -746,25 +775,25 @@ describe("ItemList work that stays open", () => {
   });
 });
 
-describe("Batches in the automation pages", () => {
-  it("puts Batches between Automations and Activity in the page tabs", async () => {
+describe("Runs in the automation pages", () => {
+  it("puts Runs between Automations and Activity in the page tabs", async () => {
     fetcher.mockResolvedValue(Response.json({ items: [], errors: [] }));
     show(<ActivityView />);
     const nav = await screen.findByRole("navigation", { name: "Automation pages" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Automations", "/automations"],
-      ["Batches", "/automations/batches"],
+      ["Runs", "/automations/batches"],
       ["Activity", "/automations/activity"],
     ]);
     expect(links[2]!.getAttribute("aria-current")).toBe("page");
   });
 
-  it("offers View batches for the automation next to its items", async () => {
+  it("offers View runs for the automation next to its items", async () => {
     fetcher.mockResolvedValue(Response.json([item("1")]));
     show(<ItemsSection automationId="a 1" />);
     await screen.findByTestId("automation-item");
-    expect(screen.getByRole("link", { name: "View batches" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "View runs" }).getAttribute("href")).toBe(
       "/automations/batches?automationId=a%201",
     );
   });

@@ -352,7 +352,7 @@ export function ItemsSection({ automationId }: { automationId: string }) {
         data-testid="view-batches"
         className="self-start text-sm text-accent hover:underline"
       >
-        View batches
+        View runs
       </Link>
       {state.status === "loading" && <LoadingState label="Loading items…" className="py-4" />}
       {state.status === "unsupported" && (

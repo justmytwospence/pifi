@@ -2,12 +2,15 @@ import type { AttentionItem, DecisionRequest, Task } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { requestKeysFor } from "../src/features/attention/BatchAttention";
 import {
+  ASSESSMENT_LABEL,
   type AssessmentKind,
   assessmentKind,
+  assessmentKindOf,
   attentionMeta,
   batchOf,
   DISPLAY_GROUPS,
   displayAttention,
+  displayGroupOf,
   groupAttention,
   inboxRows,
   linkedToAutomation,
@@ -118,6 +121,52 @@ describe("assessed plans", () => {
     expect(assessmentKind(review("a"), task("tsk_1"), assessed())).toBeNull();
     expect(assessmentKind(review("a"), t, assessed({ taskId: "tsk_2" }))).toBeNull();
     expect(assessmentKind(review("a"), t, undefined)).toBeNull();
+  });
+
+  it("tells a choice and a wait for evidence from an ordinary blocker or plan", () => {
+    const choice = { assessmentDisposition: "choice" as const };
+    expect(assessmentKind(review("a"), t, assessed(choice))).toBe("choice");
+    // Gated before the assessment goes on, whichever stage the item still reads.
+    expect(
+      assessmentKind(review("a"), t, assessed({ ...choice, state: "gated", gateStage: "assess" })),
+    ).toBe("choice");
+    expect(
+      assessmentKind(
+        review("a"),
+        t,
+        assessed({ ...choice, state: "gated", stage: "prompt", gateStage: "assess" }),
+      ),
+    ).toBe("choice");
+    // A gate before implementing is still an approval, whatever the item once held.
+    expect(
+      assessmentKind(
+        review("a"),
+        t,
+        assessed({ ...choice, state: "gated", gateStage: "implement" }),
+      ),
+    ).toBe("approval");
+    expect(
+      assessmentKind(
+        review("a"),
+        t,
+        assessed({ state: "prepared", assessmentDisposition: "verification" }),
+      ),
+    ).toBe("evidence");
+    expect(assessmentKindOf("blocked", { assessmentDisposition: "choice" })).toBe("choice");
+    expect(assessmentKindOf("blocked", {})).toBe("blocked");
+    expect(assessmentKindOf("approval", { assessmentDisposition: "choice" })).toBe("approval");
+    expect(assessmentKindOf("prepared", { assessmentDisposition: "verification" })).toBe(
+      "evidence",
+    );
+    expect(ASSESSMENT_LABEL).toMatchObject({
+      choice: "Choose an approach",
+      blocked: "Review assessment",
+      approval: "Approve plan",
+      evidence: "Waiting for evidence",
+    });
+    // A choice needs an answer, evidence waits quietly with the plans.
+    expect(displayGroupOf({ reason: "ready_for_review" }, "choice")).toBe("needs_input");
+    expect(displayGroupOf({ reason: "ready_for_review" }, "evidence")).toBe("plans");
   });
 
   it("finds the automation item only for an automation's Ready for review task", () => {
@@ -417,6 +466,15 @@ describe("a batch workspace's selection", () => {
       sectionOf({ ...queued, taskId: "tsk_1", sessionId: "ses_1", revisionRequested: true }, false),
     ).toBe("waiting");
     expect(sectionOf({ ...queued, taskId: "tsk_1", sessionId: "ses_1" }, false)).toBe("working");
+    // A plan that waits for evidence asks nothing of you.
+    const evidence = automationItem("wki_2", {
+      state: "prepared",
+      assessmentDisposition: "verification",
+      verification: "Run the migration on staging.",
+    });
+    expect(sectionOf(evidence, false)).toBe("waiting");
+    expect(sectionOf(evidence, true)).toBe("needs");
+    expect(sectionOf({ ...evidence, assessmentDisposition: undefined }, false)).toBe("needs");
     // A request of yours always means it needs you.
     expect(sectionOf({ ...queued, taskId: "tsk_1", revisionRequested: true }, true)).toBe("needs");
   });

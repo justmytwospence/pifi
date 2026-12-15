@@ -121,12 +121,24 @@ export function isRevisionQueued(
   return item.state === "queued" && !!item.taskId && !!item.revisionRequested;
 }
 
-/** An item's status label: a running item says which stage it is in. */
+/**
+ * An item's status label: a running item says which stage it is in, and an assessment says what
+ * it asks of you (choose an approach, approve the plan, nothing until evidence arrives).
+ */
 export function itemLabel(
   item: Pick<AutomationItem, "state" | "stage"> &
-    Partial<Pick<AutomationItem, "taskId" | "revisionRequested">>,
+    Partial<Pick<AutomationItem, "taskId" | "revisionRequested" | "assessmentDisposition">> &
+    Partial<Pick<AutomationItem, "gateStage">>,
 ): string {
   if (isRevisionQueued(item)) return "Revision queued";
+  if (
+    item.assessmentDisposition === "choice" &&
+    (item.state === "gated" || item.state === "needs_you")
+  )
+    return "Choose an approach";
+  if (item.assessmentDisposition === "verification" && item.state === "prepared")
+    return "Waiting for evidence";
+  if (item.state === "gated" && item.gateStage === "implement") return "Approve plan";
   const stage = item.state === "running" && item.stage ? known(STAGE_LABEL, item.stage) : undefined;
   return stage ?? stateLabel(item.state);
 }
@@ -573,7 +585,7 @@ function ItemRow({
               className={buttonClasses("ghost", "sm")}
             >
               <Layers aria-hidden className="size-3.5" />
-              Batch
+              View run
             </Link>
           )}
           {startable && (

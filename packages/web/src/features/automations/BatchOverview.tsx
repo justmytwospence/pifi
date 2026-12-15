@@ -1,4 +1,5 @@
 import type { AutomationBatchGroup, AutomationBatchSummary, AutomationItem } from "@pifi/protocol";
+import { Layers } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../app/routes";
@@ -53,6 +54,17 @@ export function batchSessionsLine(b: AutomationBatchSummary): string {
   return `${plural(b.sessionCount, "session", "sessions")} · ${plural(b.workspaceCount, "worktree", "worktrees")}`;
 }
 
+/** "8 issues → 8 proposed changes → 6 sessions": what each step produced, never "8 PRs". */
+export function batchFunnel(b: AutomationBatchSummary): string {
+  const issues = plural(b.issueCount, "issue", "issues");
+  if (b.changeCount === 0 && b.phase === "planning") return `${issues} → planning`;
+  return [
+    issues,
+    plural(b.changeCount, "proposed change", "proposed changes"),
+    plural(b.sessionCount, "session", "sessions"),
+  ].join(" → ");
+}
+
 export const BATCH_PHASE_LABEL: Record<AutomationBatchSummary["phase"], string> = {
   planning: "Planning",
   active: "Working",
@@ -69,7 +81,7 @@ export function phaseLabel(
   return BATCH_PHASE_LABEL[b.phase];
 }
 
-function phaseTone(
+export function phaseTone(
   b: Pick<AutomationBatchSummary, "phase" | "runningCount" | "decisionIds">,
   discarded: boolean,
 ) {
@@ -92,6 +104,8 @@ export const BATCH_SECTIONS: { id: BatchSection; title: string; count: string }[
 export function sectionOf(item: AutomationItem | null, hasRequest: boolean): BatchSection {
   if (hasRequest) return "needs";
   if (!item) return "finished";
+  // A plan that waits for evidence asks nothing of you until you provide it.
+  if (item.state === "prepared" && item.assessmentDisposition === "verification") return "waiting";
   const group = itemGroup(item);
   if (group === "ready" || group === "needs_you" || group === "failed") return "needs";
   if (group === "nothing" || group === "landed") return "finished";
@@ -281,8 +295,9 @@ function Progress({ rows }: { rows: Classified[] }) {
 
 /**
  * The sidebar of a batch workspace: the automation's name, when the batch started and how many
- * changes it has, a strip of how far they are, then every change as one selectable row, and
- * under them the planner's reasoning, the full counts and the links to the automation. A detail
+ * changes it has, a strip of how far they are, the selectable Run overview (which carries why
+ * the issues were taken, the planner's reasoning and the full counts), then every change as one
+ * selectable row, and the links to the automation. A detail
  * that is loading, failed or not offered by an older coordinator says so without hiding the
  * header. `requestKeysOf` marks the changes that a request of yours waits on.
  */
@@ -297,6 +312,8 @@ export function BatchOverview({
   onSelectGroup,
   top,
   footerLink,
+  overviewSelected = false,
+  onSelectOverview,
   className,
 }: {
   summary: AutomationBatchSummary;
@@ -312,6 +329,10 @@ export function BatchOverview({
   top?: ReactNode;
   /** A link to this batch's own page, for where it is not already open. */
   footerLink?: ReactNode;
+  /** The run overview is what the reader shows. */
+  overviewSelected?: boolean;
+  /** Makes the run overview selectable above the changes. */
+  onSelectOverview?: () => void;
   className?: string;
 }) {
   const automation = useSyncStore((s) => s.automations?.[summary.automationId]);
@@ -334,7 +355,6 @@ export function BatchOverview({
         .filter(Boolean)
         .join(" · ");
   const paused = disabled && !discarded && summary.phase !== "finished";
-  const separate = groups.length > 1 && groups.every((g) => g.issues.length === 1);
 
   let changes: ReactNode;
   if (detail.status === "loading" || detail.status === "idle") {
@@ -429,48 +449,47 @@ export function BatchOverview({
         )}
         {rows.length > 0 && <Progress rows={rows} />}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">{changes}</div>
-      <details
-        data-testid="batch-why"
-        className="max-h-[40dvh] shrink-0 overflow-y-auto border-t border-border px-4 py-2.5"
-      >
-        <summary className="cursor-pointer text-sm font-medium">Why this grouping?</summary>
-        <div className="flex min-w-0 flex-col gap-2 pt-2">
-          {batch?.summary.trim() && (
-            <p
-              data-testid="batch-why-summary"
-              className="min-w-0 text-sm whitespace-pre-wrap break-words"
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
+        {onSelectOverview && (
+          <button
+            type="button"
+            data-testid="run-overview-button"
+            aria-current={overviewSelected ? "true" : undefined}
+            onClick={onSelectOverview}
+            className={cn(
+              "mb-2 flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-offset-[-2px] hover:bg-surface-2",
+              overviewSelected && "bg-accent-soft shadow-[inset_3px_0_0_var(--color-accent)]",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2 text-sm leading-5 font-medium">
+              <Layers aria-hidden className="size-3.5 shrink-0 text-muted" />
+              Run overview
+            </span>
+            <span
+              data-testid="run-overview-funnel"
+              className="min-w-0 pl-[22px] text-xs break-words text-muted"
             >
-              {batch.summary.trim()}
-            </p>
-          )}
-          {separate && <p className="min-w-0 text-sm">The planner kept these issues separate.</p>}
-          {paused && (
-            <p data-testid="batch-disabled" className="min-w-0 text-sm text-muted">
-              The automation is off, so unstarted changes will not start until it is turned back on.
-            </p>
-          )}
-          <p data-testid="batch-header-counts" className="min-w-0 text-sm">
-            {batchCountsLine(summary)}
+              {batchFunnel(summary)}
+            </span>
+          </button>
+        )}
+        {changes}
+      </div>
+      <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2.5">
+        {paused && (
+          <p data-testid="batch-disabled" className="min-w-0 basis-full text-sm text-muted">
+            The automation is off, so unstarted changes will not start until it is turned back on.
           </p>
-          {!planning && (
-            <p data-testid="batch-header-sessions" className="min-w-0 text-sm text-muted">
-              {batchSessionsLine(summary)}
-            </p>
-          )}
-          <p className="min-w-0 text-sm break-words text-muted">{summary.projectName}</p>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-            <Link
-              to={ROUTES.automation(summary.automationId)}
-              data-testid="batch-automation-link"
-              className="min-w-0 text-sm break-words text-accent hover:underline"
-            >
-              Open automation
-            </Link>
-            {footerLink}
-          </div>
-        </div>
-      </details>
+        )}
+        <Link
+          to={ROUTES.automation(summary.automationId)}
+          data-testid="batch-automation-link"
+          className="min-w-0 text-sm break-words text-accent hover:underline"
+        >
+          Automation settings
+        </Link>
+        {footerLink}
+      </div>
     </article>
   );
 }

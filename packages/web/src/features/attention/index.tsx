@@ -196,7 +196,7 @@ export function useInbox(show: AttentionShow, forceBatches = false) {
 }
 
 /** The links that select a row; selecting one clears the others (and the list-only state). */
-const EMPTY_PARAMS = ["item", "batch", "change", "inbox"] as const;
+const EMPTY_PARAMS = ["item", "batch", "change", "inbox", "view", "from"] as const;
 
 /**
  * /attention: a queue of one-line items (Needs input, Failed, Ready for review, ...) and one
@@ -222,6 +222,9 @@ export default function AttentionView() {
   const batchParam = params.get("batch");
   const decisionTarget = params.get("decision");
   const changeParam = params.get("change");
+  /** `?view=overview` asks for the run overview; `?from=` is the change a link came from. */
+  const overviewParam = params.get("view") === "overview";
+  const fromParam = params.get("from");
   /** The list alone, from the batch's back link: nothing is selected until you choose. */
   const inboxOnly =
     params.get("inbox") === "1" && !itemParam && !batchParam && !decisionTarget && !changeParam;
@@ -257,6 +260,8 @@ export default function AttentionView() {
         next.delete("item");
         next.delete("decision");
         next.delete("change");
+        next.delete("view");
+        next.delete("from");
         if (child?.kind === "item") next.set("item", key);
         if (child?.kind === "decision") next.set("decision", key);
         return next;
@@ -271,7 +276,24 @@ export default function AttentionView() {
         next.set("batch", row.seedId);
         next.delete("item");
         next.delete("decision");
+        next.delete("view");
+        next.delete("from");
         next.set("change", id);
+        return next;
+      },
+      { replace: true },
+    );
+  /** Chooses the run overview of the batch; it leaves any request or change. */
+  const focusOverview = (row: Extract<ListedRow<AnnotatedItem>, { kind: "batch" }>) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.set("batch", row.seedId);
+        next.delete("item");
+        next.delete("decision");
+        next.delete("change");
+        next.delete("from");
+        next.set("view", "overview");
         return next;
       },
       { replace: true },
@@ -576,6 +598,9 @@ export default function AttentionView() {
         onFocus={(key) => focusChild(row, key)}
         changeId={changeParam}
         onSelectChange={(id) => focusChange(row, id)}
+        overview={overviewParam && !changeParam}
+        fromId={fromParam}
+        onSelectOverview={() => focusOverview(row)}
         reviews={reviews}
         back={
           phone ? null : (
@@ -722,6 +747,9 @@ function SelectedBatch({
   onFocus,
   changeId,
   onSelectChange,
+  overview,
+  fromId,
+  onSelectOverview,
   reviews,
   back,
 }: {
@@ -730,6 +758,10 @@ function SelectedBatch({
   onFocus: (key: string) => void;
   changeId: string | null;
   onSelectChange: (id: string) => void;
+  /** The run overview was asked for; an explicit request or change still wins. */
+  overview: boolean;
+  fromId: string | null;
+  onSelectOverview: () => void;
   reviews: Map<string, ReviewState>;
   back: ReactNode;
 }) {
@@ -748,6 +780,9 @@ function SelectedBatch({
       onFocus={onFocus}
       changeId={changeId}
       onSelectChange={onSelectChange}
+      overview={overview}
+      fromId={fromId}
+      onSelectOverview={onSelectOverview}
       back={back}
       footerLink={
         <Link
@@ -755,7 +790,7 @@ function SelectedBatch({
           data-testid="open-full-batch"
           className="text-sm text-accent hover:underline"
         >
-          Open batch page
+          Open run page
         </Link>
       }
       renderItem={(item, nav, extra) => {
@@ -806,6 +841,12 @@ export function StandaloneBatch({
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const changeId = params.get("change");
+  const fromId = params.get("from");
+  /** What a request or change link leaves behind when it is chosen: the overview params. */
+  const leaveOverview = (next: URLSearchParams) => {
+    next.delete("view");
+    next.delete("from");
+  };
   const changed = () => {
     onReload();
     void refreshBatches();
@@ -820,15 +861,15 @@ export function StandaloneBatch({
       focusKey={focusKey}
       onFocus={(key) => {
         setFocusKey(key);
-        if (changeId)
-          setParams(
-            (p) => {
-              const next = new URLSearchParams(p);
-              next.delete("change");
-              return next;
-            },
-            { replace: true },
-          );
+        setParams(
+          (p) => {
+            const next = new URLSearchParams(p);
+            next.delete("change");
+            leaveOverview(next);
+            return next;
+          },
+          { replace: true },
+        );
       }}
       changeId={changeId}
       onSelectChange={(id) =>
@@ -836,11 +877,28 @@ export function StandaloneBatch({
           (p) => {
             const next = new URLSearchParams(p);
             next.set("change", id);
+            leaveOverview(next);
             return next;
           },
           { replace: true },
         )
       }
+      // A standalone run opens on its overview; a request or change that was chosen wins.
+      overview={!changeId && !focusKey}
+      fromId={fromId}
+      onSelectOverview={() => {
+        setFocusKey(null);
+        setParams(
+          (p) => {
+            const next = new URLSearchParams(p);
+            next.delete("change");
+            next.delete("from");
+            next.set("view", "overview");
+            return next;
+          },
+          { replace: true },
+        );
+      }}
       back={back}
       renderItem={(item, nav, extra) => {
         const review = reviews.get(item.id);

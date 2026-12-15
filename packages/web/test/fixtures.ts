@@ -5,6 +5,7 @@ import type {
   AutomationBatchGroup,
   AutomationBatchSummary,
   AutomationItem,
+  BatchSelection,
   EventEnvelope,
   EventType,
   Interaction,
@@ -298,6 +299,33 @@ export function batchDetail(
     }),
     summary: "",
     groups,
+    ...patch,
+  };
+}
+
+/** A recorded selection: the assignment rule matched 14 open issues, 6 were in their retry gap, 8 taken. */
+export function batchSelection(patch: Partial<BatchSelection> = {}): BatchSelection {
+  return {
+    at: "2026-12-15T09:34:00.000Z",
+    trigger: "watch",
+    automationName: "Weekday work",
+    projectName: "Acme web",
+    rules: { assigned: true, statuses: [], labels: [], skipLabels: [], since: "all" },
+    matchedCount: 14,
+    included: Array.from({ length: 8 }, (_, i) => ({
+      nodeId: `I_${101 + i}`,
+      number: 101 + i,
+      matchedBy: ["assigned"],
+    })),
+    excluded: Array.from({ length: 6 }, (_, i) => ({
+      number: 201 + i,
+      reason: "In its retry gap",
+      until: "2026-12-16T05:00:00.000Z",
+    })),
+    excludedCount: 6,
+    complete: true,
+    maxAwaitingReview: null,
+    maxConcurrent: null,
     ...patch,
   };
 }

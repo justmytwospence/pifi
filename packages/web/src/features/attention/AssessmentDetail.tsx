@@ -1,4 +1,5 @@
 import type {
+  AssessmentBrief,
   AssessmentReview,
   AttentionItem,
   AutomationItem,
@@ -40,7 +41,13 @@ import { useSyncStore } from "../../sync/store";
 import { itemLabel, itemStatus } from "../automations/items";
 import { DecisionCard } from "../decisions/DecisionCard";
 import { useCoverAskCorner } from "../desk/AskCorner";
-import { ASSESSMENT_LABEL, type AssessmentKind, type BatchSummary, batchOf } from "./logic";
+import {
+  ASSESSMENT_LABEL,
+  type AssessmentKind,
+  assessmentKindOf,
+  type BatchSummary,
+  batchOf,
+} from "./logic";
 import { ReaderScroll } from "./Reader";
 import {
   type AssessmentState,
@@ -114,9 +121,41 @@ export const PLAN_STATUS: StatusInfo = {
   tone: "warning",
 };
 
-/** The glyph of an assessed plan's row and page: a question for a blocked plan, else a plan. */
+/** The glyph of an assessed plan's row and page: a question for a choice or blocked plan, else a plan. */
 export function assessmentStatus(kind: AssessmentKind): StatusInfo {
-  return kind === "blocked" ? ATTENTION_STATUS.needs_input : PLAN_STATUS;
+  return kind === "blocked" || kind === "choice" ? ATTENTION_STATUS.needs_input : PLAN_STATUS;
+}
+
+/** What a choice says about itself: answering asks for a revised plan, never for coding. */
+export const CHOICE_HELPER =
+  "Choosing an option requests a revised plan. It does not approve coding.";
+
+/** The guidance an older blocked plan sends when you ask it for a recommendation. */
+export const RECOMMENDATION_REQUEST =
+  "Reassess this plan. Separate checks from decisions, recommend a path and ask one concrete question only if my judgment is required.";
+
+/** Whether a decision is an assessment's own guidance question (its requester's data says so). */
+function isAssessmentGuidance(d: DecisionRequest): boolean {
+  const data = d.data;
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as { purpose?: unknown }).purpose === "assessment_guidance"
+  );
+}
+
+/** The decision with the agent's recommended choice first, as the brief names it. */
+function recommendedFirst(
+  decision: DecisionRequest,
+  brief: AssessmentBrief | null,
+): DecisionRequest {
+  const q = brief?.question;
+  const label = q ? q.choices[q.recommended] : undefined;
+  const at = label ? decision.choices.findIndex((c) => c.label === label) : -1;
+  if (at <= 0) return decision;
+  const first = decision.choices[at];
+  if (!first) return decision;
+  return { ...decision, choices: [first, ...decision.choices.filter((_, i) => i !== at)] };
 }
 
 const WIDE = 900;
@@ -214,15 +253,21 @@ export function AssessmentDetail({
   const [revising, setRevising] = useState(false);
 
   const review = state.status === "done" ? state.assessment : null;
-  const kind: AssessmentKind = review?.status ?? context.kind;
+  const kind: AssessmentKind = review ? assessmentKindOf(review.status, item) : context.kind;
   const sessionId = review?.sessionId ?? item.sessionId ?? attention.sessionId;
   const batch = embedded ? null : batchOf(item, context.siblings);
   const reason = item.coordination?.phase === "grouped" ? item.coordination.reason : null;
   const number = item.subject.kind === "issue" ? item.subject.number : null;
 
-  // The decision to approve is the real one attached to this item, shown once.
-  const approvalId = kind === "approval" ? (review?.decisionId ?? item.decisionId) : null;
-  const approval = approvalId ? (decisions.find((d) => d.id === approvalId) ?? null) : null;
+  // The decision to approve, or the choice to make, is the real one attached to this item,
+  // shown once.
+  const asksYou = kind === "approval" || kind === "choice";
+  const approvalId = asksYou ? (review?.decisionId ?? item.decisionId) : null;
+  const approval = asksYou
+    ? ((approvalId ? decisions.find((d) => d.id === approvalId) : undefined) ??
+      (kind === "choice" ? decisions.find(isAssessmentGuidance) : undefined) ??
+      null)
+    : null;
   const others = decisions.filter((d) => d.id !== approval?.id);
 
   const changed = () => {
@@ -238,7 +283,7 @@ export function AssessmentDetail({
           data-testid="assessment-status"
           className={cn(
             "min-w-0 flex-1 truncate text-sm font-medium",
-            kind === "prepared" ? "text-muted" : TONE_TEXT.warning,
+            kind === "prepared" || kind === "evidence" ? "text-muted" : TONE_TEXT.warning,
           )}
         >
           {ASSESSMENT_LABEL[kind]}
@@ -327,7 +372,13 @@ export function AssessmentDetail({
     </div>
   );
 
-  const composing = review && review.status !== "prepared" && (kind === "blocked" || revising);
+  // A choice without its open question can only be answered in words.
+  const composing =
+    review &&
+    (kind === "evidence"
+      ? revising
+      : review.status !== "prepared" &&
+        (kind === "blocked" || revising || (kind === "choice" && !approval)));
   return (
     <article
       aria-label={`${ASSESSMENT_LABEL[kind]}: ${issueNumbers(item)} ${item.coordination?.phase === "grouped" ? item.coordination.title : item.title}`.trim()}
@@ -354,7 +405,7 @@ export function AssessmentDetail({
           key={`${review.taskId}:${review.runId}`}
           review={review}
           number={number}
-          autoFocus={kind === "approval"}
+          autoFocus={kind !== "blocked"}
           onChanged={changed}
         />
       )}
@@ -420,57 +471,110 @@ function AssessmentBody({
       </div>
     );
   const brief = review.brief;
+  const legacy = kind === "blocked";
   // What the agent said it needs, as it said it; the status line above already names the state.
-  const blockers = brief?.blockers.trim() || (kind === "blocked" ? (item.note ?? "") : "");
-  const callout = blockers || (kind === "blocked" ? attention.summary : "");
-  const blocks = brief
+  const blockers = brief?.blockers.trim() || (legacy ? (item.note ?? "") : "");
+  const callout = blockers || (legacy ? attention.summary : "");
+  const verification = brief?.verification?.trim() || item.verification?.trim() || "";
+  const recommendation = brief?.recommendation?.trim() || "";
+  const question = brief?.question ?? null;
+  // The first thing each kind shows; the rest of the brief goes with the investigation.
+  const lead = brief
     ? [
-        { label: "Change", text: brief.change, testId: "assessment-change" },
-        { label: "Assumptions", text: brief.defaults, testId: "assessment-defaults" },
-        { label: "Follow-up", text: brief.followUp, testId: "assessment-follow-up" },
-      ].filter((b) => b.text.trim())
+        { label: "Change", text: brief.change, testId: "assessment-change", at: "lead" },
+        {
+          label: legacy ? "Proposed approach" : "Assumptions",
+          text: brief.defaults,
+          testId: "assessment-defaults",
+          at: legacy ? "lead" : "rest",
+        },
+        { label: "Follow-up", text: brief.followUp, testId: "assessment-follow-up", at: "rest" },
+      ]
+        .filter((b) => b.text.trim())
+        .map((b) => ({ ...b, at: kind === "choice" && b.at === "lead" ? "rest" : b.at }))
     : [];
-  const summary =
-    blocks.length > 0 ? (
+  const render = (at: string) => {
+    const blocks = lead.filter((b) => b.at === at);
+    return blocks.length > 0 ? (
       <div className="flex max-w-[80ch] min-w-0 flex-col gap-3">
         {blocks.map((b) => (
-          <BriefBlock key={b.testId} {...b} />
+          <BriefBlock key={b.testId} label={b.label} text={b.text} testId={b.testId} />
         ))}
       </div>
     ) : null;
+  };
+  const rest = render("rest");
+  const choice =
+    kind === "choice" && approval ? (
+      <div className="max-w-[80ch] min-w-0" data-testid="assessment-choice">
+        <DecisionCard
+          decision={recommendedFirst(approval, brief)}
+          helper={CHOICE_HELPER}
+          secondary={
+            review.replyUnavailable
+              ? undefined
+              : {
+                  label: "Give other instructions",
+                  expanded: revising,
+                  onClick: onToggleRevising,
+                }
+          }
+          onAnswered={onChanged}
+        />
+      </div>
+    ) : kind === "choice" ? (
+      <section
+        data-testid="assessment-question"
+        className="flex max-w-[80ch] min-w-0 flex-col gap-1"
+      >
+        <h3 className="text-sm font-semibold break-words">{question?.text ?? attention.summary}</h3>
+        {recommendation && (
+          <p className="min-w-0 text-sm break-words text-muted">Recommended: {recommendation}</p>
+        )}
+        <p className="text-sm text-muted">
+          This question is no longer open. Give instructions below.
+        </p>
+      </section>
+    ) : null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      {choice}
+      {kind !== "choice" && recommendation && (
+        <BriefBlock
+          label="Recommendation"
+          text={recommendation}
+          testId="assessment-recommendation"
+        />
+      )}
+      {kind !== "choice" && render("lead")}
+      {verification && (
+        <section
+          data-testid="assessment-verification"
+          className="flex max-w-[80ch] min-w-0 flex-col gap-1"
+        >
+          <h3 className="text-xs font-semibold text-subtle uppercase">
+            {kind === "evidence" ? "Evidence needed" : "Still to verify"}
+          </h3>
+          <p className="min-w-0 text-sm whitespace-pre-wrap break-words">{verification}</p>
+        </section>
+      )}
       {callout && (
         <section
           data-testid="assessment-blockers"
-          aria-label={kind === "blocked" ? "Needs your answer" : "Open questions"}
+          aria-label={legacy ? "Still unresolved" : "Open questions"}
           className="max-w-[80ch] min-w-0 rounded-lg border-l-4 border-warning bg-warning-soft px-3 py-2.5"
         >
+          {legacy && (
+            <h3 className="pb-1 text-xs font-semibold text-subtle uppercase">Still unresolved</h3>
+          )}
           <p className="min-w-0 text-sm font-medium whitespace-pre-wrap break-words text-text">
             {callout}
           </p>
         </section>
       )}
-      {review.plan ? (
-        <section data-testid="assessment-plan" className="max-w-[80ch] min-w-0">
-          <Markdown text={review.plan} variant="ui" />
-        </section>
-      ) : (
-        <>
-          {summary}
-          {!brief && !approval && (
-            <p className="max-w-[80ch] min-w-0 text-sm break-words">{attention.summary}</p>
-          )}
-          <p className="text-sm text-muted">The full assessment is in its session.</p>
-        </>
+      {legacy && !review.replyUnavailable && (
+        <RequestRecommendation review={review} onChanged={onChanged} />
       )}
-      {review.plan && summary && (
-        <details data-testid="assessment-summary" className="max-w-[80ch] min-w-0">
-          <summary className="cursor-pointer text-sm font-semibold">Summary</summary>
-          <div className="pt-2">{summary}</div>
-        </details>
-      )}
-      {batchPanel}
       {kind === "approval" && approval && (
         <div className="max-w-[80ch] min-w-0" data-testid="assessment-approval">
           <DecisionCard decision={approval} onAnswered={onChanged} />
@@ -489,10 +593,97 @@ function AssessmentBody({
           </Button>
         </div>
       )}
-      {kind === "approval" && review.replyUnavailable && (
+      {kind === "evidence" && !review.replyUnavailable && (
+        <div className="max-w-[80ch] min-w-0">
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="assessment-reassess"
+            aria-expanded={revising}
+            onClick={onToggleRevising}
+          >
+            Reassess with evidence
+          </Button>
+        </div>
+      )}
+      {review.plan ? (
+        <details data-testid="assessment-investigation" className="max-w-[80ch] min-w-0">
+          <summary className="cursor-pointer text-sm font-semibold">
+            Investigation and evidence
+          </summary>
+          <div className="flex min-w-0 flex-col gap-3 pt-2">
+            <section data-testid="assessment-plan" className="min-w-0">
+              <Markdown text={review.plan} variant="ui" />
+            </section>
+            {rest}
+          </div>
+        </details>
+      ) : (
+        <>
+          {rest}
+          {!brief && !approval && (
+            <p className="max-w-[80ch] min-w-0 text-sm break-words">{attention.summary}</p>
+          )}
+          <p className="text-sm text-muted">The full assessment is in its session.</p>
+        </>
+      )}
+      {batchPanel}
+      {(kind === "approval" || kind === "evidence") && review.replyUnavailable && (
         <p data-testid="assessment-reply-unavailable" className="max-w-[80ch] text-sm text-muted">
           {review.replyUnavailable}
         </p>
+      )}
+    </div>
+  );
+}
+
+/** An older blocked plan, asked once for a recommendation: an explicit action, never automatic. */
+function RequestRecommendation({
+  review,
+  onChanged,
+}: {
+  review: AssessmentReview;
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await reviseAssessment(review.itemId, {
+        runId: review.runId,
+        decisionId: review.decisionId,
+        feedback: RECOMMENDATION_REQUEST,
+      });
+      toast.success("Plan revision queued");
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  };
+  return (
+    <div className="flex max-w-[80ch] min-w-0 flex-col gap-1.5">
+      <div>
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="assessment-request-recommendation"
+          busy={busy}
+          onClick={() => void send()}
+        >
+          Request a recommendation
+        </Button>
+      </div>
+      {error !== null && (
+        <ErrorState
+          compact
+          title="Could not request a recommendation"
+          error={errorMessage(error)}
+          onRetry={() => void send()}
+        />
       )}
     </div>
   );
@@ -508,11 +699,16 @@ function GuidanceBox({
   review,
   number,
   autoFocus,
+  inline,
+  submitLabel = "Queue reply",
   onChanged,
 }: {
   review: AssessmentReview;
   number: number | null;
   autoFocus?: boolean;
+  /** Within a document instead of pinned under it. */
+  inline?: boolean;
+  submitLabel?: string;
   onChanged: () => void;
 }) {
   useCoverAskCorner();
@@ -552,7 +748,12 @@ function GuidanceBox({
   return (
     <section
       data-testid="assessment-guidance"
-      className="flex shrink-0 flex-col gap-1.5 border-t border-border bg-surface px-4 py-3 @[40rem]:px-6"
+      className={cn(
+        "flex flex-col gap-1.5",
+        inline
+          ? "max-w-[80ch] min-w-0"
+          : "shrink-0 border-t border-border bg-surface px-4 py-3 @[40rem]:px-6",
+      )}
     >
       {unavailable && (
         <p data-testid="assessment-reply-unavailable" className="min-w-0 text-sm text-muted">
@@ -602,10 +803,75 @@ function GuidanceBox({
             disabled={!text || tooLong || !!unavailable}
             onClick={() => void send()}
           >
-            Queue reply
+            {submitLabel}
           </Button>
         </div>
       </div>
+    </section>
+  );
+}
+
+/**
+ * What a plan that waits for evidence needs, with the way to hand it over: the same assessment
+ * read and revision as an assessed plan's page, by item ID, in the run's own change reader. It
+ * raises no notification; a reassessment is asked for here, never retried by the scheduler.
+ */
+export function EvidencePanel({
+  item,
+  onChanged,
+}: {
+  item: AutomationItem;
+  onChanged?: () => void;
+}) {
+  const { state, reload } = useAssessmentReview(item.id, item.updatedAt);
+  const [revising, setRevising] = useState(false);
+  const review = state.status === "done" ? state.assessment : null;
+  const verification = review?.brief?.verification?.trim() || item.verification?.trim() || "";
+  const number = item.subject.kind === "issue" ? item.subject.number : null;
+  const changed = () => {
+    reload();
+    onChanged?.();
+  };
+  return (
+    <section data-testid="change-evidence" className="flex max-w-[80ch] min-w-0 flex-col gap-2">
+      <h3 className="text-xs font-semibold text-subtle uppercase">Waiting for evidence</h3>
+      {verification && (
+        <p className="min-w-0 text-sm whitespace-pre-wrap break-words">{verification}</p>
+      )}
+      <p className="text-sm text-muted">
+        Nothing is asked of you until you have this. No code is written meanwhile.
+      </p>
+      {review?.replyUnavailable && (
+        <p data-testid="assessment-reply-unavailable" className="min-w-0 text-sm text-muted">
+          {review.replyUnavailable}
+        </p>
+      )}
+      {review && !review.replyUnavailable && (
+        <>
+          <div>
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="assessment-reassess"
+              aria-expanded={revising}
+              onClick={() => setRevising((v) => !v)}
+            >
+              Reassess with evidence
+            </Button>
+          </div>
+          {revising && (
+            <GuidanceBox
+              key={`${review.taskId}:${review.runId}`}
+              review={review}
+              number={number}
+              autoFocus
+              inline
+              submitLabel="Queue reassessment"
+              onChanged={changed}
+            />
+          )}
+        </>
+      )}
     </section>
   );
 }

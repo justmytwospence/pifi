@@ -306,7 +306,7 @@ describe("Attention page with assessed plans", () => {
     const planRows = within(plans).getAllByTestId("attention-row");
     expect(planRows).toHaveLength(1);
     expect(planRows[0]!.textContent).toContain("#2 Approve me");
-    expect(planRows[0]!.textContent).toContain("Awaiting approval");
+    expect(planRows[0]!.textContent).toContain("Approve plan");
     // Its decision is marked on the row, not listed again.
     expect(within(planRows[0]!).getByTestId("attention-decision")).toBeTruthy();
     expect(screen.queryByTestId("attention-group-decisions")).toBeNull();
@@ -315,7 +315,7 @@ describe("Attention page with assessed plans", () => {
     const inputRows = within(input).getAllByTestId("attention-row");
     expect(inputRows).toHaveLength(2);
     expect(inputRows[1]!.textContent).toContain("#1 Blocked issue");
-    expect(inputRows[1]!.textContent).toContain("Needs your answer");
+    expect(inputRows[1]!.textContent).toContain("Review assessment");
 
     const review = screen.getByTestId("attention-group-ready_for_review");
     expect(within(review).getAllByTestId("attention-row")).toHaveLength(2);
@@ -487,6 +487,57 @@ describe("Attention page with coordinated batches", () => {
   const rows = () => screen.getAllByTestId("attention-row");
   const where = () => screen.getByTestId("where").textContent;
 
+  it("opens the run overview when asked, marks where a link came from and leaves it for a request", async () => {
+    scene("/attention?batch=wki_1&view=overview&from=wki_2");
+    const run = await screen.findByTestId("run-overview");
+    expect(screen.queryByTestId("batch-request")).toBeNull();
+    expect(
+      within(screen.getByTestId("batch-overview"))
+        .getByTestId("run-overview-button")
+        .getAttribute("aria-current"),
+    ).toBe("true");
+    // Only the change that was linked is marked, and it says so.
+    const marked = within(run)
+      .getAllByTestId("run-group")
+      .filter((g) => g.dataset.from);
+    expect(marked.map((g) => g.id)).toEqual(["run-group-wki_2"]);
+    expect(within(marked[0]!).getByTestId("run-from").textContent).toBe(
+      "You came from this change",
+    );
+    expect(where()).toContain("view=overview");
+    // Review opens that change's real request and drops the overview parameters.
+    fireEvent.click(within(marked[0]!).getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(screen.getByTestId("batch-request").dataset.request).toBe("a_f"));
+    expect(where()).not.toContain("view=");
+    expect(where()).not.toContain("from=");
+    // The overview is one click away in the list, and the URL says so.
+    fireEvent.click(screen.getByTestId("run-overview-button"));
+    await screen.findByTestId("run-overview");
+    expect(screen.queryByTestId("batch-request")).toBeNull();
+    expect(where()).toContain("view=overview");
+  });
+
+  it("lets an explicit request or change win over a stale overview link, and ignores a made-up origin", async () => {
+    scene("/attention?batch=wki_1&view=overview&item=a_f&from=wki_nope");
+    expect((await screen.findByTestId("batch-request")).dataset.request).toBe("a_f");
+    expect(screen.queryByTestId("run-overview")).toBeNull();
+    cleanup();
+    resetBatches();
+    scene("/attention?batch=wki_1&view=overview&change=wki_5");
+    expect((await screen.findByTestId("batch-change")).dataset.change).toBe("wki_5");
+    expect(screen.queryByTestId("run-overview")).toBeNull();
+    cleanup();
+    resetBatches();
+    // Without the parameter the most urgent request still leads; with an unknown origin none is marked.
+    scene("/attention?batch=wki_1");
+    expect((await screen.findByTestId("batch-request")).dataset.request).toBe("a_q");
+    cleanup();
+    resetBatches();
+    scene("/attention?batch=wki_1&view=overview&from=wki_nope");
+    const run = await screen.findByTestId("run-overview");
+    expect(within(run).queryByTestId("run-from")).toBeNull();
+  });
+
   it("numbers a batch's requests in the order its list shows their changes", async () => {
     // The question is about the third change and the finished review about the first: the
     // inbox ranks the question first, the list keeps the planner's order, and "N of M" follows the list.
@@ -541,9 +592,13 @@ describe("Attention page with coordinated batches", () => {
     expect(within(overview).getByTestId("batch-header-meta").textContent).toBe(
       `${startLabel(START)} · 9 changes · 3 requests`,
     );
-    expect(within(overview).getByTestId("batch-header-counts").textContent).toBe(
-      "9 issues · 9 proposed changes · 3 assessed · 6 queued",
+    // The run overview is one row above the list; an explicit request still opens first.
+    expect(within(overview).getByTestId("run-overview-funnel").textContent).toMatch(
+      /^9 issues → 9 proposed changes → \d+ sessions?$/,
     );
+    expect(
+      within(overview).getByTestId("run-overview-button").getAttribute("aria-current"),
+    ).toBeNull();
     // Every change is one selectable row; the request's is highlighted.
     await within(overview).findAllByTestId("batch-group");
     const buttons = within(overview).getAllByTestId("batch-group-button");

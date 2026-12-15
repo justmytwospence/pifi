@@ -45,11 +45,17 @@ function EvidenceValue({ value, url }: { value: string; url: string | null }) {
 export function DecisionCard({
   decision,
   compact,
+  helper,
+  secondary,
   onAnswered,
 }: {
   decision: DecisionRequest;
   /** Omits the title, for places that already show it. */
   compact?: boolean;
+  /** What answering does and does not do, under the choices. */
+  helper?: string;
+  /** A further way out beside the choices, such as writing your own instructions. */
+  secondary?: { label: string; expanded?: boolean; onClick: () => void };
   onAnswered?: (d: DecisionRequest) => void;
 }) {
   const [pending, setPending] = useState<string | null>(null);
@@ -151,7 +157,24 @@ export function DecisionCard({
               {c.label}
             </Button>
           ))}
+          {secondary && (
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="decision-secondary"
+              aria-expanded={secondary.expanded}
+              disabled={busy}
+              onClick={secondary.onClick}
+            >
+              {secondary.label}
+            </Button>
+          )}
         </div>
+      )}
+      {helper && (
+        <p data-testid="decision-helper" className="min-w-0 text-xs text-muted">
+          {helper}
+        </p>
       )}
       {error && (
         <p role="alert" className="text-sm break-words text-danger">

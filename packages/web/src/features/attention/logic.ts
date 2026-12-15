@@ -333,20 +333,40 @@ export function groupAttention<
   return out;
 }
 
-/** An automation's assessed plan waiting for you: blocked on an answer, awaiting approval, or a plan only. */
-export type AssessmentKind = "blocked" | "approval" | "prepared";
+/**
+ * An automation's assessed plan waiting for you: a choice between approaches (`choice`), blocked
+ * on an older raw blocker (`blocked`), awaiting approval, waiting for evidence, or a plan only.
+ */
+export type AssessmentKind = "choice" | "blocked" | "approval" | "evidence" | "prepared";
 
 export const ASSESSMENT_LABEL: Record<AssessmentKind, string> = {
-  blocked: "Needs your answer",
-  approval: "Awaiting approval",
+  choice: "Choose an approach",
+  blocked: "Review assessment",
+  approval: "Approve plan",
+  evidence: "Waiting for evidence",
   prepared: "Plan only",
 };
 
 /**
+ * The kind of an assessed plan from the status the server gives it and what its item says it
+ * left: a blocked review whose item holds a choice is a `choice`, a prepared plan that waits for
+ * a check is `evidence`. Anything else keeps the status.
+ */
+export function assessmentKindOf(
+  status: "blocked" | "approval" | "prepared",
+  item: Pick<AutomationItem, "assessmentDisposition">,
+): AssessmentKind {
+  if (status === "blocked" && item.assessmentDisposition === "choice") return "choice";
+  if (status === "prepared" && item.assessmentDisposition === "verification") return "evidence";
+  return status;
+}
+
+/**
  * Whether a Ready for review item stands for an automation's assessed plan rather than finished
  * work: its task works on exactly this automation item, the item is at its assess stage with the
- * same task and session, and it waits on you (blocked, gated before implementing, or left as a
- * plan). Decided from the item and task, never from the notification's words.
+ * same task and session, and it waits on you (a choice, blocked, gated before implementing,
+ * waiting for evidence, or left as a plan). Decided from the item and task, never from the
+ * notification's words.
  */
 export function assessmentKind(
   attention: Pick<AttentionItem, "reason" | "taskId" | "sessionId">,
@@ -358,10 +378,16 @@ export function assessmentKind(
   if (attention.taskId !== task.id || item.taskId !== task.id) return null;
   if (!item.sessionId || (attention.sessionId && attention.sessionId !== item.sessionId))
     return null;
-  if (item.stage !== "assess" || item.coordination?.phase === "planning") return null;
+  if (item.coordination?.phase === "planning") return null;
+  // A choice is gated before its assessment goes on: the item may still read as assessing.
+  const choice =
+    item.assessmentDisposition === "choice" &&
+    (item.state === "needs_you" || (item.state === "gated" && item.gateStage !== "implement"));
+  if (choice && (item.stage === "assess" || item.gateStage === "assess")) return "choice";
+  if (item.stage !== "assess") return null;
   if (item.state === "needs_you") return "blocked";
   if (item.state === "gated" && item.gateStage === "implement") return "approval";
-  if (item.state === "prepared") return "prepared";
+  if (item.state === "prepared") return assessmentKindOf("prepared", item);
   return null;
 }
 
@@ -442,13 +468,13 @@ export const DISPLAY_GROUPS: AttentionDisplayGroup[] = [
   "cache_expiring",
 ];
 
-/** Where an item shows: a blocked plan under Needs input, an approval or plan under Plans to review. */
+/** Where an item shows: a blocked plan or a choice under Needs input, an approval or plan under Plans to review. */
 export function displayGroupOf(
   a: Pick<AttentionItem, "reason">,
   kind: AssessmentKind | null,
 ): AttentionDisplayGroup {
-  if (kind === "blocked") return "needs_input";
-  if (kind === "approval" || kind === "prepared") return "plans";
+  if (kind === "blocked" || kind === "choice") return "needs_input";
+  if (kind === "approval" || kind === "prepared" || kind === "evidence") return "plans";
   return a.reason;
 }
 

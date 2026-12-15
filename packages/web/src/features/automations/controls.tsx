@@ -29,7 +29,7 @@ export function FailureCount({ count }: { count: number }) {
   );
 }
 
-/** The Automations, Batches and Activity pages, as links styled as tabs. */
+/** The Automations, Runs (batches) and Activity pages, as links styled as tabs. */
 export function AutomationsTabs({ current }: { current: "list" | "batches" | "activity" }) {
   const tab = (id: "list" | "batches" | "activity", to: string, label: string) => (
     <Link
@@ -48,7 +48,7 @@ export function AutomationsTabs({ current }: { current: "list" | "batches" | "ac
   return (
     <nav aria-label="Automation pages" className="flex min-w-0 gap-1 border-b border-border">
       {tab("list", ROUTES.automations, "Automations")}
-      {tab("batches", ROUTES.batches, "Batches")}
+      {tab("batches", ROUTES.batches, "Runs")}
       {tab("activity", ROUTES.automationActivity, "Activity")}
     </nav>
   );

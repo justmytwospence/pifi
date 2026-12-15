@@ -312,7 +312,7 @@ describe("an assessed plan in Attention", () => {
     expect(reload).toHaveBeenCalled();
   });
 
-  it("shows a blocked plan's question first, then the plan once and the summary folded, with the reply pinned after", async () => {
+  it("shows a blocked plan's open question first, then the plan once, folded, with the reply pinned after", async () => {
     serveAssessment({
       wki_1: assessment({
         brief: {
@@ -327,7 +327,7 @@ describe("an assessed plan in Attention", () => {
     await row(reviewItem(), review("blocked"));
     const detail = await screen.findByTestId("assessment-detail");
     await within(detail).findByTestId("assessment-plan");
-    expect(within(detail).getByTestId("assessment-status").textContent).toBe("Needs your answer");
+    expect(within(detail).getByTestId("assessment-status").textContent).toBe("Review assessment");
     // The full title wraps, with the issue number linked.
     const title = within(detail).getByTestId("assessment-title");
     expect(title.textContent).toBe(
@@ -338,7 +338,7 @@ describe("an assessed plan in Attention", () => {
     );
     // The question comes first, then the one document, then the folded summary; the reply is
     // pinned after all of it, outside what scrolls.
-    const order = ["assessment-blockers", "assessment-plan", "assessment-summary"]
+    const order = ["assessment-blockers", "assessment-investigation", "assessment-plan"]
       .map((id) => within(detail).getByTestId(id))
       .map((el) => [...detail.querySelectorAll("*")].indexOf(el));
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -349,22 +349,24 @@ describe("an assessed plan in Attention", () => {
       scroller.compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const blockers = within(detail).getByTestId("assessment-blockers");
-    expect(blockers.textContent).toBe("Should signing out forget the account?");
-    // The status line says it needs an answer: the callout does not repeat it as a heading.
-    expect(within(blockers).queryByRole("heading")).toBeNull();
-    // The summary is folded; empty parts are left out.
-    const summary = within(detail).getByTestId("assessment-summary") as HTMLDetailsElement;
-    expect(summary.open).toBe(false);
-    expect(within(summary).getByText("Summary")).toBeTruthy();
-    expect(within(summary).getByTestId("assessment-change").textContent).toContain(
+    // The callout names what is still unresolved, in the agent's words.
+    expect(within(blockers).getByRole("heading", { name: "Still unresolved" })).toBeTruthy();
+    expect(blockers.textContent).toContain("Should signing out forget the account?");
+    // The change leads; empty parts are left out and the follow-up goes with the evidence.
+    expect(within(detail).getByTestId("assessment-change").textContent).toContain(
       "Remember the last account.",
     );
     expect(within(detail).queryByTestId("assessment-defaults")).toBeNull();
-    expect(within(detail).getByTestId("assessment-follow-up").textContent).toContain(
+    // The whole plan, and the rest of the brief, are folded by default but stay in the page.
+    const investigation = within(detail).getByTestId(
+      "assessment-investigation",
+    ) as HTMLDetailsElement;
+    expect(investigation.open).toBe(false);
+    expect(within(investigation).getByText("Investigation and evidence")).toBeTruthy();
+    expect(within(investigation).getByTestId("assessment-follow-up").textContent).toContain(
       "Add a setting later.",
     );
-    // The plan sits in the document directly, not in a disclosure.
-    expect(within(detail).getByTestId("assessment-plan").closest("details")).toBeNull();
+    expect(within(detail).getByTestId("assessment-plan").closest("details")).toBe(investigation);
     // The plan is rendered as Markdown, its code kept as written.
     const plan = within(detail).getByTestId("assessment-plan");
     expect(within(plan).getByRole("heading", { name: "Recommendation" })).toBeTruthy();
@@ -503,7 +505,7 @@ describe("an assessed plan in Attention", () => {
     };
     await row(item, review("approval", {}, { decisionId: "dcn_gate" }));
     await screen.findByTestId("assessment-plan");
-    expect(screen.getByTestId("assessment-status").textContent).toBe("Awaiting approval");
+    expect(screen.getByTestId("assessment-status").textContent).toBe("Approve plan");
     expect(screen.getAllByTestId("decision-dcn_gate")).toHaveLength(1);
     expect(
       within(screen.getByTestId("assessment-approval")).getByTestId("decision-dcn_gate"),
@@ -511,11 +513,12 @@ describe("an assessed plan in Attention", () => {
     expect(
       within(screen.getByTestId("attention-item-decisions")).getByTestId("decision-dcn_other"),
     ).toBeTruthy();
-    // The approval follows the plan it approves.
+    // The approval is above the fold; the plan it approves stays folded below it.
     const all = [...document.querySelectorAll("*")];
-    expect(all.indexOf(screen.getByTestId("assessment-plan"))).toBeLessThan(
-      all.indexOf(screen.getByTestId("assessment-approval")),
+    expect(all.indexOf(screen.getByTestId("assessment-approval"))).toBeLessThan(
+      all.indexOf(screen.getByTestId("assessment-investigation")),
     );
+    expect((screen.getByTestId("assessment-investigation") as HTMLDetailsElement).open).toBe(false);
     // No reply yet; asking for a revision shows it, distinct from the approval.
     expect(screen.queryByTestId("assessment-guidance")).toBeNull();
     const ask = screen.getByRole("button", { name: "Request a revision" });
@@ -527,6 +530,193 @@ describe("an assessed plan in Attention", () => {
     expect(within(box).getByRole("button", { name: "Queue reply" })).toBeTruthy();
     expect(posts()).toHaveLength(0);
     expect(screen.queryByRole("link", { name: "Review changes" })).toBeNull();
+  });
+
+  const choiceDecision = (patch: Partial<DecisionRequest> = {}) =>
+    decision("dcn_choice", {
+      title: "Which approach should the login page take?",
+      body: "Recommended: Keep the account\nIt is the smaller change.",
+      choices: [
+        { id: "option_1", kind: "custom", label: "Keep the account", description: null },
+        { id: "option_0", kind: "custom", label: "Forget the account", description: null },
+      ],
+      data: { purpose: "assessment_guidance", runId: "run_1" },
+      ...patch,
+    });
+  const choiceBrief = {
+    change: "Remember the last account.",
+    defaults: "",
+    blockers: "",
+    followUp: "",
+    recommendation: "Keep the account until sign out.",
+    question: {
+      text: "Which approach should the login page take?",
+      choices: ["Forget the account", "Keep the account"],
+      recommended: 1,
+    },
+  };
+
+  it("leads a choice with its one real question, recommended first, and folds the evidence", async () => {
+    serveAssessment({
+      wki_1: assessment({
+        status: "blocked",
+        decisionId: "dcn_choice",
+        brief: choiceBrief,
+        plan: PLAN,
+      }),
+    });
+    const other = decision("dcn_other", { requester: { kind: "x", id: "y" } });
+    const item = { ...reviewItem(), decisions: [choiceDecision(), other] };
+    await row(
+      item,
+      review("choice", {}, { assessmentDisposition: "choice", decisionId: "dcn_choice" }),
+    );
+    const detail = await screen.findByTestId("assessment-detail");
+    await within(detail).findByTestId("assessment-choice");
+    expect(within(detail).getByTestId("assessment-status").textContent).toBe("Choose an approach");
+    expect(detail.getAttribute("data-kind")).toBe("choice");
+    // The question once, as the real decision, with the recommended choice first.
+    expect(within(detail).getAllByTestId("decision-dcn_choice")).toHaveLength(1);
+    const buttons = within(within(detail).getByTestId("decision-dcn_choice"))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(buttons).toEqual(["Keep the account", "Forget the account", "Give other instructions"]);
+    expect(within(detail).getByTestId("decision-helper").textContent).toBe(
+      "Choosing an option requests a revised plan. It does not approve coding.",
+    );
+    // Other decisions stay, once; nothing here approves coding.
+    expect(within(detail).getAllByTestId("decision-dcn_other")).toHaveLength(1);
+    expect(within(detail).queryByTestId("assessment-approval")).toBeNull();
+    // The investigation is folded, its text still there, and below the question.
+    const investigation = within(detail).getByTestId(
+      "assessment-investigation",
+    ) as HTMLDetailsElement;
+    expect(investigation.open).toBe(false);
+    expect(within(investigation).getByTestId("assessment-plan").textContent).toContain(
+      "PIFI_BRIEF",
+    );
+    const all = [...detail.querySelectorAll("*")];
+    expect(all.indexOf(within(detail).getByTestId("assessment-choice"))).toBeLessThan(
+      all.indexOf(investigation),
+    );
+    // The composer waits behind "Give other instructions".
+    expect(within(detail).queryByTestId("assessment-guidance")).toBeNull();
+    const instructions = within(detail).getByRole("button", { name: "Give other instructions" });
+    fireEvent.click(instructions);
+    await within(detail).findByTestId("assessment-guidance");
+    expect(instructions.getAttribute("aria-expanded")).toBe("true");
+    expect(within(detail).getAllByTestId("decision-dcn_choice")).toHaveLength(1);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("answers a choice through the decision, not the revision endpoint", async () => {
+    serveAssessment({
+      wki_1: assessment({ status: "blocked", decisionId: "dcn_choice", brief: choiceBrief }),
+    });
+    await row(
+      { ...reviewItem(), decisions: [choiceDecision()] },
+      review("choice", {}, { assessmentDisposition: "choice", decisionId: "dcn_choice" }),
+    );
+    fireEvent.click(await screen.findByTestId("decision-choice-option_1"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]![0]).toBe("/api/decisions/dcn_choice/answer");
+    expect(JSON.parse(String(posts()[0]![1].body))).toEqual({ choice: "option_1" });
+  });
+
+  it("falls back to the question as written, and the composer, when the choice is no longer open", async () => {
+    serveAssessment({
+      wki_1: assessment({ status: "blocked", decisionId: "dcn_choice", brief: choiceBrief }),
+    });
+    await row(reviewItem(), review("choice", {}, { assessmentDisposition: "choice" }));
+    const question = await screen.findByTestId("assessment-question");
+    expect(question.textContent).toContain("Which approach should the login page take?");
+    expect(question.textContent).toContain("Recommended: Keep the account until sign out.");
+    expect(screen.queryByTestId("assessment-choice")).toBeNull();
+    expect(await screen.findByTestId("assessment-guidance")).toBeTruthy();
+  });
+
+  it("shows an older blocked plan's defaults, what is unresolved and one explicit request for a recommendation", async () => {
+    serveAssessment({
+      wki_1: assessment({
+        status: "blocked",
+        brief: {
+          change: "Remember the last account.",
+          defaults: "Keep it in local storage.",
+          blockers: "Should signing out forget the account?",
+          followUp: "",
+        },
+        plan: PLAN,
+      }),
+    });
+    await row(reviewItem(), review("blocked"));
+    const detail = await screen.findByTestId("assessment-detail");
+    const defaults = await within(detail).findByTestId("assessment-defaults");
+    expect(within(defaults).getByText("Proposed approach")).toBeTruthy();
+    expect(defaults.textContent).toContain("Keep it in local storage.");
+    expect(within(detail).getByLabelText("Still unresolved").textContent).toContain(
+      "Should signing out forget the account?",
+    );
+    // Nothing is sent until you ask.
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(within(detail).getByRole("button", { name: "Request a recommendation" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]![0]).toBe("/api/automations/items/wki_1/revise");
+    expect(JSON.parse(String(posts()[0]![1].body))).toEqual({
+      runId: "run_1",
+      decisionId: null,
+      feedback:
+        "Reassess this plan. Separate checks from decisions, recommend a path and ask one concrete question only if my judgment is required.",
+    });
+    expect(useToasts.getState().toasts.map((t) => t.message)).toContain("Plan revision queued");
+    // The typed reply stays available beside it.
+    expect(within(detail).getByTestId("assessment-guidance")).toBeTruthy();
+  });
+
+  it("shows what a plan waits for, and reassesses only when asked, from the run", async () => {
+    serveAssessment({
+      wki_1: assessment({
+        status: "prepared",
+        brief: {
+          change: "Add the index.",
+          defaults: "",
+          blockers: "",
+          followUp: "",
+          verification: "Run the migration against staging.",
+        },
+      }),
+    });
+    const { EvidencePanel } = await import("../src/features/attention/AssessmentDetail");
+    const evidenceItem = automationItem("wki_1", {
+      state: "prepared",
+      stage: "assess",
+      taskId: "tsk_1",
+      sessionId: "ses_1",
+      assessmentDisposition: "verification",
+      verification: "Run the migration against staging.",
+    });
+    render(
+      <MemoryRouter>
+        <EvidencePanel item={evidenceItem} />
+      </MemoryRouter>,
+    );
+    const panel = await screen.findByTestId("change-evidence");
+    expect(within(panel).getByText("Waiting for evidence")).toBeTruthy();
+    expect(panel.textContent).toContain("Run the migration against staging.");
+    const ask = await within(panel).findByRole("button", { name: "Reassess with evidence" });
+    expect(within(panel).queryByTestId("assessment-guidance")).toBeNull();
+    fireEvent.click(ask);
+    const box = await within(panel).findByTestId("assessment-guidance");
+    fireEvent.change(within(box).getByLabelText("Your guidance"), {
+      target: { value: "Staging migration passed." },
+    });
+    fireEvent.click(within(box).getByRole("button", { name: "Queue reassessment" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]![0]).toBe("/api/automations/items/wki_1/revise");
+    expect(JSON.parse(String(posts()[0]![1].body))).toEqual({
+      runId: "run_1",
+      decisionId: null,
+      feedback: "Staging migration passed.",
+    });
   });
 
   it("makes up no approval when the decision is not attached (snoozed or missing)", async () => {

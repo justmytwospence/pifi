@@ -54,6 +54,7 @@ import { useResource } from "../../lib/useResource";
 import { errorMessage, isApiError } from "../../sync/api";
 import { countPendingInteractions } from "../../sync/selectors";
 import { runsForTask, useSyncStore } from "../../sync/store";
+import { RunOrigin } from "../automations/RunOrigin";
 import { createdByDesk } from "../desk/provenance";
 import { CONTINUATION_BUDGET_HELP } from "../settings/policyLogic";
 import { deleteTask, fetchEligibility, fetchRuns, requestChanges, updateTask } from "./api";
@@ -681,8 +682,9 @@ function TaskDetailContent({ task, onDeleted }: { task: Task; onDeleted?: () => 
         )}
         <p className="text-xs text-subtle">
           Created {formatTime(task.createdAt)} · last activity {formatRelative(task.lastActivityAt)}
-          {task.origin.kind === "automation" ? " · created by an automation" : ""}
         </p>
+        {/* The run that created it (settings link where there is none); nothing for manual tasks. */}
+        <RunOrigin task={task} sessionId={task.sessionId} className="self-start" />
       </Section>
 
       <DeleteTask task={task} onDeleted={onDeleted} />

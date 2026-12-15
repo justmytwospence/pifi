@@ -66,7 +66,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (d: DecisionRequest, props: { compact?: boolean; onAnswered?: () => void } = {}) =>
+const show = (d: DecisionRequest, props: Partial<React.ComponentProps<typeof DecisionCard>> = {}) =>
   render(
     <MemoryRouter>
       <DecisionCard decision={d} {...props} />
@@ -115,6 +115,28 @@ describe("DecisionCard", () => {
   it("omits the title when compact", () => {
     show(decision(), { compact: true });
     expect(screen.queryByText("Deploy the thing?")).toBeNull();
+  });
+
+  it("shows what answering does and a further way out beside the choices", () => {
+    const onClick = vi.fn();
+    show(decision(), {
+      helper: "Choosing an option requests a revised plan. It does not approve coding.",
+      secondary: { label: "Give other instructions", expanded: false, onClick },
+    });
+    expect(screen.getByTestId("decision-helper").textContent).toBe(
+      "Choosing an option requests a revised plan. It does not approve coding.",
+    );
+    const other = screen.getByRole("button", { name: "Give other instructions" });
+    expect(other.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(other);
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("adds neither a helper nor a further way out unless asked", () => {
+    show(decision());
+    expect(screen.queryByTestId("decision-helper")).toBeNull();
+    expect(screen.queryByTestId("decision-secondary")).toBeNull();
   });
 
   it("shows when a snooze runs until, and still offers the choices", () => {

@@ -41,6 +41,7 @@ import {
   useSyncStore,
   useTranscript,
 } from "../../sync/store";
+import { RunOrigin } from "../automations/RunOrigin";
 import { IssuePreview } from "../discovery/IssuePreview";
 import type { IssueLocator } from "../discovery/model";
 import { HostActivityButton } from "../host-activity/HostActivity";
@@ -223,6 +224,7 @@ export function TaskSection({
           <SquareKanban aria-hidden className="size-4" />
           Open task
         </Link>
+        <RunOrigin task={task} sessionId={ctx.session.id} className="self-start" />
       </div>
       <Section title="Objective">
         {task.objective ? (

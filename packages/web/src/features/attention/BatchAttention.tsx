@@ -22,9 +22,10 @@ import {
   sectionOf,
 } from "../automations/BatchOverview";
 import { itemStatus } from "../automations/items";
+import { RunOverview } from "../automations/RunOverview";
 import type { BatchState } from "../automations/useBatches";
 import { DecisionCard } from "../decisions/DecisionCard";
-import { type AttentionNav, ItemNav } from "./AssessmentDetail";
+import { type AttentionNav, EvidencePanel, ItemNav } from "./AssessmentDetail";
 import type { BatchChild } from "./logic";
 import { ReaderScroll } from "./Reader";
 
@@ -277,6 +278,9 @@ function ChangeReader({
             {why}
           </p>
         )}
+        {live && item.state === "prepared" && item.assessmentDisposition === "verification" && (
+          <EvidencePanel item={item} />
+        )}
         {after.length > 0 && (
           <p data-testid="batch-group-after" className="min-w-0 text-sm break-words text-muted">
             After{" "}
@@ -367,6 +371,7 @@ function useNarrow<T extends HTMLElement>() {
 }
 
 type Selection =
+  | { kind: "overview" }
   | { kind: "request"; key: string }
   | { kind: "change"; group: AutomationBatchGroup }
   | { kind: "none" };
@@ -374,8 +379,9 @@ type Selection =
 /**
  * A batch in Attention, or on its own page, as one workspace: a compact list of its changes
  * (280 to 360px) beside the one thing being read, each scrolling on its own. The selection is
- * one thing: a request waiting on you (the document and its pinned reply) or any other change
- * (what it is doing and why). Below 720px only one pane shows, with a Batch button between
+ * one thing: the run overview (why these issues, how they were divided, what waits), a request
+ * waiting on you (the document and its pinned reply) or any other change (what it is doing and
+ * why). Below 720px only one pane shows, with a Batch button between
  * them. A batch whose detail did not load still shows its header and every request.
  */
 export function BatchAttention<T extends { taskId: string | null; sessionId: string | null }>({
@@ -391,6 +397,9 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
   back,
   variant = "attention",
   footerLink,
+  overview = false,
+  onSelectOverview,
+  fromId,
 }: {
   batch: AutomationBatchSummary;
   detail: BatchState;
@@ -412,6 +421,16 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
   /** `attention`: inside Attention; `page`: the Batches page. */
   variant?: "attention" | "page";
   footerLink?: ReactNode;
+  /**
+   * The run overview is asked for (the caller has already let a request or change link take
+   * precedence over a stale overview). A request that is explicitly focused or a change that is
+   * chosen still wins here.
+   */
+  overview?: boolean;
+  /** Choose the run overview: it also leaves any request or change that was selected. */
+  onSelectOverview?: () => void;
+  /** The change (item ID) a session or task link came from, marked in the overview. */
+  fromId?: string | null;
 }) {
   const [ref, narrow] = useNarrow<HTMLDivElement>();
   const [pane, setPane] = useState<"list" | "reader">("reader");
@@ -445,11 +464,15 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
   const fallback = requests.length === 0 ? (live ?? groups[0]) : undefined;
   const selection: Selection = chosen
     ? { kind: "change", group: chosen }
-    : requestKey
-      ? { kind: "request", key: requestKey }
-      : fallback
-        ? { kind: "change", group: fallback }
-        : { kind: "none" };
+    : found >= 0
+      ? { kind: "request", key: requestKey! }
+      : overview
+        ? { kind: "overview" }
+        : requestKey
+          ? { kind: "request", key: requestKey }
+          : fallback
+            ? { kind: "change", group: fallback }
+            : { kind: "none" };
   const requestKeysOf = (g: AutomationBatchGroup) => requestKeysFor(g, requests);
   const requestGroup = (key: string) => groups.find((g) => requestKeysOf(g).includes(key));
   const selectedGroupId =
@@ -471,6 +494,10 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
     setPane("reader");
     onFocus(key);
   };
+  const selectOverview = () => {
+    setPane("reader");
+    onSelectOverview?.();
+  };
 
   const showList = narrow && (pane === "list" || selection.kind === "none");
   const top =
@@ -491,7 +518,7 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
       </div>
     ) : null;
 
-  const overview = (
+  const sidebar = (
     <BatchOverview
       summary={batch}
       detail={detail}
@@ -501,13 +528,28 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
       requestCount={requests.length}
       selectedGroupId={selectedGroupId}
       onSelectGroup={selectGroup}
+      overviewSelected={selection.kind === "overview"}
+      onSelectOverview={onSelectOverview ? selectOverview : undefined}
       top={top}
       footerLink={footerLink}
     />
   );
 
   let reader: ReactNode;
-  if (selection.kind === "request") {
+  if (selection.kind === "overview") {
+    reader = (
+      <RunOverview
+        summary={batch}
+        detail={detail}
+        fromId={fromId}
+        requestKeysOf={requestKeysOf}
+        onReview={selectGroup}
+        // The list beside it already offers the retry; alone (narrow) the overview does.
+        onRetry={narrow ? onRetry : undefined}
+        heading="h2"
+      />
+    );
+  } else if (selection.kind === "request") {
     reader = (
       <BatchRequests
         requests={requests}
@@ -580,11 +622,11 @@ export function BatchAttention<T extends { taskId: string | null; sessionId: str
     >
       {narrow ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {showList ? overview : readerPane}
+          {showList ? sidebar : readerPane}
         </div>
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[clamp(280px,26%,360px)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
-          <aside className="flex min-h-0 min-w-0 flex-col border-r border-border">{overview}</aside>
+          <aside className="flex min-h-0 min-w-0 flex-col border-r border-border">{sidebar}</aside>
           {readerPane}
         </div>
       )}

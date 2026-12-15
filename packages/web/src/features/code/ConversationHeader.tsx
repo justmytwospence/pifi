@@ -20,7 +20,6 @@ import {
 import { useMemo } from "react";
 import { Link, useNavigate } from "react-router";
 import { ASK_LABEL } from "../../app/ask";
-import { ROUTES } from "../../app/routes";
 import { buttonClasses } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
@@ -29,6 +28,7 @@ import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip
 import { cn } from "../../lib/cn";
 import { useSyncStore } from "../../sync/store";
 import { ATTENTION_ACTION_HELP } from "../attention/logic";
+import { RunOrigin } from "../automations/RunOrigin";
 import { startedByDesk, startedBySession } from "../desk/provenance";
 import { familyPills } from "../families/attentionFamily";
 import { useFamilies } from "../families/useFamilies";
@@ -242,11 +242,6 @@ export function ConversationHeader({
     () => familyPills(session, sessions, families, attention),
     [session, sessions, families, attention],
   );
-  // A session's automation is read from its task's origin.
-  const automationId = task?.origin.kind === "automation" ? task.origin.automationId : null;
-  const automationName = useSyncStore((st) =>
-    automationId ? (st.automations[automationId]?.name ?? null) : null,
-  );
   // One row: what does not fit is in the inspector's Details and in Session info.
   const wide = (min: number) => width === 0 || width >= min;
   return (
@@ -321,16 +316,8 @@ export function ConversationHeader({
             {childNeedsInput.label}
           </Link>
         )}
-        {automationId && automationName && (
-          <Link
-            to={ROUTES.automation(automationId)}
-            data-testid="started-by-automation"
-            title={`Started by the automation ${automationName}`}
-            className="min-w-0 shrink truncate rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
-          >
-            Automation: {automationName}
-          </Link>
-        )}
+        {/* The run that created the session; its settings link where there is no run. */}
+        <RunOrigin task={task} sessionId={session.id} compact={!wide(900)} />
       </div>
       <div
         data-testid="session-meta"

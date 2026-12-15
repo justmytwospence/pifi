@@ -32,6 +32,7 @@ import {
   automationItem,
   batchDetail,
   batchGroup,
+  batchSelection,
   batchSummary,
   session,
   task,
@@ -184,7 +185,7 @@ describe("the Batches list", () => {
     ];
     mount("/automations/batches");
     await screen.findAllByTestId("batch-link");
-    const open = within(screen.getByRole("region", { name: "Open batches" })).getAllByTestId(
+    const open = within(screen.getByRole("region", { name: "Open runs" })).getAllByTestId(
       "batch-link",
     );
     expect(open.map((l) => l.getAttribute("href"))).toEqual([
@@ -201,7 +202,7 @@ describe("the Batches list", () => {
       "3 issues · 2 proposed changes · 1 assessed · 1 working · 1 queued",
     );
     expect(open[1]!.textContent).toContain("1 session · 1 worktree");
-    const finished = within(screen.getByRole("region", { name: "Finished batches" }));
+    const finished = within(screen.getByRole("region", { name: "Finished runs" }));
     expect(finished.getAllByTestId("batch-link").map((l) => l.getAttribute("href"))).toEqual([
       "/automations/batches/b_new",
       "/automations/batches/b_old",
@@ -230,12 +231,12 @@ describe("the Batches list", () => {
 
   it("says when there are none, and when the read fails, and lets you retry", async () => {
     mount("/automations/batches");
-    expect(await screen.findByText("No batches yet")).toBeTruthy();
+    expect(await screen.findByText("No runs yet")).toBeTruthy();
     cleanup();
     resetBatches();
     listFails = 500;
     mount("/automations/batches");
-    expect(await screen.findByText("Could not load batches")).toBeTruthy();
+    expect(await screen.findByText("Could not load runs")).toBeTruthy();
     listFails = null;
     list = [batchSummary("b_1")];
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -245,8 +246,8 @@ describe("the Batches list", () => {
   it("explains an older coordinator that has no batches", async () => {
     listFails = 404;
     mount("/automations/batches");
-    expect(await screen.findByText(/does not list batches/)).toBeTruthy();
-    expect(screen.queryByText("Could not load batches")).toBeNull();
+    expect(await screen.findByText(/does not list automation runs/)).toBeTruthy();
+    expect(screen.queryByText("Could not load runs")).toBeNull();
   });
 });
 
@@ -265,22 +266,17 @@ describe("one batch", () => {
     expect(screen.getByTestId("batch-header-meta").textContent).toBe(
       `${startLabel(START)} · 9 changes`,
     );
-    // The counts, sessions and links live in the grouping disclosure, closed.
-    const why = screen.getByTestId("batch-why") as HTMLDetailsElement;
-    expect(why.open).toBe(false);
-    expect(within(why).getByText("Why this grouping?")).toBeTruthy();
-    expect(within(why).getByTestId("batch-header-counts").textContent).toBe(
-      "9 issues · 9 proposed changes · 1 assessed · 8 queued",
+    // The grouping disclosure is gone: the run overview is above the list, and the links stay.
+    expect(screen.queryByTestId("batch-why")).toBeNull();
+    expect(screen.getByTestId("run-overview-funnel").textContent).toBe(
+      "9 issues → 9 proposed changes → 1 session",
     );
-    expect(within(why).getByTestId("batch-header-sessions").textContent).toBe(
-      "1 session · 1 worktree",
-    );
-    expect(within(why).getByTestId("batch-automation-link").getAttribute("href")).toBe(
+    expect(screen.getByTestId("batch-automation-link").getAttribute("href")).toBe(
       "/automations/aut_1",
     );
-    expect(within(why).getByText("The planner kept these issues separate.")).toBeTruthy();
+    expect(screen.getByTestId("batch-automation-link").textContent).toBe("Automation settings");
     // A back link, and the segmented strip says it in text.
-    expect(screen.getByRole("link", { name: "Batches" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Runs" }).getAttribute("href")).toBe(
       "/automations/batches",
     );
     expect(screen.getByTestId("batch-count-needs").textContent).toBe("1 need you");
@@ -314,8 +310,24 @@ describe("one batch", () => {
     expect(within(waiting[0]!).queryByTestId("batch-group-reason")).toBeNull();
     expect(within(waiting[0]!).queryByRole("link")).toBeNull();
 
-    // With nothing to review, the first live change is read: its state, session, task, branch.
+    // A standalone run opens on its overview, with the planner's separate changes under it.
+    const run = screen.getByTestId("run-overview");
+    expect(within(run).getByTestId("run-funnel").textContent).toBe(
+      "9 issues → 9 proposed changes → 1 session",
+    );
+    expect(within(run).getByTestId("batch-header-counts").textContent).toBe(
+      "9 issues · 9 proposed changes · 1 assessed · 8 queued",
+    );
+    expect(within(run).getByTestId("batch-header-sessions").textContent).toBe(
+      "1 session · 1 worktree",
+    );
+    expect(within(run).getByText("The planner kept these issues separate.")).toBeTruthy();
+    expect(screen.queryByTestId("batch-change")).toBeNull();
+    expect(screen.getByTestId("run-overview-button").getAttribute("aria-current")).toBe("true");
+    // A change is read: its state, session, task, branch.
+    pick("wki_1");
     const reader = await screen.findByTestId("batch-change");
+    expect(screen.getByTestId("run-overview-button").getAttribute("aria-current")).toBeNull();
     expect(reader.dataset.change).toBe("wki_1");
     expect(
       within(rowOf("wki_1")).getByTestId("batch-group-button").getAttribute("aria-current"),
@@ -398,8 +410,13 @@ describe("one batch", () => {
     list = [batch];
     details = { wki_1: batch };
     mount("/automations/batches/wki_1");
-    await screen.findByTestId("batch-why");
-    expect(screen.getByTestId("batch-why").textContent).toContain("share a data model");
+    await screen.findByTestId("batch-why-summary");
+    expect(screen.getByTestId("batch-why-summary").textContent).toContain("share a data model");
+    // The prerequisite and the hold are both said in the run overview's rows.
+    expect(
+      within(screen.getByTestId("run-overview")).getAllByTestId("run-group-after"),
+    ).toHaveLength(2);
+    expect(screen.getByTestId("run-group-hold").textContent).toBe("Waiting for you to start it");
     // Not all singletons? They are, but a stated summary does not replace nothing: both show.
     const sectionIds = [...document.querySelectorAll("section[data-testid^='batch-section-']")].map(
       (s) => s.getAttribute("data-testid"),
@@ -476,9 +493,7 @@ describe("one batch", () => {
     expect(waiting.textContent).not.toMatch(/automation is off/);
     // The explanation is said once, in the grouping details.
     expect(within(overview).getAllByText(/The automation is off/)).toHaveLength(1);
-    expect(screen.getByTestId("batch-disabled").closest("details")).toBe(
-      screen.getByTestId("batch-why"),
-    );
+    expect(screen.getByTestId("batch-disabled")).toBeTruthy();
   });
 
   it("says Needs you, not Working, when nothing in an open batch is running", async () => {
@@ -588,7 +603,7 @@ describe("one batch", () => {
     list = [];
     details = {};
     mount("/automations/batches/wki_nope");
-    expect(await screen.findByText("Batch not found")).toBeTruthy();
+    expect(await screen.findByText("Run not found")).toBeTruthy();
 
     // An older coordinator: only the list's summary, said plainly.
     cleanup();
@@ -606,8 +621,8 @@ describe("one batch", () => {
     try {
       nineChanges();
       mount("/automations/batches/wki_1");
-      // The reader first, with a Batch button to the list and no second pane beside it.
-      const reader = await screen.findByTestId("batch-change");
+      // The run overview first, with a Batch button to the list and no second pane beside it.
+      const reader = await screen.findByTestId("run-overview");
       expect(screen.queryByTestId("batch-overview")).toBeNull();
       expect(reader.className).toContain("min-w-0");
       fireEvent.click(screen.getByRole("button", { name: "Batch" }));
@@ -626,6 +641,168 @@ describe("one batch", () => {
     } finally {
       Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
     }
+  });
+});
+
+describe("the run overview", () => {
+  /** Eight issues planned as eight separate changes; the first two limited by capacity and order. */
+  function eight(patch: Partial<AutomationBatch> = {}) {
+    const groups = Array.from({ length: 8 }, (_, i) => {
+      const id = `wki_${i + 1}`;
+      return batchGroup(id, 101 + i, {
+        after: i === 1 ? ["wki_1"] : [],
+        item: automationItem(
+          id,
+          i === 1
+            ? {
+                waitReason: {
+                  code: "review_backlog",
+                  message: "Waiting for a review slot",
+                },
+              }
+            : i === 0
+              ? { state: "prepared", stage: "assess", taskId: "tsk_1", sessionId: "ses_1" }
+              : {},
+        ),
+      });
+    });
+    const batch = batchDetail("wki_1", groups, {
+      startedAt: START,
+      phase: "active",
+      sessionCount: 6,
+      startKind: "watch",
+      summary: "Independent fixes.",
+      ...patch,
+    });
+    list = [batch];
+    details = { wki_1: batch };
+    return batch;
+  }
+  const run = () => screen.findByTestId("run-overview");
+
+  it("answers why these issues, how they were divided and what waits, for a recorded run", async () => {
+    eight({ selection: batchSelection() });
+    mount("/automations/batches/wki_1");
+    const view = await run();
+    expect(within(view).getByTestId("run-overview-title").textContent).toBe(
+      `Weekday work · ${startLabel(START)}`,
+    );
+    expect(within(view).getByTestId("run-why").textContent).toBe(
+      "14 open issues matched your assignment rule. 6 were still in the retry cooldown. PiFi planned the remaining 8 as 8 separate changes.",
+    );
+    expect(within(view).getByTestId("run-funnel").textContent).toBe(
+      "8 issues → 8 proposed changes → 6 sessions",
+    );
+    expect(view.textContent).toContain("Found by a poll");
+    expect(within(view).getByText("Why these issues?")).toBeTruthy();
+    expect(within(view).getByText("How the work was divided")).toBeTruthy();
+    expect(within(view).getByText("What's waiting")).toBeTruthy();
+    expect(within(view).getByText("Independent fixes.")).toBeTruthy();
+    // Issue by issue, folded: left-out numbers with their local retry times.
+    const details = within(view).getByTestId("run-selection-details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("See selection details")).toBeTruthy();
+    expect(details.textContent).toContain("Left out (6)");
+    expect(details.textContent).toContain("#201");
+    expect(details.textContent).toContain(`can retry ${startLabel("2026-12-16T05:00:00.000Z")}`);
+    // A capacity wait and a prerequisite are both said, not one hiding the other.
+    const second = within(view).getAllByTestId("run-group")[1]!;
+    expect(within(second).getByTestId("run-group-wait").textContent).toBe(
+      "Waiting for a review slot",
+    );
+    expect(within(second).getByTestId("run-group-after").textContent).toBe(
+      "Waits for #101 to finish first",
+    );
+    // Links only where the work exists.
+    const [first, third] = [
+      within(view).getAllByTestId("run-group")[0]!,
+      view.querySelectorAll('[data-testid="run-group"]')[2] as HTMLElement,
+    ];
+    expect(within(first).getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
+      "/code/ses_1",
+    );
+    expect(within(third).queryByRole("link", { name: /session|Task/ })).toBeNull();
+    expect(within(view).getByTestId("run-automation-link").getAttribute("href")).toBe(
+      "/automations/aut_1",
+    );
+  });
+
+  it("never implies a full scan when the read was partial", async () => {
+    eight({ selection: batchSelection({ complete: false, excluded: [], excludedCount: 0 }) });
+    mount("/automations/batches/wki_1");
+    const why = (await within(await run()).findByTestId("run-why")).textContent;
+    expect(why).toContain("The scan stopped before every matching issue was read");
+    expect(why).toContain("PiFi planned its 8 issues as 8 separate changes.");
+  });
+
+  it("says plainly that an older run recorded no rules and keeps its history apart", async () => {
+    eight({
+      priorCooldowns: [{ number: 301, until: "2026-12-16T05:00:00.000Z" }],
+    });
+    mount("/automations/batches/wki_1");
+    const view = await run();
+    expect(within(view).getByTestId("run-why").textContent).toBe(
+      "Selection rules weren't recorded for this run. PiFi planned its 8 issues as 8 separate changes.",
+    );
+    const details = within(view).getByTestId("run-selection-details");
+    expect(details.textContent).toContain("Included issues (8)");
+    expect(within(details).getByTestId("run-cooldowns").textContent).toContain("#301");
+    expect(details.textContent).toContain("not proof that these issues matched");
+    // The stored planner summary is shown; nothing is inferred from today's settings.
+    expect(view.textContent).toContain("Independent fixes.");
+    expect(view.textContent).not.toMatch(/matched your assignment rule/);
+  });
+
+  it("marks only a change the run really holds as where you came from", async () => {
+    eight({ selection: batchSelection() });
+    mount("/automations/batches/wki_1?view=overview&from=wki_3");
+    const view = await run();
+    const marked = within(view)
+      .getAllByTestId("run-group")
+      .filter((g) => g.dataset.from);
+    expect(marked.map((g) => g.id)).toEqual(["run-group-wki_3"]);
+    expect(within(marked[0]!).getByTestId("run-from").textContent).toBe(
+      "You came from this change",
+    );
+    cleanup();
+    resetBatches();
+    mount("/automations/batches/wki_1?view=overview&from=wki_other");
+    expect(within(await run()).queryByTestId("run-from")).toBeNull();
+  });
+
+  it("opens a change from the sidebar and returns to the overview from its row", async () => {
+    eight({ selection: batchSelection() });
+    mount("/automations/batches/wki_1");
+    await run();
+    pick("wki_4");
+    expect((await screen.findByTestId("batch-change")).dataset.change).toBe("wki_4");
+    expect(screen.queryByTestId("run-overview")).toBeNull();
+    fireEvent.click(screen.getByTestId("run-overview-button"));
+    await run();
+    expect(screen.queryByTestId("batch-change")).toBeNull();
+  });
+
+  it("labels a run row with its project, origin and outstanding reviews, and never Working for an idle run", async () => {
+    list = [
+      batchSummary("b_idle", {
+        phase: "active",
+        runningCount: 0,
+        startKind: "manual",
+        taskIds: ["tsk_1"],
+        decisionIds: ["dcn_1"],
+      }),
+    ];
+    useSyncStore.setState({
+      tasks: {},
+      attention: { att_1: attention("att_1", { reason: "ready_for_review", taskId: "tsk_1" }) },
+    });
+    mount("/automations/batches");
+    const link = await screen.findByTestId("batch-link");
+    expect(link.textContent).toContain("Acme web · Started manually");
+    expect(link.textContent).toContain("Needs you");
+    expect(link.textContent).not.toContain("Working");
+    expect(screen.getByTestId("batch-link-reviews").textContent).toBe("2 reviews outstanding");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Automation runs");
   });
 });
 
@@ -678,6 +855,13 @@ describe("outstanding requests on the batch page", () => {
     });
     mount("/automations/batches/wki_1");
     const body = await screen.findByTestId("batch-page-body");
+    // The run overview is the start; Review opens the one request of the change that holds it.
+    expect(within(body).queryByTestId("batch-request")).toBeNull();
+    fireEvent.click(
+      within(await within(body).findByTestId("run-overview")).getByRole("button", {
+        name: "Review",
+      }),
+    );
     const request = await within(body).findByTestId("batch-request");
     // The one request on this batch's page: the failed run, carrying its decision, shown once.
     expect(request.dataset.request).toBe("att_1");

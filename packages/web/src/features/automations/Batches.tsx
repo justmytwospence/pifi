@@ -11,15 +11,16 @@ import {
   LoadingState,
   UnsupportedCapability,
 } from "../../components/ui/states";
+import { isUnacknowledgedAttention } from "../../sync/selectors";
 import { useSyncStore } from "../../sync/store";
 import { StandaloneBatch } from "../attention";
 import { BackLink } from "../attention/BatchAttention";
 import {
-  BATCH_PHASE_LABEL,
   BatchOverview,
   batchCountsLine,
   batchSessionsLine,
   batchTitle,
+  phaseLabel,
 } from "./BatchOverview";
 import { AutomationsTabs } from "./controls";
 import { useBatch, useBatches } from "./useBatches";
@@ -29,8 +30,20 @@ export { BatchOverview };
 const newestFirst = (a: AutomationBatchSummary, b: AutomationBatchSummary) =>
   b.startedAt.localeCompare(a.startedAt);
 
+/** What started a run, when it was recorded. */
+const START_LABEL = { manual: "Started manually", watch: "Found by a poll" } as const;
+
 function BatchLink({ batch }: { batch: AutomationBatchSummary }) {
   const discarded = batch.phase === "discarded";
+  // Open requests waiting on you in this run's own tasks, plus its decisions.
+  const reviews = useSyncStore((s) => {
+    const tasks = new Set(batch.taskIds);
+    let n = batch.decisionIds.length;
+    for (const a of Object.values(s.attention))
+      if (a.taskId && tasks.has(a.taskId) && isUnacknowledgedAttention(a)) n++;
+    return n;
+  });
+  const label = phaseLabel(batch);
   return (
     <li className="min-w-0">
       <Link
@@ -43,14 +56,33 @@ function BatchLink({ batch }: { batch: AutomationBatchSummary }) {
           <span className="min-w-0 flex-1 text-sm font-semibold break-words">
             {batchTitle(batch)}
           </span>
-          <Badge tone={discarded ? "neutral" : batch.phase === "finished" ? "success" : "info"}>
-            {BATCH_PHASE_LABEL[batch.phase]}
+          <Badge
+            tone={
+              discarded
+                ? "neutral"
+                : batch.phase === "finished"
+                  ? "success"
+                  : label === "Needs you"
+                    ? "warning"
+                    : "info"
+            }
+          >
+            {label}
           </Badge>
         </span>
-        <span className="min-w-0 text-xs break-words text-muted">{batch.projectName}</span>
+        <span className="min-w-0 text-xs break-words text-muted">
+          {[batch.projectName, batch.startKind && START_LABEL[batch.startKind]]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
         <span className="min-w-0 text-sm break-words">{batchCountsLine(batch)}</span>
         {!(batch.changeCount === 0 && batch.phase === "planning") && (
           <span className="min-w-0 text-xs break-words text-muted">{batchSessionsLine(batch)}</span>
+        )}
+        {reviews > 0 && !discarded && batch.phase !== "finished" && (
+          <span data-testid="batch-link-reviews" className="min-w-0 text-xs text-warning">
+            {reviews === 1 ? "1 review outstanding" : `${reviews} reviews outstanding`}
+          </span>
         )}
       </Link>
     </li>
@@ -58,8 +90,8 @@ function BatchLink({ batch }: { batch: AutomationBatchSummary }) {
 }
 
 /**
- * `/automations/batches`: every coordinated planning pass, newest first with working ones above
- * finished ones and discarded plans folded away. `?automationId=` shows one automation's.
+ * `/automations/batches` (shown as Automation runs): every coordinated planning pass, newest first
+ * with working ones above finished ones and discarded plans folded away. `?automationId=` shows one automation's.
  */
 export function BatchesView() {
   const [params, setParams] = useSearchParams();
@@ -87,29 +119,29 @@ export function BatchesView() {
 
   let body: React.ReactNode;
   if (status === "idle" || (status === "loading" && batches.length === 0))
-    body = <LoadingState label="Loading batches…" />;
+    body = <LoadingState label="Loading runs…" />;
   else if (status === "error")
-    body = <ErrorState title="Could not load batches" error={error} onRetry={refresh} />;
+    body = <ErrorState title="Could not load runs" error={error} onRetry={refresh} />;
   else if (status === "unsupported")
     body = (
       <UnsupportedCapability
-        capability="Batches"
-        reason="This coordinator does not list batches. Each piece of work is still under Activity."
+        capability="Runs"
+        reason="This coordinator does not list automation runs. Each piece of work is still under Activity."
       />
     );
   else if (shown.length === 0)
     body = (
       <EmptyState
         icon={<Layers className="size-8" />}
-        title="No batches yet"
-        description="When an automation plans several issues together, that planning pass shows up here."
+        title="No runs yet"
+        description="When an automation plans several issues together, that run shows up here."
       />
     );
   else
     body = (
       <>
         {active.length > 0 && (
-          <section aria-label="Open batches" className="flex min-w-0 flex-col gap-2">
+          <section aria-label="Open runs" className="flex min-w-0 flex-col gap-2">
             <h2 className="text-sm font-semibold">In progress</h2>
             <ul className="flex min-w-0 flex-col gap-2">
               {active.map((b) => (
@@ -119,7 +151,7 @@ export function BatchesView() {
           </section>
         )}
         {finished.length > 0 && (
-          <section aria-label="Finished batches" className="flex min-w-0 flex-col gap-2">
+          <section aria-label="Finished runs" className="flex min-w-0 flex-col gap-2">
             <h2 className="text-sm font-semibold">Finished</h2>
             <ul className="flex min-w-0 flex-col gap-2">
               {finished.map((b) => (
@@ -149,9 +181,10 @@ export function BatchesView() {
       className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6"
     >
       <header className="min-w-0">
-        <h1 className="text-lg font-semibold">Batches</h1>
+        <h1 className="text-lg font-semibold">Automation runs</h1>
         <p className="text-sm text-muted">
-          Each planning pass of an automation: what it decided, what started and what is waiting.
+          Each run of an automation: why it took these issues, how it divided the work and what is
+          waiting.
         </p>
       </header>
       <AutomationsTabs current="batches" />
@@ -192,7 +225,7 @@ export function BatchView() {
   const cached = batches.find((b) => b.id === seedId);
   const summary = state.status === "done" ? state.batch : cached;
 
-  const back = <BackLink to={ROUTES.batches} label="Batches" />;
+  const back = <BackLink to={ROUTES.batches} label="Runs" />;
 
   if (summary) {
     return (
@@ -210,21 +243,21 @@ export function BatchView() {
   }
   let body: React.ReactNode;
   if (state.status === "error") {
-    body = <ErrorState title="Could not load the batch" error={state.error} onRetry={reload} />;
+    body = <ErrorState title="Could not load the run" error={state.error} onRetry={reload} />;
   } else if (state.status === "missing" || state.status === "unsupported") {
     body = (
       <EmptyState
         icon={<Layers className="size-8" />}
-        title="Batch not found"
+        title="Run not found"
         description={
           state.status === "unsupported"
-            ? "This coordinator does not show batches."
-            : "It may have been removed. Batches that ran are listed under Batches."
+            ? "This coordinator does not show automation runs."
+            : "It may have been removed. Runs that happened are listed under Runs."
         }
-        action={{ label: "All batches", to: ROUTES.batches }}
+        action={{ label: "All runs", to: ROUTES.batches }}
       />
     );
-  } else body = <LoadingState label="Loading the batch…" />;
+  } else body = <LoadingState label="Loading the run…" />;
 
   return (
     <div
