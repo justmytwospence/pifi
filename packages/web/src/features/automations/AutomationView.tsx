@@ -1492,6 +1492,14 @@ function ExecutionSection({
         options={RECIPE_OPTIONS}
         onChange={(v) => update("recipeKind", v)}
       />
+      {draft.sourceKind === "watch" && draft.sourceIssues && draft.recipeKind === "staged" && (
+        <SwitchRow
+          label="Coordinate related issues"
+          description="Review the queue together and use one worktree per coherent change."
+          checked={draft.coordinateIssues}
+          onChange={(v) => update("coordinateIssues", v)}
+        />
+      )}
       <RadioCards
         legend="How far"
         value={draft.deliver}
@@ -1689,7 +1697,7 @@ function PaceSection({ draft, update, err }: SectionProps) {
       </div>
       <SwitchRow
         label="Only start during allowed hours"
-        description="Work already running continues after the hours end; work not yet started waits."
+        description="Only new work starts in this window. Work already started, including plans you approve later, continues outside it."
         checked={draft.activeHours}
         onChange={(v) => update("activeHours", v)}
       />

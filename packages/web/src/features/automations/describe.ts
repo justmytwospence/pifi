@@ -702,6 +702,13 @@ function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
   if (w.sources.some((s) => s.kind === "issues" && s.since === "all")) {
     parts.push("Issues that already match are taken on too.");
   }
+  if (
+    w.recipe.kind === "staged" &&
+    w.recipe.coordinate &&
+    w.sources.some((s) => s.kind === "issues")
+  ) {
+    parts.push("Groups related issues into one PR before starting separate worktrees.");
+  }
   const steps = w.recipe.kind === "staged" ? ["assessed", "implemented"] : ["worked on"];
   const delivery =
     w.deliver === "pr"
@@ -711,7 +718,10 @@ function describeWatching(input: SummaryInput, ctx: SummaryContext): string {
         : "the changes are committed locally";
   parts.push(`Each one is ${steps.join(", then ")}, then ${delivery}.`);
   const hours = w.limits.activeHours;
-  if (hours) parts.push(`Starts work only ${hoursText(hours)}.`);
+  if (hours)
+    parts.push(
+      `Starts new work only ${hoursText(hours)}. Work already started, including plans approved later, continues outside the window.`,
+    );
   const asked = applicableStages(w.recipe.kind, w.deliver).filter((st) => w.gates[st] === "ask");
   if (asked.length > 0) {
     parts.push(
@@ -855,6 +865,7 @@ export interface AutomationDraft {
   /** The statuses as stored (one may contain a comma), kept while the field reads `text`. */
   keptStatuses: { text: string; list: string[] } | null;
   recipeKind: RecipeKind;
+  coordinateIssues: boolean;
   deliver: AutomationDeliver;
   /** Stages it asks you before (those that no longer apply are dropped when saving). */
   askStages: ItemStage[];
@@ -923,6 +934,7 @@ export function emptyDraft(opts: { projectId?: string; timezone?: string } = {})
     keptPoll: null,
     keptStatuses: null,
     recipeKind: "prompt",
+    coordinateIssues: false,
     deliver: "commit",
     askStages: [],
     baseMoved: "off",
@@ -1096,6 +1108,7 @@ export function draftFromAutomation(
       : null,
     keptStatuses: issues ? { text: issues.statuses.join(", "), list: [...issues.statuses] } : null,
     recipeKind: w.recipe.kind,
+    coordinateIssues: w.recipe.kind === "staged" && (w.recipe.coordinate ?? false),
     deliver: w.deliver,
     askStages: GATE_ORDER.filter((stage) => w.gates[stage] === "ask"),
     baseMoved: w.reactions.baseMoved,
@@ -1295,7 +1308,10 @@ export function draftToInput(d: AutomationDraft): AutomationInput {
     },
     target: draftTarget(d),
     sources: draftSources(d),
-    recipe: { kind: d.recipeKind },
+    recipe:
+      d.recipeKind === "staged" && watched && d.sourceIssues
+        ? { kind: "staged", coordinate: d.coordinateIssues }
+        : { kind: d.recipeKind },
     deliver: d.deliver,
     limits: draftLimits(d),
     gates: draftGates(d),

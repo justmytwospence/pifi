@@ -6,6 +6,7 @@ import {
   ITEM_GROUP,
   ITEM_LABEL,
   STAGE_LABEL,
+  TERMINAL_ITEM_STATES,
 } from "@pifi/protocol";
 import {
   Check,
@@ -25,7 +26,7 @@ import {
   Play,
   RotateCcw,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../app/routes";
 import { Badge, TONE_TEXT, type Tone } from "../../components/ui/Badge";
@@ -258,9 +259,19 @@ function canCombine(item: ListItem): boolean {
 }
 
 function combineCandidates(item: ListItem, siblings: ListItem[]): ListItem[] {
-  if (!canCombine(item)) return [];
+  const reserved = new Set(
+    siblings.flatMap((s) =>
+      s.coordination?.phase === "planning" && !TERMINAL_ITEM_STATES.includes(s.state)
+        ? s.coordination.candidates.map((candidate) => candidate.id)
+        : [],
+    ),
+  );
+  if (!canCombine(item) || reserved.has(item.id) || item.coordination?.phase === "planning")
+    return [];
   return siblings.filter(
     (o) =>
+      !reserved.has(o.id) &&
+      o.coordination?.phase !== "planning" &&
       o.id !== item.id &&
       o.automationId === item.automationId &&
       o.projectId === item.projectId &&
@@ -445,14 +456,18 @@ function ItemRow({
         {subject.kind === "issue" ? (
           <>
             <a href={subject.url} target="_blank" rel="noreferrer" className="hover:underline">
-              #{subject.number} {item.title}
+              #{subject.number}
             </a>
-            {subject.also.length > 0 && (
-              <span className="font-normal text-muted">
-                {" "}
-                (+ {subject.also.map((a) => `#${a.number}`).join(", ")})
-              </span>
-            )}
+            {subject.also.map((a) => (
+              <Fragment key={a.url}>
+                {" + "}
+                <a href={a.url} target="_blank" rel="noreferrer" className="hover:underline">
+                  #{a.number}
+                </a>
+              </Fragment>
+            ))}
+            {": "}
+            {item.coordination?.phase === "grouped" ? item.coordination.title : item.title}
           </>
         ) : subject.kind === "branch" ? (
           <span className="font-mono break-all">{subject.branch}</span>
@@ -460,6 +475,11 @@ function ItemRow({
           item.title
         )}
       </p>
+      {item.coordination?.phase === "grouped" && (
+        <p className="min-w-0 whitespace-pre-wrap text-sm break-words text-muted">
+          {item.coordination.reason}
+        </p>
+      )}
       {facts.length > 0 && (
         <p className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted">
           {facts.map((f, i) => (
@@ -504,7 +524,9 @@ function ItemRow({
               : ""}
         </p>
       ))}
-      {message && <p className="min-w-0 text-sm break-words text-muted">{message}</p>}
+      {message && (
+        <p className="min-w-0 whitespace-pre-wrap text-sm break-words text-muted">{message}</p>
+      )}
       <ItemDecision item={item} onChanged={onChanged} />
       {(item.sessionId ||
         item.taskId ||

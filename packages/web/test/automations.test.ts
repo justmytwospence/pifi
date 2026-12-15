@@ -357,7 +357,7 @@ describe("automation work drafts", () => {
     ]);
     expect(input.gates).toEqual({});
     expect(input.reactions).toEqual({ baseMoved: "rebase", checksFailed: "fix" });
-    expect(input.recipe).toEqual({ kind: "staged" });
+    expect(input.recipe).toEqual({ kind: "staged", coordinate: false });
     expect(input.deliver).toBe("pr");
     expect(input.template.title).toBe("{{item.title}}");
   });
@@ -385,7 +385,7 @@ describe("automation work drafts", () => {
       { start: "17:00", end: "24:00", days: [1] },
     ]);
     expect(summarizeAutomation(input, { projectName: "uplft" })).toContain(
-      "Starts work only on Tuesday to Thursday 04:00-08:00; on Monday 17:00-24:00 (America/Los_Angeles).",
+      "Starts new work only on Tuesday to Thursday 04:00-08:00; on Monday 17:00-24:00 (America/Los_Angeles). Work already started, including plans approved later, continues outside the window.",
     );
     // No day, or every day, is the same as no days at all.
     for (const days of [[], [0, 1, 2, 3, 4, 5, 6]]) {
@@ -592,6 +592,26 @@ describe("watched work drafts", () => {
     // Saved as a stored automation and read back, as the editor does after a save.
     return { input: parsed, back: draftFromAutomation(stored(parsed), { timezone: "UTC" }) };
   };
+
+  it("round trips coordination only for staged issue watches", () => {
+    const draft = { ...watch, recipeKind: "staged" as const, coordinateIssues: true };
+    const { input, back } = roundTrip(draft);
+    expect(input.recipe).toEqual({ kind: "staged", coordinate: true });
+    expect(back.coordinateIssues).toBe(true);
+    expect(draftToInput({ ...back, coordinateIssues: false }).recipe).toEqual({
+      kind: "staged",
+      coordinate: false,
+    });
+    expect(draftToInput({ ...back, sourceIssues: false, sourceBranches: true }).recipe).toEqual({
+      kind: "staged",
+    });
+    expect(draftToInput({ ...back, recipeKind: "prompt" }).recipe).toEqual({ kind: "prompt" });
+    const legacy = { ...input, recipe: { kind: "staged" as const } };
+    expect(draftFromAutomation(legacy).coordinateIssues).toBe(false);
+    expect(summarizeAutomation(input)).toContain(
+      "Groups related issues into one PR before starting separate worktrees.",
+    );
+  });
 
   it("keeps an empty list of statuses empty and saves assigned-to-me alone", () => {
     const draft = { ...watch, sourceStatuses: "", sourceAssigned: true };

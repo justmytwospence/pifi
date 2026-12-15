@@ -445,9 +445,64 @@ describe("ItemList work that stays open", () => {
       />,
     );
     expect(screen.getByText("fix/login")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "#12 Title" }).parentElement?.textContent).toBe(
-      "#12 Title (+ #15, #18)",
+    expect(screen.getByRole("link", { name: "#12" }).parentElement?.textContent).toBe(
+      "#12 + #15 + #18: Title",
     );
+    expect(screen.getByRole("link", { name: "#15" }).getAttribute("href")).toBe(issue(15, "B").url);
+  });
+
+  it("does not offer reserved planning members for manual combination", () => {
+    const subject = (n: number) => ({
+      kind: "issue" as const,
+      ...issue(n, `Issue ${n}`),
+      also: [],
+    });
+    show(
+      <ItemList
+        items={[
+          item("seed", {
+            subject: subject(1),
+            coordination: {
+              phase: "planning",
+              refreshed: false,
+              candidates: [
+                { id: "seed", number: 1, nodeId: "node1", digest: "a" },
+                { id: "reserved", number: 2, nodeId: "node2", digest: "b" },
+              ],
+            },
+          }),
+          item("reserved", { subject: subject(2) }),
+          item("other", { subject: subject(3) }),
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Combine with…" })).toBeNull();
+  });
+
+  it("shows a coordinated group title, rationale and multiline brief", () => {
+    show(
+      <ItemList
+        items={[
+          item("group", {
+            title: "Original",
+            subject: { kind: "issue", ...issue(12, "Original"), also: [issue(15, "Other")] },
+            coordination: {
+              phase: "grouped",
+              seedId: "group",
+              title: "Shared change",
+              reason: "One behavior",
+              after: [],
+            },
+            note: "Change: shared\nLater: extension",
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "#12" }).parentElement?.textContent).toBe(
+      "#12 + #15: Shared change",
+    );
+    expect(screen.getByText("One behavior")).toBeTruthy();
+    expect(screen.getByText(/Change: shared/).className).toContain("whitespace-pre-wrap");
   });
 
   it("embeds the decision card of a gated item with its proposal, then reloads on answer", async () => {
@@ -601,7 +656,7 @@ describe("ItemList work that stays open", () => {
     const offered = screen
       .getAllByRole("button", { name: "Combine with…" })
       .map((b) => b.closest("article")?.querySelector("a")?.textContent);
-    expect(offered).toEqual(["#1 Issue 1", "#5 Issue 5"]);
+    expect(offered).toEqual(["#1", "#5"]);
   });
 
   it("hides Combine with… when there is nothing to combine with", () => {

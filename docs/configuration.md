@@ -77,6 +77,7 @@ automations:
     sources:
       - { kind: issues, assigned: true, since: now }
       - { kind: branches }
+    recipe: { kind: staged, coordinate: true }
     deliver: pr
     gates: { implement: ask }
     reactions: { baseMoved: rebase, checksFailed: fix }
@@ -104,9 +105,11 @@ Hosts, projects and connections are things PiFi discovers; the file configures t
 
 What stays out of the file because it is state, not configuration: devices and sign-in, the Git provider connections themselves, tasks, runs, sessions, automation items and decisions.
 
+For a staged issues watch, `coordinate: true` opts into grouping eligible issues into coherent changes before separate worktrees are started. It defaults to false and requires an issues source. See [automations](automations.md) for eligibility, dependencies and retry behavior.
+
 ### Hours
 
-Allowed hours (`limits.activeHours` of an automation) and publish hours (`delivery.publishHours` of a project) are the same thing: a time zone and spans of the week.
+Allowed hours (`limits.activeHours` of an automation) and publish hours (`delivery.publishHours` of a project) use the same format: a time zone and spans of the week. Allowed hours restrict new starts, not already-started work or later approvals; publish hours independently restrict publishing.
 
 ```yaml
 timezone: America/Los_Angeles
