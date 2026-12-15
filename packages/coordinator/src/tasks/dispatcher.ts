@@ -395,6 +395,10 @@ export class Dispatcher {
         err.code === "not_found" ? "The task's project no longer exists" : err.message,
       );
     }
+    // A revision queued for a free slot launches only once its automation admitted it, by no
+    // tick and no Run now before that.
+    const revisionWait = getService(this.ctx, "automationEngine")?.revisionDispatchWait(task);
+    if (revisionWait) return wait("scheduled_time", revisionWait);
     if (!opts.manual) {
       if (store.dispatchPaused) return wait("dispatch_paused", "Dispatch is paused");
       if (!project.automationEnabled) {

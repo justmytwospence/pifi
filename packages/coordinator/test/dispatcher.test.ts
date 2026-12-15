@@ -1,5 +1,6 @@
 // @module-tag slow
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { requireService } from "../src/index.js";
 import { createTask as createServiceTask } from "../src/tasks/service.js";
 import { enrollHost, FakeHost, hostSession, NO_REPLY, sleep, until } from "./helpers.js";
 import {
@@ -572,6 +573,39 @@ describe("dispatcher", () => {
     await h.host.close();
     await until(() => !h!.t.c.hostHub.isConnected(h!.creds.hostId));
     expect(dispatcherOf(h).eligibility(task(h, t2.id))).toMatchObject({ wait: "host_offline" });
+  });
+
+  it("a revision queued for a slot launches neither on a tick nor by Run now until admitted", async () => {
+    h = await setupHarness();
+    const store = h.t.c.store;
+    store.putProject({ ...store.projects.require(h.project.id), maxConcurrentRuns: 2 });
+    const message = "Revision queued · waiting for a free slot";
+    let admitted = false;
+    const engine = requireService(h.t.c.ctx, "automationEngine");
+    vi.spyOn(engine, "revisionDispatchWait").mockImplementation((t) =>
+      t.title === "Revision" && !admitted ? message : null,
+    );
+    const tk = await createTask(h, { state: "ready", title: "Revision" });
+    // Ordinary work is not held back by it.
+    const other = await createTask(h, { state: "ready", title: "Other" });
+    await untilRun(h, other.id, "running");
+    const waiting = { eligible: false, wait: "scheduled_time", message };
+    expect(dispatcherOf(h).eligibility(task(h, tk.id))).toEqual(waiting);
+    expect(dispatcherOf(h).eligibility(task(h, tk.id), { manual: true })).toEqual(waiting);
+    dispatcherOf(h).tick();
+    const rn = await h.t.admin("POST", `/api/tasks/${tk.id}/run-now`);
+    expect(rn.status).toBe(409);
+    expect(rn.body.error).toMatchObject({
+      code: "conflict",
+      message,
+      details: { wait: "scheduled_time" },
+    });
+    await sleep(20);
+    expect(store.runs.list("task_id = ?", [tk.id])).toHaveLength(0);
+    // Once the engine admitted it, the dispatcher launches it like any Ready task.
+    admitted = true;
+    dispatcherOf(h).tick();
+    await untilRun(h, tk.id, "running");
   });
 
   it("a canceled dependency is reported as invalid configuration, not an endless wait", async () => {

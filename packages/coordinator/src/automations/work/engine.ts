@@ -95,6 +95,11 @@ const planTitle = (n: number, project: Pick<Project, "name">) =>
   `Plan ${n} issues for ${project.name}`.slice(0, 300);
 const GROUP_FAILURE =
   "Could not group these issues. Review the session and request changes to retry.";
+/** Your guidance for a plan, accepted while every slot was taken. */
+const REVISION_WAIT: { code: AutomationWaitCode; message: string } = {
+  code: "concurrency",
+  message: "Revision queued · waiting for a free slot",
+};
 /** How long a batch start (Run now) lets what it marked start outside the allowed hours. */
 export const MANUAL_START_MS = 4 * 3_600_000;
 
@@ -745,6 +750,8 @@ export class AutomationEngine {
     store.tx(() => {
       for (const i of queued) {
         if (i.gateStage === "implement" && i.taskId) continue;
+        // A queued revision keeps its own reason: it waits for a slot, not for the schedule.
+        if (i.revisionRequested && i.taskId) continue;
         const marked = manualStartActive(i, now);
         // What a batch start marked does not wait for the hours; the rest waits for them first.
         if (code === "outside_hours" && marked) continue;
@@ -770,6 +777,16 @@ export class AutomationEngine {
     const now = store.now();
     if (!hours || insideHours(now, hours) || manualStartActive(item, now)) return null;
     return `Starts ${openingText(now, hours)}`;
+  }
+
+  /**
+   * A revision you queued launches only once the engine admitted it (took a slot for it): not
+   * from a dispatcher tick, and not from Run now.
+   */
+  revisionDispatchWait(task: Task): string | null {
+    const item = this.itemOfTask(task);
+    if (item?.state !== "queued" || !item.revisionRequested) return null;
+    return item.waitReason?.message ?? REVISION_WAIT.message;
   }
 
   /** The first limit that stops this automation from starting another item, if any. */
@@ -867,13 +884,26 @@ export class AutomationEngine {
         for (const ref of i.proposal?.combine ?? []) proposed.set(`issue:${ref.nodeId}`, i.title);
       }
       const targets = new Set(automationProjects(this.ctx, a).map((p) => p.id));
-      // Plans you let go ahead first, then what a batch start marked, then the rest.
+      // Plans you let go ahead or answered first, then what a batch start marked, then the rest.
       const rank = (i: AutomationItem) =>
-        i.taskId && i.gateStage === "implement" ? 0 : manualStartActive(i, now) ? 1 : 2;
+        i.taskId && (i.gateStage === "implement" || i.revisionRequested)
+          ? 0
+          : manualStartActive(i, now)
+            ? 1
+            : 2;
       queued.sort((x, y) => rank(x) - rank(y));
       for (const queuedItem of queued) {
         const q = store.automationItems.get(queuedItem.id);
         if (q?.state !== "queued") continue;
+        if (q.revisionRequested && q.taskId) {
+          // Your guidance, accepted while every slot was taken: it goes on when one is free.
+          const stop = this.admitRevision(a, q);
+          if (stop) {
+            this.wait(a, stop.code, stop.message);
+            break;
+          }
+          continue;
+        }
         if (!targets.has(q.projectId)) {
           // Its project was taken out of the automation's target (or its scope) meanwhile.
           this.core.putItem(q, {
@@ -952,6 +982,110 @@ export class AutomationEngine {
         }
       }
     }
+  }
+
+  /**
+   * A revision you queued while every slot was taken goes on, on its own task and session, once
+   * the slot and cost limits allow it. It is never started anew: no new worktree, no new start and
+   * no allowed hours. The dispatcher still applies the project's limits and policy. Returns the
+   * limit that keeps it (and what comes after it) waiting.
+   */
+  private admitRevision(
+    a: Automation,
+    q: AutomationItem,
+  ): { code: AutomationWaitCode; message: string } | null {
+    const { store } = this.ctx;
+    const { core } = this;
+    const current = store.automations.get(a.id);
+    if (!current?.enabled) return null;
+    const task = q.taskId ? store.tasks.get(q.taskId) : undefined;
+    if (!task) {
+      core.putItem(q, { state: "rejected", note: "Its task was deleted", waitReason: null });
+      return null;
+    }
+    if (task.state === "canceled") {
+      core.putItem(q, { state: "rejected", waitReason: null });
+      return null;
+    }
+    const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
+    if (isLiveRun(run)) {
+      // It was launched some other way: it is at work, and its plan still asks again.
+      core.putItem(q, { state: "running", waitReason: null });
+      return null;
+    }
+    if (task.state !== "ready" && task.state !== "backlog") {
+      core.putItem(q, {
+        state: "needs_you",
+        revisionRequested: undefined,
+        waitReason: null,
+        note: "Its task moved on before the revision started. Your guidance is kept on its task.",
+      });
+      return null;
+    }
+    const problem = !automationProjects(this.ctx, current).some((p) => p.id === q.projectId)
+      ? "Its project is no longer one of this automation's."
+      : this.revisionSessionProblem(q, task);
+    if (problem) {
+      this.returnRevision(q, task, problem);
+      return null;
+    }
+    const stop = this.pace(current, true);
+    if (stop) {
+      const why =
+        stop.code === "concurrency"
+          ? REVISION_WAIT
+          : { code: stop.code, message: `Revision queued · ${stop.message}` };
+      if (q.waitReason?.code !== why.code || q.waitReason.message !== why.message) {
+        core.putItem(q, { waitReason: why });
+      }
+      return stop;
+    }
+    store.tx(() => {
+      core.putItem(q, { state: "running", stage: "assess", waitReason: null, note: null });
+      // Released from the Backlog after you took it off the queue: it is Ready again.
+      if (task.state === "backlog") putTaskState(this.ctx, task, "ready", { blocked: null });
+    });
+    getService(this.ctx, "dispatcher")?.schedule();
+    return null;
+  }
+
+  /** Why a queued revision's own session cannot take it (null: it can). */
+  private revisionSessionProblem(q: AutomationItem, task: Task): string | null {
+    const { store } = this.ctx;
+    const session = q.sessionId ? store.sessions.get(q.sessionId) : undefined;
+    if (!session) return "Its session no longer exists.";
+    if (task.sessionId !== session.id) return "Its task moved to another session.";
+    if (session.archivedAt) return "Its session is archived.";
+    if (session.readOnly) return "Its session is read-only.";
+    const ws = session.workspaceId ? store.workspaces.get(session.workspaceId) : undefined;
+    if ((!ws || ws.archivedAt) && !(session.nativeHandle && session.cwd)) {
+      return "Its session can no longer be resumed.";
+    }
+    return null;
+  }
+
+  /**
+   * A queued revision that cannot go on where it was: the plan waits for you again, blocked with
+   * the reason, and your guidance stays on its task. It never moves to another workspace.
+   */
+  private returnRevision(q: AutomationItem, task: Task, reason: string): void {
+    const { store } = this.ctx;
+    store.tx(() => {
+      this.core.putItem(q, {
+        state: "needs_you",
+        revisionRequested: undefined,
+        waitReason: null,
+        note: `${reason} Your guidance is kept on its task.`,
+      });
+      putTaskState(this.ctx, task, "review", { blocked: { reason } });
+      this.ctx.attention.raise({
+        reason: "ready_for_review",
+        taskId: task.id,
+        sessionId: task.sessionId,
+        projectId: q.projectId,
+        summary: `Your guidance was not sent: ${reason}`,
+      });
+    });
   }
 
   /** A batch start (Run now) lets its items start outside the hours only for a while. */
@@ -1661,7 +1795,9 @@ export class AutomationEngine {
     if (!item || isTerminal(item.state)) return;
     const { store } = this.ctx;
     const { core } = this;
-    if (item.sessionId !== task.sessionId && task.sessionId) {
+    // A queued revision keeps the session it answers: admitting it checks the task is still on it.
+    const queuedRevision = item.state === "queued" && !!item.revisionRequested;
+    if (item.sessionId !== task.sessionId && task.sessionId && !queuedRevision) {
       core.putItem(item, { sessionId: task.sessionId });
       this.onTaskChanged(task);
       return;
@@ -1678,7 +1814,7 @@ export class AutomationEngine {
       return;
     }
     const working = item.state === "running" || item.state === "waiting";
-    const shelved = working || (item.state === "needs_you" && !isPublished(item));
+    const shelved = working || queuedRevision || (item.state === "needs_you" && !isPublished(item));
     if (task.state === "backlog" && shelved && !this.sendingBack.has(item.id)) {
       // You took its task off the queue: it waits (and frees its slot) until you start it.
       if (fixing) void this.reactions.fixFailed(item.id, "its task was moved to the Backlog");
@@ -1686,6 +1822,7 @@ export class AutomationEngine {
         core.putItem(item, {
           state: "held",
           hold: { code: "skipped", message: "You moved its task to the Backlog" },
+          waitReason: null,
         });
       }
       return;
@@ -1796,41 +1933,52 @@ export class AutomationEngine {
     return last?.kind === "assistant" ? last.data.text : null;
   }
 
-  /** Why guidance cannot be sent for this plan now (null: it can). */
+  /**
+   * Why guidance cannot be sent for this plan now (`block`, null: it can), and whether it is
+   * queued for a free slot (`busy`): only a full automation or project defers it.
+   */
   private replyBlock(
     item: AutomationItem,
     plan: NonNullable<ReturnType<typeof this.reviewedPlan>>,
-  ) {
+  ): { block: string | null; busy: boolean } {
     const { store } = this.ctx;
     const { a, task, session } = plan;
+    const no = (block: string) => ({ block, busy: false });
     if (item.state === "prepared") {
-      return "This is a plan only: the project does not allow implementing it. Open its session to continue.";
+      return no(
+        "This is a plan only: the project does not allow implementing it. Open its session to continue.",
+      );
     }
-    if (!a.enabled) return "This automation is off. Turn it on to revise the plan.";
+    if (!a.enabled) return no("This automation is off. Turn it on to revise the plan.");
     const project = store.projects.get(item.projectId);
-    if (!project) return "The project no longer exists.";
+    if (!project) return no("The project no longer exists.");
     if (!project.automationEnabled) {
-      return `Auto-start is off for project ${project.name}. Turn it on to revise the plan.`;
+      return no(`Auto-start is off for project ${project.name}. Turn it on to revise the plan.`);
     }
     if (!automationProjects(this.ctx, a).some((p) => p.id === project.id)) {
-      return "Its project is no longer one of this automation's.";
+      return no("Its project is no longer one of this automation's.");
     }
-    if (store.dispatchPaused) return "Dispatch is paused. Resume it to revise the plan.";
-    if (session.archivedAt) return "Its session is archived.";
-    if (session.readOnly) return "Its session is read-only.";
+    if (store.dispatchPaused) return no("Dispatch is paused. Resume it to revise the plan.");
+    if (session.archivedAt) return no("Its session is archived.");
+    if (session.readOnly) return no("Its session is read-only.");
     if (["starting", "running", "waiting_input"].includes(session.runtime)) {
-      return "Its session is busy. Wait for it to finish, then revise the plan.";
+      return no("Its session is busy. Wait for it to finish, then revise the plan.");
     }
     if (!this.ctx.hostHub.isConnected(session.hostId)) {
-      return "The host that has its session is offline.";
+      return no("The host that has its session is offline.");
     }
+    // Every slot taken is no reason to refuse: the revision waits for one. Any other limit is.
     const stop = this.pace(a, true);
-    if (stop) return `${stop.message}. Try again when it frees up.`;
+    if (stop && stop.code !== "concurrency") {
+      return no(`${stop.message}. Try again when it frees up.`);
+    }
     const dispatcher = getService(this.ctx, "dispatcher");
-    if (!dispatcher) return "Starting work is not available.";
+    if (!dispatcher) return no("Starting work is not available.");
     const ev = dispatcher.eligibility({ ...task, state: "ready" });
-    if (!ev.eligible) return ev.message.endsWith(".") ? ev.message : `${ev.message}.`;
-    return null;
+    if (!ev.eligible && ev.wait !== "project_limit") {
+      return no(ev.message.endsWith(".") ? ev.message : `${ev.message}.`);
+    }
+    return { block: null, busy: !!stop || !ev.eligible };
   }
 
   /** An assessed plan waiting for you, as the Attention page shows it. Null for anything else. */
@@ -1849,20 +1997,25 @@ export class AutomationEngine {
         item.state === "needs_you" ? "blocked" : item.state === "gated" ? "approval" : "prepared",
       brief: parseBrief(reply),
       plan: assessmentText(reply),
-      replyUnavailable: this.replyBlock(item, plan),
+      replyUnavailable: this.replyBlock(item, plan).block,
     };
   }
 
   /**
    * Your guidance for another assessment: the same task and session assess again with it, and the
-   * old approval (if any) is withdrawn. A revised plan that is ready always asks again.
+   * old approval (if any) is withdrawn. A revised plan that is ready always asks again. When every
+   * slot is taken it is accepted all the same: it queues on the same task, and the engine admits
+   * it when one is free.
    */
   reviseAssessment(id: string, body: ReviseAssessment): AutomationItem {
     const { store } = this.ctx;
     const stale = (message: string) => new PiFiError("conflict", message);
     const revised = store.tx(() => {
       const item = store.automationItems.require(id);
-      if (item.revisionRequested && (item.state === "running" || item.state === "waiting")) {
+      if (
+        item.revisionRequested &&
+        (item.state === "running" || item.state === "waiting" || item.state === "queued")
+      ) {
         throw stale("Your guidance was already sent. The plan is being revised.");
       }
       const plan = this.reviewedPlan(item);
@@ -1875,16 +2028,16 @@ export class AutomationEngine {
       if (body.decisionId !== (item.state === "gated" ? item.decisionId : null)) {
         throw stale("Its approval changed since you opened it. Refresh and try again.");
       }
-      const blocked = this.replyBlock(item, plan);
-      if (blocked) throw stale(blocked);
+      const { block, busy } = this.replyBlock(item, plan);
+      if (block) throw stale(block);
       const feedback = body.feedback.trim();
       this.core.putItem(item, {
-        state: "running",
+        state: busy ? "queued" : "running",
         stage: "assess",
         decisionId: null,
         gateStage: null,
         proposal: null,
-        waitReason: null,
+        waitReason: busy ? REVISION_WAIT : null,
         note: null,
         blocked: null,
         resumeState: null,
@@ -1903,7 +2056,9 @@ export class AutomationEngine {
           completion: { checks: [], requireHumanReview: true },
         },
       });
-      store.afterCommit(() => getService(this.ctx, "dispatcher")?.schedule());
+      store.afterCommit(() =>
+        busy ? this.scheduleAdmit() : getService(this.ctx, "dispatcher")?.schedule(),
+      );
       return store.automationItems.require(id);
     });
     return revised;
