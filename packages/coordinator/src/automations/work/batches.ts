@@ -13,6 +13,7 @@ import {
 import type { CoordinatorContext } from "../../context.js";
 import { getService } from "../../services.js";
 import { ITEM_REQUESTER, isPublished, isTerminal } from "./core.js";
+import { cooldownUntil, RETRY_GAP_MS } from "./pure.js";
 
 /**
  * Batches: one coordinated planning pass for one project, read from its items. The seed item's ID
@@ -250,6 +251,8 @@ function build(
     decisionIds,
     summary: shape.summary,
     groups,
+    // Immutable, from the seed: live counts above stay computed from the members.
+    ...(seed.selection ? { startKind: seed.selection.trigger, selection: seed.selection } : {}),
   };
   const attended =
     decisionIds.length > 0 ||
@@ -270,9 +273,51 @@ function context(ctx: CoordinatorContext) {
 }
 
 const summaryOf = (b: AutomationBatch): AutomationBatchSummary => {
-  const { summary: _summary, groups: _groups, ...rest } = b;
+  const {
+    summary: _summary,
+    groups: _groups,
+    selection: _selection,
+    priorCooldowns: _p,
+    ...rest
+  } = b;
   return rest;
 };
+
+/**
+ * For a run without a recorded selection: this automation's earlier rejected or failed attempts in
+ * the project that ended less than the retry gap before the run started, one per issue, with when
+ * their gap ended. History only: it does not show they matched the source then, nor why.
+ */
+function priorCooldowns(
+  ctx: CoordinatorContext,
+  batch: AutomationBatch,
+  seed: AutomationItem,
+): NonNullable<AutomationBatch["priorCooldowns"]> {
+  const started = Date.parse(batch.startedAt);
+  if (!Number.isFinite(started)) return [];
+  const included = new Set(batch.groups.flatMap((g) => g.issues.map((r) => r.number)));
+  const latest = new Map<number, { endedAt: string }>();
+  for (const i of ctx.store.automationItems.list("automation_id = ? AND project_id = ?", [
+    seed.automationId,
+    seed.projectId,
+  ])) {
+    if (i.id === seed.id || i.subject.kind !== "issue" || !i.endedAt) continue;
+    if (i.state !== "rejected" && i.state !== "failed") continue;
+    const ended = Date.parse(i.endedAt);
+    if (!(ended <= started) || started - ended >= RETRY_GAP_MS) continue;
+    const n = i.subject.number;
+    if (included.has(n)) continue;
+    const prev = latest.get(n);
+    if (!prev || prev.endedAt < i.endedAt) latest.set(n, { endedAt: i.endedAt });
+  }
+  return [...latest.entries()]
+    .sort(([x], [y]) => x - y)
+    .slice(0, 50)
+    .flatMap(([number, { endedAt }]) => {
+      const until = cooldownUntil([{ endedAt }]);
+      return until ? [{ number, until }] : [];
+    });
+}
 
 /** Batches, newest first: every active one, and the most recent finished or discarded ones. */
 export function listBatches(
@@ -318,7 +363,36 @@ export function getBatch(ctx: CoordinatorContext, seedId: string): AutomationBat
   const { openDecisions, attention } = context(ctx);
   const built = shape ? build(ctx, shape, openDecisions, attention) : null;
   if (!built) throw missing();
-  return built.batch;
+  if (built.batch.selection || !shape) return built.batch;
+  const prior = priorCooldowns(ctx, built.batch, shape.seed);
+  return prior.length > 0 ? { ...built.batch, priorCooldowns: prior } : built.batch;
+}
+
+/**
+ * The batch an item belongs to, from exact membership (never issue number, name or branch): its
+ * own batch, or the one it was grouped from. Reads all of the automation's items in the project,
+ * as `getBatch` does, so old finished runs outside the list's cap resolve too. Null when it is in
+ * none, or in more than one.
+ */
+export function batchForMember(
+  ctx: CoordinatorContext,
+  itemId: string,
+): AutomationBatchSummary | null {
+  const { store } = ctx;
+  const item = store.automationItems.get(itemId);
+  if (!item || !store.automations.get(item.automationId)) return null;
+  const all = store.automationItems.list(
+    "automation_id = ? AND project_id = ?",
+    [item.automationId, item.projectId],
+    "created_at, rowid",
+  );
+  const shape = shapes(ctx, all);
+  const own = shape.filter((s) => s.seed.id === item.id);
+  const found = own.length > 0 ? own : shape.filter((s) => s.memberIds.includes(item.id));
+  if (found.length !== 1) return null;
+  const { openDecisions, attention } = context(ctx);
+  const built = build(ctx, found[0]!, openDecisions, attention);
+  return built ? summaryOf(built.batch) : null;
 }
 
 /**

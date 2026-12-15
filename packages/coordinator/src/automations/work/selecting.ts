@@ -30,6 +30,7 @@ import {
   UNSTARTED,
 } from "./core.js";
 import { mayRetry } from "./pure.js";
+import type { SelectionTrace } from "./selection-trace.js";
 import { type Candidate, type Firing, type OpenItem, SOURCES } from "./sources.js";
 
 type Hold = { code: AutomationHoldCode; message: string };
@@ -108,13 +109,14 @@ export class Selecting {
     project: Project,
     dry: boolean,
     selection?: { members: Set<string>; seed?: AutomationItem },
+    trace?: SelectionTrace,
   ): Promise<Candidate[]> {
     const { store } = this.ctx;
     const open = this.openKeys(a, project.id);
     const out: Candidate[] = [];
     for (const source of this.watched(a)) {
       const list = await SOURCES.get(source.kind)!.select(
-        { ctx: this.ctx, automation: a, project, now: store.now(), selection },
+        { ctx: this.ctx, automation: a, project, now: store.now(), selection, trace },
         source,
         selection ? new Map() : open,
         null,
@@ -140,6 +142,7 @@ export class Selecting {
         const c: Candidate = before
           ? { ...found, hold: { code: "backlog", message: "Was already there when this started" } }
           : found;
+        if (before && trace) for (const k of keys) trace.hold(k, c.hold!);
         const same = out.find((o) => overlaps(keysOf(o), keys));
         if (!same) out.push(c);
         else if (same.deferred && !c.deferred) {
@@ -161,8 +164,15 @@ export class Selecting {
     project: Project,
     members: IssueRef[],
     seed?: AutomationItem,
+    trace?: SelectionTrace,
   ): Promise<Candidate[]> {
-    return this.gather(a, project, true, { members: new Set(members.map((m) => m.nodeId)), seed });
+    return this.gather(
+      a,
+      project,
+      true,
+      { members: new Set(members.map((m) => m.nodeId)), seed },
+      trace,
+    );
   }
 
   /** Whether a check of this automation's sources is under way. */

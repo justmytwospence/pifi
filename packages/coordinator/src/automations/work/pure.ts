@@ -116,6 +116,35 @@ export function openingText(now: Date, h: Hours): string {
   return next ? formatMoment(next, h.timezone) : describeHours(h);
 }
 
+/**
+ * Why an issues source opted an open issue in, in plain words (empty when it did not): the
+ * conditions `isCandidate` applies. A status or assignment opts an issue in, and labels then
+ * narrow it; labels alone opt in too.
+ */
+export function matchReasons(
+  issue: Pick<RepoIssueItem, "status" | "assignees" | "labels">,
+  boardStatus: string | null,
+  s: Pick<IssuesSource, "statuses" | "assigned" | "labels">,
+  account: string | null,
+): string[] {
+  const status = issue.status ?? boardStatus;
+  const byStatus =
+    status !== null && status !== undefined && s.statuses.some((x) => same(x, status));
+  const byAssignment =
+    s.assigned && account !== null && issue.assignees.some((a) => same(a, account));
+  const have = issue.labels ?? [];
+  const labelled = s.labels.filter((want) => have.some((l) => same(l, want)));
+  const labelReasons = labelled.map((l) => `Label: ${l}`);
+  if (s.statuses.length === 0 && !s.assigned) return labelReasons;
+  if (!byStatus && !byAssignment) return [];
+  if (s.labels.length > 0 && labelled.length === 0) return [];
+  return [
+    ...(byAssignment ? ["Assigned to you"] : []),
+    ...(byStatus ? [`Status: ${status}`] : []),
+    ...labelReasons,
+  ];
+}
+
 /** Whether an open issue is opted in by an issues source. */
 export function isCandidate(
   issue: Pick<RepoIssueItem, "status" | "assignees" | "labels">,
@@ -123,17 +152,7 @@ export function isCandidate(
   s: Pick<IssuesSource, "statuses" | "assigned" | "labels">,
   account: string | null,
 ): boolean {
-  const status = issue.status ?? boardStatus;
-  const byStatus =
-    status !== null && status !== undefined && s.statuses.some((x) => same(x, status));
-  const byAssignment =
-    s.assigned && account !== null && issue.assignees.some((a) => same(a, account));
-  const labels = issue.labels ?? [];
-  const byLabel = s.labels.some((want) => labels.some((l) => same(l, want)));
-  // A status or assignment opts an issue in, and labels then narrow it; labels alone opt in too.
-  if (s.statuses.length === 0 && !s.assigned) return byLabel;
-  if (!byStatus && !byAssignment) return false;
-  return s.labels.length === 0 || byLabel;
+  return matchReasons(issue, boardStatus, s, account).length > 0;
 }
 
 /** Work already exists for the issue: a branch, worktree, session or a pull request that is not closed. */
@@ -245,7 +264,20 @@ export function matchesGlob(path: string, glob: string): boolean {
   return new RegExp(`^${re}${folder ? "(/.*)?" : ""}$`).test(path);
 }
 
-export type Brief = { change: string; defaults: string; blockers: string; followUp: string };
+/** The one choice an assessment leaves for you: the labels, and the index it recommends. */
+export type BriefQuestion = { text: string; choices: string[]; recommended: number };
+
+export type Brief = {
+  change: string;
+  defaults: string;
+  blockers: string;
+  followUp: string;
+  /** The path recommended, in plain words (the strict new shape only). */
+  recommendation?: string;
+  /** Checks still to run: before merging, or evidence needed before any safe work. */
+  verification?: string;
+  question?: BriefQuestion | null;
+};
 
 export function hasControlCharacters(text: string): boolean {
   return [...text].some((char) => {
@@ -295,18 +327,53 @@ export function outsideFence(lines: string[], index: number, from: number): bool
   return fence === null;
 }
 
+const BRIEF_KEYS = ["change", "defaults", "blockers", "followUp"] as const;
+const BRIEF_NEW_KEYS = ["recommendation", "verification", "question"] as const;
+
+const plainText = (value: unknown, max: number): value is string =>
+  typeof value === "string" && value.length <= max && !hasControlCharacters(value);
+
+/** The strict question of the new shape: 2 to 4 distinct plain labels and a valid recommended one. */
+function parseQuestion(value: unknown): BriefQuestion | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const q = value as Record<string, unknown>;
+  if (Object.keys(q).length !== 3) return null;
+  const { text, choices, recommended } = q;
+  if (!plainText(text, 200) || !text.trim()) return null;
+  if (!Array.isArray(choices) || choices.length < 2 || choices.length > 4) return null;
+  if (!choices.every((c) => plainText(c, 60) && c.trim() === c && c.length > 0)) return null;
+  const labels = choices as string[];
+  if (new Set(labels.map((c) => c.toLowerCase())).size !== labels.length) return null;
+  if (!Number.isInteger(recommended)) return null;
+  if ((recommended as number) < 0 || (recommended as number) >= labels.length) return null;
+  return { text: text.trim(), choices: labels, recommended: recommended as number };
+}
+
+/**
+ * What the `PIFI_BRIEF` footer of a reply holds. `none`: there is no footer line after the quoted
+ * issue data. `invalid`: there is one that cannot be used, with `strict` when it tried the new shape
+ * (carried a recommendation, verification or question) and so must never let work go on. `ok`: the
+ * old four-field shape exactly, or the strict seven-field shape exactly.
+ */
+export type BriefRead =
+  | { status: "none" }
+  | { status: "invalid"; strict: boolean }
+  | { status: "ok"; brief: Brief };
+
 /** A single unquoted footer after quoted issue data, followed only by the other footer lines. */
-export function parseBrief(text: string | null): Brief | null {
-  if (!text) return null;
+export function readBrief(text: string | null): BriefRead {
+  if (!text) return { status: "none" };
   const lines = text.split(/\r?\n/);
   const after = lines.reduce((n, line, i) => (line.includes("ISSUE>>>") ? i + 1 : n), 0);
   const markers = lines
     .slice(after)
     .map((line, i) => ({ line, i: i + after }))
     .filter(({ line }) => /^PIFI_BRIEF:/.test(line));
-  if (markers.length !== 1) return null;
+  if (markers.length === 0) return { status: "none" };
+  const invalid: BriefRead = { status: "invalid", strict: false };
+  if (markers.length !== 1) return invalid;
   const marker = markers[0]!;
-  if (!outsideFence(lines, marker.i, after)) return null;
+  if (!outsideFence(lines, marker.i, after)) return invalid;
   if (
     !lines
       .slice(marker.i + 1)
@@ -318,27 +385,44 @@ export function parseBrief(text: string | null): Brief | null {
           line === "PIFI: DONE",
       )
   )
-    return null;
+    return invalid;
+  let obj: Record<string, unknown>;
   try {
     const parsed = strictJson(marker.line.slice("PIFI_BRIEF:".length).trim());
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const obj = parsed as Record<string, unknown>;
-    const keys = ["change", "defaults", "blockers", "followUp"] as const;
-    if (
-      Object.keys(obj).length !== keys.length ||
-      keys.some(
-        (k) =>
-          typeof obj[k] !== "string" ||
-          (obj[k] as string).length > 240 ||
-          hasControlCharacters(obj[k] as string),
-      )
-    )
-      return null;
-    const result = Object.fromEntries(keys.map((k) => [k, (obj[k] as string).trim()])) as Brief;
-    return result.change ? result : null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return invalid;
+    obj = parsed as Record<string, unknown>;
   } catch {
-    return null;
+    return invalid;
   }
+  const strict = BRIEF_NEW_KEYS.some((k) => k in obj);
+  const fail: BriefRead = { status: "invalid", strict };
+  const keys = strict ? [...BRIEF_KEYS, ...BRIEF_NEW_KEYS] : BRIEF_KEYS;
+  if (Object.keys(obj).length !== keys.length || keys.some((k) => !(k in obj))) return fail;
+  const strings = strict ? [...BRIEF_KEYS, "recommendation", "verification"] : [...BRIEF_KEYS];
+  if (strings.some((k) => !plainText(obj[k], 240))) return fail;
+  const base = Object.fromEntries(BRIEF_KEYS.map((k) => [k, (obj[k] as string).trim()])) as Pick<
+    Brief,
+    (typeof BRIEF_KEYS)[number]
+  >;
+  if (!base.change) return fail;
+  if (!strict) return { status: "ok", brief: base };
+  const question = obj.question === null ? null : parseQuestion(obj.question);
+  if (obj.question !== null && !question) return fail;
+  return {
+    status: "ok",
+    brief: {
+      ...base,
+      recommendation: (obj.recommendation as string).trim(),
+      verification: (obj.verification as string).trim(),
+      question,
+    },
+  };
+}
+
+/** A single unquoted footer after quoted issue data, followed only by the other footer lines. */
+export function parseBrief(text: string | null): Brief | null {
+  const read = readBrief(text);
+  return read.status === "ok" ? read.brief : null;
 }
 
 const MARKER_LINE =
@@ -369,6 +453,8 @@ export function formatBrief(brief: Brief): string {
       ["Change", brief.change],
       ["Assuming", brief.defaults],
       ["Needs your answer", brief.blockers],
+      ["Recommended", brief.recommendation ?? ""],
+      ["Still to check", brief.verification ?? ""],
       ["Later", brief.followUp],
     ] as const
   )
@@ -381,18 +467,80 @@ export type Outcome = "ready" | "implemented" | "plan" | "no_change";
 
 const strip = (line: string) => line.trim().replace(/^[`*_>\s]+|[`*_\s]+$/g, "");
 
-/** The last `PIFI_OUTCOME:` line of a reply. */
-export function parseOutcome(text: string | null): Outcome | null {
+/** The last `PIFI_OUTCOME:` line of a reply, as written. */
+function writtenOutcome(text: string | null): Outcome | null {
   if (!text) return null;
   const lines = text.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
     const m = /^PIFI_OUTCOME:\s*(ready|implemented|plan|no_change)\b/i.exec(strip(lines[i]!));
-    if (m) {
-      const outcome = m[1]!.toLowerCase() as Outcome;
-      return outcome === "ready" && parseBrief(text)?.blockers ? "plan" : outcome;
-    }
+    if (m) return m[1]!.toLowerCase() as Outcome;
   }
   return null;
+}
+
+/**
+ * The last `PIFI_OUTCOME:` line of a reply. A blocker, a question, or a footer that tried the
+ * structured shape and failed never lets `ready` stand: it is `plan`.
+ */
+export function parseOutcome(text: string | null): Outcome | null {
+  const outcome = writtenOutcome(text);
+  if (outcome !== "ready") return outcome;
+  const read = readBrief(text);
+  const stops =
+    read.status === "invalid"
+      ? read.strict
+      : read.status === "ok" && !!(read.brief.blockers || read.brief.question);
+  return stops ? "plan" : outcome;
+}
+
+export type AssessmentKind = "no_change" | "choice" | "verification" | "ready" | "plan";
+
+export interface Assessment {
+  kind: AssessmentKind;
+  /** What the recipe is told: `ready` only when nothing is left for you. */
+  outcome: Outcome | null;
+  brief: Brief | null;
+  /** The valid question of a `choice`. */
+  question: BriefQuestion | null;
+}
+
+/**
+ * What an assessment reply amounts to, one way for everything that reads it: a recognized
+ * `no_change` without conflicting markers first, then a structured choice, then verification only
+ * (the plan waits for evidence: a recommendation, a check, no blocker and no question), then an
+ * ordinary `ready` or `plan`. Markers that conflict, or a footer that tried the structured shape
+ * and failed, make an ordinary plan that needs you. A coordinated plan needs a valid footer to be
+ * ready. Parsing a reply never drops its need for a person.
+ */
+export function classifyAssessment(reply: string | null, coordinated = false): Assessment {
+  const read = readBrief(reply);
+  const brief = read.status === "ok" ? read.brief : null;
+  const written = writtenOutcome(reply);
+  const plan = (kind: AssessmentKind = "plan"): Assessment => ({
+    kind,
+    outcome: "plan",
+    brief,
+    question: null,
+  });
+  const malformed = read.status === "invalid" && read.strict;
+  if (written === "no_change") {
+    const conflict =
+      malformed || !!(brief && (brief.blockers || brief.question || brief.verification));
+    return conflict ? plan() : { kind: "no_change", outcome: "no_change", brief, question: null };
+  }
+  if (malformed) return plan();
+  if (brief?.question) {
+    // A real question stops `ready`; it is a choice only next to an outcome that can stop there.
+    return written === "ready" || written === "plan"
+      ? { kind: "choice", outcome: "plan", brief, question: brief.question }
+      : plan();
+  }
+  if (brief?.blockers) return plan();
+  if (written === "plan" && brief?.verification && brief.recommendation) {
+    return { kind: "verification", outcome: "plan", brief, question: null };
+  }
+  if (written === "ready" && !brief && coordinated) return plan();
+  return { kind: written === "ready" ? "ready" : "plan", outcome: written, brief, question: null };
 }
 
 /**
@@ -446,7 +594,17 @@ export function parsePullRequestText(text: string | null): { title: string | nul
   return { title, body };
 }
 
-const RETRY_GAP_MS = 20 * 3_600_000;
+export const RETRY_GAP_MS = 20 * 3_600_000;
+
+/**
+ * When the retry gap after these attempts ends: 20 hours after the latest one ended. Null when an
+ * attempt has no recorded end, or there is none. `mayRetry` allows a retry from exactly then.
+ */
+export function cooldownUntil(attempts: { endedAt: string | null }[]): string | null {
+  if (attempts.length === 0 || attempts.some((a) => a.endedAt === null)) return null;
+  const latest = Math.max(...attempts.map((a) => Date.parse(a.endedAt!)));
+  return Number.isFinite(latest) ? new Date(latest + RETRY_GAP_MS).toISOString() : null;
+}
 
 /**
  * Whether a key may get a new attempt: `retry` when its latest attempt ended at least 20 hours ago;

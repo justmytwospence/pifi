@@ -96,9 +96,9 @@ ${objective.trim()}
 
 Partition every candidate exactly once into the smallest set of coherent pull requests, at most six issues each. Group shared behavior, inseparable implementation or coordinated contract changes; a common file alone is not enough. Split independent deliverables and unresolved product choices. Do not turn research, investigation or questions into code changes they do not ask for. Give each group a short title and a clear reason. In each reason, compare it with the closest related candidates: the behavior they actually share, the contract updates they need, how they are verified and any product decision that blocks them; do not just repeat a label such as "independent". Add a predecessor edge wherever one change needs another to land first (a contract it relies on, an incompatible rewrite), not for generic file overlap. The first group must start with #${candidates[0]?.issue.number ?? "?"} and have no predecessor. Use issue numbers; after refers only to leaders (first issue) of earlier groups. Context groups cannot be included or referenced.
 
-Before the marker, write one short plain-language paragraph (no heading, list, code or quotes) on the overall approach: which issues are most closely related, what should go together, what must stay separate and what should run first.
+Before the marker, write one short plain-language paragraph (no heading, list, code or quotes) in short, plain words: the common purpose of this set of issues, which issues are most closely related, what should go together, what must stay separate and what should run first. Describe the grouping only; do not explain why the issues were chosen for this pass.
 
-Finish with exactly one single-line JSON marker, followed by PIFI: DONE:
+Each title is at most 120 characters and each reason at most 300, in short plain words, with no backticks, links, file paths or commands. Finish with exactly one single-line JSON marker (valid JSON on one line, no Markdown escapes or code fence, issue numbers as plain numbers in the issues and after arrays), followed by PIFI: DONE:
 PIFI_GROUPS: [{"issues":[1,3],"title":"A change","reason":"Why together","after":[]},{"issues":[2],"title":"Another change","reason":"Why separate","after":[1]}]`;
 }
 
@@ -119,13 +119,20 @@ Read the repository's AGENTS.md or CLAUDE.md and the code this touches. Do not e
 Write your reply as a plan Spencer can act on:
 - What is being asked, in your own words, and what you found in the code.
 - The change you would make, file by file, and how you would verify it. Leave publishing out of the plan: PiFi pushes the branch and opens the pull request itself once the work is committed.
-- Questions only Spencer can answer, if any.${coordinated ? `\n- Group rationale: ${coordinated.reason}` : othersBlock(others)}
+- One recommendation: the path you would take, in plain language, and why.
+- A question only Spencer can answer, if there is one.${coordinated ? `\n- Group rationale: ${coordinated.reason}` : othersBlock(others)}
 
-Keep the detailed plan in your reply. Immediately before the optional combine and outcome lines, add one single-line footer: \`PIFI_BRIEF: {"change":"…","defaults":"…","blockers":"…","followUp":"…"}\`. Each value is a plain string of at most 240 characters; change is required, and empty strings mean none. Put safe nonblocking assumptions in defaults, optional extensions in followUp, and unresolved product choices, required unavailable evidence or work too large for one PR in blockers. A blocker requires the plan outcome, never ready.
+Keep the detailed plan, with your evidence and code references, in your reply. Do not ask Spencer to grant permissions, do not give raw commands for him to run, and do not write a pull request description in this step. Immediately before the optional combine and outcome lines, add one single-line footer: \`PIFI_BRIEF: {"change":"…","defaults":"…","blockers":"…","followUp":"…","recommendation":"…","verification":"…","question":null}\`. Use exactly these seven keys. Each string is plain text of at most 240 characters; change is required, and empty strings mean none.
+- recommendation: the path you recommend, in one or two plain sentences.
+- defaults: safe nonblocking assumptions. followUp: optional extensions.
+- verification: checks that are only needed before the pull request merges (and cannot run here), or evidence you need before any safe work can start. A missing check is never a passed check.
+- blockers: work too large for one pull request, or an unclear scope. Put no question and no check here.
+- question: null, or only when the choice is truly Spencer's to make: \`{"text":"one direct question of at most 200 characters","choices":["first choice","second choice"],"recommended":0}\`. Give two to four short, concrete, mutually exclusive choices (each at most 60 characters, plain text) and the zero-based index of the one you recommend. Never invent a question when a safe default exists.
 
 End your reply with exactly one of these lines:
-- \`PIFI_OUTCOME: ready\` if it is clear enough to implement now without any decision from Spencer.
-- \`PIFI_OUTCOME: plan\` if it needs a decision, more detail, a device, credentials or data you do not have, or it is larger than one pull request.
+- \`PIFI_OUTCOME: ready\` if it is clear enough to implement now without any decision from Spencer. Checks needed only before merging go in verification and still allow ready.
+- \`PIFI_OUTCOME: plan\` if it needs a decision (with a question), evidence you do not have before any safe work (with verification, a recommendation, no question and no blockers), more detail, a device, credentials or data you do not have, or it is larger than one pull request.
+A question always means plan, never ready.
 - \`PIFI_OUTCOME: no_change\` if it is already done or needs no change in this repository.`;
 }
 
@@ -152,6 +159,8 @@ export function implementPrompt(opts: {
   base: string;
   level: DeliveryCeiling;
   issueNumbers?: number[];
+  /** Checks the assessment left unverified (needed before merging): the handoff and report say so. */
+  verification?: string;
 }): string {
   return `Continue with the work you assessed: ${opts.title}${opts.issueNumbers?.length ? ` (issues ${opts.issueNumbers.map((n) => `#${n}`).join(", ")})` : ""}. Implement the plan you wrote. You are still unattended: do not ask questions with tools.
 
@@ -159,9 +168,9 @@ export function implementPrompt(opts: {
 - Follow the repository's AGENTS.md or CLAUDE.md for conventions, commit messages and which tests to run and not to run.
 - Commit your work on this branch in small commits. Leave nothing uncommitted.
 - Do not change files outside this worktree.
-- If you cannot finish without a decision from Spencer, stop, leave the branch working, and say what you need.
+- If you cannot finish without a decision from Spencer, stop, leave the branch working, and say what you need.${opts.verification ? `\n- The assessment left this check to run before merging (it was not verified): ${JSON.stringify(opts.verification)}. Do not treat it as passed. Run it if you can without leaving this worktree or going online; otherwise list it under what you did not verify.` : ""}
 ${PUBLISH_RULE}
-End your reply with a short report: what changed, what you ran and its result, and what you did not verify.${opts.level === "pr" ? PR_BLOCK : ""}
+End your reply with a short report: what changed, what you ran and its result, and what you did not verify.${opts.verification ? " Include the unverified check above in that report." : ""}${opts.level === "pr" ? PR_BLOCK : ""}
 Then exactly one of these lines:
 - \`PIFI_OUTCOME: implemented\` when the work is committed and complete.
 - \`PIFI_OUTCOME: plan\` when you stopped because you need Spencer.

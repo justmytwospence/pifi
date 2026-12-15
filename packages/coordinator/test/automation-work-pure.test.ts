@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fixPrompt, workBlock } from "../src/automations/work/prompts.js";
 import {
   assessmentText,
+  cooldownUntil,
   declaredBase,
   declaredBranch,
   describeDays,
@@ -12,6 +13,7 @@ import {
   isCandidate,
   isNotCode,
   matchesGlob,
+  matchReasons,
   mayRetry,
   nextOpening,
   openingText,
@@ -193,6 +195,55 @@ describe("candidates", () => {
     expect(isCandidate(issue(), null, mine, "me")).toBe(false);
   });
 
+  it("says why an issue matched, with exactly the conditions isCandidate uses", () => {
+    expect(matchReasons(issue(), null, source, null)).toEqual(["Status: todo"]);
+    expect(matchReasons(issue({ status: undefined }), "Todo", source, null)).toEqual([
+      "Status: Todo",
+    ]);
+    // Status or assignment, then labels narrow: every match is listed once, in plain words.
+    const both = { statuses: ["Todo"], assigned: true, labels: ["Analytics", "agent"] };
+    expect(
+      matchReasons(
+        issue({ assignees: ["ME"], labels: ["analytics", "Agent", "other"] }),
+        null,
+        both,
+        "me",
+      ),
+    ).toEqual(["Assigned to you", "Status: todo", "Label: Analytics", "Label: agent"]);
+    expect(matchReasons(issue({ labels: ["other"] }), null, both, "me")).toEqual([]);
+    expect(matchReasons(issue({ status: "Backlog" }), null, both, "me")).toEqual([]);
+    // Assignment alone opts in whatever the status; labels alone opt in when nothing else does.
+    const mine = { statuses: [], assigned: true, labels: [] };
+    expect(matchReasons(issue({ status: "Backlog", assignees: ["me"] }), null, mine, "me")).toEqual(
+      ["Assigned to you"],
+    );
+    const labelled = { statuses: [], assigned: false, labels: ["agent"] };
+    expect(matchReasons(issue({ status: null, labels: ["AGENT"] }), null, labelled, null)).toEqual([
+      "Label: agent",
+    ]);
+    expect(matchReasons(issue({ labels: [] }), null, labelled, null)).toEqual([]);
+    expect(matchReasons(issue({ assignees: ["me"] }), null, mine, null)).toEqual([]);
+  });
+
+  it("agrees with isCandidate on every combination", () => {
+    const sources = [
+      source,
+      { statuses: [], assigned: true, labels: [] as string[] },
+      { statuses: [], assigned: false, labels: ["agent"] },
+      { statuses: ["Todo"], assigned: true, labels: ["agent"] },
+    ];
+    for (const s of sources)
+      for (const status of ["todo", "Backlog", null])
+        for (const assignees of [[], ["me"]])
+          for (const labels of [[], ["agent"]])
+            for (const account of ["me", null]) {
+              const i = issue({ status, assignees, labels });
+              expect(isCandidate(i, null, s, account)).toBe(
+                matchReasons(i, null, s, account).length > 0,
+              );
+            }
+  });
+
   it("work started elsewhere", () => {
     const base = {
       branch: null,
@@ -370,6 +421,17 @@ describe("retry", () => {
     ];
     expect(mayRetry(two, now, null)).toBe("blocked");
     expect(mayRetry(two, now, "2026-12-03T00:00:00Z")).toBe("retry");
+  });
+
+  it("the cooldown ends 20 hours after the latest attempt, the moment a retry is allowed", () => {
+    const ended = "2026-12-09T12:00:00.000Z";
+    const until = cooldownUntil([{ endedAt: "2026-12-01T00:00:00Z" }, { endedAt: ended }]);
+    expect(until).toBe("2026-12-10T08:00:00.000Z");
+    const attempt = [{ state: "rejected" as const, endedAt: ended }];
+    expect(mayRetry(attempt, at("2026-12-10T07:59:59.999Z"), null)).toBe("wait");
+    expect(mayRetry(attempt, at(until!), null)).toBe("retry");
+    expect(cooldownUntil([])).toBeNull();
+    expect(cooldownUntil([{ endedAt: null }, { endedAt: ended }])).toBeNull();
   });
 
   it("finished work is not tried again until you allow it", () => {

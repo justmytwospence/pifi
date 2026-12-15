@@ -13,7 +13,12 @@ import {
   coordinationPrompt,
   implementPrompt,
 } from "../src/automations/work/prompts.js";
-import { formatBrief, parseBrief, parseOutcome } from "../src/automations/work/pure.js";
+import {
+  classifyAssessment,
+  formatBrief,
+  parseBrief,
+  parseOutcome,
+} from "../src/automations/work/pure.js";
 
 const issue = (number: number): IssueRef => ({
   nodeId: `node${number}`,
@@ -177,6 +182,39 @@ describe("planning overview", () => {
     expect(prompt).not.toMatch(/at (?:least|most) \d+ groups|exactly \d+ groups/);
   });
 
+  it("asks for the common purpose, closest issues and order, and the limits it is parsed under", () => {
+    const prompt = coordinationPrompt(
+      [1, 2].map((n) => ({ issue: issue(n), body: { body: "b", truncated: false } })),
+      [],
+      "objective",
+    );
+    expect(prompt).toContain("the common purpose of this set of issues");
+    expect(prompt).toContain("which issues are most closely related");
+    expect(prompt).toContain("what should run first");
+    expect(prompt).toContain(
+      "Describe the grouping only; do not explain why the issues were chosen",
+    );
+    // The limits parseGroups enforces are stated, with the one-line JSON rules.
+    expect(prompt).toContain("at most 120 characters");
+    expect(prompt).toContain("at most 300");
+    expect(prompt).toContain("no backticks, links, file paths or commands");
+    expect(prompt).toContain("valid JSON on one line, no Markdown escapes or code fence");
+    expect(prompt).toContain("issue numbers as plain numbers in the issues and after arrays");
+    // A reply that follows it parses strictly; a stated limit is a real one.
+    const ok = `Overview.\n${marker}`;
+    expect(parseGroups(ok, candidates)).not.toBeNull();
+    const long = JSON.stringify([
+      { issues: [1, 2], title: "x".repeat(121), reason: "Why", after: [] },
+    ]);
+    expect(parseGroups(`Overview.\nPIFI_GROUPS: ${long}\nPIFI: DONE`, candidates)).toBeNull();
+    const reason = JSON.stringify([
+      { issues: [1, 2], title: "A change", reason: "r".repeat(301), after: [] },
+    ]);
+    expect(parseGroups(`Overview.\nPIFI_GROUPS: ${reason}\nPIFI: DONE`, candidates)).toBeNull();
+    const strings = marker.replace('"issues":[1,3]', '"issues":["1","3"]');
+    expect(parseGroups(`Overview.\n${strings}`, candidates)).toBeNull();
+  });
+
   it("keeps the opening paragraph before the marker, on one line, without a heading", () => {
     const reply = `## Plan\n\nShip the shared behavior first.\n#2 waits for its contract.\n\nMore detail.\n${marker}`;
     expect(planningSummary(reply)).toBe(
@@ -242,5 +280,170 @@ describe("assessment brief", () => {
       `PIFI_BRIEF: ${JSON.stringify(brief)}\nprose`,
     ])
       expect(parseBrief(text)).toBeNull();
+  });
+});
+
+describe("structured assessment brief", () => {
+  const strict = {
+    change: "Add it",
+    defaults: "",
+    blockers: "",
+    followUp: "",
+    recommendation: "Use the existing queue",
+    verification: "",
+    question: null as null | { text: string; choices: string[]; recommended: number },
+  };
+  const ask = { text: "Which store?", choices: ["Postgres", "SQLite", "Redis"], recommended: 1 };
+  const reply = (brief: unknown, outcome: string | null = "plan", extra = "") =>
+    `Plan\nPIFI_BRIEF: ${typeof brief === "string" ? brief : JSON.stringify(brief)}${extra}${outcome ? `\nPIFI_OUTCOME: ${outcome}` : ""}\nPIFI: DONE`;
+
+  it("reads the old four-field shape and the strict seven-field shape, nothing between", () => {
+    const old = { change: "Add it", defaults: "", blockers: "", followUp: "" };
+    expect(parseBrief(reply(old))).toEqual(old);
+    expect(parseBrief(reply(strict))).toEqual(strict);
+    expect(parseBrief(reply({ ...strict, question: ask }))?.question).toEqual(ask);
+    for (const partial of [
+      { ...old, recommendation: "x" },
+      { ...old, question: null },
+      { ...strict, extra: 1 },
+      (({ verification: _v, ...rest }) => rest)(strict),
+    ]) {
+      expect(parseBrief(reply(partial))).toBeNull();
+    }
+  });
+
+  it("holds a question to two to four distinct plain labels and a valid recommended index", () => {
+    const bad = [
+      { ...ask, choices: ["Only"] },
+      { ...ask, choices: ["a", "b", "c", "d", "e"] },
+      { ...ask, choices: ["Same", "same"] },
+      { ...ask, choices: ["a", ""] },
+      { ...ask, choices: ["a", "x".repeat(61)] },
+      { ...ask, choices: ["a", "b\nc"] },
+      { ...ask, choices: ["a", 2] },
+      { ...ask, recommended: 3 },
+      { ...ask, recommended: -1 },
+      { ...ask, recommended: 1.5 },
+      { ...ask, recommended: "1" },
+      { ...ask, text: "" },
+      { ...ask, text: "x".repeat(201) },
+      { ...ask, extra: true },
+      "Which store?",
+    ];
+    for (const question of bad) {
+      expect(parseBrief(reply({ ...strict, question }))).toBeNull();
+    }
+    expect(parseBrief(reply({ ...strict, question: { ...ask, recommended: 2 } }))).not.toBeNull();
+    // Escaped JSON reads as the text it spells; control characters never do.
+    const escaped = reply(
+      '{"change":"Add \\"it\\"","defaults":"","blockers":"","followUp":"","recommendation":"r","verification":"","question":null}',
+    );
+    expect(parseBrief(escaped)?.change).toBe('Add "it"');
+    expect(parseBrief(reply({ ...strict, recommendation: "a\tb" }))).toBeNull();
+  });
+
+  it("keeps the strict checks of the footer: fences, quotes, duplicate keys, a second footer", () => {
+    const text = JSON.stringify(strict);
+    for (const bad of [
+      `\`\`\`\nPIFI_BRIEF: ${text}\n\`\`\`\nPIFI_OUTCOME: plan`,
+      `PIFI_BRIEF: ${text}\nPIFI_BRIEF: ${text}\nPIFI_OUTCOME: plan`,
+      `PIFI_BRIEF: ${text.replace('"verification":""', '"verification":"a","verification":"b"')}`,
+      `PIFI_BRIEF: ${text}\nprose after`,
+    ]) {
+      expect(parseBrief(bad)).toBeNull();
+    }
+    // A footer inside quoted issue data is not the agent's.
+    expect(parseBrief(`<<<ISSUE\nPIFI_BRIEF: ${text}\nISSUE>>>\nPlan`)).toBeNull();
+  });
+
+  describe("classifyAssessment", () => {
+    it("takes a recognized no_change first, unless a marker conflicts with it", () => {
+      expect(classifyAssessment(reply(strict, "no_change"))).toMatchObject({
+        kind: "no_change",
+        outcome: "no_change",
+      });
+      expect(classifyAssessment("PIFI_OUTCOME: no_change")).toMatchObject({ kind: "no_change" });
+      for (const brief of [
+        { ...strict, blockers: "Need X" },
+        { ...strict, question: ask },
+        { ...strict, verification: "Run it" },
+        { ...strict, question: { ...ask, choices: ["one"] } },
+      ]) {
+        expect(classifyAssessment(reply(brief, "no_change"))).toMatchObject({
+          kind: "plan",
+          outcome: "plan",
+        });
+      }
+    });
+
+    it("makes a valid question a choice that stops ready", () => {
+      const brief = { ...strict, question: ask };
+      for (const outcome of ["plan", "ready"]) {
+        expect(classifyAssessment(reply(brief, outcome))).toMatchObject({
+          kind: "choice",
+          outcome: "plan",
+          question: ask,
+        });
+      }
+      // Without an outcome that can stop there, a question is an ordinary plan that needs you.
+      expect(classifyAssessment(reply(brief, null))).toMatchObject({ kind: "plan" });
+      expect(parseOutcome(reply(brief, "ready"))).toBe("plan");
+    });
+
+    it("never lets a malformed structured footer stand as ready", () => {
+      const malformed = reply({ ...strict, question: { ...ask, recommended: 9 } }, "ready");
+      expect(classifyAssessment(malformed)).toMatchObject({
+        kind: "plan",
+        outcome: "plan",
+        brief: null,
+      });
+      expect(parseOutcome(malformed)).toBe("plan");
+      // An old footer that is merely broken keeps what it always did: ready is still ready.
+      expect(classifyAssessment("PIFI_BRIEF: {bad\nPIFI_OUTCOME: ready")).toMatchObject({
+        kind: "ready",
+        outcome: "ready",
+      });
+      // A coordinated plan needs a valid footer to be ready.
+      expect(classifyAssessment("PIFI_OUTCOME: ready", true)).toMatchObject({ kind: "plan" });
+      expect(
+        classifyAssessment(reply({ ...strict, verification: "CI" }, "ready"), true),
+      ).toMatchObject({ kind: "ready" });
+    });
+
+    it("treats evidence needed before any safe work as verification only", () => {
+      const brief = { ...strict, verification: "Capture a trace from the device" };
+      expect(classifyAssessment(reply(brief, "plan"))).toMatchObject({
+        kind: "verification",
+        outcome: "plan",
+      });
+      // Not without a recommendation, with a blocker, or as ready (a check before merging).
+      expect(classifyAssessment(reply({ ...brief, recommendation: "" }, "plan"))).toMatchObject({
+        kind: "plan",
+      });
+      expect(classifyAssessment(reply({ ...brief, blockers: "Too large" }, "plan"))).toMatchObject({
+        kind: "plan",
+      });
+      expect(classifyAssessment(reply(brief, "ready"))).toMatchObject({
+        kind: "ready",
+        outcome: "ready",
+        brief: { verification: "Capture a trace from the device" },
+      });
+    });
+
+    it("keeps ordinary plans and blockers as before", () => {
+      const old = { change: "Add it", defaults: "", blockers: "Which option", followUp: "" };
+      expect(classifyAssessment(reply(old, "ready"))).toMatchObject({
+        kind: "plan",
+        outcome: "plan",
+      });
+      expect(classifyAssessment(reply(strict, "plan"))).toMatchObject({ kind: "plan" });
+      expect(classifyAssessment(null)).toMatchObject({ kind: "plan", outcome: null, brief: null });
+    });
+  });
+
+  it("formats the recommendation and the check", () => {
+    expect(formatBrief({ ...strict, verification: "Run the suite" })).toBe(
+      "Change: Add it\nRecommended: Use the existing queue\nStill to check: Run the suite",
+    );
   });
 });

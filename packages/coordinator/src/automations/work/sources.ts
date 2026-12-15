@@ -24,11 +24,12 @@ import {
   declaredBase,
   declaredBranch,
   groupByBranch,
-  isCandidate,
   isNotCode,
+  matchReasons,
   orderCandidates,
   startedElsewhere,
 } from "./pure.js";
+import type { SelectionTrace } from "./selection-trace.js";
 
 export interface SourceContext {
   ctx: CoordinatorContext;
@@ -37,6 +38,8 @@ export interface SourceContext {
   now: Date;
   /** Revalidate only these issue descriptions; never infer eligibility from deferred results. */
   selection?: { members: Set<string>; seed?: AutomationItem };
+  /** What this read saw, for the record of why a planning pass took what it took. */
+  trace?: SelectionTrace;
 }
 
 /** Work that already exists for a candidate: an item for it starts as delivered. */
@@ -168,6 +171,7 @@ export const issuesSource: WorkSource<IssuesSource> = {
   async select(c, source, open) {
     const { ctx, project } = c;
     const { account } = connectionOf(c);
+    const { trace } = c;
     const issues = requireService(ctx, "repositoryIssues");
     const all: RepoIssueItem[] = [];
     let cursor: string | undefined;
@@ -176,8 +180,9 @@ export const issuesSource: WorkSource<IssuesSource> = {
       all.push(...res.items);
       if (!res.nextCursor) break;
       cursor = res.nextCursor;
-      if (c.selection && page === PAGES - 1) {
-        throw new Error("Cannot validate issues: the source scan is incomplete");
+      if (page === PAGES - 1) {
+        if (trace) trace.complete = false;
+        if (c.selection) throw new Error("Cannot validate issues: the source scan is incomplete");
       }
     }
     const candidates: Candidate[] = [];
@@ -189,7 +194,9 @@ export const issuesSource: WorkSource<IssuesSource> = {
     }[] = [];
     for (const issue of all) {
       const tracked = trackedIssueLinks(ctx.store, project.id, issue.itemId)[0];
-      if (!isCandidate(issue, tracked?.board?.status ?? null, source, account)) continue;
+      const reasons = matchReasons(issue, tracked?.board?.status ?? null, source, account);
+      if (reasons.length === 0) continue;
+      trace?.match(issue, reasons);
       const key = `issue:${issue.itemId}`;
       const seed = c.selection?.seed;
       const ownSeed = seed?.subject.kind === "issue" && seed.subject.nodeId === issue.itemId;
@@ -218,6 +225,8 @@ export const issuesSource: WorkSource<IssuesSource> = {
         ? startedElsewhere({ ...issue, branch: null, workspaceId: null, sessionId: null })
         : startedElsewhere(issue) ||
           (ownSeed && (!!work || links.some((link) => !!link.branch || !!link.workspaceId)));
+      // Known before any shortcut below: work that exists is not the same as a read left for later.
+      if (elsewhere) trace?.exists.add(issue.itemId);
       if (elsewhere && !open.has(key) && !c.selection?.members.has(issue.itemId)) {
         // Left alone, but it was there: it counts for where "from now on" starts.
         candidates.push({
@@ -296,36 +305,40 @@ export const issuesSource: WorkSource<IssuesSource> = {
         (issue.labels ?? []).some((x) => x.toLowerCase() === l.toLowerCase()),
       );
       if (skip) {
-        candidates.push({
-          ...base,
-          hold: { code: "skip_label", message: `Has the label ${skip}` },
-        });
+        const hold = { code: "skip_label" as const, message: `Has the label ${skip}` };
+        trace?.hold(key, hold);
+        candidates.push({ ...base, hold });
         continue;
       }
       if (described >= MAX_DESCRIPTIONS) {
+        trace?.deferredRead.add(issue.itemId);
         candidates.push({ ...base, deferred: true });
         continue;
       }
       described++;
       const body = await issueBody(ctx, project.id, issue.number);
       if (!body) {
-        candidates.push({
-          ...base,
-          hold: {
-            code: "description_unavailable",
-            message: "The issue's description could not be read",
-          },
-        });
+        const hold = {
+          code: "description_unavailable" as const,
+          message: "The issue's description could not be read",
+        };
+        trace?.hold(key, hold);
+        candidates.push({ ...base, hold });
         continue;
       }
       if (isNotCode(body.body)) {
-        candidates.push({ ...base, hold: { code: "not_code", message: "Marked as not code" } });
+        const hold = { code: "not_code" as const, message: "Marked as not code" };
+        trace?.hold(key, hold);
+        candidates.push({ ...base, hold });
         continue;
       }
+      const declared = declaredBranch(body.body);
+      const declaredBaseBranch = declaredBase(body.body);
+      trace?.branches.set(issue.itemId, { declared, base: declaredBaseBranch });
       fresh.push({
         issue,
-        declared: declaredBranch(body.body),
-        base: declaredBase(body.body),
+        declared,
+        base: declaredBaseBranch,
         number: issue.number,
       });
     }

@@ -1805,6 +1805,389 @@ describe("batch start (Run now)", () => {
   });
 });
 
+describe("run selection", () => {
+  const night = { start: "23:00", end: "06:00", timezone: "UTC" };
+  const NOON = Date.parse("2026-12-01T12:00:00Z");
+  const singles = (ns: number[]) =>
+    `PIFI_GROUPS: ${JSON.stringify(ns.map((n) => ({ issues: [n], title: `Change ${n}`, reason: `Separate behavior ${n}`, after: [] })))}\nPIFI: DONE`;
+  const get = (h: Harness, path: string) => h.t.admin("GET", path);
+  const ref = (n: number) => ({
+    nodeId: `I_${n}`,
+    repository: "me/app",
+    number: n,
+    title: `Issue ${n}`,
+    url: `https://github.com/me/app/issues/${n}`,
+  });
+  const numbersOf = (list: { number: number }[]) => list.map((i) => i.number);
+
+  /** A stored item of the automation for one issue (what an earlier run left). */
+  const put = (h: Harness, automationId: string, n: number, over: Partial<AutomationItem> = {}) =>
+    h.t.c.store.automationItems.upsert({
+      id: newId("wki"),
+      automationId,
+      key: `issue:I_${n}`,
+      attempt: 1,
+      projectId: h.project.id,
+      title: `Issue ${n}`,
+      subject: { kind: "issue", ...ref(n), also: [] },
+      coordination: null,
+      state: "queued",
+      stage: null,
+      level: "pr",
+      reached: "none",
+      declaredBranch: null,
+      aliases: [],
+      combined: [],
+      parent: null,
+      baseHead: null,
+      decisionId: null,
+      gateStage: null,
+      pending: [],
+      blocked: null,
+      resumeState: null,
+      restoreHead: null,
+      refreshedAt: null,
+      fixes: 0,
+      proposal: null,
+      hold: null,
+      waitReason: null,
+      note: null,
+      occurrenceId: null,
+      taskId: null,
+      sessionId: null,
+      hostId: null,
+      branch: null,
+      base: null,
+      head: null,
+      pullRequest: null,
+      previewUrl: null,
+      checks: null,
+      costUsd: null,
+      startedAt: null,
+      endedAt: null,
+      createdAt: h.t.c.store.nowIso(),
+      updatedAt: h.t.c.store.nowIso(),
+      ...over,
+    });
+
+  /** A coordinated automation outside its allowed hours, with its issues queued. */
+  async function queuedAtNoon(n = 3) {
+    const { h, world } = await setup();
+    world.issues = Array.from({ length: n }, (_, i) => issue(i + 1));
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { maxConcurrentRuns: 4 });
+    h.t.clock.now = NOON;
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      limits: { activeHours: night, maxConcurrent: 2 },
+    });
+    await engine(h).tick();
+    expect(items(h, a.id)).toHaveLength(n);
+    return { h, world, a };
+  }
+
+  async function runNow(h: Harness, automationId: string) {
+    const r = await h.t.admin("POST", `/api/automations/${automationId}/run`, {});
+    expect(r.status).toBe(201);
+    const id: string = r.body.occurrence.id;
+    await until(() => !!h.t.c.store.occurrences.require(id).outcome, 5000);
+    return h.t.c.store.occurrences.require(id);
+  }
+
+  it("records why these issues were taken when the seed's task is created", async () => {
+    const { h, world } = await setup();
+    world.issues = [1, 2, 3, 4, 5, 6].map((n) => issue(n, { labels: ["analytics"] }));
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      sources: [{ kind: "issues", since: "all", statuses: ["Todo"], skipLabels: ["wip"] }],
+      limits: { maxConcurrent: 2, maxAwaitingReview: 3 },
+    });
+    // Issue 6 was tried two hours ago and did not land: it is skipped before it gets a new row.
+    const endedAt = new Date(h.t.c.store.now().getTime() - 2 * 3_600_000).toISOString();
+    put(h, a.id, 6, { state: "rejected", endedAt, startedAt: endedAt });
+    const { item: seed, t } = await started(h, a.id);
+    const selection = seed.selection!;
+    expect(selection).toMatchObject({
+      trigger: "watch",
+      automationName: "Issues",
+      projectName: "App",
+      matchedCount: 6,
+      excludedCount: 1,
+      complete: true,
+      maxAwaitingReview: 3,
+      maxConcurrent: 2,
+      rules: { assigned: false, statuses: ["Todo"], labels: [], skipLabels: ["wip"], since: "all" },
+    });
+    expect(selection.occurrenceId).toBeUndefined();
+    expect(numbersOf(selection.included)).toEqual([1, 2, 3, 4, 5]);
+    expect(selection.included.every((i) => i.matchedBy.join() === "Status: Todo")).toBe(true);
+    expect(selection.excluded).toEqual([
+      {
+        number: 6,
+        reason: "Tried recently; the next attempt waits",
+        until: new Date(Date.parse(endedAt) + 20 * 3_600_000).toISOString(),
+      },
+    ]);
+    // The detail carries it; the list says only what started the run.
+    const detail = (await get(h, `/api/automations/batches/${seed.id}`)).body.batch;
+    expect(detail).toMatchObject({ startKind: "watch", selection });
+    const list = (await get(h, "/api/automations/batches")).body.batches;
+    expect(list[0]).toMatchObject({ id: seed.id, startKind: "watch" });
+    expect(list[0]).not.toHaveProperty("selection");
+    expect(list[0]).not.toHaveProperty("priorCooldowns");
+    // Any member resolves to it by exact membership, a follower too; unknown ids to none.
+    const follower = items(h, a.id).find((i) => i.id !== seed.id && i.state === "queued")!;
+    expect((await get(h, `/api/automations/items/${seed.id}/batch`)).body).toEqual({
+      batch: list[0],
+    });
+    expect((await get(h, `/api/automations/items/${follower.id}/batch`)).body).toEqual({
+      batch: list[0],
+    });
+    expect((await get(h, "/api/automations/items/wki_unknown/batch")).body).toEqual({
+      batch: null,
+    });
+
+    // It survives grouping, and a later change of the automation does not rewrite it.
+    review(h, t.id, singles([1, 2, 3, 4, 5]));
+    await until(() => itemOf(h, seed.id).coordination?.phase === "grouped", 5000);
+    expect(itemOf(h, seed.id).selection).toEqual(selection);
+    const saved = h.t.c.store.automations.require(a.id);
+    h.t.c.store.automations.upsert({
+      ...saved,
+      name: "Renamed",
+      sources: [{ kind: "issues", since: "now", statuses: ["Done"], skipLabels: [], labels: [] }],
+    } as never);
+    const after = (await get(h, `/api/automations/batches/${seed.id}`)).body.batch;
+    expect(after.automationName).toBe("Renamed");
+    expect(after.selection).toEqual(selection);
+    expect(after.selection.automationName).toBe("Issues");
+    expect(after.selection.rules.statuses).toEqual(["Todo"]);
+  });
+
+  it("records a lone eligible issue the same way, and not for work that is not coordinated", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1)];
+    const a = await automation(h, { recipe: { kind: "staged", coordinate: true } });
+    const { item } = await started(h, a.id);
+    expect(item.coordination ?? null).toBeNull();
+    expect(item.selection).toMatchObject({ trigger: "watch", matchedCount: 1, excludedCount: 0 });
+    expect(numbersOf(item.selection!.included)).toEqual([1]);
+    const batch = (await get(h, `/api/automations/items/${item.id}/batch`)).body.batch;
+    expect(batch).toMatchObject({ id: item.id, issueCount: 1, startKind: "watch" });
+    expect(batch).not.toHaveProperty("selection");
+  });
+
+  it("does not record a selection for work that is not coordinated", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(1), issue(2)];
+    const a = await automation(h);
+    const { item } = await started(h, a.id);
+    expect(item.selection).toBeUndefined();
+  });
+
+  it("keeps a manual start's occurrence after its grant is cleared, and a later click cannot change it", async () => {
+    const { h, a } = await queuedAtNoon();
+    const occ = await runNow(h, a.id);
+    const seed = items(h, a.id).find((i) => i.state === "running")!;
+    await untilRun(h, seed.taskId!, "running");
+    // The grant was used at launch and removed from the seed; the record stays.
+    expect(itemOf(h, seed.id).manualStart ?? null).toBeNull();
+    const selection = itemOf(h, seed.id).selection!;
+    expect(selection).toMatchObject({
+      trigger: "manual",
+      occurrenceId: occ.id,
+      requestedAt: occ.createdAt,
+      matchedCount: 3,
+      excludedCount: 0,
+    });
+    expect(numbersOf(selection.included)).toEqual([1, 2, 3]);
+    // Only the seed carries it: the followers it marked have none.
+    for (const f of items(h, a.id).filter((i) => i.id !== seed.id)) {
+      expect(f.selection).toBeUndefined();
+    }
+    h.t.clock.advance(60_000);
+    const again = await runNow(h, a.id);
+    expect(again.id).not.toBe(occ.id);
+    expect(itemOf(h, seed.id).selection).toEqual(selection);
+    review(h, seed.taskId!, singles([1, 2, 3]));
+    await until(() => itemOf(h, seed.id).coordination?.phase === "grouped", 5000);
+    expect(itemOf(h, seed.id).selection).toEqual(selection);
+    const follower = items(h, a.id).find((i) => i.id !== seed.id)!;
+    const batch = (await get(h, `/api/automations/items/${follower.id}/batch`)).body.batch;
+    expect(batch).toMatchObject({ id: seed.id, startKind: "manual" });
+  });
+
+  it("records an ordinary poll as the automatic issue watch, with no request time", async () => {
+    const { h, world } = await setup();
+    world.issues = [1, 2].map((n) => issue(n));
+    const a = await automation(h, { recipe: { kind: "staged", coordinate: true } });
+    const { item } = await started(h, a.id);
+    expect(item.manualStart ?? null).toBeNull();
+    expect(item.selection?.trigger).toBe("watch");
+    expect(item.selection?.requestedAt).toBeUndefined();
+  });
+
+  it("carries the trigger through a stale refresh and updates only the final pool", async () => {
+    const { h, world, a } = await queuedAtNoon();
+    const occ = await runNow(h, a.id);
+    const seed = items(h, a.id).find((i) => i.state === "running")!;
+    await untilRun(h, seed.taskId!, "running");
+    const first = itemOf(h, seed.id).selection!;
+    // Issue 2 leaves while it plans; its grant is gone from the seed by now.
+    world.issues = world.issues.filter((i) => i.number !== 2);
+    review(h, seed.taskId!, singles([1, 2, 3]));
+    await untilItem(
+      h,
+      seed.id,
+      (i) => i.coordination?.phase === "planning" && i.coordination.refreshed,
+    );
+    const refreshed = itemOf(h, seed.id).selection!;
+    expect(refreshed).toMatchObject({
+      trigger: "manual",
+      occurrenceId: occ.id,
+      requestedAt: occ.createdAt,
+      at: first.at,
+      matchedCount: 2,
+      excludedCount: 0,
+    });
+    expect(numbersOf(refreshed.included)).toEqual([1, 3]);
+  });
+
+  it("keeps a run without a record as it was: a refresh does not invent its trigger", async () => {
+    const { h, world } = await setup();
+    world.issues = [1, 2, 3].map((n) => issue(n));
+    const a = await automation(h, { recipe: { kind: "staged", coordinate: true } });
+    const { item, t } = await started(h, a.id);
+    // An older run: it has no record.
+    const { selection: _gone, ...older } = itemOf(h, item.id);
+    h.t.c.store.automationItems.upsert(older as AutomationItem);
+    world.issues = world.issues.filter((i) => i.number !== 2);
+    review(h, t.id, singles([1, 2, 3]));
+    await untilItem(
+      h,
+      item.id,
+      (i) => i.coordination?.phase === "planning" && i.coordination.refreshed,
+    );
+    expect(itemOf(h, item.id).selection).toBeUndefined();
+  });
+
+  it("lists, for a run without a record, earlier failed attempts still in their gap", async () => {
+    const { h, world } = await setup();
+    world.issues = [1, 2, 3].map((n) => issue(n));
+    const a = await automation(h, { recipe: { kind: "staged", coordinate: true } });
+    const { item, t } = await started(h, a.id);
+    const { selection: _gone, ...older } = itemOf(h, item.id);
+    h.t.c.store.automationItems.upsert(older as AutomationItem);
+    review(h, t.id, singles([1, 2, 3]));
+    await until(() => itemOf(h, item.id).coordination?.phase === "grouped", 5000);
+    const start = Date.parse(itemOf(h, item.id).startedAt ?? itemOf(h, item.id).createdAt);
+    const before = (hours: number) => new Date(start - hours * 3_600_000).toISOString();
+    const attempt = (n: number, state: AutomationItem["state"], hours: number) =>
+      put(h, a.id, n, { state, endedAt: before(hours), startedAt: before(hours + 1) });
+    attempt(50, "rejected", 2);
+    attempt(51, "failed", 19);
+    attempt(52, "rejected", 20); // exactly the gap: no longer cooling down
+    attempt(53, "rejected", 30);
+    attempt(54, "merged", 2); // finished, not a failed attempt
+    put(h, a.id, 2, { state: "rejected", endedAt: before(3), attempt: 2 }); // in this plan
+    put(h, a.id, 55, { state: "failed", endedAt: before(-1) }); // ended after this started
+    // The same issue twice: the latest end counts.
+    attempt(56, "rejected", 10);
+    put(h, a.id, 56, { state: "failed", endedAt: before(4), attempt: 2 });
+    const batch = (await get(h, `/api/automations/batches/${item.id}`)).body.batch;
+    expect(batch.selection).toBeUndefined();
+    expect(batch.startKind).toBeUndefined();
+    expect(batch.priorCooldowns).toEqual([
+      { number: 50, until: new Date(Date.parse(before(2)) + 20 * 3_600_000).toISOString() },
+      { number: 51, until: new Date(Date.parse(before(19)) + 20 * 3_600_000).toISOString() },
+      { number: 56, until: new Date(Date.parse(before(4)) + 20 * 3_600_000).toISOString() },
+    ]);
+    // A summary never carries it.
+    const list = (await get(h, "/api/automations/batches")).body.batches;
+    expect(list[0]).not.toHaveProperty("priorCooldowns");
+  });
+
+  it("finds an old finished run's batch from any member, past the list's history cap", async () => {
+    const unavailable = () => {
+      throw new Error("Repository provider is unavailable");
+    };
+    h = await setupHarness({
+      coordinator: {
+        repositoryProvider: new FakeRepositoryProvider(
+          () => [fixtureRepository("me", "app")],
+          "github.com",
+          "pifi-fixture",
+          { repoIssuesPage: unavailable, describeIssue: unavailable, repoIssue: unavailable },
+        ),
+      },
+    });
+    engine(h).stop();
+    const a = await automation(h, {
+      enabled: false,
+      recipe: { kind: "staged", coordinate: true },
+    });
+    const base = Date.parse("2026-12-01T00:00:00Z");
+    const at = (n: number) => new Date(base + n * 60_000).toISOString();
+    const done = (n: number, seedId: string, title: string, over: Partial<AutomationItem> = {}) =>
+      put(h!, a.id, n, {
+        state: "merged",
+        startedAt: at(n),
+        endedAt: at(n + 1),
+        createdAt: at(n),
+        updatedAt: at(n + 1),
+        coordination: { phase: "grouped", seedId, title, reason: "Why", after: [] },
+        ...over,
+      });
+    // 55 finished plans, a pair each: the list shows the latest 50 only.
+    const seeds: { seed: AutomationItem; follower: AutomationItem; n: number }[] = [];
+    for (let k = 0; k < 55; k++) {
+      const id = newId("wki");
+      const n = k * 2 + 1;
+      const seed = done(n, id, `Change ${n}`, {
+        id,
+        selection: {
+          at: at(n),
+          trigger: "watch",
+          automationName: "Issues",
+          projectName: "App",
+          rules: { assigned: false, statuses: ["Todo"], labels: [], skipLabels: [], since: "all" },
+          matchedCount: 2,
+          included: [{ nodeId: `I_${n}`, number: n, matchedBy: ["Status: Todo"] }],
+          excluded: [],
+          excludedCount: 0,
+          complete: true,
+          maxAwaitingReview: null,
+          maxConcurrent: null,
+        },
+      });
+      const follower = done(n + 1, id, `Change ${n + 1}`);
+      seeds.push({ seed, follower, n });
+    }
+    const listed = (await get(h, "/api/automations/batches")).body.batches;
+    expect(listed).toHaveLength(50);
+    const oldest = seeds[0]!;
+    expect(listed.map((b: { id: string }) => b.id)).not.toContain(oldest.seed.id);
+    for (const member of [oldest.seed, oldest.follower]) {
+      const found = (await get(h, `/api/automations/items/${member.id}/batch`)).body.batch;
+      expect(found).toMatchObject({
+        id: oldest.seed.id,
+        phase: "finished",
+        startKind: "watch",
+        issueCount: 2,
+      });
+      expect(found).not.toHaveProperty("selection");
+    }
+    // An item that is in no batch, or only some other plan's, is not guessed at.
+    const stray = put(h, a.id, 500, { state: "rejected", endedAt: at(10) });
+    expect((await get(h, `/api/automations/items/${stray.id}/batch`)).body).toEqual({
+      batch: null,
+    });
+    const sameIssue = put(h, a.id, oldest.n, { state: "queued", attempt: 2 });
+    expect((await get(h, `/api/automations/items/${sameIssue.id}/batch`)).body).toEqual({
+      batch: null,
+    });
+  });
+});
+
 describe("batches", () => {
   const ref = (n: number) => ({
     nodeId: `I_${n}`,
@@ -2242,5 +2625,378 @@ describe("batches", () => {
       [],
     );
     expect((await get(h, "/api/automations/batches?activeOnly=yes")).status).toBe(400);
+  });
+});
+
+describe("assessment choices", () => {
+  const brief = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      change: "Add it",
+      defaults: "",
+      blockers: "",
+      followUp: "",
+      recommendation: "Keep it in SQLite",
+      verification: "",
+      question: null,
+      ...over,
+    });
+  const question = {
+    text: "Which store should hold it?",
+    choices: ["Postgres", "SQLite", "Redis"],
+    recommended: 1,
+  };
+  const reply = (over: Record<string, unknown>, outcome = "plan") =>
+    `Plan\n\nlong evidence\nPIFI_BRIEF: ${brief(over)}\nPIFI_OUTCOME: ${outcome}\nPIFI: DONE`;
+  const choice = reply({ question });
+  const ready = reply({}, "ready");
+
+  function bind(h: Harness, sessionId: string) {
+    const session = h.t.c.store.sessions.require(sessionId);
+    const nativeSessionId = session.nativeHandle!.sessionId;
+    h.t.c.store.putSession({
+      ...session,
+      connectivity: "connected",
+      bridge: {
+        version: 1,
+        runtimeId: "runtime",
+        controllerEpoch: "controller-epoch",
+        nativeSessionId,
+        agentTools: true,
+        messageDelivery: true,
+        policyState: "active",
+        policyPhases: ["tool_call", "request"],
+      },
+    });
+    requireService(h.t.c.ctx, "policies").bindBoundary(
+      {
+        authenticatedHostId: session.hostId,
+        sessionId: session.id,
+        nativeSessionId,
+        runtimeId: "runtime",
+      },
+      {
+        cwd: session.cwd,
+        cwdReal: session.cwd,
+        workspaceRoot: session.cwd,
+        workspaceRootReal: session.cwd,
+      },
+    );
+  }
+
+  async function assessed(text: string, over: Record<string, unknown> = {}, ceiling?: "plan") {
+    const { h, world } = await setup();
+    world.issues = [issue(7)];
+    if (ceiling) {
+      await h.t.admin("PATCH", `/api/projects/${h.project.id}`, { delivery: { ceiling } });
+    }
+    const a = await automation(h, over);
+    const { item, t } = await started(h, a.id);
+    bind(h, item.sessionId!);
+    const firstRun = t.currentRunId!;
+    review(h, t.id, text);
+    return { h, a, item, t, firstRun };
+  }
+
+  const answer = (h: Harness, id: string, choice: string) =>
+    h.t.admin("POST", `/api/decisions/${id}/answer`, { choice });
+  const get = async (h: Harness, id: string) =>
+    (await h.t.admin("GET", `/api/automations/items/${id}/assessment`)).body
+      .assessment as AssessmentReview | null;
+  const revise = (h: Harness, id: string, body: Record<string, unknown>) =>
+    h.t.admin("POST", `/api/automations/items/${id}/revise`, body);
+  const starts = (h: Harness) => commandsOf(h.host, "dispatch.start").length;
+
+  it("asks a real question with the recommended answer first, and never offers to implement", async () => {
+    const { h, item, t, firstRun } = await assessed(choice);
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    expect(gated).toMatchObject({
+      stage: "assess",
+      gateStage: "assess",
+      reached: "plan",
+      assessmentDisposition: "choice",
+      taskId: t.id,
+    });
+    const d = h.t.c.store.decisions.require(gated.decisionId!);
+    expect(d).toMatchObject({
+      state: "open",
+      requester: { kind: "automation_item", id: item.id },
+      sessionId: item.sessionId,
+      projectId: h.project.id,
+      title: "Which store should hold it?",
+      data: { purpose: "assessment_guidance", runId: firstRun },
+    });
+    expect(d.choices.map((c) => [c.id, c.kind, c.label])).toEqual([
+      ["option_0", "custom", "SQLite"],
+      ["option_1", "custom", "Postgres"],
+      ["option_2", "custom", "Redis"],
+    ]);
+    expect(d.body).toContain("Recommended: SQLite");
+    expect(d.body).toContain("Keep it in SQLite");
+    expect(d.body).toContain("does not approve coding");
+    expect(await get(h, item.id)).toMatchObject({
+      status: "blocked",
+      decisionId: d.id,
+      runId: firstRun,
+      brief: { recommendation: "Keep it in SQLite", question },
+    });
+    // The choice is a question for you: its task stays in Review with its summary.
+    expect(task(h, t.id).state).toBe("review");
+    expect(engine(h).reviewPresentation(task(h, t.id))?.summary).toContain("Recommended: Keep");
+    // Nothing starts it, and a poll leaves it be.
+    await engine(h).tick();
+    expect(itemOf(h, item.id)).toMatchObject({ state: "gated", decisionId: d.id });
+  });
+
+  it("sends only the chosen label as guidance, revises once, and asks for approval after", async () => {
+    const { h, item, t, firstRun } = await assessed(choice, { gates: { implement: "auto" } });
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    const before = starts(h);
+    const res = await answer(h, gated.decisionId!, "option_1");
+    expect(res.status).toBe(200);
+    expect(itemOf(h, item.id)).toMatchObject({
+      state: "running",
+      stage: "assess",
+      revisionRequested: true,
+      decisionId: null,
+      gateStage: null,
+      taskId: t.id,
+      sessionId: item.sessionId,
+    });
+    expect(itemOf(h, item.id).assessmentDisposition).toBeUndefined();
+    expect(task(h, t.id).review.feedback).toEqual(["Postgres"]);
+    await until(() => task(h, t.id).currentRunId !== firstRun, 5000);
+    await untilRun(h, t.id, "running");
+    expect(h.t.c.store.runs.list("task_id = ?", [t.id])).toHaveLength(2);
+    // One answer, one revision: a replay does nothing.
+    await engine(h).tick();
+    expect(h.t.c.store.runs.list("task_id = ?", [t.id])).toHaveLength(2);
+    review(h, t.id, ready);
+    const again = await untilItem(h, item.id, (i) => i.state === "gated");
+    // Even with an automatic implement gate, a revised plan asks, and nothing implements.
+    expect(again).toMatchObject({ stage: "assess", gateStage: "implement" });
+    expect(again.revisionRequested).toBeUndefined();
+    expect(starts(h)).toBe(before);
+    expect(task(h, t.id).state).toBe("review");
+  });
+
+  it("lets typed guidance withdraw the question, and the late answer lose", async () => {
+    const { h, item, t, firstRun } = await assessed(choice);
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    const res = await revise(h, item.id, {
+      runId: firstRun,
+      decisionId: gated.decisionId,
+      feedback: "Use something else",
+    });
+    expect(res.status).toBe(200);
+    expect(h.t.c.store.decisions.require(gated.decisionId!).state).toBe("withdrawn");
+    expect((await answer(h, gated.decisionId!, "option_0")).status).toBe(409);
+    expect(task(h, t.id).review.feedback).toEqual(["Use something else"]);
+    expect(itemOf(h, item.id).assessmentDisposition).toBeUndefined();
+  });
+
+  it("does not let guidance chase a question that was already answered", async () => {
+    const { h, item, firstRun } = await assessed(choice);
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    expect((await answer(h, gated.decisionId!, "option_2")).status).toBe(200);
+    const late = await revise(h, item.id, {
+      runId: firstRun,
+      decisionId: gated.decisionId,
+      feedback: "Actually no",
+    });
+    expect(late.status).toBe(409);
+  });
+
+  describe("an answer that cannot be sent", () => {
+    async function kept(
+      h: Harness,
+      item: AutomationItem,
+      t: Task,
+      id: string,
+      label: string,
+      why: RegExp,
+    ) {
+      const res = await answer(h, id, "option_0");
+      expect(res.status).toBe(200);
+      const cur = itemOf(h, item.id);
+      expect(cur).toMatchObject({ state: "needs_you", decisionId: null, gateStage: null });
+      expect(cur.revisionRequested).toBeUndefined();
+      expect(cur.assessmentDisposition).toBeUndefined();
+      expect(cur.note).toMatch(why);
+      expect(cur.note).toContain(`"${label}" is kept`);
+      // The answer is saved, nothing was sent, and nothing implements.
+      expect(h.t.c.store.decisions.require(id).answer?.choice).toBe("option_0");
+      expect(task(h, t.id)).toMatchObject({ state: "review" });
+      expect(task(h, t.id).review.feedback).toEqual([]);
+      expect(h.t.c.store.runs.list("task_id = ?", [t.id])).toHaveLength(1);
+      expect(await get(h, item.id)).toMatchObject({ status: "blocked", decisionId: null });
+    }
+
+    it("while dispatch is paused", async () => {
+      const { h, item, t } = await assessed(choice);
+      const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+      h.t.c.store.setDispatchPaused(true);
+      await kept(h, item, t, gated.decisionId!, "SQLite", /Dispatch is paused/);
+    });
+
+    it("while its host is offline", async () => {
+      const { h, item, t } = await assessed(choice);
+      const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+      await h.host.close();
+      await kept(h, item, t, gated.decisionId!, "SQLite", /offline/);
+    });
+
+    it("when the plan changed after it was asked", async () => {
+      const { h, item, t } = await assessed(choice);
+      const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+      const d = h.t.c.store.decisions.require(gated.decisionId!);
+      h.t.c.store.decisions.upsert({ ...d, data: { ...(d.data as object), runId: newId("run") } });
+      await kept(h, item, t, gated.decisionId!, "SQLite", /plan changed/);
+    });
+  });
+
+  it("replays an answer given while it was not listening exactly once", async () => {
+    const { h, item, t, firstRun } = await assessed(choice);
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    const d = h.t.c.store.decisions.require(gated.decisionId!);
+    // Answered in the store, without the announcement the engine listens to.
+    h.t.c.store.decisions.upsert({
+      ...d,
+      state: "answered",
+      answer: { choice: "option_2", kind: "custom", deviceId: null, at: new Date().toISOString() },
+    });
+    expect(itemOf(h, item.id).state).toBe("gated");
+    await engine(h).tick();
+    await engine(h).tick();
+    expect(itemOf(h, item.id)).toMatchObject({ revisionRequested: true, decisionId: null });
+    expect(task(h, t.id).review.feedback).toEqual(["Redis"]);
+    await until(() => task(h, t.id).currentRunId !== firstRun, 5000);
+    expect(h.t.c.store.runs.list("task_id = ?", [t.id])).toHaveLength(2);
+  });
+
+  it("refuses an answer that is not one of the choices of the question", async () => {
+    const { h, item, t } = await assessed(choice);
+    const gated = await untilItem(h, item.id, (i) => i.state === "gated");
+    for (const bad of ["continue", "skip", "option_3", "combine"]) {
+      expect((await answer(h, gated.decisionId!, bad)).status).toBe(400);
+    }
+    expect(itemOf(h, item.id).state).toBe("gated");
+    expect(task(h, t.id).review.feedback).toEqual([]);
+  });
+
+  it("makes no request for a project that only plans, nor for a malformed or ready question", async () => {
+    const plan = await assessed(choice, {}, "plan");
+    const prepared = await untilItem(plan.h, plan.item.id, (i) => i.state === "prepared");
+    expect(prepared.decisionId ?? null).toBeNull();
+    expect(prepared.assessmentDisposition).toBeUndefined();
+    expect(plan.h.t.c.store.decisions.list()).toHaveLength(0);
+    await cleanupHarness(plan.h);
+    h = undefined;
+    // A question with an invalid recommended index stops at a blocked review, not at ready.
+    const bad = await assessed(reply({ question: { ...question, recommended: 5 } }, "ready"));
+    const blocked = await untilItem(bad.h, bad.item.id, (i) => i.state === "needs_you");
+    expect(blocked.decisionId ?? null).toBeNull();
+    expect(bad.h.t.c.store.decisions.list()).toHaveLength(0);
+    expect(starts(bad.h)).toBe(1);
+    expect(task(bad.h, bad.t.id).state).toBe("review");
+  });
+
+  it("counts a question in the review backlog, not as a start still to come", async () => {
+    const { h, world } = await setup();
+    world.issues = [issue(7), issue(8)];
+    const a = await automation(h, { limits: { maxConcurrent: 1, maxAwaitingReview: 1 } });
+    const { item: first } = await started(h, a.id);
+    bind(h, first.sessionId!);
+    review(h, first.taskId!, choice);
+    await untilItem(h, first.id, (i) => i.state === "gated");
+    await engine(h).tick();
+    const waiting = items(h, a.id).find((i) => i.id !== first.id)!;
+    expect(waiting).toMatchObject({ state: "queued", waitReason: { code: "review_backlog" } });
+  });
+
+  describe("evidence only", () => {
+    const evidence = reply({ verification: "Capture a trace from the device" });
+
+    it("holds the plan prepared, raises nothing and fills no review slot", async () => {
+      const { h, world } = await setup();
+      world.issues = [issue(7), issue(8)];
+      const a = await automation(h, { limits: { maxConcurrent: 1, maxAwaitingReview: 1 } });
+      const { item: first } = await started(h, a.id);
+      bind(h, first.sessionId!);
+      review(h, first.taskId!, evidence);
+      const held = await untilItem(h, first.id, (i) => i.state === "prepared");
+      expect(held).toMatchObject({
+        reached: "plan",
+        assessmentDisposition: "verification",
+        verification: "Capture a trace from the device",
+      });
+      expect(held.note).toContain("Waiting for evidence");
+      expect(held.decisionId ?? null).toBeNull();
+      expect(h.t.c.store.decisions.list()).toHaveLength(0);
+      expect(engine(h).reviewPresentation(task(h, first.taskId!))).toBeNull();
+      expect(
+        h.t.c.ctx.attention.open({ taskId: first.taskId!, reason: "ready_for_review" }),
+      ).toHaveLength(0);
+      expect(task(h, first.taskId!).state).toBe("review");
+      // It does not hold back the next issue.
+      await engine(h).tick();
+      const next = items(h, a.id).find((i) => i.id !== first.id)!;
+      await untilItem(h, next.id, (i) => ["running", "waiting"].includes(i.state));
+    });
+
+    it("is reassessed with evidence through the same revision path, once", async () => {
+      const { h, item, t, firstRun } = await assessed(evidence);
+      await untilItem(h, item.id, (i) => i.state === "prepared");
+      expect(await get(h, item.id)).toMatchObject({
+        status: "prepared",
+        replyUnavailable: null,
+        brief: { verification: "Capture a trace from the device" },
+      });
+      const body = { runId: firstRun, decisionId: null, feedback: "Trace attached: 12 ms" };
+      const res = await revise(h, item.id, body);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        state: "running",
+        stage: "assess",
+        revisionRequested: true,
+      });
+      expect(res.body.assessmentDisposition).toBeUndefined();
+      expect(res.body.verification).toBeUndefined();
+      expect((await revise(h, item.id, body)).status).toBe(409);
+      expect(task(h, t.id).review.feedback).toEqual(["Trace attached: 12 ms"]);
+      await until(() => task(h, t.id).currentRunId !== firstRun, 5000);
+      await untilRun(h, t.id, "running");
+      expect(h.t.c.store.runs.list("task_id = ?", [t.id])).toHaveLength(2);
+    });
+
+    it("stays read-only where the project only plans", async () => {
+      const { h, item, firstRun } = await assessed(evidence, {}, "plan");
+      const held = await untilItem(h, item.id, (i) => i.state === "prepared");
+      expect(held.assessmentDisposition).toBe("verification");
+      const a = await get(h, item.id);
+      expect(a?.replyUnavailable).toMatch(/plan only/);
+      expect(
+        (await revise(h, item.id, { runId: firstRun, decisionId: null, feedback: "x" })).status,
+      ).toBe(409);
+    });
+
+    it("is only a check when the plan is ready: it still asks, and the check goes to the handoff", async () => {
+      const { h, item } = await assessed(
+        reply({ verification: "Run the e2e suite on CI" }, "ready"),
+        { gates: { implement: "auto" } },
+      );
+      const cur = await untilItem(
+        h,
+        item.id,
+        (i) => i.state === "running" && i.stage === "implement",
+      );
+      expect(cur.assessmentDisposition).toBeUndefined();
+      expect(cur.verification).toBe("Run the e2e suite on CI");
+      expect(h.t.c.store.decisions.list()).toHaveLength(0);
+      await until(
+        () => JSON.stringify(h.host.commands).includes("Do not treat it as passed"),
+        5000,
+      );
+      expect(JSON.stringify(h.host.commands)).toContain("Run the e2e suite on CI");
+    });
   });
 });

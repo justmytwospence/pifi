@@ -4,6 +4,7 @@ import {
   type AutomationItemState,
   automationWork,
   type DecisionChoice,
+  type DecisionEvidence,
   type DeliveryCeiling,
   DiffResult,
   deliveryOf,
@@ -50,6 +51,8 @@ export const settledKey = (itemId: string) => `automationSettled:${itemId}`;
 
 /** The requester kind of an item's decision requests. */
 export const ITEM_REQUESTER = "automation_item";
+/** What an assessment's choice request is for: its answer is guidance, never a go-ahead. */
+export const ASSESSMENT_GUIDANCE = "assessment_guidance";
 
 export const DAY_MS = 24 * 3_600_000;
 
@@ -349,7 +352,6 @@ export class ItemCore {
   ): AutomationItem {
     const { store } = this.ctx;
     const a = store.automations.get(item.automationId);
-    const project = store.projects.get(item.projectId);
     const merged = { ...item, ...opts.patch };
     const choices = [
       ...(opts.extra ?? []),
@@ -362,23 +364,7 @@ export class ItemCore {
       },
       { ...STANDARD_CHOICES.skip, label: "Skip" },
     ];
-    const evidence = [
-      { label: "Automation", value: a?.name ?? "", url: a ? `/automations/${a.id}` : null },
-      { label: "Project", value: project?.name ?? "" },
-      ...(merged.branch ? [{ label: "Branch", value: merged.branch }] : []),
-      ...(merged.sessionId
-        ? [{ label: "Session", value: "Open its session", url: `/code/${merged.sessionId}` }]
-        : []),
-      ...(merged.pullRequest
-        ? [
-            {
-              label: "Pull request",
-              value: `#${merged.pullRequest.number}`,
-              url: merged.pullRequest.url,
-            },
-          ]
-        : []),
-    ];
+    const evidence = this.evidenceFor(item, merged);
     return store.tx(() => {
       const d = requireService(this.ctx, "decisions").request({
         requester: { kind: ITEM_REQUESTER, id: item.id },
@@ -396,6 +382,75 @@ export class ItemCore {
         state: "gated",
         decisionId: d.id,
         gateStage: stage,
+        waitReason: null,
+      });
+    });
+  }
+
+  /** What a decision request about an item links to. */
+  private evidenceFor(item: AutomationItem, merged: AutomationItem): DecisionEvidence[] {
+    const { store } = this.ctx;
+    const a = store.automations.get(item.automationId);
+    const project = store.projects.get(item.projectId);
+    return [
+      { label: "Automation", value: a?.name ?? "", url: a ? `/automations/${a.id}` : null },
+      { label: "Project", value: project?.name ?? "" },
+      ...(merged.branch ? [{ label: "Branch", value: merged.branch }] : []),
+      ...(merged.sessionId
+        ? [{ label: "Session", value: "Open its session", url: `/code/${merged.sessionId}` }]
+        : []),
+      ...(merged.pullRequest
+        ? [
+            {
+              label: "Pull request",
+              value: `#${merged.pullRequest.number}`,
+              url: merged.pullRequest.url,
+            },
+          ]
+        : []),
+    ].map((e) => ({ url: null, ...e }));
+  }
+
+  /**
+   * Ask for a choice an assessment left you: the recommended label first, `option_0` onward, each
+   * of kind `custom` (no Continue, Always, Skip or snooze). The item waits, gated before `assess`
+   * on its own task, with its plan reached; the answer is guidance for another assessment, never
+   * a go-ahead (`data.purpose` says so to whoever handles it).
+   */
+  askChoice(
+    item: AutomationItem,
+    opts: {
+      title: string;
+      body: string;
+      /** In display order, the recommended label first. */
+      labels: string[];
+      runId: string;
+      patch?: Partial<AutomationItem>;
+    },
+  ): AutomationItem {
+    const { store } = this.ctx;
+    const merged = { ...item, ...opts.patch };
+    return store.tx(() => {
+      const d = requireService(this.ctx, "decisions").request({
+        requester: { kind: ITEM_REQUESTER, id: item.id },
+        projectId: item.projectId,
+        sessionId: merged.sessionId ?? null,
+        title: opts.title.slice(0, 300),
+        body: opts.body.slice(0, 4000),
+        evidence: this.evidenceFor(item, merged),
+        choices: opts.labels.map((label, i) => ({
+          id: `option_${i}`,
+          kind: "custom" as const,
+          label,
+          description: null,
+        })),
+        data: { purpose: ASSESSMENT_GUIDANCE, runId: opts.runId },
+      });
+      return this.putItem(item, {
+        ...opts.patch,
+        state: "gated",
+        decisionId: d.id,
+        gateStage: "assess",
         waitReason: null,
       });
     });

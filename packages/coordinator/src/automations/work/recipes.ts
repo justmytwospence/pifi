@@ -190,6 +190,7 @@ export const stagedRecipe: Recipe = {
           branch: r.branch,
           base: r.base,
           level: r.level,
+          ...(r.item.verification ? { verification: r.item.verification } : {}),
         }),
         acceptanceCriteria: [],
         priority: r.automation.template.priority,

@@ -12,7 +12,12 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { filtersMatch, startsBatch } from "../automations/service.js";
-import { discardQueued, getBatch, listBatches } from "../automations/work/batches.js";
+import {
+  batchForMember,
+  discardQueued,
+  getBatch,
+  listBatches,
+} from "../automations/work/batches.js";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
 import { getService, requireService } from "../services.js";
@@ -79,6 +84,11 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: CoordinatorC
 
   /** One batch: its plan and where each of its changes is. */
   app.get("/api/automations/batches/:id", async (req) => ({ batch: getBatch(ctx, idOf(req)) }));
+
+  /** The batch an item belongs to (its own, or the one it was grouped from), or null. */
+  app.get("/api/automations/items/:id/batch", async (req) => ({
+    batch: batchForMember(ctx, idOf(req)),
+  }));
 
   /** Forget the unstarted changes of a plan whose automation is off (exactly these). */
   app.post("/api/automations/batches/:id/discard-queued", async (req) => ({

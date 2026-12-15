@@ -9,6 +9,7 @@ import {
   type AutomationWaitCode,
   automationWork,
   type BatchPlanGroup,
+  type BatchSelection,
   type CoordinationPlanning,
   type DecisionRequest,
   deliveryOf,
@@ -46,6 +47,7 @@ import {
 } from "./coordination.js";
 import {
   ACTIVE,
+  ASSESSMENT_GUIDANCE,
   AWAITING,
   DAY_MS,
   errorsKey,
@@ -70,6 +72,7 @@ import { Delivery } from "./delivery.js";
 import { coordinationPrompt, type IssueBody } from "./prompts.js";
 import {
   assessmentText,
+  classifyAssessment,
   formatBrief,
   insideHours,
   openingText,
@@ -81,6 +84,7 @@ import {
 import { Reactions } from "./reactions.js";
 import { RECIPES } from "./recipes.js";
 import { type PollResult, Selecting } from "./selecting.js";
+import { captureSelection, SelectionTrace } from "./selection-trace.js";
 
 export type { ProjectError } from "./core.js";
 export { ITEM_REQUESTER } from "./core.js";
@@ -115,6 +119,9 @@ export function manualStartActive(item: Pick<AutomationItem, "manualStart">, now
  * through a decision request, and reactions answer what happens to standing work with a stage
  * (reactions.ts). See docs/automations.md.
  */
+/** A reviewed plan: its automation, task, run, session and its open (or just answered) request. */
+type ReviewedPlan = NonNullable<ReturnType<AutomationEngine["reviewedPlan"]>>;
+
 export class AutomationEngine {
   private timer: NodeJS.Timeout | null = null;
   private ticking = false;
@@ -552,6 +559,12 @@ export class AutomationEngine {
     const { store } = this.ctx;
     const item = store.automationItems.get(d.requester.id);
     if (!item || item.decisionId !== d.id || item.state !== "gated") return;
+    // A choice an assessment left you is guidance for another assessment, never a go-ahead: it
+    // never reaches the generic gate code below.
+    if ((d.data as { purpose?: unknown } | null | undefined)?.purpose === ASSESSMENT_GUIDANCE) {
+      this.answerAssessmentChoice(item, d);
+      return;
+    }
     const stage = item.gateStage ?? "prompt";
     const { kind, choice } = d.answer;
     // While dispatch is paused nothing starts or is published; the answer is kept for later.
@@ -590,6 +603,52 @@ export class AutomationEngine {
         note: shortError(err).message.slice(0, 500),
       });
     });
+  }
+
+  /**
+   * Your answer to an assessment's choice: its label goes to another assessment of the same plan as
+   * guidance, and nothing is approved. Anything that cannot be sent leaves the plan blocked and
+   * waiting for you, with your answer in its note.
+   */
+  private answerAssessmentChoice(item: AutomationItem, d: DecisionRequest): void {
+    const answer = d.answer!;
+    const data = d.data as { runId?: unknown };
+    const choice = d.choices.find((c) => c.id === answer.choice);
+    const valid =
+      !!choice &&
+      choice.kind === "custom" &&
+      answer.kind === "custom" &&
+      /^option_[0-3]$/.test(choice.id);
+    const fail = (reason: string) => {
+      const cur = this.ctx.store.automationItems.get(item.id);
+      if (!cur || cur.decisionId !== d.id || cur.state !== "gated") return;
+      const kept = valid ? ` Your answer "${choice.label}" is kept.` : "";
+      this.core.putItem(cur, {
+        state: "needs_you",
+        decisionId: null,
+        gateStage: null,
+        waitReason: null,
+        assessmentDisposition: undefined,
+        note: `${reason}${kept} Give your guidance to revise the plan.`.slice(0, 500),
+      });
+    };
+    if (!valid) {
+      fail("That was not one of the choices of this question.");
+      return;
+    }
+    try {
+      this.enqueueRevision(item.id, {
+        feedback: choice.label,
+        answered: d.id,
+        verify: (_item, plan) => {
+          if (typeof data?.runId !== "string" || data.runId !== plan.run.id) {
+            throw new PiFiError("conflict", "The plan changed after this question was asked.");
+          }
+        },
+      });
+    } catch (err) {
+      fail(shortError(err).message);
+    }
   }
 
   /** You said not to do `stage`: the item stays where it is, without it. */
@@ -837,9 +896,13 @@ export class AutomationEngine {
         (i) =>
           i.taskId &&
           store.tasks.get(i.taskId)?.state === "review" &&
+          // A plan waiting for evidence is not waiting for you: it takes no review slot.
+          i.assessmentDisposition !== "verification" &&
           (AWAITING.includes(i.state) ||
             (ACTIVE.includes(i.state) && !holdsSlot(i)) ||
-            (i.state === "gated" && i.gateStage === "implement")),
+            // An approval, or a choice an assessment left you, on a task in Review.
+            (i.state === "gated" &&
+              (i.gateStage === "implement" || i.assessmentDisposition === "choice"))),
       ).length;
       const reserved = coordinated(a)
         ? mine.filter((i) => i.state === "running" && i.stage === "assess").length
@@ -1267,7 +1330,13 @@ export class AutomationEngine {
     seed: AutomationItem,
     /** A retry plans again only these candidates (the ones originally offered). */
     only?: ReadonlySet<string>,
-  ): Promise<{ snapshot: CoordinationPlanning; objective: string } | null> {
+    /** A refresh of a pass already admitted keeps what started it. */
+    prior?: BatchSelection,
+  ): Promise<{
+    /** The grouping to plan; null when a single issue is assessed on its own. */
+    plan: { snapshot: CoordinationPlanning; objective: string } | null;
+    selection: BatchSelection;
+  }> {
     const all = takeTurns(
       this.ctx.store.automationItems.list("automation_id = ? AND project_id = ?", [
         a.id,
@@ -1294,13 +1363,28 @@ export class AutomationEngine {
           (!batchOnly || manualStartActive(i, now)),
       ),
     ].slice(0, 20);
+    // Why eligible queued work is not in this page, for the record of what was selected.
+    const trace = new SelectionTrace();
+    const inPool = new Set(pool.map((i) => i.id));
+    for (const i of all) {
+      if (i.id === seed.id || inPool.has(i.id) || !eligible(i)) continue;
+      const why =
+        batchOnly && !manualStartActive(i, now)
+          ? "snapshot"
+          : (approved && !approved.has(i.id)) || (only && !only.has(i.id))
+            ? "approved"
+            : "page";
+      for (const r of issueRefs(i)) trace.scope.set(r.nodeId, why);
+    }
     const refs = pool.flatMap(issueRefs);
     const selected = await this.selecting.freshCandidates(
       a,
       project,
       refs,
       seed.taskId ? seed : undefined,
+      trace,
     );
+    const included: AutomationItem[] = [];
     const candidates: { issue: IssueRef; body: IssueBody; snap: CandidateSnapshot }[] = [];
     for (const item of pool) {
       const direct = selected.find((c) => c.key === item.key);
@@ -1318,24 +1402,45 @@ export class AutomationEngine {
             "conflict",
             "The first issue is no longer eligible for coordinated planning",
           );
+        if (direct && this.hasOtherClaim(item))
+          for (const r of issueRefs(item)) trace.exists.add(r.nodeId);
         continue;
       }
       const ref = issueRefs(item)[0]!;
       const body = (await this.core.bodies(item, project))?.get(ref.nodeId);
       if (!body) throw new PiFiError("conflict", "An issue description could not be read");
       candidates.push({ issue: ref, body, snap: snapshot(item, body) });
+      included.push(item);
     }
-    if (candidates.length < 2) return null;
+    // The record is of the final verified pool: what is offered, and why the rest is not.
+    const selection = captureSelection(
+      this.ctx,
+      a,
+      project,
+      seed,
+      trace,
+      included.flatMap(issueRefs),
+      now,
+      prior,
+    );
+    if (candidates.length < 2) return { plan: null, selection };
     const context = all
       .flatMap((i) => issueRefs(i))
       .filter((i) => !candidates.some((c) => c.issue.nodeId === i.nodeId));
     return {
-      snapshot: { phase: "planning", refreshed: false, candidates: candidates.map((c) => c.snap) },
-      objective: coordinationPrompt(
-        candidates,
-        context,
-        this.core.recipeContext(a, project, seed, new Map()).rendered.objective,
-      ),
+      plan: {
+        snapshot: {
+          phase: "planning",
+          refreshed: false,
+          candidates: candidates.map((c) => c.snap),
+        },
+        objective: coordinationPrompt(
+          candidates,
+          context,
+          this.core.recipeContext(a, project, seed, new Map()).rendered.objective,
+        ),
+      },
+      selection,
     };
   }
 
@@ -1426,28 +1531,33 @@ export class AutomationEngine {
           project,
           seed,
           new Set(planning.candidates.map((c) => c.id)),
+          seed.selection,
         );
         const fresh = read();
         if (!fresh || JSON.stringify(fresh.planning) !== JSON.stringify(planning)) return;
         const recipe = RECIPES.get("staged")!;
-        const singleBodies = retry ? null : await this.core.bodies(seed, project);
+        const replan = retry.plan;
+        const singleBodies = replan ? null : await this.core.bodies(seed, project);
         if (!read()) return;
         const singleton =
-          !retry && singleBodies
+          !replan && singleBodies
             ? recipe.start(this.core.recipeContext(a, project, seed, singleBodies))
             : null;
-        if (!retry && (!singleton || "hold" in singleton))
+        if (!replan && (!singleton || "hold" in singleton))
           throw new Error("The issue could not be assessed");
         store.tx(() => {
           this.core.putItem(seed, {
-            coordination: retry ? { ...retry.snapshot, refreshed: true } : null,
+            coordination: replan ? { ...replan.snapshot, refreshed: true } : null,
+            // Evidence for the final verified pool only. A run without a record keeps none:
+            // its trigger is not known now.
+            ...(seed.selection ? { selection: retry.selection } : {}),
           });
-          if (retry) {
+          if (replan) {
             this.core.readyTask(
               fresh.task,
               {
-                title: planTitle(retry.snapshot.candidates.length, project),
-                objective: retry.objective,
+                title: planTitle(replan.snapshot.candidates.length, project),
+                objective: replan.objective,
                 acceptanceCriteria: [],
                 priority: fresh.task.priority,
                 stage: "assess",
@@ -1654,7 +1764,7 @@ export class AutomationEngine {
 
     const first: ItemStage = w.recipe.kind === "staged" ? "assess" : "prompt";
     // A go-ahead you already gave (kept as the passed gate) is not asked for again.
-    let planning: Awaited<ReturnType<AutomationEngine["prepareCoordination"]>> = null;
+    let planning: Awaited<ReturnType<AutomationEngine["prepareCoordination"]>> | null = null;
     if (
       first === "assess" &&
       coordinated(a) &&
@@ -1695,12 +1805,12 @@ export class AutomationEngine {
     )
       return;
     const members =
-      planning?.snapshot.candidates.map((c) => `#${c.number}`) ??
+      planning?.plan?.snapshot.candidates.map((c) => `#${c.number}`) ??
       issueRefs(item).map((r) => `#${r.number}`);
     if (item.gateStage !== first && core.gated(a, first)) {
       core.ask(item, first, {
         body: `${a.name} would start this in ${project.name}, on a new branch ${branch}.${members.length > 1 ? ` Issues: ${members.join(", ")}.` : ""}`,
-        ...(planning ? { patch: { coordination: planning.snapshot } } : {}),
+        ...(planning?.plan ? { patch: { coordination: planning.plan.snapshot } } : {}),
       });
       return;
     }
@@ -1712,13 +1822,14 @@ export class AutomationEngine {
       hostId,
       parent,
       coordination:
-        planning?.snapshot ?? (item.coordination?.phase === "grouped" ? item.coordination : null),
+        planning?.plan?.snapshot ??
+        (item.coordination?.phase === "grouped" ? item.coordination : null),
     };
     const spec = recipe.start(core.recipeContext(a, project, planned, bodies));
     if ("hold" in spec) return void hold(spec.hold.code, spec.hold.message);
-    if (planning) {
-      spec.objective = planning.objective;
-      spec.title = planTitle(planning.snapshot.candidates.length, project);
+    if (planning?.plan) {
+      spec.objective = planning.plan.objective;
+      spec.title = planTitle(planning.plan.snapshot.candidates.length, project);
     }
 
     store.tx(() => {
@@ -1751,6 +1862,9 @@ export class AutomationEngine {
         state: "running",
         stage: spec.stage,
         coordination: planned.coordination,
+        // Why these issues were selected, kept with the task that creates the run: written
+        // here, before the batch start's grant is cleared, and not again once it is grouped.
+        ...(planning ? { selection: planning.selection } : {}),
         level,
         hostId,
         branch,
@@ -1864,25 +1978,34 @@ export class AutomationEngine {
     const reply = task.sessionId
       ? (this.ctx.store.sessions.get(task.sessionId)?.lastAssistantText ?? null)
       : null;
-    const brief = parseBrief(reply);
+    // A plan that waits for evidence asks nothing of you: it raises no request.
+    if (item.assessmentDisposition === "verification") return null;
+    const a = this.ctx.store.automations.get(item.automationId);
+    const { brief, outcome } = classifyAssessment(reply, !!a && coordinated(a));
     return {
-      summary:
-        brief && (brief.blockers || parseOutcome(reply) === "plan")
-          ? formatBrief(brief)
-          : task.title,
+      summary: brief && (brief.blockers || outcome === "plan") ? formatBrief(brief) : task.title,
     };
   }
 
   // ---- assessments: what a plan says, and your answer to it -------------------------------
 
-  /** The assess item's task, run and session when the plan it reviewed still waits for you. */
-  private reviewedPlan(item: AutomationItem) {
+  /**
+   * The assess item's task, run and session when the plan it reviewed still waits for you. A plan
+   * behind a request waits only while the request is open, except for the one decision `answered`
+   * names: delivering its answer is the one step that may follow it.
+   */
+  private reviewedPlan(item: AutomationItem, answered?: string) {
     const { store } = this.ctx;
     if (item.stage !== "assess" || !item.taskId || !item.sessionId || item.blocked) return null;
     if (item.coordination?.phase === "planning") return null;
     const waiting =
       item.state === "needs_you" ||
       (item.state === "gated" && item.gateStage === "implement" && !!item.decisionId) ||
+      // A choice the plan left you: blocked, and asked for as a request.
+      (item.state === "gated" &&
+        item.gateStage === "assess" &&
+        item.assessmentDisposition === "choice" &&
+        !!item.decisionId) ||
       (item.state === "prepared" && item.reached === "plan");
     if (!waiting) return null;
     const a = store.automations.get(item.automationId);
@@ -1908,7 +2031,13 @@ export class AutomationEngine {
     const session = store.sessions.get(item.sessionId);
     if (!session) return null;
     const decision = item.decisionId ? store.decisions.get(item.decisionId) : undefined;
-    if (item.state === "gated" && decision?.state !== "open") return null;
+    if (
+      item.state === "gated" &&
+      decision?.state !== "open" &&
+      !(decision?.state === "answered" && decision.id === answered)
+    ) {
+      return null;
+    }
     return { a, task, run, session, decision };
   }
 
@@ -1944,7 +2073,12 @@ export class AutomationEngine {
     const { store } = this.ctx;
     const { a, task, session } = plan;
     const no = (block: string) => ({ block, busy: false });
-    if (item.state === "prepared") {
+    // A plan waiting for evidence is revised where the project lets it implement; where it is a
+    // plan only, it stays one.
+    const planOnly =
+      item.state === "prepared" &&
+      (item.assessmentDisposition !== "verification" || this.core.allowedLevel(item) === "plan");
+    if (planOnly) {
       return no(
         "This is a plan only: the project does not allow implementing it. Open its session to continue.",
       );
@@ -1994,7 +2128,11 @@ export class AutomationEngine {
       sessionId: plan.session.id,
       decisionId: item.state === "gated" ? item.decisionId : null,
       status:
-        item.state === "needs_you" ? "blocked" : item.state === "gated" ? "approval" : "prepared",
+        item.state === "needs_you" || item.assessmentDisposition === "choice"
+          ? "blocked"
+          : item.state === "gated"
+            ? "approval"
+            : "prepared",
       brief: parseBrief(reply),
       plan: assessmentText(reply),
       replyUnavailable: this.replyBlock(item, plan).block,
@@ -2008,9 +2146,44 @@ export class AutomationEngine {
    * it when one is free.
    */
   reviseAssessment(id: string, body: ReviseAssessment): AutomationItem {
+    return this.enqueueRevision(id, {
+      feedback: body.feedback.trim(),
+      verify: (item, plan) => {
+        if (body.runId !== plan.run.id) {
+          throw new PiFiError(
+            "conflict",
+            "This plan was updated since you opened it. Refresh to read the new one.",
+          );
+        }
+        if (body.decisionId !== (item.state === "gated" ? item.decisionId : null)) {
+          throw new PiFiError(
+            "conflict",
+            "Its approval changed since you opened it. Refresh and try again.",
+          );
+        }
+      },
+    });
+  }
+
+  /**
+   * The one way guidance reaches a reviewed plan, whether typed or chosen: in one transaction it
+   * checks the plan still waits for it (`verify` adds what the caller knows about what it saw),
+   * that the session, host and limits allow it, and puts the same task and session to assess
+   * again, queued when every slot is taken. The old approval or question is withdrawn, a stale
+   * disposition is cleared, and a revised plan always asks again (`revisionRequested`).
+   */
+  private enqueueRevision(
+    id: string,
+    opts: {
+      feedback: string;
+      /** The decision whose answer this delivers: the only one that may already be answered. */
+      answered?: string;
+      verify: (item: AutomationItem, plan: ReviewedPlan) => void;
+    },
+  ): AutomationItem {
     const { store } = this.ctx;
     const stale = (message: string) => new PiFiError("conflict", message);
-    const revised = store.tx(() => {
+    return store.tx(() => {
       const item = store.automationItems.require(id);
       if (
         item.revisionRequested &&
@@ -2018,19 +2191,13 @@ export class AutomationEngine {
       ) {
         throw stale("Your guidance was already sent. The plan is being revised.");
       }
-      const plan = this.reviewedPlan(item);
+      const plan = this.reviewedPlan(item, opts.answered);
       if (!plan) {
         throw stale("This plan is no longer waiting for your answer. Refresh to see where it is.");
       }
-      if (body.runId !== plan.run.id) {
-        throw stale("This plan was updated since you opened it. Refresh to read the new one.");
-      }
-      if (body.decisionId !== (item.state === "gated" ? item.decisionId : null)) {
-        throw stale("Its approval changed since you opened it. Refresh and try again.");
-      }
+      opts.verify(item, plan);
       const { block, busy } = this.replyBlock(item, plan);
       if (block) throw stale(block);
-      const feedback = body.feedback.trim();
       this.core.putItem(item, {
         state: busy ? "queued" : "running",
         stage: "assess",
@@ -2042,12 +2209,14 @@ export class AutomationEngine {
         blocked: null,
         resumeState: null,
         revisionRequested: true,
+        assessmentDisposition: undefined,
+        verification: undefined,
       });
       putTaskState(this.ctx, plan.task, "ready", {
         blocked: null,
         hiddenFromBoard: false,
         review: {
-          feedback: [...plan.task.review.feedback, feedback],
+          feedback: [...plan.task.review.feedback, opts.feedback],
           changesRequested: false,
         },
         policy: {
@@ -2061,7 +2230,6 @@ export class AutomationEngine {
       );
       return store.automationItems.require(id);
     });
-    return revised;
   }
 
   private onReview(item: AutomationItem, task: Task): void {
@@ -2097,13 +2265,61 @@ export class AutomationEngine {
     if (item.revisionRequested !== undefined) core.putItem(item, { revisionRequested: undefined });
     const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
     const reply = session?.lastAssistantText ?? null;
-    const brief = stage === "assess" ? parseBrief(reply) : null;
-    const outcome =
-      brief?.blockers ||
-      (stage === "assess" && coordinated(a) && !brief && parseOutcome(reply) === "ready")
-        ? "plan"
-        : parseOutcome(reply);
+    const assessed = stage === "assess" ? classifyAssessment(reply, coordinated(a)) : null;
+    const brief = assessed?.brief ?? null;
+    const outcome = assessed ? assessed.outcome : parseOutcome(reply);
     const summary = brief ? formatBrief(brief) : null;
+    // What an earlier assessment left (a choice, a check) is replaced by what this one says.
+    const verification = brief?.verification || undefined;
+    if (
+      stage === "assess" &&
+      (item.assessmentDisposition !== undefined || item.verification !== verification)
+    ) {
+      core.putItem(item, { assessmentDisposition: undefined, verification });
+    }
+    const assessedItem = stage === "assess" ? { ...item, verification } : item;
+    if (assessed?.kind === "verification" && brief) {
+      // Nothing safe can start before the evidence exists: the plan holds, asking nothing of you.
+      core.putItem(item, {
+        state: "prepared",
+        reached: "plan",
+        assessmentDisposition: "verification",
+        verification,
+        waitReason: null,
+        note: `Waiting for evidence: ${verification}`.slice(0, 500),
+      });
+      return;
+    }
+    if (assessed?.kind === "choice" && assessed.question && run) {
+      const q = assessed.question;
+      const decisions = getService(this.ctx, "decisions");
+      // Where the project lets it implement, the choice is a real request; a plan only stays one.
+      if (decisions && core.allowedLevel(item) !== "plan") {
+        const labels = [
+          q.choices[q.recommended]!,
+          ...q.choices.filter((_, i) => i !== q.recommended),
+        ];
+        core.askChoice(item, {
+          title: q.text,
+          body: [
+            `Recommended: ${labels[0]}`,
+            brief?.recommendation ?? "",
+            "Choosing an option asks for a revised plan that follows it. It does not approve coding.",
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+          labels,
+          runId: run.id,
+          patch: {
+            reached: "plan",
+            assessmentDisposition: "choice",
+            verification,
+            note: summary?.slice(0, 500) ?? null,
+          },
+        });
+        return;
+      }
+    }
     if (stage === "fix") {
       // Delivery publishes the fix, or puts the branch back when it cannot.
       core.putItem(item, { state: "delivering" });
@@ -2112,7 +2328,7 @@ export class AutomationEngine {
     }
     const recipe = RECIPES.get(automationWork(a).recipe.kind);
     const step = recipe?.onReview(
-      core.recipeContext(a, project, item, new Map()),
+      core.recipeContext(a, project, assessedItem, new Map()),
       stage,
       outcome,
     ) ?? { kind: "deliver" as const };

@@ -11,6 +11,7 @@ import {
   AutomationRecipe,
   automationWork,
   BatchPlan,
+  BatchSelection,
   DELIVERY_CEILINGS,
   DecisionRequest,
   DiscardQueuedBatch,
@@ -393,6 +394,143 @@ describe("batches", () => {
     expect(parsed.groups[0]!.item).toMatchObject({ id: "wki_1", aliases: [] });
     // A summary carries no plan or live items.
     expect(AutomationBatchSummary.parse(batch)).toEqual(summary);
+  });
+
+  describe("selection", () => {
+    const selection = {
+      at: "2026-12-15T09:34:00.000Z",
+      trigger: "manual" as const,
+      occurrenceId: "occ_1",
+      requestedAt: "2026-12-15T09:33:58.000Z",
+      automationName: "Issues",
+      projectName: "app",
+      rules: {
+        assigned: true,
+        statuses: ["Todo"],
+        labels: ["analytics"],
+        skipLabels: ["wip"],
+        since: "all" as const,
+      },
+      matchedCount: 14,
+      included: [{ nodeId: "I_1", number: 1, matchedBy: ["Assigned to you", "Status: Todo"] }],
+      excluded: [
+        {
+          number: 2,
+          reason: "Tried recently; the next attempt waits",
+          until: "2026-12-16T00:00:00.000Z",
+        },
+        { number: 3, reason: "Not included in this planning pass" },
+      ],
+      excludedCount: 13,
+      complete: true,
+      maxAwaitingReview: 6,
+      maxConcurrent: null,
+    };
+    const summary = {
+      id: "wki_1",
+      automationId: "aut_1",
+      projectId: "prj_1",
+      automationName: "Issues",
+      projectName: "app",
+      startedAt: "2026-12-15T09:34:00.000Z",
+      updatedAt: "2026-12-15T10:00:00.000Z",
+      phase: "active",
+      issueCount: 1,
+      changeCount: 1,
+      assessedCount: 0,
+      queuedCount: 0,
+      runningCount: 1,
+      sessionCount: 1,
+      workspaceCount: 1,
+      memberIds: ["wki_1"],
+      taskIds: [],
+      sessionIds: [],
+      decisionIds: [],
+    };
+
+    it("round trips with its exact totals, and a watch trigger needs no occurrence", () => {
+      expect(BatchSelection.parse(selection)).toEqual(selection);
+      const { occurrenceId: _o, requestedAt: _r, ...watched } = selection;
+      expect(BatchSelection.parse({ ...watched, trigger: "watch" })).toEqual({
+        ...watched,
+        trigger: "watch",
+      });
+      // 14 matched in all, only 50 exclusions listed: the totals stay exact.
+      expect(
+        BatchSelection.parse({ ...selection, matchedCount: 400, excludedCount: 399 }),
+      ).toMatchObject({
+        excludedCount: 399,
+      });
+    });
+
+    it("bounds what it lists and refuses unknown triggers", () => {
+      const entry = (n: number) => ({ number: n, reason: "r" });
+      const inc = (n: number) => ({ nodeId: `I_${n}`, number: n, matchedBy: [] });
+      expect(
+        BatchSelection.safeParse({
+          ...selection,
+          excluded: Array.from({ length: 50 }, (_, n) => entry(n + 1)),
+        }).success,
+      ).toBe(true);
+      expect(
+        BatchSelection.safeParse({
+          ...selection,
+          excluded: Array.from({ length: 51 }, (_, n) => entry(n + 1)),
+        }).success,
+      ).toBe(false);
+      expect(
+        BatchSelection.safeParse({
+          ...selection,
+          included: Array.from({ length: 21 }, (_, n) => inc(n + 1)),
+        }).success,
+      ).toBe(false);
+      expect(BatchSelection.safeParse({ ...selection, trigger: "cron" }).success).toBe(false);
+      expect(
+        BatchSelection.safeParse({
+          ...selection,
+          excluded: [{ number: 2, reason: "x".repeat(201) }],
+        }).success,
+      ).toBe(false);
+      expect(BatchSelection.safeParse({ ...selection, matchedCount: -1 }).success).toBe(false);
+    });
+
+    it("is optional on a seed item and on batch detail, and old data still parses", () => {
+      const stored = AutomationItem.parse({ ...item, selection });
+      expect(stored.selection).toEqual(selection);
+      expect(AutomationItem.parse(item).selection).toBeUndefined();
+      const batch = {
+        ...summary,
+        summary: "",
+        groups: [{ ...plan.groups[0]!, item: null, workspaceId: null, assessed: false }],
+      };
+      // Legacy detail: no selection, only the history of earlier attempts.
+      const legacy = AutomationBatch.parse({
+        ...batch,
+        priorCooldowns: [{ number: 7, until: "2026-12-16T00:00:00.000Z" }],
+      });
+      expect(legacy.selection).toBeUndefined();
+      expect(legacy.priorCooldowns).toEqual([{ number: 7, until: "2026-12-16T00:00:00.000Z" }]);
+      expect(AutomationBatch.parse(batch).priorCooldowns).toBeUndefined();
+      expect(
+        AutomationBatch.safeParse({
+          ...batch,
+          priorCooldowns: [{ number: 0, until: "2026-12-16T00:00:00.000Z" }],
+        }).success,
+      ).toBe(false);
+      expect(AutomationBatch.parse({ ...batch, selection }).selection).toEqual(selection);
+    });
+
+    it("a summary says only what started it, never the selection", () => {
+      expect(AutomationBatchSummary.parse({ ...summary, startKind: "watch" }).startKind).toBe(
+        "watch",
+      );
+      expect(AutomationBatchSummary.parse(summary).startKind).toBeUndefined();
+      expect(AutomationBatchSummary.safeParse({ ...summary, startKind: "cron" }).success).toBe(
+        false,
+      );
+      const parsed = AutomationBatchSummary.parse({ ...summary, selection, startKind: "manual" });
+      expect(parsed).not.toHaveProperty("selection");
+    });
   });
 
   it("discards only a short list of named changes", () => {

@@ -544,6 +544,19 @@ export const AssessmentBrief = z.object({
   defaults: z.string(),
   blockers: z.string(),
   followUp: z.string(),
+  /** The path the agent recommends, in plain words. */
+  recommendation: z.string().max(240).optional(),
+  /** Checks still to run (before merging, or evidence needed before any safe work). */
+  verification: z.string().max(240).optional(),
+  /** The one choice that needs your judgment, with the agent's recommended answer. */
+  question: z
+    .object({
+      text: z.string().min(1).max(200),
+      choices: z.array(z.string().min(1).max(60)).min(2).max(4),
+      recommended: z.number().int().min(0).max(3),
+    })
+    .nullable()
+    .optional(),
 });
 export type AssessmentBrief = z.infer<typeof AssessmentBrief>;
 
@@ -572,6 +585,57 @@ export const ReviseAssessment = z
   })
   .strict();
 export type ReviseAssessment = z.infer<typeof ReviseAssessment>;
+
+/** What an assessment left you: a choice to make, or evidence it waits for. */
+export const AssessmentDisposition = z.enum(["choice", "verification"]);
+export type AssessmentDisposition = z.infer<typeof AssessmentDisposition>;
+
+/**
+ * Why a planning pass took the issues it took: what started it, the source's rules then, which
+ * issues matched and why the others did not go in. Recorded once, when the pass is admitted.
+ */
+export const BatchSelection = z.object({
+  at: Iso,
+  trigger: z.enum(["manual", "watch"]),
+  occurrenceId: Id.optional(),
+  requestedAt: Iso.optional(),
+  automationName: z.string().max(200),
+  projectName: z.string().max(200),
+  rules: z.object({
+    assigned: z.boolean(),
+    statuses: z.array(z.string().max(200)).max(10),
+    labels: z.array(z.string().max(200)).max(20),
+    skipLabels: z.array(z.string().max(200)).max(20),
+    since: SourceSince,
+  }),
+  /** Distinct open issues the source matched in what was scanned. */
+  matchedCount: z.number().int().min(0),
+  included: z
+    .array(
+      z.object({
+        nodeId: Id,
+        number: z.number().int().positive(),
+        matchedBy: z.array(z.string().max(200)).max(10),
+      }),
+    )
+    .max(20),
+  excluded: z
+    .array(
+      z.object({
+        number: z.number().int().positive(),
+        reason: z.string().max(200),
+        until: Iso.optional(),
+      }),
+    )
+    .max(50),
+  /** All exclusions, also those past the 50 listed. */
+  excludedCount: z.number().int().min(0),
+  /** False when the scan stopped before reading every matching issue. */
+  complete: z.boolean(),
+  maxAwaitingReview: z.number().int().nullable(),
+  maxConcurrent: z.number().int().nullable(),
+});
+export type BatchSelection = z.infer<typeof BatchSelection>;
 
 /** A manual start of the queue lets what was queued then start outside the allowed hours, for a while. */
 export const ManualStart = z.object({ occurrenceId: Id, until: Iso });
@@ -644,6 +708,12 @@ export const AutomationItem = z.object({
   batchPlan: BatchPlan.optional(),
   /** On a coordination seed: its unstarted changes were discarded at this time. */
   batchDiscardedAt: Iso.optional(),
+  /** On a coordination seed (or lone coordinated item): why its issues were selected. */
+  selection: BatchSelection.optional(),
+  /** What its assessment left you, when it is not an ordinary plan. */
+  assessmentDisposition: AssessmentDisposition.optional(),
+  /** The evidence an assessment waits for (with disposition `verification`). */
+  verification: z.string().max(240).optional(),
   /** Set by Run now on a coordinated automation: this item may start outside the allowed hours until `until`. */
   manualStart: ManualStart.nullable().optional(),
   /** A revised assessment is running after you replied; its result is never delivered directly. */
@@ -768,6 +838,8 @@ export const AutomationBatchSummary = z.object({
   taskIds: z.array(Id),
   sessionIds: z.array(Id),
   decisionIds: z.array(Id),
+  /** What started it, when recorded. */
+  startKind: z.enum(["manual", "watch"]).optional(),
 });
 export type AutomationBatchSummary = z.infer<typeof AutomationBatchSummary>;
 
@@ -783,6 +855,16 @@ export type AutomationBatchGroup = z.infer<typeof AutomationBatchGroup>;
 export const AutomationBatch = AutomationBatchSummary.extend({
   summary: z.string(),
   groups: z.array(AutomationBatchGroup),
+  /** Why these issues, when recorded (runs before it was recorded have none). */
+  selection: BatchSelection.optional(),
+  /**
+   * Runs without a recorded selection: earlier attempts of this automation in the project still
+   * inside their retry gap when this run started. History, not proof they matched the source then.
+   */
+  priorCooldowns: z
+    .array(z.object({ number: z.number().int().positive(), until: Iso }))
+    .max(50)
+    .optional(),
 });
 export type AutomationBatch = z.infer<typeof AutomationBatch>;
 

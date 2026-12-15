@@ -4,6 +4,7 @@ import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
 import { baselineKey, ItemCore } from "../src/automations/work/core.js";
 import { Selecting } from "../src/automations/work/selecting.js";
+import { captureSelection, SelectionTrace } from "../src/automations/work/selection-trace.js";
 import { requireService } from "../src/index.js";
 import { putTaskState, saveRun } from "../src/tasks/common.js";
 import { until } from "./helpers.js";
@@ -52,6 +53,8 @@ interface World {
   head: string;
   /** While set, reading the issues waits for it. */
   gate: Promise<void> | null;
+  /** While set, every page has another after it. */
+  endless: boolean;
 }
 
 async function setup(opts: { checks?: string[] } = {}) {
@@ -68,6 +71,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     retargets: [],
     head: HEAD,
     gate: null,
+    endless: false,
   };
   let prs = 40;
   const provider = new FakeRepositoryProvider(
@@ -76,7 +80,7 @@ async function setup(opts: { checks?: string[] } = {}) {
     "pifi-fixture",
     {
       repoIssuesPage: () => {
-        const page = () => ({ items: world.issues, nextCursor: null });
+        const page = () => ({ items: world.issues, nextCursor: world.endless ? "more" : null });
         return world.gate ? world.gate.then(page) : page();
       },
       describeIssue: (_c, input) => ({
@@ -280,6 +284,271 @@ describe("selecting: coordinated pages", () => {
     expect(fresh.find((c) => c.key === "issue:I_21")).toMatchObject({ hold: null });
     expect(fresh.find((c) => c.key === "issue:I_25")).toMatchObject({ hold: { code: "exists" } });
     expect(fresh.find((c) => c.key === "issue:I_1")).toMatchObject({ deferred: true });
+  });
+});
+
+describe("selecting: what a planning pass records", () => {
+  const ME = "pifi-fixture";
+  const mine = (n: number, over: Partial<SyncedIssue> = {}) =>
+    issue(n, { assignees: [ME], status: null, ...over });
+  const assigned = { sources: [{ kind: "issues", since: "all", assigned: true }] };
+
+  /** What the engine does around a fresh read of a page, up to the record itself. */
+  async function record(
+    h: Harness,
+    automationId: string,
+    page: number[],
+    offered: number[],
+    seedNumber = offered[0]!,
+  ) {
+    const { store } = h.t.c;
+    const a = store.automations.require(automationId);
+    const project = store.projects.require(h.project.id);
+    const refs = (ns: number[]) =>
+      ns.map((n) => {
+        const i = byNumber(h, automationId, n);
+        if (i?.subject.kind !== "issue") throw new Error(`No item for #${n}`);
+        return i.subject;
+      });
+    const trace = new SelectionTrace();
+    const selecting = new Selecting(new ItemCore(h.t.c.ctx));
+    const seed = byNumber(h, automationId, seedNumber)!;
+    await selecting.freshCandidates(a, project, refs(page), undefined, trace);
+    const selection = captureSelection(
+      h.t.c.ctx,
+      a,
+      project,
+      seed,
+      trace,
+      refs(offered),
+      store.now(),
+    );
+    return { selection, trace };
+  }
+
+  it("keeps 14 matched, 8 included and 6 cooling down, each once", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    // Fourteen are assigned; two others are not, and one of them is not even open to you.
+    world.issues = [...Array.from({ length: 14 }, (_, i) => mine(i + 1)), issue(15), issue(16)];
+    const a = await automation(h, {
+      ...assigned,
+      limits: { maxAwaitingReview: 6 },
+      recipe: { kind: "staged", coordinate: true },
+    });
+    await engine(h).tick();
+    const { store } = h.t.c;
+    // Six tried an hour or two ago, and did not land.
+    const endedAt = new Date(store.now().getTime() - 2 * 3_600_000).toISOString();
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      store.automationItems.upsert({ ...byNumber(h, a.id, n)!, state: "rejected", endedAt });
+    }
+    const { selection, trace } = await record(
+      h,
+      a.id,
+      [7, 8, 9, 10, 11, 12, 13, 14],
+      [7, 8, 9, 10, 11, 12, 13, 14],
+    );
+    expect(trace.complete).toBe(true);
+    expect(selection).toMatchObject({
+      trigger: "watch",
+      automationName: "Issues",
+      matchedCount: 14,
+      excludedCount: 6,
+      complete: true,
+      maxAwaitingReview: 6,
+      maxConcurrent: null,
+      rules: { assigned: true, statuses: [], labels: [], skipLabels: [], since: "all" },
+    });
+    expect(selection.included.map((i) => i.number)).toEqual([7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(selection.included.every((i) => i.matchedBy.join() === "Assigned to you")).toBe(true);
+    const until = new Date(Date.parse(endedAt) + 20 * 3_600_000).toISOString();
+    expect(selection.excluded).toEqual(
+      [1, 2, 3, 4, 5, 6].map((number) => ({
+        number,
+        reason: "Tried recently; the next attempt waits",
+        until,
+      })),
+    );
+    // Nothing of the issues themselves is kept.
+    expect(JSON.stringify(selection)).not.toContain("Do the thing");
+  });
+
+  it("gives the first evidenced reason for each issue left out, and never for a queued member", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.bodies[3] = "**Branch:** `feature/x`\nBody";
+    world.issues = [
+      mine(1),
+      mine(2, { branches: ["other-work"] }),
+      mine(3),
+      mine(4, { labels: ["wip"] }),
+      mine(5),
+      mine(6),
+      mine(7),
+      mine(8),
+      mine(9, {
+        pullRequest: {
+          number: 90,
+          url: "https://github.com/me/app/pull/90",
+          state: "OPEN",
+          headRefName: "pr-90",
+        },
+      }),
+      issue(10),
+      mine(11),
+    ];
+    world.mine = [
+      {
+        number: 200,
+        url: "https://github.com/me/app/pull/200",
+        title: "Unrelated",
+        isDraft: false,
+        headRefName: "unrelated",
+        baseRefName: "main",
+        headRefOid: sha("d"),
+        closes: [],
+      } as unknown as OpenPullRequest,
+    ];
+    const a = await automation(h, {
+      sources: [
+        { kind: "issues", since: "all", assigned: true, skipLabels: ["wip"] },
+        { kind: "branches" },
+      ],
+      recipe: { kind: "staged", coordinate: true },
+    });
+    await engine(h).tick();
+    const { store } = h.t.c;
+    const at = (hours: number) => new Date(store.now().getTime() - hours * 3_600_000).toISOString();
+    store.automationItems.upsert({
+      ...byNumber(h, a.id, 5)!,
+      state: "held",
+      hold: { code: "skipped", message: "Skipped at its start" },
+    });
+    store.automationItems.upsert({ ...byNumber(h, a.id, 6)!, state: "rejected", endedAt: at(2) });
+    store.automationItems.upsert({ ...byNumber(h, a.id, 8)!, state: "merged", endedAt: at(72) });
+    const ok = world.bodies;
+    world.bodies = new Proxy(ok, {
+      get(t, p) {
+        if (p === "7") throw new Error("GitHub 502");
+        return Reflect.get(t, p);
+      },
+    });
+    const { selection } = await record(h, a.id, [1, 3, 4, 5, 6, 7, 8, 11], [1, 11]);
+    const reasons = Object.fromEntries(selection.excluded.map((e) => [e.number, e.reason]));
+    // #2 and #9 are known only from their work, which was seen before any shortcut.
+    expect(reasons).toEqual({
+      2: "Work on it already exists elsewhere",
+      3: "Declares its own branch or stack",
+      4: "Has the label wip",
+      5: "Skipped at its start",
+      6: "Tried recently; the next attempt waits",
+      7: "Its description could not be read",
+      8: "Finished, or needed no change, before",
+      9: "Work on it already exists elsewhere",
+    });
+    // #11 is queued without a session and is in the plan: not an exclusion. #10 never matched.
+    expect(selection.included.map((i) => i.number)).toEqual([1, 11]);
+    expect(selection.excluded.map((e) => e.number)).not.toContain(11);
+    expect(selection.matchedCount).toBe(10);
+    expect(selection.excludedCount).toBe(8);
+    expect(selection.excluded.find((e) => e.number === 6)?.until).toBeTruthy();
+  });
+
+  it("explains matches by status and labels, and lists labels that narrowed it", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [
+      issue(1, { labels: ["Analytics", "other"] }),
+      issue(2, { labels: ["analytics"], assignees: [ME] }),
+      issue(3, { labels: [] }),
+    ];
+    const a = await automation(h, {
+      sources: [{ kind: "issues", since: "all", statuses: ["Todo"], labels: ["analytics"] }],
+      recipe: { kind: "staged", coordinate: true },
+    });
+    await engine(h).tick();
+    const { selection } = await record(h, a.id, [1, 2], [1, 2]);
+    expect(selection.included).toEqual([
+      expect.objectContaining({ number: 1, matchedBy: ["Status: Todo", "Label: analytics"] }),
+      expect.objectContaining({ number: 2, matchedBy: ["Status: Todo", "Label: analytics"] }),
+    ]);
+    // #3 lacks the label: it never matched, so it is neither included nor excluded.
+    expect(selection.matchedCount).toBe(2);
+    expect(selection.excludedCount).toBe(0);
+    expect(selection.rules).toMatchObject({ statuses: ["Todo"], labels: ["analytics"] });
+  });
+
+  it("bounds the excluded list but keeps the exact totals", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = Array.from({ length: 21 }, (_, i) => mine(i + 1));
+    const a = await automation(h, { ...assigned, recipe: { kind: "staged", coordinate: true } });
+    await engine(h).tick();
+    const { store } = h.t.c;
+    // Past one poll's 20 queued: pad the totals with matched issues that were never queued.
+    const trace = new SelectionTrace();
+    const seed = byNumber(h, a.id, 1)!;
+    for (let n = 100; n < 175; n++)
+      trace.match({ itemId: `I_${n}`, number: n }, ["Assigned to you"]);
+    trace.match({ itemId: "I_1", number: 1 }, ["Assigned to you"]);
+    const selection = captureSelection(
+      h.t.c.ctx,
+      store.automations.require(a.id),
+      store.projects.require(h.project.id),
+      seed,
+      trace,
+      [seed.subject as never],
+      store.now(),
+    );
+    expect(selection.matchedCount).toBe(76);
+    expect(selection.excludedCount).toBe(75);
+    expect(selection.excluded).toHaveLength(50);
+    expect(selection.excluded.map((e) => e.number)).toEqual(
+      Array.from({ length: 50 }, (_, i) => 100 + i),
+    );
+    expect(selection.excluded[0]!.reason).toBe("Not included in this planning pass");
+  });
+
+  it("marks a scan that stopped early as partial, still counting each issue once", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = [mine(1), mine(2)];
+    const a = await automation(h, { ...assigned, recipe: { kind: "staged", coordinate: true } });
+    await engine(h).tick();
+    world.endless = true;
+    const { store } = h.t.c;
+    const selecting = new Selecting(new ItemCore(h.t.c.ctx));
+    const auto = store.automations.require(a.id);
+    const project = store.projects.require(h.project.id);
+    // A poll goes on with what it has, and says so.
+    const partial = new SelectionTrace();
+    await (selecting as unknown as { gather: (...a: unknown[]) => Promise<unknown> }).gather(
+      auto,
+      project,
+      true,
+      undefined,
+      partial,
+    );
+    expect(partial.complete).toBe(false);
+    expect(partial.matched.size).toBe(2);
+    // Validating a page refuses an incomplete scan, as it always did.
+    const refused = new SelectionTrace();
+    const members = [1, 2].map((n) => byNumber(h, a.id, n)!.subject as never);
+    await expect(
+      selecting.freshCandidates(auto, project, members, undefined, refused),
+    ).rejects.toThrow("incomplete");
+    expect(refused.complete).toBe(false);
+    const selection = captureSelection(
+      h.t.c.ctx,
+      auto,
+      project,
+      byNumber(h, a.id, 1)!,
+      partial,
+      [members[0]],
+      store.now(),
+    );
+    expect(selection).toMatchObject({ complete: false, matchedCount: 2, excludedCount: 1 });
   });
 });
 
