@@ -98,7 +98,7 @@ export type AutomationReactions = z.infer<typeof AutomationReactions>;
 
 export const AutomationRecipe = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("prompt") }),
-  z.object({ kind: z.literal("staged") }),
+  z.object({ kind: z.literal("staged"), coordinate: z.boolean().optional() }),
 ]);
 export type AutomationRecipe = z.infer<typeof AutomationRecipe>;
 
@@ -541,6 +541,36 @@ export type ItemBlockCode = z.infer<typeof ItemBlockCode>;
 export const CombineItems = z.object({ from: Id }).strict();
 export type CombineItems = z.infer<typeof CombineItems>;
 
+export const CoordinationPlanning = z.object({
+  phase: z.literal("planning"),
+  refreshed: z.boolean(),
+  failedRunId: Id.optional(),
+  candidates: z
+    .array(
+      z.object({
+        id: Id,
+        number: z.number().int().positive(),
+        nodeId: Id,
+        digest: z.string().regex(/^[0-9a-f]{64}$/),
+      }),
+    )
+    .min(2)
+    .max(20),
+});
+export type CoordinationPlanning = z.infer<typeof CoordinationPlanning>;
+
+export const AutomationCoordination = z.discriminatedUnion("phase", [
+  CoordinationPlanning,
+  z.object({
+    phase: z.literal("grouped"),
+    seedId: Id,
+    title: z.string().min(1).max(120),
+    reason: z.string().min(1).max(300),
+    after: z.array(Id).max(19),
+  }),
+]);
+export type AutomationCoordination = z.infer<typeof AutomationCoordination>;
+
 export const AutomationItem = z.object({
   id: Id,
   automationId: Id,
@@ -549,6 +579,7 @@ export const AutomationItem = z.object({
   projectId: Id,
   title: z.string(),
   subject: ItemSubject,
+  coordination: AutomationCoordination.nullable().optional(),
   state: AutomationItemState,
   stage: ItemStage.nullable(),
   level: DeliveryCeiling,

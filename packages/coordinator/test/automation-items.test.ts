@@ -226,7 +226,212 @@ async function started(
   return { item: itemOf(h, item.id), t: task(h, item.taskId!) };
 }
 
+describe("coordinated issue lifecycle", () => {
+  const groups =
+    'PIFI_GROUPS: [{"issues":[1,2],"title":"Shared change","reason":"One behavior","after":[]},{"issues":[3],"title":"Dependent change","reason":"Needs the first","after":[1]},{"issues":[4,5],"title":"Independent change","reason":"Another behavior","after":[]}]\nPIFI: DONE';
+  const brief =
+    'PIFI_BRIEF: {"change":"Implement the change","defaults":"","blockers":"","followUp":""}\nPIFI_OUTCOME: ready';
+
+  it("plans once, reuses the seed, and starts independent groups before dependents", async () => {
+    const { h, world } = await setup({ push: true });
+    world.issues = [1, 2, 3, 4, 5].map((n) => issue(n));
+    await h.t.admin("PATCH", `/api/projects/${h.project.id}`, {
+      maxConcurrentRuns: 4,
+      delivery: { ceiling: "pr" },
+    });
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      deliver: "pr",
+      gates: { implement: "ask" },
+      limits: { maxConcurrent: 2 },
+    });
+    const { item: seed, t } = await started(h, a.id);
+    const originalRun = t.currentRunId;
+    expect(seed.coordination).toMatchObject({ phase: "planning" });
+    expect(items(h, a.id).filter((i) => i.taskId)).toHaveLength(1);
+    expect(commandsOf(h.host, "dispatch.start")).toHaveLength(1);
+    const original = {
+      taskId: seed.taskId,
+      sessionId: seed.sessionId,
+      occurrenceId: seed.occurrenceId,
+      branch: seed.branch,
+    };
+    // A real host reports its active policy bridge. The smart fake does not emit that
+    // event, but reusing an idle session requires its trusted runtime boundary.
+    const session = h.t.c.store.sessions.require(seed.sessionId!);
+    const nativeSessionId = session.nativeHandle!.sessionId;
+    h.t.c.store.putSession({
+      ...session,
+      connectivity: "connected",
+      bridge: {
+        version: 1,
+        runtimeId: "runtime",
+        controllerEpoch: "controller-epoch",
+        nativeSessionId,
+        agentTools: true,
+        messageDelivery: true,
+        policyState: "active",
+        policyPhases: ["tool_call", "request"],
+      },
+    });
+    requireService(h.t.c.ctx, "policies").bindBoundary(
+      {
+        authenticatedHostId: session.hostId,
+        sessionId: session.id,
+        nativeSessionId,
+        runtimeId: "runtime",
+      },
+      {
+        cwd: session.cwd,
+        cwdReal: session.cwd,
+        workspaceRoot: session.cwd,
+        workspaceRootReal: session.cwd,
+      },
+    );
+    review(h, t.id, groups);
+    try {
+      await until(() => itemOf(h, seed.id).coordination?.phase === "grouped", 5000);
+    } catch (err) {
+      throw new Error(`${String(err)}: ${JSON.stringify(items(h, a.id))}`);
+    }
+    const grouped = itemOf(h, seed.id);
+    expect(grouped).toMatchObject({
+      ...original,
+      coordination: { phase: "grouped", title: "Shared change", after: [] },
+    });
+    expect(grouped.subject).toMatchObject({ kind: "issue", number: 1, also: [{ number: 2 }] });
+    expect(items(h, a.id)).toHaveLength(3);
+    try {
+      await until(() => task(h, t.id).currentRunId !== originalRun, 5000);
+    } catch (err) {
+      const current = task(h, t.id);
+      throw new Error(
+        `${String(err)}: ${JSON.stringify({ state: current.state, runId: current.currentRunId, originalRun, item: itemOf(h, seed.id).state, eligibility: requireService(h.t.c.ctx, "dispatcher").eligibility(current) })}`,
+      );
+    }
+    await untilRun(h, t.id, "running");
+    expect(task(h, t.id).objective).toContain("Do the thing");
+    const independent = items(h, a.id).find(
+      (i) => i.subject.kind === "issue" && i.subject.number === 4,
+    )!;
+    const dependent = items(h, a.id).find(
+      (i) => i.subject.kind === "issue" && i.subject.number === 3,
+    )!;
+    await untilItem(h, independent.id, (i) => i.state === "running");
+    expect(itemOf(h, dependent.id)).toMatchObject({
+      taskId: null,
+      waitReason: { code: "stacked" },
+    });
+    expect(
+      commandsOf(h.host, "dispatch.start").filter((c) => "createFrom" in c.workspace),
+    ).toHaveLength(2);
+
+    review(h, t.id, brief);
+    const gated = await untilItem(h, seed.id, (i) => i.state === "gated");
+    const requests = (await h.t.admin("GET", "/api/decisions")).body.decisions;
+    expect(
+      requests.filter((d: { requester: { id: string } }) => d.requester.id === seed.id),
+    ).toHaveLength(1);
+    const assessmentRun = task(h, t.id).currentRunId;
+    const approved = await h.t.admin("POST", `/api/decisions/${gated.decisionId}/answer`, {
+      choice: "continue",
+    });
+    expect(approved.status).toBe(200);
+    await untilItem(h, seed.id, (i) => i.stage === "implement" && i.state === "running");
+    await until(() => task(h, t.id).currentRunId !== assessmentRun, 5000);
+    await untilRun(h, t.id, "running");
+    review(
+      h,
+      t.id,
+      "Done\nPIFI_PR_TITLE: fix: shared\nPIFI_PR_BODY_BEGIN\nWhy\nPIFI_PR_BODY_END\nPIFI_OUTCOME: implemented\nPIFI: DONE",
+    );
+    await untilItem(h, seed.id, (i) => i.state === "pr_open");
+    expect(world.prs).toHaveLength(1);
+    expect(world.prs[0]).toMatchObject({ closes: [1, 2], draft: true });
+    expect(itemOf(h, dependent.id).taskId).toBeNull();
+    world.prState = "MERGED";
+    await engine(h).tick();
+    await untilItem(h, seed.id, (i) => i.state === "merged");
+    await untilItem(h, dependent.id, (i) => i.state === "running");
+    const start = commandsOf(h.host, "dispatch.start").find(
+      (c) => "createFrom" in c.workspace && c.workspace.createFrom.branch === "3-issue-3",
+    )!;
+    expect("createFrom" in start.workspace && start.workspace.createFrom.base).toBe("origin/main");
+  });
+
+  it("refreshes a stale partition on its seed and does not claim a departed issue", async () => {
+    const { h, world } = await setup();
+    world.issues = [1, 2, 3, 4, 5].map((n) => issue(n));
+    const a = await automation(h, { recipe: { kind: "staged", coordinate: true } });
+    const { item, t } = await started(h, a.id);
+    world.issues = [1, 3, 4, 5].map((n) => issue(n));
+    review(h, t.id, groups);
+    await untilItem(
+      h,
+      item.id,
+      (i) => i.coordination?.phase === "planning" && i.coordination.refreshed,
+    );
+    const refreshed = itemOf(h, item.id);
+    expect(refreshed.taskId).toBe(t.id);
+    expect(refreshed.coordination).toMatchObject({
+      candidates: [1, 3, 4, 5].map((number) => expect.objectContaining({ number })),
+    });
+    expect(items(h, a.id).filter((i) => i.taskId)).toHaveLength(1);
+    expect(h.t.c.store.getIssueWork(h.project.id, "I_2")).toBeUndefined();
+  });
+
+  it("keeps all followers unstarted when the planner reply is invalid", async () => {
+    const { h, world } = await setup();
+    world.issues = [1, 2, 3, 4].map((n) => issue(n));
+    const a = await automation(h, {
+      recipe: { kind: "staged", coordinate: true },
+      limits: { maxConcurrent: 2 },
+    });
+    const { item, t } = await started(h, a.id);
+    review(
+      h,
+      t.id,
+      'PIFI_GROUPS: [{"issues":[1,2],"title":"Partial","reason":"Missing issues","after":[]}]\nPIFI: DONE',
+    );
+    const failed = await untilItem(h, item.id, (i) => i.state === "needs_you");
+    expect(failed.note).toContain("Could not group these issues");
+    expect(failed.coordination).toMatchObject({ phase: "planning", failedRunId: t.currentRunId });
+    await engine(h).tick();
+    await engine(h).tick();
+    expect(items(h, a.id)).toHaveLength(4);
+    expect(items(h, a.id).filter((i) => i.taskId)).toHaveLength(1);
+    expect(commandsOf(h.host, "dispatch.start")).toHaveLength(1);
+    expect(world.prs).toEqual([]);
+  });
+});
+
 describe("automation items", () => {
+  it("validates coordination and preserves it for legacy staged updates", async () => {
+    const { h } = await setup();
+    const bad = await h.t.admin("POST", "/api/automations", {
+      projectId: h.project.id,
+      ...base,
+      sources: [{ kind: "branches" }],
+      recipe: { kind: "staged", coordinate: true },
+    });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toContain(
+      "Coordinate issues requires a watched issues source",
+    );
+    const a = await automation(h, { recipe: { kind: "staged", coordinate: true } });
+    const patch = (body: unknown) => h.t.admin("PATCH", `/api/automations/${a.id}`, body);
+    expect((await patch({ recipe: { kind: "staged" } })).body.recipe).toEqual({
+      kind: "staged",
+      coordinate: true,
+    });
+    expect((await patch({ recipe: { kind: "staged", coordinate: false } })).body.recipe).toEqual({
+      kind: "staged",
+      coordinate: false,
+    });
+    expect(
+      (await patch({ sources: [{ kind: "branches" }], recipe: { kind: "staged" } })).body.recipe,
+    ).toEqual({ kind: "staged" });
+  });
   it("validates automations that work through items", async () => {
     const { h } = await setup();
     const bad = async (body: Record<string, unknown>, message: RegExp) => {
@@ -756,6 +961,12 @@ describe("automation items", () => {
     await until(() => !!waitingTask(), 5000);
     const second = waitingTask()!;
     h.t.clock.now = Date.parse("2026-12-02T06:30:00Z");
+    const dispatcher = requireService(h.t.c.ctx, "dispatcher");
+    expect(dispatcher.eligibility(task(h, second.taskId!))).toMatchObject({
+      eligible: false,
+      wait: "scheduled_time",
+      message: expect.stringContaining("Starts"),
+    });
     await engine(h).tick();
     const back = await untilItem(h, second.id, (i) => i.state === "queued");
     expect(task(h, back.taskId!).state).toBe("backlog");

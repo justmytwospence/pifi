@@ -56,11 +56,56 @@ ${others.map((o) => `- #${o.number} ${o.title}`).join("\n")}
 If one or more of these should be done in the same change as this one (the same code, or one makes no sense without the other), add a line \`PIFI_COMBINE: #<number> #<number> <one sentence why>\` before the outcome line. Propose it only when you are confident; Spencer confirms it.`;
 }
 
+/** Read-only partitioning of a bounded page; other groups are context, not targets. */
+export function coordinationPrompt(
+  candidates: { issue: IssueRef; body: IssueBody }[],
+  context: { number: number; title: string }[],
+  objective: string,
+): string {
+  const allowance = Math.floor(60_000 / Math.max(1, candidates.length));
+  const blocks = candidates.map(({ issue, body }) => {
+    const quoted = quoteData(body.body.trim(), "ISSUE");
+    const bounded = quoted.slice(0, allowance);
+    return issueBlock(
+      "Candidate",
+      {
+        ...issue,
+        title: quoteData(issue.title.replace(/[\r\n]/g, " "), "ISSUE"),
+        url: quoteData(issue.url.replace(/[\r\n]/g, " "), "ISSUE"),
+      },
+      { body: bounded, truncated: body.truncated || bounded.length < quoted.length },
+    );
+  });
+  const other = context
+    .slice(0, 40)
+    .map((o) => `- #${o.number} ${quoteData(o.title.replace(/[\r\n]/g, " "), "ISSUE")}`)
+    .join("\n");
+  return `You are working unattended. Nobody can answer questions right now, so do not ask any with tools.
+
+Read the repository's AGENTS.md or CLAUDE.md and relevant code. Do not edit, create or delete files, do not commit, and do not run commands that change the repository or anything outside it. Do not push, open or merge pull requests, tag, release or deploy.
+
+${blocks.join("\n\n")}
+
+## Other open groups (context only, not candidates)
+<<<ISSUE
+${other}
+ISSUE>>>
+
+## Instructions for this automation
+${objective.trim()}
+
+Partition every candidate exactly once into the smallest set of coherent pull requests, at most six issues each. Group shared behavior, inseparable implementation or coordinated contract changes; a common file alone is not enough. Split independent deliverables and unresolved product choices. Give each group a short title and a clear reason. Add predecessor edges only for necessary ordering or incompatible contract rewrites, not generic file overlap. The first group must start with #${candidates[0]?.issue.number ?? "?"} and have no predecessor. Use issue numbers; after refers only to leaders (first issue) of earlier groups. Context groups cannot be included or referenced.
+
+Finish with exactly one single-line JSON marker, followed by PIFI: DONE:
+PIFI_GROUPS: [{"issues":[1,3],"title":"A change","reason":"Why together","after":[]},{"issues":[2],"title":"Another change","reason":"Why separate","after":[1]}]`;
+}
+
 export function assessPrompt(
   item: Pick<AutomationItem, "subject">,
   bodies: Map<string, IssueBody>,
   template: { title: string; objective: string },
   others: { number: number; title: string }[] = [],
+  coordinated?: { reason: string },
 ): string {
   return `You are working unattended. Nobody can answer questions right now, so do not ask any with tools.
 
@@ -72,7 +117,9 @@ Read the repository's AGENTS.md or CLAUDE.md and the code this touches. Do not e
 Write your reply as a plan Spencer can act on:
 - What is being asked, in your own words, and what you found in the code.
 - The change you would make, file by file, and how you would verify it. Leave publishing out of the plan: PiFi pushes the branch and opens the pull request itself once the work is committed.
-- Questions only Spencer can answer, if any.${othersBlock(others)}
+- Questions only Spencer can answer, if any.${coordinated ? `\n- Group rationale: ${coordinated.reason}` : othersBlock(others)}
+
+Keep the detailed plan in your reply. Immediately before the optional combine and outcome lines, add one single-line footer: \`PIFI_BRIEF: {"change":"…","defaults":"…","blockers":"…","followUp":"…"}\`. Each value is a plain string of at most 240 characters; change is required, and empty strings mean none. Put safe nonblocking assumptions in defaults, optional extensions in followUp, and unresolved product choices, required unavailable evidence or work too large for one PR in blockers. A blocker requires the plan outcome, never ready.
 
 End your reply with exactly one of these lines:
 - \`PIFI_OUTCOME: ready\` if it is clear enough to implement now without any decision from Spencer.
@@ -102,8 +149,9 @@ export function implementPrompt(opts: {
   branch: string;
   base: string;
   level: DeliveryCeiling;
+  issueNumbers?: number[];
 }): string {
-  return `Continue with the work you assessed: ${opts.title}. Implement the plan you wrote. You are still unattended: do not ask questions with tools.
+  return `Continue with the work you assessed: ${opts.title}${opts.issueNumbers?.length ? ` (issues ${opts.issueNumbers.map((n) => `#${n}`).join(", ")})` : ""}. Implement the plan you wrote. You are still unattended: do not ask questions with tools.
 
 ## This step: implement on branch \`${opts.branch}\` (based on \`${opts.base}\`)
 - Follow the repository's AGENTS.md or CLAUDE.md for conventions, commit messages and which tests to run and not to run.

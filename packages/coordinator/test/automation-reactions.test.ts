@@ -797,7 +797,129 @@ describe("automation items: the project's limit is read when it matters", () => 
   });
 });
 
+// The smart fake does not report an active policy bridge; a real host does so before
+// a session can receive another automation prompt.
+function protectSession(h: Harness, sessionId: string) {
+  const session = h.t.c.store.sessions.require(sessionId);
+  const nativeSessionId = session.nativeHandle!.sessionId;
+  h.t.c.store.putSession({
+    ...session,
+    connectivity: "connected",
+    bridge: {
+      version: 1,
+      runtimeId: "runtime",
+      controllerEpoch: "controller-epoch",
+      nativeSessionId,
+      agentTools: true,
+      messageDelivery: true,
+      policyState: "active",
+      policyPhases: ["tool_call", "request"],
+    },
+  });
+  requireService(h.t.c.ctx, "policies").bindBoundary(
+    { authenticatedHostId: session.hostId, sessionId, nativeSessionId, runtimeId: "runtime" },
+    {
+      cwd: session.cwd,
+      cwdReal: session.cwd,
+      workspaceRoot: session.cwd,
+      workspaceRootReal: session.cwd,
+    },
+  );
+}
+
+// A short window containing the harness clock, including when it straddles midnight.
+function currentStartWindow(now: number) {
+  const minute = Math.floor(now / MIN);
+  const hhmm = (n: number) => {
+    const m = ((n % 1440) + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  };
+  return { start: hhmm(minute - 1), end: hhmm(minute + 1), timezone: "UTC" };
+}
+
 describe("automation items: later stages keep to the limits", () => {
+  it("continues an approved plan after start hours while new work waits", async () => {
+    const { h, world } = await setup();
+    const activeHours = currentStartWindow(h.t.clock.now);
+    world.issues = [issue(1)];
+    const a = await automation(h, {
+      gates: { implement: "ask" },
+      limits: {
+        maxConcurrent: 1,
+        activeHours,
+      },
+    });
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    const assessment = await untilRun(h, one.taskId!, "running");
+    protectSession(h, itemOf(h, one.id).sessionId!);
+    review(h, one.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    const gated = await untilItem(h, one.id, (i) => i.state === "gated");
+    // Outside the window, approval continues the existing task, not a new start.
+    h.t.clock.advance(16 * MIN);
+    await h.host.close();
+    await h.host.open({ features: FEATURES });
+    world.issues.push(issue(2));
+    await engine(h).tick();
+    const two = byNumber(h, a.id, 2)!;
+    const response = await answer(h, gated.decisionId!, { choice: "continue" });
+    expect(response.status).toBe(200);
+    const implementing = await untilItem(
+      h,
+      one.id,
+      (i) => i.state === "running" && i.stage === "implement",
+    );
+    expect(implementing.taskId).toBe(one.taskId);
+    await until(() => task(h, one.taskId!).currentRunId !== assessment.id, 5000);
+    await untilRun(h, one.taskId!, "running");
+    await engine(h).tick();
+    expect(itemOf(h, two.id)).toMatchObject({
+      state: "queued",
+      taskId: null,
+      waitReason: { code: "outside_hours" },
+    });
+  });
+
+  it("keeps an after-hours approval queued until a busy slot frees", async () => {
+    const { h, world } = await setup();
+    const activeHours = currentStartWindow(h.t.clock.now);
+    world.issues = [issue(1), issue(2), issue(3)];
+    const a = await automation(h, {
+      gates: { implement: "ask" },
+      limits: { maxConcurrent: 1, activeHours },
+    });
+    await engine(h).tick();
+    const one = byNumber(h, a.id, 1)!;
+    const two = byNumber(h, a.id, 2)!;
+    const three = byNumber(h, a.id, 3)!;
+    const assessment = await untilRun(h, one.taskId!, "running");
+    protectSession(h, itemOf(h, one.id).sessionId!);
+    review(h, one.taskId!, "Plan\nPIFI_OUTCOME: ready");
+    const gated = await untilItem(h, one.id, (i) => i.state === "gated");
+    await untilItem(h, two.id, (i) => i.state === "running");
+    await untilRun(h, itemOf(h, two.id).taskId!, "running");
+    h.t.clock.advance(16 * MIN);
+    await h.host.close();
+    await h.host.open({ features: FEATURES });
+    expect((await answer(h, gated.decisionId!, { choice: "continue" })).status).toBe(200);
+    await untilItem(h, one.id, (i) => i.state === "queued");
+    await engine(h).tick();
+    expect(itemOf(h, one.id)).toMatchObject({
+      gateStage: "implement",
+      waitReason: { code: "concurrency" },
+    });
+    review(h, itemOf(h, two.id).taskId!, "Nothing\nPIFI_OUTCOME: no_change");
+    const continued = await untilItem(
+      h,
+      one.id,
+      (i) => i.state === "running" && i.stage === "implement",
+    );
+    expect(continued).toMatchObject({ taskId: one.taskId, gateStage: null });
+    await until(() => task(h, one.taskId!).currentRunId !== assessment.id, 5000);
+    await untilRun(h, one.taskId!, "running");
+    expect(itemOf(h, three.id)).toMatchObject({ state: "queued", taskId: null });
+    expect((await decisions(h)).filter((d) => d.requester.id === one.id)).toEqual([]);
+  });
   it("has a fix and a confirmed plan wait for a free slot", async () => {
     const { h, world } = await setup();
     world.issues = [issue(1)];

@@ -400,6 +400,8 @@ export class Dispatcher {
       if (!project.automationEnabled) {
         return wait("project_automation_disabled", `Auto-start is off for project ${project.name}`);
       }
+      const automationWait = getService(this.ctx, "automationEngine")?.initialDispatchWait(task);
+      if (automationWait) return wait("scheduled_time", automationWait);
       if (task.notBefore && Date.parse(task.notBefore) > now) {
         return wait("scheduled_time", `Scheduled for ${task.notBefore}`);
       }

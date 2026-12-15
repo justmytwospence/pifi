@@ -6,6 +6,7 @@ import {
   automationWork,
   deliveryOf,
   effectiveLevel,
+  type IssueRef,
   newId,
   PiFiError,
   type PreviewItem,
@@ -93,15 +94,20 @@ export class Selecting {
    * the first time it was checked is held for you to release, and the same work found by two
    * sources (an issue and the pull request that closes it) is one candidate.
    */
-  private async gather(a: Automation, project: Project, dry: boolean): Promise<Candidate[]> {
+  private async gather(
+    a: Automation,
+    project: Project,
+    dry: boolean,
+    selection?: { members: Set<string>; seed?: AutomationItem },
+  ): Promise<Candidate[]> {
     const { store } = this.ctx;
     const open = this.openKeys(a, project.id);
     const out: Candidate[] = [];
     for (const source of this.watched(a)) {
       const list = await SOURCES.get(source.kind)!.select(
-        { ctx: this.ctx, automation: a, project, now: store.now() },
+        { ctx: this.ctx, automation: a, project, now: store.now(), selection },
         source,
-        open,
+        selection ? new Map() : open,
         null,
       );
       const key = baselineKey(a.id, source.kind, project.id);
@@ -136,6 +142,16 @@ export class Selecting {
       }
     }
     return out;
+  }
+
+  /** Fresh selection evidence for a bounded page. Deferred results are not eligibility evidence. */
+  async freshCandidates(
+    a: Automation,
+    project: Project,
+    members: IssueRef[],
+    seed?: AutomationItem,
+  ): Promise<Candidate[]> {
+    return this.gather(a, project, true, { members: new Set(members.map((m) => m.nodeId)), seed });
   }
 
   /** Check an automation's watched sources now, in every target project. */
@@ -313,6 +329,7 @@ export class Selecting {
           .filter((i) => overlaps(keysOf(i), keys))
           .sort((x, y) => x.attempt - y.attempt);
         let current = attempts.find((i) => !isTerminal(i.state));
+        if (current?.taskId && (current.state === "held" || current.state === "queued")) continue;
         if (current && (current.state === "held" || current.state === "queued")) {
           // Taken into that item by hand, or by a proposal you confirmed: it is part of it.
           if (current.combined.includes(c.key)) continue;

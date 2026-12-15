@@ -1118,6 +1118,9 @@
                   "kind": {
                     "type": "string",
                     "const": "staged"
+                  },
+                  "coordinate": {
+                    "type": "boolean"
                   }
                 },
                 "required": [

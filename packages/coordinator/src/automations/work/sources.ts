@@ -1,8 +1,10 @@
 import {
   type Automation,
   type AutomationHoldCode,
+  type AutomationItem,
   type AutomationItemState,
   type AutomationSource,
+  automationWork,
   type BranchesSource,
   deliveryOf,
   type IssueRef,
@@ -33,6 +35,8 @@ export interface SourceContext {
   automation: Automation;
   project: Project;
   now: Date;
+  /** Revalidate only these issue descriptions; never infer eligibility from deferred results. */
+  selection?: { members: Set<string>; seed?: AutomationItem };
 }
 
 /** Work that already exists for a candidate: an item for it starts as delivered. */
@@ -172,6 +176,9 @@ export const issuesSource: WorkSource<IssuesSource> = {
       all.push(...res.items);
       if (!res.nextCursor) break;
       cursor = res.nextCursor;
+      if (c.selection && page === PAGES - 1) {
+        throw new Error("Cannot validate issues: the source scan is incomplete");
+      }
     }
     const candidates: Candidate[] = [];
     const picked: {
@@ -184,8 +191,34 @@ export const issuesSource: WorkSource<IssuesSource> = {
       const tracked = trackedIssueLinks(ctx.store, project.id, issue.itemId)[0];
       if (!isCandidate(issue, tracked?.board?.status ?? null, source, account)) continue;
       const key = `issue:${issue.itemId}`;
-      const elsewhere = startedElsewhere(issue);
-      if (elsewhere && !open.has(key)) {
+      const seed = c.selection?.seed;
+      const ownSeed = seed?.subject.kind === "issue" && seed.subject.nodeId === issue.itemId;
+      const session =
+        ownSeed && seed.sessionId ? ctx.store.sessions.get(seed.sessionId) : undefined;
+      const workspaceId = session?.workspaceId ?? null;
+      const work = ownSeed ? ctx.store.getIssueWork(project.id, issue.itemId) : undefined;
+      const links = ownSeed ? trackedIssueLinks(ctx.store, project.id, issue.itemId) : [];
+      const ownLink =
+        ownSeed &&
+        !!seed.branch &&
+        (!work ||
+          (!work.remote &&
+            work.branch === seed.branch &&
+            (!work.workspaceId || work.workspaceId === workspaceId) &&
+            (!work.pendingSessionId || work.pendingSessionId === seed.sessionId))) &&
+        links.every(
+          (link) =>
+            (!link.branch || link.branch === seed.branch) &&
+            (!link.workspaceId || link.workspaceId === workspaceId),
+        ) &&
+        (!issue.branch || issue.branch === seed.branch) &&
+        (!issue.workspaceId || issue.workspaceId === workspaceId) &&
+        (!issue.sessionId || issue.sessionId === seed.sessionId);
+      const elsewhere = ownLink
+        ? startedElsewhere({ ...issue, branch: null, workspaceId: null, sessionId: null })
+        : startedElsewhere(issue) ||
+          (ownSeed && (!!work || links.some((link) => !!link.branch || !!link.workspaceId)));
+      if (elsewhere && !open.has(key) && !c.selection?.members.has(issue.itemId)) {
         // Left alone, but it was there: it counts for where "from now on" starts.
         candidates.push({
           key,
@@ -214,7 +247,17 @@ export const issuesSource: WorkSource<IssuesSource> = {
       number: number;
     }[] = [];
     let described = 0;
-    for (const { issue, elsewhere } of orderCandidates(picked)) {
+    const ordered = orderCandidates(picked);
+    // A coordinated backlog must eventually describe its unseen tail, rather than rereading
+    // the same queued first page forever. Admission must still revalidate its chosen page.
+    const recipe = automationWork(c.automation).recipe;
+    if (!c.selection && recipe.kind === "staged" && recipe.coordinate) {
+      ordered.sort(
+        (a, b) =>
+          Number(open.has(`issue:${a.issue.itemId}`)) - Number(open.has(`issue:${b.issue.itemId}`)),
+      );
+    }
+    for (const { issue, elsewhere } of ordered) {
       const key = `issue:${issue.itemId}`;
       const item = open.get(key);
       const base: Candidate = {
@@ -227,12 +270,21 @@ export const issuesSource: WorkSource<IssuesSource> = {
         hold: null,
         existing: null,
       };
-      if (elsewhere && (item?.state === "queued" || item?.state === "held")) {
+      if (
+        elsewhere &&
+        (c.selection?.members.has(issue.itemId) ||
+          item?.state === "queued" ||
+          item?.state === "held")
+      ) {
         // Not started yet, and someone started on it: it is not started a second time.
         candidates.push({
           ...base,
           hold: { code: "exists", message: "Work on this already exists elsewhere" },
         });
+        continue;
+      }
+      if (c.selection && !c.selection.members.has(issue.itemId)) {
+        candidates.push({ ...base, deferred: true });
         continue;
       }
       if (item?.settled) {

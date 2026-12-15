@@ -7,6 +7,7 @@ import {
   AutomationsSettings as AutomationsSettingsSchema,
   type AutomationWaitCode,
   automationWork,
+  type CoordinationPlanning,
   type DecisionRequest,
   deliveryOf,
   effectiveLevel,
@@ -33,6 +34,13 @@ import { dateTimeIn, zoneOf } from "../describe.js";
 import type { TemplateVars } from "../service.js";
 import { automationProjects } from "../targets.js";
 import {
+  type CandidateSnapshot,
+  eligible,
+  parseGroups,
+  predecessorWait,
+  snapshot,
+} from "./coordination.js";
+import {
   ACTIVE,
   AWAITING,
   DAY_MS,
@@ -55,7 +63,16 @@ import {
   UNSTARTED,
 } from "./core.js";
 import { Delivery } from "./delivery.js";
-import { insideHours, openingText, parseCombine, parseOutcome, takeTurns } from "./pure.js";
+import { coordinationPrompt, type IssueBody } from "./prompts.js";
+import {
+  formatBrief,
+  insideHours,
+  openingText,
+  parseBrief,
+  parseCombine,
+  parseOutcome,
+  takeTurns,
+} from "./pure.js";
 import { Reactions } from "./reactions.js";
 import { RECIPES } from "./recipes.js";
 import { Selecting } from "./selecting.js";
@@ -65,6 +82,11 @@ export { ITEM_REQUESTER } from "./core.js";
 
 const SETTINGS_KEY = "automations";
 const DEFAULT_SETTINGS: AutomationsSettings = { maxConcurrent: 3 };
+const coordinated = (a: Automation) => a.recipe?.kind === "staged" && a.recipe.coordinate === true;
+const issueRefs = (i: AutomationItem): IssueRef[] =>
+  i.subject.kind === "issue" ? [i.subject, ...i.subject.also] : [];
+const GROUP_FAILURE =
+  "Could not group these issues. Review the session and request changes to retry.";
 
 /**
  * Automations that work through items. An item is long-lived work on a subject, in one branch and
@@ -80,6 +102,7 @@ export class AutomationEngine {
   private admitScheduled = false;
   /** Items whose task PiFi itself is sending back to the queue (allowed hours ended). */
   private sendingBack = new Set<string>();
+  private finishingCoordination = new Set<string>();
   private admitChain: Promise<void> = Promise.resolve();
   private unsubscribe: (() => void)[] = [];
   private readonly core: ItemCore;
@@ -138,6 +161,13 @@ export class AutomationEngine {
     this.ticking = true;
     try {
       await this.selecting.pollDue();
+      for (const item of this.ctx.store.automationItems.list("state = 'running'")) {
+        if (item.coordination?.phase !== "planning" || !item.taskId) continue;
+        const task = this.ctx.store.tasks.get(item.taskId);
+        if (task?.state === "review" && task.currentRunId) {
+          await this.finishCoordination(item.id, task.currentRunId);
+        }
+      }
       await this.admit();
       this.recoverDecisions();
       this.resumeDeliveries();
@@ -278,6 +308,14 @@ export class AutomationEngine {
     const { store } = this.ctx;
     const before = store.automationItems.require(id);
     const next = this.selecting.releaseItem(id);
+    if (before.hold?.code === "skipped" && before.coordination?.phase === "grouped") {
+      const landed = new Set(["merged", "accepted", "no_change"]);
+      const after = before.coordination.after.filter((p) => {
+        const predecessor = store.automationItems.get(p);
+        return predecessor && (!isTerminal(predecessor.state) || landed.has(predecessor.state));
+      });
+      return this.core.putItem(next, { coordination: { ...before.coordination, after } });
+    }
     if (before.hold?.code !== "skipped" || before.taskId) return next;
     // Starting what you skipped is your go-ahead: it is not asked for again.
     const a = store.automations.get(next.automationId);
@@ -293,7 +331,12 @@ export class AutomationEngine {
       "automation_id = ? AND state = 'gated'",
       [automationId],
     )) {
-      if (!item.taskId) this.core.putItem(item, { state: "queued", gateStage: null });
+      if (!item.taskId)
+        this.core.putItem(item, {
+          state: "queued",
+          gateStage: null,
+          ...(item.coordination?.phase === "planning" ? { coordination: null } : {}),
+        });
     }
   }
 
@@ -308,7 +351,7 @@ export class AutomationEngine {
   }
 
   /** Move one unstarted issue item's issues into another item. Throws when it is not allowed. */
-  private absorb(intoId: string, fromId: string): void {
+  private absorb(intoId: string, fromId: string, planningSeed?: string): void {
     const { store } = this.ctx;
     const into = store.automationItems.require(intoId);
     const from = store.automationItems.require(fromId);
@@ -327,6 +370,17 @@ export class AutomationEngine {
     if (from.taskId || !UNSTARTED.includes(from.state)) {
       refuse("Work that has started cannot be taken into another item");
     }
+    const reservation = this.planningSeed(into.automationId, into.projectId);
+    if (
+      reservation &&
+      reservation.id !== planningSeed &&
+      reservation.coordination?.phase === "planning" &&
+      reservation.coordination.candidates.some((c) => c.id === intoId || c.id === fromId)
+    ) {
+      refuse("These issues are being reviewed together");
+    }
+    if (!planningSeed && (into.coordination || from.coordination))
+      refuse("This issue belongs to a coordinated plan");
     const planning = into.stage === null || into.stage === "assess";
     if (!planning || isTerminal(into.state) || STANDING.includes(into.state)) {
       refuse("This item is past its plan: combine before it is implemented");
@@ -446,6 +500,7 @@ export class AutomationEngine {
         ...clear,
         state: "held",
         hold: { code: "skipped", message: "You skipped it" },
+        ...(item.coordination?.phase === "planning" ? { coordination: null } : {}),
       });
     } else if (stage === "implement") {
       this.core.putItem(item, { ...clear, state: "prepared", note: "Left as a plan" });
@@ -485,6 +540,10 @@ export class AutomationEngine {
       return;
     }
     if (stage === "implement") {
+      if (!a.enabled || store.dispatchPaused) {
+        core.putItem(item, { state: "queued", gateStage: "implement", waitReason: null });
+        return;
+      }
       // Implementing takes a slot like starting does: without one it waits in the queue,
       // with your go-ahead kept.
       const stop = this.pace(a, true);
@@ -585,10 +644,24 @@ export class AutomationEngine {
     const queued = store.automationItems.list("automation_id = ? AND state = 'queued'", [a.id]);
     store.tx(() => {
       for (const i of queued) {
+        if (i.gateStage === "implement" && i.taskId) continue;
         if (i.waitReason?.code === code && i.waitReason.message === message) continue;
         this.core.putItem(i, { waitReason: { code, message } });
       }
     });
+  }
+
+  /** Recheck the first launch at dispatch, not only when admitting the Ready task. */
+  initialDispatchWait(task: Task): string | null {
+    const item = this.itemOfTask(task);
+    if (!item || (item.stage !== "assess" && item.stage !== "prompt")) return null;
+    const { store } = this.ctx;
+    if (task.currentRunId || store.runs.count("task_id = ?", [task.id])) return null;
+    const automation = store.automations.get(item.automationId);
+    if (!automation?.enabled) return "The automation is off";
+    const hours = automationWork(automation).limits.activeHours;
+    const now = store.now();
+    return hours && !insideHours(now, hours) ? `Starts ${openingText(now, hours)}` : null;
   }
 
   /** The first limit that stops this automation from starting another item, if any. */
@@ -630,11 +703,16 @@ export class AutomationEngine {
     if (!followUp && l.maxAwaitingReview !== null) {
       const waiting = mine.filter(
         (i) =>
-          (AWAITING.includes(i.state) || (ACTIVE.includes(i.state) && !holdsSlot(i))) &&
           i.taskId &&
-          store.tasks.get(i.taskId)?.state === "review",
+          store.tasks.get(i.taskId)?.state === "review" &&
+          (AWAITING.includes(i.state) ||
+            (ACTIVE.includes(i.state) && !holdsSlot(i)) ||
+            (i.state === "gated" && i.gateStage === "implement")),
       ).length;
-      if (waiting >= l.maxAwaitingReview) {
+      const reserved = coordinated(a)
+        ? mine.filter((i) => i.state === "running" && i.stage === "assess").length
+        : 0;
+      if (waiting + reserved >= l.maxAwaitingReview) {
         return { code: "review_backlog", message: `${waiting} items already await your review` };
       }
     }
@@ -670,7 +748,14 @@ export class AutomationEngine {
         for (const ref of i.proposal?.combine ?? []) proposed.set(`issue:${ref.nodeId}`, i.title);
       }
       const targets = new Set(automationProjects(this.ctx, a).map((p) => p.id));
-      for (const q of queued) {
+      queued.sort(
+        (x, y) =>
+          Number(!!y.taskId && y.gateStage === "implement") -
+          Number(!!x.taskId && x.gateStage === "implement"),
+      );
+      for (const queuedItem of queued) {
+        const q = store.automationItems.get(queuedItem.id);
+        if (q?.state !== "queued") continue;
         if (!targets.has(q.projectId)) {
           // Its project was taken out of the automation's target (or its scope) meanwhile.
           this.core.putItem(q, {
@@ -689,6 +774,34 @@ export class AutomationEngine {
             this.ctx.log.warn({ err: String(err), itemId: q.id }, "automation implement failed"),
           );
           continue;
+        }
+        if (coordinated(a) && eligible(q)) {
+          const seed = this.planningSeed(a.id, q.projectId);
+          if (seed && seed.id !== q.id) {
+            if (q.waitReason?.message !== "Reviewing issues together") {
+              this.core.putItem(q, {
+                waitReason: { code: "proposed", message: "Reviewing issues together" },
+              });
+            }
+            continue;
+          }
+        }
+        if (q.coordination?.phase === "grouped") {
+          const message = predecessorWait(
+            q,
+            store.automationItems.list("automation_id = ? AND project_id = ?", [a.id, q.projectId]),
+          );
+          if (message) {
+            const failed = message.includes("did not land");
+            if (failed || message !== q.waitReason?.message)
+              this.core.putItem(
+                q,
+                failed
+                  ? { state: "held", hold: { code: "skipped", message }, waitReason: null }
+                  : { waitReason: { code: "stacked", message } },
+              );
+            continue;
+          }
         }
         const into = proposed.get(q.key);
         if (into) {
@@ -725,9 +838,14 @@ export class AutomationEngine {
       a.id,
     ])) {
       const task = item.taskId ? store.tasks.get(item.taskId) : undefined;
-      if (task?.state !== "ready" || item.stage === "fix") continue;
-      const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
-      if (isLiveRun(run)) continue;
+      if (
+        task?.state !== "ready" ||
+        item.stage === "fix" ||
+        item.stage === "implement" ||
+        this.sendingBack.has(item.id)
+      )
+        continue;
+      if (store.runs.list("task_id = ?", [task.id]).length > 0) continue;
       this.sendingBack.add(item.id);
       void applyMove(this.ctx, task.id, "backlog", {})
         .then(() => {
@@ -806,6 +924,318 @@ export class AutomationEngine {
     return ended ? null : parent;
   }
 
+  private planningSeed(automationId: string, projectId: string): AutomationItem | undefined {
+    return this.ctx.store.automationItems
+      .list("automation_id = ? AND project_id = ?", [automationId, projectId])
+      .find(
+        (i) => i.coordination?.phase === "planning" && !isTerminal(i.state) && i.state !== "held",
+      );
+  }
+
+  private hasOtherClaim(item: AutomationItem): boolean {
+    const { store } = this.ctx;
+    const refs = new Set(issueRefs(item).map((r) => `issue:${r.nodeId}`));
+    return store.automationItems
+      .list("project_id = ?", [item.projectId])
+      .some(
+        (other) =>
+          other.id !== item.id &&
+          !isTerminal(other.state) &&
+          (other.taskId || other.branch || other.pullRequest) &&
+          keysOf(other).some((key) => refs.has(key)),
+      );
+  }
+
+  private async validateGroup(
+    a: Automation,
+    project: Project,
+    item: AutomationItem,
+  ): Promise<boolean> {
+    const { store } = this.ctx;
+    const refs = issueRefs(item);
+    if (!refs.length) return false;
+    let selected: Awaited<ReturnType<Selecting["freshCandidates"]>>;
+    try {
+      selected = await this.selecting.freshCandidates(a, project, refs);
+    } catch {
+      return false;
+    }
+    const found = refs.map((ref) =>
+      selected.find(
+        (c) => c.key === `issue:${ref.nodeId}` || c.aliases.includes(`issue:${ref.nodeId}`),
+      ),
+    );
+    if (found.some((c) => c?.deferred)) return false;
+    if (
+      !this.hasOtherClaim(item) &&
+      found.every((c) => c && !c.hold && !c.existing && !c.declaredBranch && !c.parentBranch)
+    )
+      return true;
+    // Release the aliases before reapplying the source: departed subjects cannot be swept
+    // along into a new worktree just because they were part of an earlier plan.
+    const current = store.automationItems.get(item.id);
+    if (
+      current?.state !== "queued" ||
+      current.taskId ||
+      JSON.stringify(current.coordination) !== JSON.stringify(item.coordination)
+    )
+      return false;
+    this.core.putItem(current, {
+      subject: { kind: "issue", ...refs[0]!, also: [] },
+      aliases: [],
+      combined: [],
+      coordination: null,
+      waitReason: null,
+    });
+    await this.selecting.poll(a.id);
+    return false;
+  }
+
+  private async prepareCoordination(
+    a: Automation,
+    project: Project,
+    seed: AutomationItem,
+  ): Promise<{ snapshot: CoordinationPlanning; objective: string } | null> {
+    const all = takeTurns(
+      this.ctx.store.automationItems.list("automation_id = ? AND project_id = ?", [
+        a.id,
+        project.id,
+      ]),
+    );
+    const approved =
+      this.core.gated(a, "assess") && seed.coordination?.phase === "planning"
+        ? new Set(seed.coordination.candidates.map((c) => c.id))
+        : null;
+    const pool = [
+      seed,
+      ...all.filter((i) => i.id !== seed.id && eligible(i) && (!approved || approved.has(i.id))),
+    ].slice(0, 20);
+    const refs = pool.flatMap(issueRefs);
+    const selected = await this.selecting.freshCandidates(
+      a,
+      project,
+      refs,
+      seed.taskId ? seed : undefined,
+    );
+    const candidates: { issue: IssueRef; body: IssueBody; snap: CandidateSnapshot }[] = [];
+    for (const item of pool) {
+      const direct = selected.find((c) => c.key === item.key);
+      if (
+        !direct ||
+        direct.hold ||
+        direct.deferred ||
+        direct.existing ||
+        direct.declaredBranch ||
+        direct.parentBranch ||
+        this.hasOtherClaim(item)
+      ) {
+        if (item.id === seed.id)
+          throw new PiFiError(
+            "conflict",
+            "The first issue is no longer eligible for coordinated planning",
+          );
+        continue;
+      }
+      const ref = issueRefs(item)[0]!;
+      const body = (await this.core.bodies(item, project))?.get(ref.nodeId);
+      if (!body) throw new PiFiError("conflict", "An issue description could not be read");
+      candidates.push({ issue: ref, body, snap: snapshot(item, body) });
+    }
+    if (candidates.length < 2) return null;
+    const context = all
+      .flatMap((i) => issueRefs(i))
+      .filter((i) => !candidates.some((c) => c.issue.nodeId === i.nodeId));
+    return {
+      snapshot: { phase: "planning", refreshed: false, candidates: candidates.map((c) => c.snap) },
+      objective: coordinationPrompt(
+        candidates,
+        context,
+        this.core.recipeContext(a, project, seed, new Map()).rendered.objective,
+      ),
+    };
+  }
+
+  private async finishCoordination(itemId: string, runId: string): Promise<void> {
+    if (this.finishingCoordination.has(itemId)) return;
+    const { store } = this.ctx;
+    const read = () => {
+      const seed = store.automationItems.get(itemId);
+      const planning = seed?.coordination?.phase === "planning" ? seed.coordination : null;
+      const task = seed?.taskId ? store.tasks.get(seed.taskId) : undefined;
+      const a = seed ? store.automations.get(seed.automationId) : undefined;
+      const project = seed ? store.projects.get(seed.projectId) : undefined;
+      const run = store.runs.get(runId);
+      if (
+        !seed ||
+        !planning ||
+        planning.failedRunId === runId ||
+        seed.state !== "running" ||
+        !task ||
+        task.state !== "review" ||
+        task.currentRunId !== runId ||
+        !run ||
+        run.state !== "succeeded" ||
+        run.controlMode !== "automation" ||
+        run.outcome?.kind !== "review" ||
+        !a?.enabled ||
+        !coordinated(a) ||
+        !project?.automationEnabled ||
+        store.dispatchPaused ||
+        !automationProjects(this.ctx, a).some((p) => p.id === project.id)
+      )
+        return null;
+      return { seed, planning, task, a, project };
+    };
+    const initial = read();
+    if (!initial) return;
+    this.finishingCoordination.add(itemId);
+    try {
+      const { seed, planning, task, a, project } = initial;
+      const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
+      const groups = parseGroups(session?.lastAssistantText ?? null, planning.candidates);
+      if (!groups) throw new Error("Planner did not return a complete partition");
+      const offered = planning.candidates.map((c) => store.automationItems.get(c.id));
+      const selected = await this.selecting.freshCandidates(
+        a,
+        project,
+        offered.flatMap((i) => (i ? issueRefs(i) : [])),
+        seed,
+      );
+      const bodies = new Map<string, IssueBody>();
+      let stale = offered.length < 2;
+      for (const [index, candidate] of planning.candidates.entries()) {
+        const member = offered[index];
+        const current = member ? selected.find((c) => c.key === member.key) : undefined;
+        if (
+          !member ||
+          !current ||
+          (member.id !== itemId && !eligible(member)) ||
+          current.hold ||
+          current.deferred ||
+          current.existing ||
+          current.declaredBranch ||
+          current.parentBranch ||
+          this.hasOtherClaim(member)
+        ) {
+          stale = true;
+          break;
+        }
+        const body = (await this.core.bodies(member, project))?.get(candidate.nodeId);
+        if (
+          !body ||
+          snapshot(member, body).digest !== candidate.digest ||
+          current.subject.kind !== "issue" ||
+          current.subject.title !== issueRefs(member)[0]?.title
+        ) {
+          stale = true;
+          break;
+        }
+        bodies.set(candidate.nodeId, body);
+      }
+      if (stale) {
+        if (planning.refreshed) throw new Error("The queue changed again while planning");
+        const retry = await this.prepareCoordination(a, project, seed);
+        const fresh = read();
+        if (!fresh || JSON.stringify(fresh.planning) !== JSON.stringify(planning)) return;
+        const recipe = RECIPES.get("staged")!;
+        const singleBodies = retry ? null : await this.core.bodies(seed, project);
+        if (!read()) return;
+        const singleton =
+          !retry && singleBodies
+            ? recipe.start(this.core.recipeContext(a, project, seed, singleBodies))
+            : null;
+        if (!retry && (!singleton || "hold" in singleton))
+          throw new Error("The issue could not be assessed");
+        store.tx(() => {
+          this.core.putItem(seed, {
+            coordination: retry ? { ...retry.snapshot, refreshed: true } : null,
+          });
+          if (retry) {
+            this.core.readyTask(fresh.task, {
+              title: fresh.task.title,
+              objective: retry.objective,
+              acceptanceCriteria: [],
+              priority: fresh.task.priority,
+              stage: "assess",
+              continuation: { enabled: false },
+              completion: { checks: [], requireHumanReview: true },
+            });
+          } else if (singleton && !("hold" in singleton))
+            this.core.readyTask(fresh.task, singleton);
+        });
+        getService(this.ctx, "dispatcher")?.schedule();
+        return;
+      }
+      if (!seed.branch) throw new Error("The planning item has no branch");
+      const branch = seed.branch;
+      const byNumber = new Map(planning.candidates.map((c) => [c.number, c.id]));
+      const recipe = RECIPES.get("staged")!;
+      store.tx(() => {
+        const latest = read();
+        if (
+          !latest ||
+          latest.a.updatedAt !== a.updatedAt ||
+          JSON.stringify(latest.planning) !== JSON.stringify(planning)
+        )
+          return;
+        for (const c of planning.candidates) {
+          const i = store.automationItems.get(c.id);
+          if (
+            !i ||
+            !keysOf(i).includes(`issue:${c.nodeId}`) ||
+            this.hasOtherClaim(i) ||
+            (i.id !== itemId && !eligible(i))
+          ) {
+            throw new Error("An issue changed during planning");
+          }
+        }
+        for (const g of groups) {
+          const id = byNumber.get(g.issues[0]!)!;
+          for (const n of g.issues.slice(1)) this.absorb(id, byNumber.get(n)!, itemId);
+          const group = this.core.putItem(store.automationItems.require(id), {
+            coordination: {
+              phase: "grouped",
+              seedId: itemId,
+              title: g.title,
+              reason: g.reason,
+              after: g.after.map((n) => byNumber.get(n)!),
+            },
+            waitReason: null,
+          });
+          if (id === itemId) {
+            for (const ref of issueRefs(group).slice(1))
+              requireService(this.ctx, "issueWork").linkLocal(project.id, ref, branch);
+            const spec = recipe.start(
+              this.core.recipeContext(latest.a, latest.project, group, bodies),
+            );
+            if ("hold" in spec) throw new Error("The grouped assessment cannot start");
+            this.core.readyTask(latest.task, spec, { updateTitle: true });
+          }
+        }
+      });
+      getService(this.ctx, "dispatcher")?.schedule();
+      this.scheduleAdmit();
+    } catch (err) {
+      const current = read();
+      if (!current) return;
+      this.ctx.log.warn({ itemId, err: String(err) }, "automation grouping failed");
+      this.core.putItem(current.seed, {
+        state: "needs_you",
+        note: GROUP_FAILURE,
+        coordination: { ...current.planning, failedRunId: runId },
+      });
+      this.ctx.attention.raise({
+        reason: "ready_for_review",
+        taskId: current.task.id,
+        sessionId: current.task.sessionId,
+        projectId: current.project.id,
+        summary: GROUP_FAILURE,
+      });
+    } finally {
+      this.finishingCoordination.delete(itemId);
+    }
+  }
+
   private async startItem(a: Automation, itemId: string): Promise<void> {
     const { store, hostHub } = this.ctx;
     const { core } = this;
@@ -828,13 +1258,15 @@ export class AutomationEngine {
       if (task && (task.state === "backlog" || task.state === "ready")) {
         store.tx(() => {
           putTaskState(this.ctx, task, "ready", { blocked: null });
-          core.putItem(item, { state: "running", waitReason: null, startedAt: store.nowIso() });
+          core.putItem(item, { state: "running", waitReason: null });
         });
         getService(this.ctx, "dispatcher")?.schedule();
         return;
       }
     }
 
+    if (item.coordination?.phase === "grouped" && !(await this.validateGroup(a, project, item)))
+      return;
     const delivery = deliveryOf(project);
     const level = effectiveLevel(w.deliver, delivery.ceiling);
     const checkouts = store.checkouts.list("project_id = ?", [project.id]);
@@ -905,20 +1337,69 @@ export class AutomationEngine {
 
     const first: ItemStage = w.recipe.kind === "staged" ? "assess" : "prompt";
     // A go-ahead you already gave (kept as the passed gate) is not asked for again.
-    if (item.gateStage !== first && core.gated(a, first)) {
-      core.ask(item, first, {
-        body: `${a.name} would start this in ${project.name}, on a new branch ${branch}.`,
-      });
-      return;
+    let planning: Awaited<ReturnType<AutomationEngine["prepareCoordination"]>> = null;
+    if (
+      first === "assess" &&
+      coordinated(a) &&
+      (eligible(item) || item.coordination?.phase === "planning")
+    ) {
+      try {
+        planning = await this.prepareCoordination(a, project, item);
+      } catch (err) {
+        const cur = store.automationItems.get(item.id);
+        if (cur?.state === "queued")
+          core.putItem(cur, {
+            waitReason: {
+              code: "proposed",
+              message: `Waiting to verify the issue queue: ${shortError(err).message}`.slice(
+                0,
+                500,
+              ),
+            },
+          });
+        return;
+      }
     }
-
     const bodies = await core.bodies(item, project);
     if (!bodies) {
       return void hold("description_unavailable", "The issue's description could not be read");
     }
-    const planned = { ...item, level, branch, base, hostId, parent };
+    const current = store.automations.get(a.id);
+    const latest = store.automationItems.get(item.id);
+    if (
+      !current?.enabled ||
+      current.updatedAt !== a.updatedAt ||
+      store.dispatchPaused ||
+      latest?.state !== "queued" ||
+      JSON.stringify(latest.subject) !== JSON.stringify(item.subject) ||
+      !store.projects.get(project.id)?.automationEnabled ||
+      !automationProjects(this.ctx, current).some((p) => p.id === project.id) ||
+      this.pace(current)
+    )
+      return;
+    const members =
+      planning?.snapshot.candidates.map((c) => `#${c.number}`) ??
+      issueRefs(item).map((r) => `#${r.number}`);
+    if (item.gateStage !== first && core.gated(a, first)) {
+      core.ask(item, first, {
+        body: `${a.name} would start this in ${project.name}, on a new branch ${branch}.${members.length > 1 ? ` Issues: ${members.join(", ")}.` : ""}`,
+        ...(planning ? { patch: { coordination: planning.snapshot } } : {}),
+      });
+      return;
+    }
+    const planned = {
+      ...item,
+      level,
+      branch,
+      base,
+      hostId,
+      parent,
+      coordination:
+        planning?.snapshot ?? (item.coordination?.phase === "grouped" ? item.coordination : null),
+    };
     const spec = recipe.start(core.recipeContext(a, project, planned, bodies));
     if ("hold" in spec) return void hold(spec.hold.code, spec.hold.message);
+    if (planning) spec.objective = planning.objective;
 
     store.tx(() => {
       const cur = store.automationItems.get(item.id);
@@ -949,6 +1430,7 @@ export class AutomationEngine {
       core.putItem(cur, {
         state: "running",
         stage: spec.stage,
+        coordination: planned.coordination,
         level,
         hostId,
         branch,
@@ -1050,6 +1532,24 @@ export class AutomationEngine {
     }
   }
 
+  reviewPresentation(task: Task): { summary: string } | null {
+    const item = this.itemOfTask(task);
+    const run = task.currentRunId ? this.ctx.store.runs.get(task.currentRunId) : undefined;
+    if (!item || run?.controlMode !== "automation") return { summary: task.title };
+    if (item.coordination?.phase === "planning") return null;
+    if (item.stage !== "assess") return { summary: task.title };
+    const reply = task.sessionId
+      ? (this.ctx.store.sessions.get(task.sessionId)?.lastAssistantText ?? null)
+      : null;
+    const brief = parseBrief(reply);
+    return {
+      summary:
+        brief && (brief.blockers || parseOutcome(reply) === "plan")
+          ? formatBrief(brief)
+          : task.title,
+    };
+  }
+
   private onReview(item: AutomationItem, task: Task): void {
     const { store } = this.ctx;
     const { core } = this;
@@ -1058,6 +1558,14 @@ export class AutomationEngine {
     const run = task.currentRunId ? store.runs.get(task.currentRunId) : undefined;
     const stage = item.stage ?? "prompt";
     const byHand = run?.controlMode !== "automation" || run.outcome?.kind !== "review";
+    if (item.coordination?.phase === "planning") {
+      if (byHand || !a || !project || !coordinated(a)) {
+        core.putItem(item, { state: "needs_you", note: GROUP_FAILURE });
+      } else if (run) {
+        store.afterCommit(() => void this.finishCoordination(item.id, run.id));
+      }
+      return;
+    }
     if (!a || !project || byHand) {
       // What you finished yourself is yours to publish; nothing of it is put back or pushed.
       store.deleteSetting(fixKey(item.id));
@@ -1071,7 +1579,13 @@ export class AutomationEngine {
     }
     const session = task.sessionId ? store.sessions.get(task.sessionId) : undefined;
     const reply = session?.lastAssistantText ?? null;
-    const outcome = parseOutcome(reply);
+    const brief = stage === "assess" ? parseBrief(reply) : null;
+    const outcome =
+      brief?.blockers ||
+      (stage === "assess" && coordinated(a) && !brief && parseOutcome(reply) === "ready")
+        ? "plan"
+        : parseOutcome(reply);
+    const summary = brief ? formatBrief(brief) : null;
     if (stage === "fix") {
       // Delivery publishes the fix, or puts the branch back when it cannot.
       core.putItem(item, { state: "delivering" });
@@ -1097,7 +1611,11 @@ export class AutomationEngine {
     }
     if (step.kind === "finish") {
       store.tx(() => {
-        core.putItem(item, { state: step.state, reached: step.reached, note: step.note });
+        core.putItem(item, {
+          state: step.state,
+          reached: step.reached,
+          note: summary && step.state !== "no_change" ? summary : step.note,
+        });
         if (step.hideTask) {
           putTaskState(this.ctx, task, "done", { blocked: null, hiddenFromBoard: true });
         }
@@ -1105,11 +1623,11 @@ export class AutomationEngine {
       return;
     }
     // The next agent stage, after its gate; a grouping the plan proposes is always asked.
-    const proposal = stage === "assess" ? this.proposalFrom(item, reply) : null;
+    const proposal = stage === "assess" && !coordinated(a) ? this.proposalFrom(item, reply) : null;
     if (proposal) {
       const list = proposal.combine.map((r) => `#${r.number} ${r.title}`).join("; ");
       core.ask(item, step.spec.stage, {
-        body: `The plan is ready. It proposes doing these in the same change: ${list}.${proposal.reason ? ` Why: ${proposal.reason}` : ""}`,
+        body: `${summary ? `${summary}\n\n` : ""}The plan is ready. It proposes doing these in the same change: ${list}.${proposal.reason ? ` Why: ${proposal.reason}` : ""}`,
         extra: [
           {
             id: "combine",
@@ -1124,9 +1642,23 @@ export class AutomationEngine {
     }
     if (core.gated(a, step.spec.stage)) {
       core.ask(item, step.spec.stage, {
-        body: "The plan is ready in its session. Read it, and answer there first if you want it changed.",
+        body: summary
+          ? [
+              summary,
+              item.coordination?.phase === "grouped"
+                ? `Grouped because: ${item.coordination.reason}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n")
+          : "The plan is ready in its session. Read it, and answer there first if you want it changed.",
         patch: { reached: "plan" },
       });
+      return;
+    }
+    if (step.spec.stage === "implement" && coordinated(a)) {
+      core.putItem(item, { state: "queued", gateStage: "implement", reached: "plan", note: null });
+      this.scheduleAdmit();
       return;
     }
     store.tx(() => {

@@ -245,6 +245,116 @@ export function matchesGlob(path: string, glob: string): boolean {
   return new RegExp(`^${re}${folder ? "(/.*)?" : ""}$`).test(path);
 }
 
+export type Brief = { change: string; defaults: string; blockers: string; followUp: string };
+
+export function hasControlCharacters(text: string): boolean {
+  return [...text].some((char) => {
+    const code = char.codePointAt(0)!;
+    return code < 32 || (code >= 127 && code <= 159);
+  });
+}
+
+/** Parse JSON without accepting duplicate object keys (JSON.parse otherwise silently overwrites them). */
+export function strictJson(text: string): unknown {
+  const value: unknown = JSON.parse(text);
+  const stack: { object: boolean; keys: Set<string>; key: boolean }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      const start = i++;
+      while (i < text.length) {
+        if (text[i] === "\\") i += 2;
+        else if (text[i] === '"') break;
+        else i++;
+      }
+      const top = stack.at(-1);
+      if (top?.object && top.key) {
+        const key = JSON.parse(text.slice(start, i + 1)) as string;
+        if (top.keys.has(key)) throw new Error("Duplicate JSON key");
+        top.keys.add(key);
+        top.key = false;
+      }
+    } else if (c === "{" || c === "[")
+      stack.push({ object: c === "{", keys: new Set(), key: c === "{" });
+    else if (c === "}" || c === "]") stack.pop();
+    else if (c === "," && stack.at(-1)?.object) stack.at(-1)!.key = true;
+  }
+  return value;
+}
+
+/** Whether a line is outside Markdown fenced code blocks. */
+export function outsideFence(lines: string[], index: number, from: number): boolean {
+  let fence: { char: string; length: number } | null = null;
+  for (let i = from; i < index; i++) {
+    const match = /^\s*(`{3,}|~{3,})/.exec(lines[i]!);
+    if (!match) continue;
+    const run = match[1]!;
+    if (!fence) fence = { char: run[0]!, length: run.length };
+    else if (run[0] === fence.char && run.length >= fence.length) fence = null;
+  }
+  return fence === null;
+}
+
+/** A single unquoted footer after quoted issue data, followed only by the other footer lines. */
+export function parseBrief(text: string | null): Brief | null {
+  if (!text) return null;
+  const lines = text.split(/\r?\n/);
+  const after = lines.reduce((n, line, i) => (line.includes("ISSUE>>>") ? i + 1 : n), 0);
+  const markers = lines
+    .slice(after)
+    .map((line, i) => ({ line, i: i + after }))
+    .filter(({ line }) => /^PIFI_BRIEF:/.test(line));
+  if (markers.length !== 1) return null;
+  const marker = markers[0]!;
+  if (!outsideFence(lines, marker.i, after)) return null;
+  if (
+    !lines
+      .slice(marker.i + 1)
+      .every(
+        (line) =>
+          !line.trim() ||
+          /^PIFI_COMBINE: .+$/.test(line) ||
+          /^PIFI_OUTCOME: (ready|plan|no_change)$/.test(line) ||
+          line === "PIFI: DONE",
+      )
+  )
+    return null;
+  try {
+    const parsed = strictJson(marker.line.slice("PIFI_BRIEF:".length).trim());
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    const keys = ["change", "defaults", "blockers", "followUp"] as const;
+    if (
+      Object.keys(obj).length !== keys.length ||
+      keys.some(
+        (k) =>
+          typeof obj[k] !== "string" ||
+          (obj[k] as string).length > 240 ||
+          hasControlCharacters(obj[k] as string),
+      )
+    )
+      return null;
+    const result = Object.fromEntries(keys.map((k) => [k, (obj[k] as string).trim()])) as Brief;
+    return result.change ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatBrief(brief: Brief): string {
+  return (
+    [
+      ["Change", brief.change],
+      ["Assuming", brief.defaults],
+      ["Needs your answer", brief.blockers],
+      ["Later", brief.followUp],
+    ] as const
+  )
+    .filter(([, value]) => value)
+    .map(([label, value]) => `${label}: ${value}`)
+    .join("\n");
+}
+
 export type Outcome = "ready" | "implemented" | "plan" | "no_change";
 
 const strip = (line: string) => line.trim().replace(/^[`*_>\s]+|[`*_\s]+$/g, "");
@@ -255,7 +365,10 @@ export function parseOutcome(text: string | null): Outcome | null {
   const lines = text.split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
     const m = /^PIFI_OUTCOME:\s*(ready|implemented|plan|no_change)\b/i.exec(strip(lines[i]!));
-    if (m) return m[1]!.toLowerCase() as Outcome;
+    if (m) {
+      const outcome = m[1]!.toLowerCase() as Outcome;
+      return outcome === "ready" && parseBrief(text)?.blockers ? "plan" : outcome;
+    }
   }
   return null;
 }

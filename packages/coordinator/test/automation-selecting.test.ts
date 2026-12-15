@@ -2,6 +2,8 @@
 import type { AutomationItem, HostCommand, OpenPullRequest, SyncedIssue } from "@pifi/protocol";
 import { FakeRepositoryProvider, fixtureRepository } from "@pifi/test-fixtures";
 import { afterEach, describe, expect, it } from "vitest";
+import { ItemCore } from "../src/automations/work/core.js";
+import { Selecting } from "../src/automations/work/selecting.js";
 import { requireService } from "../src/index.js";
 import { until } from "./helpers.js";
 import { cleanupHarness, type Harness, setupHarness } from "./task-helpers.js";
@@ -240,6 +242,37 @@ describe("selecting: from now on", () => {
     world.bodies = ok;
     await later(h, 16 * MIN);
     expect(byNumber(h, a.id, 2)).toMatchObject({ state: "held", hold: { code: "backlog" } });
+  });
+});
+
+describe("selecting: coordinated pages", () => {
+  it("discovers deferred queued issues and freshly validates only the offered page", async () => {
+    const { h, world } = await setup();
+    await h.t.admin("POST", "/api/dispatch/pause", { paused: true });
+    world.issues = Array.from({ length: 25 }, (_, i) => issue(i + 1));
+    const a = await automation(h, { recipe: { kind: "staged", coordinate: true } });
+    const saved = h.t.c.store.automations.require(a.id);
+    h.t.c.store.automations.upsert({ ...saved, recipe: { kind: "staged", coordinate: true } });
+    await engine(h).tick();
+    expect(items(h, a.id)).toHaveLength(20);
+    await later(h, 16 * MIN);
+    expect(items(h, a.id)).toHaveLength(25);
+    const selected = new Selecting(new ItemCore(h.t.c.ctx));
+    const members = items(h, a.id)
+      .filter((i) => i.subject.kind === "issue" && i.subject.number > 20)
+      .map((i) => {
+        if (i.subject.kind !== "issue") throw new Error("Expected issue");
+        return i.subject;
+      });
+    world.issues[24] = issue(25, { branches: ["other-work"] });
+    const fresh = await selected.freshCandidates(
+      h.t.c.store.automations.require(a.id),
+      h.t.c.store.projects.require(h.project.id),
+      members,
+    );
+    expect(fresh.find((c) => c.key === "issue:I_21")).toMatchObject({ hold: null });
+    expect(fresh.find((c) => c.key === "issue:I_25")).toMatchObject({ hold: { code: "exists" } });
+    expect(fresh.find((c) => c.key === "issue:I_1")).toMatchObject({ deferred: true });
   });
 });
 

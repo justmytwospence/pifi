@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   AnswerDecision,
   AUTOMATION_WORK_DEFAULTS,
+  AutomationCoordination,
   AutomationInput,
   AutomationItem,
   AutomationItemState,
+  AutomationRecipe,
   automationWork,
   DELIVERY_CEILINGS,
   DecisionRequest,
@@ -69,6 +71,53 @@ describe("automation work parts", () => {
     expect(input.deliver).toBe("commit");
     expect(input.limits).toEqual({});
     expect(usesItems(input)).toBe(false);
+  });
+
+  it("preserves the optional staged coordination setting", () => {
+    for (const recipe of [
+      { kind: "staged" },
+      { kind: "staged", coordinate: true },
+      { kind: "staged", coordinate: false },
+    ]) {
+      expect(AutomationRecipe.parse(recipe)).toEqual(recipe);
+    }
+    expect(AutomationRecipe.safeParse({ kind: "staged", coordinate: "yes" }).success).toBe(false);
+  });
+
+  it("validates bounded coordination snapshots", () => {
+    const candidate = { id: "item", nodeId: "node", number: 1, digest: "a".repeat(64) };
+    const planning = { phase: "planning", refreshed: false, candidates: [candidate, candidate] };
+    expect(AutomationCoordination.parse(planning)).toEqual(planning);
+    expect(AutomationCoordination.safeParse({ ...planning, candidates: [candidate] }).success).toBe(
+      false,
+    );
+    expect(
+      AutomationCoordination.safeParse({ ...planning, candidates: Array(21).fill(candidate) })
+        .success,
+    ).toBe(false);
+    expect(
+      AutomationCoordination.safeParse({
+        ...planning,
+        candidates: [candidate, { ...candidate, digest: "bad" }],
+      }).success,
+    ).toBe(false);
+    const grouped = {
+      phase: "grouped",
+      seedId: "seed",
+      title: "Change",
+      reason: "Related",
+      after: ["first"],
+    };
+    expect(AutomationCoordination.parse(grouped)).toEqual(grouped);
+    expect(AutomationCoordination.safeParse({ ...grouped, title: "x".repeat(121) }).success).toBe(
+      false,
+    );
+    expect(AutomationCoordination.safeParse({ ...grouped, reason: "x".repeat(301) }).success).toBe(
+      false,
+    );
+    expect(
+      AutomationCoordination.safeParse({ ...grouped, after: Array(20).fill("id") }).success,
+    ).toBe(false);
   });
 
   it("keeps what it published current, unless told otherwise", () => {

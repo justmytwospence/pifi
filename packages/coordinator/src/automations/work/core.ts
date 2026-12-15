@@ -28,6 +28,7 @@ import { createTask } from "../../tasks/service.js";
 import { isLiveRun } from "../../tasks/state.js";
 import { dateTimeIn, zoneOf } from "../describe.js";
 import { renderTemplate, type TemplateVars } from "../service.js";
+import { groupTitle } from "./coordination.js";
 import type { IssueBody } from "./prompts.js";
 import { describeHours, insideHours, matchesGlob, openingText } from "./pure.js";
 import type { RecipeContext, TaskSpec } from "./recipes.js";
@@ -379,7 +380,7 @@ export class ItemCore {
         requester: { kind: ITEM_REQUESTER, id: item.id },
         projectId: item.projectId,
         sessionId: merged.sessionId ?? null,
-        title: `${GATE_LABEL[stage]}: ${item.title}`.slice(0, 300),
+        title: `${GATE_LABEL[stage]}: ${groupTitle(item) ?? item.title}`.slice(0, 300),
         body: opts.body.slice(0, 4000),
         evidence,
         choices,
@@ -399,8 +400,9 @@ export class ItemCore {
   // ---- stage tasks -----------------------------------------------------------------------
 
   /** Put an item's task to work on a stage (also a finished task: the same session goes on). */
-  readyTask(task: Task, spec: TaskSpec): void {
+  readyTask(task: Task, spec: TaskSpec, opts: { updateTitle?: boolean } = {}): void {
     putTaskState(this.ctx, task, "ready", {
+      ...(opts.updateTitle ? { title: spec.title } : {}),
       objective: spec.objective,
       blocked: null,
       hiddenFromBoard: false,

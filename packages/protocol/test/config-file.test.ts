@@ -84,6 +84,18 @@ describe("pifi.yaml schema", () => {
     expect(CONFIG_DAYS[0]).toBe("sun");
   });
 
+  it("retains staged coordination in config and its JSON round trip", () => {
+    for (const coordinate of [undefined, true, false]) {
+      const recipe = coordinate === undefined ? { kind: "staged" } : { kind: "staged", coordinate };
+      const doc = {
+        ...DOC,
+        automations: { "uplft workdays": { ...DOC.automations["uplft workdays"], recipe } },
+      };
+      const parsed = PifiConfigFile.parse(JSON.parse(JSON.stringify(doc)));
+      expect(parsed.automations!["uplft workdays"]!.recipe).toEqual(recipe);
+    }
+  });
+
   it("needs a version and knows no other keys", () => {
     expect(PifiConfigFile.safeParse({}).success).toBe(false);
     expect(PifiConfigFile.safeParse({ version: 2 }).success).toBe(false);

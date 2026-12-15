@@ -964,13 +964,16 @@ export class RunsService {
       if (task.currentRunId !== run.id) return;
       if (review) {
         const next = putTaskState(this.ctx, task, "review", { blocked: null });
-        this.ctx.attention.raise({
-          reason: "ready_for_review",
-          taskId: next.id,
-          sessionId: next.sessionId,
-          projectId: next.projectId,
-          summary: next.title,
-        });
+        const engine = getService(this.ctx, "automationEngine");
+        const presentation = engine ? engine.reviewPresentation(next) : { summary: next.title };
+        if (presentation)
+          this.ctx.attention.raise({
+            reason: "ready_for_review",
+            taskId: next.id,
+            sessionId: next.sessionId,
+            projectId: next.projectId,
+            summary: presentation.summary,
+          });
         this.recordAutomationOutcome(next, "Ready for review", false);
       } else {
         const next = putTaskState(this.ctx, task, "done", { blocked: null });

@@ -190,6 +190,13 @@ export class AutomationService {
     const bad = (m: string): never => {
       throw new PiFiError("invalid_request", m);
     };
+    if (
+      input.recipe.kind === "staged" &&
+      input.recipe.coordinate &&
+      !input.sources.some((s) => s.kind === "issues")
+    ) {
+      bad("Coordinate issues requires a watched issues source");
+    }
     if (input.mode !== "fresh" || input.overlap !== "skip") {
       bad("Automations that work through items always start fresh work");
     }
@@ -260,7 +267,17 @@ export class AutomationService {
         updatedAt: _u,
         ...base
       } = cur;
-      const parsed = parse(AutomationInput, { ...base, ...patch });
+      let parsed = parse(AutomationInput, { ...base, ...patch });
+      // Older whole-form editors send the staged recipe without the new option.
+      if (
+        cur.recipe?.kind === "staged" &&
+        cur.recipe.coordinate !== undefined &&
+        parsed.recipe.kind === "staged" &&
+        parsed.recipe.coordinate === undefined &&
+        parsed.sources.some((s) => s.kind === "issues")
+      ) {
+        parsed = { ...parsed, recipe: { ...parsed.recipe, coordinate: cur.recipe.coordinate } };
+      }
       if (
         parsed.target.kind === "project" &&
         (parsed.projectId !== cur.projectId || (parsed.enabled && !cur.enabled))

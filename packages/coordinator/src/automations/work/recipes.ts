@@ -11,6 +11,7 @@ import type {
   Project,
   Task,
 } from "@pifi/protocol";
+import { groupTitle } from "./coordination.js";
 import {
   assessPrompt,
   type IssueBody,
@@ -71,7 +72,9 @@ export function registerRecipe(recipe: Recipe): void {
 
 const taskTitle = (r: RecipeContext) => {
   const s = r.item.subject;
-  const t = s.kind === "issue" ? `#${s.number} ${s.title}` : r.rendered.title || r.item.title;
+  const t =
+    groupTitle(r.item) ??
+    (s.kind === "issue" ? `#${s.number} ${s.title}` : r.rendered.title || r.item.title);
   return t.slice(0, 300) || r.automation.name;
 };
 
@@ -135,7 +138,15 @@ export const stagedRecipe: Recipe = {
   start(r) {
     return {
       title: taskTitle(r),
-      objective: assessPrompt(r.item, r.bodies, r.rendered, r.others ?? []),
+      objective: assessPrompt(
+        r.item,
+        r.bodies,
+        r.rendered,
+        r.others ?? [],
+        r.automation.recipe?.kind === "staged" && r.automation.recipe.coordinate
+          ? { reason: r.item.coordination?.phase === "grouped" ? r.item.coordination.reason : "" }
+          : undefined,
+      ),
       acceptanceCriteria: [],
       priority: r.automation.template.priority,
       continuation: { enabled: false },
@@ -167,7 +178,15 @@ export const stagedRecipe: Recipe = {
       spec: {
         title: taskTitle(r),
         objective: implementPrompt({
-          title: r.item.title,
+          title: groupTitle(r.item) ?? r.item.title,
+          ...(r.item.coordination?.phase === "grouped" && r.item.subject.kind === "issue"
+            ? {
+                issueNumbers: [
+                  r.item.subject.number,
+                  ...r.item.subject.also.map((ref) => ref.number),
+                ],
+              }
+            : {}),
           branch: r.branch,
           base: r.base,
           level: r.level,
