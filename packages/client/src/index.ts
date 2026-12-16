@@ -24,6 +24,12 @@ export {
   type TaskListQuery,
   type TranscriptQuery,
 } from "./client.js";
-export { ClientConnection, type ClientOptions, type EventNotice, wsUrlFor } from "./connection.js";
+export {
+  ClientConnection,
+  type ClientOptions,
+  type EventNotice,
+  type OpenRequest,
+  wsUrlFor,
+} from "./connection.js";
 export { type ClientState, Store } from "./store.js";
 export { type WaitCode, WaitError, type WaitOptions } from "./wait.js";

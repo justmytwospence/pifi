@@ -4,13 +4,16 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { event, session, syncState } from "../../terminal/test/fixtures.js";
-import { type EventNotice, PiFiClient } from "../src/index.js";
+import { ClientConnection, type EventNotice, type OpenRequest, PiFiClient } from "../src/index.js";
 
 let server: ReturnType<typeof createServer> | undefined;
 let ws: WebSocketServer | undefined;
 let client: PiFiClient | undefined;
+let connection: ClientConnection | undefined;
 afterEach(async () => {
   client?.close();
+  connection?.close();
+  connection = undefined;
   if (ws) await new Promise<void>((done) => ws?.close(() => done()));
   if (server) await new Promise<void>((done) => server?.close(() => done()));
   server = undefined;
@@ -149,5 +152,97 @@ describe("durable event subscriptions", () => {
     c.events.subscribe(() => undefined, { signal: controller.signal });
     controller.abort();
     c.close();
+  });
+});
+
+describe("open once on a client connection", () => {
+  it("acknowledges the API level, sends checked frames and delivers only valid open requests", async () => {
+    const frames: Record<string, unknown>[] = [];
+    let peer: import("ws") | undefined;
+    server = createServer();
+    ws = new WebSocketServer({ server, path: "/ws/client" });
+    ws.on("connection", (socket) => {
+      peer = socket;
+      socket.on("message", (raw) => {
+        const msg = JSON.parse(raw.toString());
+        frames.push(msg);
+        if (msg.type === "hello") {
+          socket.send(
+            JSON.stringify({ type: "snapshot", seq: 1, state: syncState(), apiLevel: 26 }),
+          );
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    connection = new ClientConnection({
+      coordinatorUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      credential: "test",
+      random: () => 0,
+    });
+    const c = connection;
+    expect(c.apiLevel).toBeNull();
+    const seen: OpenRequest[] = [];
+    const off = c.onOpenRequest((r) => seen.push(r));
+    c.onOpenRequest(() => {
+      throw new Error("bad listener");
+    });
+    c.connect();
+    await until(() => c.apiLevel === 26);
+    expect(c.registerOpen("herdr:default@mac", "Repository → worktree → tab")).toBe(true);
+    expect(c.registerOpen("", "x")).toBe(false);
+    const request = {
+      type: "client.open.request",
+      phase: "preview",
+      requestId: "req-1",
+      clientId: "herdr:default@mac",
+      sessionIds: ["ses_a"],
+      expiresAt: new Date().toISOString(),
+    };
+    peer!.send(JSON.stringify({ ...request, sessionIds: "ses_a" }));
+    peer!.send(JSON.stringify({ ...request, extra: true }));
+    peer!.send(JSON.stringify(request));
+    await until(() => seen.length === 1);
+    expect(seen[0]).toEqual(request);
+    expect(
+      c.sendOpenResult({
+        requestId: "req-1",
+        clientId: "herdr:default@mac",
+        phase: "preview",
+        rows: [{ sessionId: "ses_a", status: "open" }],
+      }),
+    ).toBe(true);
+    expect(
+      c.sendOpenResult({
+        requestId: "req-1",
+        clientId: "herdr:default@mac",
+        phase: "preview",
+        rows: [{ sessionId: "ses_a", status: "weird" as never }],
+      }),
+    ).toBe(false);
+    await until(() => frames.some((f) => f.type === "client.open.result"));
+    expect(frames.filter((f) => f.type !== "ping")).toEqual([
+      expect.objectContaining({ type: "hello" }),
+      {
+        type: "client.open.register",
+        clientId: "herdr:default@mac",
+        version: 1,
+        layout: "Repository → worktree → tab",
+      },
+      {
+        type: "client.open.result",
+        requestId: "req-1",
+        clientId: "herdr:default@mac",
+        phase: "preview",
+        rows: [{ sessionId: "ses_a", status: "open" }],
+      },
+    ]);
+    off();
+    peer!.send(JSON.stringify({ ...request, requestId: "req-2" }));
+    peer!.send(JSON.stringify({ type: "pong" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(seen).toHaveLength(1);
+    c.close();
+    expect(c.apiLevel).toBeNull();
+    expect(c.registerOpen("herdr:default@mac", "x")).toBe(false);
   });
 });

@@ -1,9 +1,10 @@
 import {
   CLIENT_CAPABILITIES,
-  type ClientToServer,
+  ClientToServer,
   type EventEnvelope,
+  type OpenReportRow,
   reconnectDelay,
-  type ServerToClient,
+  ServerToClient,
   type SyncState,
 } from "@pifi/protocol";
 import WebSocket from "ws";
@@ -28,6 +29,9 @@ export interface ClientOptions extends ApiClientOptions {
   initialCursor?: number;
   projectionId?: string | null;
 }
+
+/** A coordinator's `client.open.request` to a registered daemon (validated). */
+export type OpenRequest = Extract<ServerToClient, { type: "client.open.request" }>;
 
 export type EventNotice =
   | { type: "event"; event: EventEnvelope; projectionId: string | null }
@@ -55,9 +59,15 @@ export class ClientConnection {
   private liveListeners = new Set<() => void>();
   private closeListeners = new Set<() => void>();
   private noticeListeners = new Set<(notice: EventNotice) => void>();
+  private openListeners = new Set<(request: OpenRequest) => void>();
   private cursor: number | null;
   projectionId: string | null;
   capabilities: string[] = [];
+  /**
+   * The coordinator's `WEB_API_LEVEL` acknowledged on this connection's last replay or snapshot;
+   * null before one arrives, after the socket closes, or from a coordinator that predates it.
+   */
+  apiLevel: number | null = null;
 
   constructor(opts: ClientOptions) {
     this.opts = opts;
@@ -83,6 +93,7 @@ export class ClientConnection {
     this.clearTimers();
     const ws = this.ws;
     this.ws = null;
+    this.apiLevel = null;
     ws?.removeAllListeners();
     ws?.on("error", () => undefined);
     try {
@@ -119,6 +130,35 @@ export class ClientConnection {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify(msg));
     return true;
+  }
+
+  /**
+   * Offer Open once on this socket (a daemon, after its report succeeded, on every live
+   * connection; needs `apiLevel >= 26`). False when the frame is invalid or the socket is down.
+   */
+  registerOpen(clientId: string, layout: string): boolean {
+    return this.sendChecked({ type: "client.open.register", clientId, version: 1, layout });
+  }
+
+  /** Answer a `client.open.request` with one row per session. */
+  sendOpenResult(result: {
+    requestId: string;
+    clientId: string;
+    phase: "preview" | "open";
+    rows: OpenReportRow[];
+  }): boolean {
+    return this.sendChecked({ type: "client.open.result", ...result });
+  }
+
+  /** Called with each valid `client.open.request` the coordinator sends this socket. */
+  onOpenRequest(fn: (request: OpenRequest) => void): () => void {
+    this.openListeners.add(fn);
+    return () => this.openListeners.delete(fn);
+  }
+
+  private sendChecked(msg: ClientToServer): boolean {
+    const r = ClientToServer.safeParse(msg);
+    return r.success && this.send(r.data);
   }
 
   private open(): void {
@@ -171,6 +211,7 @@ export class ClientConnection {
     ws.on("close", (code, reason) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.apiLevel = null;
       this.clearTimers();
       if (this.stopped) return;
       if (code === 4401 || code === 4403) {
@@ -223,6 +264,18 @@ export class ClientConnection {
       case "force_logout":
         this.logout(msg.reason);
         break;
+      case "client.open.request": {
+        const r = ServerToClient.safeParse(msg);
+        if (!r.success || r.data.type !== "client.open.request") break;
+        for (const fn of [...this.openListeners]) {
+          try {
+            fn(r.data);
+          } catch {
+            // A listener's failure does not affect the connection or other listeners.
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -231,6 +284,7 @@ export class ClientConnection {
       (CLIENT_CAPABILITIES as readonly string[]).includes(name),
     );
     this.projectionId = msg.projectionId ?? null;
+    this.apiLevel = typeof msg.apiLevel === "number" ? msg.apiLevel : null;
   }
 
   private emitNotice(notice: EventNotice): void {

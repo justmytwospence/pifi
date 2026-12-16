@@ -3,6 +3,8 @@ import {
   ClientBindingInput,
   type ClientMirror,
   ClientReport,
+  OpenConfirmInput,
+  OpenPreviewInput,
   PiFiError,
   parseClientId,
 } from "@pifi/protocol";
@@ -130,6 +132,32 @@ export function registerClientRoutes(app: FastifyInstance, ctx: CoordinatorConte
   const list = () => store.clients.list(undefined, [], "created_at, rowid");
 
   app.get("/api/clients", async () => list());
+
+  // Open once (docs/clients.md): previews and receipts are private to the device that made them.
+  const open = ctx.clientHub.open;
+  app.get("/api/clients/open-destinations", async (_req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return open.destinations();
+  });
+
+  app.post("/api/clients/:id/open-preview", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const body = parse(OpenPreviewInput, req.body);
+    return open.preview(ctx, deviceOf(req).id, idOf(req), body.target);
+  });
+
+  app.post("/api/clients/:id/open", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const body = parse(OpenConfirmInput, req.body);
+    const receipt = open.confirm(ctx, deviceOf(req).id, idOf(req), body);
+    return reply.code(202).send(receipt);
+  });
+
+  app.get("/api/clients/:id/open/:requestId", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const { requestId } = req.params as { requestId: string };
+    return open.result(deviceOf(req).id, idOf(req), requestId);
+  });
 
   app.put("/api/clients/:id", async (req) => {
     const body = parse(ClientReport, req.body);

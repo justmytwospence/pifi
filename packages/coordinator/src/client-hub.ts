@@ -11,6 +11,7 @@ import {
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
 import type { AuthedDevice } from "./auth.js";
+import { ClientOpenBroker } from "./client-open.js";
 import { projectClientMessage, projectionIdFor } from "./client-projection.js";
 import type { EventHub } from "./event-hub.js";
 import type { PresenceService } from "./presence.js";
@@ -42,7 +43,14 @@ const MAX_BUFFERED = 8 * 1024 * 1024;
 export class ClientHub {
   private conns = new Set<ClientConn>();
   private pingTimer: NodeJS.Timeout | null = null;
-  private readonly onEvent = (e: EventEnvelope) => this.broadcast({ type: "event", event: e });
+  /** Open once: per-socket registrations, previews and receipts (see client-open.ts). */
+  readonly open: ClientOpenBroker<ClientConn>;
+  private readonly onEvent = (e: EventEnvelope) => {
+    this.broadcast({ type: "event", event: e });
+    if (e.type === "client.updated" || e.type === "client.deleted") {
+      this.open.clientChanged((e.data as { id: string }).id);
+    }
+  };
   private readonly onStream = (delta: StreamDelta) => this.broadcast({ type: "stream", delta });
   private readonly onRevoked = ({ deviceId }: { deviceId: string }) =>
     this.forceLogout(deviceId, "This device was revoked");
@@ -52,7 +60,18 @@ export class ClientHub {
     private readonly hub: EventHub,
     private readonly log: Logger,
     private readonly opts: ClientHubOptions,
-  ) {}
+  ) {
+    this.open = new ClientOpenBroker<ClientConn>(
+      store,
+      (conn, msg) => {
+        if (!this.conns.has(conn) || conn.socket.readyState !== WsOpen) return false;
+        this.sendTo(conn, msg);
+        return conn.socket.readyState === WsOpen;
+      },
+      (deviceId) => [...this.conns].some((c) => c.deviceId === deviceId && c.synced),
+      log,
+    );
+  }
 
   start(): void {
     this.hub.on("event", this.onEvent);
@@ -67,6 +86,7 @@ export class ClientHub {
     this.hub.off("stream", this.onStream);
     this.hub.off("device.revoked", this.onRevoked);
     if (this.pingTimer) clearInterval(this.pingTimer);
+    this.open.stop();
     for (const c of this.conns) c.socket.close(1001, "coordinator stopping");
     this.conns.clear();
   }
@@ -122,13 +142,18 @@ export class ClientHub {
     socket.on("pong", () => {
       conn.alive = true;
     });
-    socket.on("close", () => this.conns.delete(conn));
+    socket.on("close", () => {
+      this.conns.delete(conn);
+      this.open.dropConn(conn);
+    });
     socket.on("error", (err) => this.log.debug({ err }, "client socket error"));
   }
 
   private onMessage(conn: ClientConn, msg: ClientToServer): void {
     switch (msg.type) {
       case "hello": {
+        // A new hello starts over: earlier registrations and their requests end.
+        this.open.dropConn(conn);
         conn.advertisesCapabilities = msg.capabilities !== undefined;
         conn.capabilities = new Set(
           CLIENT_CAPABILITIES.filter((name) => msg.capabilities?.includes(name)),
@@ -141,6 +166,12 @@ export class ClientHub {
         return;
       case "presence":
         this.opts.presence.report(conn.deviceId, msg.presence);
+        return;
+      case "client.open.register":
+        this.open.register(conn, msg.clientId, msg.layout);
+        return;
+      case "client.open.result":
+        this.open.onResult(conn, msg);
         return;
     }
   }
@@ -229,6 +260,7 @@ export class ClientHub {
       }
       c.socket.close(4401, reason);
       this.conns.delete(c);
+      this.open.dropConn(c);
     }
   }
 
@@ -237,6 +269,7 @@ export class ClientHub {
       if (!c.alive) {
         c.socket.terminate();
         this.conns.delete(c);
+        this.open.dropConn(c);
         continue;
       }
       c.alive = false;

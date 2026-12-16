@@ -6,6 +6,7 @@ export * from "./automation-work.js";
 export * from "./backoff.js";
 export * from "./branches.js";
 export * from "./catalog.js";
+export * from "./client-open.js";
 export * from "./client-wire.js";
 export * from "./config-file.js";
 export * from "./contributions.js";
@@ -35,7 +36,7 @@ export * from "./web-bridge.js";
 
 export const PROTOCOL_VERSION = 1;
 /** Web/coordinator API level. Bump when the coordinator gains REST or WebSocket behavior a newer web app depends on. */
-export const WEB_API_LEVEL = 25;
+export const WEB_API_LEVEL = 26;
 /** Oldest web app API level the coordinator still serves. Raise it when the coordinator drops or changes what older web apps use. */
 export const MIN_WEB_API_LEVEL = 2;
 export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.10.0";

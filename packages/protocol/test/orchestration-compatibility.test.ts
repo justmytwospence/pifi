@@ -295,11 +295,14 @@ describe("optional orchestration protocol extensions", () => {
 describe("stable client discriminants", () => {
   it("keeps client and server frame types unchanged", () => {
     expect(ClientToServer.options.map((option) => option.shape.type.value).sort()).toEqual([
+      "client.open.register",
+      "client.open.result",
       "hello",
       "ping",
       "presence",
     ]);
     expect(ServerToClient.options.map((option) => option.shape.type.value).sort()).toEqual([
+      "client.open.request",
       "event",
       "force_logout",
       "notifications.close",

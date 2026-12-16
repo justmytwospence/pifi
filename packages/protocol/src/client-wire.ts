@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OpenReportRow } from "./client-open.js";
 import {
   AdapterInfo,
   AttentionItem,
@@ -110,6 +111,28 @@ export const ClientToServer = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("presence"), presence: Presence }),
   z.object({ type: z.literal("ping") }),
+  /**
+   * A herdr or tmux daemon offers Open once on this socket (after its report succeeded). Transient:
+   * cleared when the socket closes.
+   */
+  z
+    .object({
+      type: z.literal("client.open.register"),
+      clientId: z.string().min(1).max(200),
+      version: z.literal(1),
+      layout: z.string().max(200),
+    })
+    .strict(),
+  /** The daemon's answer to a `client.open.request`. */
+  z
+    .object({
+      type: z.literal("client.open.result"),
+      requestId: z.string().min(1).max(200),
+      clientId: z.string().min(1).max(200),
+      phase: z.enum(["preview", "open"]),
+      rows: z.array(OpenReportRow).max(100),
+    })
+    .strict(),
 ]);
 export type ClientToServer = z.infer<typeof ClientToServer>;
 
@@ -142,5 +165,16 @@ export const ServerToClient = z.discriminatedUnion("type", [
   z.object({ type: z.literal("force_logout"), reason: z.string() }),
   /** Close these notifications on this device: the wait ended or was seen (`notifications.inapp.v1`). */
   z.object({ type: z.literal("notifications.close"), tags: z.array(z.string()).max(200) }),
+  /** To a registered daemon only: preview (read-only) or open these sessions once. */
+  z
+    .object({
+      type: z.literal("client.open.request"),
+      phase: z.enum(["preview", "open"]),
+      requestId: z.string().min(1).max(200),
+      clientId: z.string().min(1).max(200),
+      sessionIds: z.array(z.string().min(1).max(200)).max(100),
+      expiresAt: z.string(),
+    })
+    .strict(),
 ]);
 export type ServerToClient = z.infer<typeof ServerToClient>;
