@@ -679,3 +679,127 @@ describe("sessions started from this client's panes", () => {
     expect(none.createTabs).toEqual([]);
   });
 });
+
+describe("one-time views (Open once)", () => {
+  const scopeOf = (ids: string[]) =>
+    ({
+      id: "viw_1",
+      name: "v",
+      mode: "pinned",
+      projectIds: null,
+      hostIds: null,
+      sessionIds: ids,
+      source: null,
+      createdAt: "",
+      updatedAt: "",
+    }) as unknown as Scope;
+  // Your own space "mine" holds a view of ses_1 (a stale one: its pane process died).
+  const viewIn = (viaToken: boolean) => {
+    const mem = emptyMemory();
+    if (!viaToken) {
+      mem.viewers["mine:p2"] = {
+        sessionId: "ses_1",
+        tabId: "mine:t2",
+        workspaceId: "mine",
+        clientId: "herdr:default@mac",
+        at: NOW,
+      };
+    }
+    const h = herdr({
+      workspaces: [{ workspace_id: "mine", label: "my stuff", number: 1 }],
+      tabs: [
+        { tab_id: "mine:t1", workspace_id: "mine", label: "1" },
+        { tab_id: "mine:t2", workspace_id: "mine", label: "old title" },
+      ],
+      panes: [
+        { pane_id: "mine:p1", tab_id: "mine:t1", workspace_id: "mine" },
+        {
+          pane_id: "mine:p2",
+          tab_id: "mine:t2",
+          workspace_id: "mine",
+          agent_session: claim("ses_1"),
+          tokens: { pifi_session: "ses_1", ...(viaToken ? { pifi_view: "ses_1" } : {}) },
+        },
+      ],
+    });
+    return { mem, h };
+  };
+
+  it.each([false, true])(
+    "never votes a space into the mirror, nor moves, restarts, renames or offers there (token only: %s)",
+    (viaToken) => {
+      const { mem, h } = viewIn(viaToken);
+      const st = state({ sessions: [session("ses_1")] });
+      const plan = planMirror(st, h, mem, NOW);
+      expect(plan.spaces).toEqual({});
+      expect(plan.moves).toEqual([]);
+      expect(plan.restarts).toEqual([]);
+      expect(plan.renameTabs).toEqual([]);
+      expect(plan.renameSpaces).toEqual([]);
+      expect(plan.offers).toEqual([]);
+      // Its claim counts: no second tab for ses_1.
+      expect(plan.createSpaces).toEqual([]);
+      expect(plan.createTabs).toEqual([]);
+      expect(plan.reports).toEqual([
+        expect.objectContaining({ paneId: "mine:p2", sessionId: "ses_1", viewOnly: true }),
+      ]);
+    },
+  );
+
+  it("is never closed for being outside the scope, or when the client mirrors nothing", () => {
+    const { mem, h } = viewIn(false);
+    const st = state({ sessions: [session("ses_1"), session("ses_2")] });
+    expect(planMirror(st, h, mem, NOW, scopeOf(["ses_2"])).closeTabs).toEqual([]);
+    const off = planMirror(st, h, mem, NOW, "off");
+    expect(off.closeTabs).toEqual([]);
+    // Still reported, though the client mirrors nothing.
+    expect(off.reports.map((r) => [r.sessionId, r.viewOnly])).toEqual([["ses_1", true]]);
+  });
+
+  it("counts a view just opened before its pane claims the session", () => {
+    const mem = emptyMemory();
+    mem.viewers["mine:p1"] = {
+      sessionId: "ses_1",
+      tabId: "mine:t1",
+      workspaceId: "mine",
+      clientId: "herdr:default@mac",
+      at: NOW,
+    };
+    const h = herdr({
+      workspaces: [{ workspace_id: "mine", label: "my stuff", number: 1 }],
+      tabs: [{ tab_id: "mine:t1", workspace_id: "mine", label: "Title ses_1" }],
+      panes: [{ pane_id: "mine:p1", tab_id: "mine:t1", workspace_id: "mine" }],
+    });
+    const plan = planMirror(state({ sessions: [session("ses_1")] }), h, mem, NOW);
+    expect(plan.createSpaces).toEqual([]);
+    expect(plan.offers).toEqual([]);
+    // Once its pane is gone, the mirror shows the session itself.
+    const gone = planMirror(state({ sessions: [session("ses_1")] }), herdr(), mem, NOW);
+    expect(gone.createSpaces.map((c) => c.firstSessionId)).toEqual(["ses_1"]);
+  });
+
+  it("keeps a mirror space that Open once grouped a worktree space under", () => {
+    const mem = emptyMemory();
+    mem.spaces.w1 = { key: "wsp_main", label: "pifi" };
+    mem.viewSpaces.w2 = { key: "wsp_feat", parent: "w1" };
+    const h = herdr({
+      workspaces: [
+        { workspace_id: "w1", label: "pifi", number: 1 },
+        { workspace_id: "w2", label: "feat", number: 2 },
+      ],
+      tabs: [
+        { tab_id: "w1:t1", workspace_id: "w1", label: "1" },
+        { tab_id: "w2:t1", workspace_id: "w2", label: "1" },
+      ],
+      panes: [
+        { pane_id: "w1:p1", tab_id: "w1:t1", workspace_id: "w1" },
+        { pane_id: "w2:p1", tab_id: "w2:t1", workspace_id: "w2" },
+      ],
+    });
+    const plan = planMirror(state(), h, mem, NOW);
+    expect(plan.closeSpaces).toEqual([]);
+    // Without the worktree space, it goes as before.
+    delete mem.viewSpaces.w2;
+    expect(planMirror(state(), h, mem, NOW).closeSpaces).toEqual(["w1"]);
+  });
+});

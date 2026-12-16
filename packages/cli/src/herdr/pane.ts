@@ -3,7 +3,7 @@ import type { ConnectionFlags } from "../config.js";
 import type { Ctx } from "../context.js";
 import { type PaneHooks, runSessionPane } from "../mirror/session-pane.js";
 import { type HerdrCall, herdrCall, nextSeq } from "./client.js";
-import { SESSION_TOKEN, SOURCE } from "./mirror.js";
+import { paneArgs, SESSION_TOKEN, SOURCE, VIEW_TOKEN } from "./mirror.js";
 import { readKey, stableLauncherPath } from "./util.js";
 
 export interface PaneDeps {
@@ -18,19 +18,28 @@ const defaultDeps = (): PaneDeps => ({
   readKey,
 });
 
+export interface PaneFlags extends ConnectionFlags {
+  /** A one-time view (Open once): no resume, and closing it never lets the session go. */
+  viewOnlyLifecycle?: boolean;
+}
+
 /**
  * `pifi herdr pane <id>`: a mirrored tab's pane. Claims the pane for the session (so herdr
  * can resume it after a restart), then shows the session's Pi TUI. `q` closes the tab, which archives the session.
+ * With `--view-only-lifecycle` (Open once) it is a view: marked so in the pane's metadata, it
+ * resumes as one, and `q` only closes the view.
  */
 export async function herdrPane(
   ctx: Ctx,
   sessionId: string,
-  flags: ConnectionFlags,
+  flags: PaneFlags,
   deps: PaneDeps = defaultDeps(),
 ): Promise<void> {
   const paneId = ctx.env.HERDR_PANE_ID;
+  const viewOnly = flags.viewOnlyLifecycle === true;
   const hooks: PaneHooks = {
     noun: "tab",
+    viewOnly,
     async claim() {
       if (!paneId) return;
       await deps
@@ -40,7 +49,7 @@ export async function herdrPane(
           agent: SOURCE,
           state: "idle",
           agent_session_id: sessionId,
-          resume_argv: ["sh", stableLauncherPath(ctx.env), "pane", sessionId],
+          resume_argv: ["sh", stableLauncherPath(ctx.env), ...paneArgs(sessionId, viewOnly)],
           seq: nextSeq(),
         })
         .catch(() => {});
@@ -48,7 +57,9 @@ export async function herdrPane(
         .call("pane.report_metadata", {
           pane_id: paneId,
           source: SOURCE,
-          tokens: { [SESSION_TOKEN]: sessionId },
+          tokens: viewOnly
+            ? { [SESSION_TOKEN]: sessionId, [VIEW_TOKEN]: sessionId }
+            : { [SESSION_TOKEN]: sessionId },
           seq: nextSeq(),
         })
         .catch(() => {});
@@ -59,7 +70,9 @@ export async function herdrPane(
         .call("pane.report_metadata", {
           pane_id: paneId,
           source: SOURCE,
-          tokens: { [SESSION_TOKEN]: null },
+          tokens: viewOnly
+            ? { [SESSION_TOKEN]: null, [VIEW_TOKEN]: null }
+            : { [SESSION_TOKEN]: null },
           seq: nextSeq(),
         })
         .catch(() => {});

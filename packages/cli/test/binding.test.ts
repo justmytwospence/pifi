@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Client, Scope } from "@pifi/protocol";
 import { ApiClient } from "@pifi/terminal";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { type OpenRequest, startOpenService } from "../src/herdr/open-once.js";
 import { pickerBinding, recordedBinding, seedBinding, syncClient } from "../src/mirror/binding.js";
 import { writePairFile } from "../src/mirror/pair.js";
 import { stubFetch } from "./helpers.js";
@@ -177,5 +178,197 @@ describe("writePairFile", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("syncClient onReported", () => {
+  const info = { id: ID, kind: "herdr" as const, name: "personal", machine: "mac", hostId: null };
+
+  it("is called after each successful report only", async () => {
+    let fail = true;
+    const { fetch } = stubFetch({
+      "PUT /api/clients/herdr%3Apersonal%40mac": () => {
+        if (fail) return { status: 503, body: { error: { code: "internal", message: "down" } } };
+        return client();
+      },
+    });
+    const api = new ApiClient({ coordinatorUrl: "http://coord", credential: "c", fetch });
+    const reported = vi.fn();
+    const shows = { value: ["ses_1"] };
+    const sync = syncClient({
+      api,
+      info,
+      state: () => ({ scopes: [], clients: [client()] }),
+      subscribe: () => () => {},
+      env: {},
+      wasMirroring: false,
+      shows: () => shows.value,
+      onReported: reported,
+      log: () => {},
+    });
+    await tick();
+    expect(reported).not.toHaveBeenCalled();
+    fail = false;
+    shows.value = ["ses_2"];
+    sync.report();
+    await tick();
+    expect(reported).toHaveBeenCalledOnce();
+    expect(reported.mock.calls[0]![0]).toMatchObject({ id: ID });
+    await sync.stop();
+  });
+});
+
+describe("Open once registration", () => {
+  const CID = "herdr:default@mac";
+  function channel(level: number | null = 26) {
+    const sent: any[] = [];
+    const listeners = { request: new Set<any>(), live: new Set<any>(), down: new Set<any>() };
+    const ch = {
+      level,
+      apiLevel: () => ch.level,
+      send: (f: any) => {
+        sent.push(f);
+        return true;
+      },
+      onOpenRequest: (fn: any) => {
+        listeners.request.add(fn);
+        return () => listeners.request.delete(fn);
+      },
+      onLive: (fn: any) => {
+        listeners.live.add(fn);
+        return () => listeners.live.delete(fn);
+      },
+      onDisconnect: (fn: any) => {
+        listeners.down.add(fn);
+        return () => listeners.down.delete(fn);
+      },
+      request: (r: Partial<OpenRequest> = {}) => {
+        for (const fn of listeners.request)
+          fn({
+            phase: "preview",
+            requestId: "req_1",
+            clientId: CID,
+            sessionIds: ["ses_1"],
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            ...r,
+          });
+      },
+      live: () => {
+        for (const fn of listeners.live) fn();
+      },
+      down: () => {
+        for (const fn of listeners.down) fn();
+      },
+      listeners,
+    };
+    return { ch, sent };
+  }
+  const registers = (sent: any[]) => sent.filter((f) => f.type === "client.open.register");
+  const results = (sent: any[]) => sent.filter((f) => f.type === "client.open.result");
+
+  it("registers only after a successful report, and again on each live connection", () => {
+    const { ch, sent } = channel();
+    const svc = startOpenService({ channel: ch, clientId: CID, handle: vi.fn(), log: () => {} });
+    expect(sent).toEqual([]);
+    ch.live();
+    expect(sent).toEqual([]);
+    svc.reported();
+    svc.reported();
+    expect(registers(sent)).toEqual([
+      {
+        type: "client.open.register",
+        clientId: CID,
+        version: 1,
+        layout: "Repository → worktree → tab",
+      },
+    ]);
+    ch.down();
+    ch.live();
+    expect(registers(sent)).toHaveLength(2);
+    svc.stop();
+    expect(ch.listeners.request.size + ch.listeners.live.size + ch.listeners.down.size).toBe(0);
+  });
+
+  it("does not register with a coordinator that does not route it", () => {
+    const old = channel(25);
+    const lines: string[] = [];
+    const a = startOpenService({
+      channel: old.ch,
+      clientId: CID,
+      handle: vi.fn(),
+      log: (l) => lines.push(l),
+    });
+    a.reported();
+    a.reported();
+    expect(old.sent).toEqual([]);
+    expect(lines).toEqual(["this coordinator does not offer Open once yet"]);
+    // Not yet known (between connections): wait for the next live connection.
+    const unknown = channel(null);
+    const b = startOpenService({
+      channel: unknown.ch,
+      clientId: CID,
+      handle: vi.fn(),
+      log: () => {},
+    });
+    b.reported();
+    expect(unknown.sent).toEqual([]);
+    unknown.ch.level = 26;
+    unknown.ch.live();
+    expect(registers(unknown.sent)).toHaveLength(1);
+  });
+
+  it("answers addressed requests once per id, and drops misdirected, expired and unregistered ones", async () => {
+    const { ch, sent } = channel();
+    const handle = vi.fn(async (_phase: string, ids: string[]) =>
+      ids.map((sessionId) => ({ sessionId, status: "open" as const })),
+    );
+    const svc = startOpenService({ channel: ch, clientId: CID, handle, log: () => {} });
+    ch.request(); // before registering
+    svc.reported();
+    ch.request({ clientId: "herdr:other@mac" });
+    ch.request({ expiresAt: new Date(Date.now() - 1).toISOString() });
+    ch.request({ expiresAt: "garbage" });
+    await tick();
+    expect(handle).not.toHaveBeenCalled();
+    ch.request({ phase: "open", requestId: "req_2", sessionIds: ["ses_1", "ses_1", "ses_2"] });
+    ch.request({ phase: "open", requestId: "req_2" }); // still running: nothing more
+    await tick();
+    ch.request({ phase: "open", requestId: "req_2" }); // done: its result again, no new open
+    await tick();
+    expect(handle).toHaveBeenCalledOnce();
+    expect(handle.mock.calls[0]![1]).toEqual(["ses_1", "ses_2"]);
+    const rows = [
+      { sessionId: "ses_1", status: "open" },
+      { sessionId: "ses_2", status: "open" },
+    ];
+    expect(results(sent)).toEqual([
+      { type: "client.open.result", requestId: "req_2", clientId: CID, phase: "open", rows },
+      { type: "client.open.result", requestId: "req_2", clientId: CID, phase: "open", rows },
+    ]);
+    svc.stop();
+  });
+
+  it("aborts work in hand on disconnect and does not answer it", async () => {
+    const { ch, sent } = channel();
+    let signal: AbortSignal | null = null;
+    let finish: () => void = () => {};
+    const handle = vi.fn(
+      (_phase: string, ids: string[], s: AbortSignal) =>
+        new Promise<any[]>((resolve) => {
+          signal = s;
+          finish = () => resolve(ids.map((sessionId) => ({ sessionId, status: "failed" })));
+        }),
+    );
+    const svc = startOpenService({ channel: ch, clientId: CID, handle, log: () => {} });
+    svc.reported();
+    ch.request({ phase: "open" });
+    await tick();
+    ch.down();
+    expect(signal!.aborted).toBe(true);
+    expect(signal!.reason).toBe("disconnected");
+    finish();
+    await tick();
+    expect(results(sent)).toEqual([]);
+    svc.stop();
   });
 });

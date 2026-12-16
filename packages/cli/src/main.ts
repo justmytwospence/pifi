@@ -325,9 +325,15 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     });
   connectionOptions(
     herdr.command("pane <sessionId>").description("Show a session in this herdr pane"),
-  ).action(async (sessionId, o) => {
-    await herdrPane(ctx, sessionId, connFlags(o));
-  });
+  )
+    // Internal: a one-time view (Open once) without the mirror's resume and archive lifecycle.
+    .addOption(new Option("--view-only-lifecycle").hideHelp())
+    .action(async (sessionId, o) => {
+      await herdrPane(ctx, sessionId, {
+        ...connFlags(o),
+        viewOnlyLifecycle: o.viewOnlyLifecycle === true,
+      });
+    });
   connectionOptions(herdr.command("new").description("Start a session from this herdr tab"))
     .option("--workspace <id>", "the PiFi workspace of this tab's space")
     .option("--here", "open a new tab in the focused space and start there")

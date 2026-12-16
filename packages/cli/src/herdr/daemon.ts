@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { OpenReportRow } from "@pifi/protocol";
 import type { ApiClient } from "@pifi/terminal";
 import { releaseSession, renameSession } from "../mirror/actions.js";
 import type { Bound } from "../mirror/binding.js";
@@ -17,14 +18,23 @@ import {
   claimedSession,
   emptyMemory,
   type HerdrSnapshot,
+  isViewerPane,
   type MirrorMemory,
   type MirrorState,
   PENDING_MS,
+  paneArgs,
   planMirror,
   SOURCE,
   tabLabel,
   type WorktreeTarget,
 } from "./mirror.js";
+import {
+  confirmOnce,
+  type GitWorktree,
+  launchOnce,
+  type OpenOnceDeps,
+  previewOnce,
+} from "./open-once.js";
 import { isAtShell, launcherCommand, runInPane } from "./util.js";
 
 export const EVENT_TYPES = [
@@ -60,6 +70,11 @@ export interface DaemonDeps {
   debounceMs?: number;
   /** Safety-net reconcile interval (default 30 s; 0 disables). */
   intervalMs?: number;
+  /** Open once: canonical paths (tests), `git worktree list` (tests) and confirmation timing. */
+  real?: (p: string) => string | null;
+  gitWorktrees?: (root: string) => Promise<GitWorktree[] | null>;
+  confirmMs?: number;
+  pollMs?: number;
 }
 
 const TRANSIENT_MS = 10_000;
@@ -75,11 +90,16 @@ export class MirrorDaemon {
   private timer: NodeJS.Timeout | null = null;
   private interval: NodeJS.Timeout | null = null;
   private running: Promise<string[]> | null = null;
+  /** Reconciles and Open once take turns: one herdr change set at a time. */
+  private turn: Promise<unknown> = Promise.resolve();
+  private opening = 0;
   private again = false;
   private stopped = false;
   /** Last snapshot: tab -> claimed sessions, workspace -> claimed sessions. */
   private sessionsOfTab = new Map<string, string[]>();
   private sessionsOfSpace = new Map<string, string[]>();
+  /** Last snapshot: tab -> sessions its one-time views show. */
+  private viewersOfTab = new Map<string, string[]>();
   /** Panes running a Pi started by hand in this client -> their tab. */
   private handPanes = new Map<string, string>();
   private readonly closingByUs = new Map<string, number>();
@@ -122,7 +142,7 @@ export class MirrorDaemon {
 
   /** Wait for any running or scheduled reconcile (tests). */
   async idle(): Promise<void> {
-    for (let i = 0; i < 50 && (this.running || this.timer); i++) {
+    for (let i = 0; i < 50 && (this.running || this.timer || this.opening > 0); i++) {
       await (this.running ?? new Promise<void>((r) => setTimeout(() => r(), 5)));
     }
   }
@@ -169,7 +189,7 @@ export class MirrorDaemon {
       try {
         do {
           this.again = false;
-          done.push(...(await this.reconcileOnce()));
+          done.push(...(await this.exclusive(() => this.reconcileOnce())));
         } while (this.again && !this.stopped);
       } finally {
         this.running = null;
@@ -177,6 +197,64 @@ export class MirrorDaemon {
       return done;
     })();
     return this.running;
+  }
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.turn.then(fn, fn);
+    this.turn = next.catch(() => {});
+    return next;
+  }
+
+  private openDeps(): OpenOnceDeps {
+    return {
+      call: this.deps.call,
+      state: this.deps.state,
+      snapshot: () => this.snapshot(),
+      mem: this.mem,
+      clientId: this.deps.clientId ?? "",
+      launcherPath: this.deps.launcherPath,
+      fallbackCwd: () => this.fallbackCwd(),
+      now: () => this.now(),
+      log: this.deps.log,
+      real: this.deps.real,
+      gitWorktrees: this.deps.gitWorktrees,
+    };
+  }
+
+  /**
+   * Open once: preview (read-only) or open these sessions in this herdr session, outside what it
+   * mirrors. Opening takes its turn with reconciles; confirmation waits outside it.
+   */
+  async openOnce(
+    phase: "preview" | "open",
+    sessionIds: string[],
+    signal: AbortSignal,
+    deadline: number,
+  ): Promise<OpenReportRow[]> {
+    if (!this.deps.clientId) throw new Error("no client id");
+    const deps = this.openDeps();
+    if (phase === "preview") return previewOnce(deps, sessionIds);
+    this.opening++;
+    try {
+      const launched = await this.exclusive(async () => {
+        try {
+          return await launchOnce(deps, sessionIds, signal);
+        } finally {
+          this.save();
+        }
+      });
+      const until = Math.min(deadline, this.now() + (this.deps.confirmMs ?? 20_000));
+      return await confirmOnce(deps, sessionIds, launched, until, this.deps.pollMs);
+    } finally {
+      this.opening--;
+      this.schedule();
+    }
+  }
+
+  private fallbackCwd(): string {
+    const dir = join(this.deps.stateDir, "spaces");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
   }
 
   private async snapshot(): Promise<HerdrSnapshot> {
@@ -217,9 +295,15 @@ export class MirrorDaemon {
   private remember(h: HerdrSnapshot): void {
     this.sessionsOfTab = new Map();
     this.sessionsOfSpace = new Map();
+    this.viewersOfTab = new Map();
     for (const p of h.panes) {
-      const sid = claimedSession(p);
+      const sid = claimedSession(p) ?? this.mem.viewers[p.pane_id]?.sessionId;
       if (!sid) continue;
+      // A one-time view is never let go of, renamed from or archived with its space.
+      if (isViewerPane(p, this.mem)) {
+        this.viewersOfTab.set(p.tab_id, [...(this.viewersOfTab.get(p.tab_id) ?? []), sid]);
+        continue;
+      }
       this.sessionsOfTab.set(p.tab_id, [...(this.sessionsOfTab.get(p.tab_id) ?? []), sid]);
       this.sessionsOfSpace.set(p.workspace_id, [
         ...(this.sessionsOfSpace.get(p.workspace_id) ?? []),
@@ -242,6 +326,7 @@ export class MirrorDaemon {
       bound === "off" ? followedSessions(st, this.deps.clientId ?? null) : new Set<string>();
     const quiet =
       bound === "off" &&
+      Object.keys(this.mem.viewers).length === 0 &&
       !Object.values(this.mem.ownTabs).some((sid) => followed.has(sid)) &&
       !mirroredSessions(st).some((s) => followed.has(s.id));
     if (quiet) {
@@ -282,14 +367,10 @@ export class MirrorDaemon {
     const plan = planMirror(st, h, this.mem, this.now(), bound, this.deps.clientId ?? null);
     const titleOf = (sid: string) => st.sessions.find((s) => s.id === sid)?.title ?? sid;
     const launcher = this.deps.launcherPath;
-    const paneCmd = (sid: string) => launcherCommand(launcher, ["pane", sid]);
+    const paneCmd = (sid: string) => launcherCommand(launcher, paneArgs(sid));
     const exists = this.deps.exists ?? existsSync;
     const createdNow: Record<string, { key: string; label: string }> = {};
-    const fallbackCwd = () => {
-      const dir = join(this.deps.stateDir, "spaces");
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      return dir;
-    };
+    const fallbackCwd = () => this.fallbackCwd();
 
     for (const c of plan.closeTabs) {
       this.closingByUs.set(c.tabId, this.now());
@@ -403,7 +484,7 @@ export class MirrorDaemon {
           state: r.state,
           message: r.message,
           agent_session_id: r.sessionId,
-          resume_argv: ["sh", launcher, "pane", r.sessionId],
+          resume_argv: ["sh", launcher, ...paneArgs(r.sessionId, r.viewOnly)],
           seq: nextSeq(),
         }).catch((err: Error) => log(`report for ${r.paneId} failed: ${err.message}`));
         this.lastReport.set(r.paneId, sig);
@@ -435,6 +516,13 @@ export class MirrorDaemon {
       if (claimed.has(sid) || this.now() - p.at >= PENDING_MS * 4) delete this.mem.pending[sid];
     }
     const tabs = new Set(h.tabs.map((t) => t.tab_id));
+    // One-time views and their spaces are forgotten once herdr no longer has them.
+    const panes = new Set(h.panes.map((p) => p.pane_id));
+    for (const p of Object.keys(this.mem.viewers)) if (!panes.has(p)) delete this.mem.viewers[p];
+    const present = new Set(h.workspaces.map((w) => w.workspace_id));
+    for (const w of Object.keys(this.mem.viewSpaces)) {
+      if (!present.has(w)) delete this.mem.viewSpaces[w];
+    }
     for (const t of Object.keys(this.mem.ownTabs)) {
       // Tabs created in this pass are not in the snapshot yet.
       if (!tabs.has(t) && !Object.values(this.mem.pending).some((p) => p.tabId === t)) {
@@ -452,6 +540,8 @@ export class MirrorDaemon {
       const raw = JSON.parse(readFileSync(this.spacesFile, "utf8"));
       this.mem.spaces = raw.spaces ?? {};
       this.mem.ownTabs = raw.ownTabs ?? {};
+      this.mem.viewers = raw.viewers ?? {};
+      this.mem.viewSpaces = raw.viewSpaces ?? {};
     } catch {
       // first start
     }
@@ -461,7 +551,16 @@ export class MirrorDaemon {
     mkdirSync(this.deps.stateDir, { recursive: true, mode: 0o700 });
     writeFileSync(
       this.spacesFile,
-      `${JSON.stringify({ spaces: this.mem.spaces, ownTabs: this.mem.ownTabs }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          spaces: this.mem.spaces,
+          ownTabs: this.mem.ownTabs,
+          viewers: this.mem.viewers,
+          viewSpaces: this.mem.viewSpaces,
+        },
+        null,
+        2,
+      )}\n`,
       { mode: 0o600 },
     );
   }
@@ -469,6 +568,7 @@ export class MirrorDaemon {
   private async onEvent(data: { type: string; [k: string]: unknown }): Promise<void> {
     const st = this.deps.state();
     if (!st) return;
+    this.closeViews(st, data);
     // A Pi you started by hand ends with its pane, tab or space, mirroring or not.
     if (data.type === "pane_closed") {
       await this.releaseHandPanes(st, [String(data.pane_id)]);
@@ -500,7 +600,7 @@ export class MirrorDaemon {
         for (const sid of this.sessionsOfTab.get(tabId) ?? []) {
           const s = mirrored.get(sid);
           // Another tab still shows it: closing a duplicate does not archive.
-          const elsewhere = [...this.sessionsOfTab].some(
+          const elsewhere = [...this.sessionsOfTab, ...this.viewersOfTab].some(
             ([other, sids]) => other !== tabId && sids.includes(sid),
           );
           if (!s || elsewhere) continue;
@@ -594,6 +694,36 @@ export class MirrorDaemon {
     } catch (err) {
       note(`could not group ${wt.branch} under its repository: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * One-time views closed by the user: forget them, and keep a session the mirror would show from
+   * reopening until it is active again. Never lets go of the session.
+   */
+  private closeViews(st: MirrorState, data: { type: string; [k: string]: unknown }): void {
+    const closed = Object.entries(this.mem.viewers).filter(([pane, v]) =>
+      data.type === "pane_closed"
+        ? pane === String(data.pane_id)
+        : data.type === "tab_closed"
+          ? v.tabId === String(data.tab_id)
+          : data.type === "workspace_closed" && v.workspaceId === String(data.workspace_id),
+    );
+    const sids = new Set(closed.map(([, v]) => v.sessionId));
+    if (data.type === "tab_closed") {
+      for (const sid of this.viewersOfTab.get(String(data.tab_id)) ?? []) sids.add(sid);
+    }
+    if (sids.size === 0 && data.type !== "workspace_closed") return;
+    const bound = this.deps.scope?.() ?? null;
+    const mirrored = new Map(
+      scopedSessions(st, bound, this.deps.clientId ?? null).map((s) => [s.id, s]),
+    );
+    for (const sid of sids) {
+      const s = mirrored.get(sid);
+      if (s) this.mem.hidden[sid] = s.lastActivityAt;
+    }
+    for (const [pane] of closed) delete this.mem.viewers[pane];
+    if (data.type === "workspace_closed") delete this.mem.viewSpaces[String(data.workspace_id)];
+    if (closed.length > 0 || data.type === "workspace_closed") this.save();
   }
 
   private async release(sessionId: string, title: string, hideIfKept = true): Promise<void> {

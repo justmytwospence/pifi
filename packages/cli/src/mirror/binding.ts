@@ -114,6 +114,8 @@ export function syncClient(opts: {
   wasMirroring: boolean;
   /** Sessions in its mirror tabs or windows. */
   shows?: () => string[] | undefined;
+  /** After each successful report (the coordinator knows this client). */
+  onReported?: (client: Client) => void;
   log: (line: string) => void;
 }): ClientSync {
   const { api, info, log } = opts;
@@ -183,6 +185,7 @@ export function syncClient(opts: {
       lastShows = JSON.stringify(shows ?? null);
       lastError = "";
       warnIgnoredEnv(st);
+      if (!stopped) opts.onReported?.(t);
     } catch (err) {
       if (mode === "unknown" && isUnknownRoute(err)) {
         mode = "unsupported";

@@ -1,13 +1,13 @@
 // @module-tag slow
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Session } from "@pifi/protocol";
+import type { Session, Workspace } from "@pifi/protocol";
 import { ApiClient } from "@pifi/terminal";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { daemonEnv } from "../src/commands/herdr.js";
 import { writeClientConfig } from "../src/config.js";
-import { MirrorDaemon } from "../src/herdr/daemon.js";
+import { type DaemonDeps, MirrorDaemon } from "../src/herdr/daemon.js";
 import type { MirrorState } from "../src/herdr/mirror.js";
 import { stubFetch, testCtx } from "./helpers.js";
 import { session } from "./herdr-fixtures.js";
@@ -28,14 +28,25 @@ class FakeHerdr {
     agent_session?: any;
     tokens?: Record<string, string>;
     agent?: string;
+    cwd?: string;
   }[] = [];
   requests: { method: string; params: any }[] = [];
   busy = new Set<string>();
   private n = 0;
   onEvent: ((d: any) => void) | null = null;
+  /** Git checkouts: path -> whether it is a linked worktree (herdr reports it for spaces there). */
+  git: Record<string, boolean> = {};
+  /** worktree space -> the space herdr grouped it under. */
+  groups: Record<string, string> = {};
+  /** Typed pane commands claim their pane at once. */
+  autoClaim = false;
+  /** Workspaces where tab.create fails. */
+  failTabs = new Set<string>();
+  beforeCall: ((method: string, params: any) => void) | null = null;
 
   call = async (method: string, params: any): Promise<any> => {
     this.requests.push({ method, params });
+    this.beforeCall?.(method, params);
     switch (method) {
       case "session.snapshot":
         return {
@@ -47,12 +58,16 @@ class FakeHerdr {
         };
       case "workspace.create": {
         const ws = `w${++this.n}`;
+        const linked = this.git[params.cwd];
         this.workspaces.push({
           workspace_id: ws,
           label: params.label,
           number: this.workspaces.length + 1,
+          ...(linked === undefined
+            ? {}
+            : { worktree: { checkout_path: params.cwd, is_linked_worktree: linked } }),
         });
-        const { tab, pane } = this.addTab(ws, "1");
+        const { tab, pane } = this.addTab(ws, "1", params.cwd);
         return {
           workspace: { workspace_id: ws },
           tab: { tab_id: tab },
@@ -61,7 +76,10 @@ class FakeHerdr {
       }
       case "worktree.open": {
         const open = this.workspaces.find((w) => w.worktree?.checkout_path === params.path);
-        if (open) return { already_open: true, workspace: { workspace_id: open.workspace_id } };
+        if (open) {
+          this.groups[open.workspace_id] = params.workspace_id;
+          return { already_open: true, workspace: { workspace_id: open.workspace_id } };
+        }
         const ws = `w${++this.n}`;
         this.workspaces.push({
           workspace_id: ws,
@@ -78,7 +96,8 @@ class FakeHerdr {
         };
       }
       case "tab.create": {
-        const { tab, pane } = this.addTab(params.workspace_id, params.label);
+        if (this.failTabs.has(params.workspace_id)) throw new Error("tab.create failed");
+        const { tab, pane } = this.addTab(params.workspace_id, params.label, params.cwd);
         return { tab: { tab_id: tab }, root_pane: { pane_id: pane } };
       }
       case "tab.rename": {
@@ -106,6 +125,9 @@ class FakeHerdr {
         if (p && params.tokens) p.tokens = { ...(p.tokens ?? {}), ...params.tokens };
         return {};
       }
+      case "pane.send_text":
+        if (this.autoClaim) this.claimTyped();
+        return {};
       case "pane.process_info":
         return {
           process_info: {
@@ -118,11 +140,11 @@ class FakeHerdr {
     }
   };
 
-  private addTab(ws: string, label: string) {
+  private addTab(ws: string, label: string, cwd?: string) {
     const tab = `${ws}:t${++this.n}`;
     const pane = `${ws}:p${this.n}`;
     this.tabs.push({ tab_id: tab, workspace_id: ws, label });
-    this.panes.push({ pane_id: pane, tab_id: tab, workspace_id: ws });
+    this.panes.push({ pane_id: pane, tab_id: tab, workspace_id: ws, ...(cwd ? { cwd } : {}) });
     return { tab, pane };
   }
 
@@ -161,7 +183,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(sessions: Session[]) {
+function setup(sessions: Session[], extra: Partial<DaemonDeps> = {}) {
   const herdr = new FakeHerdr();
   const st: MirrorState = {
     sessions,
@@ -217,8 +239,9 @@ function setup(sessions: Session[]) {
     exists: () => true,
     debounceMs: 0,
     intervalMs: 0,
+    ...extra,
   });
-  return { herdr, st, api, responses, daemon, logs, bound };
+  return { herdr, st, api, responses, daemon, logs, bound, client };
 }
 
 describe("MirrorDaemon", () => {
@@ -526,6 +549,391 @@ describe("MirrorDaemon", () => {
     expect(offers.map((o) => o.text)).toEqual([
       "sh '/state/pifi-herdr' 'new' '--workspace' 'wsp_main'",
     ]);
+  });
+});
+
+describe("Open once", () => {
+  const CLIENT = "herdr:default@mac";
+  const BRANCHES = ["b1", "b2", "b3", "b4", "b5", "b6"];
+  const wtPath = (b: string) => `/u/.worktrees/${b}`;
+  const ws = (id: string, over: Partial<Workspace>): Workspace => ({
+    id,
+    checkoutId: "chk_up",
+    projectId: "prj_up",
+    hostId: "hst_mac",
+    path: "/u",
+    branch: "main",
+    baseBranch: null,
+    provenance: "main",
+    git: {} as Workspace["git"],
+    setup: { state: "none", log: "" },
+    archivedAt: null,
+    updatedAt: "2026-11-02T00:00:00Z",
+    ...over,
+  });
+  const on = (id: string, workspaceId: string, over: Partial<Session> = {}) =>
+    session(id, { workspaceId, projectId: "prj_up", cwd: "/u", ...over });
+
+  /** uplft on this Mac: its main checkout and six worktrees; one on the NUC. */
+  function openSetup(sessions: Session[], over: Partial<DaemonDeps> = {}) {
+    const realCalls: string[] = [];
+    const existing = new Set(["/u", ...BRANCHES.map(wtPath)]);
+    const git = vi.fn(async (root: string) =>
+      root === "/u"
+        ? [
+            { path: "/u", branch: "refs/heads/main" },
+            ...BRANCHES.map((b) => ({ path: wtPath(b), branch: `refs/heads/${b}` })),
+          ]
+        : null,
+    );
+    const x = setup(sessions, {
+      real: (p) => {
+        realCalls.push(p);
+        return existing.has(p) ? p : null;
+      },
+      gitWorktrees: git,
+      confirmMs: 100,
+      pollMs: 1,
+      ...over,
+    });
+    x.st.projects.push({ id: "prj_up", name: "uplft" } as any);
+    x.st.hosts.push({ id: "hst_nuc", name: "nuc", capabilities: { terminal: true } } as any);
+    x.st.checkouts.push(
+      { id: "chk_up", projectId: "prj_up", hostId: "hst_mac", path: "/u" } as any,
+      { id: "chk_nuc", projectId: "prj_up", hostId: "hst_nuc", path: "/home/nuc/u" } as any,
+    );
+    x.st.workspaces.push(
+      ws("wsp_up", {}),
+      ...BRANCHES.map((b) => ws(`wsp_${b}`, { path: wtPath(b), branch: b, provenance: "managed" })),
+      ws("wsp_nuc", { hostId: "hst_nuc", checkoutId: "chk_nuc", path: "/home/nuc/u" }),
+      ws("wsp_bad", { checkoutId: "chk_nuc", path: "/u/.worktrees/bad", branch: "bad" }),
+    );
+    x.st.clients = [{ id: CLIENT, hostId: "hst_mac" } as any];
+    x.herdr.git = { "/u": false, ...Object.fromEntries(BRANCHES.map((b) => [wtPath(b), true])) };
+    x.herdr.autoClaim = true;
+    const run = (phase: "preview" | "open", ids: string[], signal = new AbortController().signal) =>
+      x.daemon.openOnce(phase, ids, signal, Date.now() + 60_000);
+    return { ...x, realCalls, git, run };
+  }
+  const six = () => BRANCHES.map((b) => on(`ses_${b}`, `wsp_${b}`, { cwd: wtPath(b) }));
+  const saved = () => JSON.parse(readFileSync(join(dir, "spaces.json"), "utf8"));
+
+  it("opens six worktrees in an unbound client: the repository's space, a grouped space each, no focus", async () => {
+    const x = openSetup(six());
+    x.bound.value = "off";
+    const rows = await x.run(
+      "open",
+      BRANCHES.map((b) => `ses_${b}`),
+    );
+    await x.daemon.idle();
+    expect(rows).toEqual(BRANCHES.map((b) => ({ sessionId: `ses_${b}`, status: "opened" })));
+    const creates = x.herdr.of("workspace.create");
+    expect(creates).toEqual([
+      { cwd: "/u", label: "uplft", focus: false },
+      ...BRANCHES.map((b) => ({ cwd: wtPath(b), label: b, focus: false })),
+    ]);
+    const root = x.herdr.workspaces.find((w) => w.worktree?.checkout_path === "/u")!.workspace_id;
+    expect(x.herdr.of("worktree.open")).toEqual(
+      BRANCHES.map((b) => ({ workspace_id: root, path: wtPath(b), focus: false })),
+    );
+    expect(Object.values(x.herdr.groups)).toEqual(BRANCHES.map(() => root));
+    // The repository's space stays a plain shell: nothing typed there.
+    const typed = x.herdr.of("pane.send_text");
+    expect(typed.map((t) => t.text)).toEqual(
+      BRANCHES.map((b) => `sh '/state/pifi-herdr' 'pane' 'ses_${b}' '--view-only-lifecycle'`),
+    );
+    expect(typed.some((t) => t.pane_id.startsWith(`${root}:`))).toBe(false);
+    // Focus never moves.
+    expect(x.herdr.requests.filter((r) => r.method.includes("focus"))).toEqual([]);
+    expect(x.herdr.requests.filter((r) => r.params?.focus === true)).toEqual([]);
+    // One-time views are kept apart from the mirror's own tabs and spaces.
+    const file = saved();
+    expect(file.spaces).toEqual({});
+    expect(file.ownTabs).toEqual({});
+    expect(Object.values(file.viewers).map((v: any) => v.sessionId)).toEqual(
+      BRANCHES.map((b) => `ses_${b}`),
+    );
+    expect(file.viewSpaces[root]).toEqual({ key: "checkout:/u", parent: null });
+    expect(Object.values(file.viewSpaces).filter((v: any) => v.parent === root)).toHaveLength(6);
+    // Reports keep the view-only lifecycle for herdr's resume.
+    expect(x.herdr.of("pane.report_agent").map((r) => r.resume_argv.at(-1))).toEqual(
+      BRANCHES.map(() => "--view-only-lifecycle"),
+    );
+  });
+
+  it("reuses your repository and worktree spaces in place; two sessions on a branch get two tabs", async () => {
+    const x = openSetup([
+      on("ses_b1", "wsp_b1", { cwd: wtPath("b1") }),
+      on("ses_c1", "wsp_b1", { cwd: wtPath("b1") }),
+      on("ses_m1", "wsp_up"),
+    ]);
+    x.bound.value = "off";
+    x.herdr.workspaces.push(
+      {
+        workspace_id: "w50",
+        label: "my uplft",
+        number: 1,
+        worktree: { checkout_path: "/u", is_linked_worktree: false },
+      },
+      {
+        workspace_id: "w51",
+        label: "b1",
+        number: 2,
+        worktree: { checkout_path: wtPath("b1"), is_linked_worktree: true },
+      },
+    );
+    x.herdr.tabs.push(
+      { tab_id: "w50:yours", workspace_id: "w50", label: "1" },
+      { tab_id: "w51:yours", workspace_id: "w51", label: "1" },
+    );
+    x.herdr.panes.push(
+      { pane_id: "w50:shell", tab_id: "w50:yours", workspace_id: "w50" },
+      { pane_id: "w51:shell", tab_id: "w51:yours", workspace_id: "w51" },
+    );
+    const rows = await x.run("open", ["ses_b1", "ses_c1", "ses_m1"]);
+    expect(rows.map((r) => r.status)).toEqual(["opened", "opened", "opened"]);
+    expect(x.herdr.of("workspace.create")).toEqual([]);
+    expect(x.herdr.of("worktree.open")).toEqual([]);
+    expect(x.herdr.of("tab.create")).toEqual([
+      { workspace_id: "w51", label: "Title ses_b1", cwd: wtPath("b1"), focus: false },
+      { workspace_id: "w51", label: "Title ses_c1", cwd: wtPath("b1"), focus: false },
+      { workspace_id: "w50", label: "Title ses_m1", cwd: "/u", focus: false },
+    ]);
+    // Never typed into your shells.
+    expect(x.herdr.of("pane.send_text").filter((t) => t.pane_id.endsWith(":shell"))).toEqual([]);
+  });
+
+  it("previews read-only: already open, running here, opening, not live, unknown, another host", async () => {
+    const x = openSetup([
+      on("ses_b1", "wsp_b1"),
+      on("ses_b2", "wsp_b2"),
+      on("ses_b3", "wsp_b3"),
+      on("ses_h1", "wsp_up", { place: { terminalId: CLIENT, pane: "w50:p2" } }),
+      on("ses_s1", "wsp_up", { runtime: "stopped" }),
+      on("ses_r1", "wsp_nuc", { hostId: "hst_nuc", cwd: "/home/nuc/u" }),
+      on("ses_x1", "wsp_bad"),
+    ]);
+    x.herdr.workspaces.push({ workspace_id: "w50", label: "u", number: 1 });
+    x.herdr.tabs.push({ tab_id: "w50:t1", workspace_id: "w50", label: "1" });
+    x.herdr.panes.push(
+      {
+        pane_id: "w50:p1",
+        tab_id: "w50:t1",
+        workspace_id: "w50",
+        agent_session: { source: "pifi", agent: "pifi", kind: "id", value: "ses_b1" },
+      },
+      { pane_id: "w50:p2", tab_id: "w50:t1", workspace_id: "w50" },
+      { pane_id: "w50:p3", tab_id: "w50:t1", workspace_id: "w50" },
+    );
+    x.daemon["mem"].viewers["w50:p3"] = {
+      sessionId: "ses_b2",
+      tabId: "w50:t1",
+      workspaceId: "w50",
+      clientId: CLIENT,
+      at: Date.now(),
+    };
+    const rows = await x.run("preview", [
+      "ses_b1",
+      "ses_h1",
+      "ses_b2",
+      "ses_s1",
+      "ses_zz",
+      "ses_r1",
+      "ses_x1",
+      "ses_b3",
+      "ses_b3",
+    ]);
+    expect(rows).toEqual([
+      { sessionId: "ses_b1", status: "already", reason: "Already open here" },
+      { sessionId: "ses_h1", status: "already", reason: "Running in a pane here" },
+      { sessionId: "ses_b2", status: "already", reason: "Opening already" },
+      { sessionId: "ses_s1", status: "unavailable", reason: "Not running in a terminal" },
+      { sessionId: "ses_zz", status: "unavailable", reason: "Not known to this client" },
+      { sessionId: "ses_r1", status: "open" },
+      { sessionId: "ses_x1", status: "unavailable", reason: "Its checkout is not on this machine" },
+      { sessionId: "ses_b3", status: "open" },
+    ]);
+    expect(x.herdr.requests.map((r) => r.method)).toEqual(["session.snapshot"]);
+    // Another host's paths are never looked at here.
+    expect(x.realCalls.filter((p) => p.startsWith("/home/nuc"))).toEqual([]);
+  });
+
+  it("opens another host's session in a space of its own, without its paths or grouping", async () => {
+    const x = openSetup([on("ses_r1", "wsp_nuc", { hostId: "hst_nuc", cwd: "/home/nuc/u" })]);
+    x.bound.value = "off";
+    const rows = await x.run("open", ["ses_r1"]);
+    expect(rows).toEqual([{ sessionId: "ses_r1", status: "opened" }]);
+    expect(x.herdr.of("workspace.create")).toEqual([
+      { cwd: join(dir, "spaces"), label: "uplft · nuc", focus: false },
+    ]);
+    expect(x.herdr.of("worktree.open")).toEqual([]);
+    expect(x.realCalls.filter((p) => p.startsWith("/home/nuc"))).toEqual([]);
+  });
+
+  it("does not open twice: a second open finds the first", async () => {
+    const x = openSetup(six());
+    x.bound.value = "off";
+    await x.run("open", ["ses_b1"]);
+    const again = await x.run("open", ["ses_b1"]);
+    expect(again).toEqual([
+      { sessionId: "ses_b1", status: "already", reason: "Already open here" },
+    ]);
+    expect(x.herdr.of("pane.send_text")).toHaveLength(1);
+  });
+
+  it("keeps what opened when a tab fails, and never closes shared spaces", async () => {
+    const x = openSetup([on("ses_b1", "wsp_b1"), on("ses_m1", "wsp_up")]);
+    x.bound.value = "off";
+    x.herdr.workspaces.push(
+      {
+        workspace_id: "w50",
+        label: "u",
+        number: 1,
+        worktree: { checkout_path: "/u", is_linked_worktree: false },
+      },
+      {
+        workspace_id: "w51",
+        label: "b1",
+        number: 2,
+        worktree: { checkout_path: wtPath("b1"), is_linked_worktree: true },
+      },
+    );
+    x.herdr.failTabs.add("w51");
+    const rows = await x.run("open", ["ses_b1", "ses_m1"]);
+    expect(rows).toEqual([
+      { sessionId: "ses_b1", status: "failed", reason: "herdr could not open its tab" },
+      { sessionId: "ses_m1", status: "opened" },
+    ]);
+    expect(
+      x.herdr.requests.filter((r) => ["tab.close", "workspace.close"].includes(r.method)),
+    ).toEqual([]);
+  });
+
+  it("skips a session that stops mid-open", async () => {
+    const x = openSetup(six());
+    x.bound.value = "off";
+    x.herdr.beforeCall = (method) => {
+      if (method !== "pane.send_text") return;
+      x.st.sessions = x.st.sessions.map((s) =>
+        s.id === "ses_b2" ? { ...s, runtime: "stopped" } : s,
+      );
+    };
+    const rows = await x.run("open", ["ses_b1", "ses_b2"]);
+    expect(rows).toEqual([
+      { sessionId: "ses_b1", status: "opened" },
+      { sessionId: "ses_b2", status: "unavailable", reason: "It stopped before it opened" },
+    ]);
+    expect(x.herdr.of("workspace.create").map((c) => c.cwd)).toEqual(["/u", wtPath("b1")]);
+  });
+
+  it("opens nothing once the request expired", async () => {
+    const x = openSetup(six());
+    const ctl = new AbortController();
+    ctl.abort("expired");
+    const rows = await x.run("open", ["ses_b1"], ctl.signal);
+    expect(rows).toEqual([
+      { sessionId: "ses_b1", status: "failed", reason: "The request expired before it opened" },
+    ]);
+    expect(x.herdr.of("workspace.create")).toEqual([]);
+  });
+
+  it("refuses a checkout Git does not confirm", async () => {
+    const x = openSetup(six(), {
+      gitWorktrees: async () => [
+        { path: "/u", branch: "refs/heads/main" },
+        { path: wtPath("b1"), branch: "refs/heads/other" },
+      ],
+    });
+    const rows = await x.run("open", ["ses_b1"]);
+    expect(rows).toEqual([
+      { sessionId: "ses_b1", status: "unavailable", reason: "Its checkout does not match PiFi" },
+    ]);
+    expect(x.herdr.of("workspace.create")).toEqual([]);
+  });
+
+  it("reports a tab whose session never showed as unconfirmed", async () => {
+    const x = openSetup(six());
+    x.herdr.autoClaim = false;
+    const rows = await x.run("open", ["ses_b1"]);
+    expect(rows).toEqual([
+      {
+        sessionId: "ses_b1",
+        status: "unconfirmed",
+        reason: "Its tab opened, but it has not shown the session yet",
+      },
+    ]);
+  });
+
+  it("is left alone by the mirror: on or off, any scope, after a restart; closing it lets nothing go", async () => {
+    const x = openSetup([on("ses_b1", "wsp_b1", { primary: true })]);
+    await x.daemon.start();
+    x.bound.value = null;
+    await x.run("open", ["ses_b1"]);
+    await x.daemon.idle();
+    const pane = x.herdr.panes.find((p) => p.tokens?.pifi_session === "ses_b1")!;
+    const changes = (from: number) =>
+      x.herdr.requests
+        .slice(from)
+        .map((r) => r.method)
+        .filter(
+          (m) => !["session.snapshot", "pane.report_agent", "pane.report_metadata"].includes(m),
+        );
+    let before = x.herdr.requests.length;
+    await x.daemon.reconcile();
+    expect(changes(before)).toEqual([]);
+    // A scope without it, then nothing at all.
+    x.bound.value = { id: "viw_1", sessionIds: [], mode: "pinned", source: null } as any;
+    before = x.herdr.requests.length;
+    await x.daemon.reconcile();
+    x.bound.value = "off";
+    await x.daemon.reconcile();
+    expect(changes(before)).toEqual([]);
+    // A restarted daemon still knows it.
+    const restarted = new MirrorDaemon({ ...x.daemon["deps"], scope: () => null });
+    restarted["load"]();
+    before = x.herdr.requests.length;
+    await restarted.reconcile();
+    expect(changes(before)).toEqual([]);
+    // Closing it never lets the session go, and the mirror does not reopen it until it is active.
+    x.bound.value = null;
+    await x.herdr.call("tab.close", { tab_id: pane.tab_id });
+    x.herdr.onEvent!({ type: "tab_closed", tab_id: pane.tab_id, workspace_id: pane.workspace_id });
+    await new Promise((r) => setTimeout(r, 20));
+    await x.daemon.idle();
+    expect(x.api.map((a) => a.path)).toEqual([]);
+    before = x.herdr.requests.length;
+    await x.daemon.reconcile();
+    expect(changes(before)).toEqual([]);
+    expect(x.daemon["mem"].viewers).toEqual({});
+    x.daemon.stop();
+  });
+
+  it("closing a mixed space lets go of the mirror's sessions only", async () => {
+    const x = openSetup([
+      on("ses_m1", "wsp_up", { primary: true }),
+      on("ses_b1", "wsp_b1", { primary: true }),
+    ]);
+    x.herdr.autoClaim = true;
+    await x.daemon.start();
+    x.bound.value = { id: "viw_1", sessionIds: ["ses_m1"], mode: "pinned", source: null } as any;
+    await x.daemon.reconcile();
+    const space = x.herdr.workspaces[0]!.workspace_id;
+    // A view of ses_b1 (marked in herdr only, as after a restart) in the mirror's space.
+    x.herdr.tabs.push({ tab_id: `${space}:t9`, workspace_id: space, label: "b1" });
+    x.herdr.panes.push({
+      pane_id: `${space}:p9`,
+      tab_id: `${space}:t9`,
+      workspace_id: space,
+      tokens: { pifi_session: "ses_b1", pifi_view: "ses_b1" },
+      agent: "pifi",
+    });
+    x.bound.value = null;
+    await x.daemon.reconcile();
+    expect(x.herdr.of("pane.move")).toEqual([]);
+    x.herdr.onEvent!({ type: "workspace_closed", workspace_id: space });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(x.api.map((a) => a.path)).toEqual(["/api/sessions/ses_m1/release"]);
+    x.daemon.stop();
   });
 });
 

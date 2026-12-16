@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Session } from "@pifi/protocol";
+import type { PiFiClient } from "@pifi/terminal";
 import { CliError, type ConnectionFlags, localHostId } from "../config.js";
 import { type Ctx, connect, table } from "../context.js";
 import {
@@ -16,6 +17,7 @@ import {
 } from "../herdr/client.js";
 import { MirrorDaemon } from "../herdr/daemon.js";
 import { claimedSession } from "../herdr/mirror.js";
+import { type OpenChannel, type OpenService, startOpenService } from "../herdr/open-once.js";
 import {
   herdrStateDir,
   launcherExists,
@@ -125,6 +127,9 @@ export async function herdrDaemon(ctx: Ctx, flags: DaemonFlags): Promise<void> {
     process.exit(1);
   });
   let shows: string[] | undefined;
+  // Open once is offered by this long-lived daemon only, after its report succeeded.
+  let openService: OpenService | null = null;
+  let reported = false;
   const sync = syncClient({
     api: client.api,
     info: {
@@ -139,6 +144,10 @@ export async function herdrDaemon(ctx: Ctx, flags: DaemonFlags): Promise<void> {
     env,
     shows: () => shows,
     wasMirroring: ownsSpaces(dir),
+    onReported: () => {
+      reported = true;
+      openService?.reported();
+    },
     log,
   });
   const focus = startFocusPresence({
@@ -177,7 +186,16 @@ export async function herdrDaemon(ctx: Ctx, flags: DaemonFlags): Promise<void> {
     log,
   });
   await daemon.start();
+  openService = startOpenService({
+    channel: openChannel(client),
+    clientId: id,
+    handle: (phase, ids, signal, deadline) => daemon.openOnce(phase, ids, signal, deadline),
+    log,
+  });
+  // The first report may have succeeded while the daemon started.
+  if (reported) openService.reported();
   const leave = () => {
+    openService?.stop();
     focus.stop();
     void sync.stop().finally(() => process.exit(0));
   };
@@ -187,6 +205,33 @@ export async function herdrDaemon(ctx: Ctx, flags: DaemonFlags): Promise<void> {
 }
 
 const FOCUS_EVENTS = ["pane.focused", "tab.focused", "workspace.focused"];
+
+/** The daemon's live connection as Open once's channel. */
+export function openChannel(client: PiFiClient): OpenChannel {
+  return {
+    apiLevel: () => client.apiLevel,
+    send: (frame) => {
+      if (frame.type === "client.open.register") {
+        return client.registerOpen(frame.clientId, frame.layout);
+      }
+      if (frame.type === "client.open.result") {
+        const { type: _type, ...result } = frame;
+        return client.sendOpenResult(result);
+      }
+      return client.send(frame);
+    },
+    onOpenRequest: (fn) => client.onOpenRequest(fn),
+    onLive: (fn) => client.onLive(fn),
+    onDisconnect: (fn) => {
+      let live = client.store.getState().connection.state === "live";
+      return client.store.subscribe(() => {
+        const now = client.store.getState().connection.state === "live";
+        if (live && !now) fn();
+        live = now;
+      });
+    },
+  };
+}
 
 /** `ps -axo args=`: every process's command line. */
 export async function psLines(): Promise<string[]> {

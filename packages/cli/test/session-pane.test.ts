@@ -1,6 +1,6 @@
 import { ApiRequestError } from "@pifi/terminal";
 import { describe, expect, it, vi } from "vitest";
-import { SESSION_TOKEN, SOURCE } from "../src/herdr/mirror.js";
+import { SESSION_TOKEN, SOURCE, VIEW_TOKEN } from "../src/herdr/mirror.js";
 import { herdrPane } from "../src/herdr/pane.js";
 import { recoverSession } from "../src/mirror/recover-session.js";
 import { runSessionPane } from "../src/mirror/session-pane.js";
@@ -120,6 +120,100 @@ describe("session pane", () => {
     expect(connection.api.post).not.toHaveBeenCalled();
     expect(hooks.release).toHaveBeenCalledOnce();
     expect(hooks.closeContainer).toHaveBeenCalledOnce();
+  });
+});
+
+describe("one-time view lifecycle (--view-only-lifecycle)", () => {
+  it("never resumes a stopped session and only closes the view", async () => {
+    connection.api.post.mockClear();
+    connection.api.get
+      .mockReset()
+      .mockResolvedValueOnce({ title: "Test", runtime: "idle", terminal: true, archivedAt: null })
+      .mockResolvedValue({ title: "Test", runtime: "stopped", terminal: true, archivedAt: null });
+    const hooks = {
+      noun: "tab" as const,
+      viewOnly: true,
+      claim: vi.fn(),
+      release: vi.fn(),
+      closeContainer: vi.fn(),
+    };
+    const err = vi.fn();
+    const keys = ["\r", "q"];
+    await runSessionPane({ err } as any, "s", {}, hooks, {
+      runRaw: vi.fn().mockResolvedValue({ reason: "closed", message: "stopped" }),
+      // Keys go to the menus, not to read recovery (which listens with a signal).
+      readKey: (signal) =>
+        signal ? new Promise<string>(() => {}) : Promise.resolve(keys.shift() ?? "q"),
+    });
+    const lines = err.mock.calls.map((c) => String(c[0]));
+    expect(lines).toEqual([
+      "Test is stopped. Enter: check again   q: close view",
+      "Test is stopped. Enter: check again   q: close view",
+    ]);
+    expect(lines.join("\n")).not.toMatch(/resume|archives/);
+    expect(connection.api.post).not.toHaveBeenCalled();
+    expect(hooks.release).toHaveBeenCalledOnce();
+    expect(hooks.closeContainer).toHaveBeenCalledOnce();
+  });
+
+  it("says q closes the view when detached, and marks the herdr pane as a view", async () => {
+    connection.api.post.mockClear();
+    connection.api.get
+      .mockReset()
+      .mockResolvedValue({ title: "Test", runtime: "idle", terminal: true, archivedAt: null });
+    const call = vi.fn().mockResolvedValue({ pane: { tab_id: "w1:t1" } });
+    const err = vi.fn();
+    await herdrPane(
+      { err, env: { HERDR_PANE_ID: "w1:p1", PIFI_HERDR_LAUNCHER: "/l" } } as any,
+      "s",
+      { viewOnlyLifecycle: true },
+      {
+        call,
+        runRaw: vi.fn().mockResolvedValue({ reason: "detached" }),
+        readKey: vi.fn().mockResolvedValue("q"),
+      },
+    );
+    expect(err).toHaveBeenCalledWith("Detached from Test. Enter: reattach   q: close view");
+    expect(call).toHaveBeenCalledWith(
+      "pane.report_agent",
+      expect.objectContaining({ resume_argv: ["sh", "/l", "pane", "s", "--view-only-lifecycle"] }),
+    );
+    expect(call).toHaveBeenCalledWith(
+      "pane.report_metadata",
+      expect.objectContaining({ tokens: { [SESSION_TOKEN]: "s", [VIEW_TOKEN]: "s" } }),
+    );
+    // Closing the view clears both marks and closes only its tab.
+    expect(call).toHaveBeenCalledWith(
+      "pane.report_metadata",
+      expect.objectContaining({ tokens: { [SESSION_TOKEN]: null, [VIEW_TOKEN]: null } }),
+    );
+    expect(call).toHaveBeenCalledWith("tab.close", { tab_id: "w1:t1" });
+    expect(connection.api.post).not.toHaveBeenCalled();
+  });
+
+  it("keeps the mirror's lifecycle without the option", async () => {
+    connection.api.get
+      .mockReset()
+      .mockResolvedValue({ title: "Test", runtime: "idle", terminal: true, archivedAt: null });
+    const call = vi.fn().mockResolvedValue({ pane: { tab_id: "w1:t1" } });
+    const err = vi.fn();
+    await herdrPane(
+      { err, env: { HERDR_PANE_ID: "w1:p1", PIFI_HERDR_LAUNCHER: "/l" } } as any,
+      "s",
+      {},
+      {
+        call,
+        runRaw: vi.fn().mockResolvedValue({ reason: "detached" }),
+        readKey: vi.fn().mockResolvedValue("q"),
+      },
+    );
+    expect(err).toHaveBeenCalledWith(
+      "Detached from Test. Enter: reattach   q: close tab (archives it)",
+    );
+    expect(call).toHaveBeenCalledWith(
+      "pane.report_agent",
+      expect.objectContaining({ resume_argv: ["sh", "/l", "pane", "s"] }),
+    );
   });
 });
 

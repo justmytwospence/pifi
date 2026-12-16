@@ -1,4 +1,4 @@
-import type { Scope, Session } from "@pifi/protocol";
+import type { Session } from "@pifi/protocol";
 
 import {
   type AgentState,
@@ -35,6 +35,13 @@ export {
 export const SOURCE = "pifi";
 /** The pane token naming the session a pane shows (herdr keeps session refs only for its own integrations). */
 export const SESSION_TOKEN = "pifi_session";
+/**
+ * The pane token marking a one-time view (Open once): the pane shows a session without the
+ * mirror's lifecycle. Kept in herdr's pane metadata, so a daemon restart still knows it.
+ */
+export const VIEW_TOKEN = "pifi_view";
+/** The `pane` option a one-time view runs with. */
+export const VIEW_ONLY_FLAG = "--view-only-lifecycle";
 const LABEL_MAX = 40;
 
 export interface HerdrPane {
@@ -81,7 +88,7 @@ export function worktreeOfKey(
   localHostId: string | null,
 ): WorktreeTarget | null {
   const w = st.workspaces.find((x) => x.id === key);
-  if (!w || !w.branch || !localHostId || w.hostId !== localHostId) return null;
+  if (!w?.branch || !localHostId || w.hostId !== localHostId) return null;
   const c = st.checkouts.find((x) => x.id === w.checkoutId);
   if (!c?.path || c.path === w.path) return null;
   return { root: c.path, path: w.path, branch: w.branch };
@@ -100,6 +107,24 @@ export interface SpaceRecord {
   label: string;
 }
 
+/** A tab Open once created for one session (persisted, never one of the mirror's own tabs). */
+export interface ViewerRecord {
+  sessionId: string;
+  tabId: string;
+  workspaceId: string;
+  clientId: string;
+  /** When it was created (ms). */
+  at: number;
+}
+
+/** A space Open once created: a repository's (a plain shell) or a worktree's. Never the mirror's. */
+export interface ViewSpaceRecord {
+  /** The PiFi space key (workspace id) it was opened for, or `checkout:<root>` for a repository. */
+  key: string;
+  /** The space it was grouped under, if any. */
+  parent: string | null;
+}
+
 export interface MirrorMemory {
   /** herdr workspace id -> the PiFi space it mirrors (persisted). */
   spaces: Record<string, SpaceRecord>;
@@ -113,6 +138,10 @@ export interface MirrorMemory {
   titleOverrides: Record<string, string>;
   /** session id -> its `lastActivityAt` when you closed its tab: not reopened until it changes. */
   hidden: Record<string, string>;
+  /** pane id -> a one-time view (persisted apart from `ownTabs`). */
+  viewers: Record<string, ViewerRecord>;
+  /** herdr workspace id -> a space Open once created (persisted apart from `spaces`). */
+  viewSpaces: Record<string, ViewSpaceRecord>;
 }
 
 export interface MirrorPlan {
@@ -139,6 +168,8 @@ export interface MirrorPlan {
     state: AgentState;
     message: string;
     displayAgent: string;
+    /** A one-time view: its resume command keeps the view-only lifecycle. */
+    viewOnly?: boolean;
   }[];
   offers: { tabId: string; paneId: string; workspaceKey: string | null }[];
   spaces: Record<string, SpaceRecord>;
@@ -152,7 +183,19 @@ export function emptyMemory(): MirrorMemory {
     offered: new Set(),
     titleOverrides: {},
     hidden: {},
+    viewers: {},
+    viewSpaces: {},
   };
+}
+
+/** Whether a pane is a one-time view: recorded by this daemon, or marked in its metadata. */
+export function isViewerPane(p: HerdrPane, mem: Pick<MirrorMemory, "viewers">): boolean {
+  return mem.viewers[p.pane_id] !== undefined || !!p.tokens?.[VIEW_TOKEN];
+}
+
+/** The `pane` arguments of a session's pane command (and herdr resume command). */
+export function paneArgs(sessionId: string, viewOnly = false): string[] {
+  return viewOnly ? ["pane", sessionId, VIEW_ONLY_FLAG] : ["pane", sessionId];
 }
 
 function cap(label: string): string {
@@ -221,6 +264,12 @@ export function planMirror(
   const tabsPresent = new Set(h.tabs.map((t) => t.tab_id));
   const panesOfTab = new Map<string, HerdrPane[]>();
   for (const p of h.panes) panesOfTab.set(p.tab_id, [...(panesOfTab.get(p.tab_id) ?? []), p]);
+  // One-time views (Open once): their claims count against duplicates, nothing else. The mirror
+  // never closes, moves, restarts, renames or offers in them, and they never make a space its own.
+  const viewerPane = (p: HerdrPane) => isViewerPane(p, mem);
+  const viewerTabs = new Set(h.panes.filter(viewerPane).map((p) => p.tab_id));
+  for (const v of Object.values(mem.viewers)) viewerTabs.add(v.tabId);
+  const viewSpaces = new Set(Object.keys(mem.viewSpaces));
 
   // 1-2. Claims and space keys.
   const claimedPanes = new Map<string, HerdrPane[]>(); // session id -> panes
@@ -231,7 +280,7 @@ export function planMirror(
     if (!sid) continue;
     claimedPanes.set(sid, [...(claimedPanes.get(sid) ?? []), p]);
     const s = M.get(sid);
-    if (!s) continue;
+    if (!s || viewerPane(p)) continue;
     const key = spaceKey(s);
     const votes = keyVotes.get(p.workspace_id) ?? new Map<string, number>();
     votes.set(key, (votes.get(key) ?? 0) + 1);
@@ -258,7 +307,7 @@ export function planMirror(
   // 3. Tabs of sessions that are gone.
   for (const t of h.tabs) {
     const panes = panesOfTab.get(t.tab_id) ?? [];
-    if (panes.length === 0) continue;
+    if (panes.length === 0 || viewerTabs.has(t.tab_id)) continue;
     const owners = new Set(panes.map(claimedSession));
     if (owners.size !== 1) continue;
     const sid = [...owners][0];
@@ -279,6 +328,7 @@ export function planMirror(
     if (!s) continue;
     const key = spaceKey(s);
     for (const p of panes) {
+      if (viewerPane(p)) continue;
       // Only the first space with a key is that key's space; duplicates merge into it.
       const target = spaceOfKey.get(key) ?? null;
       if (target === p.workspace_id) continue;
@@ -296,9 +346,16 @@ export function planMirror(
   }
 
   // 5-7. Spaces and tabs for sessions without a pane.
+  // A one-time view just opened counts before its pane claims the session.
+  const panesPresent = new Set(h.panes.map((p) => p.pane_id));
+  const viewing = new Set(
+    Object.entries(mem.viewers)
+      .filter(([pane]) => panesPresent.has(pane))
+      .map(([, v]) => v.sessionId),
+  );
   const fresh = (sid: string) => {
     const p = mem.pending[sid];
-    return p !== undefined && now - p.at < PENDING_MS;
+    return (p !== undefined && now - p.at < PENDING_MS) || viewing.has(sid);
   };
   const createdKeys = new Set<string>();
   for (const s of W.values()) {
@@ -352,6 +409,7 @@ export function planMirror(
   for (const [sid, panes] of claimedPanes) {
     if (!M.has(sid) || fresh(sid)) continue;
     for (const p of panes) {
+      if (viewerPane(p)) continue;
       if (p.tokens?.[SESSION_TOKEN] && p.agent !== SOURCE) {
         plan.restarts.push({ paneId: p.pane_id, sessionId: sid });
       }
@@ -360,6 +418,7 @@ export function planMirror(
 
   // 8. Tab labels follow session titles.
   for (const t of h.tabs) {
+    if (viewerTabs.has(t.tab_id)) continue;
     const owners = new Set((panesOfTab.get(t.tab_id) ?? []).map(claimedSession).filter(Boolean));
     if (owners.size !== 1) continue;
     const s = M.get([...owners][0] as string);
@@ -371,7 +430,7 @@ export function planMirror(
   // 9. Space labels change only when PiFi's label changes.
   for (const w of workspaces) {
     const key = keyOfSpace.get(w.workspace_id);
-    if (!key) continue;
+    if (!key || viewSpaces.has(w.workspace_id)) continue;
     const computed = labelOf(key);
     const last = mem.spaces[w.workspace_id]?.label;
     if (last !== computed && w.label !== computed) {
@@ -390,8 +449,18 @@ export function planMirror(
   const claimedSpaces = new Set(
     h.panes.filter((p) => claimedSession(p) !== null).map((p) => p.workspace_id),
   );
+  // A space of the mirror's that Open once grouped worktree spaces under stays while they do.
+  const parents = new Set(
+    Object.entries(mem.viewSpaces)
+      .filter(([id, v]) => present.has(id) && v.parent !== null)
+      .map(([, v]) => v.parent),
+  );
   for (const [id, rec] of Object.entries(mem.spaces)) {
     if (!present.has(id)) continue;
+    if (parents.has(id)) {
+      plan.spaces[id] ??= rec;
+      continue;
+    }
     if (followed && !followedKeys.has(rec.key)) {
       plan.spaces[id] ??= rec;
       continue;
@@ -405,17 +474,21 @@ export function planMirror(
   }
 
   // 11. State for each claimed pane.
+  // One-time views report whatever the mirror shows.
+  const all = new Map(mirroredSessions(st).map((s) => [s.id, s]));
   for (const [sid, panes] of claimedPanes) {
-    const s = M.get(sid);
-    if (!s) continue;
-    const { state, message } = agentReport(s);
     for (const p of panes) {
+      const viewOnly = viewerPane(p);
+      const s = viewOnly ? all.get(sid) : M.get(sid);
+      if (!s) continue;
+      const { state, message } = agentReport(s);
       plan.reports.push({
         paneId: p.pane_id,
         sessionId: sid,
         state,
         message,
         displayAgent: `pi · ${hostName(st, s.hostId)}`,
+        ...(viewOnly ? { viewOnly } : {}),
       });
     }
   }
@@ -427,6 +500,7 @@ export function planMirror(
     if (panes.length !== 1) continue;
     if (claimedSession(panes[0]!) !== null) continue;
     if (mem.ownTabs[t.tab_id] !== undefined || mem.offered.has(t.tab_id)) continue;
+    if (viewerTabs.has(t.tab_id) || viewSpaces.has(t.workspace_id)) continue;
     const key = keyOfSpace.get(t.workspace_id);
     // Only spaces the mirror owns: in a mixed session, your own spaces stay plain shells.
     if (key === undefined) continue;
