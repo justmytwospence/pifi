@@ -43,6 +43,17 @@ Several clients can mirror the same scope, herdr and tmux alike. Work in one her
 
 Sessions started anywhere else (the web app, your phone, automations) appear here within a moment, and archived ones disappear. In every herdr session, mirroring or not, the session in the focused pane counts as read while you are attached: it is not marked unread when it finishes, and its notifications stay inline.
 
+## Open in…
+
+PiFi's **Open in…** (web app: a run, project, scope or session) opens the live sessions you pick in this herdr session, once, whatever it mirrors, including nothing. It does not change what the session mirrors ([docs/clients.md](../../docs/clients.md#open-in)).
+
+- **Live only.** Idle, running or waiting sessions with a held terminal on a host this machine can reach. Stopped, starting, archived, read-only, subagent and external sessions are never offered.
+- **Repository, worktree, tab.** The main checkout gets a space labelled with the project, created only if none exists (a plain shell, never a Pi, never focused). Linked worktrees are grouped under it, labelled with their actual branch (`develop` where that is the main branch, not a literal `dev`); a worktree already shown in another space is reused where it is, and the preview says when it cannot be grouped. Each session is a tab in its checkout's space: two sessions on one branch are two tabs. Checkouts are matched by real path, never by label; a checkout that is missing, mismatched or ambiguous is skipped and reported, and a session on another machine opens through the relay in a clearly named plain space. Opening never creates a checkout, branch or session, and never takes over a pane you are using or moves focus.
+- **Shared input.** A tab is a normal attach: keystrokes go to the same Pi TUI as the web app and any other attach.
+- **Closing.** These tabs are yours. Closing one (or its space) archives nothing and stops nothing; it only closes the view, and the mirror will not reopen it until the session has new activity. They are not moved, renamed or closed by a mirror, even where a mirror runs in the same space, and a space the mirror created that holds one is kept.
+- **Failures and repeats.** One failure never undoes the others: the receipt lists what opened, what failed and what could not be confirmed. A session already open (a tab here, or a pane you started by hand) is not opened again, and a repeated request opens nothing.
+- **Upgrade.** The daemon registers for this only from a CLI at API level 26 or later; an older daemon is listed as `Client update required`. Restart the daemon after upgrading (`pifi herdr daemon --ensure`); `--once` and other CLI uses do not register.
+
 ## Setup
 
 1. Sign this machine's CLI in to the coordinator: `pifi login --coordinator <url>` (approve the code in a signed-in browser). Set `PIFI_CLIENT_CONFIG` to keep a separate login per coordinator.

@@ -22,6 +22,7 @@ import { toast } from "../../components/ui/Toast";
 import { formatRelative } from "../../lib/time";
 import { apiDelete, apiGet, apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
+import { openInClient } from "../clients/OpenInClient";
 import { ManagedNote } from "../config/ManagedNote";
 import { lockedReason, useConfigStatus, useLockedReason } from "../config/useConfigStatus";
 import { shownIn } from "../scopes/describe";
@@ -169,6 +170,9 @@ function OpenLinks({ scope }: { scope: Scope }) {
     <span className="flex flex-wrap items-center gap-2">
       <TextLink onClick={() => open(ROUTES.code)}>Sessions</TextLink>
       <TextLink onClick={() => open(ROUTES.board)}>Board</TextLink>
+      <TextLink onClick={() => openInClient({ kind: "scope", id: scope.id }, scope.name)}>
+        Open in…
+      </TextLink>
     </span>
   );
 }

@@ -132,6 +132,30 @@ describe("attention action help", () => {
     });
   });
 
+  it("offers Open in… for a live terminal session only", async () => {
+    const { sessionMenuItems } = await import("../src/features/code/ConversationHeader");
+    const { useOpenInClient } = await import("../src/features/clients/OpenInClient");
+    const live = { session: session("ses_1", { terminal: true, title: "Fix login" }) } as never;
+    const item = sessionMenuItems(live, {} as never, []).find((i) => i.id === "open-in");
+    expect(item).toMatchObject({ label: "Open in…" });
+    (item as { onSelect: () => void }).onSelect();
+    expect(useOpenInClient.getState().request).toMatchObject({
+      target: { kind: "session", id: "ses_1" },
+      label: "Fix login",
+    });
+    useOpenInClient.setState({ request: null });
+    for (const patch of [
+      { terminal: false },
+      { terminal: true, runtime: "starting" as const },
+      { terminal: true, archivedAt: "2026-11-02T10:00:00.000Z" },
+      { terminal: true, readOnly: true },
+      { terminal: true, provenance: "subagent" as const },
+    ]) {
+      const ctx = { session: session("ses_1", patch) } as never;
+      expect(sessionMenuItems(ctx, {} as never, []).some((i) => i.id === "open-in")).toBe(false);
+    }
+  });
+
   it("renders a menu item's description as its tooltip and accessible description", () => {
     render(
       <Menu

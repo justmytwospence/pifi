@@ -11,6 +11,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button, buttonClasses } from "../../components/ui/Button";
 import { ErrorState, LoadingState } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
+import { openInClient } from "../clients/OpenInClient";
 import {
   BATCH_SECTIONS,
   type BatchSection,
@@ -428,6 +429,15 @@ export function RunOverview({
                 {batchTitle(summary)}
               </Heading>
               <Badge tone={phaseTone(summary, discarded)}>{label}</Badge>
+              {!discarded && (
+                <Button
+                  size="sm"
+                  data-testid="run-open-in"
+                  onClick={() => openInClient({ kind: "run", id: summary.id }, batchTitle(summary))}
+                >
+                  Open in…
+                </Button>
+              )}
             </div>
             <p className="min-w-0 text-sm break-words text-muted">
               {[summary.projectName, trigger ? TRIGGER[trigger] : null].filter(Boolean).join(" · ")}

@@ -1,4 +1,4 @@
-import type { Scope } from "@pifi/protocol";
+import { liveTerminal, type Scope } from "@pifi/protocol";
 import {
   Archive,
   ArchiveRestore,
@@ -14,6 +14,7 @@ import {
   Plus,
   Server,
   Square,
+  SquareArrowOutUpRight,
   SquareKanban,
   Unlink2,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import { cn } from "../../lib/cn";
 import { useSyncStore } from "../../sync/store";
 import { ATTENTION_ACTION_HELP } from "../attention/logic";
 import { RunOrigin } from "../automations/RunOrigin";
+import { openInClient } from "../clients/OpenInClient";
 import { startedByDesk, startedBySession } from "../desk/provenance";
 import { familyPills } from "../families/attentionFamily";
 import { useFamilies } from "../families/useFamilies";
@@ -156,6 +158,18 @@ export function sessionMenuItems(
             },
           ]
         : []),
+    ...(liveTerminal(ctx.session)
+      ? [
+          {
+            id: "open-in",
+            label: "Open in…",
+            description: "Show this session once in a herdr or tmux client",
+            icon: <SquareArrowOutUpRight className="size-4" />,
+            onSelect: () =>
+              openInClient({ kind: "session", id: ctx.session.id }, ctx.session.title),
+          },
+        ]
+      : []),
     ...(ctx.session.archivedAt ? [] : scopes).map(
       (v): MenuItem => ({
         id: `scope-${v.id}`,

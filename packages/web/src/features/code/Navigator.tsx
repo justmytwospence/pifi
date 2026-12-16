@@ -14,6 +14,7 @@ import {
   Server,
   SlidersHorizontal,
   Square,
+  SquareArrowOutUpRight,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -64,6 +65,7 @@ import {
   useSessionBadges,
   useSyncStore,
 } from "../../sync/store";
+import { openInClient } from "../clients/OpenInClient";
 import { githubRepository } from "../discovery/model";
 import { type Waiting, waitingOf } from "../families/familyWaiting";
 import { useFamilies } from "../families/useFamilies";
@@ -335,6 +337,17 @@ export function Navigator({
       onSelect: () => setPrefs({ ...prefs, showSubagents: !prefs.showSubagents }),
     },
     "separator",
+    ...(scope
+      ? [
+          {
+            id: "open-scope-in",
+            label: "Open scope in…",
+            description: `Show every live session in ${scope.name}, not only the rows shown here, once in a client`,
+            icon: <SquareArrowOutUpRight aria-hidden className="size-4" />,
+            onSelect: () => openInClient({ kind: "scope", id: scope.id }, scope.name),
+          } satisfies MenuItem,
+        ]
+      : []),
     {
       id: "filter-location",
       label: "Filter by run location…",
@@ -552,6 +565,11 @@ export function Navigator({
               section={section}
               groupBy={groupBy}
               onNew={project ? () => onNewSession(project.id) : undefined}
+              onOpenIn={
+                project
+                  ? () => openInClient({ kind: "project", id: project.id }, project.name)
+                  : undefined
+              }
               onBrowse={
                 project && githubRepository(project)
                   ? () => onBrowseRepository(project.id)
@@ -961,6 +979,7 @@ function SessionGroup({
   section,
   groupBy,
   onNew,
+  onOpenIn,
   onBrowse,
   onOnly,
   collapsed,
@@ -972,6 +991,7 @@ function SessionGroup({
   collapsed: boolean;
   onToggle: () => void;
   onNew?: () => void;
+  onOpenIn?: () => void;
   onBrowse?: () => void;
   onOnly?: () => void;
 }) {
@@ -1055,6 +1075,15 @@ function SessionGroup({
             label={`Browse repository issues in ${section.label}`}
             icon={<BookOpen aria-hidden className="size-4" />}
             onClick={onBrowse}
+            className="size-7"
+          />
+        )}
+        {onOpenIn && (
+          <IconButton
+            size="sm"
+            label={`Open all of ${section.label} in…`}
+            icon={<SquareArrowOutUpRight aria-hidden className="size-4" />}
+            onClick={onOpenIn}
             className="size-7"
           />
         )}

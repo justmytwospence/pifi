@@ -20,6 +20,7 @@ import { toast } from "../../components/ui/Toast";
 import { repoLabel } from "../../lib/repo";
 import { apiPatch, apiPost, errorMessage } from "../../sync/api";
 import { isActiveProject, useHosts, useSyncStore } from "../../sync/store";
+import { openInClient } from "../clients/OpenInClient";
 import { ManagedNote } from "../config/ManagedNote";
 import { lockedReason, useConfigStatus } from "../config/useConfigStatus";
 import { CheckoutPrepare } from "./CheckoutPrepare";
@@ -94,9 +95,16 @@ export function ProjectDetail() {
       }
       back={back}
       actions={
-        <Button busy={refreshing} icon={<RefreshCw className="size-4" />} onClick={refresh}>
-          Refresh
-        </Button>
+        <>
+          {isActiveProject(project) && (
+            <Button onClick={() => openInClient({ kind: "project", id: project.id }, project.name)}>
+              Open in…
+            </Button>
+          )}
+          <Button busy={refreshing} icon={<RefreshCw className="size-4" />} onClick={refresh}>
+            Refresh
+          </Button>
+        </>
       }
     >
       <LastKnownNote />

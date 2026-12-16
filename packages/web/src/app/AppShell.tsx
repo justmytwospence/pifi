@@ -15,6 +15,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
 import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
+import { OpenInClientDialog } from "../features/clients/OpenInClient";
 import { useConfigStatus } from "../features/config/useConfigStatus";
 import { AskCorner, useAskDock } from "../features/desk/AskCorner";
 import { HintsOverlay } from "../features/keymap/HintsOverlay";
@@ -137,6 +138,7 @@ export function AppShell() {
           <Outlet />
         </main>
         <AskCorner />
+        <OpenInClientDialog />
         {mobile && <BottomNav />}
       </div>
       <CommandPalette />

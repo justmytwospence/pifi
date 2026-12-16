@@ -25,6 +25,7 @@ import {
   useBatch,
   useBatches,
 } from "../src/features/automations/useBatches";
+import { useOpenInClient } from "../src/features/clients/OpenInClient";
 import { resetDecisions } from "../src/features/decisions/useDecisions";
 import { useSyncStore } from "../src/sync/store";
 import {
@@ -95,6 +96,7 @@ afterEach(() => {
   resetBatches();
   resetDecisions();
   useSyncStore.getState().reset();
+  useOpenInClient.setState({ request: null });
   vi.unstubAllGlobals();
 });
 
@@ -768,6 +770,26 @@ describe("the run overview", () => {
     resetBatches();
     mount("/automations/batches/wki_1?view=overview&from=wki_other");
     expect(within(await run()).queryByTestId("run-from")).toBeNull();
+  });
+
+  it("offers Open in… by the title of a run, for the run as a whole", async () => {
+    eight({ selection: batchSelection() });
+    mount("/automations/batches/wki_1");
+    const view = await run();
+    fireEvent.click(within(view).getByRole("button", { name: "Open in…" }));
+    expect(useOpenInClient.getState().request).toMatchObject({
+      target: { kind: "run", id: "wki_1" },
+      label: within(view).getByTestId("run-overview-title").textContent,
+    });
+    // Asking changes nothing: the dialog reads, and no request was sent from here.
+    expect(fetcher.mock.calls.some(([u]) => String(u).includes("/api/clients"))).toBe(false);
+  });
+
+  it("does not offer Open in… for a discarded plan", async () => {
+    eight({ selection: batchSelection(), phase: "discarded", queuedCount: 0 });
+    mount("/automations/batches/wki_1?view=overview");
+    const view = await run();
+    expect(within(view).queryByRole("button", { name: "Open in…" })).toBeNull();
   });
 
   it("opens a change from the sidebar and returns to the overview from its row", async () => {

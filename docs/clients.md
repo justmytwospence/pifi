@@ -43,6 +43,18 @@ Starting a session in the web app with a scope selected does not pin it. `pifi h
 
 `pifi scopes list` shows the clients mirroring each scope, the scope's Edit dialog says where it is mirrored, and Settings > Clients lists the herdr and tmux sessions and what each mirrors. Use one herdr session for everything, a client per scope, or both.
 
+## Open in…
+
+**Open in…** shows work that already exists in one herdr or tmux client, once. It is not a mirror: it starts no agent, wakes no stopped session, changes no binding (`clients list` shows the same one before and after) and does not follow later work. It is offered for an automation run (by its title, not for a discarded plan), a project, a scope and a single session, in the web app: the run page, Settings > Projects and Scopes, the Sessions list (a project's heading, and View options for the selected scope) and a session's menu.
+
+- **Choose a client.** The list names each client as `kind · name · machine`. One that is offline, or whose CLI is too old to take the request, is listed but cannot be chosen (`Offline`, `Client update required`). With none ready the dialog says `No client available` and links to Settings > Clients. A single ready client is preselected; nothing is ever confirmed for you.
+- **Preview first.** PiFi works out the sessions from its own state, independent of any search or filter in the list (a scope means everything in the scope), then asks that client what it already shows. You see them grouped by project and branch, with counts for `To open`, `Already open`, `Unavailable` and `Not started yet` (changes of a run that have no session), the client's layout, and why other sessions were left out. Only live terminals count: a session must be unarchived, not read-only, not a subagent or an external session, have a held terminal and be idle, running or waiting for input. Stopped, starting and archived sessions are never offered. One confirmation opens at most 100.
+- **Confirm a subset.** Every session to open starts checked; uncheck any. `Open N sessions` sends the preview's id and the checked ids, and the client opens only those. A preview is good for 60 seconds, and for one client; if the client goes offline or the sessions change, the dialog asks you to `Refresh preview`.
+- **A receipt, not a promise.** Opening is acknowledged at once and the dialog follows the receipt every second. A row is `Opened`, `Failed` (with a short reason) or `Not confirmed`. Closing the dialog does not cancel an open that was sent. If the answer is lost, PiFi says it couldn't confirm what opened and nothing is resent: refresh the preview and look again. Asking twice with the same preview returns the same receipt and opens nothing twice. Results are kept for five minutes.
+- **One-time views.** Sessions opened this way are views, not mirrors. Where they land, and what closing their tab means, is the client's choice: for herdr, see [modules/herdr](../modules/herdr/README.md#open-in).
+
+The request travels over the client's own `/ws/client` connection to that one client, and only if the client registered for it; commands are never stored, so a client that restarts never opens yesterday's work. The contract is in [modules.md](modules.md#what-another-project-can-write-today).
+
 ## Focus counts as reading
 
 The session in the focused pane or window of a herdr or tmux client you are attached to counts as viewed, as in the web app: it is not marked unread when it finishes, and it sends no new notification, while you are at the computer. The plugin refreshes this every 15 seconds while something is focused. This holds for every client, mirroring or not.
