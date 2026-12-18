@@ -92,11 +92,21 @@ describe("tmux driver", () => {
   });
 
   it("targets the session by id", async () => {
-    const t = fakeTmux({ "#{session_id}": "$3\n", "#{session_attached}": "1\t%5\n" });
+    const t = fakeTmux({
+      "#{session_id}": "$3\n",
+      "#{session_name}": "work\n",
+      "#{session_attached}": "1\t%5\n",
+    });
     const d = new TmuxDriver("work", t.run);
     expect(await d.focus()).toEqual({ attached: true, paneId: "%5" });
     expect(t.calls).toEqual([
       ["display-message", "-p", "-t", "=work:", "#{session_id}"],
+      ["display-message", "-p", "-t", "$3", "#{session_attached}\t#{pane_id}"],
+    ]);
+    // The id is checked against the name before it is used again.
+    await d.focus();
+    expect(t.calls.slice(2)).toEqual([
+      ["display-message", "-p", "-t", "$3", "#{session_name}"],
       ["display-message", "-p", "-t", "$3", "#{session_attached}\t#{pane_id}"],
     ]);
     await d.notify("hello");
@@ -104,6 +114,36 @@ describe("tmux driver", () => {
 
     const detached = new TmuxDriver("gone", fakeTmux({ "#{session_attached}": "0\t%1\n" }).run);
     expect((await detached.focus()).attached).toBe(false);
+  });
+
+  it("re-resolves a reused session id", async () => {
+    // tmux restarted: `$3` now names another session, and `work` is `$5`.
+    let names: Record<string, string> = { $3: "work" };
+    let ids: Record<string, string> = { work: "$3" };
+    const calls: string[][] = [];
+    const run = async (args: string[]) => {
+      calls.push(args);
+      const target = args[args.indexOf("-t") + 1] ?? "";
+      const fmt = args.at(-1);
+      if (fmt === "#{session_name}") {
+        if (!(target in names)) throw new Error(`can't find session: ${target}`);
+        return `${names[target]}\n`;
+      }
+      if (fmt === "#{session_id}") return `${ids[target.replace(/^=|:$/g, "")] ?? ""}\n`;
+      return "";
+    };
+    const d = new TmuxDriver("work", run);
+    expect(await d.alive()).toBe(true);
+    expect(calls.at(-1)).toEqual(["has-session", "-t", "$3"]);
+    names = { $3: "other", $5: "work" };
+    ids = { work: "$5", other: "$3" };
+    expect(await d.alive()).toBe(true);
+    expect(calls.at(-1)).toEqual(["has-session", "-t", "$5"]);
+    // Gone altogether: the name, so has-session fails rather than finding another session.
+    names = {};
+    ids = {};
+    await d.alive();
+    expect(calls.at(-1)).toEqual(["has-session", "-t", "=work"]);
   });
 
   it("is alive while has-session finds its session", async () => {
@@ -117,15 +157,19 @@ describe("tmux driver", () => {
   });
 
   it("renames only a window the view has to itself", async () => {
-    const one = fakeTmux({ "#{window_panes}": "1\told\n" });
+    const one = fakeTmux({ "#{window_panes}": "1\t0\told\n" });
     await new TmuxDriver("work", one.run).rename("%5", "New");
     expect(one.calls.at(-1)).toEqual(["rename-window", "-t", "%5", "New"]);
     // tmux expands formats in names: a `#` is doubled.
     await new TmuxDriver("work", one.run).rename("%5", "fix #S and #{pane_id}");
     expect(one.calls.at(-1)).toEqual(["rename-window", "-t", "%5", "fix ##S and ##{pane_id}"]);
-    const split = fakeTmux({ "#{window_panes}": "2\told\n" });
+    const split = fakeTmux({ "#{window_panes}": "2\t0\told\n" });
     await new TmuxDriver("work", split.run).rename("%5", "New");
     expect(split.calls.map((c) => c[0])).toEqual(["display-message"]);
+    // A window tmux names by itself is not one PiFi opened: renaming would turn that off.
+    const automatic = fakeTmux({ "#{window_panes}": "1\t1\tzsh\n" });
+    await new TmuxDriver("work", automatic.run).rename("%5", "New");
+    expect(automatic.calls.map((c) => c[0])).toEqual(["display-message"]);
   });
 
   it("detects the session and pane from the environment", async () => {

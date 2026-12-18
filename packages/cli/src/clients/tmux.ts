@@ -1,11 +1,33 @@
 import { existsSync } from "node:fs";
 import type { Env } from "../paths.js";
-import { type TmuxRun, tmuxRun, tmuxSessionName, tmuxTarget } from "../tmux/client.js";
 import { type ClientDriver, type DriverModule, type OpenRequest, shellCommand } from "./driver.js";
+import { type CliRun, cliRun } from "./exec.js";
+
+const defaultRun = cliRun("tmux", 5000);
+
+/** The tmux session this process belongs to: the launcher's, else the current one, else "pifi". */
+export async function tmuxSessionName(env: Env = process.env, run: CliRun = defaultRun) {
+  if (env.PIFI_TMUX_SESSION) return env.PIFI_TMUX_SESSION;
+  if (env.TMUX) {
+    try {
+      const name = (await run(["display-message", "-p", "#S"])).trim();
+      if (name) return name;
+    } catch {
+      // fall through
+    }
+  }
+  return "pifi";
+}
+
+/** A session id (`$3`) targets as is; a name needs the exact-match `=` prefix. */
+export function tmuxTarget(session: string): string {
+  return session.startsWith("$") ? session : `=${session}`;
+}
 
 /**
  * A tmux session as a client: a window per session, opened in the background. The session is
- * targeted by its id (`$3`), so renaming it keeps it.
+ * targeted by its id (`$3`), so renaming it keeps it; tmux reuses ids after a restart, so the id is
+ * checked against the name before each use and looked up again when it names another session.
  */
 export class TmuxDriver implements ClientDriver {
   readonly layout = "A window per session";
@@ -13,15 +35,33 @@ export class TmuxDriver implements ClientDriver {
 
   constructor(
     private readonly name: string,
-    private readonly run: TmuxRun = tmuxRun,
+    private readonly run: CliRun = defaultRun,
   ) {}
 
   private async target(): Promise<string> {
-    if (this.id) return this.id;
+    if (this.name.startsWith("$")) return this.name;
+    if (this.id) {
+      try {
+        const name = (
+          await this.run(["display-message", "-p", "-t", this.id, "#{session_name}"])
+        ).trim();
+        if (name === this.name) return this.id;
+      } catch {
+        // gone: look it up by name
+      }
+      this.id = null;
+    }
     try {
       // A pane target: `=name` alone names no pane for display-message.
-      const t = this.name.startsWith("$") ? this.name : `${tmuxTarget(this.name)}:`;
-      const id = (await this.run(["display-message", "-p", "-t", t, "#{session_id}"])).trim();
+      const id = (
+        await this.run([
+          "display-message",
+          "-p",
+          "-t",
+          `${tmuxTarget(this.name)}:`,
+          "#{session_id}",
+        ])
+      ).trim();
       if (id.startsWith("$")) this.id = id;
     } catch {
       // not running yet: the name
@@ -81,11 +121,12 @@ export class TmuxDriver implements ClientDriver {
       "-p",
       "-t",
       paneId,
-      "#{window_panes}\t#{window_name}",
+      "#{window_panes}\t#{automatic-rename}\t#{window_name}",
     ]);
-    const [panes, name] = out.replace(/\n$/, "").split("\t");
-    // Only a window the view has to itself: a split of yours keeps its name.
-    if (panes !== "1" || name === title) return;
+    const [panes, automatic, name] = out.replace(/\n$/, "").split("\t");
+    // Only a window the view has to itself: a split of yours keeps its name. A window tmux still
+    // names by itself was not opened by PiFi (its windows are named): renaming would turn that off.
+    if (panes !== "1" || automatic === "1" || name === title) return;
     await this.run(["rename-window", "-t", paneId, title.replaceAll("#", "##")]);
   }
 
@@ -94,7 +135,7 @@ export class TmuxDriver implements ClientDriver {
   }
 }
 
-export function createTmuxModule(run: TmuxRun = tmuxRun): DriverModule {
+export function createTmuxModule(run: CliRun = defaultRun): DriverModule {
   return {
     kind: "tmux",
     noun: "window",
