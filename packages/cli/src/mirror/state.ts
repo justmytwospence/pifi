@@ -147,8 +147,25 @@ export function followedSessions(
   st: Pick<MirrorState, "sessions">,
   clientId: string | null,
 ): Set<string> {
+  if (!clientId) return new Set();
+  return startedFrom(st, (next) => placedIn(next) === clientId);
+}
+
+/**
+ * The sessions started, directly or through others, by one of `roots` (the sessions a client shows):
+ * the client shows them too, whatever it mirrors.
+ */
+export function followedFrom(st: Pick<MirrorState, "sessions">, roots: Set<string>): Set<string> {
+  if (roots.size === 0) return new Set();
+  return startedFrom(st, (next) => roots.has(next.id));
+}
+
+/** Sessions with an ancestor (at most 8 `startedBy` hops up) that `isRoot` accepts. */
+function startedFrom(
+  st: Pick<MirrorState, "sessions">,
+  isRoot: (s: Session) => boolean,
+): Set<string> {
   const out = new Set<string>();
-  if (!clientId) return out;
   const byId = new Map(st.sessions.map((s) => [s.id, s]));
   for (const s of st.sessions) {
     const seen = new Set([s.id]);
@@ -157,7 +174,7 @@ export function followedSessions(
       if (cur.startedBy?.kind !== "session") break;
       const next = byId.get(cur.startedBy.sessionId);
       if (!next || seen.has(next.id)) break;
-      if (placedIn(next) === clientId) {
+      if (isRoot(next)) {
         out.add(s.id);
         break;
       }
@@ -318,4 +335,36 @@ export function spaceLabel(key: string, st: MirrorState): string {
   const s = st.sessions.find((x) => spaceKey(x) === key);
   const project = (s?.projectId && st.projects.find((p) => p.id === s.projectId)?.name) || null;
   return capLabel(`${project ?? basename(cwd)} · ${basename(cwd)}`);
+}
+
+/** A linked worktree on this machine, which herdr groups under its repository's space. */
+export interface WorktreeTarget {
+  /** The repository's main checkout. */
+  root: string;
+  /** The worktree's checkout. */
+  path: string;
+  branch: string;
+}
+
+/**
+ * The PiFi workspace behind a space key, when it is a linked worktree of a checkout on this
+ * machine's host (a path on another host means nothing here).
+ */
+export function worktreeOfKey(
+  key: string,
+  st: MirrorState,
+  localHostId: string | null,
+): WorktreeTarget | null {
+  const w = st.workspaces.find((x) => x.id === key);
+  if (!w?.branch || !localHostId || w.hostId !== localHostId) return null;
+  const c = st.checkouts.find((x) => x.id === w.checkoutId);
+  if (!c?.path || c.path === w.path) return null;
+  return { root: c.path, path: w.path, branch: w.branch };
+}
+
+/** The project a space key belongs to, if any. */
+export function projectOfKey(key: string, st: MirrorState): string | null {
+  const w = st.workspaces.find((x) => x.id === key);
+  if (w) return w.projectId;
+  return st.sessions.find((s) => spaceKey(s) === key)?.projectId ?? null;
 }

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { ClientKind, type Scope } from "@pifi/protocol";
+import { kindEnv } from "../clients/paths.js";
 import { bindingFromFlags, mirrorText, recordBinding } from "../commands/clients.js";
 import { CliError, type ConnectionFlags, resolveConnection } from "../config.js";
 import { type Ctx, connect } from "../context.js";
@@ -9,14 +10,26 @@ import type { Env } from "../paths.js";
 import { clientId } from "./binding.js";
 
 /**
- * Environment for the background mirror daemon: the caller's env plus the resolved connection.
- * The credential travels in the environment, never in argv (argv is visible to every user).
+ * Environment for a background client daemon: the caller's env plus the resolved connection and
+ * the launcher it runs commands through (`PIFI_LAUNCHER`, and `PIFI_<KIND>_LAUNCHER`, which older
+ * herdr setups read as `PIFI_HERDR_LAUNCHER`). The credential travels in the environment, never in
+ * argv (argv is visible to every user).
  */
-export function daemonEnv(ctx: Ctx, flags: ConnectionFlags, launcherPath: string): Env {
+export function daemonEnv(
+  ctx: Ctx,
+  flags: ConnectionFlags,
+  launcherPath: string | null,
+  kind = "herdr",
+): Env {
   const conn = resolveConnection(flags, ctx.env, ctx.paths);
   return {
     ...ctx.env,
-    PIFI_HERDR_LAUNCHER: launcherPath,
+    ...(launcherPath
+      ? {
+          PIFI_LAUNCHER: launcherPath,
+          [kindEnv(kind, "LAUNCHER")]: launcherPath,
+        }
+      : {}),
     PIFI_URL: conn.url,
     PIFI_TOKEN: conn.credential,
   };

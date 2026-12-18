@@ -211,6 +211,8 @@ export interface RawTerminalOptions {
    * argument at the next safe point each time it changes (null removes the registration).
    */
   onResume?: (set: (resume: { argv: string[]; cwd: string } | null) => void) => void;
+  /** Each `status` frame: the session's state as an OSC 7501 root record (null when Pi is not running). */
+  onStatus?: (status: ProgramStatus | null) => void;
   now?: () => number;
   /** How long to wait for the terminal to answer the OSC 7501 query (default 1000 ms). */
   probeTimeoutMs?: number;
@@ -610,6 +612,7 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
             stdout.write(chunk);
             writeStatus();
           } else if (msg.t === "status") {
+            opts.onStatus?.(msg.status);
             if (statusMode !== "off") pendingStatus = msg.status;
             writeStatus();
           } else if (msg.t === "closed") {

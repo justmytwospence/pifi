@@ -424,6 +424,19 @@ describe("runRawTerminal recovery", () => {
     );
   });
 
+  it("hands every status frame to onStatus, whether or not the terminal shows status", async () => {
+    const seen: unknown[] = [];
+    const a = attach({ env: { PIFI_PROGRAM_STATUS: "0" }, onStatus: (s) => seen.push(s) });
+    const [first] = a.sockets;
+    first.open();
+    first.out("x");
+    first.message({ t: "status", status: { state: "working", msg: "Thinking" } });
+    first.message({ t: "status", status: null });
+    expect(seen).toEqual([{ state: "working", msg: "Thinking" }, null]);
+    expect(a.tty.written()).not.toContain("\x1b]7501;");
+    expect(await a.detach()).toEqual({ reason: "detached" });
+  });
+
   it("does not clear a resume registration if detached before opening a socket", async () => {
     const a = attach({ env: { OSC7577_TOKEN: token }, resume });
     vi.advanceTimersByTime(100);

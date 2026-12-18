@@ -4,10 +4,11 @@ import { join } from "node:path";
 import type { Client, Scope } from "@pifi/protocol";
 import { ApiClient } from "@pifi/terminal";
 import { describe, expect, it, vi } from "vitest";
-import { type OpenRequest, startOpenService } from "../src/herdr/open-once.js";
+import { type OpenRequest, startOpenService } from "../src/clients/open.js";
+import { writeClientConfig } from "../src/config.js";
 import { pickerBinding, recordedBinding, seedBinding, syncClient } from "../src/mirror/binding.js";
-import { writePairFile } from "../src/mirror/pair.js";
-import { stubFetch } from "./helpers.js";
+import { daemonEnv, writePairFile } from "../src/mirror/pair.js";
+import { stubFetch, testCtx } from "./helpers.js";
 
 const at = "2026-01-01T00:00:00.000Z";
 const scope = (id: string, name: string): Scope => ({
@@ -268,7 +269,13 @@ describe("Open once registration", () => {
 
   it("registers only after a successful report, and again on each live connection", () => {
     const { ch, sent } = channel();
-    const svc = startOpenService({ channel: ch, clientId: CID, handle: vi.fn(), log: () => {} });
+    const svc = startOpenService({
+      channel: ch,
+      clientId: CID,
+      layout: "A space per checkout, a tab per session",
+      handle: vi.fn(),
+      log: () => {},
+    });
     expect(sent).toEqual([]);
     ch.live();
     expect(sent).toEqual([]);
@@ -279,7 +286,7 @@ describe("Open once registration", () => {
         type: "client.open.register",
         clientId: CID,
         version: 1,
-        layout: "Repository → worktree → tab",
+        layout: "A space per checkout, a tab per session",
       },
     ]);
     ch.down();
@@ -295,6 +302,7 @@ describe("Open once registration", () => {
     const a = startOpenService({
       channel: old.ch,
       clientId: CID,
+      layout: "A tab per session",
       handle: vi.fn(),
       log: (l) => lines.push(l),
     });
@@ -307,6 +315,7 @@ describe("Open once registration", () => {
     const b = startOpenService({
       channel: unknown.ch,
       clientId: CID,
+      layout: "A tab per session",
       handle: vi.fn(),
       log: () => {},
     });
@@ -322,7 +331,13 @@ describe("Open once registration", () => {
     const handle = vi.fn(async (_phase: string, ids: string[]) =>
       ids.map((sessionId) => ({ sessionId, status: "open" as const })),
     );
-    const svc = startOpenService({ channel: ch, clientId: CID, handle, log: () => {} });
+    const svc = startOpenService({
+      channel: ch,
+      clientId: CID,
+      layout: "L",
+      handle,
+      log: () => {},
+    });
     ch.request(); // before registering
     svc.reported();
     ch.request({ clientId: "herdr:other@mac" });
@@ -359,7 +374,13 @@ describe("Open once registration", () => {
           finish = () => resolve(ids.map((sessionId) => ({ sessionId, status: "failed" })));
         }),
     );
-    const svc = startOpenService({ channel: ch, clientId: CID, handle, log: () => {} });
+    const svc = startOpenService({
+      channel: ch,
+      clientId: CID,
+      layout: "L",
+      handle,
+      log: () => {},
+    });
     svc.reported();
     ch.request({ phase: "open" });
     await tick();
@@ -370,5 +391,40 @@ describe("Open once registration", () => {
     await tick();
     expect(results(sent)).toEqual([]);
     svc.stop();
+  });
+});
+
+describe("daemonEnv", () => {
+  it("adds the resolved connection and launcher to the caller's environment", () => {
+    const ctx = testCtx(stubFetch({}).fetch, { PATH: "/bin" });
+    expect(daemonEnv(ctx, { coordinator: "https://sy", credential: "cred" }, "/s/l")).toMatchObject(
+      {
+        PATH: "/bin",
+        PIFI_URL: "https://sy",
+        PIFI_TOKEN: "cred",
+        PIFI_LAUNCHER: "/s/l",
+        PIFI_HERDR_LAUNCHER: "/s/l",
+      },
+    );
+    const tmux = daemonEnv(ctx, { coordinator: "https://sy", credential: "cred" }, "/t/l", "tmux");
+    expect(tmux).toMatchObject({ PIFI_LAUNCHER: "/t/l", PIFI_TMUX_LAUNCHER: "/t/l" });
+    expect(tmux).not.toHaveProperty("PIFI_HERDR_LAUNCHER");
+  });
+
+  it("falls back to client.json and never reads process.env", () => {
+    const ctx = testCtx(stubFetch({}).fetch, {});
+    writeClientConfig(ctx.paths!.clientConfig!, {
+      coordinatorUrl: "https://c",
+      credential: "devcred",
+    });
+    const env = daemonEnv(ctx, {}, null);
+    expect(env).toMatchObject({ PIFI_URL: "https://c", PIFI_TOKEN: "devcred" });
+    expect(env).not.toHaveProperty("HOME");
+    expect(env).not.toHaveProperty("PIFI_LAUNCHER");
+  });
+
+  it("throws when not signed in", () => {
+    const ctx = testCtx(stubFetch({}).fetch, {});
+    expect(() => daemonEnv(ctx, {}, "/s/l")).toThrow(/Not signed in/);
   });
 });
