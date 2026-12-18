@@ -14,9 +14,9 @@ Everything is one command, `pifi`. Install it with `npm install -g @spencerbouch
 | `login` | Sign this terminal in by approving a code in a browser (`--coordinator`, `--name`, `--open`/`--no-open`; `--token <link>` from `pair` instead) |
 | `run [pi args...]` | Start Pi here, held by PiFi: what `pi` should run ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)). Every argument goes to Pi |
 | `tui [sessionId]` | Open a terminal session's Pi TUI (Ctrl+] detaches; see [terminal-sessions.md](terminal-sessions.md)); without an id, choose a session or start one, beginning with the workspace of the current directory |
-| `clients list` / `bind` / `forget` | Clients: the herdr and tmux sessions PiFi knows about. `bind <client> --all \| --scope <name> \| --none` records what one mirrors (`herdr:<session>` or `tmux:<session>` on this machine, or a full id `herdr:<session>@<machine>`); `forget` drops one ([clients.md](clients.md#what-a-client-mirrors)) |
-| `herdr daemon` / `pane` / `new` / `status` / `pair` | The herdr client module: mirror PiFi into a herdr session, a space per workspace and a tab per active branch ([modules/herdr](../modules/herdr/README.md)); `pair` writes the env file (how to run pifi, which client.json) and records `--scope`, `--all` or `--none` |
-| `tmux daemon` / `pane` / `new` / `status` / `pair` | The tmux client module: mirror PiFi into a tmux session, a window per active branch ([modules/tmux](../modules/tmux/README.md)) |
+| `clients list` / `bind` / `forget` | Clients: the terminal multiplexer sessions PiFi knows about. `bind <client> --all \| --scope <name> \| --none` records what one mirrors (`<kind>:<session>` on this machine, or a full id `herdr:<session>@<machine>`); `forget` drops one ([clients.md](clients.md#what-a-client-mirrors)) |
+| `client daemon` / `status` / `pair` `--kind <kind>` | This machine's terminal clients ([clients.md](clients.md#views)): `daemon` keeps a multiplexer session (`--session`, default the one it runs in) showing what its client mirrors, as views (`--ensure` starts it in the background, `--once` syncs once); `status` lists which pane shows which session; `pair` writes the session's env file (how to run pifi, which client.json) and records `--scope`, `--all` or `--none` |
+| `herdr daemon` / `pane` / `new` / `status` / `pair`, `tmux ...` | The same for one kind ([modules/herdr](../modules/herdr/README.md), [modules/tmux](../modules/tmux/README.md)): `daemon`, `status` and `pair` are `client ... --kind herdr`; `pane <id>` is `tui <id>` as a view the daemon opened; `new` is the picker (`tui` without an id) |
 | `scopes list` / `create` / `edit` / `delete` / `pin` / `unpin` / `sync` | Scopes: named parts of your work that clients can mirror, and the web navigator and Board can select ([scopes.md](scopes.md)). A scope is projects you choose and pins (`--mode`, `--project`), or has a GitHub source (`--github-connection <id\|account> --owner <login>`, optionally `--board`, `--follow`, `--write-back`): your assigned issues, or a board's open issues, with worktrees for their branches. `edit --no-github` removes the source; `sync` syncs it now; `list` shows the source, the clients MIRRORED IN each scope, the last sync and its error |
 | `hosts list` / `location` | List hosts; show or change a checkout location with `location <host> [--set <path> | --clear]` (quote `~`). Clearing disables new managed clones, not existing checkouts |
 | `sessions list` / `import` | List sessions; import an inactive Pi session file |
@@ -52,7 +52,7 @@ The `pifi_*` agent tools are Pi tools, not shell commands. Policy approvals use 
 
 `pair` acts as the server's local administrator: it reads `admin.token` from the data directory (or `PIFI_ADMIN_TOKEN`) and talks to the coordinator running on this machine.
 
-Work commands (`hosts`, `sessions`, `tasks`, `automations`, `tui`, `herdr`, `doctor`) look for credentials in this order:
+Work commands (`hosts`, `sessions`, `tasks`, `automations`, `tui`, `client`, `herdr`, `doctor`) look for credentials in this order:
 
 1. `--coordinator` and `--credential`
 2. `PIFI_URL` and `PIFI_TOKEN`
@@ -87,7 +87,7 @@ pifi tui                      # choose a session, or start one
 pifi run [pi args...]         # start Pi here, held by PiFi
 ```
 
-`tui` opens the session's real Pi terminal through the coordinator; a session whose holder runs on this machine it opens directly, so that works with the coordinator unreachable. Ctrl+] detaches and the session keeps running. Without an id it shows a picker: the workspace of the current directory first (open one of its sessions or start one there), or any project and workspace; leaving it exits with status 1.
+`tui` opens the session's real Pi terminal through the coordinator; a session whose holder runs on this machine it opens directly, so that works with the coordinator unreachable. It is a view: closing it never ends the session. Ctrl+] detaches to a menu: Enter reattaches, `a` archives the session, `q` closes the view and the session keeps running. Without an id it shows a picker: the workspace of the current directory first (open one of its sessions or start one there), or any project and workspace; leaving it exits with status 1. In a pane of a multiplexer with a PiFi module it registers as that client's view and starts the client's daemon if it is not running ([clients.md](clients.md#views)).
 
 `run` starts Pi in this directory with this shell's environment and arguments, in a terminal holder the local host agent adopts, so the Pi you start by hand is a PiFi session. Ctrl+] detaches and prints the `pifi tui <id>` that reattaches; quitting Pi ends `run` with Pi's exit code. It runs plain `pi` instead without a terminal, with `PIFI_RUN=0`, without a host agent on this machine, for Pi's own commands (`install`, `remove`, `uninstall`, `update`, `list`, `config`, `auth`, `mcp`), for `-p`/`--print`, `--mode`, `--export`, `--list-models`, `-h`/`--help`, `-v`/`--version` and `--no-session`, and when the holder does not start within 10 seconds.
 

@@ -8,56 +8,67 @@ A client is anything signed in that shows your work. All of them look at the sam
 |---|---|
 | The web app, in a browser or installed on a phone | Whatever you select there: every session, or one [scope](scopes.md) |
 | The CLI | What you ask for (`pifi sessions list`, `pifi tui <session>`) |
-| A herdr or tmux session | What PiFi records for it: nothing, everything, or one scope, as a tab or window per active branch |
+| A terminal client: a herdr or tmux session | What PiFi records for it: nothing, everything, or one scope, as a tab or window per active branch |
 
-A **device** is the credential a client signs in with: a browser, an installed app, or a machine's CLI. The herdr and tmux sessions on a machine are clients under that machine's CLI device. Settings > Clients lists the herdr and tmux sessions (what each mirrors, whether its plugin is running, and Forget for one that is gone) and, below them, the devices; revoking a device signs out the sessions that use it.
+A **device** is the credential a client signs in with: a browser, an installed app, or a machine's CLI. The terminal clients on a machine are clients under that machine's CLI device. Settings > Clients lists the terminal clients (what each mirrors, whether its daemon is running, and Forget for one that is gone) and, below them, the devices; revoking a device signs out the clients that use it.
 
-herdr and tmux are **client modules**: each is a plugin for that multiplexer plus a daemon in the PiFi CLI ([herdr](../modules/herdr/README.md), [tmux](../modules/tmux/README.md)). Another multiplexer can be added the same way: the coordinator accepts any kind ([modules.md](modules.md#what-another-project-can-write-today)).
+herdr and tmux are **client modules**: each is a small plugin for that multiplexer plus a driver in the PiFi CLI, which runs one generic client daemon for every kind ([herdr](../modules/herdr/README.md), [tmux](../modules/tmux/README.md)). Another multiplexer can be added the same way ([modules.md](modules.md#what-another-project-can-write-today)). A plain terminal running `pifi tui` is a client too, with no module: it shows what you open in it.
 
-Every herdr or tmux session where the PiFi plugin runs and the CLI is signed in is a client, with the id `<kind>:<session>@<machine>` (`herdr:work@mac`). It does two separate things:
+Every herdr or tmux session where the PiFi module runs and the CLI is signed in is a client, with the id `<kind>:<session>@<machine>` (`herdr:work@mac`).
 
-- **It holds Pi you start there by hand.** Such a Pi enrols, shows up in PiFi and belongs to the scopes that hold its project ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)). This needs no binding. Third-party client modules can set `PIFI_CLIENT_ID` (`<kind>:<session>` or `<kind>:<session>@<machine>`) and `PIFI_PANE_ID` in pane environments to enrol under their own client kind.
-- **It can mirror PiFi**, if you choose what.
+A Pi you start in a client's pane with [`pifi run`](terminal-sessions.md#sessions-you-start-yourself) is held by PiFi like any session. One started by hand without it still [enrols](terminal-sessions.md#enrolment-deprecated) under that client: it shows up in PiFi, belongs to the scopes that hold its project, gets no view there, and counts as read while its pane is focused. Third-party client modules can set `PIFI_CLIENT_ID` (`<kind>:<session>` or `<kind>:<session>@<machine>`) and `PIFI_PANE_ID` in pane environments, so such a Pi enrols, and `pifi tui` registers its view, under their own client kind.
+
+## Views
+
+Everything a terminal shows of a session is a **view**: `pifi tui <session>` attached to the session's Pi, as one more viewer beside the web app. A view never owns its session. Each view on a machine registers itself in a local directory (`~/.local/state/pifi-views`, `$XDG_STATE_HOME`) for as long as it runs, with the client and pane it runs in, and the client daemon reads that directory to know what its multiplexer shows. Sessions shown in a client's views are reported to PiFi as what that client shows.
+
+**Closing a view only detaches.** Closing a tab, window, pane or space, Ctrl+] then `q`, or the multiplexer exiting never stops or archives the session. A session ends when you quit its Pi, archive it (`a` in a view's menu, or any client), or by policy (the ended-session and landed-worktree rules in [operations.md](operations.md#ended-sessions)).
+
+In a view, **Ctrl+] detaches** to a menu: `Enter` reattaches, `a` archives the session (refused while it runs: `Stop the session first.`), and `q` closes the view. A view whose terminal was lost shows the same menu. A view of an archived session says so and closes. `pifi tui` without a session is the **picker**: it offers the workspace of the current directory first, then opens an existing session or starts a new one; each module binds it to a key.
+
+`pifi tui` started in a pane of a multiplexer with a PiFi module registers as that client's view and starts the client's daemon if it is not running (`pifi client daemon --kind <kind> --session <name> --ensure`).
 
 ## What a client mirrors
 
-PiFi records what each herdr or tmux client mirrors:
+PiFi records what each terminal client mirrors:
 
-- **nothing** (the default): the plugin opens and closes nothing. Pi you start there by hand still enrols, shows under Where and in its scopes, and counts as read while focused;
+- **nothing** (the default): the daemon opens and closes nothing. Pi you start there by hand still shows under Where and in its scopes, and counts as read while focused;
 - **everything**: every session, in every scope;
 - **a scope**, recorded by id, so renaming the scope keeps it. Deleting the scope makes its clients mirror nothing.
 
-Choose with `pifi clients bind herdr:<session> --all | --scope <name> | --none` (`clients list` shows every client; `herdr pair` and `tmux pair` take the same flags), or in the web app under Settings > Clients. A name never binds anything: a herdr session named like a scope mirrors nothing until you choose.
+Choose with `pifi clients bind <kind>:<session> --all | --scope <name> | --none` (`clients list` shows every client; `client pair` takes the same flags), or in the web app under Settings > Clients. A name never binds anything: a herdr session named like a scope mirrors nothing until you choose.
 
-A mirror shows **branches**: a tab (tmux: a window) for each branch's primary session while the branch is active (live or waiting for input, unread, or active in the last 48 hours). A pin is membership only and opens no tab by itself. With hundreds of stopped sessions, "everything" still opens only the work in hand. A tab the mirror opened closes once its branch goes inactive, unless you are in it. Extras open on demand: a new tab in a branch's space offers that workspace's sessions to open. A tab you open stays while its session exists.
+A mirror shows **branches**: the daemon opens a view, in a tab (tmux: a window), for each branch's primary session while the branch is active (live or waiting for input, unread, or active in the last 48 hours). A pin is membership only and opens no tab by itself. With hundreds of stopped sessions, "everything" still opens only the work in hand. A tab the daemon opened closes once its branch goes inactive, unless you are in it; closing it only closes the view. A view you open yourself (the picker, `pifi tui`, Open in…) is never closed by the daemon. A stopped session's view offers `Enter: resume` instead of resuming by itself.
 
-A client also shows the sessions started from its own panes: when a Pi you run by hand in a herdr or tmux session starts another session (`pifi_start_session`), and that one starts more, each gets a tab (a window) there while its branch is active, whatever the client mirrors, even nothing. They follow the same rules as mirrored tabs.
+**Dismissal.** When you close a view the daemon opened or would open (its process is gone and the daemon did not close it), that session is not opened again automatically until the session has new activity (opening it yourself brings it back too). The daemon keeps this in `state.json` in its state directory. Views that go while the multiplexer does not answer, or every view of the client at once (two or more: the multiplexer exited), dismiss nothing; they open again when it is back. A session whose view the daemon opened twice without the view ever showing it is not opened again until it changes.
 
-Closing a primary's tab lets its session go: it is archived everywhere, except the primary of a worktree branch that has not landed, which is stopped and kept (its tab stays hidden until it is active again). A running session is refused. Closing an extra's tab only hides it until it is active again. Closing the pane, tab or space of a Pi you started by hand in herdr also lets that session go, mirroring or not. A session whose Pi you started by hand in that client gets no mirror tab there. Only [terminal sessions](terminal-sessions.md) are mirrored: a session running over RPC has no Pi TUI to show.
+A client also shows the sessions started from what it shows: when a session in one of its views, or a Pi you run by hand there, starts another session (`pifi_start_session`), and that one starts more, each gets a tab (a window) there while its branch is active, whatever the client mirrors, even nothing. A session whose Pi you started by hand in that client gets no view there. Only [terminal sessions](terminal-sessions.md) are mirrored: a session running over RPC has no Pi TUI to show.
 
-A mirrored terminal reconnects automatically after a temporary outage without sending keystrokes typed while disconnected. Ctrl+] stops recovery and leaves the pane at its detached menu without closing the tab or archiving the session. Enter reattaches; reconnecting does not resume a stopped session.
+A view reconnects automatically after a temporary outage without sending keystrokes typed while disconnected. Ctrl+] stops recovery and leaves the view at its menu; reconnecting does not resume a stopped session.
 
-A herdr tab reports its session as working, blocked or idle. Blocked covers a question PiFi shows as a card and a wait in Pi's terminal that has no card (the project trust prompt, a sign-in), with the reason as its message. A mirror tab runs `pifi tui`, which also reports the session's state in-band with OSC 7501 ([terminal-sessions.md](terminal-sessions.md)), for herdr versions and other terminals that read it.
+A view reports its session's state in-band with OSC 7501 ([terminal-sessions.md](terminal-sessions.md)), and through its module where the multiplexer has an API for it: a herdr tab reports its session as working, blocked or idle, with the reason as its message, and registers the command that brings it back after a herdr restart.
 
-Starting a session in the web app with a scope selected does not pin it. `pifi herdr new` and `pifi tmux new` pin the new session to the scope their client mirrors only when the scope would not show it otherwise (a pinned-only scope, or a project or host outside it), and say so.
+Tab and window titles follow session titles, one way: PiFi sets the title of a tab or window a view has to itself. Rename a session with `/name` in Pi or in the web app.
 
-`pifi scopes list` shows the clients mirroring each scope, the scope's Edit dialog says where it is mirrored, and Settings > Clients lists the herdr and tmux sessions and what each mirrors. Use one herdr session for everything, a client per scope, or both.
+Starting a session in the web app with a scope selected does not pin it. The picker in a client that mirrors a scope pins the new session to that scope only when the scope would not show it otherwise (a pinned-only scope, or a project or host outside it), and says so.
+
+`pifi scopes list` shows the clients mirroring each scope, the scope's Edit dialog says where it is mirrored, and Settings > Clients lists the terminal clients and what each mirrors. Use one herdr session for everything, a client per scope, or both.
 
 ## Open in…
 
-**Open in…** shows work that already exists in one herdr or tmux client, once. It is not a mirror: it starts no agent, wakes no stopped session, changes no binding (`clients list` shows the same one before and after) and does not follow later work. It is offered for an automation run (by its title, not for a discarded plan), a project, a scope and a single session, in the web app: the run page, Settings > Projects and Scopes, the Sessions list (a project's heading, and View options for the selected scope) and a session's menu.
+**Open in…** shows work that already exists in one terminal client, once. It is not a mirror: it starts no agent, wakes no stopped session, changes no binding (`clients list` shows the same one before and after) and does not follow later work. It is offered for an automation run (by its title, not for a discarded plan), a project, a scope and a single session, in the web app: the run page, Settings > Projects and Scopes, the Sessions list (a project's heading, and View options for the selected scope) and a session's menu.
 
 - **Choose a client.** The list names each client as `kind · name · machine`. One that is offline, or whose CLI is too old to take the request, is listed but cannot be chosen (`Offline`, `Client update required`). With none ready the dialog says `No client available` and links to Settings > Clients. A single ready client is preselected; nothing is ever confirmed for you.
 - **Preview first.** PiFi works out the sessions from its own state, independent of any search or filter in the list (a scope means everything in the scope), then asks that client what it already shows. You see them grouped by project and branch, with counts for `To open`, `Already open`, `Unavailable` and `Not started yet` (changes of a run that have no session), the client's layout, and why other sessions were left out. Only live terminals count: a session must be unarchived, not read-only, not a subagent or an external session, have a held terminal and be idle, running or waiting for input. Stopped, starting and archived sessions are never offered. One confirmation opens at most 100.
 - **Confirm a subset.** Every session to open starts checked; uncheck any. `Open N sessions` sends the preview's id and the checked ids, and the client opens only those. A preview is good for 60 seconds, and for one client; if the client goes offline or the sessions change, the dialog asks you to `Refresh preview`.
 - **A receipt, not a promise.** Opening is acknowledged at once and the dialog follows the receipt every second. A row is `Opened`, `Failed` (with a short reason) or `Not confirmed`. Closing the dialog does not cancel an open that was sent. If the answer is lost, PiFi says it couldn't confirm what opened and nothing is resent: refresh the preview and look again. Asking twice with the same preview returns the same receipt and opens nothing twice. Results are kept for five minutes.
-- **One-time views.** Sessions opened this way are views, not mirrors. Where they land, and what closing their tab means, is the client's choice: for herdr, see [modules/herdr](../modules/herdr/README.md#open-in).
+- **One-time views.** Sessions opened this way are views the daemon never closes. Where they land is the client's choice (its layout): for herdr, see [modules/herdr](../modules/herdr/README.md#open-in). Closing one only closes the view.
 
 The request travels over the client's own `/ws/client` connection to that one client, and only if the client registered for it; commands are never stored, so a client that restarts never opens yesterday's work. The contract is in [modules.md](modules.md#what-another-project-can-write-today).
 
 ## Focus counts as reading
 
-The session in the focused pane or window of a herdr or tmux client you are attached to counts as viewed, as in the web app: it is not marked unread when it finishes, and it sends no new notification, while you are at the computer. The plugin refreshes this every 15 seconds while something is focused. This holds for every client, mirroring or not.
+The session in the focused pane or window of a terminal client you are attached to counts as viewed, as in the web app: it is not marked unread when it finishes, and it sends no new notification, while you are at the computer. That is the session of the view in that pane, or a Pi you started there by hand. The daemon refreshes this every 15 seconds while something is focused (tmux: checked every 5 seconds). This holds for every client, mirroring or not.
 
 ## From 0.19
 
@@ -69,3 +80,9 @@ The session in the focused pane or window of a herdr or tmux client you are atta
 - Recorded bindings carry over. A session that mirrored a tracker's view mirrors the same work as a GitHub scope.
 - The plugins moved from `integrations/` to `modules/`. Link the herdr plugin again (`herdr plugin unlink pifi`, then `herdr plugin link <repo>/modules/herdr`), and load `<repo>/modules/tmux/pifi.tmux` in `.tmux.conf`.
 - A daemon from 0.20 keeps working against a newer coordinator until you upgrade the CLI ([compatibility.md](compatibility.md#scopes-and-clients-021)). A newer CLI needs a coordinator at least as new: upgrade the coordinator first.
+
+## From 0.46
+
+- **Closing a tab no longer archives.** Closing a view's tab, window, pane or space, or the pane of a Pi you started with `pifi run`, only detaches; the session stays until you quit its Pi or archive it (`a` after Ctrl+], or any client). A Pi you started by hand without `pifi run` (an enrolled one) runs in its pane, so it still stops when that pane closes. A tab you closed stays closed until its session has new activity, as before.
+- The herdr and tmux daemons are one daemon, `pifi client daemon --kind <kind>`. `pifi herdr daemon|status|pair|pane|new` and the same `pifi tmux` commands still work, and resume commands herdr recorded (`pifi-herdr pane <id>`) still bring their tabs back. After upgrading, update the plugin (pull the checkout it is linked or loaded from, or link it again), then stop the old daemon: `kill $(cat ~/.local/state/pifi-<kind>/<session>/daemon.pid)`. The next view or plugin hook starts the new one.
+- A mirror no longer moves panes between spaces, restarts a pane whose process ended, renames a session when you rename its tab, or offers the picker in tabs you open: run the picker yourself (`pifi tui`; the herdr `pifi: new session` action; in tmux, `prefix S` opens a window with the picker in the current pane's directory).

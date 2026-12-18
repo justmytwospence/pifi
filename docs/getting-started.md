@@ -45,7 +45,7 @@ pifi login --coordinator http://localhost:7400
 pifi tui <session id>       # Ctrl+] detaches; the session keeps running
 ```
 
-With the herdr plugin linked (`herdr plugin link <repo>/modules/herdr`), every herdr session is a PiFi **client**: Pi you start in it by hand shows up in PiFi, and the session mirrors nothing until you choose. Bind it to everything or to one scope with `pifi clients bind herdr:<session> --all` (or `--scope <name>`), or in Settings › Clients, and it shows a space per workspace and a tab per active branch, in sync with the web app. tmux works the same way. See [clients](clients.md), [terminal sessions](terminal-sessions.md) and the [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules.
+With the herdr plugin linked (`herdr plugin link <repo>/modules/herdr`), every herdr session is a PiFi **client**: Pi you start in it by hand shows up in PiFi, and the session mirrors nothing until you choose. Bind it to everything or to one scope with `pifi clients bind herdr:<session> --all` (or `--scope <name>`), or in Settings › Clients, and it shows a space per checkout and a tab per active branch, in sync with the web app; closing a tab only closes that view. tmux works the same way. See [clients](clients.md), [terminal sessions](terminal-sessions.md) and the [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules.
 
 ## Next
 
