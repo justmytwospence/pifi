@@ -31,6 +31,7 @@ import { ScopeDialog } from "../scopes/ScopeDialog";
 import { useScopeDescriber } from "../scopes/ScopeSelect";
 import { useSelectedScope } from "../scopes/selection";
 import { connectionLabel, useCatalogConnections } from "./CatalogConnections";
+import { landedSwitchPatch, removesLanded, useRemoveEverywhere } from "./landedWorktrees";
 import { KeyValues, SectionPage, useHydrated } from "./shared";
 
 /** When each scope last synced, by scope id (null: never). */
@@ -340,13 +341,20 @@ function ProjectRules({ project }: { project: Project }) {
   const [busy, setBusy] = useState<"ensureSessions" | "removeLanded" | "delivery" | null>(null);
   const { status } = useConfigStatus();
   const lock = (field: string) => lockedReason(status, "project", project.id, field);
+  const everywhere = useRemoveEverywhere();
   const patch = async (
     key: "ensureSessions" | "removeLanded" | "delivery",
     value: boolean | { ceiling: DeliveryCeiling },
   ) => {
     setBusy(key);
     try {
-      await apiPatch(`/api/projects/${encodeURIComponent(project.id)}`, { [key]: value });
+      // The removal switch shows what happens: off while the setting for every project is on
+      // keeps this project's landed worktrees.
+      const body =
+        key === "removeLanded"
+          ? landedSwitchPatch(value === true, everywhere === true)
+          : { [key]: value };
+      await apiPatch(`/api/projects/${encodeURIComponent(project.id)}`, body);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -374,9 +382,9 @@ function ProjectRules({ project }: { project: Project }) {
         label={`Remove landed worktrees of ${project.name}`}
         onText="Remove landed"
         offText="Remove landed"
-        checked={project.removeLanded ?? false}
+        checked={removesLanded(project, everywhere === true)}
         busy={busy === "removeLanded"}
-        disabled={!!lock("removeLanded")}
+        disabled={everywhere === undefined || !!lock("removeLanded") || !!lock("keepLanded")}
         onChange={(v) => void patch("removeLanded", v)}
       />
       <Select

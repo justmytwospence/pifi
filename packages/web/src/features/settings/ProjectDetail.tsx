@@ -25,6 +25,13 @@ import { ManagedNote } from "../config/ManagedNote";
 import { lockedReason, useConfigStatus } from "../config/useConfigStatus";
 import { CheckoutPrepare } from "./CheckoutPrepare";
 import { DeliveryFields, deliveryDraft, deliveryPatch, deliveryProblems } from "./DeliveryFields";
+import {
+  followLabel,
+  type LandedRule,
+  landedRuleOf,
+  landedRulePatch,
+  useRemoveEverywhere,
+} from "./landedWorktrees";
 import { PiSettingsCard } from "./PiSettingsCard";
 import { SectionPage, settingsPath, splitLines, useHydrated, validateAbsolutePath } from "./shared";
 import { WorkspacesCard } from "./WorkspacesCard";
@@ -146,6 +153,7 @@ const PROJECT_FIELDS = [
   "automationEnabled",
   "ensureSessions",
   "removeLanded",
+  "keepLanded",
   "workspaceSharing",
   "defaultProfileId",
   "defaultHostId",
@@ -168,7 +176,8 @@ function ProjectForm({
   const [automationEnabled, setAutomationEnabled] = useState(project.automationEnabled);
   const [sharing, setSharing] = useState(project.workspaceSharing);
   const [ensureSessions, setEnsureSessions] = useState(project.ensureSessions ?? false);
-  const [removeLanded, setRemoveLanded] = useState(project.removeLanded ?? false);
+  const [landed, setLanded] = useState<LandedRule>(landedRuleOf(project));
+  const everywhere = useRemoveEverywhere();
   const [profileId, setProfileId] = useState(project.defaultProfileId ?? "");
   const [hostId, setHostId] = useState(project.defaultHostId ?? "");
   const [worktreeDir, setWorktreeDir] = useState(project.worktreeDir ?? DEFAULT_WORKTREE_DIR);
@@ -198,7 +207,7 @@ function ProjectForm({
         maxConcurrentRuns: runs,
         automationEnabled,
         ensureSessions,
-        removeLanded,
+        ...landedRulePatch(landed),
         workspaceSharing: sharing,
         defaultProfileId: profileId || null,
         defaultHostId: hostId || null,
@@ -324,13 +333,23 @@ function ProjectForm({
           onChange={setEnsureSessions}
           disabled={off("ensureSessions")}
         />
-        <SwitchRow
-          label="Remove landed worktrees"
-          description="Ten minutes after a worktree's branch lands (its pull request is merged, or its commits are in the base branch on origin), archive its sessions and remove the worktree and local branch. Skipped while a session is running, a program other than a shell is working in it, or it has uncommitted changes."
-          checked={removeLanded}
-          onChange={setRemoveLanded}
-          disabled={off("removeLanded")}
-        />
+        <Field
+          id={`${ids}-landed`}
+          label="Landed worktrees"
+          hint="Ten minutes after a worktree's branch lands (its pull request is merged, or its commits are in the base branch on origin), archive its sessions and remove the worktree and local branch. Skipped while a session is running, a program other than a shell or PiFi's own idle sessions is working in it, or it has uncommitted changes."
+        >
+          <Select
+            id={`${ids}-landed`}
+            value={landed}
+            onChange={(e) => setLanded(e.target.value as LandedRule)}
+            disabled={off("removeLanded") || off("keepLanded")}
+            {...fieldControlProps(`${ids}-landed`, { hint: true })}
+          >
+            <option value="follow">{followLabel(everywhere)}</option>
+            <option value="remove">Always remove</option>
+            <option value="keep">Never remove</option>
+          </Select>
+        </Field>
         <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className="mb-1 text-sm font-medium">Workspace sharing</legend>
           {(

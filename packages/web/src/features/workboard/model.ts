@@ -381,13 +381,23 @@ function columnsOf(input: BoardInput, opts: BoardOptions, onEmpty: () => void): 
     return columns;
   }
 
-  return BRANCH_STAGES.map((s) => ({
-    id: s.value,
-    label: s.label,
-    cards: all
+  return BRANCH_STAGES.map((s) => {
+    const cards = all
       .filter((c) => (c.branch?.stage ?? c.issueStage ?? NOT_STARTED) === s.value)
-      .sort(order),
-  }));
+      .sort(order);
+    return { id: s.value, label: s.value === "merged" ? mergedLabel(cards) : s.label, cards };
+  });
+}
+
+/**
+ * The merged column's label: "Landed" when no card in it has a merged pull request (its commits
+ * reached the base on origin without one), else "Merged".
+ */
+export function mergedLabel(cards: BoardCard[]): string {
+  const landedOnly =
+    cards.length > 0 &&
+    cards.every((c) => c.branch !== null && c.branch.pullRequest?.state !== "MERGED");
+  return landedOnly ? "Landed" : "Merged";
 }
 
 /** Whether a card may be dropped on a column, and why not. */

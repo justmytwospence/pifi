@@ -33,14 +33,25 @@ const SETUP_STATUS = {
 } as const;
 
 /** Git status as text (never color alone). */
-export function gitSummary(git: Workspace["git"]): string {
+export function gitSummary(w: Pick<Workspace, "git" | "github">): string {
+  const { git } = w;
   const parts = [
     git.dirty
       ? `Uncommitted changes (${git.changedFiles} file${git.changedFiles === 1 ? "" : "s"})`
       : "Clean",
   ];
   if (git.ahead || git.behind) parts.push(`${git.ahead} ahead, ${git.behind} behind`);
-  parts.push(git.unmerged ? "Not merged into base" : "Merged");
+  // A merged pull request is "Merged"; commits in the base on origin without one are "Landed".
+  const prMerged = w.github?.status === "ready" && w.github.pullRequest?.state === "MERGED";
+  parts.push(
+    prMerged
+      ? "Merged"
+      : git.landed === true
+        ? "Landed"
+        : git.unmerged
+          ? "Not merged into base"
+          : "Merged",
+  );
   return parts.join(" · ");
 }
 
@@ -100,12 +111,17 @@ export function WorkspacesCard({ project }: { project: Project }) {
                   </span>
                   <span className="text-xs text-muted">{PROVENANCE_LABEL[w.provenance]}</span>
                 </div>
+                {w.landedNote && (
+                  <div className="text-xs text-muted" data-testid="landed-note">
+                    {w.landedNote}
+                  </div>
+                )}
                 <div className="break-all font-mono text-xs text-muted">
                   {host?.name ? `${host.name}: ` : ""}
                   {w.path}
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span>{gitSummary(w.git)}</span>
+                  <span>{gitSummary(w)}</span>
                   <InlineStatus
                     icon={setup.icon}
                     label={setup.label}
