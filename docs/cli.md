@@ -52,7 +52,7 @@ The `pifi_*` agent tools are Pi tools, not shell commands. Policy approvals use 
 
 `pair` acts as the server's local administrator: it reads `admin.token` from the data directory (or `PIFI_ADMIN_TOKEN`) and talks to the coordinator running on this machine.
 
-Work commands (`hosts`, `sessions`, `tasks`, `automations`, `tui`, `client`, `herdr`, `doctor`) look for credentials in this order:
+Work commands (`hosts`, `sessions`, `tasks`, `automations`, `scopes`, `clients`, `tui`, `run`, the client kinds `herdr`, `tmux`, `zellij` and `rex`, and `doctor`) look for credentials in this order:
 
 1. `--coordinator` and `--credential`
 2. `PIFI_URL` and `PIFI_TOKEN`
@@ -73,6 +73,8 @@ The full table, with defaults, is in [deployment.md](deployment.md#environment-r
 | `PIFI_COORDINATOR_URL`, `PIFI_HOST_NAME` | Hosts that enroll themselves |
 | `PIFI_HOST_CONFIG`, `PIFI_STATE_DIR`, `PIFI_PI_BIN` | The host agent; `run` and `tui` read `PIFI_STATE_DIR` to find the local host agent's holders, and `run` starts `PIFI_PI_BIN` |
 | `PIFI_RUN` | `run`: `0` runs plain `pi` instead of a held Pi |
+| `PIFI_CLIENT_ID`, `PIFI_PANE_ID` | `tui` and `run`: the client and pane a view registers under, set by a client module ([clients.md](clients.md#what-a-client-is)) |
+| `PIFI_TERMINAL_SIZING` | The host agent and `run`: who sizes a terminal several viewers share (`owner`, `smallest`, `latest`; [terminal-sessions.md](terminal-sessions.md#using-it)) |
 | `PIFI_INSIDE_SESSION` | `run`: set to `1` by PiFi's extension for what a PiFi session's Pi runs; `run` then runs plain `pi` |
 | `PIFI_ADMIN_TOKEN` | `pair` and local work commands |
 | `PIFI_URL`, `PIFI_TOKEN` | Work commands |
@@ -88,7 +90,7 @@ pifi tui                      # choose a session, or start one
 pifi run [pi args...]         # start Pi here, held by PiFi
 ```
 
-`tui` opens the session's real Pi terminal through the coordinator; a session whose holder runs on this machine it opens directly, so that works with the coordinator unreachable. It is a view: closing it never ends the session. Ctrl+] detaches to a menu: Enter reattaches, `a` archives the session, `q` closes the view and the session keeps running. Without an id it shows a picker: the workspace of the current directory first (open one of its sessions or start one there), or any project and workspace; leaving it exits with status 1. In a pane of a multiplexer with a PiFi module it registers as that client's view and starts the client's daemon if it is not running ([clients.md](clients.md#views)).
+`tui` opens the session's real Pi terminal through the coordinator; a session whose holder runs on this machine it opens directly, so that works with the coordinator unreachable. It is a view: closing it never ends the session. Ctrl+] detaches to a menu: Enter reattaches, `a` archives the session (refused while a run is in progress: stop it first with Esc in Pi or Stop in the web app), `q` closes the view and the session keeps running. Without an id it shows a picker: the workspace of the current directory first (open one of its sessions or start one there), or any project and workspace; leaving it exits with status 1. In a pane of a multiplexer with a PiFi module it registers as that client's view and starts the client's daemon if it is not running ([clients.md](clients.md#views)).
 
 `run` starts Pi in this directory with this shell's environment and arguments, in a terminal holder the local host agent adopts, so the Pi you start by hand is a PiFi session. Ctrl+] detaches and prints the `pifi tui <id>` that reattaches; quitting Pi ends `run` with Pi's exit code (1 when the holder went away without one), and a session PiFi restarts is shown again. When Pi opens a session that already runs or that PiFi manages (`pi -c` there), the host agent redirects it: `run` stops its own Pi, says so and continues as `pifi tui <id>` on that session. It runs plain `pi` instead without a terminal, with `PIFI_RUN=0`, inside a PiFi session (`PIFI_INSIDE_SESSION=1`), without a running host agent on this machine, for Pi's own commands (`install`, `remove`, `uninstall`, `update`, `list`, `config`, `auth`, `mcp`), for `-p`/`--print`, `--mode`, `--export`, `--list-models`, `-h`/`--help`, `-v`/`--version` and `--no-session` before any `--`, and when the holder does not start within 10 seconds.
 

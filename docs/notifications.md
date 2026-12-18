@@ -31,7 +31,7 @@ A session with several waits shows the most urgent (the order above). Task sessi
 - **Phones and tablets** receive them only once no computer has seen your input for the **away time**: Settings › Notifications › "Notify phones and tablets after" (default 5 minutes, shared by your devices).
 - Input on a computer means the web app's own keyboard, pointer and touch, and on a Mac the host agent's system-wide input idle time, so working in herdr, an editor or any other app counts. Other systems fall back to the web app's input.
 - A held notification is sent when presence changes: when you step away, or when you stop watching the session.
-- Nothing new is sent for a session you are watching (open in a visible tab or focused in herdr or tmux, with input within the away time).
+- Nothing new is sent for a session you are watching (open in a visible tab or focused in a terminal client such as herdr or tmux, with input within the away time).
 - **In the app, nothing pops up.** A device whose PiFi window is visible and focused (the installed app open on a phone, the focused tab on a computer) gets no notification at all: the app shows a short toast instead ("Shop · Retry declined card: Needs input: ...", with Open), and not for the session already on screen. The Attention badge counts it either way. A computer's window that is visible but not focused still gets notifications.
 - Once you have seen a session on any device (watching it, with input after the wait began), its notification clears on every device, even if the wait itself (a question, a review) is still open, and it is not sent again until a new wait replaces it. The Attention page and the badges still count it.
 

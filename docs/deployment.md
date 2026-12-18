@@ -94,6 +94,10 @@ The coordinator container needs neither a home directory nor the Docker socket, 
 | `PIFI_HOST_CONFIG` | host, CLI | `~/.config/pifi/host.json` | Host credential file. |
 | `PIFI_STATE_DIR` | host, CLI | `~/.local/state/pifi` (Linux), `~/Library/Application Support/pifi` (macOS) | Host state: `host.db`, `runtime/`, `logs/`. |
 | `PIFI_PI_BIN` | host, CLI | `pi` | The Pi binary. |
+| `PIFI_TERMINAL_SIZING` | host, `pifi run` | `owner` | Who sizes a [terminal session](terminal-sessions.md#using-it) several viewers share: the last terminal to attach or type (`owner`), the smallest viewer (`smallest`) or the last viewer to attach or resize (`latest`). Read when the terminal starts. |
+| `PIFI_RUN` | `pifi run` | unset | `0`: `pifi run` runs plain `pi` instead of a held Pi. |
+| `PIFI_CLIENT_ID`, `PIFI_PANE_ID` | `pifi tui`, `pifi run` | detected from the multiplexer | Set by a client module in its panes: the client (`<kind>:<session>` or `<kind>:<session>@<machine>`) and pane a view registers under ([modules.md](modules.md#what-another-project-can-write-today)). |
+| `PIFI_SESSIONS_*` | coordinator, `up` | unset | Settings › Sessions (archiving, sleep, landed worktrees), set over the configuration file and locked in the web app; see [configuration.md](configuration.md). |
 | `PIFI_GITHUB_APP_CLIENT_ID`, `PIFI_GITHUB_APP_CLIENT_SECRET`, `PIFI_GITHUB_APP_SLUG` | coordinator, `up` | built-in `PiFi` defaults (secret unset) | GitHub App OAuth/Device Flow credentials. Setting `PIFI_GITHUB_APP_CLIENT_SECRET` enables 1-click Web OAuth; without it, GitHub App connections use Device Flow. |
 | `PIFI_ADMIN_TOKEN` | CLI | the data dir's `admin.token` | Admin token for `pair` and local work commands. |
 | `PIFI_URL`, `PIFI_TOKEN` | CLI | `client.json` | Coordinator URL and device credential for work commands. |
@@ -234,7 +238,7 @@ pifi tui <session id>
 
 `login` shows a link and a code; approve it in the browser. `--token <link from pifi pair>` signs in without a browser. `login` writes `~/.config/pifi/client.json` (mode 0600) and registers the terminal as a device of kind `terminal`.
 
-Work commands (`hosts`, `sessions`, `tasks`, `automations`, `tui`, `herdr`, `doctor`) resolve credentials in this order: `--coordinator`/`--credential` flags, `PIFI_URL` and `PIFI_TOKEN`, `~/.config/pifi/client.json`, then the local `admin.token` in the data dir against the coordinator recorded in `cli-endpoint.json`, else `http://127.0.0.1:7400`. The admin token is sent only to a loopback URL or the one in `cli-endpoint.json`; `PIFI_URL` selects the coordinator like `--coordinator`.
+Work commands (`hosts`, `sessions`, `tasks`, `automations`, `scopes`, `clients`, `tui`, `run`, the client kinds `herdr`, `tmux`, `zellij` and `rex`, and `doctor`) resolve credentials in this order: `--coordinator`/`--credential` flags, `PIFI_URL` and `PIFI_TOKEN`, `~/.config/pifi/client.json`, then the local `admin.token` in the data dir against the coordinator recorded in `cli-endpoint.json`, else `http://127.0.0.1:7400`. The admin token is sent only to a loopback URL or the one in `cli-endpoint.json`; `PIFI_URL` selects the coordinator like `--coordinator`.
 
 ## iOS Home Screen push
 

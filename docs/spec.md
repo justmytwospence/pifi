@@ -240,7 +240,7 @@ Setup hooks stream output and surface failure.
 
 A `.worktreeinclude` file at the repository root (gitignore syntax) lists ignored files, such as `.env`, to copy into each new managed worktree. Only files that match and that Git already ignores are copied; existing files are kept, and a copy failure removes the new worktree.
 
-Finishing a session never deletes its workspace. A project can opt in to removing worktrees whose pull request has merged (clean, HEAD at the merged head, no running session, for ten minutes); see [scopes.md](scopes.md).
+Finishing a session never deletes its workspace. Worktrees whose branch landed can be removed (clean, HEAD unchanged, no running session, ten minutes after landing): a setting for every project, which each project follows, always applies or opts out of; see [scopes.md](scopes.md).
 
 Removal checks active sessions, dirty files, and unmerged changes. Destructive overrides are explicit.
 

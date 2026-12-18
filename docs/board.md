@@ -11,7 +11,7 @@ The default layout has one column per stage:
 | **Not started** | Tracked issues with no branch or session yet. Start one with the play button, or from the Issue list. |
 | **Working** | Branches that exist, with no open or merged pull request |
 | **In review** | Branches whose pull request is open |
-| **Merged** | Branches whose pull request merged, until their worktree is cleaned up |
+| **Merged** | Branches whose pull request merged, until their worktree is cleaned up. The column reads **Landed** when none of its branches has a merged pull request (their commits reached the base branch on origin without one) |
 
 With a GitHub Projects board attached to the scope, the columns can follow its Status field instead, and moving a card writes the status back ([board write-back](scopes.md#board-write-back)).
 
@@ -27,7 +27,7 @@ On a phone the columns become tabs you swipe between.
 
 ## Starting an issue
 
-Starting an issue opens its branch: PiFi fetches the branch GitHub linked to it (or makes one named from the issue), creates a git worktree for it inside the repository (`<repo>/.worktrees/<branch>` by default) on the host you pick, and opens a session in it, ready for your first message. The card moves to Working, then to In review when the pull request opens and to Merged when it merges. With "Remove landed worktrees" on, a landed, clean, idle worktree is removed and its sessions archived.
+Starting an issue opens its branch: PiFi fetches the branch GitHub linked to it (or makes one named from the issue), creates a git worktree for it inside the repository (`<repo>/.worktrees/<branch>` by default) on the host you pick, and opens a session in it, ready for your first message. The card moves to Working, then to In review when the pull request opens and to Merged when it merges. When the project removes landed worktrees (its Landed worktrees setting, or Remove landed worktrees in every project in Settings › Sessions), a landed, clean, idle worktree is removed and its sessions archived ([scopes.md](scopes.md#limits)).
 
 ## Branches that change the same files
 

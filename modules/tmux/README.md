@@ -8,7 +8,7 @@ The tmux client module: a tmux plugin that makes each tmux session a PiFi **clie
 | Extra session on a branch | A window you open from the picker |
 | Terminal session | Pi's own TUI in the window |
 | RPC session | Not shown; use the web app |
-| Pi you started in a pane | Stays in your pane; PiFi opens no window for it here |
+| Pi you started in a pane with `pifi run` | Its pane is its view; PiFi opens no second window for it here |
 
 See [clients](../../docs/clients.md) for what every client has in common.
 
@@ -19,7 +19,7 @@ Nothing, until you choose: `pifi clients bind tmux:<session> --all` (every sessi
 ## What you can do
 
 - **Open a session**: `prefix S` opens a window with the picker: a session to open in the current directory's workspace (extras included), a new session, or another project. `pifi tui` in any pane does the same. A window you open yourself with `prefix c` is a plain shell.
-- **Close a window** (`kill-window`): it only closes the view. The mirror does not open that session again until it has new activity.
+- **Close a window** (`kill-window`): it only closes the view. The mirror does not open that session again until it becomes unread after that (or you open it yourself).
 - **In a session's window, Ctrl+] detaches** to a menu: Enter reattaches, `a` archives the session (refused while it runs), and `q` closes the window. A stopped session's window offers `Enter: resume`.
 - **Rename a session** with `/name` in Pi or in the web app: window names follow session titles.
 

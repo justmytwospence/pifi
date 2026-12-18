@@ -67,7 +67,7 @@ npm install -g @spencerboucher/pifi
 pifi up
 ```
 
-`up` runs the coordinator and a host in one process at `http://localhost:7400`, prints and opens a single-use sign-in link in your browser on first start. Add a project in Settings › Projects (a path to a git repository), then start a session or create a task.
+`up` runs the coordinator and a host in one process at `http://localhost:7400`, prints and opens a single-use sign-in link in your browser on first start. In Settings › Projects, connect GitHub, select repositories and prepare a checkout on this host, then start a session or create a task. To make `pi` itself a PiFi session, add `pi() { pifi run "$@"; }` to your shell ([terminal sessions](docs/terminal-sessions.md#sessions-you-start-yourself)).
 
 **Run it as a server** with the container image (it runs only the coordinator):
 

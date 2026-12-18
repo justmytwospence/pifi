@@ -8,7 +8,7 @@ The Zellij client module: a launcher script and a key binding that make each Zel
 | Extra session on a branch | A tab you open from the picker |
 | Terminal session | Pi's own TUI in the tab |
 | RPC session | Not shown; use the web app |
-| Pi you started in a pane | Stays in your pane; PiFi opens no tab for it here |
+| Pi you started in a pane with `pifi run` | Its pane is its view; PiFi opens no second tab for it here |
 
 See [clients](../../docs/clients.md) for what every client has in common.
 
@@ -21,7 +21,7 @@ Nothing, until you choose: `pifi clients bind zellij:<session> --project <name>`
 ## What you can do
 
 - **Open a session**: the key binding opens a tab with the picker: a session to open in the current directory's workspace (extras included), a new session, or another project. `pifi tui` in any pane does the same.
-- **Close a tab**: it only closes the view. The mirror does not open that session again until it has new activity.
+- **Close a tab**: it only closes the view. The mirror does not open that session again until it becomes unread after that (or you open it yourself).
 - **In a session's tab, Ctrl+] detaches** to a menu: Enter reattaches, `a` archives the session (refused while it runs), and `q` closes the tab. A stopped session's tab offers `Enter: resume`.
 - **Rename a session** with `/name` in Pi or in the web app: tab names follow session titles, for tabs a view has to itself.
 

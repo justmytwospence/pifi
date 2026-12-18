@@ -9,7 +9,7 @@ The herdr client module: a [herdr](https://herdr.dev) plugin that makes each her
 | Extra session on a branch | A tab you open from the picker |
 | Terminal session | Pi's own TUI in the tab |
 | RPC session (its host cannot run a terminal session) | Not shown; use the web app |
-| Pi you started in a pane | Stays in your pane; PiFi opens no tab for it here |
+| Pi you started in a pane with `pifi run` | Its pane is its view; PiFi opens no second tab for it here |
 
 herdr is one client of PiFi, not a requirement: PiFi works the same without it. See [clients](../../docs/clients.md) for what every client has in common.
 
@@ -28,13 +28,13 @@ or in the web app under Settings > Clients. A herdr session named like a scope m
 
 A session started from a session shown here, or from a Pi in one of this herdr session's panes (`pifi_start_session`), and the ones it starts, get a `↳ title` tab here too, whatever the session mirrors, even nothing. A session on a linked worktree of this machine gets a space named by its branch, joined to herdr's worktree group under your own space for the repository when one is open, as herdr's worktree spaces are. The mirror never groups under a space it opened itself, and never takes over a space you have open at that checkout.
 
-Several clients can mirror the same scope, herdr and tmux alike. Work in one herdr session for everything, keep a herdr session per scope (for example one per team or customer), or do both.
+Several clients can mirror the same scope, of any kind. Work in one herdr session for everything, keep a herdr session per scope (for example one per team or customer), or do both.
 
 ## What you can do
 
 - **Open a session**: the `pifi: new session` action opens a tab in the focused space with the picker, offering that space's workspace first: a session to open there (extras included), a new session there, or another project or workspace. `pifi tui` in any pane does the same. A tab you open stays while its session exists.
 - **In the picker**, type to filter, ↑↓, Ctrl+J/K/N/P or Tab/Shift+Tab to move, Enter to choose, Esc to go back a step, and Ctrl+C (or Esc at the first step) to leave. Only hosts that run terminal sessions are offered.
-- **Close a tab** (or its pane or space): it only closes the view. The session keeps running or stays stopped; the mirror does not open it again until it has new activity.
+- **Close a tab** (or its pane or space): it only closes the view. The session keeps running or stays stopped; the mirror does not open it again until it becomes unread after that (or you open it yourself).
 - **In a session's tab, Ctrl+] detaches** to a menu: Enter reattaches, `a` archives the session (refused while it runs), and `q` closes the tab. A stopped session's tab offers `Enter: resume` instead of resuming by itself.
 - **Rename a session** with `/name` in Pi or in the web app: tab labels follow session titles.
 - **After a herdr restart**, tabs come back attached to the same sessions (each tab registers a resume command with herdr).
@@ -79,8 +79,8 @@ State and logs live in `~/.local/state/pifi-herdr/` (`$XDG_STATE_HOME`):
 - `pifi-herdr`: the stable launcher that tabs and herdr's resume commands run (`pifi-herdr tui <id> --auto`; resume commands from older versions, `pifi-herdr pane <id>`, still work);
 - `<herdr session>/daemon.log` and `daemon.pid`;
 - `<herdr session>/spaces.json`: the spaces PiFi opened, so it reuses them;
-- `<herdr session>/state.json`: sessions whose tab you closed, kept closed until they have new activity.
+- `<herdr session>/state.json`: sessions whose tab you closed, kept closed until they become unread after that.
 
-Which tab shows which session is in `~/.local/state/pifi-views/`, where every `pifi tui` registers itself (`pifi herdr status` lists them). `daemon --ensure` resolves the coordinator and credential (flags, environment, `client.json`) and passes them to the background daemon in its environment. The daemon finds whether you are attached from the process list (`herdr` or `herdr --session <name>`), since herdr's API does not say.
+Which tab shows which session is in `~/.local/state/pifi-views/`, where every `pifi tui` and `pifi run` registers itself (`pifi herdr status` lists them). `daemon --ensure` resolves the coordinator and credential (flags, environment, `client.json`) and passes them to the background daemon in its environment. The daemon finds whether you are attached from the process list (`herdr` or `herdr --session <name>`), since herdr's API does not say.
 
 MIT licensed, like PiFi.

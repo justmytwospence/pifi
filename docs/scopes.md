@@ -1,6 +1,6 @@
 # Scopes and worktree rules
 
-A scope is a named part of your work. Sessions and [the Board](board.md) can show one scope, and a herdr or tmux [client](clients.md) can mirror one. There are two kinds:
+A scope is a named part of your work. Sessions and [the Board](board.md) can show one scope, and a terminal [client](clients.md) (herdr, tmux, Zellij or Rex) can mirror one. There are two kinds:
 
 - **Projects you choose.** A set of projects (or every project), plus any session you pin. A scope can also hold only what you pin.
 - **GitHub.** The scope has a GitHub **source**: the issues assigned to you in one owner, or every open issue on a Projects board. Its issues arrive on the Board, get a worktree and a session, and are cleaned up when they merge. The Git provider catalog supplies the active projects; the source selects which repositories' issues the scope follows.
@@ -10,12 +10,12 @@ A scope is not a permission: every signed-in client can open any session, whatev
 ```mermaid
 flowchart LR
   accTitle: Where scopes sit
-  accDescr: Sources such as GitHub issues and Projects boards annotate branches, and a branch has sessions. Scopes select sessions, and clients (the web app, the phone, herdr and tmux) show scopes. Sources and clients meet only at branches and sessions.
+  accDescr: Sources such as GitHub issues and Projects boards annotate branches, and a branch has sessions. Scopes select sessions, and clients (the web app, the phone, and terminal multiplexers) show scopes. Sources and clients meet only at branches and sessions.
   sources["<b>Sources</b><br/>GitHub issues,<br/>Projects boards"]
   branch["<b>Branch</b><br/>project + branch,<br/>its worktrees"]
   sessions["<b>Sessions</b>"]
   scopes["<b>Scopes</b><br/>named parts<br/>of your work"]
-  clients["<b>Clients</b><br/>web app, phone,<br/>herdr, tmux"]
+  clients["<b>Clients</b><br/>web app, phone,<br/>terminal multiplexers"]
   sources -- annotate --> branch
   branch -- has --> sessions
   clients -- show --> scopes
@@ -110,7 +110,7 @@ Settings > Scopes shows each scope as a card: what it contains, where it is mirr
 
 ## Watching only
 
-When something else already starts and finishes your work (for example pi-issues' `issue` tool, which links a branch, makes the worktree and sets the board status, and a multiplexer plugin that removes merged worktrees), let PiFi watch instead of act, so two tools never move the same card or remove the same worktree:
+When something else already starts and finishes your work (for example pi-issues' `issue` tool, which links a branch, makes the worktree and sets the board status, and a multiplexer tool that removes worktrees once their branch lands), let PiFi watch instead of act, so two tools never move the same card or remove the same worktree:
 
 - create the scope without `--write-back` and with `--no-worktrees` (or `pifi scopes edit <name> --no-write-back --no-worktrees`), so it neither moves cards nor makes a worktree for an issue branch that has none;
 - leave "Keep a session in every worktree" off for its projects, and set their "Landed worktrees" to Never remove (`keepLanded`), so the setting for every project does not remove them either;

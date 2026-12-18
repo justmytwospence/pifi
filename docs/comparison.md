@@ -26,7 +26,7 @@ PiFi supports one agent, on purpose. Because it knows Pi, it can go deeper than 
 
 - Every Pi extension's `ctx.ui` dialogs (questions, confirmations, forms) become cards on your phone and in the browser, answered once anywhere, and the terminal dialog closes by itself ([terminal-sessions.md](terminal-sessions.md)).
 - An **adapter**, owned by the Pi plugin it serves, turns that plugin's dialogs and state into tool cards, forms, panels and attention items, with an optional web renderer ([adapters.md](adapters.md)). Install a plugin and its adapter, and the web app and phone grow its UI. That is how the interface becomes yours.
-- Sessions run Pi's own TUI, so `pifi tui` and a herdr or tmux tab show the real Pi, not an imitation.
+- Sessions run Pi's own TUI, so `pifi tui`, `pifi run` and a tab in herdr, tmux, Zellij or Rex show the real Pi, not an imitation.
 
 ### A model that keeps work, place and view apart
 
@@ -34,7 +34,7 @@ Most tools have one noun: the chat (or task). PiFi answers three questions separ
 
 - **What work is it?** A branch: a project on a branch, with its worktree, its issue and its pull request. A **scope** is a named part of that work (some projects, or the GitHub issues assigned to you).
 - **Where does it run?** A **host**, in a workspace.
-- **Where do you look?** A **client**: the web app, your phone, a herdr or tmux session mirroring one scope.
+- **Where do you look?** A **client**: the web app, your phone, a herdr, tmux, Zellij or Rex session mirroring one scope.
 
 So work can exist before any session does, on your own machines: an issue assigned to you waits in Not started on the Board; starting it makes the branch, a worktree on the right host and a session; the branch follows its pull request to In review and Merged, and its worktree is cleaned up. A session is one attempt at a branch, not the work itself, and closing a tab, a pane or the app never stops it.
 
