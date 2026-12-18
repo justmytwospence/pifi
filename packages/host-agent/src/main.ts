@@ -393,6 +393,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     log,
     env,
     hasActiveSession: (p) => supervisor.hasActiveSession(p),
+    sessionPids: (p) => supervisor.sessionPids(p),
   });
   const dispatcher = new Dispatcher({ db, supervisor, workspaces, log });
   const projectSettings = new ProjectSettingsWatcher({

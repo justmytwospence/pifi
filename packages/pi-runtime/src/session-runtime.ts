@@ -524,6 +524,10 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   get isAlive(): boolean {
     return this.proc !== null && this.proc.exited === null;
   }
+  /** Pi's pid while it runs (a terminal holder reports it in `holder_status`). */
+  get pid(): number | undefined {
+    return this.isAlive ? this.proc?.pid : undefined;
+  }
   get bridgeState(): SessionBridgeState | null {
     return this._bridge ? structuredClone(this._bridge) : null;
   }

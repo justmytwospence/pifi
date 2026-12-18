@@ -615,7 +615,9 @@ export class CommandRouter {
         return {
           path: c.path,
           git: await worktreeStatus(c.path, c.base, { landed: c.landed === true }),
-          ...(c.inUse ? { inUse: await inUseBy(c.path) } : {}),
+          ...(c.inUse
+            ? { inUse: await inUseBy(c.path, {}, { ignoreTrees: sup.sessionPids(c.path) }) }
+            : {}),
         };
       case "workspace.remove":
         return workspaces.remove(

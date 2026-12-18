@@ -23,6 +23,8 @@ export interface WorkspaceServiceOptions {
   link: CoordinatorLink;
   log: Logger;
   hasActiveSession: (path: string) => boolean;
+  /** Pi's pid for each live session in `path` or below: left out of the in-use check. */
+  sessionPids?: (path: string) => number[];
   /** Environment for setup commands. */
   env?: Record<string, string | undefined>;
 }
@@ -99,7 +101,11 @@ export class WorkspaceService {
       force,
       hasActiveSession: this.opts.hasActiveSession,
       deleteBranch,
-      ...(checkInUse ? { inUse: (p: string) => inUseBy(p) } : {}),
+      ...(checkInUse
+        ? {
+            inUse: (p: string) => inUseBy(p, {}, { ignoreTrees: this.opts.sessionPids?.(p) ?? [] }),
+          }
+        : {}),
       ...(expectHead ? { expectHead } : {}),
     });
     this.opts.db.tx(() =>

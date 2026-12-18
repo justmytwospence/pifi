@@ -1636,6 +1636,18 @@ export class SessionSupervisor {
     return false;
   }
 
+  /** Pi's pid for every live session whose directory is `path` or below it. */
+  sessionPids(path: string): number[] {
+    const target = realpathOr(path);
+    const pids: number[] = [];
+    for (const l of this.live.values()) {
+      const cwd = realpathOr(l.rec.cwd);
+      const pid = l.ms?.pid;
+      if (pid !== undefined && (cwd === target || cwd.startsWith(target + sep))) pids.push(pid);
+    }
+    return pids;
+  }
+
   /** The Session entity as the host knows it (coordinator-owned fields are placeholders). */
   toSession(rec: HostSessionRecord): Session {
     const l = this.live.get(rec.id);
