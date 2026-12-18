@@ -10,6 +10,7 @@
 import { createConnection, type Socket } from "node:net";
 import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
+import { holdsRelay } from "./holds.js";
 import { launchEnv } from "./launch-env.js";
 import { LineSplitter } from "./lines.js";
 import { mcpStateReporter } from "./mcp-state.js";
@@ -53,6 +54,7 @@ export default function pifiBridge(pi: any): void {
     }
   };
   const stateRelay = pluginStateRelay(pi.events, rawSend);
+  const holds = holdsRelay(pi.events, rawSend);
   const mcp = mcpStateReporter(pi, () => ctx, rawSend);
   const channel = createAgentChannel({
     send: rawSend,
@@ -101,6 +103,7 @@ export default function pifiBridge(pi: any): void {
       s.on("connect", () => {
         channel.onConnect();
         stateRelay.flush();
+        holds.flush();
         mcp.flush();
       });
       s.on("error", () => {

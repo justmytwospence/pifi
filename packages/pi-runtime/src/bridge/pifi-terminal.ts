@@ -34,6 +34,7 @@ import { registerAgentTools } from "./agent-tools.js";
 import { registerCoordinationRenderers } from "./coordination-renderer.js";
 import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from "./enroll.js";
 import { freshBridgeCopy, tryBridgeFingerprint } from "./fingerprint.js";
+import { holdsRelay } from "./holds.js";
 import { launchEnv } from "./launch-env.js";
 import { LineSplitter } from "./lines.js";
 import { mcpStateReporter } from "./mcp-state.js";
@@ -376,6 +377,10 @@ export default function pifiTerminal(
   };
 
   const stateRelay = pluginStateRelay(pi.events, (frame) => {
+    send(frame);
+    return true;
+  });
+  const holds = holdsRelay(pi.events, (frame) => {
     send(frame);
     return true;
   });
@@ -1163,6 +1168,7 @@ export default function pifiTerminal(
       sendLeaf();
     }
     stateRelay.flush();
+    holds.flush();
     mcp.flush();
     for (const p of pending.values()) send(p.request);
   };
