@@ -42,6 +42,7 @@ import { requireService } from "../services.js";
 import {
   archiveSession,
   releaseSession,
+  resumeSession,
   returnToAutomation,
   stopSession,
   takeover,
@@ -51,10 +52,8 @@ import {
   LIVE_RUNTIMES,
   pinIfOutsideScope,
   requireConnected,
-  requireUsableHost,
   resetTranscript,
   resolveProfile,
-  startOnHost,
 } from "../sessions/service.js";
 import { refreshSubagentTranscript, SUBAGENT_READ_ONLY } from "../sessions/subagents.js";
 import { requireWorkProject } from "../work-projects.js";
@@ -334,7 +333,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
       !LIVE_RUNTIMES.includes(s.runtime) &&
       body.mode === "prompt"
     ) {
-      await resumeSession(s);
+      await resumeSession(ctx, s);
       s = get(s.id);
       requireConnected(ctx, s.hostId);
     } else {
@@ -653,49 +652,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     return returnToAutomation(ctx, s.id);
   });
 
-  /** Resume with `--session <file>`; refuses without a native handle. */
-  async function resumeSession(s: Session): Promise<void> {
-    if (!s.nativeHandle) {
-      throw new PiFiError(
-        "native_session_missing",
-        "This session has no native Pi session to resume",
-      );
-    }
-    if (LIVE_RUNTIMES.includes(s.runtime)) {
-      throw new PiFiError("conflict", `Session is already ${s.runtime}`);
-    }
-    if (s.readOnly) throw new PiFiError("forbidden", SUBAGENT_READ_ONLY);
-    if (s.projectId) requireWorkProject(ctx, s.projectId);
-    requireUsableHost(ctx, s.hostId);
-    const prev = s.runtime;
-    const starting = ctx.store.putSession({ ...s, runtime: "starting", runtimeDetail: null });
-    const run = ctx.store.runForSession(s);
-    try {
-      await startOnHost(ctx, starting, {
-        initialPrompt: null,
-        nativeHandle: s.nativeHandle,
-        controlRevision: run?.controlRevision ?? 1,
-        controlMode: run?.controlMode ?? "human",
-      });
-    } catch (err) {
-      if (err instanceof PiFiError && err.code === "timeout") throw err;
-      ctx.store.tx(() => {
-        const cur = ctx.store.sessions.require(s.id);
-        if (cur.runtime === "starting") {
-          ctx.store.putSession({
-            ...cur,
-            runtime: prev,
-            runtimeDetail: err instanceof Error ? err.message : String(err),
-          });
-        }
-      });
-      throw err;
-    }
-  }
-
   app.post("/api/sessions/:id/resume", async (req) => {
     const s = get(idOf(req));
-    await resumeSession(s);
+    await resumeSession(ctx, s);
     return get(s.id);
   });
 
@@ -704,8 +663,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const s = get(idOf(req));
     requireWritableSession(s);
     requireConnected(ctx, s.hostId);
-    // Enrolled, or started with `pifi run`: only its own terminal can start it again.
-    if (s.external || s.launch === "terminal") {
+    // Enrolled: only its own terminal can start it again. One started with `pifi run` restarts
+    // as it was launched (the host keeps its arguments, directory and environment).
+    if (s.external) {
       throw new PiFiError(
         "invalid_request",
         "PiFi cannot restart a Pi you started. Quit it and start it again in its terminal.",
@@ -725,7 +685,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const stopped = get(s.id);
     if (LIVE_RUNTIMES.includes(stopped.runtime))
       throw new PiFiError("conflict", "Pi did not stop; try again");
-    await resumeSession(stopped);
+    await resumeSession(ctx, stopped);
     return get(s.id);
   });
 

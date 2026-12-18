@@ -266,6 +266,18 @@ describe("lifecycle rules", () => {
     expect(archiveEndedSessions(store).map((s) => s.id)).toEqual(["ses_old_latest"]);
   });
 
+  it("a slept session is not archived by age", async () => {
+    const { store, put, topic } = await withWorktrees();
+    await put("ses_slept", "/repo", { lastActivityAt: ago(30), endedBy: "slept" });
+    await put("ses_stopped", "/repo", { lastActivityAt: ago(30), endedBy: "stopped" });
+    expect(archiveEndedSessions(store).map((s) => s.id)).toEqual(["ses_stopped"]);
+    expect(store.sessions.require("ses_slept").archivedAt).toBeNull();
+    // Its worktree going still takes it along.
+    await put("ses_slept_topic", "/repo/topic", { lastActivityAt: ago(1), endedBy: "slept" });
+    store.putWorkspace({ ...topic, archivedAt: store.nowIso() });
+    expect(archiveEndedSessions(store).map((s) => s.id)).toEqual(["ses_slept_topic"]);
+  });
+
   it("keeps unread sessions longer", async () => {
     const { store, put } = await withWorktrees();
     await put("ses_unread", "/repo", { lastActivityAt: ago(5), unreadSince: ago(5) });

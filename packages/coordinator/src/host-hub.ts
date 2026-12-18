@@ -45,6 +45,7 @@ import {
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   SAFE_ID,
+  SESSION_SLEEP_FEATURE,
   SESSION_SPAWN_FEATURE,
   Session,
   StreamDelta,
@@ -136,6 +137,8 @@ interface Conn {
   media: boolean;
   /** The host answers `session.fork` and reports the deliveries each settled run took in. */
   sessionSpawn?: boolean;
+  /** The host answers `session.sleep` (and checks on its side that nothing would be lost). */
+  sessionSleep?: boolean;
   /** The host answers `workspace.conflicts`. */
   gitConflicts?: boolean;
   /** The host answers `workspace.push`. */
@@ -347,6 +350,11 @@ export class HostHub {
   /** The host is connected, forks sessions into other worktrees and reports settled deliveries. */
   supportsSessionSpawn(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.sessionSpawn === true;
+  }
+
+  /** The host is connected and sleeps idle sessions itself (`session.sleep`). */
+  supportsSessionSleep(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.sessionSleep === true;
   }
 
   /** The host is connected and pushes worktree branches (`workspace.push`). */
@@ -589,6 +597,7 @@ export class HostHub {
       return false;
     if (command.type === "media.read") return conn.media;
     if (command.type === "session.fork") return conn.sessionSpawn === true;
+    if (command.type === "session.sleep") return conn.sessionSleep === true;
     if (command.type === "workspace.conflicts") return conn.gitConflicts === true;
     if (command.type === "workspace.push") {
       return command.lease === undefined ? conn.push === true : conn.rebase === true;
@@ -785,6 +794,7 @@ export class HostHub {
       overseer: hello.features?.includes(OVERSEER_FEATURE) === true,
       media: hello.features?.includes(MEDIA_FEATURE) === true,
       sessionSpawn: hello.features?.includes(SESSION_SPAWN_FEATURE) === true,
+      sessionSleep: hello.features?.includes(SESSION_SLEEP_FEATURE) === true,
       gitConflicts: hello.features?.includes(GIT_CONFLICTS_FEATURE) === true,
       push: hello.features?.includes(WORKSPACE_PUSH_FEATURE) === true,
       rebase: hello.features?.includes(WORKSPACE_REBASE_FEATURE) === true,

@@ -4,9 +4,55 @@ import { getService } from "../services.js";
 import { putTaskState, raiseFailed, saveRun } from "../tasks/common.js";
 import { isRunAutomationCommand } from "../tasks/runs.js";
 import { isTerminalTask, TERMINAL_RUN_STATES } from "../tasks/state.js";
-import { LIVE_RUNTIMES } from "./service.js";
+import { requireWorkProject } from "../work-projects.js";
+import { LIVE_RUNTIMES, requireUsableHost, startOnHost } from "./service.js";
+import { SUBAGENT_READ_ONLY } from "./subagents.js";
 
-/** Session control: take over, return to automation and stop. */
+/** Session control: take over, return to automation, stop and resume. */
+
+/**
+ * Resume a stopped session with `--session <file>`; refuses without a native handle, for a live
+ * session, a read-only one, a project you cannot work on and a host that cannot run it. On failure
+ * the session returns to the runtime it had, with the error as its detail.
+ */
+export async function resumeSession(ctx: CoordinatorContext, s: Session): Promise<void> {
+  if (!s.nativeHandle) {
+    throw new PiFiError(
+      "native_session_missing",
+      "This session has no native Pi session to resume",
+    );
+  }
+  if (LIVE_RUNTIMES.includes(s.runtime)) {
+    throw new PiFiError("conflict", `Session is already ${s.runtime}`);
+  }
+  if (s.readOnly) throw new PiFiError("forbidden", SUBAGENT_READ_ONLY);
+  if (s.projectId) requireWorkProject(ctx, s.projectId);
+  requireUsableHost(ctx, s.hostId);
+  const prev = s.runtime;
+  const starting = ctx.store.putSession({ ...s, runtime: "starting", runtimeDetail: null });
+  const run = ctx.store.runForSession(s);
+  try {
+    await startOnHost(ctx, starting, {
+      initialPrompt: null,
+      nativeHandle: s.nativeHandle,
+      controlRevision: run?.controlRevision ?? 1,
+      controlMode: run?.controlMode ?? "human",
+    });
+  } catch (err) {
+    if (err instanceof PiFiError && err.code === "timeout") throw err;
+    ctx.store.tx(() => {
+      const cur = ctx.store.sessions.require(s.id);
+      if (cur.runtime === "starting") {
+        ctx.store.putSession({
+          ...cur,
+          runtime: prev,
+          runtimeDetail: err instanceof Error ? err.message : String(err),
+        });
+      }
+    });
+    throw err;
+  }
+}
 
 function requireRun(ctx: CoordinatorContext, session: Session): Run {
   const run = ctx.store.runForSession(session);
@@ -251,14 +297,33 @@ export async function archiveSession(ctx: CoordinatorContext, sessionId: string)
   if (s.runtime === "running" || s.runtime === "waiting_input") {
     throw new PiFiError("conflict", "Stop the session before archiving it");
   }
+  // An archived session is not woken again: the host forgets how a terminal-started one was
+  // launched (its arguments, directory and environment).
+  const forgetLaunch = s.launch === "terminal" ? { forgetLaunch: true } : {};
   if ((s.runtime === "idle" || s.runtime === "starting") && ctx.hostHub.isConnected(s.hostId)) {
     try {
-      await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
+      await ctx.hostHub.request(s.hostId, {
+        type: "session.stop",
+        sessionId: s.id,
+        ...forgetLaunch,
+      });
     } catch (err) {
       // Still being created (worktree, fork): an older host does not know it yet. Archiving it
       // is what stops it: its start sees the archive and does not go ahead.
       if (!(s.runtime === "starting" && err instanceof PiFiError && err.code === "not_found"))
         throw err;
+    }
+  } else if (s.launch === "terminal" && ctx.hostHub.isConnected(s.hostId)) {
+    // Already stopped (slept, quit): only the launch record goes. Best effort: the host's sweep
+    // removes records unused for 30 days.
+    try {
+      await ctx.hostHub.request(s.hostId, {
+        type: "session.stop",
+        sessionId: s.id,
+        forgetLaunch: true,
+      });
+    } catch (err) {
+      ctx.log.debug({ err, sessionId: s.id }, "could not forget a launch record");
     }
   }
   return ctx.store.tx(() => {

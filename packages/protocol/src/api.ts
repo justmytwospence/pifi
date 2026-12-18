@@ -817,8 +817,9 @@ export const SessionLifecycleSettings = z.object({
   /** Remove landed worktrees in every project, not only those that opt in. */
   removeLandedWorktrees: z.boolean(),
   /**
-   * Stop an idle terminal session nobody views and no plugin holds after this many minutes; it
-   * resumes when opened or prompted. 0 turns it off.
+   * Put an idle terminal session no person views and no plugin holds to sleep after this many
+   * minutes (its Pi stops; it is not archived). A message, a prompt or opening it wakes it. 0
+   * turns it off.
    */
   sleepIdleAfterMinutes: z.number().int().min(0).max(10080),
 });

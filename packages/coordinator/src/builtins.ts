@@ -46,6 +46,7 @@ import { registerTaskRoutes } from "./routes/tasks.js";
 import { ScopeSourceService } from "./scope-sources.js";
 import type { BuiltinServices } from "./services.js";
 import { SessionSleepService } from "./session-sleep.js";
+import { resumeSession } from "./sessions/control.js";
 import { requireConnected } from "./sessions/service.js";
 import {
   DEFAULT_DISPATCHER_OPTIONS,
@@ -104,7 +105,18 @@ export function installBuiltins(
   opts: BuiltinOptions = {},
 ): { services: BuiltinServices; start(): Promise<void>; stop(): Promise<void> } {
   const dispatcher = new Dispatcher(ctx, { ...DEFAULT_DISPATCHER_OPTIONS, ...opts.dispatcher });
-  const messages = new MessageService(ctx.store, createMessageDeliveryTransport(ctx.hostHub));
+  const messages = new MessageService(ctx.store, createMessageDeliveryTransport(ctx.hostHub), {
+    // A message wakes a slept recipient; outside any request, so failures are only logged.
+    wakeSession: async (sessionId) => {
+      try {
+        await resumeSession(ctx, ctx.store.sessions.require(sessionId));
+        ctx.log.info({ sessionId }, "woke a slept session for a message");
+      } catch (err) {
+        ctx.log.warn({ err, sessionId }, "could not wake a slept session for a message");
+        throw err;
+      }
+    },
+  });
   const lifetime = new AbortController();
   const policies = new PolicyService({
     hasEnrolledRequestBinding: (session) => agents.hasEnrolledRequestBinding(session),

@@ -232,6 +232,23 @@ export function ordinaryMessageHeader(
   return `[PiFi message ${id} from ${messageSenderTitle(senderTitle)}]${topic} Call pifi_inbox to read it.`;
 }
 
+/**
+ * A session PiFi put to sleep (`endedBy: "slept"`) that a message can wake: stopped, not archived,
+ * writable and resumable.
+ */
+export function isSlept(s: Session): boolean {
+  return (
+    s.runtime === "stopped" &&
+    s.endedBy === "slept" &&
+    !s.archivedAt &&
+    !s.readOnly &&
+    !!s.nativeHandle
+  );
+}
+
+/** A failed wake is not tried again for this long (unless the session changes meanwhile). */
+const WAKE_RETRY_MS = 60_000;
+
 /** Durable inbox storage. All mutation APIs are synchronous and nest in AgentService's tx. */
 export class MessageService {
   private timer: NodeJS.Timeout | null = null;
@@ -239,14 +256,25 @@ export class MessageService {
   private stopped = false;
   private scanAfter = 0;
   private inFlight = new Map<string, Promise<void>>();
+  /** Slept recipients being woken for a message: one resume per session at a time. */
+  private readonly waking = new Set<string>();
+  /** When a wake last failed, per session: the scan does not hammer a host that refuses it. */
+  private readonly wakeFailed = new Map<string, number>();
   private readonly onHostConnected = () => this.wake();
-  private readonly onEvent = (event: { type: string }) => {
-    if (event.type === "session.updated") this.wake();
+  private readonly onEvent = (event: { type: string; data?: unknown }) => {
+    if (event.type !== "session.updated") return;
+    const id = (event.data as Session | undefined)?.id;
+    if (id && !this.waking.has(id)) this.wakeFailed.delete(id);
+    this.wake();
   };
 
   constructor(
     private readonly store: Store,
     private readonly transport: MessageDeliveryTransport,
+    private readonly opts: {
+      /** Resume a slept recipient (`resumeSession`); without it, slept sessions wait like stopped ones. */
+      wakeSession?: (sessionId: string) => Promise<void>;
+    } = {},
   ) {}
 
   /**
@@ -527,6 +555,62 @@ export class MessageService {
     return getMessage(this.store, id);
   }
 
+  /**
+   * Whether a message to this session still waits for delivery and would start a turn when it
+   * arrives (a peer's note that waits for the session's next work does not count): the session
+   * must not be put to sleep under it.
+   */
+  hasPendingFor(sessionId: string): boolean {
+    const session = this.store.sessions.get(sessionId);
+    if (!session) return false;
+    const rows = this.store.st
+      .get(`SELECT id FROM agent_messages WHERE recipient_session_id = ?
+        AND delivery_state NOT IN ('appended', 'failed')`)
+      .all(sessionId) as { id: string }[];
+    return rows.some((row) => this.wouldWake(row.id, session));
+  }
+
+  /** Whether delivering this message starts a turn in `target` (see `deliverOne`). */
+  private wouldWake(messageId: string, target: Session): boolean {
+    return (
+      metaOf(this.store, messageId).wake === "always" ||
+      promptCacheWarm(target, this.store.now().getTime())
+    );
+  }
+
+  /**
+   * Wake a slept recipient for a message that would start a turn: once per session in flight,
+   * only while its host is connected, and never throwing into the delivery scan. Delivery follows
+   * on the scan after it is live.
+   */
+  private wakeFor(message: AgentMessage): void {
+    const wakeSession = this.opts.wakeSession;
+    const session = this.store.sessions.get(message.recipientSessionId);
+    if (!wakeSession || !session || !isSlept(session)) return;
+    if (this.waking.has(session.id) || !this.transport.isConnected(session.hostId)) return;
+    const failed = this.wakeFailed.get(session.id);
+    if (failed !== undefined && this.store.now().getTime() - failed < WAKE_RETRY_MS) return;
+    if (!this.wouldWake(message.id, session)) return;
+    this.waking.add(session.id);
+    let woke: Promise<void>;
+    try {
+      woke = wakeSession(session.id);
+    } catch (err) {
+      woke = Promise.reject(err);
+    }
+    void woke.then(
+      () => {
+        this.waking.delete(session.id);
+        this.wakeFailed.delete(session.id);
+        this.wake();
+      },
+      () => {
+        this.waking.delete(session.id);
+        this.wakeFailed.set(session.id, this.store.now().getTime());
+      },
+    );
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -614,6 +698,7 @@ export class MessageService {
     const target = this.liveTarget(message);
     if (!target) {
       this.updateState(message.id, "deferred");
+      this.wakeFor(message);
       return;
     }
     // A peer's note is not worth re-reading a whole conversation at full price: it waits until the
@@ -657,7 +742,11 @@ export class MessageService {
 
   private async reconcileOne(message: AgentMessage): Promise<void> {
     const target = this.liveTarget(message);
-    if (!target) return; // Preserve evidence of host acceptance while disconnected/stopped.
+    if (!target) {
+      // Preserve evidence of host acceptance while disconnected/stopped; a slept recipient wakes.
+      this.wakeFor(message);
+      return;
+    }
     try {
       const result = await this.transport.status(target.hostId, target.id, message.id);
       // Losing a previously accepted durable job cannot prove that Pi did not enqueue it.
@@ -891,6 +980,14 @@ export function expectedArrival(
     return {
       arrival: "next_activity",
       note: "Its prompt cache has expired, so this does not start a turn: it arrives when the session next works or reads its inbox. Send with awaitReply to wake it now.",
+    };
+  }
+  if (isSlept(target)) {
+    if (wake === "always" || promptCacheWarm(target, nowMs))
+      return { arrival: "turn", note: "It is asleep and wakes for this message." };
+    return {
+      arrival: "next_activity",
+      note: "It is asleep, and a note does not wake it: it arrives when the session next works or reads its inbox. Send with awaitReply to wake it now.",
     };
   }
   return {

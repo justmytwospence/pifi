@@ -523,19 +523,17 @@ describe("sessions", () => {
     const ext = await t!.admin("POST", "/api/sessions/ses_ext/restart");
     expect(ext.body.error.code).toBe("invalid_request");
 
-    // Started with `pifi run`: refused like an enrolled Pi.
+    // Started with `pifi run`: restarted like any session; the host starts it as it was launched.
     await host!.event(
       "session.updated",
       hostSession("ses_launch", { runtime: "idle", terminal: true, launch: "terminal" }),
     );
     expect(t!.c.store.sessions.require("ses_launch").launch).toBe("terminal");
-    const stops = host!.commands.filter((c) => c.command.type === "session.stop").length;
     const launched = await t!.admin("POST", "/api/sessions/ses_launch/restart");
-    expect(launched.body.error).toMatchObject({
-      code: "invalid_request",
-      message: "PiFi cannot restart a Pi you started. Quit it and start it again in its terminal.",
-    });
-    expect(host!.commands.filter((c) => c.command.type === "session.stop")).toHaveLength(stops);
+    expect(launched.status).toBe(200);
+    const relaunch = host!.commands.filter((c) => c.command.type === "session.start").at(-1)!
+      .command as HostCommandOf<"session.start">;
+    expect(relaunch.sessionId).toBe("ses_launch");
 
     const s = t!.c.store.sessions.require("ses_r");
     t!.c.store.putSession({ ...s, id: "ses_nh", nativeHandle: null, runtime: "idle" });
@@ -765,6 +763,36 @@ describe("sessions", () => {
     const ok = await t!.admin("POST", "/api/sessions/ses_idle/archive");
     expect(ok.status).toBe(200);
     expect(host!.commands.some((c) => c.command.type === "session.stop")).toBe(true);
+  });
+
+  it("archiving a launched session forgets how it was launched", async () => {
+    await setup();
+    host!.handler = async (cmd) => (cmd.type === "session.stop" ? { runtime: "stopped" } : null);
+    await host!.event(
+      "session.updated",
+      hostSession("ses_live", { runtime: "idle", terminal: true, launch: "terminal" }),
+    );
+    await host!.event(
+      "session.updated",
+      hostSession("ses_slept", {
+        runtime: "stopped",
+        endedBy: "slept",
+        terminal: true,
+        launch: "terminal",
+      }),
+    );
+    await host!.event("session.updated", hostSession("ses_plain", { runtime: "stopped" }));
+    for (const id of ["ses_live", "ses_slept", "ses_plain"])
+      expect((await t!.admin("POST", `/api/sessions/${id}/archive`)).status, id).toBe(200);
+    const stops = host!.commands
+      .map((c) => c.command)
+      .filter((c) => c.type === "session.stop")
+      .map((c) => [c.sessionId, (c as HostCommandOf<"session.stop">).forgetLaunch ?? false]);
+    // A stopped session without a launch record is not asked about one.
+    expect(stops).toEqual([
+      ["ses_live", true],
+      ["ses_slept", true],
+    ]);
   });
 
   it("release changes nothing", async () => {

@@ -1224,6 +1224,43 @@ describe("message and inbox integration", () => {
     expect(subscribe).toHaveBeenCalledTimes(2);
   });
 
+  it("awaitReply to a slept session is accepted", async () => {
+    installMessages();
+    const subscribe = vi.fn(() => "sub_1");
+    options.replyReturn = { supported: () => true, connected: () => true, subscribe };
+    // Asleep: PiFi stopped it to free its process, and a message wakes it.
+    store.putSession({
+      ...store.sessions.require("ses_target"),
+      runtime: "stopped",
+      endedBy: "slept",
+    });
+    const send = (toolCallId: string, extra: Record<string, unknown> = {}) =>
+      service.handle(
+        "hst_test",
+        frame({
+          toolCallId,
+          method: "message.send",
+          args: { sessionId: "ses_target", body: "hello", mode: "queue", ...extra },
+        }),
+      );
+    expect(await send("w1", { awaitReply: true })).toMatchObject({
+      ok: true,
+      result: {
+        replyReturns: true,
+        recipientRuntime: "stopped",
+        arrival: "turn",
+        note: "It is asleep and wakes for this message.",
+      },
+    });
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    // Stopped any other way, it still cannot answer.
+    store.putSession({ ...store.sessions.require("ses_target"), endedBy: "stopped" });
+    expect(await send("w2", { awaitReply: true })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_request" },
+    });
+  });
+
   it("starts a session through the spawn handler with the caller's causal depth", async () => {
     installMessages();
     options.spawn = vi.fn(() => ({ session: { id: "ses_child" }, subscriptionId: "sub_1" }));

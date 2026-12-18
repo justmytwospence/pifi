@@ -104,7 +104,8 @@ export function sessionsWithOpenInteraction(store: Store): Set<string> {
  *   primary of a worktree branch that has not landed (the branch keeps it);
  * - an ended subagent idle for longer than the window, or whose parent is archived.
  *
- * Kept: live sessions, task sessions (the task owns them) and sessions with an open interaction.
+ * Kept: live sessions, task sessions (the task owns them), sessions with an open interaction and
+ * slept top-level sessions (sleep is not an ending: an idle session is never archived by age).
  * A pin is membership of a view only: it does not keep a session, and archiving removes it from
  * scopes. Archiving hides a session; it is unarchived when its Pi comes back, or by hand.
  */
@@ -140,7 +141,8 @@ export function archiveEndedSessions(
         if (!s || isLiveRuntime(s.runtime) || s.taskId !== null || waiting.has(s.id)) continue;
         if (orphan(s) || landed) archive(s);
         else if (worktree && s === b.primary) continue;
-        else if (expired(s)) archive(s);
+        // Sleep only freed its process: it must not start an archive clock idle sessions never had.
+        else if (expired(s) && s.endedBy !== "slept") archive(s);
       }
     }
     const known = new Map(sessions.map((s) => [s.id, s]));

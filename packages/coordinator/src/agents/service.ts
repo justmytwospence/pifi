@@ -34,7 +34,7 @@ import type { PolicyOwner } from "../policies/contracts.js";
 import { LIVE_RUNTIMES } from "../sessions/service.js";
 import type { Store } from "../store.js";
 import { createTask } from "../tasks/service.js";
-import { expectedArrival } from "./messages.js";
+import { expectedArrival, isSlept } from "./messages.js";
 import { peersFor } from "./peers.js";
 import { canReachSession } from "./reach.js";
 import type { SessionSubscriptionInput } from "./session-outcomes.js";
@@ -900,7 +900,8 @@ export class AgentService {
         "The recipient's host cannot return replies yet; update its PiFi.",
       );
     }
-    const live = (LIVE_RUNTIMES as readonly string[]).includes(target.runtime);
+    // A slept session wakes for a message that starts a turn, and an awaited one always does.
+    const live = (LIVE_RUNTIMES as readonly string[]).includes(target.runtime) || isSlept(target);
     if (input.awaitReply === true && !live) {
       throw new PiFiError(
         "invalid_request",
