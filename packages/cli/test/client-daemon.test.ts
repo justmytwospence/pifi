@@ -394,18 +394,17 @@ describe("ClientDaemon", () => {
     ]);
   });
 
-  it("follows sessions started from a Pi started by hand here, and finds it in the focused pane", async () => {
+  it("follows sessions started from a pifi run pane here, and finds it in the focused pane", async () => {
     const x = setup([
-      session("ses_hand", {
-        runtime: "idle",
-        external: { client: CID } as any,
-        place: { terminalId: CID, pane: "w9:p1" } as any,
-      }),
-      session("ses_kid", { startedBy: { kind: "session", sessionId: "ses_hand" } }),
+      session("ses_run", { runtime: "idle", launch: "terminal" }),
+      session("ses_kid", { startedBy: { kind: "session", sessionId: "ses_run" } }),
     ]);
     x.bound.value = "off";
+    // `pifi run` in a pane registers that pane as a view of its session, like `pifi tui`.
+    const run = x.addView("ses_run", { auto: false, paneId: "w9:p1" });
     await x.daemon.reconcile();
     expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_kid"]);
+    expect(x.killed).toEqual([]);
     // Mirroring nothing, an automatic view of another session closes like any unwanted one.
     const auto = x.addView("ses_other");
     await x.daemon.reconcile();
@@ -414,8 +413,8 @@ describe("ClientDaemon", () => {
     const other = x.addView("ses_other", { auto: false });
     await x.daemon.reconcile();
     expect(x.killed).toEqual([auto.pid]);
-    x.driver.focused = "w9:p1";
-    expect(await x.daemon.focusedSession()).toBe("ses_hand");
+    x.driver.focused = run.paneId;
+    expect(await x.daemon.focusedSession()).toBe("ses_run");
     x.driver.focused = other.paneId;
     expect(await x.daemon.focusedSession()).toBe("ses_other");
     x.driver.attached = false;

@@ -2,7 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { hostStatus } from "../src/commands/host.js";
+import { hostPiExtension, hostStatus } from "../src/commands/host.js";
 import { writeClientConfig } from "../src/config.js";
 import { stubFetch, testCtx } from "./helpers.js";
 
@@ -64,5 +64,15 @@ describe("host status", () => {
     const s = await statusJson(ctx, { instance: "dev", config, stateDir: ctx.dir });
     expect(s.service.file).toMatch(/dev/);
     expect(s.instance).toBe("dev");
+  });
+});
+
+describe("host pi-extension", () => {
+  it("still prints the extension path, with a deprecation notice", () => {
+    const { ctx } = setup();
+    hostPiExtension(ctx);
+    expect(ctx.lines).toHaveLength(1);
+    expect(ctx.lines[0]).toMatch(/pifi-terminal\.js$/);
+    expect(ctx.errors.join("\n")).toContain("deprecated");
   });
 });

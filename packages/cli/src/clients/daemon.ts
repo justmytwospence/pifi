@@ -4,15 +4,12 @@ import { liveTerminal, type OpenReportRow, type OpenStatus, type Session } from 
 import type { Bound } from "../mirror/binding.js";
 import {
   followedFrom,
-  followedSessions,
   isActive,
   LIVE_RUNTIMES,
   type MirrorState,
   mirroredSessions,
   NEW_SESSION_GRACE_MS,
   PENDING_MS,
-  paneSession,
-  placedIn,
   projectOfKey,
   spaceKey,
   spaceLabel,
@@ -302,11 +299,9 @@ export class ClientDaemon {
     };
   }
 
-  /** Sessions started from one this client shows (by hand, or in a view here). */
+  /** Sessions started from one this client shows in a view (a `pifi run` pane is one too). */
   private followed(st: MirrorState, views: View[]): Set<string> {
-    const out = followedSessions(st, this.deps.clientId);
-    for (const id of followedFrom(st, new Set(views.map((v) => v.sessionId)))) out.add(id);
-    return out;
+    return followedFrom(st, new Set(views.map((v) => v.sessionId)));
   }
 
   /** Whether the multiplexer answers now. */
@@ -359,11 +354,9 @@ export class ClientDaemon {
     }
     const bound = this.deps.binding();
     const followed = this.followed(st, views);
-    const wanted = new Map(
-      wantedSessions(st, bound, now, this.deps.clientId).map((s) => [s.id, s]),
-    );
+    const wanted = new Map(wantedSessions(st, bound, now).map((s) => [s.id, s]));
     for (const s of mirroredSessions(st)) {
-      if (!followed.has(s.id) || wanted.has(s.id) || placedIn(s) === this.deps.clientId) continue;
+      if (!followed.has(s.id) || wanted.has(s.id)) continue;
       if (isActive(s, now)) wanted.set(s.id, s);
     }
     // A view shows work in hand: a session that is not live has one only while it is unread.
@@ -510,11 +503,8 @@ export class ClientDaemon {
   async focusedSession(): Promise<string | null> {
     const f = await this.deps.driver.focus();
     if (!f.attached || !f.paneId) return null;
-    const v = this.views().find((x) => x.paneId === f.paneId);
-    if (v) return v.sessionId;
-    // A Pi you started by hand in that pane.
-    const st = this.deps.state();
-    return st ? paneSession(st, this.deps.clientId, f.paneId) : null;
+    // A view, including a `pifi run` pane, which registers like `pifi tui`.
+    return this.views().find((x) => x.paneId === f.paneId)?.sessionId ?? null;
   }
 
   /**
@@ -541,8 +531,6 @@ export class ClientDaemon {
       if (!s) rows.set(sid, row(sid, "unavailable", "Not known to this client"));
       else if (views.some((v) => v.sessionId === sid))
         rows.set(sid, row(sid, "already", "Already open here"));
-      else if (placedIn(s) === this.deps.clientId && LIVE_RUNTIMES.includes(s.runtime))
-        rows.set(sid, row(sid, "already", "Running in a pane here"));
       else if (!eligible.has(sid) || !liveTerminal(s))
         rows.set(sid, row(sid, "unavailable", "Not running in a terminal"));
       else if (now - (this.pending.get(sid) ?? -Infinity) < PENDING_MS)

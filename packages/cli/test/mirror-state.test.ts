@@ -2,10 +2,8 @@ import type { Checkout, Host, Project, Scope, Workspace } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import {
   followedFrom,
-  followedSessions,
   type MirrorState,
   mirroredSessions,
-  paneSession,
   scopedSessions,
   spaceLabel,
   wantedSessions,
@@ -184,32 +182,15 @@ describe("one tab per active branch", () => {
     expect(wantedSessions(stale, scope, NOW)).toEqual([]);
   });
 
-  it("opens no tab for a session whose Pi last ran by hand in this terminal", () => {
-    const place = { terminalId: "herdr:a@m", pane: "w1:p2" };
-    const st = state({ sessions: [session("ses_1", { runtime: "stopped", place })] });
-    expect(wantedSessions(st, null, NOW, "herdr:a@m")).toEqual([]);
-    expect(wantedSessions(st, null, NOW, "herdr:b@m").map((s) => s.id)).toEqual(["ses_1"]);
-    // An older host reports only `external` while it runs.
-    const old = state({
-      sessions: [session("ses_1", { runtime: "stopped", external: { client: "herdr:a@m" } })],
-    });
-    expect(wantedSessions(old, null, NOW, "herdr:a@m")).toEqual([]);
-  });
-
-  it("finds the hand-started Pi in a focused pane", () => {
+  it("an older host's hand-run place or enrolment no longer keeps a tab away", () => {
     const place = { terminalId: "herdr:a@m", pane: "w1:p2" };
     const external = { client: "herdr:a@m" };
-    const st = state({ sessions: [session("ses_1", { terminal: false, external, place })] });
-    expect(paneSession(st, "herdr:a@m", "w1:p2")).toBe("ses_1");
-    expect(paneSession(st, "herdr:a@m", "w1:p3")).toBeNull();
-    const stopped = state({ sessions: [session("ses_1", { runtime: "stopped", place })] });
-    expect(paneSession(stopped, "herdr:a@m", "w1:p2")).toBeNull();
+    const st = state({ sessions: [session("ses_1", { runtime: "stopped", place, external })] });
+    expect(wantedSessions(st, null, NOW).map((s) => s.id)).toEqual(["ses_1"]);
   });
 });
 
-describe("sessions started from this client's panes", () => {
-  const CLIENT = "herdr:a@m";
-  const parent = () => session("ses_1", { place: { terminalId: CLIENT, pane: "w1:p1" } });
+describe("sessions started from ones this client shows", () => {
   const child = (id: string, by: string, over = {}) =>
     session(id, {
       workspaceId: "wsp_feat",
@@ -217,31 +198,10 @@ describe("sessions started from this client's panes", () => {
       ...over,
     });
 
-  it("follows children and grandchildren, not the pane's own session or strangers", () => {
-    const st = state({
-      sessions: [parent(), child("ses_2", "ses_1"), child("ses_3", "ses_2"), session("ses_4")],
-    });
-    expect([...followedSessions(st, CLIENT)].sort()).toEqual(["ses_2", "ses_3"]);
-    expect(followedSessions(st, "herdr:b@m").size).toBe(0);
-    expect(followedSessions(st, null).size).toBe(0);
-    const loop = state({
-      sessions: [child("ses_2", "ses_3"), child("ses_3", "ses_2")],
-    });
-    expect(followedSessions(loop, CLIENT).size).toBe(0);
-  });
-
-  it("wants them whatever the client mirrors", () => {
-    const st = state({ sessions: [parent(), child("ses_2", "ses_1")] });
-    expect(wantedSessions(st, "off", NOW, CLIENT).map((s) => s.id)).toEqual(["ses_2"]);
-    expect(wantedSessions(st, "off", NOW, "herdr:b@m")).toEqual([]);
-    const scope = {
-      id: "scp_x",
-      mode: "pinned",
-      projectIds: [],
-      hostIds: null,
-      sessionIds: [],
-    } as unknown as Scope;
-    expect(wantedSessions(st, scope, NOW, CLIENT).map((s) => s.id)).toEqual(["ses_2"]);
+  it("a scope that is off wants nothing of its own", () => {
+    const st = state({ sessions: [session("ses_1"), child("ses_2", "ses_1")] });
+    expect(scopedSessions(st, "off")).toEqual([]);
+    expect(wantedSessions(st, "off", NOW)).toEqual([]);
   });
 
   it("follows from the sessions a client shows, through grandchildren", () => {
@@ -256,5 +216,7 @@ describe("sessions started from this client's panes", () => {
     expect([...followedFrom(st, new Set(["ses_1"]))].sort()).toEqual(["ses_2", "ses_3"]);
     expect([...followedFrom(st, new Set(["ses_2"]))]).toEqual(["ses_3"]);
     expect(followedFrom(st, new Set()).size).toBe(0);
+    const loop = state({ sessions: [child("ses_2", "ses_3"), child("ses_3", "ses_2")] });
+    expect(followedFrom(loop, new Set(["ses_1"])).size).toBe(0);
   });
 });

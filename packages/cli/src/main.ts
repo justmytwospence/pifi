@@ -187,8 +187,8 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     .option("--json", "JSON output")
     .action((o) => hostStatus(ctx, o));
   host
-    .command("pi-extension")
-    .description("Print the Pi extension path that lets Pi you start yourself appear in PiFi")
+    .command("pi-extension", { hidden: true })
+    .description("Deprecated: print the path of PiFi's terminal extension")
     .action(() => hostPiExtension(ctx));
 
   const pairCmd = program

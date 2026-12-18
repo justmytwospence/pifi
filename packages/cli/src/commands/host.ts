@@ -200,7 +200,14 @@ export async function hostStatus(
   if (svc) ctx.out(`Service:      ${svc.installed ? `installed (${svc.file})` : "not installed"}`);
 }
 
-/** `pifi host pi-extension`: the extension a Pi you start yourself loads to enrol. */
+/**
+ * `pifi host pi-extension` (deprecated): the path of PiFi's terminal extension. It served the
+ * global shim that enrolled a Pi started by hand, which PiFi no longer has; a Pi `pifi run` or
+ * PiFi starts loads the extension itself (`-e`). Still printed, for scripts that read it.
+ */
 export function hostPiExtension(ctx: Ctx): void {
+  ctx.err(
+    "pifi: `host pi-extension` is deprecated: a Pi started without `pifi run` no longer joins PiFi, and `pifi run` loads the extension itself. Remove a ~/.pi/agent/extensions/pifi.js that loads it.",
+  );
   ctx.out(terminalExtensionPath());
 }
