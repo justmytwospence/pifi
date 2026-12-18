@@ -133,7 +133,7 @@ export const SECTIONS: SectionDef[] = [
   {
     path: "clients",
     label: "Clients",
-    description: "Signed-in browsers, apps and CLIs, and their herdr and tmux sessions",
+    description: "Signed-in browsers, apps and CLIs, and their terminal clients",
     icon: MonitorSmartphone,
     group: "Access",
   },

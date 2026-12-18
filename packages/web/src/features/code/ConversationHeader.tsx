@@ -163,7 +163,7 @@ export function sessionMenuItems(
           {
             id: "open-in",
             label: "Open in…",
-            description: "Show this session once in a herdr or tmux client",
+            description: "Show this session once in a terminal client",
             icon: <SquareArrowOutUpRight className="size-4" />,
             onSelect: () =>
               openInClient({ kind: "session", id: ctx.session.id }, ctx.session.title),

@@ -239,7 +239,7 @@ export const NAV_SORTS: { value: NavSort; label: string; hint: string }[] = [
   {
     value: "queue",
     label: "Queue",
-    hint: "Like herdr: this session on top, then what needs you; one list",
+    hint: "This session on top, then what needs you; one list",
   },
   { value: "activity", label: "Recent activity", hint: "Latest activity first" },
   { value: "created", label: "Newest", hint: "Most recently started first" },

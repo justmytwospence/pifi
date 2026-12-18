@@ -112,8 +112,8 @@ export function SessionsSection() {
               />
             )}
             <SwitchRow
-              label="Archive sessions you close"
-              description="Quitting Pi, starting a new session in its pane, or closing its tab or pane. A worktree branch's primary session stays until the branch lands or its worktree is removed."
+              label="Archive sessions when you quit Pi"
+              description="Quitting Pi, or starting a new session in its pane. Closing a tab or pane only detaches. A worktree branch's primary session stays until the branch lands or its worktree is removed."
               checked={settings.archiveWhenClosed}
               busy={busy}
               disabled={!!lock("archiveWhenClosed")}

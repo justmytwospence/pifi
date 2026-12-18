@@ -221,7 +221,7 @@ function OpenInClientBody({ request, onClose }: { request: OpenRequest; onClose:
         <div data-testid="open-no-client" className="flex flex-col gap-1 text-sm">
           <p className="font-medium">No client available</p>
           <p className="text-muted">
-            Run a herdr or tmux client that PiFi can reach, then try again.{" "}
+            Run a terminal client that PiFi can reach, then try again.{" "}
             <Link to="/settings/clients" onClick={onClose} className="text-accent underline">
               Settings › Clients
             </Link>

@@ -2,7 +2,7 @@ import { expect, test, uid } from "./support";
 
 test.describe("settings clients", () => {
   test(
-    "lists herdr and tmux sessions apart from devices",
+    "lists terminal clients apart from devices",
     { tag: "@smoke" },
     async ({ page, signIn, api, state }, info) => {
       await signIn();
@@ -71,7 +71,7 @@ test.describe("settings clients", () => {
 
         const devices = page.getByTestId("device-list");
         const cli = devices.getByTestId("device-row").filter({ hasText: deviceName });
-        await expect(cli).toContainText("1 herdr or tmux session");
+        await expect(cli).toContainText("1 terminal client");
       } finally {
         await api("DELETE", `/api/clients/${encodeURIComponent(herdrId)}`).catch(() => {});
         await api("DELETE", `/api/clients/${encodeURIComponent(tmuxId)}`).catch(() => {});

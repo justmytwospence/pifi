@@ -57,7 +57,7 @@ export function bindingFromValue(value: string): ClientBindingInput {
   return { mirror: value === "all" ? "all" : "none" };
 }
 
-/** The grey line under a herdr or tmux session: where, signed in with what, and how lately. */
+/** The grey line under a terminal client: where, signed in with what, and how lately. */
 export function clientFacts(
   c: Client,
   ctx: { device?: Pick<Device, "name" | "revokedAt">; hostName?: string },
@@ -82,7 +82,7 @@ export function clientFacts(
   return facts;
 }
 
-/** A herdr or tmux session: where it runs, whether its plugin reports, and what it mirrors. */
+/** A terminal client: where it runs, whether its module reports, and what it mirrors. */
 function ClientRow({
   client: c,
   scopes,
@@ -161,7 +161,7 @@ function ClientRow({
   );
 }
 
-/** Settings › Clients: signed-in devices, and the herdr and tmux sessions on them. */
+/** Settings › Clients: signed-in devices, and the terminal clients on them. */
 export function ClientsSection() {
   const hydrated = useHydrated();
   const devicesById = useSyncStore((s) => s.devices);
@@ -268,7 +268,7 @@ export function ClientsSection() {
       ) : (
         <>
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold">herdr and tmux sessions</h2>
+            <h2 className="text-sm font-semibold">Terminal clients</h2>
             <p className="text-sm text-muted">
               Each mirrors nothing, everything, or one scope, as a tab or window per active branch.
             </p>
@@ -341,7 +341,7 @@ export function ClientsSection() {
                         )}
                         {sessions > 0 && (
                           <span>
-                            {sessions} herdr or tmux session{sessions === 1 ? "" : "s"}
+                            {sessions} terminal client{sessions === 1 ? "" : "s"}
                           </span>
                         )}
                       </div>
@@ -430,7 +430,7 @@ export function ClientsSection() {
           again, sign in on it again.
         </p>
         {revoking && clients.some((x) => x.deviceId === revoking.id) && (
-          <p className="text-sm">The herdr and tmux sessions signed in with it stop updating.</p>
+          <p className="text-sm">The terminal clients signed in with it stop updating.</p>
         )}
         {revoking?.id === thisId && (
           <p className="text-sm font-medium text-danger">

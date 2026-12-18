@@ -106,7 +106,7 @@ export function ScopesSection() {
   return (
     <SectionPage
       title="Scopes"
-      description="A scope is a named part of your work. Sessions and the Board can show one, and a herdr or tmux session can mirror one."
+      description="A scope is a named part of your work. Sessions and the Board can show one, and a terminal client can mirror one."
       testId="scopes-section"
       actions={
         <Button

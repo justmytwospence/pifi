@@ -54,14 +54,14 @@ function ScopeAbout({
         {!shown && (
           <>
             <span className="text-muted">
-              To mirror it in herdr, choose it in{" "}
+              To mirror it in a terminal client, choose it in{" "}
               <TextLink to={ROUTES.settings("clients")} onClick={onNavigate}>
                 Settings › Clients
               </TextLink>
               , or run:
             </span>
             <code className="block break-all text-xs">
-              pifi clients bind herdr:{session} --scope {scope.name}
+              pifi clients bind {"<kind>"}:{session} --scope {scope.name}
             </code>
           </>
         )}
