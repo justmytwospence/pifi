@@ -15,7 +15,7 @@ import type { EnrollMeta } from "@pifi/pi-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdapterCatalog } from "../src/adapters.js";
 import { HostDb } from "../src/db/index.js";
-import { ExternalSessionWatcher, launchedHolders } from "../src/external-sessions.js";
+import { LaunchedSessionWatcher, launchedHolders } from "../src/launched-sessions.js";
 import type { CoordinatorLink } from "../src/link.js";
 import { silentLogger } from "../src/logger.js";
 import { type HostSessionRecord, SessionSupervisor } from "../src/supervisor.js";
@@ -25,14 +25,14 @@ let dir: string;
 /** Sockets something listens on (the watcher's probe is replaced). */
 let live: Set<string>;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "sy-ext-w-"));
+  dir = mkdtempSync(join(tmpdir(), "sy-launch-w-"));
   mkdirSync(join(dir, "runtime"));
   live = new Set();
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-/** An enrolment socket; `listen` makes it a live one, else nothing listens on it. */
-async function enrol(name: string, meta: Partial<EnrollMeta> | null, listen = true) {
+/** A holder socket with its Pi's meta; `listen` makes it a live one, else nothing listens on it. */
+async function offered(name: string, meta: Partial<EnrollMeta> | null, listen = true) {
   const sock = join(dir, "runtime", name);
   writeFileSync(sock, "");
   if (listen) live.add(sock);
@@ -42,7 +42,7 @@ async function enrol(name: string, meta: Partial<EnrollMeta> | null, listen = tr
       JSON.stringify({
         pid: process.pid,
         cwd: "/repo",
-        client: "herdr:default@mac",
+        client: null,
         sessionId: "s1",
         sessionFile: "/s1.jsonl",
         startedAt: "2026-01-01T00:00:00.000Z",
@@ -61,16 +61,12 @@ function watcher(inUse = new Set<string>(), switched = new Set<string>()) {
   const supervisor = {
     usesSocket: vi.fn((p: string) => inUse.has(p)),
     switchedHolder: vi.fn((p: string) => switched.has(p)),
-    adoptExternal: vi.fn(async (p: string) => {
-      inUse.add(p);
-      return "adopted" as const;
-    }),
     adoptLaunched: vi.fn(async (p: string) => {
       inUse.add(p);
       return "adopted" as const;
     }),
   };
-  const w = new ExternalSessionWatcher({
+  const w = new LaunchedSessionWatcher({
     supervisor,
     runtimeDir: join(dir, "runtime"),
     log: silentLogger(),
@@ -79,30 +75,21 @@ function watcher(inUse = new Set<string>(), switched = new Set<string>()) {
   return { w, supervisor };
 }
 
-describe("ExternalSessionWatcher", () => {
-  it("adopts an enrolled Pi once", async () => {
-    const sock = await enrol("ext-0000abcd.sock", {});
+describe("LaunchedSessionWatcher", () => {
+  it("ignores other files, and a Pi that enrolled with an older extension", async () => {
+    // `ext-*.sock`: a Pi started by hand that an older PiFi extension enrolled. Not adopted, and
+    // left to that Pi, which removes its socket when it quits.
+    const enrolled = await offered("ext-0000abcd.sock", {});
+    await offered("term-nothex!.sock", {});
+    await offered("bridge-0000abcd.sock", {});
     const { w, supervisor } = watcher();
     await w.scan();
-    await w.scan();
-    expect(supervisor.adoptExternal).toHaveBeenCalledExactlyOnceWith(
-      sock,
-      expect.objectContaining({ pid: process.pid, sessionFile: "/s1.jsonl" }),
-    );
-  });
-
-  it("ignores other files", async () => {
-    await enrol("ext-nothex!.sock", {});
-    await enrol("term-nothex!.sock", {});
-    await enrol("bridge-0000abcd.sock", {});
-    const { w, supervisor } = watcher();
-    await w.scan();
-    expect(supervisor.adoptExternal).not.toHaveBeenCalled();
     expect(supervisor.adoptLaunched).not.toHaveBeenCalled();
+    expect(existsSync(enrolled)).toBe(true);
   });
 
   it("adopts a launched holder with a meta file", async () => {
-    const sock = await enrol("term-0000abcd.sock", { client: null });
+    const sock = await offered("term-0000abcd.sock", { client: null });
     holder(sock);
     const { w, supervisor } = watcher();
     await w.scan();
@@ -111,14 +98,13 @@ describe("ExternalSessionWatcher", () => {
       sock,
       expect.objectContaining({ pid: process.pid, sessionFile: "/s1.jsonl" }),
     );
-    expect(supervisor.adoptExternal).not.toHaveBeenCalled();
   });
 
   it("leaves a holder without a meta file alone", async () => {
-    const bare = await enrol("term-0000beef.sock", null, false);
+    const bare = await offered("term-0000beef.sock", null, false);
     const old = new Date(Date.now() - 120_000);
     utimesSync(bare, old, old);
-    const dead = await enrol("term-0000dead.sock", { pid: 2 ** 22 + 12345 }, false);
+    const dead = await offered("term-0000dead.sock", { pid: 2 ** 22 + 12345 }, false);
     const { w, supervisor } = watcher();
     await w.scan();
     expect(supervisor.adoptLaunched).not.toHaveBeenCalled();
@@ -129,15 +115,15 @@ describe("ExternalSessionWatcher", () => {
   });
 
   it("needs a listening socket and a live holder", async () => {
-    const noMarker = await enrol("term-0000a001.sock", {});
-    const deadHolder = await enrol("term-0000a002.sock", {});
+    const noMarker = await offered("term-0000a001.sock", {});
+    const deadHolder = await offered("term-0000a002.sock", {});
     holder(deadHolder, 2 ** 22 + 12345);
-    const deaf = await enrol("term-0000a003.sock", {}, false);
+    const deaf = await offered("term-0000a003.sock", {}, false);
     holder(deaf);
-    const redirected = await enrol("term-0000a004.sock", {});
+    const redirected = await offered("term-0000a004.sock", {});
     holder(redirected);
     writeFileSync(`${redirected}.redirect`, JSON.stringify({ sessionId: "ses_1", reason: "live" }));
-    const ok = await enrol("term-0000a005.sock", {});
+    const ok = await offered("term-0000a005.sock", {});
     holder(ok);
     const { w, supervisor } = watcher();
     await w.scan();
@@ -147,8 +133,8 @@ describe("ExternalSessionWatcher", () => {
 
   it("adopts a held Pi that switched sessions without a launch marker", async () => {
     // PiFi started this holder (no launch marker); its Pi wrote the meta after a `/new`.
-    const switchedSock = await enrol("term-0000b001.sock", {});
-    const other = await enrol("term-0000b002.sock", {});
+    const switchedSock = await offered("term-0000b001.sock", {});
+    const other = await offered("term-0000b002.sock", {});
     const { w, supervisor } = watcher(new Set(), new Set([switchedSock]));
     await w.scan();
     expect(supervisor.adoptLaunched).toHaveBeenCalledExactlyOnceWith(
@@ -159,7 +145,7 @@ describe("ExternalSessionWatcher", () => {
   });
 
   it("offers a Pi it could not adopt again only later or with a new session", async () => {
-    const sock = await enrol("term-0000c0de.sock", {});
+    const sock = await offered("term-0000c0de.sock", {});
     holder(sock);
     const { w, supervisor } = watcher();
     supervisor.adoptLaunched.mockResolvedValue("skipped" as never);
@@ -184,43 +170,17 @@ describe("ExternalSessionWatcher", () => {
     await w.scan(t + 32_000);
     expect(supervisor.adoptLaunched).toHaveBeenCalledTimes(3);
   });
-
-  it("removes the socket of a Pi that is gone, and stale sockets without meta", async () => {
-    const dead = await enrol("ext-0000dead.sock", { pid: 2 ** 22 + 12345 });
-    const bare = await enrol("ext-0000beef.sock", null, false);
-    const fresh = await enrol("ext-0000f00d.sock", null, false);
-    const old = new Date(Date.now() - 120_000);
-    utimesSync(bare, old, old);
-    const { w, supervisor } = watcher();
-    await w.scan();
-    expect(existsSync(dead)).toBe(false);
-    expect(existsSync(`${dead}.json`)).toBe(false);
-    expect(existsSync(bare)).toBe(false);
-    expect(existsSync(fresh)).toBe(true);
-    expect(supervisor.adoptExternal).not.toHaveBeenCalled();
-  });
-
-  it("removes a socket nothing listens on, even while its Pi still runs", async () => {
-    // A socket left behind: its Pi still runs, but nothing listens on it.
-    const stale = await enrol("ext-0000c0de.sock", {}, false);
-    const { w, supervisor } = watcher();
-    await w.scan();
-    await w.scan();
-    expect(existsSync(stale)).toBe(false);
-    expect(existsSync(`${stale}.json`)).toBe(false);
-    expect(supervisor.adoptExternal).not.toHaveBeenCalled();
-  });
 });
 
 describe("launchedHolders", () => {
   it("keeps holders whose Pi or, before the meta, holder still runs", async () => {
-    const withMeta = await enrol("term-0000abcd.sock", {});
-    await enrol("term-0000dead.sock", { pid: 2 ** 22 + 12345 });
-    const early = await enrol("term-0000beef.sock", null);
+    const withMeta = await offered("term-0000abcd.sock", {});
+    await offered("term-0000dead.sock", { pid: 2 ** 22 + 12345 });
+    const early = await offered("term-0000beef.sock", null);
     writeFileSync(`${early}.launch`, String(process.pid));
-    const gone = await enrol("term-0000f00d.sock", null);
+    const gone = await offered("term-0000f00d.sock", null);
     writeFileSync(`${gone}.launch`, String(2 ** 22 + 12345));
-    await enrol("term-0000c0de.sock", null);
+    await offered("term-0000c0de.sock", null);
     expect(launchedHolders([join(dir, "runtime")]).sort()).toEqual([early, withMeta].sort());
   });
 });
@@ -339,5 +299,22 @@ describe("adopting a launched holder", () => {
       expect(redirect(sock)).toEqual({ sessionId: "ses_held", reason: "managed" });
       expect(sup["records"].get(rec.id)).toEqual(rec);
     }
+  });
+
+  it("a Pi an older agent enrolled is not attached again after a restart", () => {
+    const sup = supervisor();
+    const held = record({
+      id: "ses_held",
+      terminal: { socketPath: join(dir, "term-0000abcd.sock") },
+    });
+    const enrolled = record({
+      id: "ses_enrolled",
+      terminal: { socketPath: join(dir, "ext-0000abcd.sock") },
+    });
+    sup["records"].set(held.id, held);
+    sup["records"].set(enrolled.id, enrolled);
+    expect(sup.recoverAfterRestart()).toEqual({ interrupted: [], stopped: ["ses_enrolled"] });
+    expect(sup["reattachCandidates"]).toEqual(["ses_held"]);
+    expect(enrolled).toMatchObject({ runtime: "stopped", endedBy: "lost", terminal: null });
   });
 });

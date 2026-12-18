@@ -107,8 +107,8 @@ import type { AdapterCatalog } from "./adapters.js";
 import type { AgentBroker, AgentBrokerHandle } from "./agent-broker.js";
 import { ConnectorUpdate, type ConnectorUpdateState } from "./connector-update.js";
 import type { HostDb } from "./db/index.js";
-import { launchedHolders } from "./external-sessions.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
+import { launchedHolders } from "./launched-sessions.js";
 import type { CoordinatorLink } from "./link.js";
 import type { Logger } from "./logger.js";
 import { McpSignIns } from "./mcp-signin.js";
@@ -160,9 +160,9 @@ const NOT_LIVE = {
   navigate: "resume to rewind",
 } as const;
 
-/** Placeholder profile of an enrolled Pi: its real model and flags are whatever the user chose. */
-const EXTERNAL_PROFILE: Profile = {
-  id: "prf_external",
+/** Placeholder profile of a Pi started with `pifi run`: its model and flags are what the user chose. */
+const TERMINAL_PROFILE: Profile = {
+  id: "prf_terminal",
   name: "Your terminal",
   provider: null,
   model: null,
@@ -266,12 +266,8 @@ export interface HostSessionRecord {
   createdAt: string;
   /** Terminal sessions: the holder's socket while the session is live. */
   terminal?: { socketPath: string } | null;
-  /** A Pi the user started and enrolled (its socket is the extension's, not a holder's). */
-  external?: { client: string | null } | null;
   /** Started from a terminal with `pifi run`. */
   launch?: "terminal" | null;
-  /** Where this Pi last ran by hand: kept after it stops, cleared when PiFi starts it. */
-  place?: { terminalId: string; pane: string | null } | null;
   /** A wait in Pi's terminal that PiFi shows no card for (OSC 7501 `blocked`). */
   terminalWait?: Session["terminalWait"];
   /** Why the last run ended with an error, until the next run. */
@@ -678,7 +674,9 @@ export class SessionSupervisor {
     this.db.tx(() => {
       for (const rec of this.records.values()) {
         if (!LIVE_RUNTIMES.includes(rec.runtime)) continue;
-        if (rec.terminal) {
+        // A Pi enrolled by an older agent (`ext-*.sock`, its own socket, not a holder's) is not
+        // attached again: PiFi no longer has enrolment, and that Pi runs on without it.
+        if (rec.terminal && !basename(rec.terminal.socketPath).startsWith("ext-")) {
           // Its Pi lives in a terminal holder that outlived the agent: reattach later.
           this.expirePending(rec.id, REATTACH_EXPIRED);
           this.reattachCandidates.push(rec.id);
@@ -725,7 +723,6 @@ export class SessionSupervisor {
     rec.compacting = false;
     rec.queue = { steering: [], followUp: [] };
     this.setHolder(rec, null);
-    rec.external = null;
     this.expirePending(rec.id, lost.expireSummary, true);
     if (next === "interrupted") {
       const item: TranscriptItem = {
@@ -1256,11 +1253,10 @@ export class SessionSupervisor {
     return !this.closing && this.live.get(l.rec.id) === l && l.ms === ms && ms.isAlive;
   }
 
-  private piRefresh(rec: HostSessionRecord, ms: ManagedSession | null | undefined) {
+  private piRefresh(ms: ManagedSession | null | undefined) {
     const capabilities = ms?.bridgeFeatures?.capabilities;
     return piRefreshOf({
       live: ms?.isAlive === true,
-      external: !!rec.external,
       terminal: ms?.terminalSocket != null,
       canReload: capabilities?.resourceSnapshot === true && capabilities.freshReload === true,
     });
@@ -1294,7 +1290,7 @@ export class SessionSupervisor {
       ms.terminalSocket == null ||
       // The raw hello can precede the resource hello. Keep waiting in that case, but do not
       // send unless the resource hello actually establishes that the bridge is reloadable.
-      (ms.bridgeFeatures && this.piRefresh(l.rec, ms) !== "reload")
+      (ms.bridgeFeatures && this.piRefresh(ms) !== "reload")
     ) {
       return { targetFingerprint, readiness: "ineligible" };
     }
@@ -1638,13 +1634,13 @@ export class SessionSupervisor {
   /**
    * Set or clear the holder a record runs in, keeping the session marker beside the holder's
    * socket in step (`sessionMarkerPath`: the session id, for a terminal on this machine to attach
-   * directly). An enrolled Pi's socket is its own, not a holder's: it gets no marker.
+   * directly).
    */
   private setHolder(rec: HostSessionRecord, socketPath: string | null): void {
     const old = rec.terminal?.socketPath;
     if (old && old !== socketPath) removeMarker(old);
     rec.terminal = socketPath ? { socketPath } : null;
-    if (!socketPath || rec.external) return;
+    if (!socketPath) return;
     try {
       writeFileSync(sessionMarkerPath(socketPath), rec.id, { mode: 0o600 });
     } catch (err) {
@@ -1670,38 +1666,23 @@ export class SessionSupervisor {
   }
 
   /**
-   * Adopt a Pi the user started that enrolled through `socketPath` (see `ExternalSessionWatcher`):
-   * a record (reused for the same session file) attached like a holder that outlived the agent.
+   * Adopt a holder `pifi run` started (`term-*.sock` with the meta its Pi wrote; see
+   * `LaunchedSessionWatcher`): a held session with `launch: "terminal"` (a record reused for the
+   * same session file), attached like a holder that outlived the agent. It keeps local tool
+   * permissions. Also the next session of a held Pi that switched conversations (`/new`).
    */
-  adoptExternal(socketPath: string, meta: EnrollMeta): Promise<"adopted" | "skipped"> {
-    return this.adopt(socketPath, meta, { external: true });
-  }
-
-  /**
-   * Adopt a holder `pifi run` started (`term-*.sock` with the meta its Pi wrote): a held session
-   * with `launch: "terminal"` (a record reused for the same session file), attached like a holder
-   * that outlived the agent. It keeps local tool permissions, like an enrolled Pi.
-   */
-  adoptLaunched(socketPath: string, meta: EnrollMeta): Promise<"adopted" | "skipped"> {
-    return this.adopt(socketPath, meta, { external: false });
-  }
-
-  private async adopt(
-    socketPath: string,
-    meta: EnrollMeta,
-    kind: { external: boolean },
-  ): Promise<"adopted" | "skipped"> {
+  async adoptLaunched(socketPath: string, meta: EnrollMeta): Promise<"adopted" | "skipped"> {
     // A held Pi that switched sessions: the next session is started as the one it left was.
-    const inherit = kind.external ? undefined : this.switched.get(socketPath);
+    const inherit = this.switched.get(socketPath);
     // Only `pifi run` reads a redirect; a Pi PiFi started is offered again later instead.
-    const redirectable = !kind.external && (!inherit || inherit.launch === "terminal");
+    const redirectable = !inherit || inherit.launch === "terminal";
     const file = realpathOr(meta.sessionFile);
     for (const l of this.live.values()) {
       const other = l.rec.nativeHandle?.sessionFile;
       if (other && realpathOr(other) === file) {
         this.opts.log.info(
           { sessionId: l.rec.id, socketPath },
-          `${kind.external ? "external Pi" : "launched holder"} skipped: its session is already live`,
+          "launched holder skipped: its session is already live",
         );
         // A second Pi would write the same session file: `pifi run` attaches to this one instead.
         if (redirectable) this.redirect(socketPath, l.rec.id, "live");
@@ -1743,7 +1724,7 @@ export class SessionSupervisor {
           runId: null,
           taskId: null,
           dispatchKey: null,
-          profile: inherit?.profile ?? EXTERNAL_PROFILE,
+          profile: inherit?.profile ?? TERMINAL_PROFILE,
           nativeHandle: { sessionId: meta.sessionId, sessionFile: meta.sessionFile },
           policyRequired: inherit?.policyRequired ?? false,
           runtime: "starting",
@@ -1765,23 +1746,13 @@ export class SessionSupervisor {
     // The same Pi keeps its policy hooks: a required policy stays required in what it switched to.
     if (inherit?.policyRequired) rec.policyRequired = true;
     rec.runtime = "starting";
-    if (kind.external) {
-      rec.runtimeDetail = "Attaching to your terminal…";
-      rec.external = { client: meta.client };
-      rec.place = meta.client ? { terminalId: meta.client, pane: meta.pane ?? null } : null;
-      rec.launch = null;
-    } else {
-      rec.runtimeDetail = "Attaching…";
-      rec.external = null;
-      rec.place = null;
-    }
+    rec.runtimeDetail = "Attaching…";
     this.setHolder(rec, socketPath);
     rec.endedAt = null;
     rec.lastActivityAt = now;
     this.records.set(rec.id, rec);
     this.db.tx(() => this.saveAndEmit(rec));
     const result = await this.reattachOne(rec, { runtime: "idle", compacting: false });
-    if (kind.external) return result === "reattached" ? "adopted" : "skipped";
     if (result === "reattached") {
       if (inherit) this.switched.delete(socketPath);
       // Only a Pi that is attached is known to be the one the terminal started.
@@ -1869,13 +1840,10 @@ export class SessionSupervisor {
       mcp: this.mcpOf(rec.id),
       connectorStale: ms?.connectorStale === true,
       connectorUpdatePending: l?.connectorUpdate.pending === true,
-      piRefresh: this.piRefresh(rec, ms),
+      piRefresh: this.piRefresh(ms),
       lastAssistantText: rec.lastAssistantText,
       createdAt: rec.createdAt,
-      terminal: rec.terminal != null && !rec.external,
-      external: rec.external ?? null,
-      treeNavigation: !!rec.external && ms?.isAlive === true && ms.treeNavigation,
-      place: rec.place ?? null,
+      terminal: rec.terminal != null,
       viewers: l?.viewers ?? [],
       background: backgroundHolds(l?.pluginState.get(HOLDS_KEY)),
       launch: rec.launch ?? null,
@@ -2164,7 +2132,6 @@ export class SessionSupervisor {
           // that next session starts again as an ordinary one
         }
       }
-      rec.place = null;
       this.db.tx(() => this.saveAndEmit(rec));
     } catch (err) {
       if (ms.process) this.spawned++;
@@ -2179,7 +2146,6 @@ export class SessionSupervisor {
           : new PiFiError("host_unreachable", "Host agent is shutting down");
       }
       this.setHolder(rec, null);
-      rec.external = null;
       if (rec.runtime === "starting") {
         rec.runtime = "failed";
         rec.runtimeDetail = errorMessage(err);
@@ -2219,7 +2185,6 @@ export class SessionSupervisor {
   private canceledStart(l: Live): StartResult {
     const { rec } = l;
     this.setHolder(rec, null);
-    rec.external = null;
     if (rec.runtime === "starting") {
       rec.runtime = "stopped";
       rec.runtimeDetail = null;
@@ -2355,11 +2320,6 @@ export class SessionSupervisor {
       await pending.done.catch(() => {});
     }
     const l = this.live.get(sessionId);
-    if (l?.ms && l.rec.external) {
-      // A Pi the user started is never quit from here: stop its turn and leave it running.
-      if (l.rec.runtime === "running" || l.rec.runtime === "waiting_input") await l.ms.abort(false);
-      return { runtime: l.rec.runtime };
-    }
     if (!l?.ms) {
       // A session the coordinator is still creating (worktree, fork) has never reached this
       // host: there is nothing to stop, and stopping it must not fail its close.
@@ -2392,7 +2352,6 @@ export class SessionSupervisor {
       if (this.live.get(sessionId) !== l || l.ms !== ms || !ms.isAlive) return "not running";
       const { rec } = l;
       if (!LIVE_RUNTIMES.includes(rec.runtime)) return "not running";
-      if (rec.external) return "not held by PiFi";
       // Pi writes its session file with the first reply: without one there is nothing to wake.
       if (!rec.nativeHandle || !existsSync(rec.nativeHandle.sessionFile))
         return "nothing to resume";
@@ -2535,9 +2494,6 @@ export class SessionSupervisor {
   ): Promise<{ items: TranscriptItem[]; prefill: string | null }> {
     const ms = this.requireLive(sessionId, "navigate");
     const l = this.live.get(sessionId)!;
-    if (l.rec.external && !ms.treeNavigation) {
-      throw new PiFiError("invalid_request", "Rewind isn’t available in this Pi.");
-    }
     this.cardGenerations.set(ms, (this.cardGenerations.get(ms) ?? 0) + 1);
     const r = await ms.navigate(entryId, summarize, instructions);
     const start = ms.snapshot().nextOrder;
@@ -2910,12 +2866,7 @@ export class SessionSupervisor {
     await Promise.allSettled(
       [...this.live.values()].map(async (l) => {
         const ms = l.ms;
-        // A Pi the user started is only ever let go of, never stopped.
-        if (
-          ms?.transport === "terminal" &&
-          ms.isAlive &&
-          (opts.terminals !== "stop" || l.rec.external)
-        ) {
+        if (ms?.transport === "terminal" && ms.isAlive && opts.terminals !== "stop") {
           ms.detach();
           await l.chain.catch(() => {});
           this.teardown(l);
@@ -3129,7 +3080,7 @@ export class SessionSupervisor {
       sessionId: rec.id,
       mode: ms.transport,
       policyRequired: rec.policyRequired === true,
-      external: localPermissions(rec),
+      localPermissions: localPermissions(rec),
       getPolicyBoundary: async () => {
         const fence = policyFence();
         const boundary = await verifiedBoundary(fence);
@@ -3239,7 +3190,7 @@ export class SessionSupervisor {
       const binding = handle?.hello(hello) ?? null;
       l.binding = binding;
       // A new native runtime (Pi reloaded), or the first report from a bridge that missed the
-      // inspection deadline (a slow start, or an enrolled Pi announcing late): the adapters
+      // inspection deadline (a slow start, or a reattached Pi announcing late): the adapters
       // opened without it would otherwise stay disabled for the life of this attachment.
       if (
         l.adapters &&
@@ -3378,8 +3329,8 @@ export class SessionSupervisor {
     ms.on("shutdown", (s: PiShutdown) => {
       if (s.reason !== "new" && s.reason !== "resume" && s.reason !== "fork") return;
       // A task's session keeps its id (the task and its run follow it by that id): its record
-      // follows the conversation through the `native` swap above. An enrolled Pi ends on its own.
-      if (rec.taskId || rec.external || !rec.terminal || !this.isAttached(l, ms)) return;
+      // follows the conversation through the `native` swap above.
+      if (rec.taskId || !rec.terminal || !this.isAttached(l, ms)) return;
       // An older extension writes no meta for the next session: nothing could adopt it, so the
       // record follows the conversation until that Pi reloads (`pifi run` always wrote one).
       if (rec.launch !== "terminal" && !ms.switchMeta) return;
@@ -3459,7 +3410,6 @@ export class SessionSupervisor {
       // Runtime (stopped/interrupted) was already recorded by the runtime handler.
       if (rec.terminal) {
         this.setHolder(rec, null);
-        rec.external = null;
         this.db.tx(() => this.saveAndEmit(rec));
       }
       void l.chain.finally(() => {

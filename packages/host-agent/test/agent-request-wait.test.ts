@@ -43,7 +43,7 @@ function deferred<T>() {
 async function flush() {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
-async function fixture(external = false) {
+async function fixture(local = false) {
   let connected = true;
   const events: CoordinatorLink["events"] = new EventEmitter();
   const requestAgent = vi.fn<CoordinatorLink["requestAgent"]>(
@@ -54,8 +54,8 @@ async function fixture(external = false) {
             sessionId,
             nativeSessionId,
             runtimeId,
-            features: external ? ["agentRequests.v1"] : FEATURES,
-            policyRequired: !external,
+            features: local ? ["agentRequests.v1"] : FEATURES,
+            policyRequired: !local,
             sessionUrl: WAIT.interactionUrl,
           }
         : {},
@@ -71,17 +71,17 @@ async function fixture(external = false) {
   const session = {
     sessionId: "session1",
     mode: "rpc" as const,
-    policyRequired: !external,
-    external,
+    policyRequired: !local,
+    localPermissions: local,
     getPolicyBoundary: vi.fn<AgentBrokerSession["getPolicyBoundary"]>(async () => BOUNDARY),
     getToolPolicyContext: vi.fn<AgentBrokerSession["getToolPolicyContext"]>(),
     configureAgent: vi.fn<AgentBrokerSession["configureAgent"]>(async () => ({
       configured: true,
       agentTools: true,
       messageDelivery: true,
-      policyRequired: !external,
-      policyState: external ? "unsupported" : "active",
-      policyPhases: external ? [] : ["tool_call", "request"],
+      policyRequired: !local,
+      policyState: local ? "unsupported" : "active",
+      policyPhases: local ? [] : ["tool_call", "request"],
     })),
     bridgeRequest: vi.fn<AgentBrokerSession["bridgeRequest"]>(async () => ({})),
     replyAgent: vi.fn<AgentBrokerSession["replyAgent"]>(),
@@ -102,7 +102,7 @@ async function fixture(external = false) {
       agentTools: true,
       messageDelivery: true,
       editorDraftGuard: true,
-      toolPolicy: !external,
+      toolPolicy: !local,
     },
     context: { humanInputId: "human1", causalMessageId: null },
   };

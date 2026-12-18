@@ -251,8 +251,8 @@ describe.skipIf(terminalSkip !== null)(
       expect(s.toolEnds("bash")[0].isError).toBe(true);
     }, 90000);
 
-    it("lets native Escape win in an enrolled terminal", async () => {
-      const s = await h.startEnrolledSession();
+    it("lets native Escape win in a terminal-started session", async () => {
+      const s = await h.startLaunchedSession();
       const a = await approval(s);
       if (!a) return;
       await waitFor(
@@ -276,8 +276,8 @@ describe.skipIf(terminalSkip !== null)(
       expect(JSON.stringify(s.toolEnds("bash")[0].result)).not.toContain("hello\n");
     }, 90000);
 
-    it("lets the web allow an enrolled call without native input", async () => {
-      const s = await h.startEnrolledSession();
+    it("lets the web allow a terminal-started session's call without native input", async () => {
+      const s = await h.startLaunchedSession();
       const a = await approval(s);
       if (!a) return;
       await waitFor(

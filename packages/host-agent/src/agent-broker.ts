@@ -103,10 +103,11 @@ export interface AgentBrokerSession {
   /** Authoritative launch record, never a tool argument. A true value is latched until close. */
   readonly policyRequired: boolean;
   /**
-   * A Pi the user started and enrolled: it binds with the coordinator for agent tools and message
-   * delivery, but never for policies, and shows as unprotected.
+   * A Pi the user started from a terminal (`pifi run`), with local tool permissions: it binds with
+   * the coordinator for agent tools and message delivery, but never for policies, and shows as
+   * unprotected.
    */
-  readonly external?: boolean;
+  readonly localPermissions?: boolean;
   /** Resolve/verify the original host launch cwd and workspace root, never hello/tool fields. */
   getPolicyBoundary(): Promise<HostPolicyBoundary>;
   /** Reverify the pinned boundary and classify this exact tool outside the session chain. */
@@ -339,8 +340,8 @@ export class AgentBrokerHandle {
           throw new PiFiError("invalid_request", "Policy request requires decisionId");
         decisionId = decision.data.decisionId;
       }
-      const enrolledWait =
-        this.session.external === true &&
+      const localWait =
+        this.session.localPermissions === true &&
         this.state?.agentTools === true &&
         !this.helloRecord?.capabilities.toolPolicy &&
         this.broker.link.negotiatedFeatures.has("policies.v1") &&
@@ -348,7 +349,7 @@ export class AgentBrokerHandle {
         this.decisions.has(decisionId);
       if (
         !this.configuration?.features.includes("agentRequests.v1") ||
-        (policy && !this.configuration.features.includes("policies.v1") && !enrolledWait)
+        (policy && !this.configuration.features.includes("policies.v1") && !localWait)
       )
         throw new PiFiError("unsupported_capability", "Agent method is not negotiated");
       if (decisionId) decisionLease = this.decisions.get(decisionId);
@@ -369,7 +370,7 @@ export class AgentBrokerHandle {
         if (
           !evaluation ||
           evaluation.tool.name !== "bash" ||
-          this.session.external === true ||
+          this.session.localPermissions === true ||
           !this.helloRecord?.capabilities.toolPolicy ||
           !this.configuration.features.includes(LOCAL_SHELL_GATE_FEATURE) ||
           !this.broker.link.negotiatedFeatures.has("policies.v1") ||
@@ -630,7 +631,7 @@ export class AgentBrokerHandle {
     this.check(generation, signal);
     const link = this.broker.link;
     let bind: z.infer<typeof BindResult>;
-    const enrolled = this.session.external === true;
+    const local = this.session.localPermissions === true;
     if (!link.negotiatedFeatures.has("agentRequests.v1")) {
       // Old coordinator: disable the agent features explicitly; do not emit an unknown global
       // frame or bind it to coordinator policy.
@@ -647,10 +648,7 @@ export class AgentBrokerHandle {
       let policyBoundary: HostPolicyBoundary | undefined;
       // A Pi the user started is never bound to policy, but pins its boundary too: the
       // coordinator checks its agent tool calls against `request`-phase rules.
-      if (
-        link.negotiatedFeatures.has("policies.v1") &&
-        (enrolled || hello.capabilities.toolPolicy)
-      ) {
+      if (link.negotiatedFeatures.has("policies.v1") && (local || hello.capabilities.toolPolicy)) {
         this.check(generation, signal);
         try {
           const boundary = await this.withSignal(this.session.getPolicyBoundary(), signal);
@@ -660,8 +658,8 @@ export class AgentBrokerHandle {
           policyBoundary = parsed.data;
         } catch {
           this.check(generation, signal);
-          // Without a boundary an enrolled Pi still binds; its tool calls then report it.
-          if (!enrolled)
+          // Without a boundary such a Pi still binds; its tool calls then report it.
+          if (!local)
             throw new PiFiError(
               "forbidden",
               "Cannot verify workspace boundary for policy enforcement.",
@@ -682,7 +680,8 @@ export class AgentBrokerHandle {
           capabilities: { ...hello.capabilities },
           policyRequired: this.required,
           ...(policyBoundary === undefined ? {} : { policyBoundary }),
-          ...(enrolled ? { enrolled: true } : {}),
+          // The wire keeps the name of the enrolled Pi it was first for.
+          ...(local ? { enrolled: true } : {}),
         },
         { context: { ...hello.context }, signal, timeoutMs: this.remaining(deadline) },
       );
@@ -696,7 +695,7 @@ export class AgentBrokerHandle {
         bind.runtimeId !== hello.runtimeId ||
         bind.nativeSessionId !== hello.nativeSessionId ||
         (this.required && !bind.policyRequired) ||
-        (enrolled && (bind.policyRequired || bind.features.includes("policies.v1")))
+        (local && (bind.policyRequired || bind.features.includes("policies.v1")))
       )
         throw new PiFiError(
           "stale_control",
@@ -715,7 +714,7 @@ export class AgentBrokerHandle {
         ) ||
         (features.has("policies.v1") &&
           (!features.has("agentRequests.v1") || !hello.capabilities.toolPolicy)) ||
-        (features.has(LOCAL_SHELL_GATE_FEATURE) && (enrolled || !features.has("policies.v1")))
+        (features.has(LOCAL_SHELL_GATE_FEATURE) && (local || !features.has("policies.v1")))
       )
         throw new PiFiError(
           "invalid_request",

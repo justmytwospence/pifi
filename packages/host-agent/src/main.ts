@@ -48,8 +48,8 @@ import {
 } from "./config.js";
 import { type HostDb, openHostDb, PRUNE_INTERVAL_MS, pruneHostDb } from "./db/index.js";
 import { Dispatcher } from "./dispatch.js";
-import { ExternalSessionWatcher } from "./external-sessions.js";
 import { startActivityReports } from "./idle.js";
+import { LaunchedSessionWatcher } from "./launched-sessions.js";
 import { LedgerScanner } from "./ledger/scanner.js";
 import { CoordinatorLink } from "./link.js";
 import { createLogger, type Logger } from "./logger.js";
@@ -515,11 +515,11 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
 
   supervisor.emitAdapters();
 
-  // Pi processes the user started themselves, offered through the runtime directory.
-  const externals = terminalEnabled
-    ? new ExternalSessionWatcher({ supervisor, runtimeDir: paths.runtime, log })
+  // Holders `pifi run` started (and held Pis that switched sessions), found in the runtime directory.
+  const launched = terminalEnabled
+    ? new LaunchedSessionWatcher({ supervisor, runtimeDir: paths.runtime, log })
     : null;
-  externals?.start();
+  launched?.start();
   ledger.start();
 
   let stopping: Promise<void> | null = null;
@@ -553,7 +553,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         process.off("SIGTERM", onSignal);
         process.off("SIGINT", onSignal);
         relay.closeAll();
-        externals?.stop();
+        launched?.stop();
         ledger.stop();
         clearInterval(deliveryTimer);
         await delivery.stop();

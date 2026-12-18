@@ -138,7 +138,7 @@ function fixture(
     features?: string[];
     connected?: boolean;
     timeoutMs?: number;
-    external?: boolean;
+    localPermissions?: boolean;
   } = {},
 ) {
   let connected = options.connected ?? true;
@@ -171,7 +171,7 @@ function fixture(
     sessionId: "ses_one",
     mode: "rpc" as const,
     policyRequired: options.required ?? false,
-    external: options.external,
+    localPermissions: options.localPermissions,
     getPolicyBoundary: vi.fn<AgentBrokerSession["getPolicyBoundary"]>(async () => ({
       ...BOUNDARY,
     })),
@@ -445,7 +445,7 @@ describe("AgentBroker binding and configuration", () => {
   });
 
   it("binds a Pi the user started with the coordinator for agent tools, never for policies", async () => {
-    const f = fixture({ external: true });
+    const f = fixture({ localPermissions: true });
     f.link.requestAgent.mockResolvedValueOnce(
       bindResult("ses_one", "native1", "runtime1", false, ["agentRequests.v1"]),
     );
@@ -475,7 +475,10 @@ describe("AgentBroker binding and configuration", () => {
     ["agentRequests.v1", LOCAL_SHELL_GATE_FEATURE],
     [...FEATURES, LOCAL_SHELL_GATE_FEATURE],
   ])("rejects shell gate negotiation for an enrolled Pi: %j", async (features) => {
-    const f = fixture({ external: true, features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE] });
+    const f = fixture({
+      localPermissions: true,
+      features: [...FEATURES, LOCAL_SHELL_GATE_FEATURE],
+    });
     f.link.requestAgent.mockResolvedValueOnce(
       bindResult("ses_one", "native1", "runtime1", false, features),
     );
@@ -484,7 +487,7 @@ describe("AgentBroker binding and configuration", () => {
   });
 
   it("binds a Pi the user started even when its boundary cannot be verified", async () => {
-    const f = fixture({ external: true });
+    const f = fixture({ localPermissions: true });
     f.session.getPolicyBoundary.mockRejectedValueOnce(new Error("no workspace"));
     f.link.requestAgent.mockResolvedValueOnce(
       bindResult("ses_one", "native1", "runtime1", false, ["agentRequests.v1"]),
@@ -498,7 +501,7 @@ describe("AgentBroker binding and configuration", () => {
     bindResult("ses_one", "native1", "runtime1", true, ["agentRequests.v1"]),
     bindResult("ses_one", "native1", "runtime1", false, FEATURES),
   ])("refuses a protected binding for a Pi the user started: %j", async (result) => {
-    const f = fixture({ external: true });
+    const f = fixture({ localPermissions: true });
     f.link.requestAgent.mockResolvedValueOnce(result);
     await expect(f.announce()).rejects.toMatchObject({ code: "stale_control" });
     expect(f.session.configureAgent).not.toHaveBeenCalled();

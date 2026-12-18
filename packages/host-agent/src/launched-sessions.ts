@@ -1,9 +1,8 @@
-import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import {
   type EnrollMeta,
-  metaPath,
   readEnrollMeta,
   readLaunchPid,
   redirectPath,
@@ -12,17 +11,14 @@ import {
 import type { Logger } from "./logger.js";
 import type { SessionSupervisor } from "./supervisor.js";
 
-const SOCKET = /^ext-[0-9a-f]{8}\.sock$/;
 /** A terminal holder (`shortSocketPath(dir, "term")`); one `pifi run` started has a meta file. */
 export const LAUNCHED = /^term-[0-9a-f]{8}\.sock$/;
-/** A socket without readable meta this long is a leftover. */
-const STALE_MS = 60_000;
 /** A Pi the supervisor skipped or could not adopt is offered again after this, or once its meta changes. */
 const RETRY_MS = 30_000;
 
 /**
- * Whether anything listens on `path`. Only a refused or missing socket counts as dead: a live Pi
- * that is slow to accept is never removed.
+ * Whether anything listens on `path`. Only a refused or missing socket counts as dead: a live
+ * holder that is slow to accept is not passed over.
  */
 export function listening(path: string, timeoutMs = 1000): Promise<boolean> {
   return new Promise((resolve) => {
@@ -76,11 +72,11 @@ export function launchedHolders(dirs: string[]): string[] {
 }
 
 /**
- * Finds Pi processes the user started that enrolled through an `ext-*.sock` in this agent's
- * runtime directory, and holders `pifi run` started (a `term-*.sock` with a meta file), and has
- * the supervisor adopt each one once.
+ * Finds holders `pifi run` started (a `term-*.sock` with a meta file) in this agent's runtime
+ * directories, and holders whose Pi switched to another conversation, and has the supervisor adopt
+ * each one once.
  */
-export class ExternalSessionWatcher {
+export class LaunchedSessionWatcher {
   private timer: NodeJS.Timeout | null = null;
   private scanning = false;
   private readonly reported = new Set<string>();
@@ -88,10 +84,7 @@ export class ExternalSessionWatcher {
 
   constructor(
     private readonly opts: {
-      supervisor: Pick<
-        SessionSupervisor,
-        "usesSocket" | "adoptExternal" | "adoptLaunched" | "switchedHolder"
-      >;
+      supervisor: Pick<SessionSupervisor, "usesSocket" | "adoptLaunched" | "switchedHolder">;
       runtimeDir: string;
       log: Logger;
       intervalMs?: number;
@@ -123,12 +116,10 @@ export class ExternalSessionWatcher {
           continue;
         }
         for (const name of names) {
-          const launched = LAUNCHED.test(name);
-          if (!launched && !SOCKET.test(name)) continue;
+          if (!LAUNCHED.test(name)) continue;
           const path = join(dir, name);
           if (this.opts.supervisor.usesSocket(path)) continue;
-          if (launched) await this.offerLaunched(path, now);
-          else await this.offer(path, now);
+          await this.offerLaunched(path, now);
         }
       }
     } finally {
@@ -181,54 +172,5 @@ export class ExternalSessionWatcher {
 
   private defer(path: string, meta: EnrollMeta, now: number): void {
     this.retry.set(path, { key: `${meta.pid}\0${meta.sessionFile}`, at: now + RETRY_MS });
-  }
-
-  private remove(path: string): void {
-    rmSync(path, { force: true });
-    rmSync(metaPath(path), { force: true });
-    this.reported.delete(path);
-    this.retry.delete(path);
-  }
-
-  private async offer(path: string, now: number): Promise<void> {
-    const meta: EnrollMeta | null = readEnrollMeta(path);
-    if (!meta) {
-      try {
-        if (now - statSync(path).mtimeMs > STALE_MS) this.remove(path);
-      } catch {
-        // gone already
-      }
-      return;
-    }
-    try {
-      process.kill(meta.pid, 0);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ESRCH") {
-        this.remove(path);
-        return;
-      }
-    }
-    // A live Pi can leave an old socket behind (one that predates a reload or a session switch):
-    // nothing listens on it, so adopting it would only fail again on every scan.
-    if (!(await (this.opts.listening ?? listening)(path))) {
-      this.opts.log.info({ socketPath: path, pid: meta.pid }, "removed a dead enrolment socket");
-      this.remove(path);
-      return;
-    }
-    if (!this.due(path, meta, now)) return;
-    try {
-      const result = await this.opts.supervisor.adoptExternal(path, meta);
-      if (result === "adopted") {
-        this.reported.delete(path);
-        this.retry.delete(path);
-        this.opts.log.info({ socketPath: path, pid: meta.pid }, "adopted a Pi from your terminal");
-      } else this.defer(path, meta, now);
-    } catch (err) {
-      this.defer(path, meta, now);
-      if (!this.reported.has(path)) {
-        this.reported.add(path);
-        this.opts.log.warn({ socketPath: path, err: (err as Error).message }, "could not adopt Pi");
-      }
-    }
   }
 }

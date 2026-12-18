@@ -8,10 +8,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PiTerminalProcess, terminalExtensionPath, terminalSupport } from "@pifi/pi-runtime";
+import { PiTerminalProcess, spawnHolder, terminalSupport } from "@pifi/pi-runtime";
 import type {
   AdapterInfo,
   HostCommand,
@@ -232,7 +231,8 @@ export interface CompatHarness {
   adapter(id: string): AdapterInfo | undefined;
   /** Start a session in the isolated Pi cwd, recording every raw Pi UI request. */
   startSession(): Promise<CompatSession>;
-  startEnrolledSession(): Promise<
+  /** A session started from a terminal (`pifi run`), with its terminal. */
+  startLaunchedSession(): Promise<
     CompatSession & { terminal: { write(keys: string): void; output(): string } }
   >;
   dispose(): Promise<void>;
@@ -262,51 +262,6 @@ export interface CompatSession {
     i: Interaction,
     response: Extract<HostCommand, { type: "session.answer" }>["response"],
   ): Promise<any>;
-}
-
-type TestPty = {
-  pid: number;
-  onData(fn: (data: string) => void): void;
-  onExit(fn: (event: { exitCode: number; signal?: number }) => void): void;
-  write(data: string): void;
-  kill(signal: string): void;
-};
-type PtyModule = {
-  spawn(
-    file: string,
-    args: string[],
-    options: {
-      name: string;
-      cols: number;
-      rows: number;
-      cwd: string;
-      env: Record<string, string>;
-    },
-  ): TestPty;
-};
-
-async function stopPty(proc: TestPty, exited: Promise<void>): Promise<void> {
-  const done = exited.then(() => true);
-  for (const [signal, timeoutMs] of [
-    ["SIGTERM", 3000],
-    ["SIGKILL", 2000],
-  ] as const) {
-    try {
-      proc.kill(signal);
-    } catch {
-      // The process may have exited; still require its exit notification.
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const timedOut = new Promise<false>((resolve) => {
-        timer = setTimeout(() => resolve(false), timeoutMs);
-      });
-      if (await Promise.race([done, timedOut])) return;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  throw new Error(`Enrolled Pi PTY (PID ${proc.pid}) did not exit after SIGKILL`);
 }
 
 let n = 0;
@@ -347,19 +302,7 @@ export async function startCompatHarness(opts: {
   let ownedMock: MockModelServer | undefined;
   let ownedPi: PiEnv | undefined;
   let ownedAgent: HostAgentHandle | undefined;
-  const terminals = new Map<TestPty, () => Promise<void>>();
   scope.onStop(async () => ownedAgent?.stop({ terminals: "stop" }));
-  scope.onStop(async () => {
-    const results = await Promise.allSettled([...terminals.values()].map((stop) => stop()));
-    const errors = results.flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
-    if (errors.length)
-      throw new AggregateError(
-        errors,
-        `Enrolled Pi cleanup failed: ${errors.map(String).join("; ")}`,
-      );
-  });
   let disposal: Promise<void> | undefined;
   const dispose = () =>
     (disposal ??= (async () => {
@@ -560,94 +503,67 @@ export async function startCompatHarness(opts: {
           );
           return captureSession(id);
         }),
-      startEnrolledSession: () =>
+      startLaunchedSession: () =>
         scope.launch(async () => {
           if (!opts.terminalSessions || !terminalSupport().ok)
             throw new Error("terminal support required");
-          const pty = createRequire(import.meta.resolve("@pifi/pi-runtime"))(
-            "node-pty",
-          ) as PtyModule;
-          const env = {
-            PATH: process.env.PATH ?? "",
-            ...pi.env,
-            TERM: "xterm-256color",
-            PIFI_ENROLL_STATE_DIR: scope.root,
-            PIFI_ENROLL: "1",
-          };
-          delete env.PIFI_CONTROL_SOCKET;
-          delete env.PIFI_BRIDGE_SOCKET;
+          // A holder as `pifi run` starts it: the host adopts it with local tool permissions.
           const existing = new Set(coord.eventsOf("session.updated").map((e) => e.sessionId));
-          const proc = pty.spawn(
-            piBin(),
-            ["--provider", "mock", "--model", "mock-1", "-e", terminalExtensionPath()],
-            {
-              name: "xterm-256color",
-              cols: 100,
-              rows: 30,
-              cwd: pi.cwd,
-              env,
-            },
-          );
-          let resolveExit!: () => void;
-          const exited = new Promise<void>((resolve) => {
-            resolveExit = resolve;
+          const holder = spawnHolder({
+            piBin: piBin(),
+            cwd: pi.cwd,
+            args: ["--provider", "mock", "--model", "mock-1"],
+            env: pi.env,
+            runtimeDir: join(scope.root, "runtime"),
+            launch: "terminal",
           });
-          let exit: { exitCode: number; signal?: number } | undefined;
-          let stopping: Promise<void> | undefined;
-          const stop = () => {
-            if (exit) return exited;
-            stopping ??= stopPty(proc, exited);
-            return stopping;
-          };
-          terminals.set(proc, stop);
-          let output = "";
-          proc.onData((data) => {
-            output = (output + data).slice(-100000);
-          });
-          proc.onExit((event) => {
-            exit = event;
-            terminals.delete(proc);
-            resolveExit();
-          });
+          // Stopped with the agent once adopted; this covers a holder that never was.
+          scope.onStop(async () => holder.kill());
           let id: string | undefined;
-          await coord
-            .waitUntil(
-              () => {
-                const event = coord.eventsOf("session.updated").find((e) => {
-                  const snapshot = e.data as {
-                    external?: unknown;
-                    terminal?: boolean;
-                    runtime?: string;
-                  };
-                  return (
-                    !existing.has(e.sessionId) &&
-                    !!snapshot.external &&
-                    snapshot.terminal === false &&
-                    snapshot.runtime === "idle"
-                  );
-                });
-                id = event?.sessionId;
-                return !!id && !!agent.supervisor.managedSession(id);
-              },
-              30000,
-              "enrolled session idle",
-            )
-            .catch(async (err) => {
-              const details = () =>
-                `${err.message}\nExit: ${JSON.stringify(exit)}\nPTY: ${output.slice(-4000)}`;
-              try {
-                await stop();
-              } catch (cleanup) {
-                throw new AggregateError(
-                  [err, cleanup],
-                  `${details()}\nCleanup: ${String(cleanup)}`,
+          await coord.waitUntil(
+            () => {
+              const event = coord.eventsOf("session.updated").find((e) => {
+                const snapshot = e.data as {
+                  launch?: unknown;
+                  terminal?: boolean;
+                  runtime?: string;
+                };
+                return (
+                  !existing.has(e.sessionId) &&
+                  snapshot.launch === "terminal" &&
+                  snapshot.terminal === true &&
+                  snapshot.runtime === "idle"
                 );
-              }
-              throw new Error(details(), { cause: err });
-            });
+              });
+              id = event?.sessionId;
+              return !!id && !!agent.supervisor.managedSession(id);
+            },
+            30000,
+            "launched session idle",
+          );
+          // Its terminal, through the host's relay as the coordinator opens it for a viewer.
+          const stream = `trm_${id}`;
+          coord.sendTerm(stream, { t: "open", sessionId: id!, cols: 100, rows: 30 });
+          await coord.waitUntil(
+            () => coord.term.some((f) => f.streamId === stream && f.msg.t === "out"),
+            10000,
+            "terminal output",
+          );
+          const output = () =>
+            coord.term
+              .filter((f) => f.streamId === stream)
+              .map((f) =>
+                f.msg.t === "out" ? Buffer.from(f.msg.d, "base64").toString("utf8") : "",
+              )
+              .join("")
+              .slice(-100000);
           return {
             ...captureSession(id!),
-            terminal: { write: (keys) => proc.write(keys), output: () => output },
+            terminal: {
+              write: (keys) =>
+                coord.sendTerm(stream, { t: "in", d: Buffer.from(keys).toString("base64") }),
+              output,
+            },
           };
         }),
       dispose,

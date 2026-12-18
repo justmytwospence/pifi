@@ -645,9 +645,8 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminals started with pif
         launch: "terminal",
         terminal: { socketPath: holder.socketPath },
       });
-      expect(rec.external ?? null).toBeNull();
       expect(readFileSync(sessionMarkerPath(holder.socketPath), "utf8")).toBe(id);
-      // Local tool permissions, like an enrolled Pi: no policy hooks in this Pi.
+      // Local tool permissions: no policy hooks in this Pi.
       await waitFor(
         () => h.agent.supervisor.managedSession(id)?.bridgeFeatures != null,
         10000,
