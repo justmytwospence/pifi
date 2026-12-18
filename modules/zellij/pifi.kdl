@@ -1,0 +1,10 @@
+// PiFi for Zellij: a key that opens the session picker in a new tab.
+// Copy the bind line into a mode block of your own config's `keybinds` (here: tmux mode, so
+// `Ctrl-b a`). Replace `pifi` with the launcher this module writes
+// (~/.local/state/pifi-zellij/pifi-zellij) to use a paired session's env file.
+//
+// keybinds {
+//     tmux {
+//         bind "a" { Run "zellij" "action" "new-tab" "--name" "pifi" "--" "pifi" "tui" { background true; }; SwitchToMode "Locked"; }
+//     }
+// }
