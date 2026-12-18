@@ -325,6 +325,10 @@ export const SETTINGS_ENV: Record<string, { path: [string, ...string[]]; kind: E
   },
   PIFI_SESSIONS_KEEP_UNREAD_DAYS: { path: ["sessions", "keepUnreadDays"], kind: "int" },
   PIFI_SESSIONS_ARCHIVE_WHEN_CLOSED: { path: ["sessions", "archiveWhenClosed"], kind: "bool" },
+  PIFI_SESSIONS_REMOVE_LANDED_WORKTREES: {
+    path: ["sessions", "removeLandedWorktrees"],
+    kind: "bool",
+  },
   PIFI_ASK_PIFI_ENABLED: { path: ["askPifi", "enabled"], kind: "bool" },
   PIFI_ASK_PIFI_HOST: { path: ["askPifi", "host"], kind: "name-or-none" },
   PIFI_ASK_PIFI_PROFILE: { path: ["askPifi", "profile"], kind: "name-or-none" },

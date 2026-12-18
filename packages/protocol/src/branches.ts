@@ -12,6 +12,14 @@ import {
  * sessions and tracked issues; never stored. See docs/model.md.
  */
 
+/** A merged pull request, or HEAD contained in the base on origin with commits of its own. */
+export function workspaceLanded(w: Pick<Workspace, "git" | "github">): boolean {
+  return (
+    (w.github?.status === "ready" && w.github.pullRequest?.state === "MERGED") ||
+    w.git?.landed === true
+  );
+}
+
 export type BranchStage = "not_started" | "working" | "in_review" | "merged";
 
 export const BRANCH_STAGES: { value: BranchStage; label: string }[] = [
@@ -193,7 +201,7 @@ export function buildBranches(
           }
         : null;
     const stage =
-      pullRequest?.state === "MERGED"
+      pullRequest?.state === "MERGED" || ws.some((w) => w.git?.landed === true)
         ? "merged"
         : pullRequest?.state === "OPEN"
           ? "in_review"

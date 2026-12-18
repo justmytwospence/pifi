@@ -14,6 +14,7 @@ import {
   provisionCheckout,
 } from "./checkout-provision.js";
 import { runChecks } from "./checks.js";
+import { inUseBy } from "./cwd-users.js";
 import type { HostDb } from "./db/index.js";
 import type { Dispatcher } from "./dispatch.js";
 import { listDir, readWorkspaceFile } from "./files.js";
@@ -611,9 +612,21 @@ export class CommandRouter {
         // A worktree removed under its sessions is reported as missing, never as a stale state.
         if (!existsSync(c.path))
           throw new PiFiError("not_found", `The worktree ${c.path} no longer exists`);
-        return { path: c.path, git: await worktreeStatus(c.path, c.base) };
+        return {
+          path: c.path,
+          git: await worktreeStatus(c.path, c.base, { landed: c.landed === true }),
+          ...(c.inUse ? { inUse: await inUseBy(c.path) } : {}),
+        };
       case "workspace.remove":
-        return workspaces.remove(c.path, c.checkoutPath, c.base, c.force, c.deleteBranch === true);
+        return workspaces.remove(
+          c.path,
+          c.checkoutPath,
+          c.base,
+          c.force,
+          c.deleteBranch === true,
+          c.checkInUse === true,
+          c.expectHead,
+        );
       case "workspace.diff":
         return diffWorkspace(c.path, c.base, c.file, c.rev ?? null);
       case "workspace.log":

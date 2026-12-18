@@ -124,6 +124,9 @@
             },
             "archiveWhenClosed": {
               "type": "boolean"
+            },
+            "removeLandedWorktrees": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false

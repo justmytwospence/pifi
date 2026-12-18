@@ -1,4 +1,5 @@
 import type { GitState } from "@pifi/protocol";
+import { inUseBy } from "./cwd-users.js";
 import type { HostDb } from "./db/index.js";
 import { createWorktree, removeWorktree, runSetup, worktreeStatus } from "./git.js";
 import type { CoordinatorLink } from "./link.js";
@@ -88,6 +89,8 @@ export class WorkspaceService {
     base: string | null,
     force: { dirty: boolean; unmerged: boolean },
     deleteBranch = false,
+    checkInUse = false,
+    expectHead?: string,
   ): Promise<{ ok: true; path: string }> {
     await removeWorktree({
       path,
@@ -96,6 +99,8 @@ export class WorkspaceService {
       force,
       hasActiveSession: this.opts.hasActiveSession,
       deleteBranch,
+      ...(checkInUse ? { inUse: (p: string) => inUseBy(p) } : {}),
+      ...(expectHead ? { expectHead } : {}),
     });
     this.opts.db.tx(() =>
       this.opts.link.emit({ type: "workspace.deleted", data: { id: path, path } }),

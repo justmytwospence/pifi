@@ -57,6 +57,11 @@ export const MEDIA_FEATURE = "media.v1";
 /** Host feature: the host answers `workspace.push` (push a worktree branch, never forced). */
 export const WORKSPACE_PUSH_FEATURE = "workspace.push.v1";
 /**
+ * Host feature: `workspace.status` answers `landed` and `inUse`, and `workspace.remove` answers
+ * `checkInUse` and `expectHead`.
+ */
+export const WORKSPACE_LANDED_FEATURE = "workspace.landed.v1";
+/**
  * Host feature: the host answers `workspace.rebase` and `workspace.restore`, and `workspace.push`
  * with a `lease`.
  */
@@ -287,7 +292,18 @@ export const HostCommand = z.discriminatedUnion("type", [
     /** `workspace.newBranch.v1`: refuse a branch that already exists instead of checking it out. */
     requireNew: z.boolean().optional(),
   }),
-  z.object({ type: z.literal("workspace.status"), path: z.string(), base: z.string().nullable() }),
+  z.object({
+    type: z.literal("workspace.status"),
+    path: z.string(),
+    base: z.string().nullable(),
+    /** `workspace.landed.v1`: also report `git.landed` (may fetch the base). */
+    landed: z.boolean().optional(),
+    /**
+     * `workspace.landed.v1`: also answer `inUse`, who other than an idle shell works in the
+     * worktree (null: nobody; a description when unknown).
+     */
+    inUse: z.boolean().optional(),
+  }),
   z.object({
     type: z.literal("workspace.push"),
     path: z.string(),
@@ -339,6 +355,16 @@ export const HostCommand = z.discriminatedUnion("type", [
     force: z.object({ dirty: z.boolean(), unmerged: z.boolean() }),
     /** Also delete the worktree's local branch (hosts before GitHub issue sync ignore it). */
     deleteBranch: z.boolean().optional(),
+    /** Refuse when a program other than an idle shell has the worktree as its working directory. */
+    checkInUse: z.boolean().optional(),
+    /**
+     * `workspace.landed.v1`: the HEAD the caller checked; refuse when the worktree's HEAD moved,
+     * and delete the branch only while it still points there.
+     */
+    expectHead: z
+      .string()
+      .regex(/^[0-9a-f]{40}$/)
+      .optional(),
   }),
   z.object({
     type: z.literal("workspace.diff"),

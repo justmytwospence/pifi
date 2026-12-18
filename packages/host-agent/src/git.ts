@@ -859,11 +859,63 @@ export async function resolveBaseRef(
   return (await refResolves(cwd, base)) ? base : null;
 }
 
+const LANDED_FETCH_INTERVAL_MS = 300_000;
+const landedFetchedAt = new Map<string, number>();
+
+/**
+ * Whether the checked-out branch has landed: it has commits of its own (a commit, cherry-pick,
+ * revert or am in its reflog, so a fresh branch or one only brought up to date does not count) and
+ * HEAD is contained in `origin/<base>`. The base is fetched at most every five minutes per
+ * repository when `opts.fetch`. `undefined` when origin's base ref is unknown; `false` on a
+ * detached HEAD, and for the base or default branch itself.
+ */
+export async function branchLanded(
+  path: string,
+  base: string | null,
+  opts: { fetch: boolean },
+): Promise<boolean | undefined> {
+  const info = await inspectCheckout(path);
+  const given = base ?? info.defaultBranch;
+  const baseName = given.startsWith("origin/") ? given.slice("origin/".length) : given;
+  const remote = `refs/remotes/origin/${baseName}`;
+  if (opts.fetch) {
+    // Worktrees of one repository share its remote refs: one fetch serves them all.
+    const key = `${info.commonDir}\0${baseName}`;
+    const last = landedFetchedAt.get(key);
+    if (last === undefined || Date.now() - last > LANDED_FETCH_INTERVAL_MS) {
+      await fetchBranch(info.root, baseName, Date.now() + 10_000);
+      landedFetchedAt.set(key, Date.now());
+    }
+  }
+  if (!(await refResolves(path, remote))) return undefined;
+  const sym = await runGit(path, ["symbolic-ref", "--quiet", "--short", "HEAD"], {
+    allowFail: true,
+  });
+  if (sym.code !== 0) return false;
+  const branch = sym.stdout.trim();
+  if (branch === baseName || branch === info.defaultBranch) return false;
+  const reflog = await runGit(path, ["reflog", "show", "--format=%gs", `refs/heads/${branch}`], {
+    allowFail: true,
+  });
+  const hasWork = reflog.stdout
+    .split("\n")
+    .some((l) => /^(commit|cherry-pick|revert|am)\b/.test(l));
+  if (!hasWork) return false;
+  const anc = await runGit(path, ["merge-base", "--is-ancestor", "HEAD", remote], {
+    allowFail: true,
+  });
+  return anc.code === 0;
+}
+
 /**
  * Dirty state, change count, upstream ahead/behind, whether HEAD has commits not in `base`, and
- * where HEAD left that base (`mergeBase`).
+ * where HEAD left that base (`mergeBase`); with `opts.landed`, whether the branch has landed.
  */
-export async function worktreeStatus(path: string, base: string | null): Promise<GitState> {
+export async function worktreeStatus(
+  path: string,
+  base: string | null,
+  opts: { landed?: boolean } = {},
+): Promise<GitState> {
   const { stdout } = await runGit(path, ["status", "--porcelain=v2", "--branch", "-z"], {
     env: { GIT_OPTIONAL_LOCKS: "0" },
   });
@@ -900,6 +952,7 @@ export async function worktreeStatus(path: string, base: string | null): Promise
     allowFail: true,
   });
   const head = rev.stdout.trim();
+  const landed = opts.landed ? await branchLanded(path, base, { fetch: true }) : undefined;
   return {
     dirty: changedFiles > 0,
     changedFiles,
@@ -908,6 +961,7 @@ export async function worktreeStatus(path: string, base: string | null): Promise
     unmerged,
     ...(rev.code === 0 && /^[0-9a-f]{40}$/.test(head) ? { head } : {}),
     ...(/^[0-9a-f]{40}$/.test(mergeBase) ? { mergeBase } : {}),
+    ...(landed !== undefined ? { landed } : {}),
   };
 }
 
@@ -1353,8 +1407,15 @@ export async function removeWorktree(opts: {
   base: string | null;
   force: { dirty: boolean; unmerged: boolean };
   hasActiveSession?: (path: string) => boolean;
+  /** Who, other than an idle shell, works in the worktree (null: nobody); refuses when set. */
+  inUse?: (path: string) => Promise<string | null>;
   /** Also delete the worktree's local branch once the worktree is gone. */
   deleteBranch?: boolean;
+  /**
+   * The HEAD the caller checked: refuse when the worktree's HEAD moved since, and delete the
+   * branch only while it still points there.
+   */
+  expectHead?: string;
 }): Promise<void> {
   let real: string;
   try {
@@ -1378,6 +1439,8 @@ export async function removeWorktree(opts: {
       "Stop the sessions in this workspace before removing it",
     );
   }
+  const who = await opts.inUse?.(real);
+  if (who) throw new PiFiError("conflict", `Workspace is in use by ${who}`);
   const base = opts.base ?? info.defaultBranch;
   const status = await worktreeStatus(real, base);
   if (status.dirty && !opts.force.dirty) {
@@ -1386,12 +1449,27 @@ export async function removeWorktree(opts: {
   if (status.unmerged && !opts.force.unmerged) {
     throw new PiFiError("workspace_unmerged", `Workspace has commits not merged into ${base}`);
   }
+  if (opts.expectHead !== undefined) {
+    const now = await runGit(real, ["rev-parse", "--verify", "--quiet", "HEAD"], {
+      allowFail: true,
+    });
+    if (now.code !== 0 || now.stdout.trim() !== opts.expectHead) {
+      throw new PiFiError("conflict", "Workspace HEAD moved");
+    }
+  }
   const args = ["worktree", "remove"];
   if (status.dirty) args.push("--force");
   args.push(real);
   await runGit(info.root, args);
   if (opts.deleteBranch && wt.branch) {
-    await runGit(info.root, ["branch", "-D", "--", wt.branch], { allowFail: true });
+    // With an expected head, a branch that moved meanwhile (from another worktree) is kept.
+    await runGit(
+      info.root,
+      opts.expectHead !== undefined
+        ? ["update-ref", "-d", `refs/heads/${wt.branch}`, opts.expectHead]
+        : ["branch", "-D", "--", wt.branch],
+      { allowFail: true },
+    );
   }
 }
 

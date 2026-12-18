@@ -216,6 +216,11 @@ export const GitState = z.object({
     .string()
     .regex(/^[0-9a-f]{40}$/)
     .optional(),
+  /**
+   * HEAD is contained in the base branch on origin and the branch has commits of its own.
+   * Absent when not asked for and from older hosts.
+   */
+  landed: z.boolean().optional(),
 });
 export type GitState = z.infer<typeof GitState>;
 

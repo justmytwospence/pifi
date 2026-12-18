@@ -16,6 +16,7 @@ import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertLocalBranchAbsent,
+  branchLanded,
   copyWorktreeIncludes,
   createWorktree,
   diffWorkspace,
@@ -819,6 +820,30 @@ describe("worktrees", () => {
     ]);
   });
 
+  it("removeWorktree refuses a worktree in use", async () => {
+    const { path } = await createWorktree(r.path, "busy", "main");
+    const err = await expectCode(
+      removeWorktree({
+        path,
+        checkoutPath: r.path,
+        base: null,
+        force: { dirty: false, unmerged: false },
+        inUse: async () => "vim (pid 5)",
+      }),
+      "conflict",
+    );
+    expect(err.message).toBe("Workspace is in use by vim (pid 5)");
+    expect(existsSync(path)).toBe(true);
+    await removeWorktree({
+      path,
+      checkoutPath: r.path,
+      base: null,
+      force: { dirty: false, unmerged: false },
+      inUse: async () => null,
+    });
+    expect(existsSync(path)).toBe(false);
+  });
+
   it("removes a clean merged worktree without force", async () => {
     const { path } = await createWorktree(r.path, "clean", "main");
     await removeWorktree({
@@ -828,6 +853,159 @@ describe("worktrees", () => {
       force: { dirty: false, unmerged: false },
     });
     expect(existsSync(path)).toBe(false);
+  });
+
+  function commitIn(cwd: string, file: string): string {
+    writeFileSync(join(cwd, file), `${file}\n`);
+    git(cwd, ["add", file]);
+    git(cwd, ["commit", "-q", "-m", `test: add ${file}`]);
+    return git(cwd, ["rev-parse", "HEAD"]).trim();
+  }
+
+  it("refuses when HEAD moved", async () => {
+    const { path } = await createWorktree(r.path, "feat/moved", "main");
+    const seen = commitIn(path, "a.txt");
+    const later = commitIn(path, "b.txt");
+    const opts = {
+      path,
+      checkoutPath: r.path,
+      base: null,
+      force: { dirty: false, unmerged: true },
+      deleteBranch: true,
+    };
+    const err = await expectCode(removeWorktree({ ...opts, expectHead: seen }), "conflict");
+    expect(err.message).toBe("Workspace HEAD moved");
+    expect(existsSync(path)).toBe(true);
+    expect(git(r.path, ["rev-parse", "refs/heads/feat/moved"]).trim()).toBe(later);
+    await removeWorktree({ ...opts, expectHead: later });
+    expect(existsSync(path)).toBe(false);
+    expect(git(r.path, ["branch", "--list", "feat/moved"]).trim()).toBe("");
+  });
+
+  it("deletes the branch only at the expected head", async () => {
+    const { path } = await createWorktree(r.path, "feat/raced", "main");
+    const seen = commitIn(path, "a.txt");
+    const main = git(r.path, ["rev-parse", "main"]).trim();
+    // A git that moves the branch while the worktree is removed, as another program could.
+    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const bin = tempDir();
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\n"${realGit}" "$@"; code=$?\nif [ "$1" = worktree ] && [ "$2" = remove ]; then "${realGit}" update-ref refs/heads/feat/raced ${main}; fi\nexit $code\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    try {
+      await removeWorktree({
+        path,
+        checkoutPath: r.path,
+        base: null,
+        force: { dirty: false, unmerged: true },
+        deleteBranch: true,
+        expectHead: seen,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(existsSync(path)).toBe(false);
+    expect(git(r.path, ["rev-parse", "refs/heads/feat/raced"]).trim()).toBe(main);
+  });
+});
+
+describe("branchLanded", () => {
+  let r: TempRepo;
+  let remote: string;
+  beforeEach(() => {
+    r = repo();
+    remote = tempDir();
+    git(remote, ["init", "-q", "--bare", "-b", "main"]);
+    git(r.path, ["remote", "add", "origin", remote]);
+    git(r.path, ["push", "-q", "origin", "main"]);
+  });
+
+  function commit(cwd: string, file: string): void {
+    writeFileSync(join(cwd, file), `${file}\n`);
+    git(cwd, ["add", file]);
+    git(cwd, ["commit", "-q", "-m", `test: add ${file}`]);
+  }
+
+  /** Push a commit to origin's main from a second clone, so r's tracking ref does not move. */
+  function advanceRemoteElsewhere(file: string): void {
+    const other = join(tempDir(), "other");
+    git(tempDir(), ["clone", "-q", remote, other]);
+    git(other, ["config", "user.email", "t@example.com"]);
+    git(other, ["config", "user.name", "T"]);
+    commit(other, file);
+    git(other, ["push", "-q", "origin", "main"]);
+  }
+
+  it("branchLanded: a branch with commits contained in origin's base is landed", async () => {
+    const { path } = await createWorktree(r.path, "feat/l", "main");
+    commit(path, "l.txt");
+    expect(await branchLanded(path, null, { fetch: false })).toBe(false);
+    git(path, ["push", "-q", "origin", "feat/l:main"]);
+    expect(await branchLanded(path, null, { fetch: false })).toBe(true);
+  });
+
+  it("a base given as origin/<base> is the same base", async () => {
+    const { path } = await createWorktree(r.path, "feat/o", "main");
+    commit(path, "o.txt");
+    git(path, ["push", "-q", "origin", "feat/o:main"]);
+    expect(await branchLanded(path, "origin/main", { fetch: false })).toBe(true);
+  });
+
+  it("the default branch is never landed", async () => {
+    commit(r.path, "d.txt");
+    git(r.path, ["push", "-q", "origin", "main"]);
+    expect(await branchLanded(r.path, null, { fetch: false })).toBe(false);
+  });
+
+  it("the base branch is never landed", async () => {
+    const { path } = await createWorktree(r.path, "release", "main");
+    commit(path, "r.txt");
+    git(path, ["push", "-q", "origin", "release"]);
+    expect(await branchLanded(path, "release", { fetch: false })).toBe(false);
+    expect(await branchLanded(path, "origin/release", { fetch: false })).toBe(false);
+  });
+
+  it("a fresh branch with no commits of its own is not landed", async () => {
+    const { path } = await createWorktree(r.path, "feat/fresh", "main");
+    expect(await branchLanded(path, null, { fetch: false })).toBe(false);
+  });
+
+  it("a branch only brought up to date is not landed", async () => {
+    const { path } = await createWorktree(r.path, "feat/utd", "main");
+    advanceRemoteElsewhere("up.txt");
+    git(path, ["fetch", "-q", "origin"]);
+    git(path, ["merge", "-q", "--ff-only", "origin/main"]);
+    expect(await branchLanded(path, null, { fetch: false })).toBe(false);
+  });
+
+  it("no remote base ref gives undefined", async () => {
+    const local = repo();
+    expect(await branchLanded(local.path, null, { fetch: true })).toBeUndefined();
+  });
+
+  it("the base is fetched at most every five minutes", async () => {
+    const { path } = await createWorktree(r.path, "feat/f", "main");
+    const other = await createWorktree(r.path, "feat/g", "main");
+    const tip = () => git(r.path, ["rev-parse", "refs/remotes/origin/main"]).trim();
+    const first = tip();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      await branchLanded(path, null, { fetch: true });
+      advanceRemoteElsewhere("one.txt");
+      await branchLanded(path, null, { fetch: true });
+      expect(tip()).toBe(first);
+      // Per repository: another worktree of it shares the fetch.
+      await branchLanded(other.path, "origin/main", { fetch: true });
+      expect(tip()).toBe(first);
+      vi.setSystemTime(Date.now() + 301_000);
+      await branchLanded(path, null, { fetch: true });
+      expect(tip()).not.toBe(first);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
