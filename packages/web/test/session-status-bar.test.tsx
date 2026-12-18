@@ -58,7 +58,7 @@ describe("Pi refresh notice", () => {
     const { rerender } = render(view(context(stale({ connectorUpdatePending: true }))));
     expect(screen.queryByTestId("pi-outdated")).toBeNull();
     expect(screen.getByTestId("policies-not-enforced")).toBeTruthy();
-    rerender(view(context(stale({ connectorUpdatePending: true, external: { client: null } }))));
+    rerender(view(context(stale({ connectorUpdatePending: true, launch: "terminal" }))));
     expect(screen.queryByTestId("pi-outdated")).toBeNull();
     expect(screen.queryByTestId("policies-not-enforced")).toBeNull();
     rerender(view(context(stale({ connectorUpdatePending: false }))));
@@ -138,15 +138,15 @@ describe("Pi refresh notice", () => {
     }
   });
 
-  it("does not show a policy warning for an enrolled session", () => {
-    const external = { client: null };
-    const { rerender } = render(view(context(stale({ external, connectorStale: false }))));
+  it("does not show a policy warning for a session started with pifi run", () => {
+    const launch = "terminal" as const;
+    const { rerender } = render(view(context(stale({ launch, connectorStale: false }))));
     expect(screen.queryByTestId("policies-not-enforced")).toBeNull();
     rerender(
       view(
         context(
           stale({
-            external,
+            launch,
             connectorStale: false,
             bridge: { policyState: "unsupported" } as Session["bridge"],
           }),
@@ -154,7 +154,7 @@ describe("Pi refresh notice", () => {
       ),
     );
     expect(screen.queryByTestId("policies-not-enforced")).toBeNull();
-    rerender(view(context(stale({ external, piRefresh: "reload" }))));
+    rerender(view(context(stale({ launch, piRefresh: "reload" }))));
     expect(screen.getByTestId("pi-outdated")).toBeTruthy();
   });
 

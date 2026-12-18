@@ -1012,11 +1012,9 @@ export interface PiNotice {
 /** The note above the status line about this live Pi (older PiFi, policies off), or null. */
 export function piNotice(s: Session): PiNotice | null {
   if (!isLiveRuntime(s.runtime)) return null;
-  // An enrolled Pi is never restarted by PiFi, only reloaded; one started with `pifi run`
-  // restarts as it was launched.
+  // One started with `pifi run` restarts as it was launched.
   const userStarted = localPermissions(s);
-  const given = s.piRefresh ?? (s.external ? "manual" : s.terminal ? "reload" : "restart");
-  const refresh = s.external && given === "restart" ? "manual" : given;
+  const refresh = s.piRefresh ?? (s.terminal ? "reload" : "restart");
   const state = s.bridge?.policyState;
   const off = state === undefined || state === "unsupported";
   const action = refresh === "manual" ? null : refresh;

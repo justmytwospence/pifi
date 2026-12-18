@@ -9,25 +9,26 @@ describe("tree navigation eligibility", () => {
     capabilities: { terminal: true, treeNavigation: true, sessionControls: true },
   } as Host;
   const held = { terminal: true, readOnly: false } as Session;
-  const enrolled = {
-    terminal: false,
-    external: { client: null },
-    treeNavigation: true,
-    readOnly: false,
-  } as Session;
+  const launched = { ...held, launch: "terminal" } as Session;
 
-  it("allows held and capable enrolled sessions without enabling terminal relay", () => {
+  it("allows held sessions, including ones started with pifi run", () => {
     expect(canNavigate(held, host)).toBe(true);
-    expect(canNavigate(enrolled, host)).toBe(true);
-    expect(canUseTerminal(enrolled, host)).toBe(false);
+    expect(canNavigate(launched, host)).toBe(true);
+    expect(canUseTerminal(launched, host)).toBe(true);
   });
 
-  it("rejects old enrolled, RPC, read-only and unsupported hosts", () => {
-    expect(canNavigate({ ...enrolled, treeNavigation: undefined }, host)).toBe(false);
-    expect(canNavigate({ ...enrolled, external: null }, host)).toBe(false);
-    expect(canNavigate({ ...enrolled, readOnly: true }, host)).toBe(false);
-    expect(canNavigate(enrolled, undefined)).toBe(false);
-    expect(canNavigate(enrolled, { capabilities: { treeNavigation: true } })).toBe(false);
-    expect(canNavigate(enrolled, { capabilities: { sessionControls: true } })).toBe(false);
+  it("rejects RPC (and an older row's enrolled), read-only and unsupported hosts", () => {
+    const enrolled = {
+      terminal: false,
+      external: { client: null },
+      treeNavigation: true,
+      readOnly: false,
+    } as Session;
+    expect(canNavigate(enrolled, host)).toBe(false);
+    expect(canNavigate({ ...held, terminal: false }, host)).toBe(false);
+    expect(canNavigate({ ...held, readOnly: true }, host)).toBe(false);
+    expect(canNavigate(held, undefined)).toBe(false);
+    expect(canNavigate(held, { capabilities: { treeNavigation: true } })).toBe(false);
+    expect(canNavigate(held, { capabilities: { sessionControls: true } })).toBe(false);
   });
 });

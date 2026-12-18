@@ -4,7 +4,7 @@ import { useFilter } from "../../prefs";
 
 /**
  * Where a session is, as a filter: a terminal client (herdr, tmux, zellij, rex) a live session
- * runs or is viewed in now (`hostId`: the host the client runs on, for its label), or a host.
+ * is viewed in now (`hostId`: the host the client runs on, for its label), or a host.
  */
 export type Where = { kind: "client"; id: string; hostId?: string } | { kind: "host"; id: string };
 
@@ -73,8 +73,7 @@ function hostForMachine(hosts: HostNames, machine: string | null): string | unde
   return Object.entries(hosts).find(([, h]) => !h.revokedAt && h.name.toLowerCase() === m)?.[0];
 }
 
-type WhereSession = Pick<Session, "hostId" | "external"> &
-  Partial<Pick<Session, "viewers" | "connectivity">>;
+type WhereSession = Pick<Session, "hostId"> & Partial<Pick<Session, "viewers" | "connectivity">>;
 
 /** The clients viewing a live session now (`clientId` of its viewers), first the ones a person opened. */
 function viewerClients(
@@ -90,10 +89,7 @@ function viewerClients(
   return [...out.values()];
 }
 
-/**
- * Available hosts, and the clients nonarchived live sessions on those hosts run in (a Pi started
- * by hand) or are viewed in.
- */
+/** Available hosts, and the clients nonarchived live sessions on those hosts are viewed in. */
 export function runLocationOptions(
   hosts: HostNames,
   sessions: Record<string, Session>,
@@ -113,13 +109,7 @@ export function runLocationOptions(
       !!hosts[s.hostId] &&
       !hosts[s.hostId]?.revokedAt,
   );
-  for (const s of usable) {
-    const client = s.external?.client;
-    if (!client) continue;
-    const where: Where = { kind: "client", id: client, hostId: s.hostId };
-    clients.set(JSON.stringify([s.hostId, client]), { where, label: whereLabel(where, hosts) });
-  }
-  const named = new Set([...clients.values()].map((o) => o.where.id));
+  const named = new Set<string>();
   for (const s of usable) {
     for (const v of viewerClients(s)) {
       if (named.has(v.clientId)) continue;
@@ -140,10 +130,7 @@ export function runLocationOptions(
   return { hosts: hostOptions.sort(compare), clients: [...clients.values()].sort(compare) };
 }
 
-/**
- * Is the session there? A client holds the live Pi started by hand in it (on its host) and the
- * live sessions it views now.
- */
+/** Is the session there? A client holds the live sessions it views now (a `pifi run` pane too). */
 export function sessionIsWhere(
   w: Where | null | undefined,
   s: WhereSession & Pick<Session, "runtime">,
@@ -151,7 +138,6 @@ export function sessionIsWhere(
   if (!w) return true;
   if (w.kind === "host") return s.hostId === w.id;
   if (!isLiveRuntime(s.runtime)) return false;
-  if (s.external?.client === w.id && (!w.hostId || s.hostId === w.hostId)) return true;
   return viewerClients(s).some((v) => v.clientId === w.id);
 }
 
@@ -162,10 +148,8 @@ export interface RowWhere {
 }
 
 /**
- * Current terminal evidence: the client a hand-started Pi runs in, else a client viewing the
- * session (on the PiFi host named like the viewer's machine, when `hosts` has one), else the
- * host when there are several (`multiHost`). Remembered terminal location is not current and
- * belongs in Details.
+ * Current terminal evidence: a client viewing the session (on the PiFi host named like the
+ * viewer's machine, when `hosts` has one), else the host when there are several (`multiHost`).
  */
 export function sessionWhereToken(
   s: WhereSession & Pick<Session, "runtime">,
@@ -173,11 +157,6 @@ export function sessionWhereToken(
   multiHost: boolean,
   hosts: HostNames = {},
 ): RowWhere | null {
-  if (s.external && isLiveRuntime(s.runtime)) {
-    const client = s.external.client;
-    if (client) return { kind: "terminal", label: clientLabel(client, hostName) };
-    return { kind: "terminal", label: multiHost ? `Terminal on ${hostName}` : "Terminal" };
-  }
   const viewed = viewerClients(s)[0];
   if (viewed) {
     const hostId = hostForMachine(hosts, viewed.machine);
@@ -209,23 +188,4 @@ export function shownIn(
     } else out.add(`A terminal on ${v.machine}`);
   }
   return [...out];
-}
-
-/**
- * Details' "Runs in" line for a Pi started by hand: the terminal it runs in now, or the one it
- * last ran in after it stopped (until PiFi starts it). Null for a session PiFi holds.
- */
-export function runsIn(
-  s: WhereSession & Partial<Pick<Session, "place" | "runtime">>,
-  hostName: string,
-): string | null {
-  if (s.external) {
-    return s.external.client
-      ? `${clientLabel(s.external.client, hostName)} (your terminal)`
-      : `Your terminal on ${hostName}`;
-  }
-  if (s.place && s.runtime !== undefined && !isLiveRuntime(s.runtime)) {
-    return `Last run by hand in ${clientLabel(s.place.terminalId, hostName)}`;
-  }
-  return null;
 }

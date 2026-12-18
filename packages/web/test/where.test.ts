@@ -5,7 +5,6 @@ import {
   effectiveWhere,
   liveHostIds,
   runLocationOptions,
-  runsIn,
   sameWhere,
   sessionIsWhere,
   sessionWhereToken,
@@ -13,6 +12,16 @@ import {
   whereLabel,
 } from "../src/features/scopes/where";
 import { session } from "./fixtures";
+
+const viewer = (clientId: string | null, machine: string | null, auto = false) => ({
+  id: "v",
+  clientId,
+  paneId: null,
+  machine,
+  auto,
+  leader: false,
+  passive: false,
+});
 
 describe("where", () => {
   it("labels clients through the host's PiFi name, and hosts", () => {
@@ -30,20 +39,24 @@ describe("where", () => {
   });
 
   it("matches by client or host", () => {
-    const s = { hostId: "h1", external: { client: "herdr:a@m" }, runtime: "idle" as const };
+    const s = {
+      hostId: "h1",
+      runtime: "idle" as const,
+      connectivity: "connected" as const,
+      viewers: [viewer("herdr:a@m", "m")],
+    };
     expect(sessionIsWhere(null, s)).toBe(true);
     expect(sessionIsWhere({ kind: "client", id: "herdr:a@m" }, s)).toBe(true);
     expect(sessionIsWhere({ kind: "client", id: "herdr:b@m" }, s)).toBe(false);
     expect(sessionIsWhere({ kind: "host", id: "h1" }, s)).toBe(true);
     expect(sessionIsWhere({ kind: "host", id: "h2" }, s)).toBe(false);
-    expect(sessionIsWhere({ kind: "client", id: "herdr:a@m" }, { ...s, external: null })).toBe(
-      false,
-    );
-    expect(sessionIsWhere({ kind: "client", id: "herdr:a@m", hostId: "h2" }, s)).toBe(false);
-    expect(sessionIsWhere({ kind: "client", id: "herdr:a@m", hostId: "h1" }, s)).toBe(true);
+    expect(sessionIsWhere({ kind: "client", id: "herdr:a@m" }, { ...s, viewers: [] })).toBe(false);
     expect(sessionIsWhere({ kind: "client", id: "herdr:a@m" }, { ...s, runtime: "stopped" })).toBe(
       false,
     );
+    // An older row's hand-run place is not where the session is.
+    const old = { ...s, viewers: [], external: { client: "herdr:a@m" } };
+    expect(sessionIsWhere({ kind: "client", id: "herdr:a@m" }, old)).toBe(false);
   });
 
   it("offers distinct current clients only on non-revoked known hosts", () => {
@@ -52,21 +65,26 @@ describe("where", () => {
       h2: { name: "Alpha" },
       old: { name: "Old", revokedAt: "x" },
     };
-    const make = (id: string, hostId: string, extra = {}) =>
-      session(id, { hostId, external: { client: "client" }, ...extra });
+    const make = (id: string, hostId: string, clientId: string | null, extra = {}) =>
+      session(id, {
+        hostId,
+        connectivity: "connected",
+        viewers: [viewer(clientId, clientId?.split("@")[1] ?? "zulu")],
+        ...extra,
+      });
     const sessions = {
-      a: make("a", "h1"),
-      duplicate: make("duplicate", "h1"),
-      b: make("b", "h2"),
-      old: make("old", "old"),
-      unknown: make("unknown", "missing"),
-      stopped: make("stopped", "h1", { runtime: "stopped", external: { client: "stale" } }),
-      archived: make("archived", "h1", {
-        archivedAt: "2025-01-01",
-        external: { client: "archived" },
+      a: make("a", "h1", "herdr:a@zulu"),
+      duplicate: make("duplicate", "h1", "herdr:a@zulu"),
+      b: make("b", "h2", "tmux:b@alpha"),
+      old: make("old", "old", "herdr:old@zulu"),
+      unknown: make("unknown", "missing", "herdr:unknown@zulu"),
+      stopped: make("stopped", "h1", "herdr:stale@zulu", { runtime: "stopped" }),
+      archived: make("archived", "h1", "herdr:archived@zulu", { archivedAt: "2025-01-01" }),
+      // An older row's hand-run place is no client to filter by.
+      remembered: make("remembered", "h1", null, {
+        place: { terminalId: "herdr:remembered@zulu", pane: null },
+        external: { client: "herdr:remembered@zulu" },
       }),
-      remembered: make("remembered", "h1", { external: null, place: { terminalId: "remembered" } }),
-      unnamed: make("unnamed", "h1", { external: { client: null } }),
     };
     expect(runLocationOptions(hosts, sessions)).toEqual({
       hosts: [
@@ -74,8 +92,8 @@ describe("where", () => {
         { where: { kind: "host", id: "h1" }, label: "Zulu" },
       ],
       clients: [
-        { where: { kind: "client", id: "client", hostId: "h2" }, label: "client on Alpha" },
-        { where: { kind: "client", id: "client", hostId: "h1" }, label: "client on Zulu" },
+        { where: { kind: "client", id: "herdr:a@zulu", hostId: "h1" }, label: "herdr a on Zulu" },
+        { where: { kind: "client", id: "tmux:b@alpha", hostId: "h2" }, label: "tmux b on Alpha" },
       ],
     });
     expect(runLocationOptions({}, sessions)).toEqual({ hosts: [], clients: [] });
@@ -115,25 +133,13 @@ describe("where", () => {
     expect(sameWhere(null, { kind: "host", id: "a" })).toBe(false);
   });
 
-  it("gives a row the terminal of a hand-started Pi, else the host when there are several", () => {
-    const ext = {
-      hostId: "h1",
-      external: { client: "herdr:default@mac-pro" },
-      runtime: "idle",
-    } as const;
-    expect(sessionWhereToken(ext, "Mac", false)).toEqual({
-      kind: "terminal",
-      label: "herdr default on Mac",
-    });
-    expect(sessionWhereToken({ ...ext, runtime: "stopped" }, "Mac", false)).toBeNull();
-    const gone = { hostId: "h1", external: { client: null }, runtime: "idle" } as const;
-    expect(sessionWhereToken(gone, "Mac", false)).toEqual({ kind: "terminal", label: "Terminal" });
-    expect(sessionWhereToken(gone, "Mac", true)).toEqual({
-      kind: "terminal",
-      label: "Terminal on Mac",
-    });
-    const held = { hostId: "h1", external: null, runtime: "idle" } as const;
+  it("gives a row the host when there are several and no client views it", () => {
+    const held = { hostId: "h1", runtime: "idle" } as const;
     expect(sessionWhereToken(held, "Mac", false)).toBeNull();
+    // An older row's enrolment names no terminal.
+    expect(
+      sessionWhereToken({ ...held, external: { client: "herdr:default@mac-pro" } }, "Mac", false),
+    ).toBeNull();
     expect(sessionWhereToken(held, "Mac", true)).toEqual({ kind: "host", label: "Mac" });
   });
 
@@ -173,19 +179,9 @@ describe("where", () => {
   });
 
   it("a session viewed in a client is found by that client", () => {
-    const viewer = (clientId: string | null, machine: string | null, auto = false) => ({
-      id: "v",
-      clientId,
-      paneId: null,
-      machine,
-      auto,
-      leader: false,
-      passive: false,
-    });
     const hosts = { h1: { name: "NUC" }, h2: { name: "mac-pro" } };
     const viewed = session("viewed", {
       hostId: "h1",
-      external: null,
       connectivity: "connected",
       viewers: [viewer("herdr:default@mac-pro", "mac-pro"), viewer(null, "mac-pro")],
     });
@@ -211,20 +207,5 @@ describe("where", () => {
       ],
     };
     expect(sessionWhereToken(both, "NUC", false, hosts)?.label).toBe("herdr a on mac-pro");
-    // A client a hand-started Pi runs in is listed once, on its host.
-    const ext = session("ext", { hostId: "h2", external: { client: "herdr:default@mac-pro" } });
-    expect(runLocationOptions(hosts, { viewed, ext }).clients).toEqual([
-      { where, label: "herdr default on mac-pro" },
-    ]);
-  });
-
-  it("says in Details where a hand-started Pi runs, with the same label", () => {
-    expect(runsIn({ hostId: "h1", external: { client: "herdr:default@mac-pro" } }, "Mac")).toBe(
-      "herdr default on Mac (your terminal)",
-    );
-    expect(runsIn({ hostId: "h1", external: { client: null } }, "Mac")).toBe(
-      "Your terminal on Mac",
-    );
-    expect(runsIn({ hostId: "h1", external: null }, "Mac")).toBeNull();
   });
 });

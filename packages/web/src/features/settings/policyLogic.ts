@@ -32,7 +32,7 @@ export function testablePhases(session: Session): PolicyPhase[] {
 }
 
 export function protectionLabel(
-  session: Pick<Session, "bridge" | "external" | "launch"> & Partial<Pick<Session, "runtime">>,
+  session: Pick<Session, "bridge" | "launch"> & Partial<Pick<Session, "runtime">>,
 ): string {
   if (localPermissions(session)) return "Tool permissions are local. PiFi checks agent requests.";
   // Its Pi is not running (stopped, asleep): there is nothing to enforce until it starts.

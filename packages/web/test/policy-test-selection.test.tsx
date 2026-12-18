@@ -36,11 +36,11 @@ const managed: Session = {
     policyPhases: ["tool_call", "request"],
   },
 } as Session;
-const external: Session = {
+const launched: Session = {
   ...managed,
-  id: "external",
+  id: "launched",
   title: "My terminal",
-  external: { client: null },
+  launch: "terminal",
   bridge: { ...managed.bridge!, policyState: "unsupported", policyPhases: [] },
 };
 
@@ -50,7 +50,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("switches to a clean request sample and disables testing when the enrolled binding is lost", async () => {
+it("switches to a clean request sample and disables testing when the local binding is lost", async () => {
   const testSample = vi.mocked(policiesApi.test).mockResolvedValue({
     verdict: "ASK",
     reason: "Request result",
@@ -58,7 +58,7 @@ it("switches to a clean request sample and disables testing when the enrolled bi
     proposedStateUpdates: {},
     enforcement: { phases: ["request"], modelRequest: false, explanation: "Policy test" },
   });
-  useSyncStore.setState({ sessions: { managed, external } });
+  useSyncStore.setState({ sessions: { managed, launched } });
   await act(async () => {
     render(
       <MemoryRouter>
@@ -74,20 +74,20 @@ it("switches to a clean request sample and disables testing when the enrolled bi
   fireEvent.change(screen.getByRole("textbox", { name: "Command" }), {
     target: { value: "echo must-not-carry-over" },
   });
-  fireEvent.change(session, { target: { value: external.id } });
+  fireEvent.change(session, { target: { value: launched.id } });
   expect(phase.value).toBe("request");
   expect(phase.querySelector<HTMLOptionElement>('option[value="tool_call"]')?.disabled).toBe(true);
   expect(screen.queryByRole("textbox", { name: "Command" })).toBeNull();
   fireEvent.click(test);
   await waitFor(() => expect(screen.getByText(/Request result/)).toBeTruthy());
   expect(testSample).toHaveBeenCalledExactlyOnceWith({
-    sessionId: external.id,
+    sessionId: launched.id,
     phase: "request",
     tool: null,
     request: { method: "task.create", args: {} },
   });
   act(() =>
-    useSyncStore.setState({ sessions: { managed, external: { ...external, bridge: undefined } } }),
+    useSyncStore.setState({ sessions: { managed, launched: { ...launched, bridge: undefined } } }),
   );
   expect(test.disabled).toBe(true);
   expect(screen.queryByText(/Request result/)).toBeNull();

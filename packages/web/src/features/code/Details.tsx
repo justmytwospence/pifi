@@ -45,7 +45,7 @@ import { RunOrigin } from "../automations/RunOrigin";
 import { IssuePreview } from "../discovery/IssuePreview";
 import type { IssueLocator } from "../discovery/model";
 import { HostActivityButton } from "../host-activity/HostActivity";
-import { runsIn, shownIn } from "../scopes/where";
+import { shownIn } from "../scopes/where";
 import { protectionLabel } from "../settings/policyLogic";
 import { getSessionIssueWork } from "../workboard/api";
 import { AdapterDiagnostics } from "./AdapterDiagnostics";
@@ -499,7 +499,6 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
   const place = useSessionPlace(session);
   const note = scopeNote(place, session);
   const fullPath = workspace?.path ?? session.cwd;
-  const runs = runsIn(session, ctx.hostName);
   const hostsMap = useSyncStore((s) => s.hosts);
   const shown = shownIn(session, hostsMap);
   return (
@@ -582,11 +581,6 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
           </>
         )}
       </PropRow>
-      {runs && (
-        <PropRow compact icon={SquareTerminal} label="Runs in">
-          {runs}
-        </PropRow>
-      )}
       {shown.length > 0 && (
         <PropRow compact icon={SquareTerminal} label="Viewed in">
           {shown.join(", ")}

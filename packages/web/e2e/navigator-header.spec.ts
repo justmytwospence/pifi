@@ -21,14 +21,27 @@ async function rewriteSync(
   });
 }
 
+/** A terminal view of `client` on `machine`, as the host reports one in `Session.viewers`. */
+function viewer(client: string, machine: string) {
+  return {
+    id: `v_${client}`,
+    clientId: client,
+    paneId: null,
+    machine,
+    auto: false,
+    leader: true,
+    passive: false,
+  };
+}
+
 /**
- * Pretend Pi of session `id` runs in a herdr session the user started by hand: the browser test
- * stack has no hand-started Pi, so the client socket marks the session as one.
+ * Pretend session `id` is viewed in a pane of `client` on `machine` (`pifi tui` or `pifi run`
+ * there): the browser test stack has no terminal client, so the client socket adds the view.
  */
-async function startedByHand(page: Page, id: string, client: string) {
+async function viewedIn(page: Page, id: string, client: string, machine: string) {
   await rewriteSync(page, (_key, value) =>
     value && typeof value === "object" && value.id === id && "runtime" in value
-      ? { ...value, external: { client } }
+      ? { ...value, viewers: [viewer(client, machine)] }
       : value,
   );
 }
@@ -264,7 +277,7 @@ test.describe("Sessions navigator header", () => {
 
   test("run location filters independently of grouping", async ({ page, state }, info) => {
     const phone = viewportOf(info) === "mobile";
-    await startedByHand(page, state.sessions.long, "herdr:default@mac-pro");
+    await viewedIn(page, state.sessions.long, "herdr:default@mac-pro", state.hostName);
     await densityPrefs(page, { density: "comfortable", densityFit: false });
     await page.goto("/code");
     const nav = page.getByTestId("navigator");
@@ -316,7 +329,7 @@ test.describe("Sessions navigator header", () => {
       name: `A rather long view name ${uid(info)}`,
       mode: "all",
     });
-    await startedByHand(page, state.sessions.long, "herdr:a-long-terminal-name@mac-pro");
+    await viewedIn(page, state.sessions.long, "herdr:a-long-terminal-name@mac-pro", state.hostName);
     await page.goto("/code");
     const nav = page.getByTestId("navigator");
     await expect(nav.getByTestId("session-row").first()).toBeVisible();
@@ -364,7 +377,7 @@ test.describe("Sessions navigator header", () => {
         ? {
             ...value,
             runtime: "running",
-            external: { client: "herdr:fixture@mac-pro" },
+            viewers: [viewer("herdr:fixture@mac-pro", "mac-pro")],
           }
         : value,
     );

@@ -500,7 +500,21 @@ describe("session navigator", () => {
     const data = {
       ...input,
       sessions: {
-        live: session("live", { runtime: "running", external: { client: "term:main@mac" } }),
+        live: session("live", {
+          runtime: "running",
+          viewers: [
+            {
+              id: "v0",
+              clientId: "term:main@mac",
+              paneId: null,
+              machine: "mac",
+              auto: false,
+              leader: true,
+              passive: false,
+            },
+          ],
+        }),
+        // An older row's enrolment names no terminal.
         stopped: session("stopped", { runtime: "stopped", external: { client: "term:old@mac" } }),
         viewed: session("viewed", {
           runtime: "idle",
@@ -526,7 +540,7 @@ describe("session navigator", () => {
     });
     expect(hostRows.find((row) => row.session.id === "live")?.where).toEqual({
       kind: "terminal",
-      label: "term main on Host hst_1",
+      label: "term main on mac",
     });
     expect(hostRows.find((row) => row.session.id === "stopped")?.where?.kind).toBe("host");
     const projectRows = rows(buildSessionList(data, { ...base, groupBy: "project" }));
@@ -1259,7 +1273,7 @@ describe("piNotice", () => {
       expect(
         n({
           runtime,
-          external: { client: null },
+          launch: "terminal",
           connectorStale: true,
           connectorUpdatePending: true,
         }),
@@ -1276,25 +1290,22 @@ describe("piNotice", () => {
   });
 
   it("never blames policies in a Pi the user started on its PiFi version", () => {
-    const external = { client: null };
-    expect(n({ external, connectorStale: true, piRefresh: "reload" })).toMatchObject({
+    const launch = "terminal" as const;
+    expect(n({ launch, connectorStale: true, piRefresh: "reload" })).toMatchObject({
       kind: "outdated",
       text: "This Pi runs an older PiFi version",
       action: "reload",
     });
-    expect(n({ external, connectorStale: true, piRefresh: "manual" })).toMatchObject({
+    // An older host's answer for a Pi it cannot restart.
+    expect(n({ launch, connectorStale: true, piRefresh: "manual" })).toMatchObject({
       text: "This Pi runs an older PiFi version. Restart it in its terminal.",
       action: null,
     });
-    expect(n({ external })).toBeNull();
-    expect(n({ external, bridge: bridge("unsupported"), piRefresh: "reload" })).toBeNull();
+    expect(n({ launch })).toBeNull();
+    expect(n({ launch, bridge: bridge("unsupported"), piRefresh: "reload" })).toBeNull();
   });
 
-  it("never offers to restart a Pi the user started", () => {
-    expect(n({ external: { client: null }, connectorStale: true })).toMatchObject({
-      text: "This Pi runs an older PiFi version. Restart it in its terminal.",
-      action: null,
-    });
+  it("restarts a Pi started with pifi run as it was launched", () => {
     // Started with `pifi run`: reloaded when its host can, else PiFi restarts it as it was launched.
     const launch = "terminal" as const;
     expect(n({ launch, terminal: true, connectorStale: true, piRefresh: "reload" })).toMatchObject({

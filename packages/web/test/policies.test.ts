@@ -20,7 +20,7 @@ describe("policy surfaces", () => {
       connectivity: "connected",
       readOnly: false,
       archivedAt: null,
-      external: { client: null },
+      launch: "terminal",
       bridge: {
         agentTools: true,
         nativeSessionId: "native",
@@ -29,9 +29,8 @@ describe("policy surfaces", () => {
         policyPhases: [],
       },
     } as Session;
+    // A Pi started with `pifi run` keeps local tool permissions.
     expect(testablePhases(session)).toEqual(["request"]);
-    // A Pi started with `pifi run` keeps local tool permissions too.
-    expect(testablePhases({ ...session, external: null, launch: "terminal" })).toEqual(["request"]);
     expect(testablePhases({ ...session, connectivity: "reconnecting" })).toEqual([]);
     expect(
       testablePhases({ ...session, bridge: { ...session.bridge!, agentTools: false } }),
@@ -39,7 +38,7 @@ describe("policy surfaces", () => {
     expect(
       testablePhases({
         ...session,
-        external: null,
+        launch: null,
         bridge: {
           ...session.bridge!,
           policyState: "active",
@@ -130,9 +129,7 @@ describe("policy surfaces", () => {
     ).toBe(false);
     expect(verdictLabel("ASK")).toBe("Ask");
     expect(protectionLabel({})).toContain("Not enforced");
-    expect(protectionLabel({ external: { client: null } })).toBe(
-      "Tool permissions are local. PiFi checks agent requests.",
-    );
+    expect(protectionLabel({ external: { client: null } } as never)).toContain("Not enforced");
     expect(protectionLabel({ launch: "terminal" })).toBe(
       "Tool permissions are local. PiFi checks agent requests.",
     );
