@@ -45,6 +45,7 @@ export {
   PI_RPC_CAPABILITIES,
   type PiDetection,
   SUPPORTED_RANGE,
+  supportsPolicies,
 } from "./capabilities.js";
 export { childEnv, HOST_ONLY_ENV } from "./host-env.js";
 export {

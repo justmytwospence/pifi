@@ -39,7 +39,9 @@ export const PROTOCOL_VERSION = 1;
 export const WEB_API_LEVEL = 27;
 /** Oldest web app API level the coordinator still serves. Raise it when the coordinator drops or changes what older web apps use. */
 export const MIN_WEB_API_LEVEL = 2;
-export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.10.0";
+export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.11.0";
+/** Pi versions whose extension API carries the policy bridge (a subrange of the supported range). */
+export const PI_POLICY_RANGE = ">=1.5.0 <1.11.0";
 export const DEFAULT_PORT = 7400;
 export const MARKERS = {
   done: "PIFI: DONE",

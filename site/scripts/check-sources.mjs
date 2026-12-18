@@ -53,6 +53,17 @@ for (const file of prose) {
         );
     });
 }
+// The policy range is declared once (PI_POLICY_RANGE); the supervisor must not hard-code a version pattern.
+const supervisor = readFileSync(
+  join(REPO_ROOT, "packages", "host-agent", "src", "supervisor.ts"),
+  "utf8",
+);
+supervisor.split("\n").forEach((line, i) => {
+  if (/1\\\.\[5-9\]/.test(line))
+    stale.push(
+      `packages/host-agent/src/supervisor.ts:${i + 1}: hard-coded Pi version pattern; use supportsPolicies (PI_POLICY_RANGE)`,
+    );
+});
 if (stale.length) {
   for (const s of stale) console.error(s);
   process.exit(1);

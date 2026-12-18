@@ -37,6 +37,7 @@ import {
   type SettledInfo,
   sessionMarkerPath,
   socketDirs,
+  supportsPolicies,
   sweepHolders,
   treeRows,
   type UiResolved,
@@ -65,6 +66,7 @@ import {
   type NativeHandle,
   newId,
   type Panel,
+  PI_POLICY_RANGE,
   PiFiError,
   PolicyEvaluateRequest,
   type Profile,
@@ -156,7 +158,7 @@ export const SESSION_LIVE_CONFLICT = "Session already live on this host";
 
 /** Potential A.1 support; actual protection still requires a live configure receipt. */
 export function supportsAgentBridge(version: string | null | undefined): boolean {
-  return typeof version === "string" && /^1\.[5-9]\.\d+$/.test(version);
+  return supportsPolicies(version);
 }
 
 /** What a session the previous agent lost becomes: mid-turn work is interrupted, idle is stopped. */
@@ -1442,7 +1444,7 @@ export class SessionSupervisor {
     )
       throw new PiFiError(
         "unsupported_capability",
-        "Required policies need Pi >=1.5.0 <1.10.0 and a negotiated policy broker",
+        `Required policies need Pi ${PI_POLICY_RANGE} and a negotiated policy broker`,
       );
   }
 

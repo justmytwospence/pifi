@@ -1,9 +1,19 @@
 import { execFile } from "node:child_process";
-import { PI_SUPPORTED_RANGE, PiFiError, type RuntimeCapabilities } from "@pifi/protocol";
+import {
+  PI_POLICY_RANGE,
+  PI_SUPPORTED_RANGE,
+  PiFiError,
+  type RuntimeCapabilities,
+} from "@pifi/protocol";
 import semver from "semver";
 
 /** Pi versions PiFi is tested against. */
 export const SUPPORTED_RANGE: string = PI_SUPPORTED_RANGE;
+
+/** Whether this Pi can carry required policies (the bridge needs Pi >=1.5; prereleases are not accepted). */
+export function supportsPolicies(version: string | null | undefined): boolean {
+  return typeof version === "string" && semver.satisfies(version, PI_POLICY_RANGE);
+}
 
 /** Capabilities of Pi's RPC mode within the supported range (verified by the gate tests). */
 export const PI_RPC_CAPABILITIES: RuntimeCapabilities = {

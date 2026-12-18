@@ -13,7 +13,7 @@ services:
     build:
       context: .
       args:
-        PI_VERSION: ${PI_VERSION:-1.7.0}
+        PI_VERSION: ${PI_VERSION:-1.10.0}
     restart: unless-stopped
     command: ["host", "run"]
     # The owner of HOST_HOME (`id -u`, `id -g`), so files keep their ownership.
