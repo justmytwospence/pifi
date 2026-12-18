@@ -38,6 +38,11 @@ describe("pifi-tmux.sh", () => {
     const r = run(["status"], { PIFI_TMUX_SESSION: "work" });
     expect(r.stderr).toBe("");
     expect(r.stdout).toBe("/cfg/dev.json|work|work|tmux|status|");
+    // `prefix S` runs the picker; a window the daemon opens runs a view.
+    expect(run(["tui"], { PIFI_TMUX_SESSION: "work" }).stdout).toBe("/cfg/dev.json|work|work|tui|");
+    expect(run(["tui", "ses_1", "--auto"], { PIFI_TMUX_SESSION: "work" }).stdout).toBe(
+      "/cfg/dev.json|work|work|tui|ses_1|--auto|",
+    );
   });
 
   it("runs with defaults in sessions without an env file", () => {

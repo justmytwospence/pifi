@@ -80,10 +80,6 @@ export async function pinNote(
   return `Pinned to scope "${v.name}": it would not show there otherwise. Unpin it from the session menu.`;
 }
 
-export function offMessage(kind: ClientKind, id: string): string {
-  return `This ${kind} session mirrors nothing. Choose what it shows with: pifi clients bind ${id} --all (or --scope <name>)`;
-}
-
 const EVERY_MS = 60_000;
 
 /** A 404 for a route the coordinator does not have (not a missing entity). */

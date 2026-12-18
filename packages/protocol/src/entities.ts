@@ -335,7 +335,7 @@ export const hasSource = (s: Scope): s is GitHubScope => s.source !== null;
 export const ClientKind = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export type ClientKind = z.infer<typeof ClientKind>;
 /** The client kinds PiFi ships a module for. */
-export const BUILTIN_CLIENT_KINDS = ["herdr", "tmux"] as const;
+export const BUILTIN_CLIENT_KINDS = ["herdr", "tmux", "zellij", "rex"] as const;
 
 /** What a client mirrors: nothing, every session, or one scope (`scopeId`). */
 export const ClientMirror = z.enum(["none", "all", "scope"]);

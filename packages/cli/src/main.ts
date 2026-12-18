@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { PiFiError } from "@pifi/protocol";
 import { ApiRequestError } from "@pifi/terminal";
 import { Command, Option } from "commander";
+import { herdrNewHere } from "./clients/herdr.js";
 import { login, pair } from "./commands/auth.js";
+import { clientDaemon, clientPair, clientStatus } from "./commands/client.js";
 import { clientsBind, clientsForget, clientsList } from "./commands/clients.js";
 import {
   configCheck,
@@ -21,7 +23,6 @@ import {
 } from "./commands/coordinator.js";
 import { decisionsAnswer, decisionsList } from "./commands/decisions.js";
 import { defaultDoctorDeps, printDoctor, runDoctor } from "./commands/doctor.js";
-import { herdrDaemon, herdrNew, herdrPair, herdrPane, herdrStatus } from "./commands/herdr.js";
 import { hostBackup, hostEnroll, hostPiExtension, hostRun, hostStatus } from "./commands/host.js";
 import { hostsFolders, hostsList, hostsLocation, hostsScan } from "./commands/hosts.js";
 import { projectsDelivery, workspacesRemoveLanded } from "./commands/projects.js";
@@ -36,7 +37,6 @@ import {
   scopesSync,
 } from "./commands/scopes.js";
 import { installService } from "./commands/service.js";
-import { tmuxDaemon, tmuxNew, tmuxPair, tmuxPane, tmuxStatus } from "./commands/tmux.js";
 import { tuiCommand } from "./commands/tui.js";
 import { up } from "./commands/up.js";
 import {
@@ -309,15 +309,32 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       });
     });
 
-  connectionOptions(
-    program
-      .command("tui [sessionId]")
-      .description(
-        "Open a session's Pi terminal, or choose or start one (Ctrl+] detaches; the session keeps running)",
-      ),
-  ).action(async (sessionId: string | undefined, o) => {
-    await tuiCommand(ctx, sessionId, connFlags(o));
-  });
+  // Internal: a view a client daemon opened (and for which client), and the workspace the picker
+  // offers first.
+  const tuiOptions = (cmd: Command) =>
+    cmd
+      .addOption(new Option("--auto").hideHelp())
+      .addOption(new Option("--no-resume").hideHelp())
+      .addOption(new Option("--workspace <id>").hideHelp())
+      .addOption(new Option("--client <clientId>").hideHelp());
+  const tuiAction = async (sessionId: string | undefined, o: Record<string, any>) => {
+    await tuiCommand(ctx, sessionId, {
+      ...connFlags(o),
+      auto: o.auto === true,
+      noResume: o.resume === false,
+      workspace: o.workspace,
+      client: o.client,
+    });
+  };
+  tuiOptions(
+    connectionOptions(
+      program
+        .command("tui [sessionId]")
+        .description(
+          "Open a session's Pi terminal, or choose or start one (Ctrl+] detaches; the session keeps running)",
+        ),
+    ),
+  ).action(tuiAction);
 
   program
     .command("run")
@@ -331,107 +348,116 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       await runCommand(ctx, piArgs);
     });
 
-  const herdr = program
-    .command("herdr")
-    .description("herdr client module: mirror PiFi into a herdr session");
-  connectionOptions(herdr.command("daemon").description("Mirror PiFi into this herdr session"))
-    .option("--ensure", "start the daemon in the background unless it runs")
-    .option("--once", "sync once and print what changed")
-    .action(async (o) => {
-      await herdrDaemon(ctx, { ...connFlags(o), ensure: o.ensure, once: o.once });
-    });
+  /** `--scope`, `--all`, `--none` and how the session's env file runs pifi. */
+  const pairOptions = (cmd: Command, sessionHelp: string) =>
+    cmd
+      .option("--session <name>", sessionHelp)
+      .option("--scope <name>", "mirror this scope (recorded with the coordinator)")
+      .addOption(new Option("--view <name>").hideHelp())
+      .option("--all", "mirror every session")
+      .option("--none", "mirror nothing")
+      .option("--cli <command>", "how to run pifi")
+      .option("--client-config <path>", "client.json to use")
+      .option("--force", "replace an existing pairing");
+  const pairFlags = (o: Record<string, any>) => ({
+    session: o.session,
+    scope: o.scope ?? o.view,
+    all: o.all,
+    none: o.none,
+    cli: o.cli,
+    clientConfig: o.clientConfig,
+    force: o.force,
+  });
+
+  const client = program
+    .command("client")
+    .description(
+      "This machine's terminal clients: the daemon that keeps a multiplexer session current",
+    );
   connectionOptions(
-    herdr.command("pane <sessionId>").description("Show a session in this herdr pane"),
+    client.command("daemon").description("Show what a multiplexer session mirrors, as views"),
   )
-    // Internal: a one-time view (Open once) without the mirror's resume and archive lifecycle.
-    .addOption(new Option("--view-only-lifecycle").hideHelp())
-    .action(async (sessionId, o) => {
-      await herdrPane(ctx, sessionId, {
-        ...connFlags(o),
-        viewOnlyLifecycle: o.viewOnlyLifecycle === true,
-      });
-    });
-  connectionOptions(herdr.command("new").description("Start a session from this herdr tab"))
-    .option("--workspace <id>", "the PiFi workspace of this tab's space")
-    .option("--here", "open a new tab in the focused space and start there")
-    .action(async (o) => {
-      await herdrNew(ctx, { ...connFlags(o), workspace: o.workspace, here: o.here });
-    });
-  connectionOptions(
-    herdr.command("status").description("Which herdr tab shows which session"),
-  ).action(async (o) => {
-    await herdrStatus(ctx, connFlags(o));
-  });
-
-  herdr
-    .command("pair")
-    .description("Pair a herdr session (default: the unnamed one) with PiFi")
-    .option("--session <name>", "herdr session name (default: default)")
-    .option("--scope <name>", "mirror this scope (recorded with the coordinator)")
-    .addOption(new Option("--view <name>").hideHelp())
-    .option("--all", "mirror every session")
-    .option("--none", "mirror nothing")
-    .option("--cli <command>", "how to run pifi")
-    .option("--client-config <path>", "client.json to use")
-    .option("--force", "replace an existing pairing")
-    .action(async (o) => {
-      await herdrPair(ctx, {
-        session: o.session,
-        scope: o.scope ?? o.view,
-        all: o.all,
-        none: o.none,
-        cli: o.cli,
-        clientConfig: o.clientConfig,
-        force: o.force,
-      });
-    });
-
-  const tmux = program
-    .command("tmux")
-    .description("tmux client module: mirror PiFi into a tmux session");
-  connectionOptions(tmux.command("daemon").description("Mirror PiFi into this tmux session"))
+    .requiredOption("--kind <kind>", "client kind (herdr, tmux)")
+    .option("--session <name>", "multiplexer session (default: the one this runs in)")
     .option("--ensure", "start the daemon in the background unless it runs")
     .option("--once", "sync once and print what changed")
     .action(async (o) => {
-      await tmuxDaemon(ctx, { ...connFlags(o), ensure: o.ensure, once: o.once });
-    });
-  connectionOptions(
-    tmux.command("pane <sessionId>").description("Show a session in this tmux window"),
-  ).action(async (sessionId, o) => {
-    await tmuxPane(ctx, sessionId, connFlags(o));
-  });
-  connectionOptions(tmux.command("new").description("Start a session from this tmux window"))
-    .option("--workspace <id>", "the PiFi workspace to offer first")
-    .action(async (o) => {
-      await tmuxNew(ctx, { ...connFlags(o), workspace: o.workspace });
-    });
-  connectionOptions(
-    tmux.command("status").description("Which tmux window shows which session"),
-  ).action(async (o) => {
-    await tmuxStatus(ctx, connFlags(o));
-  });
-  tmux
-    .command("pair")
-    .description("Pair a tmux session (default: pifi) with PiFi")
-    .option("--session <name>", "tmux session name (default: pifi)")
-    .option("--scope <name>", "mirror this scope (recorded with the coordinator)")
-    .addOption(new Option("--view <name>").hideHelp())
-    .option("--all", "mirror every session")
-    .option("--none", "mirror nothing")
-    .option("--cli <command>", "how to run pifi")
-    .option("--client-config <path>", "client.json to use")
-    .option("--force", "replace an existing pairing")
-    .action(async (o) => {
-      await tmuxPair(ctx, {
+      await clientDaemon(ctx, {
+        ...connFlags(o),
+        kind: o.kind,
         session: o.session,
-        scope: o.scope ?? o.view,
-        all: o.all,
-        none: o.none,
-        cli: o.cli,
-        clientConfig: o.clientConfig,
-        force: o.force,
+        ensure: o.ensure,
+        once: o.once,
       });
     });
+  connectionOptions(client.command("status").description("Which pane shows which session"))
+    .requiredOption("--kind <kind>", "client kind (herdr, tmux)")
+    .option("--session <name>", "multiplexer session (default: the one this runs in)")
+    .action(async (o) => {
+      await clientStatus(ctx, { ...connFlags(o), kind: o.kind, session: o.session });
+    });
+  pairOptions(
+    client.command("pair").description("Pair a multiplexer session with PiFi"),
+    "multiplexer session (default: the module's default session)",
+  )
+    .requiredOption("--kind <kind>", "client kind (herdr, tmux)")
+    .action(async (o) => {
+      await clientPair(ctx, o.kind, pairFlags(o));
+    });
+
+  /** `pifi herdr ...` and `pifi tmux ...`: the generic commands for one kind, as before. */
+  const kindGroup = (kind: string, noun: string, defaultSession: string) => {
+    const group = program
+      .command(kind)
+      .description(`${kind} client module (the same as pifi client ... --kind ${kind})`);
+    connectionOptions(group.command("daemon").description(`Mirror PiFi into this ${kind} session`))
+      .option("--ensure", "start the daemon in the background unless it runs")
+      .option("--once", "sync once and print what changed")
+      .action(async (o) => {
+        await clientDaemon(ctx, { ...connFlags(o), kind, ensure: o.ensure, once: o.once });
+      });
+    // Older module scripts run `pifi <kind> tui ...` for a view.
+    tuiOptions(connectionOptions(group.command("tui [sessionId]", { hidden: true }))).action(
+      tuiAction,
+    );
+    connectionOptions(
+      group.command("pane <sessionId>").description(`Show a session in this ${kind} ${noun}`),
+    )
+      // Older Open once views: a view the daemon leaves alone.
+      .addOption(new Option("--view-only-lifecycle").hideHelp())
+      .action(async (sessionId, o) => {
+        // A mirror's pane is a view the daemon opened; an Open once view is one it leaves alone.
+        const viewOnly = o.viewOnlyLifecycle === true;
+        await tuiCommand(ctx, sessionId, { ...connFlags(o), auto: !viewOnly, noResume: viewOnly });
+      });
+    const newCmd = connectionOptions(
+      group.command("new").description(`Start or open a session from this ${kind} ${noun}`),
+    ).option("--workspace <id>", "the PiFi workspace to offer first");
+    if (kind === "herdr")
+      newCmd.option("--here", "open a new tab in the focused space and start there");
+    newCmd.action(async (o) => {
+      if (o.here) {
+        await herdrNewHere(ctx);
+        return;
+      }
+      await tuiCommand(ctx, undefined, { ...connFlags(o), workspace: o.workspace });
+    });
+    connectionOptions(
+      group.command("status").description(`Which ${kind} ${noun} shows which session`),
+    ).action(async (o) => {
+      await clientStatus(ctx, { ...connFlags(o), kind });
+    });
+    pairOptions(
+      group
+        .command("pair")
+        .description(`Pair a ${kind} session (default: ${defaultSession}) with PiFi`),
+      `${kind} session name (default: ${defaultSession})`,
+    ).action(async (o) => {
+      await clientPair(ctx, kind, pairFlags(o));
+    });
+  };
+  kindGroup("herdr", "pane", "default");
+  kindGroup("tmux", "window", "pifi");
 
   const collect = (v: string, prev: string[] = []) => [...prev, v];
   /** The old name of a command group: say so on stderr, then run. */
@@ -446,7 +472,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     connectionOptions(
       group
         .command("bind <client>")
-        .description("Choose what a client mirrors (herdr:<session>, tmux:<session> or a full id)"),
+        .description("Choose what a client mirrors (<kind>:<session> or a full id)"),
     )
       .option("--scope <name>", "a scope")
       .addOption(viewOption())
@@ -468,7 +494,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   clientCommands(
     program
       .command("clients")
-      .description("Clients: herdr and tmux sessions, and what each one mirrors"),
+      .description("Clients: terminal multiplexer sessions, and what each one mirrors"),
   );
   clientCommands(
     program

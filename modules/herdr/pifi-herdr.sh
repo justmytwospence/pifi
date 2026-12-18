@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs `pifi herdr ...` for the herdr session this process belongs to. A herdr session is
+# Runs `pifi herdr ...` (and `pifi tui ...` for a view) for the herdr session this process belongs
+# to. A herdr session is
 # paired with a PiFi coordinator by ~/.config/pifi-herdr/<herdr session>.env:
 #   PIFI_CLI            how to run pifi (default: pifi on PATH),
 #                             e.g. "node $HOME/Projects/pifi/packages/cli/dist/main.js"
@@ -42,10 +43,16 @@ if [ "${1:-}" = "daemon" ] && [ "${2:-}" = "--ensure" ]; then
     exit 0
   fi
 fi
+# The `new` action runs outside any pane: it opens a tab and runs the picker there.
 if [ "${1:-}" = "new-here" ]; then
   shift
   set -- new --here "$@"
 fi
 # Unquoted on purpose: PIFI_CLI may be "node /path/to/main.js".
+if [ "${1:-}" = "tui" ]; then
+  shift
+  # shellcheck disable=SC2086
+  exec ${PIFI_CLI:-pifi} tui "$@"
+fi
 # shellcheck disable=SC2086
 exec ${PIFI_CLI:-pifi} herdr "$@"

@@ -116,7 +116,7 @@ describe("ClientDaemon", () => {
     await x.daemon.reconcile();
     expect(x.driver.opened).toEqual([
       {
-        argv: ["sh", "/state/pifi-herdr", "tui", "ses_1", "--auto"],
+        argv: ["sh", "/state/pifi-herdr", "tui", "ses_1", "--auto", "--client", CID],
         title: "Title ses_1",
         cwd: "/repo",
         group: {
@@ -370,8 +370,8 @@ describe("ClientDaemon", () => {
       },
     ]);
     expect(x.driver.opened.map((r) => [r.argv, r.auto])).toEqual([
-      [["sh", "/state/pifi-herdr", "tui", "ses_2"], false],
-      [["sh", "/state/pifi-herdr", "tui", "ses_3"], false],
+      [["sh", "/state/pifi-herdr", "tui", "ses_2", "--client", CID], false],
+      [["sh", "/state/pifi-herdr", "tui", "ses_3", "--client", CID], false],
     ]);
     // A repeat finds it opening or open.
     const again = await x.daemon.openOnce("preview", ["ses_2", "ses_3"], signal, deadline);

@@ -229,7 +229,15 @@ export class ClientDaemon {
     const here = local !== null && s.hostId === local;
     const w = s.workspaceId ? st.workspaces.find((x) => x.id === s.workspaceId) : undefined;
     return {
-      argv: [...this.deps.launcher, "tui", s.id, ...(auto ? ["--auto"] : [])],
+      // A view names its client: the environment it starts in may look like another one's.
+      argv: [
+        ...this.deps.launcher,
+        "tui",
+        s.id,
+        ...(auto ? ["--auto"] : []),
+        "--client",
+        this.deps.clientId,
+      ],
       title: viewTitle(s),
       cwd: here ? (w?.path ?? s.cwd) : null,
       group: {

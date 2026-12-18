@@ -24,10 +24,6 @@ export function startedMark(s: Session): string {
   return s.startedBy?.kind === "session" ? STARTED_MARK : "";
 }
 
-/** A label as the user would have typed it: without the mark the mirror adds. */
-export function withoutStartedMark(label: string): string {
-  return label.startsWith(STARTED_MARK) ? label.slice(STARTED_MARK.length) : label;
-}
 /** A new session gets this long to be claimed by the tab that created it (the picker). */
 export const NEW_SESSION_GRACE_MS = 5_000;
 export interface MirrorState {
@@ -46,8 +42,6 @@ export interface MirrorState {
 /** What a client mirrors: a scope, everything (null) or nothing ("off"). */
 export type MirrorScope = Scope | null | "off";
 
-export type AgentState = "idle" | "working" | "blocked";
-
 export const LIVE_RUNTIMES: Session["runtime"][] = ["starting", "idle", "running", "waiting_input"];
 
 /**
@@ -65,24 +59,6 @@ export function mirroredSessions(st: MirrorState): Session[] {
       (s) => s.runtime === "starting" || !LIVE_RUNTIMES.includes(s.runtime) || s.terminal === true,
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-}
-
-export function agentState(runtime: Session["runtime"]): AgentState {
-  if (runtime === "running" || runtime === "starting") return "working";
-  if (runtime === "waiting_input") return "blocked";
-  return "idle";
-}
-
-/** What a pane reports to herdr: its runtime, or blocked while Pi waits in its terminal. */
-export function agentReport(s: Session): { state: AgentState; message: string } {
-  if (LIVE_RUNTIMES.includes(s.runtime) && s.terminalWait) {
-    return { state: "blocked", message: s.terminalWait.message ?? "Waiting in the terminal" };
-  }
-  const message =
-    (s.runtime === "failed" || s.runtime === "interrupted") && s.runtimeDetail
-      ? s.runtimeDetail
-      : s.runtime;
-  return { state: agentState(s.runtime), message };
 }
 
 /** Connect a live client and read the mirror's view of PiFi. */
@@ -258,50 +234,6 @@ export function wantedSessions(
   return [...out.values()].sort(
     (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
   );
-}
-
-/**
- * The session whose Pi ran by hand in this client's `pane` and is ending, or just ended there by a
- * signal; the latest when several.
- */
-export function closedPaneSession(
-  st: Pick<MirrorState, "sessions">,
-  clientId: string,
-  pane: string,
-): Session | null {
-  const found = st.sessions
-    .filter(
-      (s) =>
-        s.archivedAt === null &&
-        s.place?.terminalId === clientId &&
-        s.place?.pane === pane &&
-        (LIVE_RUNTIMES.includes(s.runtime) || s.endedBy === "signal"),
-    )
-    .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
-  return found[0] ?? null;
-}
-
-/** Each branch's primary session: closing its tab lets it go (release); closing an extra's only hides it. */
-export function primaryIds(st: MirrorState): Set<string> {
-  const { branches } = buildBranches({
-    workspaces: st.workspaces,
-    sessions: st.sessions,
-    issues: [],
-  });
-  return new Set(branches.flatMap((b) => (b.primary ? [b.primary.id] : [])));
-}
-
-/** Sessions that left a GitHub scope only by stopping: a focused tab or window of theirs stays until focus moves. */
-export function lingeringSessions(st: MirrorState, scope: MirrorScope): Set<string> {
-  const out = new Set<string>();
-  if (scope === "off" || !scope?.source) return out;
-  const workspaces = Object.fromEntries(st.workspaces.map((w) => [w.id, w]));
-  const issueSet = issueBranchSet(scope, st.issues ?? []);
-  for (const s of mirroredSessions(st)) {
-    if (sessionInScope(scope, s, workspaces, issueSet)) continue;
-    if (sessionInScope(scope, { ...s, runtime: "idle" }, workspaces, issueSet)) out.add(s.id);
-  }
-  return out;
 }
 
 const SPACE_LABEL_MAX = 40;

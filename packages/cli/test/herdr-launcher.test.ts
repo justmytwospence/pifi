@@ -53,6 +53,17 @@ describe("pifi-herdr.sh", () => {
     expect(r.stdout).toBe("/cfg/dev.json|work|pifi-dev|herdr|new|--here|");
   });
 
+  it("runs pifi tui for a view, and old pane commands as before", () => {
+    pair("pifi-dev");
+    const env = { HERDR_SESSION: "pifi-dev" };
+    expect(run(["tui", "ses_1", "--auto"], env).stdout).toBe(
+      "/cfg/dev.json|work|pifi-dev|tui|ses_1|--auto|",
+    );
+    expect(run(["pane", "ses_1"], env).stdout).toBe(
+      "/cfg/dev.json|work|pifi-dev|herdr|pane|ses_1|",
+    );
+  });
+
   it("runs with defaults in sessions without an env file", () => {
     const fake = join(home, "pifi");
     writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$PIFI_HERDR_SESSION" "$@"\n', {

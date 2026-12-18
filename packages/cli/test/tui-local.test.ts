@@ -41,8 +41,14 @@ describe("tui on this machine", () => {
     connection.api.post.mockReset();
     const run = vi.fn().mockResolvedValue({ reason: "detached" });
     const err = vi.fn();
-    const env = { PIFI_STATE_DIR: f.dir, PIFI_URL: "http://unreachable.invalid" };
-    await tuiCommand({ err, env } as any, "ses_local", {}, run);
+    const env = {
+      PIFI_STATE_DIR: f.dir,
+      XDG_STATE_HOME: f.dir,
+      PIFI_URL: "http://unreachable.invalid",
+    };
+    // `q` at the menu after Ctrl+] closes the view.
+    const q = async () => "q";
+    await tuiCommand({ err, env } as any, "ses_local", {}, run, q);
     expect(run).toHaveBeenCalledOnce();
     const opts = run.mock.calls[0]![0];
     expect(opts.local).toEqual({ socketPath });
@@ -56,7 +62,7 @@ describe("tui on this machine", () => {
       .mockReset()
       .mockResolvedValue({ title: "T", runtime: "idle", terminal: true, archivedAt: null });
     run.mockClear();
-    await tuiCommand({ err, env } as any, "ses_other", {}, run);
+    await tuiCommand({ err, env } as any, "ses_other", {}, run, q);
     expect(connection.api.get).toHaveBeenCalled();
     expect(run.mock.calls[0]![0]).toMatchObject({ sessionId: "ses_other" });
   });

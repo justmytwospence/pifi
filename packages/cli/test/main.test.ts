@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CliError } from "../src/config.js";
 import { exitAfterDrain, main, reportError } from "../src/main.js";
 import { stubFetch, testCtx } from "./helpers.js";
+
+const tui = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock("../src/commands/tui.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/commands/tui.js")>()),
+  tuiCommand: async (...args: unknown[]) => void tui.calls.push(args),
+}));
 
 describe("reportError", () => {
   it("returns the exit code without printing for a silent CliError", () => {
@@ -37,6 +43,47 @@ describe("main", () => {
     );
     expect(code).toBe(1);
     expect(ctx.errors[0]).toMatch(/Unknown state "doing"/);
+  });
+});
+
+describe("tui", () => {
+  it("takes the internal view options, also as `pifi <kind> tui` (older module scripts)", async () => {
+    for (const kind of ["herdr", "tmux"]) {
+      tui.calls.length = 0;
+      const ctx = testCtx(stubFetch({}).fetch);
+      const code = await main(
+        [
+          "node",
+          "pifi",
+          kind,
+          "tui",
+          "ses_1",
+          "--auto",
+          "--no-resume",
+          "--workspace",
+          "wsp_1",
+          "--client",
+          "tmux:work@mac",
+        ],
+        ctx,
+      );
+      expect(code).toBe(0);
+      expect(tui.calls).toHaveLength(1);
+      expect(tui.calls[0]![1]).toBe("ses_1");
+      expect(tui.calls[0]![2]).toMatchObject({
+        auto: true,
+        noResume: true,
+        workspace: "wsp_1",
+        client: "tmux:work@mac",
+      });
+    }
+    tui.calls.length = 0;
+    await main(
+      ["node", "pifi", "tui", "--client", "herdr:default@mac"],
+      testCtx(stubFetch({}).fetch),
+    );
+    expect(tui.calls[0]![1]).toBeUndefined();
+    expect(tui.calls[0]![2]).toMatchObject({ auto: false, client: "herdr:default@mac" });
   });
 });
 

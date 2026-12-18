@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { clientPair } from "../src/commands/client.js";
 import { clientsBind, clientsList, resolveClientRef } from "../src/commands/clients.js";
-import { herdrPair } from "../src/commands/herdr.js";
 import { main } from "../src/main.js";
 import { stubFetch, testCtx } from "./helpers.js";
 
@@ -141,7 +141,7 @@ describe("pair", () => {
     });
     const ctx = testCtx(fetch, { XDG_CONFIG_HOME: "" });
     ctx.env.XDG_CONFIG_HOME = join(ctx.dir, "config");
-    await herdrPair(ctx, { ...conn, session: "vo", scope: "work", cli: "node x.js" });
+    await clientPair(ctx, "herdr", { ...conn, session: "vo", scope: "work", cli: "node x.js" });
     const file = readFileSync(join(ctx.dir, "config", "pifi-herdr", "vo.env"), "utf8");
     expect(file).toBe('PIFI_CLI="node x.js"\n');
     expect(calls.at(-2)!.body).toEqual({ mirror: "scope", scopeId: "viw_1" });
@@ -152,7 +152,7 @@ describe("pair", () => {
     const { fetch, calls } = stubFetch({});
     const ctx = testCtx(fetch);
     ctx.env.XDG_CONFIG_HOME = join(ctx.dir, "config");
-    await herdrPair(ctx, { session: "x" });
+    await clientPair(ctx, "herdr", { session: "x" });
     expect(calls).toEqual([]);
     expect(ctx.lines.join("\n")).toMatch(/mirrors nothing until you choose/);
   });

@@ -24,23 +24,28 @@ export interface PaneHere {
 const EXPLICIT_CLIENT_ID = /^([a-z][a-z0-9-]{0,31}):([^\s@]+)(?:@([^\s@]+))?$/;
 
 /**
- * Which client pane this process runs in: `PIFI_CLIENT_ID` and `PIFI_PANE_ID` (set by any client
- * module) win, else the first module that detects its multiplexer. Null in a plain terminal.
+ * Which client pane this process runs in. An explicit client wins: `client` (a view a daemon
+ * opened says whose it is), then `PIFI_CLIENT_ID` (set by any client module), with the pane from
+ * `PIFI_PANE_ID` or that kind's module. Else the first module that detects its multiplexer. Null in
+ * a plain terminal.
  */
 export async function detectPane(
   env: Env,
-  machine: string = hostname(),
-  drivers: DriverModule[] = DRIVERS,
+  opts: { client?: string | null; machine?: string; drivers?: DriverModule[] } = {},
 ): Promise<PaneHere | null> {
+  const machine = opts.machine ?? hostname();
+  const drivers = opts.drivers ?? DRIVERS;
   const explicitPane = env.PIFI_PANE_ID?.trim() || null;
-  const m = EXPLICIT_CLIENT_ID.exec(env.PIFI_CLIENT_ID?.trim() ?? "");
+  const m = EXPLICIT_CLIENT_ID.exec(opts.client?.trim() || env.PIFI_CLIENT_ID?.trim() || "");
   if (m) {
     const [, kind, name, at] = m;
+    const module = driverFor(kind!, drivers);
+    const found = explicitPane ? null : await module?.detect(env).catch(() => null);
     return {
-      module: driverFor(kind!, drivers),
+      module,
       clientId: clientId(kind!, name!, at ?? machine),
       name: name!,
-      paneId: explicitPane,
+      paneId: explicitPane ?? found?.paneId ?? null,
     };
   }
   for (const module of drivers) {

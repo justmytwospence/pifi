@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs `pifi tmux ...` for the tmux session this process belongs to. A tmux session is
+# Runs `pifi tmux ...` (and `pifi tui ...` for a view) for the tmux session this process belongs
+# to. A tmux session is
 # paired with a PiFi coordinator by ~/.config/pifi-tmux/<tmux session>.env:
 #   PIFI_CLI            how to run pifi (default: pifi on PATH)
 #   PIFI_CLIENT_CONFIG  client.json written by `pifi login` (default: the usual one)
@@ -34,5 +35,10 @@ if [ -n "${PIFI_VIEW:-}" ]; then
   export PIFI_VIEW
 fi
 # Unquoted on purpose: PIFI_CLI may be "node /path/to/main.js".
+if [ "${1:-}" = "tui" ]; then
+  shift
+  # shellcheck disable=SC2086
+  exec ${PIFI_CLI:-pifi} tui "$@"
+fi
 # shellcheck disable=SC2086
 exec ${PIFI_CLI:-pifi} tmux "$@"

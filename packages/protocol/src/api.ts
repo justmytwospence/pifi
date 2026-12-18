@@ -811,7 +811,7 @@ export const SessionLifecycleSettings = z.object({
   archiveEndedAfterDays: z.number().int().min(0).max(365),
   /** Unread sessions are kept at least this many days. */
   keepUnreadDays: z.number().int().min(0).max(365),
-  /** Archive a session when you quit its Pi, replace it, or close its tab or pane. */
+  /** Archive a session when you quit its Pi or replace it. */
   archiveWhenClosed: z.boolean(),
   /** Remove landed worktrees in every project, not only those that opt in. */
   removeLandedWorktrees: z.boolean(),

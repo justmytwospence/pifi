@@ -2,8 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { writeStableLauncher } from "../src/herdr/util.js";
-import { writeStableTmuxLauncher } from "../src/tmux/util.js";
+import { launcherArgv, writeStableLauncher } from "../src/clients/paths.js";
 
 let root: string | undefined;
 afterEach(() => {
@@ -26,7 +25,7 @@ function prefix(): { execPath: string; bin: string } {
 describe("stable launchers", () => {
   it("herdr: puts the prefix's bin on PATH, not Homebrew's versioned Cellar directory", () => {
     const { execPath, bin } = prefix();
-    const path = writeStableLauncher(join(root!, "state"), "/plugin", execPath);
+    const path = writeStableLauncher("herdr", join(root!, "state"), "/plugin", execPath);
     const text = readFileSync(path, "utf8");
     expect(text).toContain(`PATH='${bin}':"$PATH"`);
     expect(text).not.toContain("Cellar");
@@ -36,19 +35,32 @@ describe("stable launchers", () => {
   it("tmux: the same", () => {
     const { execPath, bin } = prefix();
     const text = readFileSync(
-      writeStableTmuxLauncher(join(root!, "state"), "/plugin", execPath),
+      writeStableLauncher("tmux", join(root!, "state"), "/plugin", execPath),
       "utf8",
     );
     expect(text).toContain(`PATH='${bin}':"$PATH"`);
     expect(text).not.toContain("Cellar");
+    expect(text).toContain("exec sh '/plugin/pifi-tmux.sh'");
   });
 
   it("keeps a node directory that is not Homebrew's", () => {
     root = mkdtempSync(join(tmpdir(), "sy-launcher-"));
     const text = readFileSync(
-      writeStableLauncher(join(root, "state"), "/plugin", "/usr/local/n/bin/node"),
+      writeStableLauncher("herdr", join(root, "state"), "/plugin", "/usr/local/n/bin/node"),
       "utf8",
     );
     expect(text).toContain(`PATH='/usr/local/n/bin':"$PATH"`);
+  });
+
+  it("runs commands through the launcher when there is one, else this CLI", () => {
+    root = mkdtempSync(join(tmpdir(), "sy-launcher-"));
+    const env = { XDG_STATE_HOME: root };
+    expect(launcherArgv("herdr", env, "/cli/main.js", "/bin/node")).toEqual([
+      "/bin/node",
+      "/cli/main.js",
+    ]);
+    const path = writeStableLauncher("herdr", join(root, "pifi-herdr"), "/plugin", "/bin/node");
+    expect(launcherArgv("herdr", env, "/cli/main.js", "/bin/node")).toEqual(["sh", path]);
+    expect(launcherArgv("tmux", { ...env, PIFI_LAUNCHER: path }, "/x", "/n")).toEqual(["sh", path]);
   });
 });

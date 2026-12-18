@@ -1,13 +1,12 @@
 id = "pifi"
 name = "PiFi"
-version = "0.2.1"
+version = "0.3.0"
 min_herdr_version = "0.9.5"
-description = "Pair a herdr session with a PiFi coordinator: a space per workspace, a tab per session, Pi's own TUI in each."
+description = "Make a herdr session a PiFi client: Pi you start here shows up in PiFi, and the session can show PiFi's sessions as tabs running Pi's own TUI."
 platforms = ["linux", "macos"]
 
-# Starts the mirror daemon wherever pifi is signed in; a no-op elsewhere. Without it, closing the
-# pane of a Pi you started by hand does not let its session go, and reading it in herdr does not
-# count as seeing it, so its notification reaches your phone later.
+# Starts the client daemon wherever pifi is signed in; a no-op elsewhere. Without it, reading a
+# session in herdr does not count as seeing it, so its notification reaches your phone later.
 [[startup]]
 command = ["sh", "pifi-herdr.sh", "daemon", "--ensure"]
 

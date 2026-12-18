@@ -122,3 +122,56 @@ describe("recoverSession", () => {
     },
   );
 });
+
+describe("session read recovery", () => {
+  it("retries a temporary failure and cancels the key reader before returning", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchSession = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiRequestError(503, "internal", "offline"))
+        .mockResolvedValue({ runtime: "idle" });
+      let aborted = false;
+      const readKey = (signal?: AbortSignal) =>
+        new Promise<string>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            aborted = true;
+            reject(signal.reason);
+          });
+        });
+      const report = vi.fn();
+      const result = recoverSession(fetchSession, readKey, report);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await result).toEqual({ runtime: "idle" });
+      expect(aborted).toBe(true);
+      expect(report).toHaveBeenCalledOnce();
+      expect(fetchSession).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops on Ctrl+] and does not retry authorization failures", async () => {
+    const fetchSession = vi
+      .fn()
+      .mockRejectedValue(new ApiRequestError(0, "host_unreachable", "offline"));
+    expect(
+      await recoverSession(
+        fetchSession,
+        async () => "\u001d",
+        () => {},
+      ),
+    ).toBeNull();
+    expect(fetchSession).toHaveBeenCalledOnce();
+    const forbidden = new ApiRequestError(403, "forbidden", "forbidden");
+    await expect(
+      recoverSession(
+        async () => {
+          throw forbidden;
+        },
+        async () => "",
+        () => {},
+      ),
+    ).rejects.toBe(forbidden);
+  });
+});

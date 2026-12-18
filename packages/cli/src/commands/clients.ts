@@ -15,7 +15,7 @@ export interface ClientFlags extends ConnectionFlags {
   none?: boolean;
 }
 
-/** Every client (herdr and tmux sessions) the coordinator knows. */
+/** Every client (terminal multiplexer sessions) the coordinator knows. */
 export function listClients(api: ApiClient): Promise<Client[]> {
   return api.get<Client[]>("/api/clients");
 }
@@ -103,7 +103,7 @@ export async function clientsList(ctx: Ctx, flags: ClientFlags): Promise<void> {
       String(t.shows?.length ?? 0),
       clientOpen(t) ? `seen ${ago(t.lastSeenAt)}` : "not running",
     ]),
-    "No clients yet: start a herdr or tmux session with the PiFi plugin.",
+    "No clients yet: start a herdr, tmux, Zellij or Rex session with the PiFi module.",
   );
 }
 

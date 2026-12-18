@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { ApiRequestError } from "@pifi/terminal";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { listViews } from "../src/clients/views.js";
 import { tuiCommand, tuiResumeArgv, workspaceHere } from "../src/commands/tui.js";
 import type { MirrorState } from "../src/mirror/state.js";
 
@@ -44,6 +45,25 @@ function fixture() {
   return { dir, script, bin };
 }
 
+/** A context whose views directory is a temporary one. */
+function ctxOf(env: Record<string, string> = {}) {
+  const f = fixture();
+  return { err: vi.fn(), env: { XDG_STATE_HOME: f.dir, ...env } } as any;
+}
+
+/**
+ * Keys typed at the menus, in order; a reader with a signal (Ctrl+] while reading the session)
+ * waits until it is aborted.
+ */
+function keys(...typed: string[]) {
+  return (signal?: AbortSignal) =>
+    signal
+      ? new Promise<string>((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason)),
+        )
+      : Promise.resolve(typed.shift() ?? "q");
+}
+
 describe("tui recovery", () => {
   it("does not resume a stopped session after a failed read", async () => {
     vi.useFakeTimers();
@@ -63,7 +83,7 @@ describe("tui recovery", () => {
           signal?.addEventListener("abort", () => reject(signal.reason)),
         );
       const run = vi.fn();
-      const result = tuiCommand({ err: vi.fn(), env: {} } as any, "s", {}, run, key);
+      const result = tuiCommand(ctxOf(), "s", {}, run, key);
       const assertion = expect(result).rejects.toThrow("run pifi tui again");
       await vi.advanceTimersByTimeAsync(500);
       await assertion;
@@ -80,24 +100,175 @@ describe("tui recovery", () => {
       .mockResolvedValue({ title: "Test", runtime: "stopped", terminal: false, archivedAt: null });
     connection.api.post.mockReset().mockResolvedValue({});
     const run = vi.fn().mockResolvedValue({ reason: "detached" });
-    const key = (signal?: AbortSignal) =>
-      new Promise<string>((_resolve, reject) =>
-        signal?.addEventListener("abort", () => reject(signal.reason)),
-      );
-    await tuiCommand({ err: vi.fn(), env: {} } as any, "s", {}, run, key);
+    const ctx = ctxOf();
+    let calls = 0;
+    connection.api.get.mockImplementation(async () => ({
+      title: "Test",
+      runtime: calls++ === 0 ? "stopped" : "idle",
+      terminal: calls > 1,
+      archivedAt: null,
+    }));
+    await tuiCommand(ctx, "s", {}, run, keys("q"));
+    expect(connection.api.post).toHaveBeenCalledWith("/api/sessions/s/resume");
+    expect(run).toHaveBeenCalledOnce();
+    expect(ctx.err).toHaveBeenCalledWith(
+      "Detached from Test. Enter: reattach   a: archive   q: close",
+    );
+    expect(ctx.err).toHaveBeenLastCalledWith("Detached; the session keeps running.");
+  });
+
+  it("--auto does not resume a stopped session", async () => {
+    connection.api.get
+      .mockReset()
+      .mockResolvedValue({ title: "Test", runtime: "stopped", terminal: false, archivedAt: null });
+    connection.api.post.mockReset().mockResolvedValue({});
+    const run = vi.fn();
+    const ctx = ctxOf();
+    await tuiCommand(ctx, "s", { auto: true }, run, keys("q"));
+    expect(connection.api.post).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(ctx.err).toHaveBeenCalledWith("Test is stopped. Enter: resume   a: archive   q: close");
+    // Nor does a view a multiplexer brought back.
+    await tuiCommand(ctxOf(), "s", { noResume: true }, run, keys("q"));
+    expect(connection.api.post).not.toHaveBeenCalled();
+    // Enter resumes it.
+    connection.api.get
+      .mockReset()
+      .mockResolvedValueOnce({
+        title: "Test",
+        runtime: "stopped",
+        terminal: false,
+        archivedAt: null,
+      })
+      .mockResolvedValue({ title: "Test", runtime: "idle", terminal: true, archivedAt: null });
+    run.mockResolvedValue({ reason: "detached" });
+    await tuiCommand(ctxOf(), "s", { auto: true }, run, keys("\r", "q"));
     expect(connection.api.post).toHaveBeenCalledWith("/api/sessions/s/resume");
     expect(run).toHaveBeenCalledOnce();
   });
 
-  it("rejects archived and headless sessions", async () => {
+  it("a archives from the menu", async () => {
+    connection.api.get
+      .mockReset()
+      .mockResolvedValue({ title: "Test", runtime: "idle", terminal: true, archivedAt: null });
+    connection.api.post
+      .mockReset()
+      .mockRejectedValueOnce(new ApiRequestError(409, "conflict", "running"))
+      .mockResolvedValue({});
+    const run = vi.fn().mockResolvedValue({ reason: "detached" });
+    const ctx = ctxOf();
+    await tuiCommand(ctx, "s", {}, run, keys("a", "a"));
+    expect(connection.api.post.mock.calls).toEqual([
+      ["/api/sessions/s/archive"],
+      ["/api/sessions/s/archive"],
+    ]);
+    expect(ctx.err).toHaveBeenCalledWith("Stop the session first.");
+    expect(ctx.err).toHaveBeenLastCalledWith("Archived Test.");
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("registers and removes its view, and reports to its pane", async () => {
+    connection.api.get
+      .mockReset()
+      .mockImplementation(async (path: string) =>
+        path === "/api/hosts"
+          ? [{ id: "hst_mac", name: "mac" }]
+          : { title: "Test", runtime: "idle", terminal: true, archivedAt: null, hostId: "hst_mac" },
+      );
+    const ctx = ctxOf();
+    const hooks: unknown[][] = [];
+    const module = {
+      kind: "herdr",
+      noun: "tab",
+      onAttach: async (_env: unknown, info: unknown) => void hooks.push(["attach", info]),
+      onStatus: async (_env: unknown, _info: unknown, st: unknown) =>
+        void hooks.push(["status", st]),
+      onLeave: async () => void hooks.push(["leave"]),
+    };
+    const ensureDaemon = vi.fn();
+    const seen: unknown[] = [];
+    const run = vi.fn(async (opts: any) => {
+      seen.push(listViews(undefined, ctx.env));
+      opts.onStatus({ state: "working" });
+      return { reason: "detached" };
+    });
+    await tuiCommand(ctx, "s", { auto: true }, run, keys("q"), undefined, {
+      detect: async () =>
+        ({ module, clientId: "herdr:work@mac", name: "work", paneId: "w1:p1" }) as any,
+      ensureDaemon,
+    });
+    expect(ensureDaemon).toHaveBeenCalledWith("herdr", "work", ctx.env);
+    expect(seen).toEqual([
+      [
+        expect.objectContaining({
+          pid: process.pid,
+          sessionId: "s",
+          clientId: "herdr:work@mac",
+          paneId: "w1:p1",
+          auto: true,
+        }),
+      ],
+    ]);
+    expect(run.mock.calls[0]![0].viewer).toMatchObject({
+      clientId: "herdr:work@mac",
+      paneId: "w1:p1",
+      auto: true,
+    });
+    expect(listViews(undefined, ctx.env)).toEqual([]);
+    expect(hooks.map((h) => h[0])).toEqual(["attach", "status", "status", "leave"]);
+    expect(hooks[0]![1]).toMatchObject({ sessionId: "s", title: "Test", host: "mac" });
+    expect((hooks[0]![1] as { argv: string[] }).argv.slice(-3)).toEqual(["tui", "s", "--auto"]);
+    expect(hooks[1]![1]).toEqual({ state: "working" });
+    expect(hooks[2]![1]).toBeNull();
+  });
+
+  it("registers under the client --client names, whatever the environment looks like", async () => {
+    connection.api.get
+      .mockReset()
+      .mockImplementation(async (path: string) =>
+        path === "/api/hosts"
+          ? []
+          : { title: "Test", runtime: "idle", terminal: true, archivedAt: null, hostId: "h" },
+      );
+    // A tmux inside a herdr pane: herdr would be detected first.
+    const ctx = ctxOf({
+      HERDR_ENV: "1",
+      HERDR_PANE_ID: "w1:p1",
+      TMUX: "/tmp/tmux-501/default,1,0",
+      TMUX_PANE: "%5",
+      PIFI_TMUX_SESSION: "work",
+    });
+    const ensureDaemon = vi.fn();
+    const seen: unknown[] = [];
+    const run = vi.fn(async () => {
+      seen.push(...listViews(undefined, ctx.env));
+      return { reason: "detached" };
+    });
+    await tuiCommand(
+      ctx,
+      "s",
+      { auto: true, client: "tmux:work@mac" },
+      run as any,
+      keys("q"),
+      undefined,
+      { ensureDaemon },
+    );
+    expect(ensureDaemon).toHaveBeenCalledWith("tmux", "work", ctx.env);
+    expect(seen).toEqual([
+      expect.objectContaining({ sessionId: "s", clientId: "tmux:work@mac", paneId: "%5" }),
+    ]);
+  });
+
+  it("ends at archived sessions and rejects headless ones", async () => {
     const run = vi.fn();
-    const ctx = { err: vi.fn(), env: {} } as any;
-    connection.api.get.mockResolvedValueOnce({
+    const ctx = ctxOf();
+    connection.api.get.mockReset().mockResolvedValueOnce({
       archivedAt: "now",
       runtime: "idle",
       terminal: true,
     });
-    await expect(tuiCommand(ctx, "s", {}, run)).rejects.toThrow("archived");
+    await tuiCommand(ctx, "s", {}, run);
+    expect(ctx.err).toHaveBeenCalledWith("This session was archived.");
     connection.api.get.mockResolvedValueOnce({
       archivedAt: null,
       runtime: "idle",
@@ -116,7 +287,7 @@ describe("tui without an id", () => {
       hostConfig,
       JSON.stringify({ coordinatorUrl: "http://coordinator/", hostId: "host_mac" }),
     );
-    const env = { PIFI_HOST_CONFIG: hostConfig, PIFI_STATE_DIR: f.dir };
+    const env = { PIFI_HOST_CONFIG: hostConfig, PIFI_STATE_DIR: f.dir, XDG_STATE_HOME: f.dir };
     const ws = (id: string, path: string, hostId = "host_mac") =>
       ({ id, path, hostId, archivedAt: null, projectId: "prj_1" }) as any;
     mirror.state = {
@@ -143,7 +314,7 @@ describe("tui without an id", () => {
       .mockReset()
       .mockResolvedValue({ title: "New", runtime: "starting", terminal: false, archivedAt: null });
     const run = vi.fn().mockResolvedValue({ reason: "detached" });
-    await tuiCommand({ err: vi.fn(), env } as any, undefined, {}, run);
+    await tuiCommand({ err: vi.fn(), env } as any, undefined, {}, run, keys("q"));
     expect(mirror.choose).toHaveBeenCalledWith(mirror.state, expect.anything(), {
       workspaceId: "wks_here",
     });
@@ -159,7 +330,7 @@ describe("tui without an id", () => {
     mirror.choose.mockResolvedValueOnce(null);
     run.mockClear();
     await expect(
-      tuiCommand({ err: vi.fn(), env } as any, undefined, {}, run),
+      tuiCommand({ err: vi.fn(), env } as any, undefined, {}, run, keys("q")),
     ).rejects.toMatchObject({ exitCode: 1, silent: true });
     expect(run).not.toHaveBeenCalled();
   });
