@@ -406,6 +406,30 @@ projects:
     expect((await settings()).removeLandedWorktrees).toBe(false);
   });
 
+  it("applies and exports the idle sleep setting", async () => {
+    const f = await start(BASE.replace("keepUnreadDays: 9", "sleepIdleAfterMinutes: 15"));
+    const status = await f.reload();
+    expect(status.error).toBeNull();
+    const settings = async () => (await t!.admin("GET", "/api/settings/sessions")).body;
+    expect((await settings()).sleepIdleAfterMinutes).toBe(15);
+    expect(status.managed.settings.sessions).toEqual(["sleepIdleAfterMinutes"]);
+    expect(
+      (await t!.admin("PUT", "/api/settings/sessions", { sleepIdleAfterMinutes: 5 })).status,
+    ).toBe(409);
+    const doc = parse((await t!.admin("GET", "/api/config/export")).body as string) as Record<
+      string,
+      any
+    >;
+    expect(doc.settings.sessions.sleepIdleAfterMinutes).toBe(15);
+    // Its variable wins over the file.
+    await t!.cleanup();
+    const g = await start(BASE.replace("keepUnreadDays: 9", "sleepIdleAfterMinutes: 15"), {
+      PIFI_SESSIONS_SLEEP_IDLE_AFTER_MINUTES: "0",
+    });
+    await g.reload();
+    expect((await settings()).sleepIdleAfterMinutes).toBe(0);
+  });
+
   it("plans what a file would change without changing anything", async () => {
     const f = await start(null);
     const plan = async (text: string) =>

@@ -152,6 +152,7 @@ export async function setupHarness(
     dispatcher: { tickMs: 0 },
     schedulerTickMs: 0,
     workspaceLifecycleTickMs: 0,
+    sessionSleepTickMs: 0,
     scopeSyncTickMs: 0,
     automationEngineTickMs: 0,
     repositoryProvider: new FakeRepositoryProvider(() => [APP_REPO]),

@@ -359,6 +359,7 @@ describe("lifecycle rules", () => {
       keepUnreadDays: 7,
       archiveWhenClosed: true,
       removeLandedWorktrees: false,
+      sleepIdleAfterMinutes: 60,
     });
     const put = await t.admin("PUT", "/api/settings/sessions", { keepUnreadDays: 10 });
     expect(put.body).toEqual({
@@ -366,6 +367,7 @@ describe("lifecycle rules", () => {
       keepUnreadDays: 10,
       archiveWhenClosed: true,
       removeLandedWorktrees: false,
+      sleepIdleAfterMinutes: 60,
     });
     expect(
       (await t.admin("PUT", "/api/settings/sessions", { archiveEndedAfterDays: -1 })).status,

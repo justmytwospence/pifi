@@ -329,6 +329,10 @@ export const SETTINGS_ENV: Record<string, { path: [string, ...string[]]; kind: E
     path: ["sessions", "removeLandedWorktrees"],
     kind: "bool",
   },
+  PIFI_SESSIONS_SLEEP_IDLE_AFTER_MINUTES: {
+    path: ["sessions", "sleepIdleAfterMinutes"],
+    kind: "int",
+  },
   PIFI_ASK_PIFI_ENABLED: { path: ["askPifi", "enabled"], kind: "bool" },
   PIFI_ASK_PIFI_HOST: { path: ["askPifi", "host"], kind: "name-or-none" },
   PIFI_ASK_PIFI_PROFILE: { path: ["askPifi", "profile"], kind: "name-or-none" },

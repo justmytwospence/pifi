@@ -127,6 +127,11 @@
             },
             "removeLandedWorktrees": {
               "type": "boolean"
+            },
+            "sleepIdleAfterMinutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10080
             }
           },
           "additionalProperties": false

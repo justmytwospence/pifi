@@ -19,6 +19,7 @@ import type { ProjectCatalog } from "./project-catalog.js";
 import type { PushService } from "./push.js";
 import type { RepositoryIssuesService } from "./repository-issues.js";
 import type { ScopeSourceService } from "./scope-sources.js";
+import type { SessionSleepService } from "./session-sleep.js";
 import type { Dispatcher } from "./tasks/dispatcher.js";
 import type { RunsService } from "./tasks/runs.js";
 import type { WorkspaceLifecycleService } from "./workspace-lifecycle.js";
@@ -45,6 +46,7 @@ export interface BuiltinServices {
   checkoutProvision: CheckoutProvisionService;
   cacheAlerts: CacheAlertService;
   workspaceLifecycle: WorkspaceLifecycleService;
+  sessionSleep: SessionSleepService;
   scopeSources: ScopeSourceService;
   issueWork: IssueWorkService;
   repositoryIssues: RepositoryIssuesService;

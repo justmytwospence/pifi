@@ -45,6 +45,7 @@ import { registerPushRoutes } from "./routes/push.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { ScopeSourceService } from "./scope-sources.js";
 import type { BuiltinServices } from "./services.js";
+import { SessionSleepService } from "./session-sleep.js";
 import { requireConnected } from "./sessions/service.js";
 import {
   DEFAULT_DISPATCHER_OPTIONS,
@@ -71,6 +72,8 @@ export interface BuiltinOptions {
   cacheAlertTickMs?: number;
   /** Worktree session and landed-removal tick (default 5 min; 0 disables the timer). */
   workspaceLifecycleTickMs?: number;
+  /** Idle held session sleep tick (default 60 s; 0 disables the timer). */
+  sessionSleepTickMs?: number;
   /** Scope source sync tick (default 2 min; 0 disables the timer). */
   scopeSyncTickMs?: number;
   /** Ask PiFi wake tick (default 60 s; 0 disables the timer). */
@@ -240,6 +243,9 @@ export function installBuiltins(
   const workspaceLifecycle = new WorkspaceLifecycleService(ctx, {
     tickMs: opts.workspaceLifecycleTickMs ?? 300_000,
   });
+  const sessionSleep = new SessionSleepService(ctx, {
+    tickMs: opts.sessionSleepTickMs ?? 60_000,
+  });
   const scopeSources = new ScopeSourceService(ctx, {
     tickMs: opts.scopeSyncTickMs ?? 120_000,
   });
@@ -272,6 +278,7 @@ export function installBuiltins(
     catalog,
     checkoutProvision: new CheckoutProvisionService(ctx),
     workspaceLifecycle,
+    sessionSleep,
     scopeSources,
     issueWork: new IssueWorkService(ctx),
     repositoryIssues: new RepositoryIssuesService(ctx),
@@ -315,6 +322,7 @@ export function installBuiltins(
       overseer.start();
       github.start();
       workspaceLifecycle.start();
+      sessionSleep.start();
       scopeSources.start();
     },
     async stop() {
@@ -324,6 +332,7 @@ export function installBuiltins(
       lifetime.abort(new PiFiError("host_unreachable", "The coordinator is stopping."));
       const messagesStopped = messages.stop();
       scopeSources.stop();
+      sessionSleep.stop();
       workspaceLifecycle.stop();
       github.stop();
       services.overlaps.stop();

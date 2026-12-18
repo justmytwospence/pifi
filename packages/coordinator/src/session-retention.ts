@@ -16,6 +16,7 @@ export const DEFAULT_SESSION_LIFECYCLE: SessionLifecycleSettings = {
   keepUnreadDays: 7,
   archiveWhenClosed: true,
   removeLandedWorktrees: false,
+  sleepIdleAfterMinutes: 60,
 };
 
 export function sessionLifecycleSettings(store: Store): SessionLifecycleSettings {
@@ -36,6 +37,10 @@ export function sessionLifecycleSettings(store: Store): SessionLifecycleSettings
       "workspaceRemoveLanded",
       DEFAULT_SESSION_LIFECYCLE.removeLandedWorktrees,
     ),
+    sleepIdleAfterMinutes: store.getSetting(
+      "sessionSleepMinutes",
+      DEFAULT_SESSION_LIFECYCLE.sleepIdleAfterMinutes,
+    ),
   };
 }
 
@@ -52,6 +57,8 @@ export function updateSessionLifecycleSettings(
       store.setSetting("sessionArchiveOnLetGo", patch.archiveWhenClosed);
     if (patch.removeLandedWorktrees !== undefined)
       store.setSetting("workspaceRemoveLanded", patch.removeLandedWorktrees);
+    if (patch.sleepIdleAfterMinutes !== undefined)
+      store.setSetting("sessionSleepMinutes", patch.sleepIdleAfterMinutes);
     return sessionLifecycleSettings(store);
   });
 }
@@ -77,6 +84,16 @@ export function letGoArchives(store: Store, s: Session): boolean {
     s,
   ];
   return primarySession(tops)?.id !== s.id;
+}
+
+/** Sessions with an open interaction: a pending one, or an unsupported one nobody resolved. */
+export function sessionsWithOpenInteraction(store: Store): Set<string> {
+  return new Set(
+    store.interactions
+      .list("state IN ('pending', 'unsupported')")
+      .filter((i) => i.state === "pending" || i.resolution === null)
+      .map((i) => i.sessionId),
+  );
 }
 
 /**
@@ -106,12 +123,7 @@ export function archiveEndedSessions(
       .filter((s) => s.role !== "overseer");
     const active = store.workspaces.list("archived_at IS NULL");
     const activeIds = new Set(active.map((w) => w.id));
-    const waiting = new Set(
-      store.interactions
-        .list("state IN ('pending', 'unsupported')")
-        .filter((i) => i.state === "pending" || i.resolution === null)
-        .map((i) => i.sessionId),
-    );
+    const waiting = sessionsWithOpenInteraction(store);
     const { branches } = buildBranches({ workspaces: active, sessions, issues: [] });
     const expired = (s: Session) =>
       days > 0 &&
