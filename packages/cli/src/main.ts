@@ -354,8 +354,10 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       .option("--session <name>", sessionHelp)
       .option("--scope <name>", "mirror this scope (recorded with the coordinator)")
       .addOption(new Option("--view <name>").hideHelp())
+      .option("--project <name>", "mirror one project (its scope, created when missing)")
       .option("--all", "mirror every session")
       .option("--none", "mirror nothing")
+      .option("--if-unbound", "only when no binding is recorded yet")
       .option("--cli <command>", "how to run pifi")
       .option("--client-config <path>", "client.json to use")
       .option("--force", "replace an existing pairing");
@@ -364,6 +366,8 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     scope: o.scope ?? o.view,
     all: o.all,
     none: o.none,
+    project: o.project,
+    ifUnbound: o.ifUnbound,
     cli: o.cli,
     clientConfig: o.clientConfig,
     force: o.force,
@@ -476,15 +480,19 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     )
       .option("--scope <name>", "a scope")
       .addOption(viewOption())
+      .option("--project <name>", "one project (its scope, created when missing)")
       .option("--all", "every session")
       .option("--none", "nothing")
+      .option("--if-unbound", "only when no binding is recorded yet")
       .action((ref, o) =>
         clientsBind(ctx, ref, {
           ...connFlags(o),
           scope: o.scope,
           view: o.view,
+          project: o.project,
           all: o.all,
           none: o.none,
+          ifUnbound: o.ifUnbound,
         }),
       );
     connectionOptions(

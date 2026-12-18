@@ -3,7 +3,7 @@ import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { ClientKind, type Scope } from "@pifi/protocol";
 import { kindEnv } from "../clients/paths.js";
-import { bindingFromFlags, mirrorText, recordBinding } from "../commands/clients.js";
+import { bindClient, mirrorText } from "../commands/clients.js";
 import { CliError, type ConnectionFlags, resolveConnection } from "../config.js";
 import { type Ctx, connect } from "../context.js";
 import type { Env } from "../paths.js";
@@ -40,6 +40,8 @@ export interface PairFlags extends ConnectionFlags {
   scope?: string;
   all?: boolean;
   none?: boolean;
+  project?: string;
+  ifUnbound?: boolean;
   cli?: string;
   clientConfig?: string;
   force?: boolean;
@@ -67,7 +69,7 @@ export function writePairFile(ctx: Ctx, kind: string, session: string, flags: Pa
 }
 
 /**
- * Record what a paired session mirrors when `--scope`, `--all` or `--none` is given, signed in
+ * Record what a paired session mirrors when `--scope`, `--project`, `--all` or `--none` is given, signed in
  * with the client.json the pairing names.
  */
 export async function pairBinding(
@@ -77,9 +79,9 @@ export async function pairBinding(
   flags: PairFlags,
 ): Promise<void> {
   const validKind = ClientKind.parse(kind);
-  if (flags.scope === undefined && !flags.all && !flags.none) {
+  if (flags.scope === undefined && flags.project === undefined && !flags.all && !flags.none) {
     ctx.out(
-      `It mirrors nothing until you choose: pifi clients bind ${validKind}:${session} --all (or --scope <name>)`,
+      `It mirrors nothing until you choose: pifi clients bind ${validKind}:${session} --all (or --scope <name>, --project <name>)`,
     );
     return;
   }
@@ -87,8 +89,12 @@ export async function pairBinding(
     ? { ...ctx, paths: { ...ctx.paths, clientConfig: flags.clientConfig } }
     : ctx;
   const { api } = connect(c, flags);
-  const binding = await bindingFromFlags(api, flags);
-  const t = await recordBinding(api, clientId(validKind, session, hostname()), binding);
+  const id = clientId(validKind, session, hostname());
+  const t = await bindClient(api, id, flags);
+  if (!t) {
+    ctx.out(`${id} already has a binding; left as it is`);
+    return;
+  }
   const scopes = await api.get<Scope[]>("/api/scopes");
   ctx.out(`${t.id} mirrors ${mirrorText(t, scopes)}`);
 }

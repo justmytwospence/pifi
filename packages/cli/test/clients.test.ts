@@ -132,6 +132,124 @@ describe("clients bind and list", () => {
   });
 });
 
+describe("clients bind --project", () => {
+  const PROJECT = { id: "prj_1", name: "pifi" };
+  const ONE = { ...SCOPE, id: "viw_2", name: "pifi only", projectIds: ["prj_1"] };
+  const bindRoutes = (scopes: object[], extra: Record<string, (c: any) => unknown> = {}) => ({
+    "GET /api/projects": () => [PROJECT, { id: "prj_2", name: "other" }],
+    "GET /api/scopes": () => scopes,
+    "GET /api/clients": () => [term("zellij:pifi@mac", { bindingSetAt: null })],
+    "PUT /api/clients/zellij%3Apifi%40mac/binding": (c: any) =>
+      term("zellij:pifi@mac", c.body as object),
+    ...extra,
+  });
+
+  it("bind --project reuses the one-project scope", async () => {
+    const { fetch, calls } = stubFetch(
+      bindRoutes([
+        SCOPE,
+        // Not just the project: two projects, pinned only, one host, or fed by GitHub.
+        { ...SCOPE, id: "viw_3", name: "two", projectIds: ["prj_1", "prj_2"] },
+        { ...SCOPE, id: "viw_4", name: "pins", mode: "pinned", projectIds: ["prj_1"] },
+        { ...SCOPE, id: "viw_5", name: "nuc", projectIds: ["prj_1"], hostIds: ["hst_1"] },
+        { ...SCOPE, id: "viw_6", name: "gh", projectIds: ["prj_1"], source: { owner: "x" } },
+        ONE,
+      ]),
+    );
+    const ctx = testCtx(fetch);
+    await clientsBind(ctx, "zellij:pifi@mac", { ...conn, project: "pifi" });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({
+      mirror: "scope",
+      scopeId: "viw_2",
+    });
+    expect(ctx.lines).toEqual(["zellij:pifi@mac mirrors scope pifi only"]);
+  });
+
+  it("creates it when missing", async () => {
+    const scopes: object[] = [SCOPE];
+    const { fetch, calls } = stubFetch(
+      bindRoutes(scopes, {
+        "POST /api/scopes": (c: any) => {
+          const created = { ...SCOPE, id: "viw_9", ...(c.body as object) };
+          scopes.push(created);
+          return { status: 201, body: created };
+        },
+      }),
+    );
+    const ctx = testCtx(fetch);
+    await clientsBind(ctx, "zellij:pifi@mac", { ...conn, project: "PiFi" });
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({
+      name: "pifi",
+      projectIds: ["prj_1"],
+    });
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({
+      mirror: "scope",
+      scopeId: "viw_9",
+    });
+    expect(ctx.lines).toEqual(["zellij:pifi@mac mirrors scope pifi"]);
+    // --project is one of the choices, not an addition.
+    await expect(
+      clientsBind(testCtx(fetch), "zellij:pifi@mac", { ...conn, project: "pifi", all: true }),
+    ).rejects.toThrow(/Choose one/);
+  });
+
+  it("--if-unbound leaves a recorded binding", async () => {
+    const { fetch, calls } = stubFetch({
+      ...bindRoutes([SCOPE]),
+      "GET /api/clients": () => [term("zellij:pifi@mac", { mirror: "all" })],
+    });
+    const ctx = testCtx(fetch);
+    await clientsBind(ctx, "zellij:pifi@mac", { ...conn, project: "pifi", ifUnbound: true });
+    // Nothing looked up, created or recorded.
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/clients"]);
+    expect(ctx.lines).toEqual(["zellij:pifi@mac already has a binding; left as it is"]);
+
+    // A client without a recorded binding (or not known yet) is bound.
+    const fresh = stubFetch(bindRoutes([SCOPE, ONE]));
+    const c2 = testCtx(fresh.fetch);
+    await main(
+      [
+        "node",
+        "pifi",
+        "clients",
+        "bind",
+        "zellij:pifi@mac",
+        "--project",
+        "pifi",
+        "--if-unbound",
+        "--coordinator",
+        "http://c",
+        "--credential",
+        "t",
+      ],
+      c2,
+    );
+    expect(fresh.calls.find((c) => c.method === "PUT")!.body).toEqual({
+      mirror: "scope",
+      scopeId: "viw_2",
+    });
+  });
+
+  it("pair takes --project and --if-unbound", async () => {
+    const id = `zellij:pifi@${hostname()}`;
+    const { fetch, calls } = stubFetch({
+      "GET /api/projects": () => [{ id: "prj_1", name: "pifi" }],
+      "GET /api/scopes": () => [ONE],
+      "GET /api/clients": () => [],
+      [`PUT /api/clients/${encodeURIComponent(id)}/binding`]: (c) => term(id, c.body as object),
+    });
+    const ctx = testCtx(fetch);
+    ctx.env.XDG_CONFIG_HOME = join(ctx.dir, "config");
+    await clientPair(ctx, "zellij", { ...conn, session: "pifi", project: "pifi", ifUnbound: true });
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({
+      mirror: "scope",
+      scopeId: "viw_2",
+    });
+    expect(ctx.lines).toContain(`${id} mirrors scope pifi only`);
+  });
+});
+
 describe("pair", () => {
   it("writes how to run pifi, and records the scope with the coordinator", async () => {
     const id = `herdr:vo@${hostname()}`;
