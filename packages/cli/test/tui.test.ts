@@ -3,13 +3,32 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { ApiRequestError } from "@pifi/terminal";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { tuiCommand, tuiResumeArgv } from "../src/commands/tui.js";
+import { tuiCommand, tuiResumeArgv, workspaceHere } from "../src/commands/tui.js";
+import type { MirrorState } from "../src/mirror/state.js";
 
 const connection = vi.hoisted(() => ({
   api: { get: vi.fn(), post: vi.fn() },
   conn: { url: "http://coordinator", credential: null },
 }));
 vi.mock("../src/context.js", () => ({ connect: () => connection }));
+
+const mirror = vi.hoisted(() => ({
+  state: null as unknown,
+  post: vi.fn(),
+  close: vi.fn(),
+  choose: vi.fn(),
+}));
+vi.mock("../src/mirror/state.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/mirror/state.js")>()),
+  loadMirrorState: async () => ({
+    client: { api: { baseUrl: "http://coordinator", post: mirror.post }, close: mirror.close },
+    state: () => mirror.state,
+  }),
+}));
+vi.mock("../src/mirror/choose.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/mirror/choose.js")>()),
+  chooseSession: (...args: unknown[]) => mirror.choose(...args),
+}));
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -86,6 +105,82 @@ describe("tui recovery", () => {
     });
     await expect(tuiCommand(ctx, "s", {}, run)).rejects.toThrow("without a terminal");
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("tui without an id", () => {
+  it("without an id offers the picker and attaches to the choice", async () => {
+    const f = fixture();
+    const hostConfig = join(f.dir, "host.json");
+    writeFileSync(
+      hostConfig,
+      JSON.stringify({ coordinatorUrl: "http://coordinator/", hostId: "host_mac" }),
+    );
+    const env = { PIFI_HOST_CONFIG: hostConfig, PIFI_STATE_DIR: f.dir };
+    const ws = (id: string, path: string, hostId = "host_mac") =>
+      ({ id, path, hostId, archivedAt: null, projectId: "prj_1" }) as any;
+    mirror.state = {
+      sessions: [],
+      workspaces: [
+        ws("wks_root", "/"),
+        ws("wks_here", process.cwd()),
+        ws("wks_nuc", process.cwd(), "host_nuc"),
+      ],
+      projects: [],
+      hosts: [
+        { id: "host_mac", capabilities: { terminal: true } },
+        { id: "host_nuc", capabilities: { terminal: true } },
+      ],
+      checkouts: [],
+      scopes: [],
+    } as unknown as MirrorState;
+    mirror.choose.mockReset().mockResolvedValue({
+      projectId: "prj_1",
+      workspace: { existingId: "wks_here" },
+    });
+    mirror.post.mockReset().mockResolvedValue({ id: "ses_new", title: "New" });
+    connection.api.get
+      .mockReset()
+      .mockResolvedValue({ title: "New", runtime: "starting", terminal: false, archivedAt: null });
+    const run = vi.fn().mockResolvedValue({ reason: "detached" });
+    await tuiCommand({ err: vi.fn(), env } as any, undefined, {}, run);
+    expect(mirror.choose).toHaveBeenCalledWith(mirror.state, expect.anything(), {
+      workspaceId: "wks_here",
+    });
+    expect(mirror.post).toHaveBeenCalledWith("/api/sessions", {
+      projectId: "prj_1",
+      workspace: { existingId: "wks_here" },
+      prompt: "",
+    });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "ses_new" }));
+    expect(mirror.close).toHaveBeenCalled();
+
+    // Leaving the picker ends quietly with exit code 1.
+    mirror.choose.mockResolvedValueOnce(null);
+    run.mockClear();
+    await expect(
+      tuiCommand({ err: vi.fn(), env } as any, undefined, {}, run),
+    ).rejects.toMatchObject({ exitCode: 1, silent: true });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("offers the deepest workspace of this host only", () => {
+    const st = {
+      workspaces: [
+        { id: "a", path: "/r", hostId: "h", archivedAt: null },
+        { id: "b", path: "/r/wt", hostId: "h", archivedAt: null },
+        { id: "c", path: "/r/wt/deeper", hostId: "other", archivedAt: null },
+        { id: "d", path: "/r/wt/deep", hostId: "h", archivedAt: "2026-01-01T00:00:00Z" },
+        { id: "e", path: "/r/w", hostId: "h", archivedAt: null },
+      ],
+      hosts: [
+        { id: "h", capabilities: { terminal: true } },
+        { id: "other", capabilities: { terminal: true } },
+      ],
+    } as unknown as MirrorState;
+    expect(workspaceHere(st, "h", "/r/wt/deep/src")).toBe("b");
+    expect(workspaceHere(st, "h", "/elsewhere")).toBeNull();
+    expect(workspaceHere(st, null, "/r")).toBeNull();
   });
 });
 

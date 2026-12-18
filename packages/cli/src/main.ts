@@ -25,6 +25,7 @@ import { herdrDaemon, herdrNew, herdrPair, herdrPane, herdrStatus } from "./comm
 import { hostBackup, hostEnroll, hostPiExtension, hostRun, hostStatus } from "./commands/host.js";
 import { hostsFolders, hostsList, hostsLocation, hostsScan } from "./commands/hosts.js";
 import { projectsDelivery, workspacesRemoveLanded } from "./commands/projects.js";
+import { runCommand } from "./commands/run.js";
 import {
   scopesCreate,
   scopesDelete,
@@ -89,7 +90,9 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       writeErr: (s) => ctx.err(s.replace(/\n$/, "")),
     })
     // Subcommands copy this at creation, so it must come before any `.command(...)`.
-    .exitOverride();
+    .exitOverride()
+    // `pifi run` passes every argument after it to Pi, which needs options to be positional.
+    .enablePositionalOptions();
 
   program
     .command("up")
@@ -308,11 +311,25 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
 
   connectionOptions(
     program
-      .command("tui <sessionId>")
-      .description("Open a session's Pi terminal (Ctrl+] detaches; the session keeps running)"),
-  ).action(async (sessionId, o) => {
+      .command("tui [sessionId]")
+      .description(
+        "Open a session's Pi terminal, or choose or start one (Ctrl+] detaches; the session keeps running)",
+      ),
+  ).action(async (sessionId: string | undefined, o) => {
     await tuiCommand(ctx, sessionId, connFlags(o));
   });
+
+  program
+    .command("run")
+    .description("Start Pi here, held by PiFi (what `pi` should run)")
+    .argument("[piArgs...]", "arguments for Pi")
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .helpOption(false)
+    .passThroughOptions()
+    .action(async (piArgs: string[]) => {
+      await runCommand(ctx, piArgs);
+    });
 
   const herdr = program
     .command("herdr")
