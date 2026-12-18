@@ -371,9 +371,9 @@ function ProjectRules({ project }: { project: Project }) {
         onChange={(v) => void patch("ensureSessions", v)}
       />
       <Switch
-        label={`Remove merged worktrees of ${project.name}`}
-        onText="Remove merged"
-        offText="Remove merged"
+        label={`Remove landed worktrees of ${project.name}`}
+        onText="Remove landed"
+        offText="Remove landed"
         checked={project.removeLanded ?? false}
         busy={busy === "removeLanded"}
         disabled={!!lock("removeLanded")}

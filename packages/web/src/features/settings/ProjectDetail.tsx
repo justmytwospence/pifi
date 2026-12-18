@@ -325,8 +325,8 @@ function ProjectForm({
           disabled={off("ensureSessions")}
         />
         <SwitchRow
-          label="Remove merged worktrees"
-          description="Ten minutes after a worktree's pull request is merged, archive its sessions and remove the worktree and local branch. Skipped while a session is running or the worktree has unpushed or uncommitted changes."
+          label="Remove landed worktrees"
+          description="Ten minutes after a worktree's branch lands (its pull request is merged, or its commits are in the base branch on origin), archive its sessions and remove the worktree and local branch. Skipped while a session is running, a program other than a shell is working in it, or it has uncommitted changes."
           checked={removeLanded}
           onChange={setRemoveLanded}
           disabled={off("removeLanded")}

@@ -85,7 +85,12 @@ export function SessionsSection() {
       ) : (
         <Card title="Archiving">
           <form className="flex flex-col gap-4" onSubmit={submit}>
-            {["archiveWhenClosed", "archiveEndedAfterDays", "keepUnreadDays"].some(lock) && (
+            {[
+              "archiveWhenClosed",
+              "removeLandedWorktrees",
+              "archiveEndedAfterDays",
+              "keepUnreadDays",
+            ].some(lock) && (
               <ManagedNote
                 reason="Some of these settings are set in pifi.yaml and cannot be changed here."
                 kind="settings"
@@ -99,6 +104,14 @@ export function SessionsSection() {
               busy={busy}
               disabled={!!lock("archiveWhenClosed")}
               onChange={(archiveWhenClosed) => void save({ archiveWhenClosed })}
+            />
+            <SwitchRow
+              label="Remove landed worktrees in every project"
+              description="Projects can also opt in one by one."
+              checked={settings.removeLandedWorktrees}
+              busy={busy}
+              disabled={!!lock("removeLandedWorktrees")}
+              onChange={(removeLandedWorktrees) => void save({ removeLandedWorktrees })}
             />
             <Field
               id={`${ids}-ended`}
