@@ -766,6 +766,22 @@ describe("sessions", () => {
     expect(ok.status).toBe(200);
     expect(host!.commands.some((c) => c.command.type === "session.stop")).toBe(true);
   });
+
+  it("release changes nothing", async () => {
+    await setup();
+    await host!.event("session.updated", hostSession("ses_idle", { runtime: "idle" }));
+    await host!.event(
+      "session.updated",
+      hostSession("ses_done", { runtime: "stopped", unreadSince: new Date().toISOString() }),
+    );
+    for (const id of ["ses_idle", "ses_done"]) {
+      const before = t!.c.store.sessions.require(id);
+      const r = await t!.admin("POST", `/api/sessions/${id}/release`);
+      expect(r.status, id).toBe(200);
+      expect(t!.c.store.sessions.require(id), id).toEqual(before);
+    }
+    expect(host!.commands.some((c) => c.command.type === "session.stop")).toBe(false);
+  });
 });
 
 describe("session controls", () => {

@@ -122,7 +122,7 @@ The host wire keeps `tracker.prepareBranch` (pure `git fetch`) and optional `hel
 
 ## Session lifecycle (0.29)
 
-Hosts report `endedBy` on sessions; an older host sends none, and then only release, branch facts and time archive its sessions. The PiFi extension must be this release to report quits, replacements and signals. An older CLI mirror archives on tab close (`/archive`) instead of releasing, so it archives a worktree branch's primary too. The web app reads the old `all` session filter as Current.
+Hosts report `endedBy` on sessions; an older host sends none, and then only branch facts and time archive its sessions. The PiFi extension must be this release to report quits, replacements and signals. An older CLI mirror archives on tab close (`/archive`), so it archives a worktree branch's primary too. `/release` does nothing since 0.47; it remains for older clients. The web app reads the old `all` session filter as Current.
 
 ## Open issues by repository
 

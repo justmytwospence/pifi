@@ -294,43 +294,6 @@ describe("lifecycle rules", () => {
     expect(store.sessions.require("ses_other").archivedAt).toBeNull();
   });
 
-  it("releases a session: archives an ended one, remembers a live hand-started one", async () => {
-    const { store, put } = await withWorktrees();
-    await put("ses_ended", "/repo");
-    const r = await t!.admin("POST", "/api/sessions/ses_ended/release");
-    expect(r.status).toBe(200);
-    expect(store.sessions.require("ses_ended")).toMatchObject({ releasedAt: expect.any(String) });
-    expect(store.sessions.require("ses_ended").archivedAt).not.toBeNull();
-
-    await put("ses_run", "/repo", { runtime: "running" });
-    expect((await t!.admin("POST", "/api/sessions/ses_run/release")).status).toBe(409);
-
-    await put("ses_hand", "/repo", {
-      runtime: "idle",
-      external: { client: "herdr:default@mac" },
-    });
-    await t!.admin("POST", "/api/sessions/ses_hand/release");
-    expect(store.sessions.require("ses_hand").archivedAt).toBeNull();
-    expect(store.sessions.require("ses_hand").releasedAt).not.toBeNull();
-    await put("ses_hand", "/repo", { runtime: "stopped", endedBy: "signal" });
-    expect(store.sessions.require("ses_hand").archivedAt).not.toBeNull();
-  });
-
-  it("releasing a session its branch keeps marks it read, so it stops notifying", async () => {
-    const { store, put } = await withWorktrees();
-    await put("ses_topic", "/repo/topic", {
-      runtime: "stopped",
-      endedBy: "signal",
-      unreadSince: ago(0.1),
-    });
-    expect(store.sessions.require("ses_topic").unreadSince).not.toBeNull();
-    await t!.admin("POST", "/api/sessions/ses_topic/release");
-    const s = store.sessions.require("ses_topic");
-    expect(s.archivedAt).toBeNull();
-    expect(s.releasedAt).not.toBeNull();
-    expect(s.unreadSince).toBeNull();
-  });
-
   it("lists archived sessions in pages and searches them", async () => {
     const { store, put } = await withWorktrees();
     for (const [id, title, days] of [

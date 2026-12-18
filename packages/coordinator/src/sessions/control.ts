@@ -1,7 +1,6 @@
-import { isLiveRuntime, PiFiError, type Run, type Session } from "@pifi/protocol";
+import { PiFiError, type Run, type Session } from "@pifi/protocol";
 import type { CoordinatorContext } from "../context.js";
 import { getService } from "../services.js";
-import { letGoArchives } from "../session-retention.js";
 import { putTaskState, raiseFailed, saveRun } from "../tasks/common.js";
 import { isRunAutomationCommand } from "../tasks/runs.js";
 import { isTerminalTask, TERMINAL_RUN_STATES } from "../tasks/state.js";
@@ -269,39 +268,9 @@ export async function archiveSession(ctx: CoordinatorContext, sessionId: string)
 }
 
 /**
- * The place showing a session (its pane, tab or window) was closed by the user. A Pi PiFi
- * holds is stopped (refused while it runs); a Pi started by hand is ending on its own. Letting go
- * archives the session unless letGoArchives keeps it (a worktree branch's primary).
+ * Does nothing since 0.47: older client daemons called it when a view closed, and it stopped and
+ * archived sessions. It remains so those clients get an answer; closing a view never ends a session.
  */
-export async function releaseSession(ctx: CoordinatorContext, sessionId: string): Promise<Session> {
-  const s = ctx.store.sessions.require(sessionId);
-  if (s.archivedAt) return s;
-  if (isLiveRuntime(s.runtime) && !s.external) {
-    if (!ctx.hostHub.isConnected(s.hostId)) {
-      const name = ctx.store.hosts.get(s.hostId)?.name ?? s.hostId;
-      throw new PiFiError(
-        "host_unreachable",
-        `Host ${name} is offline and this session's Pi process may still be running; close it once the host reconnects`,
-        { hostId: s.hostId },
-      );
-    }
-    if (s.runtime === "running" || s.runtime === "waiting_input") {
-      throw new PiFiError("conflict", "Stop the session before closing it");
-    }
-    await ctx.hostHub.request(s.hostId, { type: "session.stop", sessionId: s.id });
-  }
-  return ctx.store.tx(() => {
-    const cur = ctx.store.sessions.require(s.id);
-    if (cur.archivedAt) return cur;
-    const now = ctx.store.nowIso();
-    const archive = (!isLiveRuntime(cur.runtime) || !cur.external) && letGoArchives(ctx.store, cur);
-    // Closing the place that showed it means you are done with what it said: a session its branch
-    // keeps is no longer unread, so it stops notifying.
-    return ctx.store.putSession({
-      ...cur,
-      releasedAt: now,
-      archivedAt: archive ? now : null,
-      unreadSince: null,
-    });
-  });
+export function releaseSession(ctx: CoordinatorContext, sessionId: string): Session {
+  return ctx.store.sessions.require(sessionId);
 }
