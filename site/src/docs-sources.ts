@@ -42,7 +42,13 @@ const doc = (name: string, title?: string): DocSource => ({
 export const SIDEBAR: Group[] = [
   {
     label: "Start here",
-    items: [doc("getting-started"), doc("features"), doc("model"), doc("comparison")],
+    items: [
+      doc("getting-started"),
+      doc("features"),
+      doc("model"),
+      doc("glossary"),
+      doc("comparison"),
+    ],
   },
   {
     label: "Using PiFi",

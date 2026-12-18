@@ -1,6 +1,6 @@
 # The model
 
-PiFi tracks work as **branches**: a repository on a branch, with one or more agent sessions. The Sessions page lists individual sessions; the Board and mirrors show branches.
+PiFi tracks work as **branches**: a repository on a branch, with one or more agent sessions. The Sessions page lists individual sessions; the Board and mirrors show branches. The words PiFi uses for them are in the [glossary](glossary.md).
 
 ```mermaid
 flowchart LR
