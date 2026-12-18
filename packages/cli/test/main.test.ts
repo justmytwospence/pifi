@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CliError } from "../src/config.js";
-import { main, reportError } from "../src/main.js";
+import { exitAfterDrain, main, reportError } from "../src/main.js";
 import { stubFetch, testCtx } from "./helpers.js";
 
 describe("reportError", () => {
@@ -37,5 +37,23 @@ describe("main", () => {
     );
     expect(code).toBe(1);
     expect(ctx.errors[0]).toMatch(/Unknown state "doing"/);
+  });
+});
+
+describe("exitAfterDrain", () => {
+  it("exits only once stdout and stderr have flushed what was written", () => {
+    const pending: Record<string, (() => void) | undefined> = {};
+    const stream = (name: string) => ({
+      write: ((_chunk: string, cb?: () => void) => {
+        pending[name] = cb;
+        return false;
+      }) as NodeJS.WriteStream["write"],
+    });
+    const exits: number[] = [];
+    exitAfterDrain(3, stream("out"), stream("err"), (code) => exits.push(code));
+    pending.out?.();
+    expect(exits).toEqual([]);
+    pending.err?.();
+    expect(exits).toEqual([3]);
   });
 });

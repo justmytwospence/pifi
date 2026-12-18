@@ -869,12 +869,33 @@ function isEntrypoint(): boolean {
   }
 }
 
+/**
+ * Exit once everything written has reached stdout and stderr: a pipe takes large output in
+ * pieces, and `process.exit` drops what is still queued (`pifi sessions list --json | wc -c`).
+ */
+export function exitAfterDrain(
+  code: number,
+  out: Pick<NodeJS.WriteStream, "write"> = process.stdout,
+  err: Pick<NodeJS.WriteStream, "write"> = process.stderr,
+  exit: (code: number) => void = process.exit,
+): void {
+  // The code holds even if nothing keeps the process alive until the callbacks run.
+  if (exit === process.exit) process.exitCode = code;
+  let pending = 2;
+  const done = () => {
+    if (--pending === 0) exit(code);
+  };
+  // A write's callback runs once it and everything queued before it are flushed.
+  out.write("", done);
+  err.write("", done);
+}
+
 if (isEntrypoint()) {
   main().then(
-    (code) => process.exit(code),
+    (code) => exitAfterDrain(code),
     (err) => {
       process.stderr.write(`pifi: ${describeError(err).message}\n`);
-      process.exit(1);
+      exitAfterDrain(1);
     },
   );
 }
