@@ -31,12 +31,22 @@ const MAX_OPENS = 2;
 export const MAX_OPENS_PER_PASS = 6;
 /** When a pass left sessions to open, the next one runs this soon. */
 const NEXT_PASS_MS = 2_000;
+/** The multiplexer session is gone once this many passes in a row, over at least `GONE_MS`, found it gone. */
+const GONE_PASSES = 4;
+const GONE_MS = 60_000;
+/** Watching the driver again after its stream ended: 1 s, doubling up to 30 s. */
+const WATCH_RETRY_MS = 1_000;
+const WATCH_RETRY_MAX_MS = 30_000;
 const REASON_MAX = 120;
 
 export interface ClientDaemonDeps {
   driver: ClientDriver;
   module: { kind: string; noun: "tab" | "window" };
   clientId: string;
+  /** The multiplexer session it serves (for its log). */
+  name?: string;
+  /** The multiplexer session is gone: the daemon stopped, and its process should exit. */
+  onGone?: () => void;
   /** PiFi's state, null until the first sync. */
   state: () => MirrorState | null;
   onStateChange: (fn: () => void) => () => void;
@@ -95,6 +105,9 @@ export class ClientDaemon {
   /** A pass at the earliest time something waiting may open (pending or new-session grace). */
   private wake: { at: number; timer: NodeJS.Timeout } | null = null;
   private started = false;
+  /** Passes in a row that found the multiplexer gone, and when the first of them ran. */
+  private gone: { passes: number; since: number } | null = null;
+  private watchRetryMs = WATCH_RETRY_MS;
   private running: Promise<string[]> | null = null;
   private turn: Promise<unknown> = Promise.resolve();
   private again = false;
@@ -165,12 +178,18 @@ export class ClientDaemon {
     if (this.stopped || !this.deps.driver.watch) return;
     this.driverWatch = this.deps.driver.watch(
       () => {
+        this.watchRetryMs = WATCH_RETRY_MS;
         this.deps.onFocus?.();
         this.schedule();
       },
       () => {
         if (this.stopped) return;
-        setTimeout(() => this.watchDriver(), 1000).unref?.();
+        // A stream that keeps ending (the multiplexer is gone or restarting) is retried less often,
+        // and each end is a pass: one that finds the multiplexer gone counts towards stopping.
+        const wait = this.watchRetryMs;
+        this.watchRetryMs = Math.min(wait * 2, WATCH_RETRY_MAX_MS);
+        setTimeout(() => this.watchDriver(), wait).unref?.();
+        this.schedule();
       },
     );
   }
@@ -302,6 +321,7 @@ export class ClientDaemon {
 
   private async reconcileOnce(): Promise<string[]> {
     const { driver, log } = this.deps;
+    if (this.stopped) return [];
     if (this.deps.owns && !this.deps.owns()) {
       log("another daemon holds the lock now; exiting");
       this.stop();
@@ -320,10 +340,23 @@ export class ClientDaemon {
     // A snapshot: closing a view during the pass does not change what this pass saw.
     const views = [...this.views()];
     const pids = new Set(views.map((v) => v.pid));
-    const gone = [...this.lastSeen.keys()].filter((p) => !pids.has(p));
-    const vanished = gone.some((p) => !this.closing.has(p));
+    const went = [...this.lastSeen.keys()].some((p) => !pids.has(p));
     // A view registered or went (also one the daemon closed): the focused session may have changed.
-    if (gone.length > 0 || views.some((v) => !this.lastSeen.has(v.pid))) this.deps.onFocus?.();
+    if (went || views.some((v) => !this.lastSeen.has(v.pid))) this.deps.onFocus?.();
+    const reachable = await this.reachable();
+    if (reachable) this.gone = null;
+    else {
+      this.gone ??= { passes: 0, since: now };
+      this.gone.passes++;
+      if (this.gone.passes >= GONE_PASSES && now - this.gone.since >= GONE_MS) {
+        log(
+          `${this.deps.module.kind} session ${this.deps.name ?? this.deps.clientId} is gone; stopping`,
+        );
+        this.stop();
+        this.deps.onGone?.();
+        return [];
+      }
+    }
     const bound = this.deps.binding();
     const followed = this.followed(st, views);
     const wanted = new Map(
@@ -353,7 +386,7 @@ export class ClientDaemon {
       pending: this.pending,
       closing: new Set(this.closing.keys()),
       lastSeen: this.lastSeen,
-      reachable: vanished ? await this.reachable() : true,
+      reachable,
     };
     let plan = planViews(input);
     if (plan.open.length > 0 && driver.heldViews) {
@@ -405,7 +438,8 @@ export class ClientDaemon {
       if (shownNow.has(sid) || (input.sessions.get(sid)?.unreadSince ?? null) !== o.at)
         this.opens.delete(sid);
     }
-    const toOpen = plan.open.filter((s) => {
+    // Nothing opens into a multiplexer that does not answer.
+    const toOpen = (reachable ? plan.open : []).filter((s) => {
       const tries = this.opens.get(s.id);
       if (!tries || tries.count < MAX_OPENS) return true;
       if (!tries.logged)

@@ -26,7 +26,7 @@ Everything a terminal shows of a session is a **view**: `pifi tui <session>` att
 
 In a view, **Ctrl+] detaches** to a menu: `Enter` reattaches, `a` archives the session (refused while it runs: `Stop the session first.`), and `q` closes the view. A view whose terminal was lost shows the same menu. A view of an archived session says so and closes. `pifi tui` without a session is the **picker**: it offers the workspace of the current directory first, then opens an existing session or starts a new one; each module binds it to a key.
 
-`pifi tui` started in a pane of a multiplexer with a PiFi module registers as that client's view and starts the client's daemon if it is not running (`pifi client daemon --kind <kind> --session <name> --ensure`).
+`pifi tui` started in a pane of a multiplexer with a PiFi module registers as that client's view and starts the client's daemon if it is not running (`pifi client daemon --kind <kind> --session <name> --ensure`). A daemon stops by itself once its multiplexer session is gone (it has not answered for a minute); the module or the next view starts it again with the session.
 
 ## What a client mirrors
 

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Session } from "@pifi/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientDaemon, type ClientDaemonDeps, MAX_OPENS_PER_PASS } from "../src/clients/daemon.js";
 import { type ClientDriver, NotAttached, type OpenRequest } from "../src/clients/driver.js";
 import type { View } from "../src/clients/views.js";
@@ -206,11 +206,16 @@ describe("ClientDaemon", () => {
     // A view that registers resets the count.
     x.addView("ses_1");
     await pass();
-    // It goes while the multiplexer does not answer (not dismissed): opened twice more, then not.
+    // It goes while the multiplexer does not answer (not dismissed): nothing opens into it.
     x.views.splice(0);
+    const focus = x.driver.focus.bind(x.driver);
     x.driver.focus = async () => {
       throw new Error("gone");
     };
+    await pass();
+    expect(x.driver.opened).toHaveLength(3);
+    // Back: opened twice more, then not.
+    x.driver.focus = focus;
     await pass();
     await pass();
     await pass();
@@ -226,9 +231,12 @@ describe("ClientDaemon", () => {
     x.views.splice(0);
     await x.daemon.reconcile();
     expect(x.logs.some((l) => l.includes("was closed here"))).toBe(false);
+    // Nothing opens until it answers; then the view comes back.
+    expect(x.driver.opened).toEqual([]);
+    alive = true;
+    await x.daemon.reconcile();
     expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_1"]);
     // Answering, a view you close dismisses its session.
-    alive = true;
     x.addView("ses_1", { auto: false });
     await x.daemon.reconcile();
     x.views.splice(0);
@@ -288,6 +296,73 @@ describe("ClientDaemon", () => {
     expect(await x.daemon.reconcile()).toEqual([]);
     expect(lost).toBe(1);
     expect(x.logs).toContain("another daemon holds the lock now; exiting");
+  });
+
+  it("exits when its session is gone", async () => {
+    let now = Date.parse("2026-11-03T00:00:00Z");
+    let gone = 0;
+    const x = setup([session("ses_1")], {
+      now: () => now,
+      name: "default",
+      onGone: () => gone++,
+    });
+    let alive = false;
+    x.driver.alive = async () => alive;
+    const pass = async (ms: number) => {
+      await x.daemon.reconcile();
+      now += ms;
+    };
+    // Four passes in a row, but within a minute: not yet.
+    for (let i = 0; i < 4; i++) await pass(10_000);
+    expect(gone).toBe(0);
+    expect(x.driver.opened).toEqual([]);
+    // It answers again: the count starts over.
+    alive = true;
+    await pass(10_000);
+    alive = false;
+    for (let i = 0; i < 3; i++) await pass(30_000);
+    expect(gone).toBe(0);
+    await pass(0);
+    expect(gone).toBe(1);
+    expect(x.logs).toContain("herdr session default is gone; stopping");
+    // Stopped: later passes do nothing.
+    await x.daemon.reconcile();
+    expect(gone).toBe(1);
+  });
+
+  it("watches the driver again with a growing delay", async () => {
+    vi.useFakeTimers();
+    try {
+      const x = setup([]);
+      const ends: (() => void)[] = [];
+      const changes: (() => void)[] = [];
+      x.driver.watch = (onChange, onEnd) => {
+        changes.push(onChange);
+        ends.push(onEnd);
+        return { close() {} };
+      };
+      x.daemon.start();
+      expect(ends).toHaveLength(1);
+      const retry = async (ms: number) => {
+        ends.at(-1)!();
+        await vi.advanceTimersByTimeAsync(ms - 1);
+        const before = ends.length;
+        await vi.advanceTimersByTimeAsync(1);
+        return ends.length - before;
+      };
+      expect(await retry(1_000)).toBe(1);
+      expect(await retry(2_000)).toBe(1);
+      expect(await retry(4_000)).toBe(1);
+      // An event resets the delay.
+      changes.at(-1)!();
+      expect(await retry(1_000)).toBe(1);
+      for (const ms of [2_000, 4_000, 8_000, 16_000]) expect(await retry(ms)).toBe(1);
+      expect(await retry(30_000)).toBe(1);
+      expect(await retry(30_000)).toBe(1);
+      x.daemon.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("follows sessions started from a session shown here", async () => {

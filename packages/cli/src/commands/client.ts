@@ -291,6 +291,8 @@ export async function clientDaemon(ctx: Ctx, flags: ClientDaemonFlags): Promise<
     onFocus: () => focus.check(),
     owns,
     onLost: () => leave(),
+    name,
+    onGone: () => leave(),
     stateDir: dir,
     launcher,
     log,
