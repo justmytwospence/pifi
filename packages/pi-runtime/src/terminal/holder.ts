@@ -484,7 +484,9 @@ export function runHolder(cfg: HolderConfig): void {
           });
           if (ownerMode && hello.passive !== true) {
             sizes.set(socket, { cols: Number(hello.cols), rows: Number(hello.rows) });
-            makeOwner(socket);
+            // A view a mirror opened on its own (`auto`) does not take the size from a person's
+            // terminal by attaching; it leads once it is typed in, or when nobody leads.
+            if (hv.auto !== true || owner === null) makeOwner(socket);
           }
           report(socket, Number(hello.cols), Number(hello.rows));
           sendViewers();

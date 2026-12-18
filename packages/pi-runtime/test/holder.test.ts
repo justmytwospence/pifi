@@ -394,6 +394,30 @@ describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
     await kill(h);
   });
 
+  it("a mirror's own view does not take the lead by attaching", async () => {
+    const h = startHolder(SIZE_SCRIPT);
+    await new Promise((r) => setTimeout(r, 300));
+    const auto = { clientId: "herdr:default@mac", paneId: "p1", machine: "mac", auto: true };
+    // Alone, it leads: nobody else sizes the terminal.
+    const m = await connect(h.socketPath, { role: "viewer", cols: 90, rows: 30, viewer: auto });
+    await until(() => decoded(m.lines).includes("ready"));
+    expect(m.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: true });
+    const a = await connect(h.socketPath, { role: "viewer", cols: 120, rows: 40 });
+    await until(() => sizes(a.lines).at(-1) === "120x40");
+    // A second mirror view arrives: the person's terminal keeps the lead and its size.
+    const m2 = await connect(h.socketPath, { role: "viewer", cols: 60, rows: 20, viewer: auto });
+    await until(() => m2.lines.some((l) => l.t === "size"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(a.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: true });
+    expect(m2.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: false });
+    expect(sizes(a.lines).at(-1)).toBe("120x40");
+    // Typed in, it leads.
+    m2.send({ t: "in", d: Buffer.from("x").toString("base64") });
+    await until(() => sizes(a.lines).at(-1) === "60x20");
+    expect(m2.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: true });
+    await kill(h);
+  });
+
   it("a passive viewer never takes it", async () => {
     const h = startHolder(SIZE_SCRIPT);
     await new Promise((r) => setTimeout(r, 300));
