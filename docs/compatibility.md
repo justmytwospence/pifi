@@ -90,8 +90,27 @@ The transcript, interaction and panel REST reads are not projected per client; a
 | `adapterContract.v2` | Negotiated in `welcome`: the coordinator reads the contract v2 shapes ([above](#adapter-contract-v2)). Without the echo the host sends v1 shapes. |
 | `workspace.push.v1` | The host answers `workspace.push`: push a clean worktree's branch to `origin` with the host's git credentials, never forced. Without it automation items stop at local commits. |
 | `workspace.newBranch.v1` | `workspace.create` and `dispatch.start`'s `createFrom` honor `requireNew`: a branch that exists as a local branch, as a worktree or on `origin` is refused with `branch_exists` instead of being checked out. A host without it would check the branch out, so the coordinator never sends the option to one: that start is refused with `unsupported_capability`. |
+| `workspace.landed.v1` | `workspace.status` answers `landed` and `inUse`, and `workspace.remove` answers `checkInUse` and `expectHead`. Without it the coordinator never removes a landed worktree on that host. |
+| `session.sleep.v1` | The host answers `session.sleep`: it stops an idle session as `slept` only when nothing would be lost (draft, dialog, queue, background work, a person's terminal), and otherwise answers `{ slept: false, reason }`. `session.stop` takes `forgetLaunch` (archive). Without it the coordinator never puts that host's sessions to sleep. |
 | `queueClear.v1` | The host answers `session.clearQueue`: Pi's `clear_queue` without an abort, returning the queued messages. Without it Edit queue is not offered. |
 | `trackers.v1` | Legacy host `gh` commands (`tracker.sync`, `tracker.startIssue`, `tracker.setStatus`, `tracker.describeIssue`, `tracker.repoIssuesPage`, `tracker.repoIssue`, `workspace.pr*`) are retired; all GitHub PR, issue, linked-branch, and board operations run directly from the coordinator's catalog worker (`github_app` or `pat` connections) without `gh` on hosts. Hosts keep `tracker.prepareBranch` (pure `git fetch`) and `hello.github` acceptance for rolling host upgrades. `workspace.remove` `deleteBranch` and `GitState.head` are optional and ignored or absent on older hosts. |
+
+A feature reaches the coordinator only when it is both in `HOST_FEATURES` (`host-agent/src/link.ts`) and in the hello the host agent builds (`host-agent/src/main.ts`).
+
+### Files beside a holder socket
+
+A terminal holder's socket is `<runtime>/term-<8 hex>.sock` (`<state dir>/runtime`, or `/tmp/pifi-<uid>` when that path is too long). Beside it:
+
+| File | Written by | What it holds |
+|---|---|---|
+| `.json` | The extension in a holder `pifi run` started | The meta the host agent adopts it by (pid, cwd, session id and file) |
+| `.session` | The host agent | The PiFi session id, so a terminal on this machine attaches directly |
+| `.launch` | `pifi run`, or the host agent when it wakes a launched session | The holder's pid, until Pi writes its meta |
+| `.spec.json` | `pifi run` | How Pi was launched (arguments, directory, environment, Pi binary), 0600; the host agent copies it to `<state dir>/launch/<session id>.json` |
+| `.redirect` | The host agent | `{ sessionId, reason }` when the Pi opened a session that is live or PiFi-managed |
+| `.exit.json` | The holder | Pi's exit when no host agent heard it |
+
+The host agent's startup sweep removes these once their holder is gone. `<runtime>/host.pid` holds the running host agent's pid (removed when it stops), so `pifi run` can tell whether one runs here. `<state dir>/launch/*.json` files nothing used for 30 days are deleted at start-up.
 
 ## Automation targets and items
 
@@ -122,7 +141,7 @@ The host wire keeps `tracker.prepareBranch` (pure `git fetch`) and optional `hel
 
 ## Session lifecycle (0.29)
 
-Hosts report `endedBy` on sessions; an older host sends none, and then only branch facts and time archive its sessions. The PiFi extension must be this release to report quits, replacements and signals. An older CLI mirror archives on tab close (`/archive`), so it archives a worktree branch's primary too. `/release` does nothing since 0.47; it remains for older clients. The web app reads the old `all` session filter as Current.
+Hosts report `endedBy` on sessions; an older host sends none, and then only branch facts and time archive its sessions. The PiFi extension must be this release to report quits, replacements and signals. An older CLI mirror archives on tab close (`/archive`), so it archives a worktree branch's primary too. `/release` does nothing since 0.47; it remains for older clients. The web app reads the old `all` session filter as Current. `slept` (a session PiFi put to sleep) is newer than some web apps: they read it as unknown (`endedBy: null`) and show the session as Stopped; the backend archives and wakes it the same either way.
 
 ## Open issues by repository
 

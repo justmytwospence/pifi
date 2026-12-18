@@ -49,6 +49,9 @@ settings:
     maxConcurrent: 3
   sessions:
     archiveEndedAfterDays: 7
+    # Idle held sessions sleep (their Pi stops, they are not archived) after this many minutes;
+    # a message or opening them wakes them. 0 never sleeps.
+    sleepIdleAfterMinutes: 60
 
 hosts:
   MacBook-Pro:
