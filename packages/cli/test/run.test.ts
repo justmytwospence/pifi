@@ -164,6 +164,91 @@ describe("pifi run", () => {
     expect(sets).toHaveLength(2);
   });
 
+  it("registers itself as a view of its session", async () => {
+    const state = stateDir();
+    const socketPath = join(state, "runtime", "term-0000beef.sock");
+    writeFileSync(`${socketPath}.session`, "ses_view");
+    const remove = vi.fn();
+    const register = vi.fn(() => remove);
+    const ensureDaemon = vi.fn();
+    const onAttach = vi.fn(async () => {});
+    const onLeave = vi.fn(async () => {});
+    const module = { kind: "herdr", onAttach, onLeave } as never;
+    const pane = { module, clientId: "herdr:w1", name: "w1", paneId: "p1" };
+    const run = vi.fn(async (opts: Parameters<NonNullable<RunDeps["run"]>>[0]) => {
+      opts.onResume?.(() => {});
+      await vi.waitFor(() => expect(register).toHaveBeenCalled());
+      expect(remove).not.toHaveBeenCalled();
+      return { reason: "detached" as const };
+    });
+    const c = ctx({ PIFI_STATE_DIR: state });
+    await runCommand(c.ctx, [], {
+      tty: true,
+      spawnHolder: () => ({ socketPath, logPath: "", pid: 1, kill: vi.fn() }),
+      run,
+      accepts: async () => true,
+      detect: async () => pane,
+      ensureDaemon,
+      register,
+    });
+    expect(ensureDaemon).toHaveBeenCalledWith("herdr", "w1", c.ctx.env);
+    expect(register).toHaveBeenCalledWith(
+      { sessionId: "ses_view", clientId: "herdr:w1", paneId: "p1", auto: false },
+      c.ctx.env,
+    );
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        viewer: expect.objectContaining({ clientId: "herdr:w1", paneId: "p1", auto: false }),
+      }),
+    );
+    expect(onAttach).toHaveBeenCalledWith(
+      c.ctx.env,
+      expect.objectContaining({ sessionId: "ses_view" }),
+    );
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-registers after the session changes", async () => {
+    const state = stateDir();
+    const socketPath = join(state, "runtime", "term-0000cafe.sock");
+    const removers: ReturnType<typeof vi.fn>[] = [];
+    const register = vi.fn(() => {
+      const r = vi.fn();
+      removers.push(r);
+      return r;
+    });
+    let finishRun!: () => void;
+    const run = vi.fn(async (opts: Parameters<NonNullable<RunDeps["run"]>>[0]) => {
+      opts.onResume?.(() => {});
+      await new Promise<void>((r) => {
+        finishRun = r;
+      });
+      return { reason: "detached" as const };
+    });
+    const c = ctx({ PIFI_STATE_DIR: state });
+    const done = runCommand(c.ctx, [], {
+      tty: true,
+      spawnHolder: () => ({ socketPath, logPath: "", pid: 1, kill: vi.fn() }),
+      run,
+      accepts: async () => true,
+      detect: async () => null,
+      register,
+      markerPollMs: 10,
+    });
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    expect(register).not.toHaveBeenCalled();
+    writeFileSync(`${socketPath}.session`, "ses_a");
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    writeFileSync(`${socketPath}.session`, "ses_b");
+    await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(2));
+    expect(removers[0]).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls[1]?.[0]).toEqual(expect.objectContaining({ sessionId: "ses_b" }));
+    finishRun();
+    await done;
+    expect(removers[1]).toHaveBeenCalledTimes(1);
+  });
+
   it("passes Ctrl+C through to plain pi once, and forwards SIGTERM and SIGHUP", async () => {
     let exit!: (code: number) => void;
     const kill = vi.fn(() => true);

@@ -85,6 +85,24 @@ export function terminalViewer(pane: PaneHere | null = null, auto = false): Term
 }
 
 /**
+ * What a pane runs to show a session again (after a multiplexer restart): the module's launcher
+ * reads its env file, else `pifi tui <id>`; `extra` keeps the view from waking its session.
+ */
+export function paneViewArgv(
+  module: { kind: string } | null,
+  id: string,
+  env: Env,
+  extra: string[],
+): string[] {
+  return module && launcherExists(module.kind, env)
+    ? ["sh", stableLauncherPath(module.kind, env), "tui", id, ...extra]
+    : [
+        ...(tuiResumeArgv(id, env, process.argv[1], process.execPath) ?? ["pifi", "tui", id]),
+        ...extra,
+      ];
+}
+
+/**
  * The OSC 7577 resume command for `pifi tui <id>`, only when the command alone names the
  * connection (the default sign-in, `client.json`); null otherwise, or when there is none.
  */
@@ -258,14 +276,10 @@ async function viewSession(
   const resume = osc ? { argv: [...osc, ...autoArg], cwd: process.cwd() } : null;
   // What the pane runs after a multiplexer restart (the module's launcher reads its env file):
   // the same view, which does not wake its session by itself.
-  const restartArg = auto ? ["--auto"] : ["--no-resume"];
-  const paneArgv =
-    module && launcherExists(module.kind, env)
-      ? ["sh", stableLauncherPath(module.kind, env), "tui", id, ...restartArg]
-      : [
-          ...(tuiResumeArgv(id, env, process.argv[1], process.execPath) ?? ["pifi", "tui", id]),
-          ...restartArg,
-        ];
+  const paneArgv = paneViewArgv(module, id, env, [
+    ...(auto ? ["--auto"] : ["--no-resume"]),
+    ...(flags.client ? ["--client", flags.client] : []),
+  ]);
   let title = "session";
   let host: string | null = null;
   const info = (): AttachInfo => ({

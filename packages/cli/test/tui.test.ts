@@ -259,6 +259,42 @@ describe("tui recovery", () => {
     ]);
   });
 
+  it("brings a view back after a restart under the same client", async () => {
+    connection.api.get
+      .mockReset()
+      .mockImplementation(async (path: string) =>
+        path === "/api/hosts"
+          ? []
+          : { title: "Test", runtime: "idle", terminal: true, archivedAt: null, hostId: "h" },
+      );
+    const attached: { argv: string[] }[] = [];
+    const module = {
+      kind: "herdr",
+      noun: "tab",
+      onAttach: async (_env: unknown, info: { argv: string[] }) => void attached.push(info),
+    };
+    await tuiCommand(
+      ctxOf(),
+      "s",
+      { auto: true, client: "herdr:default@mac" },
+      vi.fn(async () => ({ reason: "detached" })) as any,
+      keys("q"),
+      undefined,
+      {
+        detect: async () =>
+          ({ module, clientId: "herdr:default@mac", name: "default", paneId: "w1:p1" }) as any,
+        ensureDaemon: vi.fn(),
+      },
+    );
+    expect(attached[0]!.argv.slice(-5)).toEqual([
+      "tui",
+      "s",
+      "--auto",
+      "--client",
+      "herdr:default@mac",
+    ]);
+  });
+
   it("ends at archived sessions and rejects headless ones", async () => {
     const run = vi.fn();
     const ctx = ctxOf();

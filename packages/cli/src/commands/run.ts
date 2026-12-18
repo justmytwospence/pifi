@@ -2,10 +2,15 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:os";
 import { readHolderExit, type SpawnedHolder, spawnHolder } from "@pifi/pi-runtime";
 import { type RawTerminalOptions, runRawTerminal } from "@pifi/terminal";
+import type { AttachInfo } from "../clients/driver.js";
+import { detectPane, type PaneHere } from "../clients/registry.js";
+import { registerView } from "../clients/views.js";
 import { CliError } from "../config.js";
 import type { Ctx } from "../context.js";
 import { accepts, markedSession, runtimeDir } from "../local-holder.js";
-import { DETACHED_MESSAGE, terminalViewer, tuiResumeArgv } from "./tui.js";
+import type { Env } from "../paths.js";
+import { ensureClientDaemon } from "./client.js";
+import { DETACHED_MESSAGE, paneViewArgv, terminalViewer, tuiResumeArgv } from "./tui.js";
 
 /** Pi subcommands that manage Pi itself and never start a session. */
 const PI_COMMANDS = ["install", "remove", "uninstall", "update", "list", "config", "auth", "mcp"];
@@ -37,6 +42,9 @@ export interface RunDeps {
   /** Pause between connection attempts to a new holder (default 100 ms). */
   pollMs?: number;
   /** Pause between reads of the session marker while attached (default 1 s). */
+  detect?: (env: Env) => Promise<PaneHere | null>;
+  ensureDaemon?: (kind: string, name: string, env: Env) => void;
+  register?: typeof registerView;
   markerPollMs?: number;
 }
 
@@ -158,6 +166,33 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
     return;
   }
   const cwd = process.cwd();
+  // Like `pifi tui`, this terminal is a view of its session: in a multiplexer pane it registers
+  // with the client, reports to the pane and starts the client's daemon.
+  const pane = await (deps.detect ?? detectPane)(env).catch(() => null);
+  const module = pane?.module ?? null;
+  if (pane?.module) (deps.ensureDaemon ?? ensureClientDaemon)(pane.module.kind, pane.name, env);
+  const viewer = terminalViewer(pane);
+  let current: string | null = null;
+  let unregister = null as (() => void) | null;
+  const info = (): AttachInfo => ({
+    sessionId: current ?? "",
+    title: "session",
+    argv: paneViewArgv(module, current ?? "", env, ["--no-resume"]),
+    cwd,
+    host: viewer.machine,
+  });
+  const follow = (id: string) => {
+    unregister?.();
+    unregister = (deps.register ?? registerView)(
+      { sessionId: id, clientId: viewer.clientId, paneId: viewer.paneId, auto: false },
+      env,
+    );
+    current = id;
+    void module?.onAttach?.(env, info()).catch(() => {});
+  };
+  const status = (s: { state: string; msg?: string } | null) => {
+    if (current) void module?.onStatus?.(env, info(), s).catch(() => {});
+  };
   let markerTimer: NodeJS.Timeout | undefined;
   // The host agent marks the session once it adopts the holder, and again after a `/new` in Pi:
   // the resume command follows the marker.
@@ -167,6 +202,7 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
       const id = markedSession(socketPath);
       if (!id || id === last) return;
       last = id;
+      follow(id);
       const argv = tuiResumeArgv(id, env, process.argv[1], process.execPath);
       set(argv ? { argv, cwd } : null);
     };
@@ -178,11 +214,15 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
   try {
     result = await (deps.run ?? runRawTerminal)({
       local: { socketPath },
-      viewer: terminalViewer(),
+      viewer,
       onResume,
+      onStatus: status,
     });
   } finally {
     clearInterval(markerTimer);
+    status(null);
+    unregister?.();
+    await module?.onLeave?.(env).catch(() => {});
   }
   if (result.reason === "detached") {
     // The marker names the session now: a `/new` in Pi makes it another one.
