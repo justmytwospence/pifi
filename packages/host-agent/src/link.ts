@@ -62,8 +62,11 @@ const OUTBOX_PRUNE_INTERVAL_MS = 60_000;
 const FLUSH_PAGE = 500;
 const ACKED_META = "outbox.ackedHostSeq";
 const AGENT_FEATURES = ["agentRequests.v1", "policies.v1", LOCAL_SHELL_GATE_FEATURE] as const;
-/** Host features the coordinator gates commands on; not negotiated in `welcome`. */
-const HOST_FEATURES: readonly string[] = [
+/**
+ * Host features the coordinator gates commands on; not negotiated in `welcome`. The link sends only
+ * those of them the hello lists (`main.ts`), so a feature missing there is never advertised.
+ */
+export const HOST_FEATURES: readonly string[] = [
   QUEUE_CLEAR_FEATURE,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
