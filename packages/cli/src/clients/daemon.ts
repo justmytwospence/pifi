@@ -9,6 +9,7 @@ import {
   LIVE_RUNTIMES,
   type MirrorState,
   mirroredSessions,
+  NEW_SESSION_GRACE_MS,
   PENDING_MS,
   paneSession,
   placedIn,
@@ -26,6 +27,10 @@ import { listViews, type View, viewProcessMatches, viewsDir } from "./views.js";
 const CLOSING_MS = 10_000;
 /** Opens of a session that never registered a view before the daemon stops opening it. */
 const MAX_OPENS = 2;
+/** Views one pass opens at most; the rest open on the next pass. */
+export const MAX_OPENS_PER_PASS = 6;
+/** When a pass left sessions to open, the next one runs this soon. */
+const NEXT_PASS_MS = 2_000;
 const REASON_MAX = 120;
 
 export interface ClientDaemonDeps {
@@ -80,13 +85,16 @@ export class ClientDaemon {
   private readonly closing = new Map<number, number>();
   private lastSeen = new Map<number, string>();
   private readonly titles = new Map<string, string>();
-  /** Session id -> opens that registered no view yet, at its `lastActivityAt`. */
-  private readonly opens = new Map<string, { count: number; at: string; logged: boolean }>();
+  /** Session id -> opens that registered no view yet, at its `unreadSince`. */
+  private readonly opens = new Map<string, { count: number; at: string | null; logged: boolean }>();
   private unsubscribeState: (() => void) | null = null;
   private watcher: FSWatcher | null = null;
   private driverWatch: { close(): void } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private interval: NodeJS.Timeout | null = null;
+  /** A pass at the earliest time something waiting may open (pending or new-session grace). */
+  private wake: { at: number; timer: NodeJS.Timeout } | null = null;
+  private started = false;
   private running: Promise<string[]> | null = null;
   private turn: Promise<unknown> = Promise.resolve();
   private again = false;
@@ -132,6 +140,7 @@ export class ClientDaemon {
   }
 
   start(): void {
+    this.started = true;
     this.unsubscribeState = this.deps.onStateChange(() => this.schedule());
     if (!this.deps.views) {
       const dir = viewsDir(this.deps.env ?? process.env);
@@ -173,6 +182,24 @@ export class ClientDaemon {
     this.driverWatch?.close();
     if (this.timer) clearTimeout(this.timer);
     if (this.interval) clearInterval(this.interval);
+    if (this.wake) clearTimeout(this.wake.timer);
+    this.wake = null;
+  }
+
+  /** Run a pass at `at` (the daemon's clock), unless one is due earlier. */
+  private wakeAt(at: number): void {
+    if (!this.started || this.stopped) return;
+    if (this.wake && this.wake.at <= at) return;
+    if (this.wake) clearTimeout(this.wake.timer);
+    const timer = setTimeout(
+      () => {
+        this.wake = null;
+        this.schedule();
+      },
+      Math.max(0, at - this.now()) + 50,
+    );
+    timer.unref?.();
+    this.wake = { at, timer };
   }
 
   /** Wait for any running or scheduled pass (tests). */
@@ -290,11 +317,13 @@ export class ClientDaemon {
     };
     const now = this.now();
     for (const [pid, at] of this.closing) if (now - at > CLOSING_MS) this.closing.delete(pid);
-    const views = this.views();
+    // A snapshot: closing a view during the pass does not change what this pass saw.
+    const views = [...this.views()];
     const pids = new Set(views.map((v) => v.pid));
-    const vanished = [...this.lastSeen.keys()].some((p) => !pids.has(p) && !this.closing.has(p));
-    // A view registered or went: the focused session may have changed with it.
-    if (vanished || views.some((v) => !this.lastSeen.has(v.pid))) this.deps.onFocus?.();
+    const gone = [...this.lastSeen.keys()].filter((p) => !pids.has(p));
+    const vanished = gone.some((p) => !this.closing.has(p));
+    // A view registered or went (also one the daemon closed): the focused session may have changed.
+    if (gone.length > 0 || views.some((v) => !this.lastSeen.has(v.pid))) this.deps.onFocus?.();
     const bound = this.deps.binding();
     const followed = this.followed(st, views);
     const wanted = new Map(
@@ -303,6 +332,10 @@ export class ClientDaemon {
     for (const s of mirroredSessions(st)) {
       if (!followed.has(s.id) || wanted.has(s.id) || placedIn(s) === this.deps.clientId) continue;
       if (isActive(s, now)) wanted.set(s.id, s);
+    }
+    // A view shows work in hand: a session that is not live has one only while it is unread.
+    for (const [sid, s] of wanted) {
+      if (!LIVE_RUNTIMES.includes(s.runtime) && !s.unreadSince) wanted.delete(sid);
     }
     if (bound === "off" && wanted.size === 0 && views.length === 0) {
       if (!this.idleLogged) log("mirrors nothing; idle");
@@ -323,11 +356,22 @@ export class ClientDaemon {
       reachable: vanished ? await this.reachable() : true,
     };
     let plan = planViews(input);
+    if (plan.open.length > 0 && driver.heldViews) {
+      // Views the multiplexer restored but has not started yet are there: not opened twice.
+      const held = await driver.heldViews().catch(() => [] as string[]);
+      if (held.length > 0) plan = planViews({ ...input, held: new Set(held) });
+    }
     if (plan.close.length > 0) {
       // Never close the view you are in; when the focused pane is unknown, close nothing.
       const f = await driver.focus().catch(() => null);
       plan = f
-        ? planViews({ ...input, focusedPaneIds: f.paneIds ?? (f.paneId ? [f.paneId] : []) })
+        ? {
+            ...plan,
+            close: planViews({
+              ...input,
+              focusedPaneIds: f.paneIds ?? (f.paneId ? [f.paneId] : []),
+            }).close,
+          }
         : { ...plan, close: [] };
     }
 
@@ -340,8 +384,6 @@ export class ClientDaemon {
     if (plan.dismiss.length > 0 || plan.undismiss.length > 0) this.save();
 
     for (const v of plan.close) {
-      // Mirroring nothing, views opened earlier for other sessions stay.
-      if (bound === "off" && !followed.has(v.sessionId)) continue;
       // Its pid may run something else by now.
       if (!(this.deps.verify ?? viewProcessMatches)(v)) {
         log(`not closing pid ${v.pid}: it no longer shows ${v.sessionId}`);
@@ -357,27 +399,34 @@ export class ClientDaemon {
     }
 
     // A session whose opens never registered a view (its view fails at once) is not opened again
-    // until it changes, or a view of it registers.
+    // until it is unread again, or a view of it registers.
     const shownNow = new Set(plan.shows);
     for (const [sid, o] of this.opens) {
-      if (shownNow.has(sid) || input.sessions.get(sid)?.lastActivityAt !== o.at)
+      if (shownNow.has(sid) || (input.sessions.get(sid)?.unreadSince ?? null) !== o.at)
         this.opens.delete(sid);
     }
-    for (const s of plan.open) {
+    const toOpen = plan.open.filter((s) => {
       const tries = this.opens.get(s.id);
-      if (tries && tries.count >= MAX_OPENS) {
-        if (!tries.logged)
-          log(
-            `${s.id} did not register a view after ${MAX_OPENS} opens; not opening it again until it changes`,
-          );
-        tries.logged = true;
-        continue;
-      }
+      if (!tries || tries.count < MAX_OPENS) return true;
+      if (!tries.logged)
+        log(
+          `${s.id} did not register a view after ${MAX_OPENS} opens; not opening it again until it is unread again`,
+        );
+      tries.logged = true;
+      return false;
+    });
+    // A few at a time: a multiplexer asked for dozens of tabs at once chokes on them.
+    if (toOpen.length > MAX_OPENS_PER_PASS) {
+      log(`${toOpen.length - MAX_OPENS_PER_PASS} more sessions open on the next pass`);
+      this.wakeAt(now + NEXT_PASS_MS);
+    }
+    for (const s of toOpen.slice(0, MAX_OPENS_PER_PASS)) {
+      const tries = this.opens.get(s.id);
       try {
         await driver.open(this.request(st, s, true));
         this.opens.set(s.id, {
           count: (tries?.count ?? 0) + 1,
-          at: s.lastActivityAt,
+          at: s.unreadSince ?? null,
           logged: false,
         });
         this.notAttachedLogged = false;
@@ -411,6 +460,14 @@ export class ClientDaemon {
     const panes = new Set(views.map((v) => v.paneId));
     for (const p of this.titles.keys()) if (!panes.has(p)) this.titles.delete(p);
     this.lastSeen = new Map(views.map((v) => [v.pid, v.sessionId]));
+    // What waits now (an open not registered yet, a session just started) opens once it may.
+    for (const s of input.wanted) {
+      if (shown.has(s.id) || this.dismissed.has(s.id)) continue;
+      const p = this.pending.get(s.id);
+      if (p !== undefined && now - p < PENDING_MS) this.wakeAt(p + PENDING_MS);
+      const grace = Date.parse(s.createdAt) + NEW_SESSION_GRACE_MS;
+      if (grace > now) this.wakeAt(grace);
+    }
     this.deps.onShows?.(plan.shows);
     return done;
   }

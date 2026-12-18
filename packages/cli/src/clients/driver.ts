@@ -46,6 +46,11 @@ export interface ClientDriver {
   open(req: OpenRequest): Promise<void>;
   rename?(paneId: string, title: string): Promise<void>;
   notify?(text: string): Promise<void>;
+  /**
+   * Session ids of views the multiplexer restored (after a restart) but has not started yet: they
+   * count as present, so the daemon does not open them a second time.
+   */
+  heldViews?(): Promise<string[]>;
   /** Focus and layout changes; `onEnd` when the stream ends (the daemon watches again). */
   watch?(onChange: () => void, onEnd: () => void): { close(): void };
 }

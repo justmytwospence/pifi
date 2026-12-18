@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NotAttached } from "../src/clients/driver.js";
 import type { CliStream } from "../src/clients/exec.js";
 import { detectPane } from "../src/clients/registry.js";
-import { createZellijModule, ZellijDriver } from "../src/clients/zellij.js";
+import { createZellijModule, viewSessionOf, ZellijDriver } from "../src/clients/zellij.js";
 
 let dir: string;
 beforeEach(() => {
@@ -61,7 +61,7 @@ describe("zellij driver", () => {
   it("refuses to open with no client attached", async () => {
     const z = fakeZellij({ "list-clients": HEADER });
     const d = new ZellijDriver("pifi", { run: z.run });
-    expect(await d.focus()).toEqual({ attached: false, paneId: null });
+    expect(await d.focus()).toEqual({ attached: false, paneId: null, paneIds: [] });
     await expect(d.open(req())).rejects.toBeInstanceOf(NotAttached);
     expect(z.args().some((a) => a.includes("new-tab"))).toBe(false);
   });
@@ -69,7 +69,11 @@ describe("zellij driver", () => {
   it("new-tab with --no-focus, name and cwd", async () => {
     const z = fakeZellij({ "list-clients": ATTACHED });
     const d = new ZellijDriver("pifi", { run: z.run });
-    expect(await d.focus()).toEqual({ attached: true, paneId: "terminal_3" });
+    expect(await d.focus()).toEqual({
+      attached: true,
+      paneId: "terminal_3",
+      paneIds: ["terminal_3"],
+    });
     await d.open(req());
     expect(z.args().at(-1)).toEqual([
       "--session",
@@ -108,7 +112,42 @@ describe("zellij driver", () => {
     expect(await new ZellijDriver("pifi", { run: bare.run }).focus()).toEqual({
       attached: true,
       paneId: "terminal_5",
+      paneIds: ["terminal_5"],
     });
+  });
+
+  it("reports the focused pane of every attached client", async () => {
+    const two = fakeZellij({ "list-clients": `${HEADER}1 terminal_3 zsh\n2 terminal_7 pifi\n` });
+    expect(await new ZellijDriver("pifi", { run: two.run }).focus()).toEqual({
+      attached: true,
+      paneId: "terminal_3",
+      paneIds: ["terminal_3", "terminal_7"],
+    });
+  });
+
+  it("finds views restored but held after a restart", async () => {
+    const panes = JSON.stringify([
+      { id: 0, is_plugin: true, tab_id: 1, is_held: true, terminal_command: null },
+      {
+        id: 3,
+        is_plugin: false,
+        tab_id: 1,
+        is_held: true,
+        terminal_command: "sh /state/pifi-zellij tui --auto --client zellij:pifi@mac -- ses_1",
+      },
+      // An older view: the id right after tui.
+      { id: 4, is_plugin: false, tab_id: 2, is_held: true, terminal_command: "pifi tui ses_2" },
+      // Running, not held.
+      { id: 5, is_plugin: false, tab_id: 3, is_held: false, terminal_command: "pifi tui ses_3" },
+      // Not a view.
+      { id: 6, is_plugin: false, tab_id: 4, is_held: true, terminal_command: "htop" },
+    ]);
+    const z = fakeZellij({ "list-panes": panes });
+    expect(await new ZellijDriver("pifi", { run: z.run }).heldViews()).toEqual(["ses_1", "ses_2"]);
+    expect(viewSessionOf("node main.js tui --workspace wsp_1 --no-resume ses_4")).toBe("ses_4");
+    expect(viewSessionOf("pifi tui -- 'ses_5'")).toBe("ses_5");
+    expect(viewSessionOf("pifi tui -- ../etc")).toBeNull();
+    expect(viewSessionOf("pifi tui")).toBeNull();
   });
 
   it("renames only a tab with one pane", async () => {

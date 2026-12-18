@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Session } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ClientDaemon, type ClientDaemonDeps } from "../src/clients/daemon.js";
+import { ClientDaemon, type ClientDaemonDeps, MAX_OPENS_PER_PASS } from "../src/clients/daemon.js";
 import { type ClientDriver, NotAttached, type OpenRequest } from "../src/clients/driver.js";
 import type { View } from "../src/clients/views.js";
 import type { Bound } from "../src/mirror/binding.js";
@@ -194,10 +194,13 @@ describe("ClientDaemon", () => {
     await pass();
     expect(x.driver.opened).toHaveLength(2);
     const line =
-      "ses_1 did not register a view after 2 opens; not opening it again until it changes";
+      "ses_1 did not register a view after 2 opens; not opening it again until it is unread again";
     expect(x.logs.filter((l) => l === line)).toHaveLength(1);
-    // New activity: it is tried again.
+    // Activity alone does not reset it; becoming unread does.
     x.st.sessions[0] = { ...x.st.sessions[0]!, lastActivityAt: "2026-11-02T01:00:00Z" };
+    await pass();
+    expect(x.driver.opened).toHaveLength(2);
+    x.st.sessions[0] = { ...x.st.sessions[0]!, unreadSince: "2026-11-02T01:00:00Z" };
     await pass();
     expect(x.driver.opened).toHaveLength(3);
     // A view that registers resets the count.
@@ -275,6 +278,12 @@ describe("ClientDaemon", () => {
     expect(checks).toBe(1);
     await x.daemon.reconcile();
     expect(checks).toBe(1);
+    // A view the daemon closed going counts too.
+    x.bound.value = "off";
+    await x.daemon.reconcile();
+    expect(x.killed).toHaveLength(1);
+    await x.daemon.reconcile();
+    expect(checks).toBe(2);
     owns = false;
     expect(await x.daemon.reconcile()).toEqual([]);
     expect(lost).toBe(1);
@@ -322,16 +331,73 @@ describe("ClientDaemon", () => {
     x.bound.value = "off";
     await x.daemon.reconcile();
     expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_kid"]);
-    // Mirroring nothing, a view opened earlier for another session stays.
-    const other = x.addView("ses_other");
+    // Mirroring nothing, an automatic view of another session closes like any unwanted one.
+    const auto = x.addView("ses_other");
     await x.daemon.reconcile();
-    expect(x.killed).toEqual([]);
+    expect(x.killed).toEqual([auto.pid]);
+    // One you opened stays.
+    const other = x.addView("ses_other", { auto: false });
+    await x.daemon.reconcile();
+    expect(x.killed).toEqual([auto.pid]);
     x.driver.focused = "w9:p1";
     expect(await x.daemon.focusedSession()).toBe("ses_hand");
     x.driver.focused = other.paneId;
     expect(await x.daemon.focusedSession()).toBe("ses_other");
     x.driver.attached = false;
     expect(await x.daemon.focusedSession()).toBeNull();
+  });
+
+  it("opens at most six per pass", async () => {
+    let now = Date.parse("2026-11-03T00:00:00Z");
+    const many = Array.from({ length: 8 }, (_, i) =>
+      session(`ses_${i}`, { workspaceId: null, cwd: `/w${i}` }),
+    );
+    const x = setup(many, { now: () => now });
+    await x.daemon.reconcile();
+    expect(x.driver.opened).toHaveLength(MAX_OPENS_PER_PASS);
+    expect(x.logs).toContain("2 more sessions open on the next pass");
+    for (const r of x.driver.opened) x.addView(r.argv.at(-1)!);
+    now += 1000;
+    await x.daemon.reconcile();
+    expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(many.map((s) => s.id));
+  });
+
+  it("stopped sessions are not opened unless unread", async () => {
+    const x = setup([
+      session("ses_1", { runtime: "stopped", workspaceId: null, cwd: "/a" }),
+      session("ses_2", {
+        runtime: "stopped",
+        workspaceId: null,
+        cwd: "/b",
+        unreadSince: "2026-11-02T00:00:00Z",
+      }),
+      session("ses_3", { runtime: "running", workspaceId: null, cwd: "/c" }),
+    ]);
+    await x.daemon.reconcile();
+    expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_2", "ses_3"]);
+  });
+
+  it("a restored but held view counts as present", async () => {
+    const x = setup([session("ses_1"), session("ses_2", { workspaceId: null, cwd: "/b" })]);
+    x.driver.heldViews = async () => ["ses_1"];
+    await x.daemon.reconcile();
+    expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_2"]);
+  });
+
+  it("passes again when a pending open or a new session may open", async () => {
+    const x = setup([session("ses_1", { createdAt: new Date(Date.now() - 4_800).toISOString() })], {
+      now: Date.now,
+    });
+    x.daemon.start();
+    try {
+      await x.daemon.idle();
+      expect(x.driver.opened).toEqual([]);
+      await new Promise((r) => setTimeout(r, 600));
+      await x.daemon.idle();
+      expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_1"]);
+    } finally {
+      x.daemon.stop();
+    }
   });
 
   it("open once previews already-open sessions and confirms opened ones", async () => {

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { SAFE_ID } from "@pifi/protocol";
 import type { Env } from "../paths.js";
 import { type ClientDriver, type DriverModule, NotAttached, type OpenRequest } from "./driver.js";
 import { type CliRun, type CliStream, cliRun, cliStream } from "./exec.js";
@@ -37,6 +38,46 @@ interface ZellijPane {
   id: number;
   is_plugin: boolean;
   tab_id: number;
+  /** A pane resurrected after a restart that waits for Enter before running its command. */
+  is_held?: boolean;
+  terminal_command?: string | null;
+}
+
+/** Options of `pifi tui` that take a value. */
+const TUI_VALUE_OPTIONS = new Set([
+  "--client",
+  "--workspace",
+  "--coordinator",
+  "--credential",
+  "--data-dir",
+]);
+
+/**
+ * The session a view's command line shows: the argument after `tui` and its options (after `--`
+ * when there is one). Null when it is not a view or names no safe id.
+ */
+export function viewSessionOf(command: string): string | null {
+  const words = command
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/^'(.*)'$/, "$1").replace(/^"(.*)"$/, "$1"));
+  const tui = words.indexOf("tui");
+  if (tui < 0) return null;
+  const rest = words.slice(tui + 1);
+  const dashes = rest.indexOf("--");
+  let id: string | undefined;
+  if (dashes >= 0) id = rest[dashes + 1];
+  else {
+    for (let i = 0; i < rest.length; i++) {
+      const w = rest[i]!;
+      if (TUI_VALUE_OPTIONS.has(w)) i++;
+      else if (!w.startsWith("-")) {
+        id = w;
+        break;
+      }
+    }
+  }
+  return id && SAFE_ID.test(id) ? id : null;
 }
 
 export class ZellijDriver implements ClientDriver {
@@ -56,16 +97,28 @@ export class ZellijDriver implements ClientDriver {
     return this.run(["--session", this.name, "action", ...args]);
   }
 
-  async focus(): Promise<{ attached: boolean; paneId: string | null }> {
+  async focus(): Promise<{ attached: boolean; paneId: string | null; paneIds: string[] }> {
     // `CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND`, then a row per attached client.
     const rows = (await this.action(["list-clients"]))
       .split("\n")
       .slice(1)
       .map((l) => l.trim().split(/\s+/))
       .filter((r) => r[0]);
-    if (rows.length === 0) return { attached: false, paneId: null };
+    const paneIds = rows.flatMap((r) => (r[1] ? [zellijPaneId(r[1])] : []));
+    if (rows.length === 0) return { attached: false, paneId: null, paneIds };
     const pane = rows[0]![1];
-    return { attached: true, paneId: pane ? zellijPaneId(pane) : null };
+    return { attached: true, paneId: pane ? zellijPaneId(pane) : null, paneIds };
+  }
+
+  async heldViews(): Promise<string[]> {
+    const panes = JSON.parse(await this.action(["list-panes", "--json"])) as ZellijPane[];
+    const ids = new Set<string>();
+    for (const p of panes) {
+      if (p.is_plugin || p.is_held !== true || !p.terminal_command) continue;
+      const id = viewSessionOf(p.terminal_command);
+      if (id) ids.add(id);
+    }
+    return [...ids];
   }
 
   async alive(): Promise<boolean> {

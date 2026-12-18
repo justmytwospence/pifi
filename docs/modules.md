@@ -40,10 +40,11 @@ Core never branches on a kind's name. It records what a module reports and what 
 
 **A client.** Nearly open. A client module for a terminal multiplexer is a **driver** in the PiFi CLI (`packages/cli/src/clients/`) plus whatever small plugin the multiplexer needs to start it. One generic client daemon (`pifi client daemon --kind <kind>`) does everything else for every kind: it reports the client, reads what it mirrors, decides which sessions to show (one view per active branch), closes only the views it opened, remembers views you closed, reports focus as presence and answers Open in…. A driver only lays out and focuses:
 
-- `focus()`: whether someone is attached, and the focused pane;
+- `focus()`: whether someone is attached, and the focused pane (optionally `paneIds`, the focused pane of every attached client: the daemon never closes those);
 - `open({ argv, title, cwd, group })`: a new tab or window running `argv` (`<launcher> tui <session> [--auto]`), never focused, grouped by checkout as the multiplexer likes; it throws `NotAttached` when it cannot open now, and the daemon tries again later;
 - optionally `rename(pane, title)` (titles flow from PiFi to the tab, never back), `notify(text)` and `watch(onChange, onEnd)` for focus events (without it, focus is polled every 5 seconds);
 - optionally `alive()`: whether the multiplexer session answers (default: `focus()` resolves); views that vanish while it does not were not closed by you;
+- optionally `heldViews()`: the sessions of views the multiplexer restored after a restart but has not started yet (Zellij's held panes), which count as open;
 - per-kind hooks a view calls in its own pane: `onAttach`, `onStatus`, `onLeave` (herdr uses them to report the agent and its resume command, Zellij to set the pane's resurrect command). Status and resume otherwise travel in-band: `pifi tui` writes OSC 7501 and OSC 7577, which Rex reads itself.
 
 The four built-in drivers are `herdr.ts`, `tmux.ts`, `zellij.ts` and `rex.ts`, detected in the order herdr, Zellij, Rex, tmux (Zellij inside tmux is Zellij). Each is a few hundred lines at most: the multiplexer's CLI or socket for layout and focus, nothing more.
