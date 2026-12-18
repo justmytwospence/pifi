@@ -133,6 +133,27 @@ describe("runRawTerminal on a local holder", () => {
     expect(tty.written()).toContain("Reconnecting to session");
   });
 
+  it("a later holder loss gets fresh retries", async () => {
+    let connections = 0;
+    const socketPath = await holder((socket) => {
+      connections++;
+      // The third connection reaches Pi (output arrives) before it is lost too.
+      if (connections === 3) socket.end(out("screen"));
+      else socket.destroy();
+    });
+    const tty = fakeTty();
+    const result = await runRawTerminal({
+      local: { socketPath },
+      stdin: tty.stdin,
+      stdout: tty.stdout,
+      env: { PIFI_PROGRAM_STATUS: "0" },
+      reconnectDelayMs: () => 5,
+    });
+    expect(result).toEqual({ reason: "closed", message: "Terminal closed" });
+    // Two losses, then output resets the count: three more retries after the third connection.
+    expect(connections).toBe(6);
+  });
+
   it("registers resume once it is known", async () => {
     const token = "local_holder_test_token_0123";
     let socket!: NetSocket;

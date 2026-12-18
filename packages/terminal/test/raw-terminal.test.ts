@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { resumeClearReport, resumeReport } from "../src/program-resume.js";
 import {
+  findDetach,
   type RawTerminalOptions,
   runRawTerminal,
   TERMINAL_RESET,
@@ -99,6 +100,64 @@ describe("runRawTerminal", () => {
     expect(tty.written()).toContain(TERMINAL_RESET);
     expect(auth).toBe("Bearer tok");
     expect(path).toBe("/ws/terminal/ses_1?cols=100&rows=30&status=1");
+  });
+
+  async function attached() {
+    const url = await server();
+    const received: string[] = [];
+    wss!.on("connection", (ws) => {
+      ws.on("message", (raw) => {
+        const msg = JSON.parse(raw.toString());
+        if (msg.t === "in") received.push(Buffer.from(msg.d, "base64").toString("latin1"));
+      });
+      ws.send(JSON.stringify({ t: "out", d: Buffer.from("pi screen").toString("base64") }));
+    });
+    const tty = fakeTty();
+    const done = runRawTerminal({
+      coordinatorUrl: url,
+      credential: "tok",
+      sessionId: "ses_1",
+      stdin: tty.stdin,
+      stdout: tty.stdout,
+      env: { PIFI_PROGRAM_STATUS: "0" },
+    });
+    while (!tty.written().includes("pi screen")) await new Promise((r) => setTimeout(r, 10));
+    return { tty, done, received };
+  }
+
+  it("detaches on the kitty-protocol Ctrl+]", async () => {
+    for (const key of ["\x1b[93;5u", "\x1b[93;5:1u", "\x1b[93;5:2u"]) {
+      const a = await attached();
+      a.tty.stdin.write(`ab${key}cd`);
+      expect(await a.done).toEqual({ reason: "detached" });
+      await vi.waitFor(() => expect(a.received.join("")).toBe("ab"));
+      for (const client of wss?.clients ?? []) client.terminate();
+      await new Promise<void>((r) => wss!.close(() => r()));
+      wss = null;
+    }
+    expect(findDetach(Buffer.from("x\x1b[93;5u"))).toEqual({ at: 1, length: 7 });
+    expect(findDetach(Buffer.from("\x1d\x1b[93;5u"))).toEqual({ at: 0, length: 1 });
+    expect(findDetach(Buffer.from("\x1b[93;6u\x1b[39;5u"))).toBeNull();
+  });
+
+  it("detaches on the modifyOtherKeys Ctrl+]", async () => {
+    const a = await attached();
+    a.tty.stdin.write("q\x1b[27;5;93~");
+    expect(await a.done).toEqual({ reason: "detached" });
+    await vi.waitFor(() => expect(a.received.join("")).toBe("q"));
+    expect(findDetach(Buffer.from("\x1b[27;5;13~"))).toBeNull();
+  });
+
+  it("drops the key-release event", async () => {
+    const a = await attached();
+    a.tty.stdin.write("a\x1b[93;5:3ub");
+    while (a.received.join("") !== "ab") await new Promise((r) => setTimeout(r, 10));
+    // Other keys' releases still reach Pi.
+    a.tty.stdin.write("\x1b[97;5:3u");
+    while (a.received.length < 2) await new Promise((r) => setTimeout(r, 10));
+    expect(a.received[1]).toBe("\x1b[97;5:3u");
+    a.tty.stdin.write(Buffer.from([0x1d]));
+    expect(await a.done).toEqual({ reason: "detached" });
   });
 
   it("discards input after websocket open until terminal output arrives", async () => {

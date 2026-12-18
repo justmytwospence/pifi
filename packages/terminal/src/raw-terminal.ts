@@ -14,6 +14,33 @@ import { resumeClearReport, resumeReport, validResumeToken } from "./program-res
 export const DETACH_KEY = 0x1d;
 
 /**
+ * Ctrl+] once Pi has switched on the kitty keyboard protocol (a press or repeat, `CSI 93;5u`) or
+ * xterm's modifyOtherKeys (`CSI 27;5;93~`): terminals that speak them no longer send 0x1d.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: terminal key sequences are the input here.
+const DETACH_SEQUENCE = /\x1b\[93;5(?::[12])?u|\x1b\[27;5;93~/;
+/** The kitty protocol's release of Ctrl+]: never forwarded, so Pi does not see half a key. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: terminal key sequences are the input here.
+const DETACH_RELEASE = /\x1b\[93;5:3u/g;
+
+/** Where the first detach key is in `buf` (the byte 0x1d or a kitty or modifyOtherKeys form). */
+export function findDetach(buf: Buffer): { at: number; length: number } | null {
+  const byte = buf.indexOf(DETACH_KEY);
+  // latin1 keeps one character per byte, so string offsets are byte offsets.
+  const m = DETACH_SEQUENCE.exec(buf.toString("latin1"));
+  if (m && (byte < 0 || m.index < byte)) return { at: m.index, length: m[0].length };
+  return byte >= 0 ? { at: byte, length: 1 } : null;
+}
+
+/** `buf` without kitty release events of the detach key. */
+function dropDetachRelease(buf: Buffer): Buffer {
+  const s = buf.toString("latin1");
+  DETACH_RELEASE.lastIndex = 0;
+  if (!DETACH_RELEASE.test(s)) return buf;
+  return Buffer.from(s.replace(DETACH_RELEASE, ""), "latin1");
+}
+
+/**
  * Written when leaving, so modes Pi switched on in this terminal do not linger: pop Kitty keyboard
  * flags, bracketed paste off, mouse reporting off, leave the alternate screen, reset attributes,
  * show the cursor.
@@ -353,6 +380,8 @@ function unixTransport(opts: RawTerminalOptions, socketPath: string): TransportF
         }
         const msg = TermServerToViewer.safeParse(json);
         if (!msg.success) continue;
+        // Output means this connection reached Pi: a later loss gets fresh retries.
+        if (msg.data.t === "out") lost = 0;
         if (msg.data.t === "closed") {
           // The holder said why: never retried.
           closed = true;
@@ -459,11 +488,13 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
       writeStatus();
     };
 
-    const forwardInput = (buf: Buffer) => {
+    const forwardInput = (input: Buffer) => {
+      const buf = dropDetachRelease(input);
       if (buf.length === 0) return;
-      const i = buf.indexOf(DETACH_KEY);
-      if (i >= 0) {
-        if (attached && i > 0) send({ t: "in", d: buf.subarray(0, i).toString("base64") });
+      const detach = findDetach(buf);
+      if (detach) {
+        if (attached && detach.at > 0)
+          send({ t: "in", d: buf.subarray(0, detach.at).toString("base64") });
         finish({ reason: "detached" });
         return;
       }
@@ -471,7 +502,7 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
     };
     const onInput = (chunk: Buffer | string) => {
       const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
-      if (!attached && buf.includes(DETACH_KEY)) {
+      if (!attached && findDetach(buf)) {
         finish({ reason: "detached" });
         return;
       }
