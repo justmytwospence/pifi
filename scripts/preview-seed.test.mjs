@@ -10,14 +10,18 @@ const SCRIPT = new URL("./preview-seed.mjs", import.meta.url).pathname;
 const run = (...args) => execFileSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
 const tmp = () => mkdtempSync(join(tmpdir(), "preview-seed-"));
 
-test("coordinator: no push, dispatch paused, automations off, projects inert", () => {
-  const path = join(tmp(), "coordinator.db");
-  const db = new DatabaseSync(path);
-  db.exec(`
+const COORDINATOR_TABLES = `
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE push_subscriptions (device_id TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, json TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE automations (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, enabled INTEGER NOT NULL, webhook_token_hash TEXT, json TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE projects (id TEXT PRIMARY KEY, repo_identity TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+`;
+
+test("coordinator: no push, dispatch paused, automations off, projects inert", () => {
+  const path = join(tmp(), "coordinator.db");
+  const db = new DatabaseSync(path);
+  db.exec(`
+    ${COORDINATOR_TABLES}
     INSERT INTO settings VALUES ('dispatchPaused', 'false');
     INSERT INTO settings VALUES ('overseer.session', '"ses_real"');
     INSERT INTO settings VALUES ('overseer.chapters', '[]');
@@ -55,6 +59,23 @@ test("coordinator: no push, dispatch paused, automations off, projects inert", (
       .map((r) => r.key),
     ["overseer"],
   );
+  out.close();
+});
+
+test("coordinator: removes no worktrees, globally or by configuration", () => {
+  const path = join(tmp(), "coordinator.db");
+  const db = new DatabaseSync(path);
+  db.exec(`
+    ${COORDINATOR_TABLES}
+    INSERT INTO settings VALUES ('workspaceRemoveLanded', 'true');
+  `);
+  db.close();
+  run("coordinator", path);
+  const out = new DatabaseSync(path);
+  const setting = (key) => out.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value;
+  assert.equal(setting("workspaceRemoveLanded"), "false");
+  // Marked inert, so configuration cannot turn removal back on (packages/coordinator).
+  assert.equal(setting("previewInert"), "true");
   out.close();
 });
 

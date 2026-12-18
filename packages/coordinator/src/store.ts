@@ -654,6 +654,7 @@ export class Store {
       if (w.archivedAt) {
         // A worktree that comes back later is a new one for the lifecycle rules.
         this.deleteSetting(`ensuredSession:${w.id}`);
+        this.deleteSetting(`landed:${w.id}`);
         this.deleteSetting(`landedAt:${w.id}`);
       }
       this.workspaces.upsert(w);

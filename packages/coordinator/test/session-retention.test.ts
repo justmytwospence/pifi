@@ -240,6 +240,18 @@ describe("lifecycle rules", () => {
     ).toEqual(["ses_primary"]);
   });
 
+  it("a worktree landed without a pull request no longer keeps its primary", async () => {
+    const { store, put, topic } = await withWorktrees();
+    await put("ses_primary", "/repo/topic", { lastActivityAt: ago(30) });
+    await put("ses_extra", "/repo/topic", { lastActivityAt: ago(40) });
+    store.putWorkspace({ ...topic, git: { ...topic.git!, landed: true } });
+    expect(
+      archiveEndedSessions(store)
+        .map((s) => s.id)
+        .sort(),
+    ).toEqual(["ses_extra", "ses_primary"]);
+  });
+
   it("archives the sessions of a worktree that is gone, whatever their age", async () => {
     const { store, put, topic } = await withWorktrees();
     await put("ses_fresh", "/repo/topic", { lastActivityAt: ago(0.01) });
@@ -346,12 +358,14 @@ describe("lifecycle rules", () => {
       archiveEndedAfterDays: 3,
       keepUnreadDays: 7,
       archiveWhenClosed: true,
+      removeLandedWorktrees: false,
     });
     const put = await t.admin("PUT", "/api/settings/sessions", { keepUnreadDays: 10 });
     expect(put.body).toEqual({
       archiveEndedAfterDays: 3,
       keepUnreadDays: 10,
       archiveWhenClosed: true,
+      removeLandedWorktrees: false,
     });
     expect(
       (await t.admin("PUT", "/api/settings/sessions", { archiveEndedAfterDays: -1 })).status,

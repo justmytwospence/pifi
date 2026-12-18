@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
 import { parse } from "../http.js";
+import { requireService } from "../services.js";
 import { createWorkspace, requireConnected } from "../sessions/service.js";
 import { baseFor, refreshWorkspaceStatus, removeWorkspace } from "../workspaces.js";
 
@@ -47,6 +48,13 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: CoordinatorCo
     const checkout = ctx.store.checkouts.require(body.checkoutId);
     const ws = await createWorkspace(ctx, checkout, body.branch, body.base);
     return reply.code(201).send(ws);
+  });
+
+  /** Remove the landed worktrees now (no grace), of one project or all. */
+  app.post("/api/workspaces/remove-landed", async (req) => {
+    const body = parse(z.object({ projectId: z.string().optional() }), req.body ?? {});
+    const removed = await requireService(ctx, "workspaceLifecycle").removeLandedNow(body.projectId);
+    return { removed };
   });
 
   /** Remove a worktree. Dirty/unmerged need explicit force flags; never deletes the branch. */

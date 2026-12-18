@@ -6,6 +6,7 @@ import {
   type Session,
   type SessionLifecycleSettings,
   type UpdateSessionLifecycleSettings,
+  workspaceLanded,
 } from "@pifi/protocol";
 import type { AttentionService } from "./attention.js";
 import type { Store } from "./store.js";
@@ -14,6 +15,7 @@ export const DEFAULT_SESSION_LIFECYCLE: SessionLifecycleSettings = {
   archiveEndedAfterDays: 3,
   keepUnreadDays: 7,
   archiveWhenClosed: true,
+  removeLandedWorktrees: false,
 };
 
 export function sessionLifecycleSettings(store: Store): SessionLifecycleSettings {
@@ -30,6 +32,10 @@ export function sessionLifecycleSettings(store: Store): SessionLifecycleSettings
       "sessionArchiveOnLetGo",
       DEFAULT_SESSION_LIFECYCLE.archiveWhenClosed,
     ),
+    removeLandedWorktrees: store.getSetting(
+      "workspaceRemoveLanded",
+      DEFAULT_SESSION_LIFECYCLE.removeLandedWorktrees,
+    ),
   };
 }
 
@@ -44,6 +50,8 @@ export function updateSessionLifecycleSettings(
       store.setSetting("sessionArchiveUnreadDays", patch.keepUnreadDays);
     if (patch.archiveWhenClosed !== undefined)
       store.setSetting("sessionArchiveOnLetGo", patch.archiveWhenClosed);
+    if (patch.removeLandedWorktrees !== undefined)
+      store.setSetting("workspaceRemoveLanded", patch.removeLandedWorktrees);
     return sessionLifecycleSettings(store);
   });
 }
@@ -61,7 +69,7 @@ export function letGoArchives(store: Store, s: Session): boolean {
   if (s.taskId !== null || s.provenance === "subagent" || s.role === "overseer") return false;
   const ws = s.workspaceId ? store.workspaces.get(s.workspaceId) : undefined;
   if (!ws || ws.archivedAt || ws.provenance === "main") return true;
-  if (ws.github?.status === "ready" && ws.github.pullRequest?.state === "MERGED") return true;
+  if (workspaceLanded(ws)) return true;
   const tops = [
     ...store.sessions
       .list("workspace_id = ? AND archived_at IS NULL", [ws.id])
@@ -115,7 +123,7 @@ export function archiveEndedSessions(
     };
     for (const b of branches) {
       const worktree = b.kind === "branch" && !b.main;
-      const landed = worktree && b.pullRequest?.state === "MERGED";
+      const landed = worktree && b.stage === "merged";
       for (const s of [b.primary, ...b.extras]) {
         if (!s || isLiveRuntime(s.runtime) || s.taskId !== null || waiting.has(s.id)) continue;
         if (orphan(s) || landed) archive(s);

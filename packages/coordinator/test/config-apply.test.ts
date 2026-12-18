@@ -385,6 +385,27 @@ projects:
     expect(JSON.stringify(t!.c.store.automations.list())).toBe(before);
   });
 
+  it("applies and exports the global landed worktree removal", async () => {
+    const f = await start(BASE.replace("keepUnreadDays: 9", "removeLandedWorktrees: true"));
+    const status = await f.reload();
+    expect(status.error).toBeNull();
+    const settings = async () => (await t!.admin("GET", "/api/settings/sessions")).body;
+    expect((await settings()).removeLandedWorktrees).toBe(true);
+    expect(status.managed.settings.sessions).toEqual(["removeLandedWorktrees"]);
+    const doc = parse((await t!.admin("GET", "/api/config/export")).body as string) as Record<
+      string,
+      any
+    >;
+    expect(doc.settings.sessions.removeLandedWorktrees).toBe(true);
+    // Its variable wins over the file.
+    await t!.cleanup();
+    const g = await start(BASE.replace("keepUnreadDays: 9", "removeLandedWorktrees: true"), {
+      PIFI_SESSIONS_REMOVE_LANDED_WORKTREES: "false",
+    });
+    await g.reload();
+    expect((await settings()).removeLandedWorktrees).toBe(false);
+  });
+
   it("plans what a file would change without changing anything", async () => {
     const f = await start(null);
     const plan = async (text: string) =>

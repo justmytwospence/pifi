@@ -27,15 +27,24 @@ let h: Harness;
 let trees: ReturnType<typeof worktree>[];
 let status: GitState;
 let pr: { state: "OPEN" | "MERGED"; headRefOid: string } | null;
+/** What the host answers for `inUse` (undefined: it leaves the field out). */
+let inUse: string | null | undefined;
 
 beforeEach(async () => {
   h = await setupHarness();
   trees = [worktree(ROOT, "main", "main"), worktree(WT, "feat/x", "discovered")];
   status = { dirty: false, changedFiles: 0, ahead: 0, behind: 0, unmerged: true, head: HEAD };
   pr = null;
+  inUse = null;
   h.override = (cmd: HostCommand) => {
     if (cmd.type === "workspace.discover") return trees;
-    if (cmd.type === "workspace.status") return { path: cmd.path, git: status };
+    if (cmd.type === "workspace.status") {
+      return {
+        path: cmd.path,
+        git: status,
+        ...(cmd.inUse && inUse !== undefined ? { inUse } : {}),
+      };
+    }
     if (cmd.type === "workspace.remove") {
       trees = trees.filter((t) => t.path !== cmd.path);
       return { ok: true, path: cmd.path };
@@ -63,6 +72,43 @@ const openSessions = () =>
   store()
     .sessions.list("archived_at IS NULL", [])
     .filter((s) => s.cwd === WT);
+
+/** The workspace at `path`, discovered now. */
+async function workspaceAt(path: string) {
+  expect((await h.t.admin("POST", `/api/projects/${h.project.id}/refresh`)).status).toBe(200);
+  return store().workspaceByPath(h.creds.hostId, path)!;
+}
+
+/** A stopped session of the workspace at WT (archived with the worktree when it is removed). */
+async function stoppedSession(id = "ses_done") {
+  const ws = await workspaceAt(WT);
+  const now = store().nowIso();
+  store().putSession({
+    id,
+    title: "done",
+    subtitle: null,
+    hostId: h.creds.hostId,
+    workspaceId: ws.id,
+    projectId: h.project.id,
+    cwd: WT,
+    nativeHandle: null,
+    profileSnapshot: store().profiles.list()[0]!,
+    runtime: "stopped",
+    runtimeDetail: null,
+    connectivity: "connected",
+    runId: null,
+    taskId: null,
+    provenance: "created",
+    readOnly: false,
+    lastActivityAt: now,
+    archivedAt: null,
+    queue: { steering: [], followUp: [] },
+    stats: null,
+    lastAssistantText: null,
+    createdAt: now,
+  });
+  return () => store().sessions.require(id).archivedAt;
+}
 
 describe("ensure sessions", () => {
   beforeEach(async () => {
@@ -107,6 +153,16 @@ describe("ensure sessions", () => {
     trees = saved;
     await lifecycle().tick();
     await until(() => commandsOf(h.host, "session.start").length === 2);
+  });
+
+  it("does not start one in a landed worktree", async () => {
+    trees = [
+      worktree(ROOT, "main", "main"),
+      { ...worktree(WT, "feat/x", "discovered"), git: { ...status, landed: true } as never },
+    ];
+    await lifecycle().tick();
+    expect(openSessions()).toHaveLength(0);
+    expect(commandsOf(h.host, "session.start")).toHaveLength(0);
   });
 
   it("is off unless the project opts in", async () => {
@@ -155,6 +211,11 @@ describe("rescans", () => {
 
 describe("remove landed", () => {
   beforeEach(async () => {
+    // The host that checks for programs in the worktree and reports `git.landed`.
+    await h.host.close();
+    await h.host.open({
+      features: ["agentRequests.v1", "policies.v1", "workspace.landed.v1"],
+    });
     expect((await patch({ removeLanded: true })).status).toBe(200);
     pr = { state: "MERGED", headRefOid: HEAD };
   });
@@ -168,10 +229,13 @@ describe("remove landed", () => {
     expect(removes()).toHaveLength(0);
     await lifecycle().tick(1_000 + LANDED_GRACE_MS);
     expect(removes()).toHaveLength(1);
+    // A merged pull request at the tip vouches for the branch; the host checks HEAD did not move.
     expect(removes()[0]).toMatchObject({
       path: WT,
       force: { dirty: false, unmerged: true },
       deleteBranch: true,
+      checkInUse: true,
+      expectHead: HEAD,
     });
     const ws = store().workspaceByPath(h.creds.hostId, WT)!;
     expect(ws.archivedAt).not.toBeNull();
@@ -181,6 +245,112 @@ describe("remove landed", () => {
         .sessions.list("workspace_id = ?", [ws.id])
         .every((s) => s.archivedAt !== null),
     ).toBe(true);
+  });
+
+  it("removes a worktree landed in the base without a pull request", async () => {
+    pr = null;
+    status = { ...status, landed: true };
+    await lifecycle().tick(1_000);
+    expect(removes()).toHaveLength(0);
+    await lifecycle().tick(1_000 + LANDED_GRACE_MS);
+    expect(commandsOf(h.host, "workspace.status").at(-1)).toMatchObject({
+      landed: true,
+      inUse: true,
+    });
+    expect(removes()).toHaveLength(1);
+    // Git alone: the host checks again that the branch is in the base.
+    expect(removes()[0]).toMatchObject({
+      path: WT,
+      force: { dirty: false, unmerged: false },
+      deleteBranch: true,
+      checkInUse: true,
+      expectHead: HEAD,
+    });
+    // GitHub is not asked when git already says so.
+    expect(requireService(h.t.c.ctx, "github").refresh).not.toHaveBeenCalled();
+  });
+
+  it("a new commit before the grace resets it", async () => {
+    pr = null;
+    status = { ...status, landed: true };
+    await lifecycle().tick(1_000);
+    status = { ...status, head: "b".repeat(40) };
+    await lifecycle().tick(1_000 + LANDED_GRACE_MS);
+    expect(removes()).toHaveLength(0);
+    await lifecycle().tick(1_000 + LANDED_GRACE_MS * 2 - 1);
+    expect(removes()).toHaveLength(0);
+    await lifecycle().tick(1_000 + LANDED_GRACE_MS * 2);
+    expect(removes()).toHaveLength(1);
+  });
+
+  it("keeps a worktree the host reports in use", async () => {
+    const prev = h.override!;
+    h.override = (cmd, id) => {
+      if (cmd.type === "workspace.remove") {
+        return { __error: { code: "conflict", message: "Workspace is in use by vim (pid 5)" } };
+      }
+      return prev(cmd, id);
+    };
+    await lifecycle().tick(0);
+    await lifecycle().tick(LANDED_GRACE_MS);
+    expect(removes()).toHaveLength(1);
+    expect(store().workspaceByPath(h.creds.hostId, WT)?.archivedAt).toBeNull();
+  });
+
+  it("the global setting covers a project that did not opt in", async () => {
+    expect((await patch({ removeLanded: false })).status).toBe(200);
+    pr = null;
+    status = { ...status, landed: true };
+    await lifecycle().tick(0);
+    await lifecycle().tick(LANDED_GRACE_MS);
+    expect(removes()).toHaveLength(0);
+    const put = await h.t.admin("PUT", "/api/settings/sessions", { removeLandedWorktrees: true });
+    expect(put.status).toBe(200);
+    await lifecycle().tick(1_000_000_000);
+    await lifecycle().tick(1_000_000_000 + LANDED_GRACE_MS);
+    expect(removes()).toHaveLength(1);
+  });
+
+  it("remove-landed now skips the grace but not a running session", async () => {
+    pr = null;
+    status = { ...status, landed: true };
+    await lifecycle().tick(0);
+    const ws = store().workspaceByPath(h.creds.hostId, WT)!;
+    const now = store().nowIso();
+    const running = {
+      id: "ses_running2",
+      title: "busy",
+      subtitle: null,
+      hostId: h.creds.hostId,
+      workspaceId: ws.id,
+      projectId: h.project.id,
+      cwd: WT,
+      nativeHandle: null,
+      profileSnapshot: store().profiles.list()[0]!,
+      runtime: "running" as const,
+      runtimeDetail: null,
+      connectivity: "connected" as const,
+      runId: null,
+      taskId: null,
+      provenance: "created" as const,
+      readOnly: false,
+      lastActivityAt: now,
+      archivedAt: null,
+      queue: { steering: [], followUp: [] },
+      stats: null,
+      lastAssistantText: null,
+      createdAt: now,
+    };
+    store().putSession(running);
+    expect(await lifecycle().removeLandedNow(h.project.id)).toEqual([]);
+    expect(removes()).toHaveLength(0);
+    store().putSession({ ...running, runtime: "stopped", archivedAt: now });
+    const removed = await lifecycle().removeLandedNow();
+    expect(removed).toEqual([{ workspaceId: ws.id, project: h.project.name, branch: "feat/x" }]);
+    expect(removes()).toHaveLength(1);
+    const res = await h.t.admin("POST", "/api/workspaces/remove-landed", {});
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ removed: [] });
   });
 
   it("leaves a landed worktree untouched when the project is delisted during the check", async () => {
@@ -255,6 +425,145 @@ describe("remove landed", () => {
       createdAt: now,
     });
     await lifecycle().tick(LANDED_GRACE_MS * 2);
+    expect(removes()).toHaveLength(0);
+  });
+  it("keeps a worktree, and its sessions, while the host reports it in use", async () => {
+    inUse = "vim (pid 5)";
+    const archivedAt = await stoppedSession();
+    await lifecycle().tick(0);
+    await lifecycle().tick(LANDED_GRACE_MS);
+    expect(removes()).toHaveLength(0);
+    expect(archivedAt()).toBeNull();
+    inUse = null;
+    await lifecycle().tick(LANDED_GRACE_MS + 1);
+    expect(removes()).toHaveLength(1);
+    expect(archivedAt()).not.toBeNull();
+  });
+
+  it("a host that does not say who works in it keeps the worktree", async () => {
+    inUse = undefined;
+    const archivedAt = await stoppedSession();
+    await neverRemoves();
+    expect(archivedAt()).toBeNull();
+  });
+
+  it("keeps a worktree, and its sessions, on a host without the feature", async () => {
+    await h.host.close();
+    await h.host.open({ features: ["agentRequests.v1", "policies.v1"] });
+    const archivedAt = await stoppedSession();
+    await neverRemoves();
+    expect(archivedAt()).toBeNull();
+    expect(await lifecycle().removeLandedNow()).toEqual([]);
+    expect(archivedAt()).toBeNull();
+  });
+
+  describe("git alone", () => {
+    beforeEach(() => {
+      pr = null;
+      status = { ...status, landed: true };
+    });
+
+    const only = (t: ReturnType<typeof worktree>) => {
+      trees = [worktree(ROOT, "main", "main"), t];
+    };
+
+    it("does not remove a worktree outside the worktree folder", async () => {
+      only(worktree("/elsewhere/feat-z", "feat/z", "discovered"));
+      await neverRemoves();
+      // A merged pull request at its tip still does.
+      pr = { state: "MERGED", headRefOid: HEAD };
+      await lifecycle().tick(LANDED_GRACE_MS * 3);
+      await lifecycle().tick(LANDED_GRACE_MS * 4);
+      expect(removes()).toHaveLength(1);
+      expect(removes()[0]).toMatchObject({ force: { dirty: false, unmerged: true } });
+    });
+
+    it("removes a worktree PiFi made, wherever it is", async () => {
+      only(worktree("/elsewhere/feat-m", "feat/m", "managed"));
+      await lifecycle().tick(0);
+      await lifecycle().tick(LANDED_GRACE_MS);
+      expect(removes()).toHaveLength(1);
+    });
+
+    it("removes one in the project's worktree folder", async () => {
+      store().putProject({ ...store().projects.require(h.project.id), worktreeDir: "wt" });
+      only(worktree(`${ROOT}/wt/feat-y`, "feat/y", "discovered"));
+      await lifecycle().tick(0);
+      await lifecycle().tick(LANDED_GRACE_MS);
+      expect(removes()).toHaveLength(1);
+    });
+  });
+
+  it("never removes a subagent's worktree", async () => {
+    trees = [
+      worktree(ROOT, "main", "main"),
+      worktree(`${ROOT}/.worktrees/subagent-1`, "feat/sub", "managed"),
+    ];
+    status = { ...status, landed: true };
+    await neverRemoves();
+  });
+
+  it("carries a grace started before the head was kept, for a merged pull request", async () => {
+    const ws = await workspaceAt(WT);
+    store().setSetting(`landedAt:${ws.id}`, 1_000);
+    await lifecycle().tick(1_000 + LANDED_GRACE_MS);
+    expect(removes()).toHaveLength(1);
+    expect(store().getSetting(`landedAt:${ws.id}`, null)).toBeNull();
+    expect(store().getSetting(`landed:${ws.id}`, null)).toBeNull();
+  });
+
+  it("does not carry an old grace for git alone", async () => {
+    pr = null;
+    status = { ...status, landed: true };
+    const ws = await workspaceAt(WT);
+    store().setSetting(`landedAt:${ws.id}`, 1_000);
+    await lifecycle().tick(1_000 + LANDED_GRACE_MS);
+    expect(removes()).toHaveLength(0);
+    expect(store().getSetting(`landedAt:${ws.id}`, null)).toBeNull();
+    expect(store().getSetting(`landed:${ws.id}`, null)).toEqual({
+      at: 1_000 + LANDED_GRACE_MS,
+      head: HEAD,
+    });
+  });
+
+  it("a preview's copy removes nothing, whatever the configuration says", async () => {
+    store().setSetting("previewInert", true);
+    const put = await h.t.admin("PUT", "/api/settings/sessions", { removeLandedWorktrees: true });
+    expect(put.status).toBe(200);
+    await neverRemoves();
+    await expect(lifecycle().removeLandedNow()).rejects.toMatchObject({ code: "conflict" });
+    expect(removes()).toHaveLength(0);
+  });
+
+  it("remove-landed now waits for a tick, never checking one worktree twice at once", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const prev = h.override!;
+    h.override = async (cmd, id) => {
+      if (cmd.type === "workspace.status") {
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((r) => setTimeout(r, 30));
+        inFlight--;
+      }
+      return prev(cmd, id);
+    };
+    await lifecycle().tick(0);
+    const [removed] = await Promise.all([
+      lifecycle().removeLandedNow(),
+      lifecycle().tick(LANDED_GRACE_MS),
+    ]);
+    expect(most).toBe(1);
+    expect(removes()).toHaveLength(1);
+    expect(removed).toHaveLength(1);
+  });
+
+  it("remove-landed now keeps dirty worktrees and those in use", async () => {
+    status = { ...status, dirty: true, changedFiles: 1 };
+    expect(await lifecycle().removeLandedNow()).toEqual([]);
+    status = { ...status, dirty: false, changedFiles: 0 };
+    inUse = "vim (pid 5)";
+    expect(await lifecycle().removeLandedNow()).toEqual([]);
     expect(removes()).toHaveLength(0);
   });
 });

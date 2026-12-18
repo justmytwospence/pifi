@@ -2,9 +2,10 @@
 // Fix-ups for seeding a backend preview from copies of the real backend's data (scripts/preview.sh).
 // They only ever touch the preview's copies, never the real files.
 //   coordinator <coordinator.db>              keep the copy from acting on its own: no push, dispatch
-//                                             paused, automations off, no session creation or
-//                                             worktree removal by projects, and Ask PiFi starts
-//                                             its own conversation
+//                                             paused, automations off, no session creation by
+//                                             projects, no worktree removal (by projects, the
+//                                             global setting or configuration: the copy is marked
+//                                             inert), and Ask PiFi starts its own conversation
 //   host <host.db>                            detach copied sessions from their terminal holders, and
 //                                             record the working ones as idle
 //   identity <real host.json> <out> <url>     the real host's identity, dialing the preview at <url>
@@ -33,6 +34,13 @@ function coordinator(path) {
       )
       .run().changes;
     // Both act on the real checkouts: starting sessions in new worktrees, removing landed ones.
+    // Removal is also off globally, and the copy is marked inert so that configuration
+    // (settings.sessions.removeLandedWorktrees) cannot turn it back on.
+    const upsert = db.prepare(
+      "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    );
+    upsert.run("workspaceRemoveLanded", "false");
+    upsert.run("previewInert", "true");
     const projects = db
       .prepare(
         "UPDATE projects SET json = json_set(json, '$.ensureSessions', json('false'), '$.removeLanded', json('false')) WHERE json_extract(json, '$.ensureSessions') = 1 OR json_extract(json, '$.removeLanded') = 1",
@@ -44,7 +52,7 @@ function coordinator(path) {
       .run().changes;
     db.exec("COMMIT");
     console.log(
-      `Removed ${push} push subscriptions; dispatch paused; ${automations} automations off; ${projects} projects stop starting sessions or removing worktrees${ask ? "; Ask PiFi starts its own conversation" : ""}`,
+      `Removed ${push} push subscriptions; dispatch paused; ${automations} automations off; ${projects} projects stop starting sessions or removing worktrees; no worktree removal${ask ? "; Ask PiFi starts its own conversation" : ""}`,
     );
   } catch (err) {
     try {

@@ -53,6 +53,7 @@ import {
   UNTITLED_SESSION_TITLE,
   validateContribution,
   validateContributionCard,
+  WORKSPACE_LANDED_FEATURE,
   WORKSPACE_NEW_BRANCH_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
@@ -124,6 +125,8 @@ interface Conn {
   mcpSignIn: boolean;
   /** The host answers `projectSettings.*` and reports watched checkouts' settings. */
   projectSettings?: boolean;
+  /** The host answers `workspace.status` with `landed` and `workspace.remove` with `checkInUse`. */
+  workspaceLanded?: boolean;
   /** The host answers `host.providers` and `host.providerSignIn`. */
   providerSignIn: boolean;
   /** The host runs the Desk (`session.start` with `role: "overseer"`). */
@@ -323,6 +326,11 @@ export class HostHub {
   /** The host is connected and answers the `projectSettings.*` commands. */
   supportsProjectSettings(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.projectSettings === true;
+  }
+
+  /** The host is connected and reports `git.landed` and refuses removing a worktree in use. */
+  supportsWorkspaceLanded(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.workspaceLanded === true;
   }
 
   /** The host is connected and answers `media.read`. */
@@ -781,6 +789,7 @@ export class HostHub {
       rebase: hello.features?.includes(WORKSPACE_REBASE_FEATURE) === true,
       newBranch: hello.features?.includes(WORKSPACE_NEW_BRANCH_FEATURE) === true,
       projectSettings: hello.features?.includes(PROJECT_SETTINGS_FEATURE) === true,
+      workspaceLanded: hello.features?.includes(WORKSPACE_LANDED_FEATURE) === true,
     });
     if (old && old.socket !== socket) old.socket.close(4000, "replaced by a newer connection");
     const t = this.unreachableTimers.get(hostId);

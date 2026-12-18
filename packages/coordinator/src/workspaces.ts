@@ -257,22 +257,37 @@ export async function refreshCheckoutWorkspaces(
   });
 }
 
-/** `workspace.status` for one workspace and store the git state. */
+/**
+ * `workspace.status` for one workspace and store the git state. With `opts.inUse` (on a host with
+ * `workspace.landed.v1`), also who works in the worktree: null when nobody does, a description
+ * otherwise, and undefined when the host did not say (treat as in use).
+ */
 export async function refreshWorkspaceStatus(
   ctx: CoordinatorContext,
   ws: Workspace,
-): Promise<Workspace> {
+  opts: { landed?: boolean; inUse?: boolean } = {},
+): Promise<Workspace & { inUse?: string | null }> {
+  const landedHost = ctx.hostHub.supportsWorkspaceLanded(ws.hostId);
+  const askInUse = opts.inUse === true && landedHost;
   const raw = await ctx.hostHub.request<unknown>(ws.hostId, {
     type: "workspace.status",
     path: ws.path,
     base: ws.baseBranch,
+    ...(opts.landed && landedHost ? { landed: true } : {}),
+    ...(askInUse ? { inUse: true } : {}),
   });
   const git = GitState.parse((raw as { git?: unknown })?.git ?? raw);
-  return ctx.store.tx(() => {
+  const stored = ctx.store.tx(() => {
     const cur = ctx.store.workspaces.require(ws.id);
     if (JSON.stringify(cur.git) === JSON.stringify(git)) return cur;
     return ctx.store.putWorkspace({ ...cur, git, updatedAt: ctx.store.nowIso() });
   });
+  if (!askInUse) return stored;
+  const reported = (raw as { inUse?: unknown } | null)?.inUse;
+  return {
+    ...stored,
+    ...(typeof reported === "string" || reported === null ? { inUse: reported } : {}),
+  };
 }
 
 /** Base branch for diff/status: the workspace's, else its checkout default. */
@@ -290,6 +305,10 @@ export async function removeWorkspace(
   opts: {
     force: { dirty: boolean; unmerged: boolean };
     deleteBranch?: boolean;
+    /** Refuse while a program other than an idle shell works in the worktree. */
+    checkInUse?: boolean;
+    /** Refuse when the worktree's HEAD is no longer this; delete the branch only at it. */
+    expectHead?: string;
     beforeSend?: () => void;
   },
 ): Promise<void> {
@@ -308,6 +327,13 @@ export async function removeWorkspace(
     );
   }
   requireConnected(ctx, ws.hostId);
+  // A host that does not know the checks would remove the worktree without them.
+  if (
+    (opts.checkInUse || opts.expectHead !== undefined) &&
+    !ctx.hostHub.supportsWorkspaceLanded(ws.hostId)
+  ) {
+    throw new PiFiError("conflict", "The host cannot check whether the workspace is in use");
+  }
   const checkout = ctx.store.checkouts.require(ws.checkoutId);
   await ctx.hostHub.request(
     ws.hostId,
@@ -318,6 +344,8 @@ export async function removeWorkspace(
       base: baseFor(ctx, ws),
       force: opts.force,
       ...(opts.deleteBranch ? { deleteBranch: true } : {}),
+      ...(opts.checkInUse ? { checkInUse: true } : {}),
+      ...(opts.expectHead !== undefined ? { expectHead: opts.expectHead } : {}),
     },
     opts.beforeSend ? { beforeSend: opts.beforeSend } : {},
   );

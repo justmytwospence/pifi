@@ -1,35 +1,68 @@
 import { basename } from "node:path";
-import type { Checkout, EventEnvelope, Project, Session, Workspace } from "@pifi/protocol";
+import {
+  type Checkout,
+  type EventEnvelope,
+  PiFiError,
+  type Project,
+  type Session,
+  type Workspace,
+  workspaceLanded,
+} from "@pifi/protocol";
 import type { CoordinatorContext } from "./context.js";
 import { requireService } from "./services.js";
+import { sessionLifecycleSettings } from "./session-retention.js";
 import { archiveSession } from "./sessions/control.js";
 import { createSession } from "./sessions/service.js";
+import type { Store } from "./store.js";
 import { canWorkOnProject, requireWorkProject } from "./work-projects.js";
 import {
   refreshCheckoutWorkspaces,
   refreshWorkspaceStatus,
   removeWorkspace,
+  worktreeDirOf,
 } from "./workspaces.js";
 
 /** On-connect rescans in flight at once. */
 const RESCAN_CONCURRENCY = 2;
 
-/** A merged worktree must look landed this long before it is removed. */
+/** A landed worktree must look landed this long before it is removed. */
 export const LANDED_GRACE_MS = 10 * 60_000;
 
 const BUSY: Session["runtime"][] = ["starting", "running", "waiting_input"];
 const LIVE: Session["runtime"][] = ["starting", "idle", "running", "waiting_input"];
 
 const ensuredKey = (id: string) => `ensuredSession:${id}`;
-const landedKey = (id: string) => `landedAt:${id}`;
+/** `{ at, head }`: when the worktree was first seen landed, at which HEAD. */
+const landedKey = (id: string) => `landed:${id}`;
+/** A bare time, from coordinators before the head was kept: read only to migrate. */
+const legacyLandedKey = (id: string) => `landedAt:${id}`;
+
+/**
+ * A backend preview's copy of the real backend's data (`scripts/preview-seed.mjs` sets it): its
+ * worktrees are the real ones, so it never removes any, whatever the configuration says.
+ */
+export const PREVIEW_INERT_SETTING = "previewInert";
+
+function previewInert(store: Store): boolean {
+  return store.getSetting<unknown>(PREVIEW_INERT_SETTING, false) === true;
+}
+
+/** `path` is `dir` or below it. */
+function within(path: string, dir: string): boolean {
+  const d = dir.replace(/\/+$/, "");
+  return path === d || path.startsWith(`${d}/`);
+}
 
 /**
  * Per-project workspace rules: keep one session in every worktree (`ensureSessions`) and remove
- * worktrees whose pull request has merged (`removeLanded`). Both are off unless a project opts in.
+ * landed worktrees (`removeLanded`, or the global setting). Both are off unless opted in.
  */
 export class WorkspaceLifecycleService {
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  /** A tick is queued or running (another one is skipped). */
+  private ticking = false;
+  /** Ticks and remove-landed runs, one after the other: never two on one workspace at once. */
+  private chain: Promise<unknown> = Promise.resolve();
   /** `${sessionId}\n${cwd}` already checked for an unknown worktree (per process). */
   private readonly checked = new Set<string>();
   /** Checkouts with a rescan in flight. */
@@ -122,36 +155,50 @@ export class WorkspaceLifecycleService {
       .finally(() => this.rescanning.delete(checkout.id));
   }
 
-  async tick(now = this.ctx.store.now().getTime()): Promise<void> {
-    if (this.running) return;
-    this.running = true;
+  /** Run `fn` after every tick and remove-landed run queued before it. */
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
+  async tick(now?: number): Promise<void> {
+    if (this.ticking) return;
+    this.ticking = true;
     try {
-      const { store } = this.ctx;
-      for (const p of store.projects.list()) {
-        if (!p.ensureSessions && !p.removeLanded) continue;
-        for (const checkout of store.checkouts.list("project_id = ?", [p.id])) {
-          if (!canWorkOnProject(this.ctx, p.id)) break;
-          if (!this.ctx.hostHub.isConnected(checkout.hostId)) continue;
-          try {
-            await refreshCheckoutWorkspaces(this.ctx, checkout, { refreshDefault: true });
-          } catch (err) {
-            this.ctx.log.warn({ err, checkoutId: checkout.id }, "workspace discovery failed");
-            continue;
-          }
-          const workspaces = () =>
-            store.workspaces
-              .list("checkout_id = ? AND archived_at IS NULL", [checkout.id])
-              .filter((w) => w.provenance !== "main");
-          if (p.removeLanded) {
-            for (const w of workspaces()) await this.removeIfLanded(w, now);
-          }
-          if (p.ensureSessions) {
-            for (const w of workspaces()) await this.ensureSession(p, w, now);
-          }
+      await this.exclusive(() => this.runTick(now ?? this.ctx.store.now().getTime()));
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private async runTick(now: number): Promise<void> {
+    const { store } = this.ctx;
+    for (const p of store.projects.list()) {
+      const removeLanded =
+        !previewInert(store) &&
+        (p.removeLanded || sessionLifecycleSettings(store).removeLandedWorktrees);
+      if (!p.ensureSessions && !removeLanded) continue;
+      for (const checkout of store.checkouts.list("project_id = ?", [p.id])) {
+        if (!canWorkOnProject(this.ctx, p.id)) break;
+        if (!this.ctx.hostHub.isConnected(checkout.hostId)) continue;
+        try {
+          await refreshCheckoutWorkspaces(this.ctx, checkout, { refreshDefault: true });
+        } catch (err) {
+          this.ctx.log.warn({ err, checkoutId: checkout.id }, "workspace discovery failed");
+          continue;
+        }
+        const workspaces = () =>
+          store.workspaces
+            .list("checkout_id = ? AND archived_at IS NULL", [checkout.id])
+            .filter((w) => w.provenance !== "main");
+        if (removeLanded) {
+          for (const w of workspaces()) await this.removeIfLanded(p, checkout, w, now);
+        }
+        if (p.ensureSessions) {
+          for (const w of workspaces()) await this.ensureSession(p, w, now);
         }
       }
-    } finally {
-      this.running = false;
     }
   }
 
@@ -161,60 +208,171 @@ export class WorkspaceLifecycleService {
       .filter((s) => s.workspaceId === w.id || s.cwd === w.path);
   }
 
-  private async removeIfLanded(w: Workspace, now: number): Promise<void> {
+  /**
+   * Remove the worktree when its branch has landed (a merged pull request at its tip, or, for a
+   * worktree PiFi made or one in the worktree folder, its tip in the base on origin) and stayed
+   * that way, unchanged, for the grace; `force` skips the grace only. Nothing is archived until
+   * the host can check the worktree and reports nobody working in it. Returns whether it was
+   * removed.
+   */
+  private async removeIfLanded(
+    p: Project,
+    checkout: Checkout,
+    w: Workspace,
+    now: number,
+    force = false,
+  ): Promise<boolean> {
     const { store, log } = this.ctx;
-    if (!w.branch || !canWorkOnProject(this.ctx, w.projectId)) return;
+    if (previewInert(store)) return false;
+    if (!w.branch || !canWorkOnProject(this.ctx, w.projectId)) return false;
+    // A subagent's worktree belongs to the session that made it.
+    if (basename(w.path).startsWith("subagent-")) return false;
+    // A host that cannot report who works in the worktree, or guard its HEAD, keeps it.
+    if (!this.ctx.hostHub.supportsWorkspaceLanded(w.hostId)) return false;
     const sessions = this.sessionsOf(w);
-    if (sessions.some((s) => BUSY.includes(s.runtime))) return;
+    if (sessions.some((s) => BUSY.includes(s.runtime))) return false;
     // A Pi the user started is theirs: never remove its worktree from under it.
-    if (sessions.some((s) => s.external && LIVE.includes(s.runtime))) return;
-    const notLanded = () => store.deleteSetting(landedKey(w.id));
-    let snapshot: Workspace["github"] | null = null;
-    try {
-      snapshot = (await requireService(this.ctx, "github").refresh(w.id)).snapshot;
-    } catch (err) {
-      log.debug({ err, workspaceId: w.id }, "landed check: GitHub unavailable");
-      return notLanded();
-    }
-    const pr = snapshot?.status === "ready" ? snapshot.pullRequest : null;
-    if (pr?.state !== "MERGED") return notLanded();
+    if (sessions.some((s) => s.external && LIVE.includes(s.runtime))) return false;
+    const notLanded = () => {
+      store.deleteSetting(landedKey(w.id));
+      store.deleteSetting(legacyLandedKey(w.id));
+      return false;
+    };
     let head: string | undefined;
     let dirty = true;
+    let byGit = false;
+    let inUse: string | null | undefined;
     try {
-      const fresh = await refreshWorkspaceStatus(this.ctx, w);
+      const fresh = await refreshWorkspaceStatus(this.ctx, w, { landed: true, inUse: true });
       head = fresh.git.head;
       dirty = fresh.git.dirty;
+      byGit = fresh.git.landed === true;
+      inUse = fresh.inUse;
     } catch (err) {
       log.warn({ err, workspaceId: w.id }, "landed check: status failed");
       return notLanded();
     }
-    if (!canWorkOnProject(this.ctx, w.projectId)) return;
-    if (dirty || !head || head !== pr.headRefOid) return notLanded();
-    const seen = store.getSetting<number | null>(landedKey(w.id), null);
-    if (seen === null) {
-      store.setSetting(landedKey(w.id), now);
-      return;
+    if (dirty || !head) return notLanded();
+    // Git alone (no pull request) counts only for worktrees made for branches: PiFi's own, or
+    // those in the worktree folder, never a checkout someone keeps elsewhere.
+    const gitCounts =
+      w.provenance === "managed" ||
+      within(w.path, `${checkout.path}/.worktrees`) ||
+      within(w.path, `${checkout.path}/${worktreeDirOf(p)}`);
+    const byGitOnly = byGit && gitCounts;
+    let byPr = false;
+    let prNumber: number | undefined;
+    if (!byGitOnly) {
+      try {
+        const snapshot = (await requireService(this.ctx, "github").refresh(w.id)).snapshot;
+        const pr = snapshot?.status === "ready" ? snapshot.pullRequest : null;
+        byPr = pr?.state === "MERGED" && head === pr.headRefOid;
+        prNumber = pr?.number;
+      } catch (err) {
+        log.debug({ err, workspaceId: w.id }, "landed check: GitHub unavailable");
+      }
     }
-    if (now - seen < LANDED_GRACE_MS) return;
+    if (!byGitOnly && !byPr) return notLanded();
+    if (!canWorkOnProject(this.ctx, w.projectId)) return false;
+    if (!force) {
+      let seen = store.getSetting<{ at: number; head: string } | null>(landedKey(w.id), null);
+      if (seen === null) {
+        // The old time was kept only for a merged pull request at the head it still has.
+        const legacy = store.getSetting<number | null>(legacyLandedKey(w.id), null);
+        if (typeof legacy === "number" && byPr) {
+          seen = { at: legacy, head };
+          store.setSetting(landedKey(w.id), seen);
+        }
+        store.deleteSetting(legacyLandedKey(w.id));
+      }
+      if (seen === null || seen.head !== head) {
+        store.setSetting(landedKey(w.id), { at: now, head });
+        return false;
+      }
+      if (now - seen.at < LANDED_GRACE_MS) return false;
+    }
+    // Someone works in it, or the host could not tell: keep it, and its sessions, for now.
+    if (inUse !== null) {
+      log.debug({ workspaceId: w.id, inUse }, "landed workspace is in use");
+      return false;
+    }
     try {
       for (const s of sessions) {
-        if (!canWorkOnProject(this.ctx, w.projectId)) return;
+        if (!canWorkOnProject(this.ctx, w.projectId)) return false;
         await archiveSession(this.ctx, s.id);
       }
-      if (!canWorkOnProject(this.ctx, w.projectId)) return;
+      if (!canWorkOnProject(this.ctx, w.projectId)) return false;
       await removeWorkspace(this.ctx, w.id, {
-        force: { dirty: false, unmerged: true },
+        // Without a merged pull request at the tip, the host checks the branch is in the base.
+        force: { dirty: false, unmerged: byPr },
         deleteBranch: true,
+        checkInUse: true,
+        expectHead: head,
         beforeSend: () => {
           requireWorkProject(this.ctx, w.projectId);
         },
       });
-      log.info({ workspaceId: w.id, branch: w.branch, pr: pr.number }, "removed landed workspace");
+      log.info(
+        { workspaceId: w.id, branch: w.branch, pr: prNumber, byGit: byGitOnly },
+        "removed landed workspace",
+      );
+      return true;
     } catch (err) {
-      // The herdr worktree reaper (or a person) may have removed it first.
-      const gone = (err as { code?: string }).code === "not_found";
-      log[gone ? "debug" : "warn"]({ err, workspaceId: w.id }, "could not remove landed workspace");
+      const code = (err as { code?: string }).code;
+      // A person may have removed it first, or a program is working in it: both are normal.
+      log[code === "not_found" || code === "conflict" ? "debug" : "warn"](
+        { err, workspaceId: w.id },
+        "could not remove landed workspace",
+      );
+      return false;
     }
+  }
+
+  /**
+   * Remove every landed worktree now, without the grace (a running session, uncommitted changes or
+   * a program working in the worktree still keep it). One project, or all.
+   */
+  removeLandedNow(
+    projectId?: string,
+  ): Promise<{ workspaceId: string; project: string; branch: string }[]> {
+    if (previewInert(this.ctx.store)) {
+      return Promise.reject(
+        new PiFiError("conflict", "A preview's copy of the data removes no worktrees"),
+      );
+    }
+    return this.exclusive(() => this.runRemoveLandedNow(projectId));
+  }
+
+  private async runRemoveLandedNow(
+    projectId?: string,
+  ): Promise<{ workspaceId: string; project: string; branch: string }[]> {
+    const { store } = this.ctx;
+    const removed: { workspaceId: string; project: string; branch: string }[] = [];
+    const now = store.now().getTime();
+    const projects = projectId
+      ? [store.projects.get(projectId)].filter((p): p is Project => p !== undefined)
+      : store.projects.list();
+    for (const p of projects) {
+      for (const checkout of store.checkouts.list("project_id = ?", [p.id])) {
+        if (!canWorkOnProject(this.ctx, p.id)) break;
+        if (!this.ctx.hostHub.isConnected(checkout.hostId)) continue;
+        try {
+          await refreshCheckoutWorkspaces(this.ctx, checkout, { refreshDefault: true });
+        } catch (err) {
+          this.ctx.log.warn({ err, checkoutId: checkout.id }, "workspace discovery failed");
+          continue;
+        }
+        const workspaces = store.workspaces
+          .list("checkout_id = ? AND archived_at IS NULL", [checkout.id])
+          .filter((w) => w.provenance !== "main");
+        for (const w of workspaces) {
+          if (await this.removeIfLanded(p, checkout, w, now, true)) {
+            removed.push({ workspaceId: w.id, project: p.name, branch: w.branch ?? "" });
+          }
+        }
+      }
+    }
+    return removed;
   }
 
   private async ensureSession(p: Project, w: Workspace, now: number): Promise<void> {
@@ -222,7 +380,7 @@ export class WorkspaceLifecycleService {
     const current = store.workspaces.get(w.id);
     if (!current || current.archivedAt || !canWorkOnProject(this.ctx, p.id)) return;
     if (store.getSetting<number | null>(ensuredKey(w.id), null) !== null) return;
-    if (current.github?.pullRequest?.state === "MERGED") return;
+    if (workspaceLanded(current)) return;
     if (this.sessionsOf(current).length > 0) {
       store.setSetting(ensuredKey(w.id), now);
       return;
