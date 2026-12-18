@@ -162,6 +162,11 @@ export function runHolder(cfg: HolderConfig): void {
   let exitRecord: string | null = null;
   let shuttingDown = false;
   const exitPath = `${cfg.socketPath}.exit.json`;
+  /** The socket, and the launch marker `pifi run` wrote beside it (see `launchMarkerPath`). */
+  const removeSocket = () => {
+    rmSync(cfg.socketPath, { force: true });
+    rmSync(`${cfg.socketPath}.launch`, { force: true });
+  };
   /** True once a control has been sent the exit record; until then it stays on disk. */
   let exitDelivered = false;
 
@@ -338,7 +343,7 @@ export function runHolder(cfg: HolderConfig): void {
     } catch {
       // ignore
     }
-    rmSync(cfg.socketPath, { force: true });
+    removeSocket();
     if (exitDelivered) rmSync(exitPath, { force: true });
     setTimeout(() => process.exit(0), 100).unref();
   };
@@ -596,14 +601,14 @@ export function runHolder(cfg: HolderConfig): void {
     } catch {
       // ignore
     }
-    rmSync(cfg.socketPath, { force: true });
+    removeSocket();
     process.exit(1);
   });
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(sig, () => {
       killRequested = true;
       if (!proc) {
-        rmSync(cfg.socketPath, { force: true });
+        removeSocket();
         process.exit(0);
       }
       try {

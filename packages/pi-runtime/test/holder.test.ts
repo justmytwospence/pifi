@@ -563,6 +563,12 @@ describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
     utimesSync(oldLog, eightDays, eightDays);
     const recentLog = join(dir, "term-eeeeeeee.log");
     writeFileSync(recentLog, "new");
+    // Launch markers and metas of launched holders and the host's session markers go with their
+    // holders.
+    const sideFiles = (sock: string) => [`${sock}.json`, `${sock}.session`, `${sock}.launch`];
+    const gone = join(dir, "term-ffffffff.sock");
+    for (const sock of [a.socketPath, b.socketPath, stale, gone])
+      for (const f of sideFiles(sock)) writeFileSync(f, "x");
 
     const swept = await sweepHolders({ dirs: [dir], keep: new Set([a.socketPath]) });
     expect(swept.killed).toEqual([b.socketPath]);
@@ -570,6 +576,9 @@ describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
     expect(existsSync(stale)).toBe(false);
     expect(existsSync(oldLog)).toBe(false);
     expect(existsSync(recentLog)).toBe(true);
+    for (const sock of [b.socketPath, stale, gone])
+      for (const f of sideFiles(sock)) expect(existsSync(f), f).toBe(false);
+    for (const f of sideFiles(a.socketPath)) expect(existsSync(f), f).toBe(true);
     await b.done;
     // The kept holder still answers.
     const c = await connect(a.socketPath, { role: "control" });

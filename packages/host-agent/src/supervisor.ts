@@ -85,6 +85,7 @@ import type { AdapterCatalog } from "./adapters.js";
 import type { AgentBroker, AgentBrokerHandle } from "./agent-broker.js";
 import { ConnectorUpdate, type ConnectorUpdateState } from "./connector-update.js";
 import type { HostDb } from "./db/index.js";
+import { launchedHolders } from "./external-sessions.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import type { CoordinatorLink } from "./link.js";
 import type { Logger } from "./logger.js";
@@ -650,10 +651,10 @@ export class SessionSupervisor {
     )) {
       if (!this.records.has(rec.id) && rec.terminal) keep.add(rec.terminal.socketPath);
     }
-    return sweepHolders({
-      dirs: socketDirs(this.opts.runtimeDir ?? join(tmpdir(), "pifi")),
-      keep,
-    });
+    const dirs = socketDirs(this.opts.runtimeDir ?? join(tmpdir(), "pifi"));
+    // Holders `pifi run` started have no record until they are adopted: keep each whose Pi is up.
+    for (const path of launchedHolders(dirs)) keep.add(path);
+    return sweepHolders({ dirs, keep });
   }
 
   /**

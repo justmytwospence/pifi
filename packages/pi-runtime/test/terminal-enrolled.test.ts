@@ -95,6 +95,7 @@ beforeEach(() => {
   process.env.HERDR_ENV = "1";
   process.env.HERDR_SOCKET_PATH = "/h/sessions/daily/herdr.sock";
   delete process.env.PIFI_CONTROL_SOCKET;
+  delete process.env.PIFI_LAUNCH;
   Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
   Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
 });
@@ -474,5 +475,53 @@ describe("enrolled terminal extension", () => {
     pifiTerminal(pi);
     pi.emit("session_start", { reason: "startup" }, fakeCtx());
     expect(sockets()).toHaveLength(0);
+  });
+
+  it("a launched Pi writes its meta and installs no policy hooks", () => {
+    // In a holder `pifi run` started (the holder itself is not needed here).
+    const sock = join(runtime, "term-0000abcd.sock");
+    process.env.PIFI_CONTROL_SOCKET = sock;
+    process.env.PIFI_LAUNCH = "terminal";
+    try {
+      const pi = fakePi();
+      pifiTerminal(pi);
+      // Read once and taken out of the environment, like the other launch variables.
+      expect(process.env.PIFI_LAUNCH).toBeUndefined();
+      expect(pi.on.mock.calls.some(([name]) => name === "tool_call")).toBe(false);
+      const ctx = fakeCtx();
+      pi.emit("session_start", { reason: "startup" }, ctx);
+      const meta = `${sock}.json`;
+      expect(statSync(meta).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(meta, "utf8"))).toMatchObject({
+        pid: process.pid,
+        cwd: "/tmp/project",
+        client: null,
+        pane: null,
+        sessionId: "nat-1",
+        sessionFile: "/tmp/nat-1.jsonl",
+      });
+      // `/new`: the meta goes before Pi reports the shutdown, and names the new session after.
+      pi.emit("session_shutdown", { reason: "new" }, ctx);
+      expect(existsSync(meta)).toBe(false);
+      const next = fakeCtx();
+      Object.assign(next.sessionManager, {
+        getSessionId: () => "nat-2",
+        getSessionFile: () => "/tmp/nat-2.jsonl",
+      });
+      const again = fakePi();
+      pifiTerminal(again);
+      again.emit("session_start", { reason: "new" }, next);
+      expect(JSON.parse(readFileSync(meta, "utf8"))).toMatchObject({
+        sessionId: "nat-2",
+        sessionFile: "/tmp/nat-2.jsonl",
+      });
+      // A reload keeps it; quitting removes it.
+      again.emit("session_shutdown", { reason: "reload" }, next);
+      expect(existsSync(meta)).toBe(true);
+      again.emit("session_shutdown", { reason: "quit" }, next);
+      expect(existsSync(meta)).toBe(false);
+    } finally {
+      delete process.env.PIFI_CONTROL_SOCKET;
+    }
   });
 });

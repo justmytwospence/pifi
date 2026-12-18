@@ -13,6 +13,8 @@ const NAMES = [
   "PIFI_TERMINAL_EXTENSION",
   "PIFI_POLICY_REQUIRED",
   "PIFI_BRIDGE_TOOLSET",
+  /** `terminal`: started from a terminal with `pifi run` (see pifi-terminal.ts). */
+  "PIFI_LAUNCH",
 ] as const;
 
 export type LaunchEnv = Readonly<Partial<Record<(typeof NAMES)[number], string>>>;

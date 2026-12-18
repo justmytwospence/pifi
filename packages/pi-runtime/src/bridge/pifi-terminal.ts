@@ -20,6 +20,10 @@
  * agent's runtime directory, and the host attaches to it like to a holder. It gets PiFi's agent
  * tools and message delivery. The terminal stays the user's: no policy hooks, no remote answers to the editor, and
  * `shutdown` never quits Pi. See `enroll.ts`.
+ *
+ * Launched mode: in a holder `pifi run` started (`PIFI_LAUNCH=terminal`), the extension writes the
+ * enrolment meta beside the holder's socket so the host agent adopts the holder, and, like an
+ * enrolled Pi, installs no policy hooks.
  */
 import { randomUUID } from "node:crypto";
 import { chmodSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -216,6 +220,8 @@ export default function pifiTerminal(
   for (const sig of ["SIGHUP", "SIGTERM"] as const) process.on(sig, onSignal);
   /** Started by the user, not inside a PiFi holder. */
   const enrolled = !socketPath;
+  /** In a holder started from a terminal with `pifi run`: the host adopts it by its meta file. */
+  const launched = env.PIFI_LAUNCH === "terminal" && !!socketPath;
 
   let ctx: any = null;
   let completer: any = null;
@@ -290,9 +296,10 @@ export default function pifiTerminal(
     return resourceSnapshot(pi, ctx, nativeDialogs + pending.size);
   });
   snapshotRegistered = true;
-  // A Pi the user started gets the agent tools and messages, but no policy hooks: they would
-  // block its tools whenever the coordinator is unreachable (docs/policies.md).
-  toolPolicy = enrolled ? false : installPolicyHooks(pi, channel);
+  // A Pi the user started (enrolled, or with `pifi run`) gets the agent tools and messages, but no
+  // policy hooks: they would block its tools whenever the coordinator is unreachable
+  // (docs/policies.md).
+  toolPolicy = enrolled || launched ? false : installPolicyHooks(pi, channel);
   registerAgentTools(pi, channel);
   const delivery = createMessageDelivery(pi, {
     channel,
@@ -1227,12 +1234,46 @@ export default function pifiTerminal(
   };
   if (socketPath) connect(socketPath, 1);
 
+  // ---- launched with `pifi run`: offer the holder to the host agent ----
+
+  const startedAt = new Date().toISOString();
+
+  /**
+   * The meta beside the holder's socket, in the enrolment shape, so the host agent adopts this
+   * holder as a session. Written on every session start (a `/new` or `/resume` names another
+   * session) and removed when the session shuts down for anything but a reload.
+   */
+  const writeLaunchMeta = (c: any, sessionId: string, sessionFile: string): void => {
+    if (!socketPath) return;
+    const meta: EnrollMeta = {
+      pid: process.pid,
+      cwd: c.cwd ?? process.cwd(),
+      client: null,
+      pane: null,
+      sessionId,
+      sessionFile,
+      startedAt,
+    };
+    try {
+      writeFileSync(metaPath(socketPath), JSON.stringify(meta), { mode: 0o600 });
+    } catch {
+      // never throw into Pi; the holder still runs, unadopted
+    }
+  };
+  const removeLaunchMeta = (): void => {
+    if (!socketPath) return;
+    try {
+      rmSync(metaPath(socketPath), { force: true });
+    } catch {
+      // ignore
+    }
+  };
+
   // ---- enrolled: listen like a holder ----
 
   let server: Server | null = null;
   let enrollSocket: string | null = null;
   let attachedBefore = false;
-  const startedAt = new Date().toISOString();
 
   const writeMeta = (): void => {
     if (!enrollSocket || !ctx) return;
@@ -1438,6 +1479,7 @@ export default function pifiTerminal(
       writeMeta();
     }
     if (enrolled && sessionFile) listen();
+    if (launched && sessionFile) writeLaunchMeta(c, sessionId, sessionFile);
     for (const cmd of early.splice(0)) handleCommand(cmd);
   });
 
@@ -1529,6 +1571,8 @@ export default function pifiTerminal(
     stopEvidence();
     mcp.stop();
     for (const sig of ["SIGHUP", "SIGTERM"] as const) process.off(sig, onSignal);
+    // Before the host hears of it: a session switch must never be adopted again by its old meta.
+    if (launched && event?.reason !== "reload") removeLaunchMeta();
     send({
       type: "pi_shutdown",
       reason: typeof event?.reason === "string" ? event.reason : null,

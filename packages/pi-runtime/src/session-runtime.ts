@@ -285,6 +285,11 @@ export interface ManagedSessionEventMap {
   exit: [PiExit];
   /** Terminal transport: the holder is up; persist its socket now. */
   terminal: [{ socketPath: string }];
+  /**
+   * Terminal transport: Pi's session is shutting down (`reason` `quit`, or `new`, `resume` and
+   * `fork` when Pi switches to another session in the same process; `reload` keeps it).
+   */
+  shutdown: [PiShutdown];
 }
 
 type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
@@ -1491,6 +1496,9 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     });
     proc.on("viewers", (v) => {
       if (proc === this.proc) this.emit("viewers", v);
+    });
+    proc.on("shutdown", (s: PiShutdown) => {
+      if (proc === this.proc) this.emit("shutdown", s);
     });
     proc.on("agent_request", (frame: BridgeAgentRequest) => {
       if (

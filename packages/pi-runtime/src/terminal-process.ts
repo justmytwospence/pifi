@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { createConnection, type Socket } from "node:net";
@@ -149,6 +150,115 @@ export function holderExitPath(socketPath: string): string {
   return `${socketPath}.exit.json`;
 }
 
+/**
+ * The host agent's marker beside a holder's socket: a text file holding the PiFi session id the
+ * holder belongs to, so a terminal on this machine can find and attach to it directly.
+ */
+export function sessionMarkerPath(socketPath: string): string {
+  return `${socketPath}.session`;
+}
+
+/**
+ * Beside the socket of a holder `pifi run` started: the holder's pid, written right after spawn
+ * so a host agent's startup sweep keeps the holder before its Pi has written the meta file. The
+ * holder removes it when it shuts down.
+ */
+export function launchMarkerPath(socketPath: string): string {
+  return `${socketPath}.launch`;
+}
+
+/** The holder pid in a launch marker, or null when there is none. */
+export function readLaunchPid(socketPath: string): number | null {
+  try {
+    const pid = Number(readFileSync(launchMarkerPath(socketPath), "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A holder started and not yet connected to: its socket, log and process. */
+export interface SpawnedHolder {
+  socketPath: string;
+  logPath: string;
+  pid: number | undefined;
+  /** SIGTERM the holder: it stops Pi, or exits at once when Pi was never spawned. */
+  kill(): void;
+}
+
+/**
+ * Start a detached terminal holder running interactive Pi with PiFi's terminal extension. With
+ * `launch: "terminal"` (`pifi run`), Pi learns it was started from a terminal: it writes the meta
+ * file the host agent adopts it by, and keeps local tool permissions.
+ */
+export function spawnHolder(opts: PiTerminalStartOptions & { launch?: "terminal" }): SpawnedHolder {
+  const runtimeDir = opts.runtimeDir ?? join(tmpdir(), "pifi");
+  const socketPath = shortSocketPath(runtimeDir, "term");
+  const env = childEnv(opts.env);
+  delete env.PIFI_BRIDGE_SOCKET;
+  delete env.PIFI_HOLDER_CONFIG;
+  delete env.PIFI_LAUNCH;
+  env.PIFI_CONTROL_SOCKET = socketPath;
+  if (opts.launch === "terminal") env.PIFI_LAUNCH = "terminal";
+  // The copy the holder loads is the one that controls this Pi, not a global shim that may be
+  // another PiFi version (see pifi-terminal.ts).
+  env.PIFI_TERMINAL_EXTENSION = terminalExtensionPath();
+  env.TERM = "xterm-256color";
+  env.COLORTERM = "truecolor";
+  // Pi reports OSC 7501 to the holder from the start, before any viewer attaches.
+  env.PI_PROGRAM_STATUS = "1";
+  // The holder is Pi's terminal; a token from the agent's own terminal must not reach Pi.
+  delete env.OSC7577_TOKEN;
+  const cfg = {
+    socketPath,
+    piBin: opts.piBin ?? "pi",
+    args: [...opts.args, "-e", terminalExtensionPath()],
+    cwd: opts.cwd,
+    env,
+    cols: opts.cols ?? 120,
+    rows: opts.rows ?? 40,
+    sizing: ((v) => (v === "latest" || v === "smallest" ? v : "owner"))(
+      process.env.PIFI_TERMINAL_SIZING,
+    ),
+  };
+  const logPath = opts.logPath ?? join(dirname(socketPath), `${basename(socketPath, ".sock")}.log`);
+  mkdirSync(dirname(logPath), { recursive: true, mode: 0o700 });
+  const fd = openSync(logPath, "a", 0o600);
+  let holderPid: number | undefined;
+  // The holder's SIGTERM handler stops Pi, or exits at once when Pi was never spawned.
+  const kill = () => {
+    if (holderPid === undefined) return;
+    try {
+      process.kill(holderPid, "SIGTERM");
+    } catch {
+      // already gone
+    }
+  };
+  try {
+    const child = spawn(process.execPath, [holderScriptPath()], {
+      detached: true,
+      stdio: ["ignore", fd, fd],
+      env: childEnv({ PIFI_HOLDER_CONFIG: JSON.stringify(cfg) }),
+    });
+    child.on("error", () => {
+      // reported by the caller's connect timeout
+    });
+    holderPid = child.pid;
+    child.unref();
+    try {
+      if (opts.launch === "terminal" && holderPid !== undefined)
+        writeFileSync(launchMarkerPath(socketPath), String(holderPid), { mode: 0o600 });
+      opts.onHolderSpawn?.(child, socketPath);
+    } catch (error) {
+      kill();
+      throw error;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return { socketPath, logPath, pid: holderPid, kill };
+}
+
 /** Pi's exit as a holder saved it, or null. Does not delete the file. */
 export function readHolderExit(
   socketPath: string,
@@ -186,7 +296,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref());
  * so `detach()` lets a host agent go away and `attach()` come back.
  *
  * Extra events: `ui_closed` ({id, by}), `gap` (holder dropped buffered records), `capabilities`
- * ({remoteDialogs, fingerprint}).
+ * ({remoteDialogs, fingerprint}), `shutdown` ({reason, signal}: Pi's session is shutting down,
+ * for a quit or a switch to another session in the same Pi).
  */
 export class PiTerminalProcess extends EventEmitter implements PiTransport {
   readonly socketPath: string;
@@ -289,67 +400,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
 
   /** Start a holder running interactive Pi and attach to it. */
   static async start(opts: PiTerminalStartOptions): Promise<PiTerminalProcess> {
-    const runtimeDir = opts.runtimeDir ?? join(tmpdir(), "pifi");
-    const socketPath = shortSocketPath(runtimeDir, "term");
-    const env = childEnv(opts.env);
-    delete env.PIFI_BRIDGE_SOCKET;
-    delete env.PIFI_HOLDER_CONFIG;
-    env.PIFI_CONTROL_SOCKET = socketPath;
-    // The copy the holder loads is the one that controls this Pi, not a global shim that may be
-    // another PiFi version (see pifi-terminal.ts).
-    env.PIFI_TERMINAL_EXTENSION = terminalExtensionPath();
-    env.TERM = "xterm-256color";
-    env.COLORTERM = "truecolor";
-    // Pi reports OSC 7501 to the holder from the start, before any viewer attaches.
-    env.PI_PROGRAM_STATUS = "1";
-    // The holder is Pi's terminal; a token from the agent's own terminal must not reach Pi.
-    delete env.OSC7577_TOKEN;
-    const cfg = {
-      socketPath,
-      piBin: opts.piBin ?? "pi",
-      args: [...opts.args, "-e", terminalExtensionPath()],
-      cwd: opts.cwd,
-      env,
-      cols: opts.cols ?? 120,
-      rows: opts.rows ?? 40,
-      sizing: ((v) => (v === "latest" || v === "smallest" ? v : "owner"))(
-        process.env.PIFI_TERMINAL_SIZING,
-      ),
-    };
-    const logPath =
-      opts.logPath ?? join(dirname(socketPath), `${basename(socketPath, ".sock")}.log`);
-    mkdirSync(dirname(logPath), { recursive: true, mode: 0o700 });
-    const fd = openSync(logPath, "a", 0o600);
-    let holderPid: number | undefined;
-    // The holder's SIGTERM handler stops Pi, or exits at once when Pi was never spawned.
-    const killHolder = () => {
-      if (holderPid === undefined) return;
-      try {
-        process.kill(holderPid, "SIGTERM");
-      } catch {
-        // already gone
-      }
-    };
-    try {
-      const child = spawn(process.execPath, [holderScriptPath()], {
-        detached: true,
-        stdio: ["ignore", fd, fd],
-        env: childEnv({ PIFI_HOLDER_CONFIG: JSON.stringify(cfg) }),
-      });
-      child.on("error", () => {
-        // reported by the connect timeout below
-      });
-      holderPid = child.pid;
-      child.unref();
-      try {
-        opts.onHolderSpawn?.(child, socketPath);
-      } catch (error) {
-        killHolder();
-        throw error;
-      }
-    } finally {
-      closeSync(fd);
-    }
+    const { socketPath, logPath, kill: killHolder } = spawnHolder(opts);
     const deadline = Date.now() + 10_000;
     const canceled = () => {
       killHolder();
@@ -622,6 +673,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           reason: typeof rec.reason === "string" ? rec.reason : null,
           signal: typeof rec.signal === "string" ? rec.signal : null,
         };
+        this.emit("shutdown", { ...this.shutdown });
         return;
       case "extension_hello": {
         // A reloaded extension after /new in a holder means Pi is still running.
@@ -779,12 +831,22 @@ export async function sweepHolders(opts: {
         out.killed.push(path);
       }),
     );
+    const gone = new Set([...out.removed, ...out.killed].map((p) => resolve(p)));
     for (const f of list(dir)) {
       const path = join(dir, f);
-      const sock = f.replace(/\.exit\.json$/, "").replace(/\.log$/, ".sock");
-      if (keep.has(resolve(join(dir, sock)))) continue;
+      const sock = f.replace(/\.(exit\.json|json|session|launch)$/, "").replace(/\.log$/, ".sock");
+      const sockPath = resolve(join(dir, sock));
+      if (keep.has(sockPath)) continue;
       try {
         if (/^term-.*\.sock\.exit\.json$/.test(f)) {
+          rmSync(path, { force: true });
+          out.filesDeleted++;
+        } else if (
+          /^term-.*\.sock\.(json|session|launch)$/.test(f) &&
+          (gone.has(sockPath) || !existsSync(sockPath))
+        ) {
+          // The launch marker and meta of a launched holder and the host's session marker, once
+          // their holder is gone.
           rmSync(path, { force: true });
           out.filesDeleted++;
         } else if (/^term-.*\.log$/.test(f) && now - statSync(path).mtimeMs > maxAgeMs) {

@@ -6,6 +6,8 @@ import type { Logger } from "./logger.js";
 import type { SessionSupervisor } from "./supervisor.js";
 
 const SOCKET = /^ext-[0-9a-f]{8}\.sock$/;
+/** A terminal holder (`shortSocketPath(dir, "term")`); one `pifi run` started has a meta file. */
+export const LAUNCHED = /^term-[0-9a-f]{8}\.sock$/;
 /** A socket without readable meta this long is a leftover. */
 const STALE_MS = 60_000;
 
@@ -27,6 +29,36 @@ export function listening(path: string, timeoutMs = 1000): Promise<boolean> {
       done(!["ECONNREFUSED", "ENOENT", "ENOTSOCK"].includes(err.code ?? "")),
     );
   });
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it exists, under another user.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Holder sockets in `dirs` whose Pi, started with `pifi run`, wrote its meta and still runs. */
+export function launchedHolders(dirs: string[]): string[] {
+  const out: string[] = [];
+  for (const dir of dirs) {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!LAUNCHED.test(name)) continue;
+      const path = join(dir, name);
+      const meta = readEnrollMeta(path);
+      if (meta && processAlive(meta.pid)) out.push(path);
+    }
+  }
+  return out;
 }
 
 /**
