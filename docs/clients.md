@@ -10,7 +10,7 @@ A client is anything signed in that shows your work. All of them look at the sam
 | The CLI | What you ask for (`pifi sessions list`, `pifi tui <session>`) |
 | A terminal client: a herdr, tmux, Zellij or Rex session | What PiFi records for it: nothing, everything, one project or one scope, as a tab or window per active branch |
 
-A **device** is the credential a client signs in with: a browser, an installed app, or a machine's CLI. The terminal clients on a machine are clients under that machine's CLI device. Settings > Clients lists the terminal clients (what each mirrors, whether its daemon is running, and Forget for one that is gone) and, below them, the devices; revoking a device signs out the clients that use it.
+A **device** is the credential a client signs in with: a browser, an installed app, or a machine's CLI. The terminal clients on a machine are clients under that machine's CLI device. Settings > Clients lists the terminal clients (what each mirrors, whether its daemon is running, and Forget for one that is gone; PiFi forgets one by itself, with its binding, once its daemon has not reported for 30 days) and, below them, the devices; revoking a device signs out the clients that use it.
 
 herdr, tmux, Zellij and Rex are **client modules**: each is a small plugin or script for that multiplexer plus a driver in the PiFi CLI, which runs one generic client daemon for every kind ([herdr](../modules/herdr/README.md), [tmux](../modules/tmux/README.md), [Zellij](../modules/zellij/README.md), [Rex](../modules/rex/README.md)). Another multiplexer can be added the same way ([modules.md](modules.md#what-another-project-can-write-today)). A plain terminal running `pifi tui` is a client too, with no module: it shows what you open in it.
 

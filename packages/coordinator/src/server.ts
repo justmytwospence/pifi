@@ -10,6 +10,7 @@ import { AttentionService } from "./attention.js";
 import { Auth } from "./auth.js";
 import { type BuiltinOptions, installBuiltins } from "./builtins.js";
 import { ClientHub } from "./client-hub.js";
+import { forgetStaleClients } from "./client-retention.js";
 import type { CoordinatorConfig, CoordinatorContext, OidcConfig } from "./context.js";
 import { type Db, migrate, openDb } from "./db/index.js";
 import { EventHub } from "./event-hub.js";
@@ -474,6 +475,9 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
           const archived = archiveEndedSessions(store);
           if (archived.length > 0)
             log.info({ sessions: archived.length }, "archived ended sessions");
+          const forgotten = forgetStaleClients(store);
+          if (forgotten.length > 0)
+            log.info({ clients: forgotten }, "forgot clients not seen for 30 days");
         } catch (err) {
           log.error({ err }, "retention sweep failed");
         }
