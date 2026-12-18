@@ -1,9 +1,11 @@
+import { createConnection } from "node:net";
 import {
   PROGRAM_STATUS_QUERY,
   type ProgramStatus,
   programStatusSequence,
   type TerminalViewer,
   TermServerToViewer,
+  type TermViewerToServer,
 } from "@pifi/protocol";
 import WebSocket from "ws";
 import { resumeClearReport, resumeReport, validResumeToken } from "./program-resume.js";
@@ -187,9 +189,13 @@ export function terminalWsUrl(
 }
 
 export interface RawTerminalOptions {
-  coordinatorUrl: string;
-  credential: string | null;
-  sessionId: string;
+  /** The coordinator to attach through; not needed with `local`. */
+  coordinatorUrl?: string;
+  credential?: string | null;
+  /** The session to attach to through the coordinator; not needed with `local`. */
+  sessionId?: string;
+  /** Attach to a terminal holder on this machine directly, over its Unix socket. */
+  local?: { socketPath: string };
   /** Who is viewing, reported to the session. */
   viewer?: TerminalViewer;
   stdin?: NodeJS.ReadStream;
@@ -199,6 +205,12 @@ export interface RawTerminalOptions {
   env?: NodeJS.ProcessEnv;
   /** The command that brings this terminal back (OSC 7577), when it fully names the connection. */
   resume?: { argv: string[]; cwd: string };
+  /**
+   * The same, as it becomes known and changes (`pifi run` learns its session id after Pi starts,
+   * and a `/new` in Pi makes it another one): called once with a `set` that registers its
+   * argument at the next safe point each time it changes (null removes the registration).
+   */
+  onResume?: (set: (resume: { argv: string[]; cwd: string } | null) => void) => void;
   now?: () => number;
   /** How long to wait for the terminal to answer the OSC 7501 query (default 1000 ms). */
   probeTimeoutMs?: number;
@@ -211,9 +223,162 @@ export interface RawTerminalOptions {
 
 export type RawTerminalResult = { reason: "detached" } | { reason: "closed"; message: string };
 
+/** One connection to a session's terminal, through the coordinator or to a local holder. */
+interface Transport {
+  send(msg: TermViewerToServer): void;
+  close(): void;
+}
+
+interface TransportHandlers {
+  onOpen(): void;
+  onFrame(msg: TermServerToViewer): void;
+  /** The connection is gone: try again (`retry`), or give up with `message`. */
+  onLost(retry: boolean, message: string): void;
+}
+
+type TransportFactory = (size: { cols: number; rows: number }, h: TransportHandlers) => Transport;
+
+/** `/ws/terminal/<id>` on the coordinator, which relays to the session's host and holder. */
+function webSocketTransport(opts: RawTerminalOptions, coordinatorUrl: string): TransportFactory {
+  const Impl = opts.WebSocketImpl ?? WebSocket;
+  const headers: Record<string, string> = {};
+  if (opts.credential) headers.authorization = `Bearer ${opts.credential}`;
+  return ({ cols, rows }, h) => {
+    const socket = new Impl(
+      terminalWsUrl(coordinatorUrl, opts.sessionId ?? "", cols, rows, opts.viewer),
+      { headers },
+    );
+    let opened = false;
+    let closed = false;
+    socket.on("open", () => {
+      if (closed) return;
+      opened = true;
+      h.onOpen();
+    });
+    socket.on("message", (raw) => {
+      if (closed) return;
+      let json: unknown;
+      try {
+        json = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      const msg = TermServerToViewer.safeParse(json);
+      if (msg.success) h.onFrame(msg.data);
+    });
+    socket.on("unexpected-response", (_req, res) => {
+      if (closed) return;
+      if (res.statusCode === 408 || res.statusCode === 429 || (res.statusCode ?? 0) >= 500) {
+        h.onLost(true, `HTTP ${res.statusCode}`);
+        return;
+      }
+      h.onLost(
+        false,
+        res.statusCode === 401
+          ? "Not signed in to the coordinator (401)"
+          : `The coordinator refused the terminal (HTTP ${res.statusCode})`,
+      );
+    });
+    socket.on("error", () => {
+      if (!closed) h.onLost(true, "Connection failed");
+    });
+    socket.on("close", () => {
+      if (!closed) h.onLost(true, "Connection closed");
+    });
+    return {
+      send: (msg) => {
+        if (opened && !closed && socket.readyState === WebSocket.OPEN)
+          socket.send(JSON.stringify(msg));
+      },
+      close: () => {
+        closed = true;
+        socket.removeAllListeners();
+        socket.on("error", () => {});
+        try {
+          socket.close();
+        } catch {
+          /* already closed */
+        }
+      },
+    };
+  };
+}
+
+/** Times a local holder may be lost (an error, or a close without `closed`) before giving up. */
+const LOCAL_RETRIES = 3;
+
 /**
- * Attach this terminal to a session's Pi terminal through the coordinator: raw keystrokes in,
- * Pi's screen out. Ctrl+] detaches.
+ * A terminal holder on this machine, over its Unix socket: the viewer hello, then
+ * newline-delimited JSON frames both ways, as the host's relay speaks to it.
+ */
+function unixTransport(opts: RawTerminalOptions, socketPath: string): TransportFactory {
+  let lost = 0;
+  return ({ cols, rows }, h) => {
+    const socket = createConnection(socketPath);
+    let closed = false;
+    let buffered = "";
+    const lose = (message: string) => {
+      if (closed) return;
+      closed = true;
+      socket.destroy();
+      if (lost++ < LOCAL_RETRIES) h.onLost(true, message);
+      else h.onLost(false, "Terminal closed");
+    };
+    socket.setEncoding("utf8");
+    socket.on("connect", () => {
+      if (closed) return;
+      const hello = {
+        role: "viewer",
+        cols,
+        rows,
+        status: true,
+        viewer: opts.viewer ?? { clientId: null, paneId: null, machine: null, auto: false },
+      };
+      socket.write(`${JSON.stringify(hello)}\n`);
+      h.onOpen();
+    });
+    socket.on("data", (chunk: string) => {
+      buffered += chunk;
+      for (let i = buffered.indexOf("\n"); i >= 0; i = buffered.indexOf("\n")) {
+        const line = buffered.slice(0, i);
+        buffered = buffered.slice(i + 1);
+        if (closed) return;
+        let json: unknown;
+        try {
+          json = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const msg = TermServerToViewer.safeParse(json);
+        if (!msg.success) continue;
+        if (msg.data.t === "closed") {
+          // The holder said why: never retried.
+          closed = true;
+          socket.destroy();
+        }
+        h.onFrame(msg.data);
+      }
+    });
+    socket.on("error", (err) => lose(err.message));
+    socket.on("close", () => lose("Terminal closed"));
+    return {
+      send: (msg) => {
+        if (!closed && !socket.destroyed && !socket.connecting)
+          socket.write(`${JSON.stringify(msg)}\n`);
+      },
+      close: () => {
+        closed = true;
+        socket.removeAllListeners();
+        socket.on("error", () => {});
+        socket.destroy();
+      },
+    };
+  };
+}
+
+/**
+ * Attach this terminal to a session's Pi terminal, through the coordinator or (`local`) directly
+ * to its holder on this machine: raw keystrokes in, Pi's screen out. Ctrl+] detaches.
  *
  * It also reports the session's state to this terminal with OSC 7501 when the terminal answers
  * the support query (`PIFI_PROGRAM_STATUS=1|0` overrides it), and registers itself for OSC 7577
@@ -225,27 +390,35 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
   if (!stdin.isTTY) {
     return Promise.reject(new Error("pifi tui needs an interactive terminal"));
   }
-  // Reject malformed URLs rather than retrying them forever.
-  try {
-    const url = new URL(opts.coordinatorUrl);
-    if (url.protocol !== "http:" && url.protocol !== "https:")
-      throw new Error("Invalid coordinator URL");
-  } catch (err) {
-    return Promise.reject(err);
+  let factory: TransportFactory;
+  if (opts.local) {
+    factory = unixTransport(opts, opts.local.socketPath);
+  } else {
+    // Reject malformed URLs rather than retrying them forever.
+    try {
+      if (!opts.sessionId) throw new Error("No session to attach to");
+      const url = new URL(opts.coordinatorUrl ?? "");
+      if (url.protocol !== "http:" && url.protocol !== "https:")
+        throw new Error("Invalid coordinator URL");
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    factory = webSocketTransport(opts, opts.coordinatorUrl!);
   }
-  const Impl = opts.WebSocketImpl ?? WebSocket;
   const env = opts.env ?? process.env;
   const now = opts.now ?? Date.now;
   const token = validResumeToken(env.OSC7577_TOKEN) ? env.OSC7577_TOKEN : null;
   const resume = token && opts.resume ? opts.resume : null;
-  const headers: Record<string, string> = {};
-  if (opts.credential) headers.authorization = `Bearer ${opts.credential}`;
 
   return new Promise<RawTerminalResult>((resolve) => {
-    let ws: WebSocket | null = null;
+    let transport: Transport | null = null;
     let opened = false;
     let initialized = false;
     let resumeRegistered = false;
+    /** The resume last asked for (registered or pending), as `argv` and `cwd` in JSON. */
+    let resumeKey: string | null = null;
+    /** A resume report from `onResume`, written at the next safe point. */
+    let pendingResume: { report: string; registers: boolean } | null = null;
     let connected = false;
     let attached = false;
     let recovering = false;
@@ -261,7 +434,14 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
     let pendingStatus: ProgramStatus | null | undefined;
     let written: string | null = null;
 
+    const writeResume = () => {
+      if (recovering || pendingResume === null || !boundary.safe) return;
+      stdout.write(pendingResume.report);
+      resumeRegistered = pendingResume.registers;
+      pendingResume = null;
+    };
     const writeStatus = () => {
+      writeResume();
       if (recovering || statusMode !== "on" || pendingStatus === undefined || !boundary.safe)
         return;
       const report = programStatusSequence(pendingStatus ?? { state: "clear" });
@@ -302,8 +482,8 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
         rows: Math.min(500, Math.max(5, stdout.rows || 24)),
       });
     };
-    const send = (msg: unknown) => {
-      if (connected && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    const send = (msg: TermViewerToServer) => {
+      if (connected) transport?.send(msg);
     };
     const finish = (result: RawTerminalResult) => {
       if (done) return;
@@ -330,7 +510,7 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
           );
         stdout.write(`${TERMINAL_RESET}\r\n`);
       }
-      disposeSocket();
+      disposeTransport();
       resolve(result);
     };
 
@@ -338,25 +518,18 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
       if (connectTimer) clearTimeout(connectTimer);
       connectTimer = null;
     };
-    const disposeSocket = () => {
-      const old = ws;
-      ws = null;
+    const disposeTransport = () => {
+      const old = transport;
+      transport = null;
       connected = false;
       attached = false;
       clearConnectTimer();
-      if (!old) return;
-      old.removeAllListeners();
-      old.on("error", () => {});
-      try {
-        old.close();
-      } catch {
-        /* already closed */
-      }
+      old?.close();
     };
     const retry = () => {
       if (done || retryTimer) return;
       probe?.discardBufferedInput();
-      disposeSocket();
+      disposeTransport();
       if (!recovering) {
         recovering = true;
         if (!boundary.safe) {
@@ -381,108 +554,101 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
       if (done) return;
       const cols = Math.min(1000, Math.max(10, stdout.columns || 80));
       const rows = Math.min(500, Math.max(5, stdout.rows || 24));
-      let socket: WebSocket;
+      let current: Transport | null = null;
+      const live = () => !done && current !== null && transport === current;
+      const handlers: TransportHandlers = {
+        onOpen: () => {
+          if (!live()) return;
+          clearConnectTimer();
+          // The upgrade only reaches the coordinator. The holder paints a screen on attachment.
+          connectTimer = setTimeout(retry, opts.attachTimeoutMs ?? 10_000);
+          connected = true;
+          if (
+            initialized &&
+            !probe &&
+            env.PIFI_PROGRAM_STATUS !== "1" &&
+            env.PIFI_PROGRAM_STATUS !== "0"
+          ) {
+            statusMode = "probing";
+          }
+          if (statusMode === "probing" && !probe) {
+            const replies = new ProbeReplies(selectStatusMode);
+            probe = replies;
+            probeTimer = setTimeout(() => {
+              probe = null;
+              selectStatusMode("off");
+              forwardInput(replies.flush());
+            }, opts.probeTimeoutMs ?? 1000);
+            probeTimer.unref?.();
+            stdout.write(PROGRAM_STATUS_QUERY + DA1_QUERY);
+          }
+          if (!initialized && resume && token) {
+            const report = resumeReport(
+              { pid: process.pid, time: Math.floor(now() / 1000), ...resume },
+              token,
+            );
+            if (report) {
+              resumeRegistered = true;
+              resumeKey = JSON.stringify([resume.argv, resume.cwd]);
+              stdout.write(report);
+            }
+          }
+          initialized = true;
+        },
+        onFrame: (msg) => {
+          if (!live()) return;
+          if (msg.t === "out") {
+            clearConnectTimer();
+            attached = true;
+            attempt = 0;
+            if (recovering) {
+              stdout.write("\r\x1b[2K");
+              recovering = false;
+            }
+            const chunk = Buffer.from(msg.d, "base64");
+            boundary.feed(chunk);
+            stdout.write(chunk);
+            writeStatus();
+          } else if (msg.t === "status") {
+            if (statusMode !== "off") pendingStatus = msg.status;
+            writeStatus();
+          } else if (msg.t === "closed") {
+            if (msg.code === "host_unreachable") retry();
+            else finish({ reason: "closed", message: msg.reason });
+          }
+        },
+        onLost: (again, message) => {
+          if (!live()) return;
+          if (again) retry();
+          else finish({ reason: "closed", message });
+        },
+      };
       try {
-        socket = new Impl(
-          terminalWsUrl(opts.coordinatorUrl, opts.sessionId, cols, rows, opts.viewer),
-          {
-            headers,
-          },
-        );
+        current = factory({ cols, rows }, handlers);
       } catch {
         retry();
         return;
       }
-      ws = socket;
+      transport = current;
       connectTimer = setTimeout(retry, opts.connectTimeoutMs ?? 10_000);
-      socket.on("open", () => {
-        if (ws !== socket || done) return;
-        clearConnectTimer();
-        // The upgrade only reaches the coordinator. The holder paints a screen on attachment.
-        connectTimer = setTimeout(retry, opts.attachTimeoutMs ?? 10_000);
-        connected = true;
-        if (
-          initialized &&
-          !probe &&
-          env.PIFI_PROGRAM_STATUS !== "1" &&
-          env.PIFI_PROGRAM_STATUS !== "0"
-        ) {
-          statusMode = "probing";
-        }
-        if (statusMode === "probing" && !probe) {
-          const replies = new ProbeReplies(selectStatusMode);
-          probe = replies;
-          probeTimer = setTimeout(() => {
-            probe = null;
-            selectStatusMode("off");
-            forwardInput(replies.flush());
-          }, opts.probeTimeoutMs ?? 1000);
-          probeTimer.unref?.();
-          stdout.write(PROGRAM_STATUS_QUERY + DA1_QUERY);
-        }
-        if (!initialized && resume && token) {
-          const report = resumeReport(
-            { pid: process.pid, time: Math.floor(now() / 1000), ...resume },
-            token,
-          );
-          if (report) {
-            resumeRegistered = true;
-            stdout.write(report);
-          }
-        }
-        initialized = true;
-      });
-      socket.on("message", (raw) => {
-        if (ws !== socket || done) return;
-        let json: unknown;
-        try {
-          json = JSON.parse(raw.toString());
-        } catch {
-          return;
-        }
-        const msg = TermServerToViewer.safeParse(json);
-        if (!msg.success) return;
-        if (msg.data.t === "out") {
-          clearConnectTimer();
-          attached = true;
-          attempt = 0;
-          if (recovering) {
-            stdout.write("\r\x1b[2K");
-            recovering = false;
-          }
-          const chunk = Buffer.from(msg.data.d, "base64");
-          boundary.feed(chunk);
-          stdout.write(chunk);
-          writeStatus();
-        } else if (msg.data.t === "status") {
-          if (statusMode !== "off") pendingStatus = msg.data.status;
-          writeStatus();
-        } else if (msg.data.t === "closed") {
-          if (msg.data.code === "host_unreachable") retry();
-          else finish({ reason: "closed", message: msg.data.reason });
-        }
-      });
-      socket.on("unexpected-response", (_req, res) => {
-        if (ws !== socket || done) return;
-        if (res.statusCode === 408 || res.statusCode === 429 || (res.statusCode ?? 0) >= 500) {
-          retry();
-          return;
-        }
-        finish({
-          reason: "closed",
-          message:
-            res.statusCode === 401
-              ? "Not signed in to the coordinator (401)"
-              : `The coordinator refused the terminal (HTTP ${res.statusCode})`,
-        });
-      });
-      socket.on("error", () => {
-        if (ws === socket) retry();
-      });
-      socket.on("close", () => {
-        if (ws === socket) retry();
-      });
     };
+    opts.onResume?.((next) => {
+      if (done || !token) return;
+      const key = next ? JSON.stringify([next.argv, next.cwd]) : null;
+      if (key === resumeKey) return;
+      const time = Math.floor(now() / 1000);
+      if (next) {
+        const report = resumeReport({ pid: process.pid, time, ...next }, token);
+        if (!report) return;
+        pendingResume = { report, registers: true };
+      } else {
+        pendingResume = resumeRegistered
+          ? { report: resumeClearReport({ pid: process.pid, time }, token), registers: false }
+          : null;
+      }
+      resumeKey = key;
+      if (attached) writeResume();
+    });
     // Own the terminal even if the first handshake fails, so Ctrl+] remains available.
     stdin.setRawMode?.(true);
     stdin.resume();
