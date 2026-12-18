@@ -6,7 +6,7 @@ import type {
   PolicySettings,
   PolicyTestResult,
 } from "@pifi/protocol";
-import { PolicyRequestAction } from "@pifi/protocol";
+import { localPermissions, PolicyRequestAction } from "@pifi/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { StructuredValue } from "../../components/ui/StructuredValue";
@@ -490,7 +490,7 @@ export function PoliciesSection() {
             ))}
           </select>
         </label>
-        {selectedSession?.external && (
+        {selectedSession && localPermissions(selectedSession) && (
           <p className="text-sm text-muted">{protectionLabel(selectedSession)}</p>
         )}
         <label>

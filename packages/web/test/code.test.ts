@@ -1238,6 +1238,23 @@ describe("piNotice", () => {
     expect(n({ external })).toBeNull();
     expect(n({ external, bridge: bridge("unsupported"), piRefresh: "reload" })).toBeNull();
   });
+
+  it("never offers to restart a Pi the user started", () => {
+    expect(n({ external: { client: null }, connectorStale: true })).toMatchObject({
+      text: "This Pi runs an older PiFi version. Restart it in its terminal.",
+      action: null,
+    });
+    // Started with `pifi run`: reloaded when its host can, else restarted in its terminal.
+    const launch = "terminal" as const;
+    expect(n({ launch, terminal: true, connectorStale: true, piRefresh: "reload" })).toMatchObject({
+      kind: "outdated",
+      action: "reload",
+    });
+    expect(n({ launch, terminal: true, connectorStale: true, piRefresh: "restart" })).toMatchObject(
+      { text: "This Pi runs an older PiFi version. Restart it in its terminal.", action: null },
+    );
+    expect(n({ launch, terminal: true, bridge: bridge("unsupported") })).toBeNull();
+  });
 });
 
 describe("session status bar", () => {

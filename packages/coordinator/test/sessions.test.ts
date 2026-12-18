@@ -523,6 +523,20 @@ describe("sessions", () => {
     const ext = await t!.admin("POST", "/api/sessions/ses_ext/restart");
     expect(ext.body.error.code).toBe("invalid_request");
 
+    // Started with `pifi run`: refused like an enrolled Pi.
+    await host!.event(
+      "session.updated",
+      hostSession("ses_launch", { runtime: "idle", terminal: true, launch: "terminal" }),
+    );
+    expect(t!.c.store.sessions.require("ses_launch").launch).toBe("terminal");
+    const stops = host!.commands.filter((c) => c.command.type === "session.stop").length;
+    const launched = await t!.admin("POST", "/api/sessions/ses_launch/restart");
+    expect(launched.body.error).toMatchObject({
+      code: "invalid_request",
+      message: "PiFi cannot restart a Pi you started. Quit it and start it again in its terminal.",
+    });
+    expect(host!.commands.filter((c) => c.command.type === "session.stop")).toHaveLength(stops);
+
     const s = t!.c.store.sessions.require("ses_r");
     t!.c.store.putSession({ ...s, id: "ses_nh", nativeHandle: null, runtime: "idle" });
     const nh = await t!.admin("POST", "/api/sessions/ses_nh/restart");

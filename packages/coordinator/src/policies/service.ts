@@ -11,6 +11,7 @@ import {
   HostPolicySampleResult,
   HostToolPolicyContext,
   type Interaction,
+  localPermissions,
   newId,
   OverseerAction,
   PiFiError,
@@ -512,7 +513,7 @@ export class PolicyService {
       const bridge = session.bridge;
       const host = this.store.hosts.require(session.hostId);
       if (
-        (session.external
+        (localPermissions(session)
           ? input.request.phase !== "request" ||
             session.readOnly ||
             host.connectivity !== "connected" ||
@@ -1996,7 +1997,7 @@ export class PolicyService {
       sample: undefined as HostPolicySampleResult | undefined,
     };
     const before = this.build(input);
-    const enrolled = !!this.store.sessions.require(request.sessionId).external;
+    const enrolled = localPermissions(this.store.sessions.require(request.sessionId));
     const testEnforcement = () =>
       enrolled
         ? {

@@ -210,23 +210,29 @@ async function customRule(
 }
 
 describe("read-only host-classified policy samples", () => {
-  it("tests enrolled requests only with a live binding, without classifying tools or writing state", async () => {
-    updateSession({ external: { client: null } });
-    bridge({ policyState: "unsupported", policyPhases: [] });
-    const binding = vi.fn(() => true);
-    replaceService({ hasEnrolledRequestBinding: binding });
-    const before = dbSnapshot();
-    expect((await service.test(requestSample)).enforcement.phases).toEqual(["request"]);
-    expect(dbSnapshot()).toEqual(before);
-    expect(classify).not.toHaveBeenCalled();
-    await expect(service.test(toolRequest())).rejects.toMatchObject({
-      code: "unsupported_capability",
-    });
-    binding.mockReturnValue(false);
-    await expect(service.test(requestSample)).rejects.toMatchObject({
-      code: "unsupported_capability",
-    });
-  });
+  it.each([
+    ["enrolled", { external: { client: null } }],
+    ["launched with pifi run", { launch: "terminal" as const }],
+  ])(
+    "tests %s requests only with a live binding, without classifying tools or writing state",
+    async (_kind, local) => {
+      updateSession(local);
+      bridge({ policyState: "unsupported", policyPhases: [] });
+      const binding = vi.fn(() => true);
+      replaceService({ hasEnrolledRequestBinding: binding });
+      const before = dbSnapshot();
+      expect((await service.test(requestSample)).enforcement.phases).toEqual(["request"]);
+      expect(dbSnapshot()).toEqual(before);
+      expect(classify).not.toHaveBeenCalled();
+      await expect(service.test(toolRequest())).rejects.toMatchObject({
+        code: "unsupported_capability",
+      });
+      binding.mockReturnValue(false);
+      await expect(service.test(requestSample)).rejects.toMatchObject({
+        code: "unsupported_capability",
+      });
+    },
+  );
 
   it("invalidates an enrolled sample when its binding is lost during evaluation", async () => {
     updateSession({ external: { client: null } });

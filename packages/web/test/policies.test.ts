@@ -30,6 +30,8 @@ describe("policy surfaces", () => {
       },
     } as Session;
     expect(testablePhases(session)).toEqual(["request"]);
+    // A Pi started with `pifi run` keeps local tool permissions too.
+    expect(testablePhases({ ...session, external: null, launch: "terminal" })).toEqual(["request"]);
     expect(testablePhases({ ...session, connectivity: "reconnecting" })).toEqual([]);
     expect(
       testablePhases({ ...session, bridge: { ...session.bridge!, agentTools: false } }),
@@ -129,6 +131,9 @@ describe("policy surfaces", () => {
     expect(verdictLabel("ASK")).toBe("Ask");
     expect(protectionLabel({})).toContain("Not enforced");
     expect(protectionLabel({ external: { client: null } })).toBe(
+      "Tool permissions are local. PiFi checks agent requests.",
+    );
+    expect(protectionLabel({ launch: "terminal" })).toBe(
       "Tool permissions are local. PiFi checks agent requests.",
     );
     expect(

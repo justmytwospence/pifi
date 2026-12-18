@@ -704,7 +704,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const s = get(idOf(req));
     requireWritableSession(s);
     requireConnected(ctx, s.hostId);
-    if (s.external) {
+    // Enrolled, or started with `pifi run`: only its own terminal can start it again.
+    if (s.external || s.launch === "terminal") {
       throw new PiFiError(
         "invalid_request",
         "PiFi cannot restart a Pi you started. Quit it and start it again in its terminal.",

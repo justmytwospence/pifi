@@ -22,6 +22,7 @@ import {
   isInputAttentionReason,
   issueBranchSet,
   issueLookup,
+  localPermissions,
   sessionScopeReason,
   ThinkingLevel,
 } from "@pifi/protocol";
@@ -1006,14 +1007,17 @@ export interface PiNotice {
 /** The note above the status line about this live Pi (older PiFi, policies off), or null. */
 export function piNotice(s: Session): PiNotice | null {
   if (!isLiveRuntime(s.runtime)) return null;
-  const refresh = s.piRefresh ?? (s.external ? "manual" : s.terminal ? "reload" : "restart");
+  // A Pi the user started (enrolled, or with `pifi run`) is never restarted by PiFi, only reloaded.
+  const userStarted = localPermissions(s);
+  const given = s.piRefresh ?? (s.external ? "manual" : s.terminal ? "reload" : "restart");
+  const refresh = userStarted && given === "restart" ? "manual" : given;
   const state = s.bridge?.policyState;
   const off = state === undefined || state === "unsupported";
   const action = refresh === "manual" ? null : refresh;
   const manual = refresh === "manual" ? ". Restart it in its terminal." : "";
   const outdated = s.connectorStale === true && s.connectorUpdatePending !== true;
   // A Pi the user started never has policy hooks, whatever PiFi it runs (docs/policies.md).
-  if (s.external) {
+  if (userStarted) {
     if (outdated)
       return { kind: "outdated", text: `This Pi runs an older PiFi version${manual}`, action };
     return null;

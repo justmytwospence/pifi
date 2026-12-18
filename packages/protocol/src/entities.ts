@@ -579,6 +579,15 @@ export const Session = z.object({
   startedBy: StartedBy.optional().catch(undefined),
 });
 export type Session = z.infer<typeof Session>;
+
+/**
+ * Whether a session keeps local tool permissions: a Pi the user started, enrolled (`external`) or
+ * with `pifi run` (`launch: "terminal"`). PiFi checks its agent requests but installs no tool
+ * policy hooks, so the coordinator being unreachable never blocks its tools.
+ */
+export function localPermissions(s: { external?: unknown; launch?: string | null }): boolean {
+  return !!s.external || s.launch === "terminal";
+}
 export type PiRefresh = NonNullable<Session["piRefresh"]>;
 
 export const ContinuationPolicy = z.discriminatedUnion("enabled", [

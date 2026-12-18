@@ -1,5 +1,6 @@
 import {
   CreatePolicyRuleRequest,
+  localPermissions,
   POLICY_CAPABILITY_EXPLANATION,
   type PolicyPhase,
   PolicyTestRequest,
@@ -17,7 +18,7 @@ export function testablePhases(session: Session): PolicyPhase[] {
     !bridge
   )
     return [];
-  if (session.external) {
+  if (localPermissions(session)) {
     return session.connectivity === "connected" &&
       !session.readOnly &&
       bridge.agentTools &&
@@ -29,8 +30,8 @@ export function testablePhases(session: Session): PolicyPhase[] {
   return bridge.policyState === "active" ? bridge.policyPhases : [];
 }
 
-export function protectionLabel(session: Pick<Session, "bridge" | "external">): string {
-  if (session.external) return "Tool permissions are local. PiFi checks agent requests.";
+export function protectionLabel(session: Pick<Session, "bridge" | "external" | "launch">): string {
+  if (localPermissions(session)) return "Tool permissions are local. PiFi checks agent requests.";
   const bridge = session.bridge;
   if (bridge?.policyState === "active") {
     const phases = bridge.policyPhases.map((p) =>
