@@ -20,7 +20,7 @@ import {
 } from "../mirror/state.js";
 import type { Env } from "../paths.js";
 import { type ClientDriver, NotAttached, type OpenRequest } from "./driver.js";
-import { planViews, viewTitle } from "./plan.js";
+import { type Dismissal, dismissal, planViews, readDismissal, viewTitle } from "./plan.js";
 import { listViews, type View, viewProcessMatches, viewsDir } from "./views.js";
 
 const CLOSING_MS = 10_000;
@@ -72,10 +72,10 @@ export interface ClientDaemonDeps {
  * Keeps a multiplexer session showing what its client mirrors: a view per active branch, opened
  * through the driver. Closing a view never ends its session; the daemon closes only views it
  * opened (`--auto`) whose branch went inactive, and a view you closed keeps its session from
- * opening again until it has new activity.
+ * opening again until it is unread after that.
  */
 export class ClientDaemon {
-  private dismissed = new Map<string, string>();
+  private dismissed = new Map<string, Dismissal>();
   private readonly pending = new Map<string, number>();
   private readonly closing = new Map<number, number>();
   private lastSeen = new Map<number, string>();
@@ -113,7 +113,10 @@ export class ClientDaemon {
   private load(): void {
     try {
       const raw = JSON.parse(readFileSync(this.stateFile, "utf8"));
-      this.dismissed = new Map(Object.entries(raw.dismissed ?? {}));
+      for (const [sid, d] of Object.entries(raw.dismissed ?? {})) {
+        const read = readDismissal(d);
+        if (read) this.dismissed.set(sid, read);
+      }
     } catch {
       // first start
     }
@@ -312,7 +315,7 @@ export class ClientDaemon {
       wanted: [...wanted.values()],
       sessions: new Map(st.sessions.map((s) => [s.id, s])),
       here: views,
-      focusedPaneId: null as string | null,
+      focusedPaneIds: [] as string[],
       dismissed: this.dismissed,
       pending: this.pending,
       closing: new Set(this.closing.keys()),
@@ -323,13 +326,15 @@ export class ClientDaemon {
     if (plan.close.length > 0) {
       // Never close the view you are in; when the focused pane is unknown, close nothing.
       const f = await driver.focus().catch(() => null);
-      plan = f ? planViews({ ...input, focusedPaneId: f.paneId }) : { ...plan, close: [] };
+      plan = f
+        ? planViews({ ...input, focusedPaneIds: f.paneIds ?? (f.paneId ? [f.paneId] : []) })
+        : { ...plan, close: [] };
     }
 
     for (const sid of plan.dismiss) {
       const s = input.sessions.get(sid);
-      if (s) this.dismissed.set(sid, s.lastActivityAt);
-      note(`${sid} was closed here: not reopened until it has new activity`);
+      if (s) this.dismissed.set(sid, dismissal(s));
+      note(`${sid} was closed here: not reopened until it is unread again`);
     }
     for (const sid of plan.undismiss) this.dismissed.delete(sid);
     if (plan.dismiss.length > 0 || plan.undismiss.length > 0) this.save();

@@ -32,8 +32,11 @@ export interface OpenRequest {
 export interface ClientDriver {
   /** Shown in Open in…, at most 200 characters. */
   readonly layout: string;
-  /** Whether someone is attached to the multiplexer session, and the pane they focus. */
-  focus(): Promise<{ attached: boolean; paneId: string | null }>;
+  /**
+   * Whether someone is attached to the multiplexer session, and the pane they focus. With several
+   * attached clients, `paneIds` names every one's focused pane (the daemon never closes those).
+   */
+  focus(): Promise<{ attached: boolean; paneId: string | null; paneIds?: string[] }>;
   /**
    * Whether the multiplexer session answers (default: `focus()` resolves). Views that vanish while
    * it does not were not closed by you.

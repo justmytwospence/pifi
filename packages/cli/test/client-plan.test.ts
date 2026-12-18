@@ -1,6 +1,6 @@
 import type { Session } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
-import { type PlanInput, planViews, viewTitle } from "../src/clients/plan.js";
+import { type PlanInput, planViews, readDismissal, viewTitle } from "../src/clients/plan.js";
 import type { View } from "../src/clients/views.js";
 import { session } from "./herdr-fixtures.js";
 
@@ -25,7 +25,7 @@ function input(sessions: Session[], over: Partial<PlanInput> = {}): PlanInput {
     wanted: sessions,
     sessions: new Map(sessions.map((s) => [s.id, s])),
     here: [],
-    focusedPaneId: null,
+    focusedPaneIds: [],
     dismissed: new Map(),
     pending: new Map(),
     closing: new Set(),
@@ -45,19 +45,32 @@ describe("planViews", () => {
     expect(plan.rename).toEqual([{ paneId: "p10", title: "Title ses_1" }]);
   });
 
-  it("a view the user closed dismisses the session until it has new activity", () => {
-    const s = session("ses_1");
+  it("a dismissed running session stays closed until it is unread", () => {
+    const s = session("ses_1", { runtime: "running" });
     const closed = planViews(input([s], { lastSeen: new Map([[10, "ses_1"]]) }));
     expect(closed.dismiss).toEqual(["ses_1"]);
     expect(closed.open).toEqual([]);
 
-    const dismissed = new Map([["ses_1", s.lastActivityAt]]);
+    const dismissed = new Map([["ses_1", { at: s.lastActivityAt }]]);
     const later = planViews(input([s], { dismissed }));
     expect(later.open).toEqual([]);
     expect(later.undismiss).toEqual([]);
 
-    const active = { ...s, lastActivityAt: "2026-11-02T12:00:00Z" };
-    const again = planViews(input([active], { dismissed }));
+    // It keeps working: activity alone does not bring it back.
+    const working = { ...s, lastActivityAt: "2026-11-02T00:05:00Z" };
+    expect(planViews(input([working], { dismissed })).open).toEqual([]);
+    // Unread from before you closed it: still closed.
+    const unreadBefore = { ...working, unreadSince: "2026-11-01T23:00:00Z" };
+    expect(planViews(input([unreadBefore], { dismissed })).undismiss).toEqual([]);
+
+    // It finished and is unread: back.
+    const finished = {
+      ...s,
+      runtime: "idle" as const,
+      lastActivityAt: "2026-11-02T00:10:00Z",
+      unreadSince: "2026-11-02T00:10:00Z",
+    };
+    const again = planViews(input([finished], { dismissed }));
     expect(again.undismiss).toEqual(["ses_1"]);
     expect(again.open.map((x) => x.id)).toEqual(["ses_1"]);
 
@@ -66,29 +79,33 @@ describe("planViews", () => {
     expect(gone.undismiss).toEqual(["ses_1"]);
   });
 
-  it("views gone while the multiplexer is unreachable dismiss nothing", () => {
+  it("reads dismissals older daemons saved as a timestamp", () => {
+    expect(readDismissal("2026-11-02T00:00:00Z")).toEqual({ at: "2026-11-02T00:00:00Z" });
+    expect(readDismissal({ at: "2026-11-02T00:00:00Z" })).toEqual({ at: "2026-11-02T00:00:00Z" });
+    expect(readDismissal(3)).toBeNull();
+  });
+
+  it("views gone while unreachable dismiss nothing", () => {
     const s = session("ses_1");
     const plan = planViews(input([s], { lastSeen: new Map([[10, "ses_1"]]), reachable: false }));
     expect(plan.dismiss).toEqual([]);
     expect(plan.open.map((x) => x.id)).toEqual(["ses_1"]);
   });
 
-  it("all views vanishing at once dismisses nothing", () => {
+  it("all views closed by the user are dismissed", () => {
     const a = session("ses_1");
     const b = session("ses_2");
     const lastSeen = new Map([
       [10, "ses_1"],
       [11, "ses_2"],
     ]);
-    const exited = planViews(input([a, b], { lastSeen }));
-    expect(exited.dismiss).toEqual([]);
-    expect(exited.open.map((x) => x.id)).toEqual(["ses_1", "ses_2"]);
-    // One of two closed is yours.
+    // The multiplexer answers: you closed both.
+    const closed = planViews(input([a, b], { lastSeen }));
+    expect(closed.dismiss).toEqual(["ses_1", "ses_2"]);
+    expect(closed.open).toEqual([]);
+    // One of two closed is yours too.
     const one = planViews(input([a, b], { lastSeen, here: [view(11, "ses_2")] }));
     expect(one.dismiss).toEqual(["ses_1"]);
-    // The only view going is yours too.
-    const only = planViews(input([a], { lastSeen: new Map([[10, "ses_1"]]) }));
-    expect(only.dismiss).toEqual(["ses_1"]);
   });
 
   it("never closes an automatic view of an active session another session started", () => {
@@ -119,9 +136,14 @@ describe("planViews", () => {
     const s = session("ses_1");
     const here = [view(10, "ses_1"), view(11, "ses_1", { paneId: "p11" })];
     const plan = planViews(
-      input([], { sessions: new Map([[s.id, s]]), here, focusedPaneId: "p11" }),
+      input([], { sessions: new Map([[s.id, s]]), here, focusedPaneIds: ["p11"] }),
     );
     expect(plan.close.map((v) => v.pid)).toEqual([10]);
+    // Every attached client's focused pane is kept.
+    const both = planViews(
+      input([], { sessions: new Map([[s.id, s]]), here, focusedPaneIds: ["p10", "p11"] }),
+    );
+    expect(both.close).toEqual([]);
     // One the daemon is already closing is not closed twice.
     const again = planViews(
       input([], { sessions: new Map([[s.id, s]]), here, closing: new Set([10, 11]) }),
@@ -149,6 +171,23 @@ describe("planViews", () => {
     expect(planViews(input([fresh])).open).toEqual([]);
   });
 
+  it("only automatic views are renamed", () => {
+    const a = session("ses_1");
+    const b = session("ses_2");
+    const plan = planViews(
+      input([a, b], { here: [view(10, "ses_1"), view(11, "ses_2", { auto: false })] }),
+    );
+    expect(plan.rename).toEqual([{ paneId: "p10", title: "Title ses_1" }]);
+    expect(plan.shows).toEqual(["ses_1", "ses_2"]);
+  });
+
+  it("a restored but held view counts as present", () => {
+    const s = session("ses_1");
+    const plan = planViews(input([s], { held: new Set(["ses_1"]) }));
+    expect(plan.open).toEqual([]);
+    expect(plan.shows).toEqual([]);
+  });
+
   it("a stopped session's view counts as present", () => {
     const s = session("ses_1", { runtime: "stopped" });
     const plan = planViews(input([s], { here: [view(10, "ses_1")] }));
@@ -163,7 +202,10 @@ describe("planViews", () => {
       startedBy: { kind: "session", sessionId: "ses_0" },
     });
     const plan = planViews(
-      input([s], { here: [view(10, "ses_1")], dismissed: new Map([["ses_1", s.lastActivityAt]]) }),
+      input([s], {
+        here: [view(10, "ses_1")],
+        dismissed: new Map([["ses_1", { at: s.lastActivityAt }]]),
+      }),
     );
     expect(plan.rename[0]!.title).toBe("↳ A very long session title that goes o…");
     expect(plan.undismiss).toEqual(["ses_1"]);

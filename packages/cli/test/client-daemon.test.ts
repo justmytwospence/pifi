@@ -154,7 +154,7 @@ describe("ClientDaemon", () => {
     expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_1", "ses_2"]);
   });
 
-  it("closes only views it opened, and a view you closed stays closed until new activity", async () => {
+  it("closes only views it opened, and a view you closed stays closed until it is unread", async () => {
     const x = setup([session("ses_1"), session("ses_2")]);
     const mine = x.addView("ses_1", { auto: false });
     const auto = x.addView("ses_2");
@@ -167,13 +167,16 @@ describe("ClientDaemon", () => {
     await x.daemon.reconcile();
     expect(x.driver.opened).toEqual([]);
     expect(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).dismissed).toEqual({
-      ses_1: "2026-11-02T00:00:00Z",
+      ses_1: { at: "2026-11-02T00:00:00Z" },
     });
     const restarted = setup(x.st.sessions);
     await restarted.daemon.reconcile();
     expect(restarted.driver.opened).toEqual([]);
-    // New activity brings it back.
+    // Activity alone does not bring it back; becoming unread does.
     x.st.sessions[0] = { ...x.st.sessions[0]!, lastActivityAt: "2026-11-02T01:00:00Z" };
+    await x.daemon.reconcile();
+    expect(x.driver.opened).toEqual([]);
+    x.st.sessions[0] = { ...x.st.sessions[0]!, unreadSince: "2026-11-02T01:00:00Z" };
     await x.daemon.reconcile();
     expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_1"]);
   });
@@ -227,7 +230,7 @@ describe("ClientDaemon", () => {
     await x.daemon.reconcile();
     x.views.splice(0);
     await x.daemon.reconcile();
-    expect(x.logs).toContain("ses_1 was closed here: not reopened until it has new activity");
+    expect(x.logs).toContain("ses_1 was closed here: not reopened until it is unread again");
   });
 
   it("closes nothing when the focused pane is unknown or the pid runs something else", async () => {
