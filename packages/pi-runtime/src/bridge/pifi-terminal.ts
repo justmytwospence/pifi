@@ -195,6 +195,10 @@ export default function pifiTerminal(
         process.stdin.isTTY === true && process.stdout.isTTY === true,
       );
   if (!socketPath && !enrollDir) return;
+  // What this Pi runs (its shell tool, subagents) is inside a PiFi session: `pifi run` there runs
+  // plain Pi, so an agent cannot start a session of its own that looks started by hand. Not a
+  // launchEnv name: those are taken from process.env, and this one must stay in it.
+  process.env.PIFI_INSIDE_SESSION = "1";
   // Node keeps the module Pi first loaded, so a reload hands over to the current build.
   const fresh = opts?.fresh || opts?.stale ? null : freshCopy();
   if (fresh) {

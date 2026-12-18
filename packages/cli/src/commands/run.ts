@@ -1,16 +1,26 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 import { constants } from "node:os";
-import { readHolderExit, type SpawnedHolder, spawnHolder } from "@pifi/pi-runtime";
+import { readHolderExit, redirectPath, type SpawnedHolder, spawnHolder } from "@pifi/pi-runtime";
 import { type RawTerminalOptions, runRawTerminal } from "@pifi/terminal";
 import type { AttachInfo } from "../clients/driver.js";
 import { detectPane, type PaneHere } from "../clients/registry.js";
+import { paneViewArgv, resumeArgv } from "../clients/resume.js";
 import { registerView } from "../clients/views.js";
 import { CliError } from "../config.js";
 import type { Ctx } from "../context.js";
-import { accepts, markedSession, runtimeDir } from "../local-holder.js";
+import {
+  accepts,
+  findLocalHolder,
+  hostAgentAlive,
+  markedSession,
+  type Redirect,
+  readRedirect,
+  runtimeDir,
+} from "../local-holder.js";
 import type { Env } from "../paths.js";
 import { ensureClientDaemon } from "./client.js";
-import { DETACHED_MESSAGE, paneViewArgv, terminalViewer, tuiResumeArgv } from "./tui.js";
+import { DETACHED_MESSAGE, exitOnSignal, terminalViewer, tuiCommand } from "./tui.js";
 
 /** Pi subcommands that manage Pi itself and never start a session. */
 const PI_COMMANDS = ["install", "remove", "uninstall", "update", "list", "config", "auth", "mcp"];
@@ -31,6 +41,8 @@ const PI_FLAGS = [
 const HOLDER_START_MS = 10_000;
 /** How often to read the session marker while attached (for the resume command). */
 const MARKER_POLL_MS = 1000;
+/** How long to look for the holder of a session that PiFi restarted after Pi ended. */
+const RESTART_WAIT_MS = 3000;
 
 export interface RunDeps {
   /** Whether stdin and stdout are both terminals (default: the process's). */
@@ -46,11 +58,32 @@ export interface RunDeps {
   ensureDaemon?: (kind: string, name: string, env: Env) => void;
   register?: typeof registerView;
   markerPollMs?: number;
+  /** Whether the host agent runs here (default `hostAgentAlive`). */
+  hostAlive?: (env: Env) => Promise<boolean>;
+  /** Whether a pid runs (default `kill(pid, 0)`). */
+  alive?: (pid: number) => boolean;
+  findLocal?: typeof findLocalHolder;
+  /** How `pifi run` continues as `pifi tui <id>` (default `tuiCommand`). */
+  tui?: (ctx: Ctx, sessionId: string) => Promise<void>;
+  /** How long to look for a restarted holder after Pi ended (default 3 s). */
+  restartWaitMs?: number;
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it runs, under another user.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 /**
  * Why `pifi run` hands `piArgs` to plain `pi`, or null when it starts a holder: no terminal,
- * `PIFI_RUN=0`, no host agent on this machine, or a Pi command or flag with no session to hold.
+ * `PIFI_RUN=0`, inside a PiFi session (an agent's shell must not start a session of its own), no
+ * host agent on this machine, or a Pi command or flag with no session to hold. Only arguments
+ * before `--` are Pi's options; what follows is a message.
  */
 export function passThroughReason(
   piArgs: string[],
@@ -59,9 +92,12 @@ export function passThroughReason(
 ): string | null {
   if (!tty) return "not a terminal";
   if (env.PIFI_RUN === "0") return "PIFI_RUN=0";
+  if (env.PIFI_INSIDE_SESSION === "1") return "inside a PiFi session";
   if (!runtimeDir(env)) return "no host agent here";
-  if (piArgs[0] !== undefined && PI_COMMANDS.includes(piArgs[0])) return `pi ${piArgs[0]}`;
-  const flag = piArgs.find((a) => PI_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)));
+  const end = piArgs.indexOf("--");
+  const options = end < 0 ? piArgs : piArgs.slice(0, end);
+  if (options[0] !== undefined && PI_COMMANDS.includes(options[0])) return `pi ${options[0]}`;
+  const flag = options.find((a) => PI_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)));
   return flag ? `pi ${flag}` : null;
 }
 
@@ -122,8 +158,11 @@ function exitWith(code: number): void {
  * `pifi run [pi args...]`: start Pi here, held by PiFi. A terminal holder runs Pi with this
  * shell's environment and arguments, this terminal attaches to it directly, and the local host
  * agent adopts it as a session (`launch: "terminal"`). Ctrl+] detaches and leaves Pi running;
- * quitting Pi ends `pifi run` with Pi's exit code. Where a holder makes no sense (see
- * `passThroughReason`) or cannot start, it runs plain `pi` instead.
+ * quitting Pi ends `pifi run` with Pi's exit code (1 when the holder vanished), unless PiFi
+ * restarted the session, which it then keeps showing. When Pi opened a session that is already
+ * running or that PiFi manages, the host agent redirects it: this Pi is stopped and the terminal
+ * shows that session instead. Where a holder makes no sense (see `passThroughReason`), no host
+ * agent runs or a holder cannot start, it runs plain `pi` instead.
  */
 export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {}): Promise<void> {
   const env = ctx.env;
@@ -135,6 +174,12 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
   const reason = passThroughReason(piArgs, env, tty);
   const dir = runtimeDir(env);
   if (reason || !dir) {
+    exitWith(await passThrough(piBin, piArgs, spawnPi));
+    return;
+  }
+  // A runtime directory only says a host agent ran here once: nobody would adopt the holder.
+  if (!(await (deps.hostAlive ?? hostAgentAlive)(env))) {
+    ctx.err("PiFi's host agent is not running here; starting Pi without it.");
     exitWith(await passThrough(piBin, piArgs, spawnPi));
     return;
   }
@@ -156,10 +201,15 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
     return;
   }
   const { socketPath } = holder;
-  const ready = await within(HOLDER_START_MS, deps.pollMs ?? 100, () =>
-    (deps.accepts ?? accepts)(socketPath, 1000),
+  const alive = deps.alive ?? processAlive;
+  // A holder that died (Pi missing, a bad argument) is not waited for.
+  const holderGone = () => holder.pid !== undefined && !alive(holder.pid);
+  const ready = await within(
+    HOLDER_START_MS,
+    deps.pollMs ?? 100,
+    async () => holderGone() || (deps.accepts ?? accepts)(socketPath, 1000),
   );
-  if (!ready) {
+  if (!ready || holderGone()) {
     holder.kill();
     ctx.err(`PiFi could not start a holder (${holder.logPath}); starting Pi without it.`);
     exitWith(await passThrough(piBin, piArgs, spawnPi));
@@ -194,22 +244,38 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
     if (current) void module?.onStatus?.(env, info(), s).catch(() => {});
   };
   let markerTimer: NodeJS.Timeout | undefined;
+  /** Where the host agent sent this Pi instead of adopting it (its session is already held). */
+  let redirect: Redirect | null = null;
+  const redirected = (): Redirect | null => {
+    redirect ??= readRedirect(socketPath);
+    return redirect;
+  };
   // The host agent marks the session once it adopts the holder, and again after a `/new` in Pi:
-  // the resume command follows the marker.
+  // the resume command follows the marker. When it redirects instead, this Pi is not needed.
   const onResume: RawTerminalOptions["onResume"] = (set) => {
     let last: string | null = null;
     const check = () => {
+      if (redirect) return;
+      if (redirected()) {
+        holder.kill();
+        return;
+      }
       const id = markedSession(socketPath);
       if (!id || id === last) return;
       last = id;
       follow(id);
-      const argv = tuiResumeArgv(id, env, process.argv[1], process.execPath);
+      const argv = resumeArgv(ctx, id, {}, module);
       set(argv ? { argv, cwd } : null);
     };
     check();
     markerTimer = setInterval(check, deps.markerPollMs ?? MARKER_POLL_MS);
     markerTimer.unref();
   };
+  const leave = () => module?.onLeave?.(env);
+  const off = exitOnSignal(() => {
+    clearInterval(markerTimer);
+    unregister?.();
+  }, leave);
   let result: Awaited<ReturnType<typeof runRawTerminal>>;
   try {
     result = await (deps.run ?? runRawTerminal)({
@@ -219,10 +285,22 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
       onStatus: status,
     });
   } finally {
+    off();
     clearInterval(markerTimer);
     status(null);
     unregister?.();
-    await module?.onLeave?.(env).catch(() => {});
+    await Promise.resolve(leave()).catch(() => {});
+  }
+  const tui = deps.tui ?? ((c: Ctx, id: string) => tuiCommand(c, id, {}));
+  if (redirected()) {
+    const r = redirect!;
+    holder.kill();
+    rmSync(redirectPath(socketPath), { force: true });
+    ctx.err(
+      `${r.reason === "live" ? "That session is already running" : "PiFi manages that session"}; opening it instead.`,
+    );
+    await tui(ctx, r.sessionId);
+    return;
   }
   if (result.reason === "detached") {
     // The marker names the session now: a `/new` in Pi makes it another one.
@@ -231,7 +309,26 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
     return;
   }
   const exit = readHolderExit(socketPath);
-  // Lost without Pi's exit on record (the holder itself went away): say so.
-  if (!exit) ctx.err(`pifi: ${result.message}`);
-  exitWith(exit?.code ?? 0);
+  if (!exit) {
+    // Lost without Pi's exit on record (the holder itself went away): say so.
+    ctx.err(`pifi: ${result.message}`);
+    exitWith(1);
+    return;
+  }
+  // PiFi may have restarted the session (Restart in the web app): its new holder shows up here.
+  // Only when Pi was stopped from outside: after a quit, /new, /resume or /fork nothing restarts it.
+  const stopped = !exit.shutdown || exit.shutdown.signal !== null;
+  const id = current as string | null;
+  if (id && stopped) {
+    const find = deps.findLocal ?? findLocalHolder;
+    const restarted = await within(deps.restartWaitMs ?? RESTART_WAIT_MS, 250, async () => {
+      const path = await find(id, env);
+      return path !== null && path !== socketPath;
+    });
+    if (restarted) {
+      await tui(ctx, id);
+      return;
+    }
+  }
+  exitWith(exit.code ?? (exit.signal ? 1 : 0));
 }

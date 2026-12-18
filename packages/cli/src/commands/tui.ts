@@ -1,69 +1,36 @@
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
-import { delimiter, join, sep } from "node:path";
-import type { Host, Session, TerminalViewer } from "@pifi/protocol";
-import { ApiRequestError, type RawTerminalResult, runRawTerminal } from "@pifi/terminal";
+import { sep } from "node:path";
+import { type Host, SAFE_ID, type Session, type TerminalViewer } from "@pifi/protocol";
+import {
+  ApiRequestError,
+  type RawTerminalResult,
+  runRawTerminal,
+  TERMINAL_RESET,
+} from "@pifi/terminal";
 import type { AttachInfo } from "../clients/driver.js";
-import { launcherExists, stableLauncherPath } from "../clients/paths.js";
 import { detectPane, type PaneHere } from "../clients/registry.js";
+import { paneViewArgv, real, resumeArgv } from "../clients/resume.js";
 import { registerView } from "../clients/views.js";
-import { CliError, type ConnectionFlags, localHostId, resolveConnection } from "../config.js";
+import { CliError, type ConnectionFlags, localHostId } from "../config.js";
 import { type Ctx, connect } from "../context.js";
 import { findLocalHolder } from "../local-holder.js";
 import { pinNote, recordedBinding } from "../mirror/binding.js";
 import { chooseSession, terminalHostIds } from "../mirror/choose.js";
 import { Screen, type TerminalIO } from "../mirror/picker.js";
-import { recoverSession } from "../mirror/recover-session.js";
+import { recoverSession, Unreachable } from "../mirror/recover-session.js";
 import { loadMirrorState, type MirrorState } from "../mirror/state.js";
 import { readKey } from "../mirror/util.js";
 import type { Env } from "../paths.js";
 import { ensureClientDaemon } from "./client.js";
 
+export { paneViewArgv, tuiResumeArgv } from "../clients/resume.js";
+
 const LIVE = new Set(["starting", "idle", "running", "waiting_input"]);
 
+/** The holder's reason when Pi quit: a normal end of `pifi tui`, not an error. */
+const PI_EXITED = "Pi exited";
+
 export const DETACHED_MESSAGE = "Detached; the session keeps running.";
-
-function real(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-}
-
-/** Whether a `name` on PATH resolves to `target`. */
-function onPath(name: string, target: string | null, env: Env): boolean {
-  if (!target || env.PATH === undefined) return false;
-  for (const dir of env.PATH.split(delimiter)) {
-    const candidate = join(dir, name);
-    try {
-      if (!statSync(candidate).isFile()) continue;
-      accessSync(candidate, constants.X_OK);
-    } catch {
-      continue;
-    }
-    return real(candidate) === target;
-  }
-  return false;
-}
-
-/**
- * The command a terminal runs to bring this `pifi tui` back (OSC 7577): bare `pifi` when that is
- * this CLI on PATH, else node and the script's real path. Null when the script is unknown.
- */
-export function tuiResumeArgv(
-  sessionId: string,
-  env: Env,
-  argv1: string | undefined,
-  execPath: string,
-): string[] | null {
-  if (!argv1) return null;
-  const self = real(argv1);
-  if (!self) return null;
-  if (onPath("pifi", self, env)) return ["pifi", "tui", sessionId];
-  const node = onPath("node", real(execPath), env) ? "node" : execPath;
-  return [node, self, "tui", sessionId];
-}
 
 /** This machine's name as viewers report it. */
 function machineName(): string | null {
@@ -82,40 +49,6 @@ export function terminalViewer(pane: PaneHere | null = null, auto = false): Term
     machine: machineName(),
     auto,
   };
-}
-
-/**
- * What a pane runs to show a session again (after a multiplexer restart): the module's launcher
- * reads its env file, else `pifi tui <id>`; `extra` keeps the view from waking its session.
- */
-export function paneViewArgv(
-  module: { kind: string } | null,
-  id: string,
-  env: Env,
-  extra: string[],
-): string[] {
-  return module && launcherExists(module.kind, env)
-    ? ["sh", stableLauncherPath(module.kind, env), "tui", id, ...extra]
-    : [
-        ...(tuiResumeArgv(id, env, process.argv[1], process.execPath) ?? ["pifi", "tui", id]),
-        ...extra,
-      ];
-}
-
-/**
- * The OSC 7577 resume command for `pifi tui <id>`, only when the command alone names the
- * connection (the default sign-in, `client.json`); null otherwise, or when there is none.
- */
-function resumeArgv(ctx: Ctx, sessionId: string, flags: ConnectionFlags): string[] | null {
-  let source: string;
-  try {
-    source = resolveConnection(flags, ctx.env, ctx.paths).source;
-  } catch {
-    return null;
-  }
-  return source === "client.json" && !ctx.env.PIFI_CLIENT_CONFIG && !flags.dataDir
-    ? tuiResumeArgv(sessionId, ctx.env, process.argv[1], process.execPath)
-    : null;
 }
 
 /**
@@ -204,6 +137,43 @@ export interface TuiDeps {
   ensureDaemon?: (kind: string, name: string, env: Env) => void;
   register?: typeof registerView;
   findLocal?: typeof findLocalHolder;
+  /** Whether stdin is a terminal (default: the process's). */
+  tty?: boolean;
+}
+
+/** How long `pifi tui` retries an unreachable coordinator before giving up, unless a menu was shown. */
+const UNREACHABLE_MS = 30_000;
+
+/** A `pifi tui` that cannot reach the coordinator to read its session. */
+const CANNOT_REACH = "Cannot reach PiFi.";
+
+/**
+ * Leave the terminal as it was and end, on SIGTERM or SIGHUP (the pane closed, or a daemon closing
+ * its view): the pane's module is told, the terminal modes Pi set are reset and the view leaves
+ * the registry. Returns the remover of the handlers.
+ */
+export function exitOnSignal(cleanup: () => void, leave: () => Promise<unknown> | undefined) {
+  let exiting = false;
+  const onSignal = () => {
+    if (exiting) return;
+    exiting = true;
+    try {
+      process.stdout.write(TERMINAL_RESET);
+    } catch {
+      // the terminal is gone
+    }
+    cleanup();
+    void Promise.race([
+      Promise.resolve(leave()).catch(() => {}),
+      new Promise((r) => setTimeout(r, 1000)),
+    ]).finally(() => process.exit(0));
+  };
+  process.once("SIGTERM", onSignal);
+  process.once("SIGHUP", onSignal);
+  return () => {
+    process.off("SIGTERM", onSignal);
+    process.off("SIGHUP", onSignal);
+  };
 }
 
 type MenuChoice = "again" | "archive" | "close";
@@ -229,28 +199,25 @@ export async function tuiCommand(
 ): Promise<void> {
   const env = ctx.env;
   const auto = flags.auto === true;
+  // Ids go into command lines and file names: never one that is not an id.
+  if (sessionId !== undefined && !SAFE_ID.test(sessionId)) throw new CliError("Not a session id.");
   const pane = await (deps.detect ?? detectPane)(env, { client: flags.client }).catch(() => null);
   const id = sessionId ?? (await pickSession(ctx, flags, pane, io));
+  if (!SAFE_ID.test(id)) throw new CliError("Not a session id.");
   if (pane?.module) (deps.ensureDaemon ?? ensureClientDaemon)(pane.module.kind, pane.name, env);
   const viewer = terminalViewer(pane, auto);
   const unregister = (deps.register ?? registerView)(
     { sessionId: id, clientId: viewer.clientId, paneId: viewer.paneId, auto },
     env,
   );
-  // The pane is going away (closed, or a daemon closing its view): leave the registry and go.
-  const onSignal = () => {
-    unregister();
-    process.exit(0);
-  };
-  process.once("SIGTERM", onSignal);
-  process.once("SIGHUP", onSignal);
+  const leave = () => pane?.module?.onLeave?.(env);
+  const off = exitOnSignal(unregister, leave);
   try {
     await viewSession(ctx, id, flags, pane, viewer, run, key, deps);
   } finally {
-    process.off("SIGTERM", onSignal);
-    process.off("SIGHUP", onSignal);
+    off();
     unregister();
-    await pane?.module?.onLeave?.(env).catch(() => {});
+    await Promise.resolve(leave()).catch(() => {});
   }
 }
 
@@ -271,9 +238,9 @@ async function viewSession(
   // show it; a view the daemon opened or a multiplexer brought back offers a menu instead.
   const wake = !auto && flags.noResume !== true;
   const module = pane?.module ?? null;
-  // OSC 7577: only when the command alone names this connection.
-  const osc = resumeArgv(ctx, id, flags);
-  const resume = osc ? { argv: [...osc, ...autoArg], cwd: process.cwd() } : null;
+  // OSC 7577: only when the command names this connection; it never wakes the session.
+  const osc = resumeArgv(ctx, id, flags, module, autoArg);
+  const resume = osc ? { argv: osc, cwd: process.cwd() } : null;
   // What the pane runs after a multiplexer restart (the module's launcher reads its env file):
   // the same view, which does not wake its session by itself.
   const paneArgv = paneViewArgv(module, id, env, [
@@ -301,7 +268,11 @@ async function viewSession(
   };
   const path = `/api/sessions/${encodeURIComponent(id)}`;
 
+  const tty = deps.tty ?? process.stdin.isTTY === true;
+  /** Whether a menu was shown: from then on, an unreachable coordinator is retried until Ctrl+]. */
+  let menuShown = false;
   const menu = async (line: string, archive = true): Promise<MenuChoice> => {
+    menuShown = true;
     ctx.err(line);
     for (;;) {
       const k = await key();
@@ -318,7 +289,7 @@ async function viewSession(
       return true;
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === "conflict")
-        ctx.err("Stop the session first.");
+        ctx.err("It is still running: stop the run first (Esc in Pi, or Stop in the web app).");
       else ctx.err(`Could not archive: ${(err as Error).message}`);
       return false;
     }
@@ -386,12 +357,13 @@ async function viewSession(
           () => {
             recovered = true;
           },
+          // Without a terminal nobody can press Ctrl+]; before any menu, give up after a while.
+          { giveUpMs: !tty ? 0 : menuShown ? undefined : UNREACHABLE_MS },
         );
       } catch (err) {
-        if (err instanceof ApiRequestError && err.code === "not_found") {
-          ctx.err("This session was archived.");
-          return;
-        }
+        if (err instanceof ApiRequestError && err.code === "not_found")
+          throw new CliError(`No session ${id}.`);
+        if (err instanceof Unreachable) throw new CliError(CANNOT_REACH);
         if (first && wake) throw err;
         if ((await menu(`${(err as Error).message}. Enter: retry   q: close`, false)) === "close")
           return;
@@ -455,15 +427,16 @@ async function viewSession(
       continue;
     }
     // The terminal closed: Pi quit, or the connection gave up.
-    if (wake) throw new CliError(result.message);
+    if (wake) {
+      if (result.message === PI_EXITED) return;
+      throw new CliError(result.message);
+    }
     let current: Session | null = null;
     try {
       current = await coordinator().api.get<Session>(path);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "not_found") {
-        ctx.err("This session was archived.");
-        return;
-      }
+      if (err instanceof ApiRequestError && err.code === "not_found")
+        throw new CliError(`No session ${id}.`);
     }
     if (current?.archivedAt) {
       ctx.err("This session was archived.");

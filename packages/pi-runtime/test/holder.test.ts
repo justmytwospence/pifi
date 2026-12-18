@@ -523,6 +523,22 @@ describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
     expect(existsSync(exitFile)).toBe(false);
   });
 
+  it("the exit file records Pi's shutdown reason", async () => {
+    const h = startHolder("exec cat");
+    const exitFile = `${h.socketPath}.exit.json`;
+    const ext = await connect(h.socketPath, { role: "extension" });
+    ext.send({ type: "pi_shutdown", reason: "quit", signal: null });
+    await new Promise((r) => setTimeout(r, 200));
+    const c = await connect(h.socketPath, { role: "control" });
+    c.send({ type: "holder_kill", signal: "SIGKILL" });
+    await until(() => existsSync(exitFile));
+    expect(JSON.parse(readFileSync(exitFile, "utf8"))).toMatchObject({
+      shutdown: { reason: "quit", signal: null },
+    });
+    await until(() => c.lines.some((l) => l.type === "holder_exit"));
+    await h.done;
+  });
+
   it("fails commands beyond its queue", async () => {
     const h = startHolder("exec cat");
     const c = await connect(h.socketPath, { role: "control" });

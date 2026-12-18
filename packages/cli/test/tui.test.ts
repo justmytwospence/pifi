@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import { ApiRequestError } from "@pifi/terminal";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listViews } from "../src/clients/views.js";
-import { tuiCommand, tuiResumeArgv, workspaceHere } from "../src/commands/tui.js";
+import { paneViewArgv, tuiCommand, tuiResumeArgv, workspaceHere } from "../src/commands/tui.js";
 import type { MirrorState } from "../src/mirror/state.js";
 
 const connection = vi.hoisted(() => ({
@@ -45,10 +45,14 @@ function fixture() {
   return { dir, script, bin };
 }
 
-/** A context whose views directory is a temporary one. */
+/** A context whose views directory, home and host agent state are temporary ones. */
 function ctxOf(env: Record<string, string> = {}) {
   const f = fixture();
-  return { err: vi.fn(), env: { XDG_STATE_HOME: f.dir, ...env } } as any;
+  return {
+    err: vi.fn(),
+    env: { XDG_STATE_HOME: f.dir, HOME: f.dir, PIFI_STATE_DIR: join(f.dir, "state"), ...env },
+    paths: { clientConfig: join(f.dir, "client.json"), dataDir: join(f.dir, "data") },
+  } as any;
 }
 
 /**
@@ -83,7 +87,7 @@ describe("tui recovery", () => {
           signal?.addEventListener("abort", () => reject(signal.reason)),
         );
       const run = vi.fn();
-      const result = tuiCommand(ctxOf(), "s", {}, run, key);
+      const result = tuiCommand(ctxOf(), "s", {}, run, key, undefined, { tty: true });
       const assertion = expect(result).rejects.toThrow("run pifi tui again");
       await vi.advanceTimersByTimeAsync(500);
       await assertion;
@@ -162,7 +166,9 @@ describe("tui recovery", () => {
       ["/api/sessions/s/archive"],
       ["/api/sessions/s/archive"],
     ]);
-    expect(ctx.err).toHaveBeenCalledWith("Stop the session first.");
+    expect(ctx.err).toHaveBeenCalledWith(
+      "It is still running: stop the run first (Esc in Pi, or Stop in the web app).",
+    );
     expect(ctx.err).toHaveBeenLastCalledWith("Archived Test.");
     expect(run).toHaveBeenCalledOnce();
   });
@@ -217,7 +223,12 @@ describe("tui recovery", () => {
     expect(listViews(undefined, ctx.env)).toEqual([]);
     expect(hooks.map((h) => h[0])).toEqual(["attach", "status", "status", "leave"]);
     expect(hooks[0]![1]).toMatchObject({ sessionId: "s", title: "Test", host: "mac" });
-    expect((hooks[0]![1] as { argv: string[] }).argv.slice(-3)).toEqual(["tui", "s", "--auto"]);
+    expect((hooks[0]![1] as { argv: string[] }).argv.slice(-4)).toEqual([
+      "tui",
+      "--auto",
+      "--",
+      "s",
+    ]);
     expect(hooks[1]![1]).toEqual({ state: "working" });
     expect(hooks[2]![1]).toBeNull();
   });
@@ -286,13 +297,86 @@ describe("tui recovery", () => {
         ensureDaemon: vi.fn(),
       },
     );
-    expect(attached[0]!.argv.slice(-5)).toEqual([
+    expect(attached[0]!.argv.slice(-6)).toEqual([
       "tui",
-      "s",
       "--auto",
       "--client",
       "herdr:default@mac",
+      "--",
+      "s",
     ]);
+  });
+
+  it("rejects an unsafe session id", async () => {
+    const run = vi.fn();
+    connection.api.get.mockReset();
+    for (const id of ["../x", "ses_1; rm -rf ~", "a b", "ses\n", "", "x".repeat(65)]) {
+      await expect(tuiCommand(ctxOf(), id, {}, run), id).rejects.toThrow("Not a session id.");
+    }
+    expect(connection.api.get).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("an unknown id exits 1", async () => {
+    connection.api.get
+      .mockReset()
+      .mockRejectedValue(new ApiRequestError(404, "not_found", "Session not found"));
+    const run = vi.fn();
+    await expect(tuiCommand(ctxOf(), "ses_gone", {}, run)).rejects.toMatchObject({
+      message: "No session ses_gone.",
+      exitCode: 1,
+    });
+    // Also once a view had shown it.
+    connection.api.get
+      .mockReset()
+      .mockResolvedValueOnce({ title: "T", runtime: "idle", terminal: true, archivedAt: null })
+      .mockRejectedValue(new ApiRequestError(404, "not_found", "Session not found"));
+    run.mockResolvedValue({ reason: "closed", message: "Terminal closed" });
+    await expect(tuiCommand(ctxOf(), "ses_gone", { auto: true }, run)).rejects.toMatchObject({
+      message: "No session ses_gone.",
+      exitCode: 1,
+    });
+  });
+
+  it("a normal quit exits 0", async () => {
+    connection.api.get
+      .mockReset()
+      .mockResolvedValue({ title: "T", runtime: "idle", terminal: true, archivedAt: null });
+    const ctx = ctxOf();
+    const run = vi.fn().mockResolvedValue({ reason: "closed", message: "Pi exited" });
+    await expect(tuiCommand(ctx, "ses_1", {}, run)).resolves.toBeUndefined();
+    expect(ctx.err).not.toHaveBeenCalled();
+    // Anything else that closes the terminal is still an error.
+    run.mockResolvedValue({ reason: "closed", message: "Terminal closed" });
+    await expect(tuiCommand(ctxOf(), "ses_1", {}, run)).rejects.toThrow("Terminal closed");
+  });
+
+  it("gives up on an unreachable coordinator without a terminal", async () => {
+    connection.api.get
+      .mockReset()
+      .mockRejectedValue(new ApiRequestError(503, "internal", "offline"));
+    const run = vi.fn();
+    await expect(
+      tuiCommand(ctxOf(), "ses_1", {}, run, keys(), undefined, { tty: false }),
+    ).rejects.toMatchObject({ message: "Cannot reach PiFi.", exitCode: 1 });
+    expect(connection.api.get).toHaveBeenCalledOnce();
+  });
+
+  it("gives up on an unreachable coordinator after 30 s before any menu", async () => {
+    vi.useFakeTimers();
+    try {
+      connection.api.get
+        .mockReset()
+        .mockRejectedValue(new ApiRequestError(503, "internal", "offline"));
+      const result = tuiCommand(ctxOf(), "ses_1", {}, vi.fn(), keys(), undefined, { tty: true });
+      const assertion = expect(result).rejects.toMatchObject({ message: "Cannot reach PiFi." });
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(connection.api.get.mock.calls.length).toBeGreaterThan(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ends at archived sessions and rejects headless ones", async () => {
@@ -399,6 +483,7 @@ describe("tuiResumeArgv", () => {
     expect(tuiResumeArgv("ses_1", { PATH: f.bin }, f.script, process.execPath)).toEqual([
       "pifi",
       "tui",
+      "--",
       "ses_1",
     ]);
   });
@@ -406,7 +491,7 @@ describe("tuiResumeArgv", () => {
   it("names node and the script's real path otherwise", () => {
     const f = fixture();
     const argv = tuiResumeArgv("ses_1", { PATH: "" }, f.script, process.execPath);
-    expect(argv?.slice(2)).toEqual(["tui", "ses_1"]);
+    expect(argv?.slice(2)).toEqual(["tui", "--", "ses_1"]);
     expect(argv?.[0]).toBe(process.execPath);
     expect(argv?.[1]).toMatch(/pifi\.mjs$/);
     expect(argv?.[1]?.startsWith("/")).toBe(true);
@@ -426,7 +511,7 @@ describe("tuiResumeArgv", () => {
     }
     expect(
       tuiResumeArgv("ses_1", { PATH: [shadow, f.bin].join(delimiter) }, f.script, process.execPath),
-    ).toEqual([process.execPath, expect.stringMatching(/\/pifi\.mjs$/), "tui", "ses_1"]);
+    ).toEqual([process.execPath, expect.stringMatching(/\/pifi\.mjs$/), "tui", "--", "ses_1"]);
   });
 
   it("skips non-executable files and directories before the real executable", () => {
@@ -441,11 +526,27 @@ describe("tuiResumeArgv", () => {
     expect(tuiResumeArgv("ses_1", env, f.script, process.execPath)).toEqual([
       "pifi",
       "tui",
+      "--",
       "ses_1",
     ]);
   });
 
   it("gives nothing without a script", () => {
     expect(tuiResumeArgv("ses_1", {}, undefined, process.execPath)).toBeNull();
+  });
+
+  it("resume argv puts the id after --", () => {
+    const f = fixture();
+    mkdirSync(f.bin);
+    symlinkSync(f.script, join(f.bin, "pifi"));
+    expect(
+      tuiResumeArgv("-n", { PATH: f.bin }, f.script, process.execPath, ["--auto", "--no-resume"]),
+    ).toEqual(["pifi", "tui", "--auto", "--no-resume", "--", "-n"]);
+    // A pane's launcher form too, with the options before `--`.
+    const launcher = join(f.dir, "pifi-herdr");
+    writeFileSync(launcher, "");
+    expect(
+      paneViewArgv({ kind: "herdr" }, "ses_1", { PIFI_HERDR_LAUNCHER: launcher }, ["--no-resume"]),
+    ).toEqual(["sh", launcher, "tui", "--no-resume", "--", "ses_1"]);
   });
 });

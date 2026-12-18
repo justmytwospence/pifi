@@ -287,9 +287,13 @@ export function spawnHolder(opts: PiTerminalStartOptions & { launch?: "terminal"
 }
 
 /** Pi's exit as a holder saved it, or null. Does not delete the file. */
-export function readHolderExit(
-  socketPath: string,
-): { code: number | null; signal: NodeJS.Signals | null; screen: string[] } | null {
+export function readHolderExit(socketPath: string): {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  screen: string[];
+  /** What the extension saw of Pi's shutdown; absent from older holders. */
+  shutdown?: PiShutdown;
+} | null {
   try {
     const rec = JSON.parse(readFileSync(holderExitPath(socketPath), "utf8"));
     if (!rec || typeof rec !== "object") return null;
@@ -299,6 +303,14 @@ export function readHolderExit(
       screen: Array.isArray(rec.screen)
         ? rec.screen.filter((l: unknown) => typeof l === "string")
         : [],
+      ...(rec.shutdown && typeof rec.shutdown === "object"
+        ? {
+            shutdown: {
+              reason: typeof rec.shutdown.reason === "string" ? rec.shutdown.reason : null,
+              signal: typeof rec.shutdown.signal === "string" ? rec.shutdown.signal : null,
+            },
+          }
+        : {}),
     };
   } catch {
     return null;

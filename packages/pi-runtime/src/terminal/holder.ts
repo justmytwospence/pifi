@@ -157,6 +157,8 @@ export function runHolder(cfg: HolderConfig): void {
   const buffer: string[] = [];
   const toExtension: string[] = [];
   let gap = false;
+  /** What the extension reported on session_shutdown, kept for the exit file. */
+  let shutdownInfo: { reason: string | null; signal: string | null } | null = null;
   let exitInfo: { code: number | null; signal: string | null } | null = null;
   /** The `holder_exit` line, with Pi's last screen lines, once Pi has exited. */
   let exitRecord: string | null = null;
@@ -360,7 +362,12 @@ export function runHolder(cfg: HolderConfig): void {
       try {
         writeFileSync(
           exitPath,
-          JSON.stringify({ ...exitInfo, screen, at: new Date().toISOString() }),
+          JSON.stringify({
+            ...exitInfo,
+            screen,
+            ...(shutdownInfo ? { shutdown: shutdownInfo } : {}),
+            at: new Date().toISOString(),
+          }),
           {
             mode: 0o600,
           },
@@ -509,6 +516,12 @@ export function runHolder(cfg: HolderConfig): void {
         if (rec?.type === "holder_keys") {
           if (!exitInfo && proc && typeof rec.data === "string") proc.write(rec.data);
           return;
+        }
+        if (rec?.type === "pi_shutdown") {
+          shutdownInfo = {
+            reason: typeof rec.reason === "string" ? rec.reason : null,
+            signal: typeof rec.signal === "string" ? rec.signal : null,
+          };
         }
         toControl(line);
         return;
