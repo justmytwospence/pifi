@@ -41,7 +41,7 @@ test.describe("settings clients", () => {
         await page.goto("/settings/clients");
         const list = page.getByTestId("client-list");
         const running = list.getByTestId("client-row").filter({ hasText: `herdr run${tag}` });
-        await expect(running).toContainText("Running");
+        await expect(running).toContainText("Reporting");
         await expect(running).toContainText(`signed in with ${deviceName}`);
         await expect(running.getByRole("button", { name: "Forget" })).toHaveCount(0);
         // Long text wraps beside the controls, not one letter per line.

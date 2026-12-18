@@ -40,7 +40,6 @@ function ScopeAbout({
   const clients = useSyncStore((s) => s.clients);
   const hosts = useSyncStore((s) => s.hosts);
   const shown = shownIn(scope, Object.values(clients), hosts);
-  const session = scope.name.trim().replace(/\s+/g, "-");
   return (
     <dl
       data-testid="scope-about"
@@ -60,8 +59,8 @@ function ScopeAbout({
               </TextLink>
               , or run:
             </span>
-            <code className="block break-all text-xs">
-              pifi clients bind {"<kind>"}:{session} --scope {scope.name}
+            <code className="block overflow-x-auto whitespace-nowrap text-xs">
+              {`pifi clients bind <kind>:<session> --scope ${JSON.stringify(scope.name)}`}
             </code>
           </>
         )}

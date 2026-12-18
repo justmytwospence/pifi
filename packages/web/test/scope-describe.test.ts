@@ -117,7 +117,7 @@ describe("scope descriptions", () => {
     );
   });
 
-  it("lists the clients a scope is shown in", () => {
+  it("lists every client bound to a scope, marking those not running", () => {
     const now = Date.parse(T);
     const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
     const v = scope();
@@ -135,7 +135,9 @@ describe("scope descriptions", () => {
       ...over,
     });
     expect(shownIn(v, [], {}, now)).toBeNull();
-    expect(shownIn(v, [client({ lastSeenAt: at(11) })], {}, now)).toBeNull();
+    expect(shownIn(v, [client({ lastSeenAt: at(11) })], {}, now)).toBe(
+      "herdr vo on mac (not running)",
+    );
     expect(shownIn(v, [client({ scopeId: "viw_other" })], {}, now)).toBeNull();
     expect(shownIn(v, [client({ mirror: "all" })], {}, now)).toBeNull();
     expect(
@@ -173,9 +175,10 @@ describe("scope descriptions", () => {
     expect(emptyScopeState(scope(), { ...opts, filter: "active" }).title).toBe(
       "No active sessions in work",
     );
-    expect(emptyScopeState(scope(), { ...opts, filter: "archived" }).title).toBe(
-      "No archived sessions in work",
-    );
+    expect(emptyScopeState(scope(), { ...opts, filter: "archived" })).toEqual({
+      title: "No archived sessions in work",
+      description: "Sessions you archive, and ones PiFi archives, are listed here.",
+    });
     expect(emptyScopeState(scope(), opts).title).toBe("No sessions in work");
     expect(emptyScopeState(scope({ mode: "pinned" }), opts).description).toBe(
       "This scope holds only sessions you pin. Pin one from its menu: Pin to work.",

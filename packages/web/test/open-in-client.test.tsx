@@ -119,7 +119,7 @@ describe("Open in…", () => {
         name: "main",
         machine: "nuc",
         available: false,
-        reason: "Offline",
+        reason: "Not connected",
       }),
       dest({
         clientId: "herdr:old@mac",
@@ -140,7 +140,7 @@ describe("Open in…", () => {
     );
     const off = within(picker).getByRole("radio", { name: /tmux · main · nuc/ });
     expect(off).toHaveProperty("disabled", true);
-    expect(picker.textContent).toContain("Offline");
+    expect(picker.textContent).toContain("Not connected");
     expect(picker.textContent).toContain("Client update required");
     // Capable clients first.
     expect(within(picker).getAllByRole("radio")[0]).toHaveProperty("disabled", false);

@@ -202,7 +202,7 @@ export function PoliciesSection() {
         <p className="text-sm text-muted">
           PiFi checks agent requests and budgets. Managed sessions also enforce explicit tool rules
           and use PiFi's default destructive-shell check when no local permission check has allowed
-          the call. Tool permissions in sessions you start yourself are local.
+          the call. Tool permissions in sessions you start from a terminal (pi, pifi run) are local.
         </p>
         {rules.length === 0 && <p className="text-sm text-muted">No rules.</p>}
         {rules.map((r) => (

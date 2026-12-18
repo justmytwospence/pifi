@@ -124,7 +124,7 @@ function ClientRow({
           <InlineStatus
             icon={open ? CircleCheck : CircleOff}
             tone={open ? "success" : "neutral"}
-            label={open ? "Running" : "Not running"}
+            label={open ? "Reporting" : "Not running"}
           />
         </div>
         <p className="min-w-0 break-words text-sm text-muted">
@@ -274,8 +274,7 @@ export function ClientsSection() {
             </p>
             {clients.length === 0 ? (
               <p className="text-sm text-muted">
-                None yet. A session appears once the PiFi plugin runs in it, or after pifi clients
-                bind.
+                None yet. A terminal client appears once PiFi's module runs in it.
               </p>
             ) : (
               <ul
@@ -391,7 +390,7 @@ export function ClientsSection() {
         onConfirm={forget}
       >
         <p className="text-sm">
-          What it mirrors is no longer recorded. The session appears again once its plugin runs.
+          What it mirrors is no longer recorded. It appears again once its module runs.
         </p>
       </ConfirmDialog>
       <ConfirmDialog

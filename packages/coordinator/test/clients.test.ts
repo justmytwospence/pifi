@@ -293,7 +293,7 @@ describe("open once", () => {
     await old.hello(null);
     expect(destination(t)).toMatchObject({ available: false, reason: "Client update required" });
     old.close();
-    await until(() => destination(t)?.reason === "Offline");
+    await until(() => destination(t)?.reason === "Not connected");
     expect((await preview(t, { kind: "project", id: h!.project.id })).status).toBe(409);
 
     const d = await daemon(t, dev.credential, ID, (r) =>
@@ -698,7 +698,7 @@ describe("open once", () => {
     // Revoking the device clears every registration it made.
     await t.admin("POST", `/api/devices/${dev.deviceId}/revoke`);
     await until(() => destination(t)?.available === false);
-    expect(destination(t)?.reason).toBe("Offline");
+    expect(destination(t)?.reason).toBe("Not connected");
   });
 });
 

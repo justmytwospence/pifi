@@ -500,7 +500,7 @@ export function Navigator({
         title={statusTitle(whereName)}
         description={
           where.kind === "client"
-            ? "Terminal filters show only sessions running there now."
+            ? "Terminal filters show only sessions open there now."
             : scope
               ? `No session in ${scope.name} runs on this host.`
               : "No session runs on this host."
@@ -525,7 +525,7 @@ export function Navigator({
         title={statusTitle(null)}
         description={
           prefs.filter === "archived"
-            ? "Sessions you close, and sessions whose branch landed or whose worktree was removed, are kept here."
+            ? "Sessions you archive, and ones PiFi archives, are listed here."
             : "Start a session in one of your projects."
         }
         action={{ label: "New session", onClick: () => onNewSession() }}
@@ -907,7 +907,7 @@ function RunLocationDialog({
       open
       onClose={onClose}
       title="Filter by run location"
-      description="Terminal choices show where sessions are running now."
+      description="Terminal choices show where sessions are open now."
       initialFocus={ref}
       footer={<Button onClick={onClose}>Cancel</Button>}
     >

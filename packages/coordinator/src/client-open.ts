@@ -308,7 +308,7 @@ export class ClientOpenBroker<S extends OpenSocket> {
     if (c && clientOpen(c, this.now()) && this.deviceConnected(c.deviceId)) {
       return { ok: false, reason: "Client update required" };
     }
-    return { ok: false, reason: "Offline" };
+    return { ok: false, reason: "Not connected" };
   }
 
   destinations(): OpenDestination[] {
@@ -338,7 +338,7 @@ export class ClientOpenBroker<S extends OpenSocket> {
     const reg = this.lookup(clientId);
     const conn = this.registered(clientId);
     if (!reg.ok || !conn) {
-      throw new PiFiError("conflict", `${reg.ok ? "Offline" : reg.reason}. ${REFRESH}`);
+      throw new PiFiError("conflict", `${reg.ok ? "Not connected" : reg.reason}. ${REFRESH}`);
     }
     const resolved = resolveOpenTarget(ctx, target);
     if (resolved.sessions.length > OPEN_MAX_SESSIONS) {

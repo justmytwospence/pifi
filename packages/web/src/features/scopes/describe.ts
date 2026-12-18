@@ -1,8 +1,8 @@
 import {
   type Client,
+  clientOpen,
   type GitHubSource,
   type Host,
-  openClients,
   type Project,
   type Scope,
   type SyncedIssue,
@@ -266,17 +266,25 @@ export function describeScope(
   return `Sessions in ${projectNames}${hostNames ? ` on ${hostNames}` : ""}`;
 }
 
-/** Clients mirroring this scope now, as "herdr vo on mac-pro, tmux main on nuc"; null when none. */
+/**
+ * Clients bound to mirror this scope, as "herdr vo on mac-pro, tmux main on nuc (not running)";
+ * one whose module is not reporting is marked. Null when none is bound.
+ */
 export function shownIn(
   v: Scope,
   clients: Client[],
   hosts: Record<string, Pick<Host, "name">> = {},
   now = Date.now(),
 ): string | null {
-  const open = openClients(clients, v.id, now);
-  if (open.length === 0) return null;
-  return open
-    .map((c) => `${c.kind} ${c.name} on ${(c.hostId && hosts[c.hostId]?.name) || c.machine}`)
+  const bound = clients
+    .filter((c) => c.mirror === "scope" && c.scopeId === v.id)
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  if (bound.length === 0) return null;
+  return bound
+    .map(
+      (c) =>
+        `${c.kind} ${c.name} on ${(c.hostId && hosts[c.hostId]?.name) || c.machine}${clientOpen(c, now) ? "" : " (not running)"}`,
+    )
     .join(", ");
 }
 
@@ -310,7 +318,9 @@ export function emptyScopeState(
           : `No sessions in ${v.name}`;
   const source = scopeSourceKind(v);
   let description: string;
-  if (source === "github") {
+  if (opts.filter === "archived") {
+    description = "Sessions you archive, and ones PiFi archives, are listed here.";
+  } else if (source === "github") {
     description = `This scope shows sessions on ${v.name}'s issues and live sessions in its repositories. Issues that are not started are on the Board.`;
   } else if (source === "manual" && v.mode === "pinned") {
     description = `This scope holds only sessions you pin. Pin one from its menu: Pin to ${v.name}.`;
