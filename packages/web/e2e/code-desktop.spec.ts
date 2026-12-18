@@ -155,12 +155,22 @@ test.describe("desktop coding view", () => {
     state,
     api,
   }, info) => {
-    const title = `Header ${uid(info)} ${"A long session title with plenty of words. ".repeat(6)}`;
-    const id = await createSession(api, state, title, "hello");
+    // A session alone in its checkout is named for the project and branch, so the branch is long
+    // (but short enough for Pi's session directory, which is named after the worktree path).
+    const branch = `header-${uid(info)}-${"a-long-branch-name-with-plenty-of-words-".repeat(2)}end`;
+    const opened = await api("POST", "/api/branches/open", {
+      projectId: state.projectId,
+      branch,
+      title: `Header ${branch}`,
+    });
+    const id: string = opened.session.id;
+    await poll("the header branch session", async () => {
+      const session = await api("GET", `/api/sessions/${id}`);
+      return session.workspaceId && session.runtime === "idle";
+    });
     await page.goto(`/code/${id}`);
-    const heading = page.getByRole("heading").filter({ hasText: title.slice(0, 24) });
+    const heading = page.getByRole("heading", { name: `${state.projectName} · ${branch}` });
     await expect(heading).toBeVisible();
-    await expect(heading).toContainText(`${state.projectName} · main`);
     const header = heading.locator("../..");
     await expect(
       header.getByRole("button", { name: "Conversation tree", exact: true }),

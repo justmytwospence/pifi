@@ -58,6 +58,10 @@ async function overscrollLeaks(page: Page): Promise<string[]> {
   });
 }
 
+/** The fixture's long session's name: older than another session in the main checkout. */
+const longSessionName = (state: { projectName: string }) =>
+  `${state.projectName} · main · Long transcript…`;
+
 test.describe("mobile coding view", () => {
   test.beforeEach(async ({ signIn }) => {
     await signIn();
@@ -75,12 +79,14 @@ test.describe("mobile coding view", () => {
     await expect(page.getByTestId("navigator")).toHaveCount(0);
     await expect(page.getByTestId("inspector")).toHaveCount(0);
     await expect(page.getByTestId("transcript")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Long transcript session" })).toBeVisible();
+    // An older session in the main checkout is named for its place and its title's first words.
+    const heading = page.getByRole("heading", { name: longSessionName(state) });
+    await expect(heading).toBeVisible();
     await expect(page.getByRole("link", { name: "Back to sessions" })).toBeVisible();
     await expect(bottomNav(page)).toHaveCount(0);
 
     // Tapping the title shows the session facts.
-    await page.getByRole("heading", { name: "Long transcript session" }).getByRole("button").tap();
+    await heading.getByRole("button").tap();
     const info = page.getByRole("dialog", { name: "Session details" });
     await expect(info).toContainText("Demo project");
     await expect(info).toContainText("Manual session");
@@ -125,11 +131,24 @@ test.describe("mobile coding view", () => {
     state,
     api,
   }, info) => {
+    // A session alone in its checkout is named for the project and branch, so the branch is long.
+    const branch = `mobile-header-${uid(info)}-a-deliberately-long-branch-that-must-truncate`;
     const title = `A deliberately very long mobile session title that must truncate ${uid(info)}`;
-    const id = await createSession(api, state, title, "hello");
+    const opened = await api("POST", "/api/branches/open", {
+      projectId: state.projectId,
+      branch,
+      title,
+    });
+    const id: string = opened.session.id;
+    await poll("the mobile header branch session", async () => {
+      const s = await api("GET", `/api/sessions/${id}`);
+      return s.workspaceId && s.runtime === "idle";
+    });
     const session = await api("GET", `/api/sessions/${id}`);
     await page.goto(`/code/${id}`);
-    const titleButton = page.getByRole("heading", { name: new RegExp(title) }).getByRole("button");
+    const titleButton = page
+      .getByRole("heading", { name: `${state.projectName} · ${branch}` })
+      .getByRole("button");
     await expect(titleButton).toBeVisible();
     const expectSingleLineOverflow = async () => {
       // The touch target is 44 px tall even though its text takes just one line.
@@ -158,7 +177,7 @@ test.describe("mobile coding view", () => {
 
     await page.goto(`/code/${state.sessions.long}`);
     const shortTitle = page
-      .getByRole("heading", { name: "Long transcript session" })
+      .getByRole("heading", { name: longSessionName(state) })
       .getByRole("button");
     await expect(shortTitle).toHaveCSS("white-space", "nowrap");
     await expect(shortTitle).toContainText(`${state.projectName} · main`);
