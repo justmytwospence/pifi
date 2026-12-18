@@ -63,7 +63,7 @@ On each host, the outbox keeps acknowledged events for 24 hours (for diagnostics
 
 A session is **Current** until it is archived. It is archived in three ways:
 
-- **You let it go.** You quit its Pi (`/quit`, Ctrl+D) or start a new session in its pane (`/new`, `/resume`, fork). Closing a tab, window or pane that shows it only detaches ([clients.md](clients.md#views)). A Pi that ends because its terminal went away (SIGHUP/SIGTERM), a reboot, a crash or a host restart is not let go: the session stays Current so you can resume it. Archive in the web app, or `a` in a terminal view's menu, always archives.
+- **You let it go.** You quit its Pi (`/quit`, Ctrl+D), or switch it to another conversation with `/new`, `/resume` or `/fork`: that ends the session (as `replaced`) and starts a new one in the same terminal, started like the one it ends ([terminal-sessions.md](terminal-sessions.md#new-resume-and-fork)). A task's session is the exception: it keeps its id and follows the conversation, and its task keeps it. Closing a tab, window or pane that shows it only detaches ([clients.md](clients.md#views)). A Pi that ends because its terminal went away (SIGHUP/SIGTERM), a reboot, a crash or a host restart is not let go: the session stays Current so you can resume it. Archive in the web app, or `a` in a terminal view's menu, always archives.
 - **Its branch is finished.** Its worktree was removed, or the pull request of its worktree branch merged.
 - **Nobody came back.** The hourly sweep archives an ended top-level session with no activity for 3 days (7 when unread), and an ended subagent likewise, or whose parent is archived.
 
