@@ -158,6 +158,7 @@ Settings. A variable sets the setting over what the file says, and the web app s
 | `settings.sessions.keepUnreadDays` | `PIFI_SESSIONS_KEEP_UNREAD_DAYS` |
 | `settings.sessions.archiveWhenClosed` | `PIFI_SESSIONS_ARCHIVE_WHEN_CLOSED` |
 | `settings.sessions.removeLandedWorktrees` | `PIFI_SESSIONS_REMOVE_LANDED_WORKTREES` |
+| `settings.sessions.sleepIdleAfterMinutes` | `PIFI_SESSIONS_SLEEP_IDLE_AFTER_MINUTES` |
 | `settings.askPifi.enabled` | `PIFI_ASK_PIFI_ENABLED` |
 | `settings.askPifi.host` | `PIFI_ASK_PIFI_HOST` (a host name, or `none`) |
 | `settings.askPifi.profile` | `PIFI_ASK_PIFI_PROFILE` (a profile name, or `none`) |
