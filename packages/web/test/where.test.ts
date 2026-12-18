@@ -166,9 +166,55 @@ describe("where", () => {
         },
         hosts,
       ),
-    ).toEqual(["a terminal on mac-pro", "herdr default on mac-pro"]);
+    ).toEqual(["A terminal on mac-pro", "herdr default on mac-pro"]);
     expect(shownIn({ connectivity: c, viewers: [v("tmux:main@x", "mac")] }, hosts)).toEqual([
       "tmux main on Mac",
+    ]);
+  });
+
+  it("a session viewed in a client is found by that client", () => {
+    const viewer = (clientId: string | null, machine: string | null, auto = false) => ({
+      id: "v",
+      clientId,
+      paneId: null,
+      machine,
+      auto,
+      leader: false,
+      passive: false,
+    });
+    const hosts = { h1: { name: "NUC" }, h2: { name: "mac-pro" } };
+    const viewed = session("viewed", {
+      hostId: "h1",
+      external: null,
+      connectivity: "connected",
+      viewers: [viewer("herdr:default@mac-pro", "mac-pro"), viewer(null, "mac-pro")],
+    });
+    const where = { kind: "client", id: "herdr:default@mac-pro", hostId: "h2" } as const;
+    expect(runLocationOptions(hosts, { viewed }).clients).toEqual([
+      { where, label: "herdr default on mac-pro" },
+    ]);
+    expect(sessionIsWhere(where, viewed)).toBe(true);
+    expect(sessionIsWhere({ kind: "client", id: "herdr:default@mac-pro" }, viewed)).toBe(true);
+    expect(sessionIsWhere({ kind: "client", id: "tmux:main@mac-pro" }, viewed)).toBe(false);
+    expect(sessionIsWhere(where, { ...viewed, runtime: "stopped" })).toBe(false);
+    expect(sessionIsWhere(where, { ...viewed, connectivity: "unreachable" })).toBe(false);
+    expect(sessionWhereToken(viewed, "NUC", true, hosts)).toEqual({
+      kind: "terminal",
+      label: "herdr default on mac-pro",
+    });
+    // A view a person opened names the row before a mirror's.
+    const both = {
+      ...viewed,
+      viewers: [
+        viewer("tmux:mirror@mac-pro", "mac-pro", true),
+        viewer("herdr:a@mac-pro", "mac-pro"),
+      ],
+    };
+    expect(sessionWhereToken(both, "NUC", false, hosts)?.label).toBe("herdr a on mac-pro");
+    // A client a hand-started Pi runs in is listed once, on its host.
+    const ext = session("ext", { hostId: "h2", external: { client: "herdr:default@mac-pro" } });
+    expect(runLocationOptions(hosts, { viewed, ext }).clients).toEqual([
+      { where, label: "herdr default on mac-pro" },
     ]);
   });
 

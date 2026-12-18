@@ -530,7 +530,9 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
         <PropRow compact icon={GitCommitHorizontal} label="Git">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span>
-              {workspace.git.dirty ? `${workspace.git.changedFiles} changed files` : "Clean"}
+              {workspace.git.dirty
+                ? `${workspace.git.changedFiles} changed file${workspace.git.changedFiles === 1 ? "" : "s"}`
+                : "Clean"}
               {workspace.git.ahead > 0 && ` · ${workspace.git.ahead} ahead`}
               {workspace.git.behind > 0 && ` · ${workspace.git.behind} behind`}
             </span>
@@ -586,7 +588,7 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
         </PropRow>
       )}
       {shown.length > 0 && (
-        <PropRow compact icon={SquareTerminal} label="Open in">
+        <PropRow compact icon={SquareTerminal} label="Viewed in">
           {shown.join(", ")}
         </PropRow>
       )}

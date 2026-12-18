@@ -502,10 +502,28 @@ describe("session navigator", () => {
       sessions: {
         live: session("live", { runtime: "running", external: { client: "term:main@mac" } }),
         stopped: session("stopped", { runtime: "stopped", external: { client: "term:old@mac" } }),
+        viewed: session("viewed", {
+          runtime: "idle",
+          viewers: [
+            {
+              id: "v1",
+              clientId: "herdr:main@mac",
+              paneId: null,
+              machine: "mac",
+              auto: true,
+              leader: true,
+              passive: false,
+            },
+          ],
+        }),
       },
       attention: {},
     };
     const hostRows = rows(buildSessionList(data, { ...base, groupBy: "host" }));
+    expect(hostRows.find((row) => row.session.id === "viewed")?.where).toEqual({
+      kind: "terminal",
+      label: "herdr main on mac",
+    });
     expect(hostRows.find((row) => row.session.id === "live")?.where).toEqual({
       kind: "terminal",
       label: "term main on Host hst_1",

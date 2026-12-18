@@ -701,7 +701,7 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
     bucket: e.bucket,
     project: projectLabel(e.projectId, e.project),
     branch: branchFor(e),
-    where: sessionWhereToken(e.session, e.hostName, multiHost),
+    where: sessionWhereToken(e.session, e.hostName, multiHost, input.hosts),
     issue: e.issue ? { number: e.issue.number, url: e.issue.url, title: e.issue.title } : null,
     leaves: e.leaves,
     outside: e.outside,

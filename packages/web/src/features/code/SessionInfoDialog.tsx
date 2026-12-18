@@ -19,6 +19,14 @@ export interface SessionInfoDialogProps {
   onClose: () => void;
 }
 
+/** Where the session came from, in words. */
+export function originLabel(session: Pick<Session, "provenance" | "launch">): string {
+  if (session.launch === "terminal") return "Started in a terminal";
+  if (session.provenance === "created") return "Started in PiFi";
+  if (session.provenance === "imported") return "Imported";
+  return "Subagent";
+}
+
 /** Session ids, Pi session file, tokens, cost and context. */
 export function SessionInfoDialog({ session, hostLabel, open, onClose }: SessionInfoDialogProps) {
   const meter = contextMeter(session);
@@ -31,7 +39,7 @@ export function SessionInfoDialog({ session, hostLabel, open, onClose }: Session
         <InfoRow label="Session file" value={session.nativeHandle?.sessionFile ?? "None yet"} />
         <InfoRow label="Host" value={hostLabel} />
         <InfoRow label="Working directory" value={session.cwd} />
-        <InfoRow label="Origin" value={session.provenance} />
+        <InfoRow label="Origin" value={originLabel(session)} />
         <InfoRow label="Profile" value={session.profileSnapshot.name} />
         <InfoRow label="Created" value={formatTime(session.createdAt)} />
         {stats?.tokens != null && (
