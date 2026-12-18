@@ -45,6 +45,9 @@ export function TerminalView({ session }: { session: Session }) {
     if (termRef.current) termRef.current.options.theme = termTheme;
   }, [termTheme]);
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  // Who else has the terminal open, as last reported: read when this view connects.
+  const viewersRef = useRef(session.viewers);
+  viewersRef.current = session.viewers;
 
   const send = useCallback((msg: object) => {
     const ws = wsRef.current;
@@ -81,6 +84,9 @@ export function TerminalView({ session }: { session: Session }) {
     const dims = fit.proposeDimensions();
     const cols = Math.max(10, dims?.cols ?? 80);
     const rows = Math.max(5, dims?.rows ?? 24);
+    // Nobody else has it open: this browser takes the size once it is attached, as if it had
+    // pressed "Fit to this screen". Unknown viewers (older hosts) leave the size alone.
+    let fitOnAttach = Array.isArray(viewersRef.current) && viewersRef.current.length === 0;
     const ws = new WebSocket(terminalSocketUrl(location, session.id, cols, rows));
     wsRef.current = ws;
 
@@ -121,6 +127,15 @@ export function TerminalView({ session }: { session: Session }) {
       if (msg.t === "out" && msg.d) term.write(fromBase64(msg.d));
       else if (msg.t === "size" && msg.cols && msg.rows) {
         applySize({ cols: msg.cols, rows: msg.rows, owner: msg.owner === true });
+        if (fitOnAttach) {
+          fitOnAttach = false;
+          if (msg.owner !== true) {
+            term.options.fontSize = 13;
+            fit.fit();
+            send({ t: "claim" });
+            send({ t: "resize", cols: term.cols, rows: term.rows });
+          }
+        }
       } else if (msg.t === "closed") setClosed(msg.reason ?? "closed");
     };
     ws.onclose = () => setClosed((c) => c ?? "connection lost");
