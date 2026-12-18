@@ -62,7 +62,8 @@ export class TmuxDriver implements ClientDriver {
         "-t",
         `${t}:`,
         "-n",
-        req.title,
+        // tmux expands formats (`#S`, `#{...}`) in names; `##` is a literal `#`.
+        req.title.replaceAll("#", "##"),
         ...(cwd ? ["-c", cwd] : []),
         "-P",
         "-F",
@@ -85,7 +86,7 @@ export class TmuxDriver implements ClientDriver {
     const [panes, name] = out.replace(/\n$/, "").split("\t");
     // Only a window the view has to itself: a split of yours keeps its name.
     if (panes !== "1" || name === title) return;
-    await this.run(["rename-window", "-t", paneId, title]);
+    await this.run(["rename-window", "-t", paneId, title.replaceAll("#", "##")]);
   }
 
   async notify(text: string): Promise<void> {

@@ -126,4 +126,18 @@ describe("views", () => {
     expect(viewProcessMatches({ pid: 42, sessionId: "ses_42", args: null }, p)).toBe(false);
     expect(viewProcessMatches({ pid: 41, sessionId: "ses_41", args: "sleep 100" }, p)).toBe(true);
   });
+
+  it("a substring of the command line is not a match", () => {
+    const p = probe({
+      50: "node /pifi.js tui -- ses_500",
+      51: "vim /tmp/notes-ses_51.txt",
+      52: "node /pifi.js tui -- ses_52",
+      53: "sh -c pifi tui s",
+    });
+    expect(viewProcessMatches({ pid: 50, sessionId: "ses_50", args: null }, p)).toBe(false);
+    expect(viewProcessMatches({ pid: 51, sessionId: "ses_51", args: null }, p)).toBe(false);
+    expect(viewProcessMatches({ pid: 52, sessionId: "ses_52", args: null }, p)).toBe(true);
+    // An id that is not one cannot be matched by its command line.
+    expect(viewProcessMatches({ pid: 53, sessionId: "pifi tui", args: null }, p)).toBe(false);
+  });
 });

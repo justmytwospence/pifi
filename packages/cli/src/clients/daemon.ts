@@ -230,13 +230,15 @@ export class ClientDaemon {
     const w = s.workspaceId ? st.workspaces.find((x) => x.id === s.workspaceId) : undefined;
     return {
       // A view names its client: the environment it starts in may look like another one's.
+      // Options before `--`, the id after it: an id is never read as an option.
       argv: [
         ...this.deps.launcher,
         "tui",
-        s.id,
         ...(auto ? ["--auto"] : []),
         "--client",
         this.deps.clientId,
+        "--",
+        s.id,
       ],
       title: viewTitle(s),
       cwd: here ? (w?.path ?? s.cwd) : null,

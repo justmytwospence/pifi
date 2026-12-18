@@ -44,6 +44,7 @@ import {
   type Profile,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
+  SAFE_ID,
   SESSION_SPAWN_FEATURE,
   Session,
   StreamDelta,
@@ -1336,6 +1337,9 @@ export class HostHub {
     const id = partial.id ?? ev.sessionId;
     if (!id) throw new PiFiError("invalid_request", "session.updated without id");
     const existing = this.ownedSession(hostId, id);
+    // Ids end up in command lines and file names: a new one must be safe there.
+    if (!existing && !SAFE_ID.test(id))
+      throw new PiFiError("invalid_request", "session.updated with an unsafe session id");
     const host = this.store.hosts.get(hostId);
     const connectivity = host?.connectivity ?? "connected";
     let next: Session;

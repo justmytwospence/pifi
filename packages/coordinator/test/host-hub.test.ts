@@ -340,6 +340,19 @@ describe("host link", () => {
     });
   });
 
+  it("refuses a new session with an unsafe id", async () => {
+    t = await startCoordinator();
+    const creds = await enrollHost(t);
+    const h = await connect(t, creds);
+    for (const id of ["-n danger", "ses_1; rm -rf ~", "a".repeat(65), "ses\nx"]) {
+      await h.event("session.updated", hostSession(id));
+      expect(t.c.store.sessions.get(id), id).toBeUndefined();
+    }
+    // The host is still heard, and a safe id is accepted.
+    await h.event("session.updated", hostSession("ses_ok-1"));
+    expect(t.c.store.sessions.get("ses_ok-1")).toBeDefined();
+  });
+
   it("checks negotiation and session ownership before invoking the injected agent handler", async () => {
     t = await startCoordinator();
     const creds = await enrollHost(t);

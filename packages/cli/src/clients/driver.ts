@@ -1,3 +1,4 @@
+import { CliError } from "../config.js";
 import type { Env } from "../paths.js";
 
 /*
@@ -93,8 +94,14 @@ export interface DriverModule {
   pairHint?(session: string): string[];
 }
 
-/** A shell command line running `argv`: each argument single-quoted unless it is plain. */
+/**
+ * A shell command line running `argv`: each argument single-quoted unless it is plain. Refuses
+ * control characters, which no quoting keeps from the terminal or the multiplexer.
+ */
 export function shellCommand(argv: string[]): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are refused here.
+  if (argv.some((a) => /[\x00-\x1f\x7f]/.test(a)))
+    throw new CliError("Refusing a command with control characters");
   return argv
     .map((a) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`))
     .join(" ");

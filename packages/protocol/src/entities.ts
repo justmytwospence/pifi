@@ -23,6 +23,13 @@ import { UINodeSchema } from "./ui.js";
 const Iso = z.string();
 const Id = z.string();
 
+/**
+ * A session id PiFi will put in a command line or a file name: letters, digits, `_` and `-`
+ * (PiFi's own ids are `ses_` and a ULID; older rows may differ). The host chooses session ids, so
+ * the coordinator refuses new ones that do not match, and the CLI never uses one that does not.
+ */
+export const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 export const Connectivity = z.enum(["connected", "reconnecting", "unreachable"]);
 export type Connectivity = z.infer<typeof Connectivity>;
 

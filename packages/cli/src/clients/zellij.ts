@@ -83,8 +83,8 @@ export class ZellijDriver implements ClientDriver {
     const cwd = req.cwd && existsSync(req.cwd) ? req.cwd : null;
     await this.action([
       "new-tab",
-      "--name",
-      req.title,
+      // One argument, so a title can never be read as an option.
+      `--name=${req.title}`,
       ...(cwd ? ["--cwd", cwd] : []),
       "--no-focus",
       // A view that ends (detached, closed by the daemon) takes its tab with it.

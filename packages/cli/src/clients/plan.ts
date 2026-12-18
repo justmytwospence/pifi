@@ -35,9 +35,19 @@ export interface Plan {
   shows: string[];
 }
 
-/** A view's tab or window title: the session's, marked when another session started it. */
+/**
+ * A view's tab or window title: the session's, marked when another session started it. Every
+ * driver gets it for opens and renames, so it is made safe once here: no control characters, one
+ * space for any run of whitespace, no leading `-` or space (never read as an option), short.
+ */
 export function viewTitle(s: Session): string {
-  const t = `${startedMark(s)}${s.title}`;
+  const clean = s.title
+    .replace(/\s+/g, " ")
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are removed here.
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, "")
+    .replace(/^[-\s]+/, "")
+    .trimEnd();
+  const t = `${startedMark(s)}${clean || "session"}`;
   return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1)}…` : t;
 }
 

@@ -53,6 +53,23 @@ describe("tmux driver", () => {
       ],
       ["set-option", "-w", "-t", "@7", "automatic-rename", "off"],
     ]);
+    // Formats in a title stay text.
+    await d.open({
+      argv: ["pifi", "tui", "--", "ses_1"],
+      title: "#(touch /tmp/x) #S",
+      cwd: null,
+      group: { key: "k", label: "k", checkoutPath: null },
+    });
+    expect(t.calls.at(-2)?.[5]).toBe("##(touch /tmp/x) ##S");
+    // A command with control characters is refused: no quoting keeps them from tmux.
+    await expect(
+      d.open({
+        argv: ["pifi", "tui", "--", "ses\n1"],
+        title: "x",
+        cwd: null,
+        group: { key: "k", label: "k", checkoutPath: null },
+      }),
+    ).rejects.toThrow("Refusing a command with control characters");
     // A cwd that is not on this machine is left to tmux.
     await d.open({
       argv: ["pifi", "tui", "ses 2"],
@@ -103,6 +120,9 @@ describe("tmux driver", () => {
     const one = fakeTmux({ "#{window_panes}": "1\told\n" });
     await new TmuxDriver("work", one.run).rename("%5", "New");
     expect(one.calls.at(-1)).toEqual(["rename-window", "-t", "%5", "New"]);
+    // tmux expands formats in names: a `#` is doubled.
+    await new TmuxDriver("work", one.run).rename("%5", "fix #S and #{pane_id}");
+    expect(one.calls.at(-1)).toEqual(["rename-window", "-t", "%5", "fix ##S and ##{pane_id}"]);
     const split = fakeTmux({ "#{window_panes}": "2\told\n" });
     await new TmuxDriver("work", split.run).rename("%5", "New");
     expect(split.calls.map((c) => c[0])).toEqual(["display-message"]);

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, uptime } from "node:os";
 import { join } from "node:path";
+import { SAFE_ID } from "@pifi/protocol";
 import type { Env } from "../paths.js";
 
 /*
@@ -88,9 +89,13 @@ export function viewsDir(env: Env = process.env, home = homedir()): string {
   return join(xdg || join(home, ".local", "state"), "pifi-views");
 }
 
-/** Whether `args` (a process's command line) is still `view`'s: it names the session, or is the same. */
+/**
+ * Whether `args` (a process's command line) is still `view`'s: it names the session as a whole
+ * word (`ses_1` is not in `ses_12`), or is exactly the command line it registered with.
+ */
 function argsMatch(view: Pick<View, "sessionId" | "args">, args: string): boolean {
-  return args.includes(view.sessionId) || (view.args !== null && args === view.args);
+  if (view.args !== null && args === view.args) return true;
+  return SAFE_ID.test(view.sessionId) && args.split(/\s+/).includes(view.sessionId);
 }
 
 /**
@@ -121,7 +126,7 @@ export function registerView(
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const target = join(dir, `${pid}.json`);
     // A command line that does not name the session (the picker, `pifi run`) is recorded instead.
-    const named = pid === process.pid && process.argv.some((a) => a.includes(v.sessionId));
+    const named = pid === process.pid && process.argv.includes(v.sessionId);
     const args = named ? null : (probe.args([pid])?.get(pid) ?? null);
     const view: View = { pid, ...v, startedAt: probe.now(), args };
     const tmp = join(dir, `.${pid}.json.tmp`);

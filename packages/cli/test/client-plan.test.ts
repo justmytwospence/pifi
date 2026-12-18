@@ -1,6 +1,6 @@
 import type { Session } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
-import { type PlanInput, planViews } from "../src/clients/plan.js";
+import { type PlanInput, planViews, viewTitle } from "../src/clients/plan.js";
 import type { View } from "../src/clients/views.js";
 import { session } from "./herdr-fixtures.js";
 
@@ -167,5 +167,20 @@ describe("planViews", () => {
     );
     expect(plan.rename[0]!.title).toBe("↳ A very long session title that goes o…");
     expect(plan.undismiss).toEqual(["ses_1"]);
+  });
+
+  it("titles lose control characters and leading dashes", () => {
+    const t = (title: string, over: Partial<Session> = {}) =>
+      viewTitle(session("ses_1", { title, ...over }));
+    expect(t("-n danger")).toBe("n danger");
+    expect(t(" -- -x")).toBe("x");
+    expect(t("\x1b]0;pwned\x07ok\x1b[2J")).toBe("]0;pwnedok[2J");
+    expect(t("a\n\tb\r\nc  d")).toBe("a b c d");
+    expect(t("\x9b31mred")).toBe("31mred");
+    expect(t("--\x00\x7f")).toBe("session");
+    expect(t("")).toBe("session");
+    expect(t("x".repeat(100))).toHaveLength(40);
+    // The mark of a started session stays in front.
+    expect(t("-n x", { startedBy: { kind: "session", sessionId: "ses_0" } })).toBe("↳ n x");
   });
 });

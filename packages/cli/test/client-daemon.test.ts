@@ -116,7 +116,7 @@ describe("ClientDaemon", () => {
     await x.daemon.reconcile();
     expect(x.driver.opened).toEqual([
       {
-        argv: ["sh", "/state/pifi-herdr", "tui", "ses_1", "--auto", "--client", CID],
+        argv: ["sh", "/state/pifi-herdr", "tui", "--auto", "--client", CID, "--", "ses_1"],
         title: "Title ses_1",
         cwd: "/repo",
         group: {
@@ -151,7 +151,7 @@ describe("ClientDaemon", () => {
     expect(x.driver.opened).toEqual([]);
     x.driver.failWith = null;
     await x.daemon.reconcile();
-    expect(x.driver.opened.map((r) => r.argv[3])).toEqual(["ses_1", "ses_2"]);
+    expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_1", "ses_2"]);
   });
 
   it("closes only views it opened, and a view you closed stays closed until new activity", async () => {
@@ -175,7 +175,7 @@ describe("ClientDaemon", () => {
     // New activity brings it back.
     x.st.sessions[0] = { ...x.st.sessions[0]!, lastActivityAt: "2026-11-02T01:00:00Z" };
     await x.daemon.reconcile();
-    expect(x.driver.opened.map((r) => r.argv[3])).toEqual(["ses_1"]);
+    expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_1"]);
   });
 
   it("stops opening a session whose opens never register a view, until it changes", async () => {
@@ -220,7 +220,7 @@ describe("ClientDaemon", () => {
     x.views.splice(0);
     await x.daemon.reconcile();
     expect(x.logs.some((l) => l.includes("was closed here"))).toBe(false);
-    expect(x.driver.opened.map((r) => r.argv[3])).toEqual(["ses_1"]);
+    expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_1"]);
     // Answering, a view you close dismisses its session.
     alive = true;
     x.addView("ses_1", { auto: false });
@@ -301,7 +301,7 @@ describe("ClientDaemon", () => {
     expect(x.driver.opened).toEqual([]);
     x.addView("ses_1", { auto: false });
     await x.daemon.reconcile();
-    expect(x.driver.opened.map((r) => [r.argv[3], r.title])).toEqual([
+    expect(x.driver.opened.map((r) => [r.argv.at(-1), r.title])).toEqual([
       ["ses_2", "↳ Title ses_2"],
       ["ses_3", "↳ Title ses_3"],
     ]);
@@ -318,7 +318,7 @@ describe("ClientDaemon", () => {
     ]);
     x.bound.value = "off";
     await x.daemon.reconcile();
-    expect(x.driver.opened.map((r) => r.argv[3])).toEqual(["ses_kid"]);
+    expect(x.driver.opened.map((r) => r.argv.at(-1))).toEqual(["ses_kid"]);
     // Mirroring nothing, a view opened earlier for another session stays.
     const other = x.addView("ses_other");
     await x.daemon.reconcile();
@@ -370,8 +370,8 @@ describe("ClientDaemon", () => {
       },
     ]);
     expect(x.driver.opened.map((r) => [r.argv, r.auto])).toEqual([
-      [["sh", "/state/pifi-herdr", "tui", "ses_2", "--client", CID], false],
-      [["sh", "/state/pifi-herdr", "tui", "ses_3", "--client", CID], false],
+      [["sh", "/state/pifi-herdr", "tui", "--client", CID, "--", "ses_2"], false],
+      [["sh", "/state/pifi-herdr", "tui", "--client", CID, "--", "ses_3"], false],
     ]);
     // A repeat finds it opening or open.
     const again = await x.daemon.openOnce("preview", ["ses_2", "ses_3"], signal, deadline);
@@ -385,7 +385,7 @@ describe("ClientDaemon", () => {
     x.driver.open = async (req) => {
       if (n++ === 0) throw new Error("x".repeat(300));
       x.driver.opened.push(req);
-      x.addView(req.argv[3]!, { auto: false });
+      x.addView(req.argv.at(-1)!, { auto: false });
     };
     const rows = await x.daemon.openOnce("open", ["ses_1", "ses_2"], signal, Date.now() + 60_000);
     expect(rows[0]).toEqual({ sessionId: "ses_1", status: "failed", reason: "x".repeat(120) });
