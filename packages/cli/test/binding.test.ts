@@ -419,7 +419,9 @@ describe("daemonEnv", () => {
     });
     const env = daemonEnv(ctx, {}, null);
     expect(env).toMatchObject({ PIFI_URL: "https://c", PIFI_TOKEN: "devcred" });
-    expect(env).not.toHaveProperty("HOME");
+    // The test context's HOME, not this process's.
+    expect(env.HOME).toBe(ctx.env.HOME);
+    expect(env.HOME).not.toBe(process.env.HOME);
     expect(env).not.toHaveProperty("PIFI_LAUNCHER");
   });
 

@@ -51,7 +51,14 @@ export function testCtx(
   return {
     out: (l) => lines.push(l),
     err: (l) => errors.push(l),
-    env,
+    // Never this machine's real state: its view registry, client daemons and host agent runtime
+    // directory (which macOS keeps under the real home whatever HOME says, hence PIFI_STATE_DIR).
+    env: {
+      HOME: dir,
+      XDG_STATE_HOME: join(dir, "state"),
+      PIFI_STATE_DIR: join(dir, "pifi-state"),
+      ...env,
+    },
     fetch: fetchImpl,
     paths: { clientConfig: join(dir, "client.json"), dataDir: join(dir, "data") },
     lines,
