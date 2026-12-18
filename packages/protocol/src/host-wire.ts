@@ -72,6 +72,12 @@ export const WORKSPACE_REBASE_FEATURE = "workspace.rebase.v1";
  * without it would check the branch out, so the coordinator never sends the option to one.
  */
 export const WORKSPACE_NEW_BRANCH_FEATURE = "workspace.newBranch.v1";
+/**
+ * Host feature: the host answers `session.sleep`, which stops an idle session only after checking
+ * on the host that nothing would be lost (draft, dialog, queue, background work, terminal viewer).
+ * The coordinator never sleeps sessions on a host without it.
+ */
+export const SESSION_SLEEP_FEATURE = "session.sleep.v1";
 /** A narrower diff: only uncommitted work, or one commit (full SHA) against its first parent. */
 export const DiffRev = z.string().regex(/^(uncommitted|[0-9a-f]{40})$/);
 export type DiffRev = z.infer<typeof DiffRev>;
@@ -127,7 +133,14 @@ export const HostCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("session.abort"), sessionId: z.string(), clearQueue: z.boolean() }),
   /** `queueClear.v1`: empty Pi's queue without aborting; the receipt's result has the messages. */
   z.object({ type: z.literal("session.clearQueue"), sessionId: z.string() }),
-  z.object({ type: z.literal("session.stop"), sessionId: z.string() }),
+  z.object({
+    type: z.literal("session.stop"),
+    sessionId: z.string(),
+    /** Delete the record of how a terminal-started session was launched (archive). */
+    forgetLaunch: z.boolean().optional(),
+  }),
+  /** `session.sleep.v1`: stop an idle session if nothing would be lost; see `SessionSleepResult`. */
+  z.object({ type: z.literal("session.sleep"), sessionId: z.string() }),
   z.object({
     type: z.literal("session.answer"),
     sessionId: z.string(),
@@ -679,6 +692,9 @@ export const SnapshotResult = z.object({
 export type SnapshotResult = z.infer<typeof SnapshotResult>;
 
 export const ChecksResult = z.object({ results: z.array(CheckResult) });
+/** `session.sleep` result: whether the session was stopped, and why not. */
+export const SessionSleepResult = z.object({ slept: z.boolean(), reason: z.string().optional() });
+export type SessionSleepResult = z.infer<typeof SessionSleepResult>;
 /** Per pair: the conflicting files ([] merges cleanly), or null when it could not be predicted. */
 export const ConflictsResult = z.object({
   results: z.array(

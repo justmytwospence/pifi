@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { open, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
@@ -22,6 +31,7 @@ import {
   entriesToMessages,
   forkSessionTo,
   type HolderSweep,
+  type LaunchSpec,
   listImportable,
   loadPiSessionManager,
   ManagedSession,
@@ -34,15 +44,19 @@ import {
   type PiUiRequest,
   readNativeTranscript,
   readSessionNameSync,
+  readSpec,
   redirectPath,
   resolveInstalledPiResources,
   type SettledInfo,
   sessionMarkerPath,
   socketDirs,
+  specPath,
   supportsPolicies,
   sweepHolders,
   treeRows,
   type UiResolved,
+  wakeArgs,
+  writeSpec,
 } from "@pifi/pi-runtime";
 import {
   type ActionOutcome,
@@ -75,6 +89,7 @@ import {
   type PromptCacheInfo,
   type ProviderSignIn,
   type RuntimeState,
+  SAFE_ID,
   type Session,
   type SessionAdaptersResult,
   type SessionEnd,
@@ -325,7 +340,15 @@ export interface SupervisorOptions {
   overseerDir?: string;
   /** Where transcript images are kept. */
   media?: MediaSink;
+  /**
+   * Where the launch specs of sessions started with `pifi run` are kept (`<state dir>/launch`),
+   * so they wake and restart as they were launched. Without it they start as ordinary sessions.
+   */
+  launchDir?: string;
 }
+
+/** A launch spec nothing used (adopted, woken or restarted) for this long is deleted. */
+const LAUNCH_SPEC_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface Live {
   rec: HostSessionRecord;
@@ -377,6 +400,8 @@ interface Live {
   launchPromptPending: boolean;
   /** Who has the terminal open (memory only), as the holder last reported. */
   viewers?: NonNullable<Session["viewers"]>;
+  /** `sleep()` is stopping Pi: the stop ends the session as `slept`, not `stopped`. */
+  sleeping?: boolean;
   offeredStatusSlots: Set<string>;
   startReady: Promise<void>;
   started: boolean;
@@ -416,6 +441,41 @@ export function backgroundHolds(value: unknown): number {
   const { background, waiting } = value as { background?: unknown; waiting?: unknown };
   const n = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
   return n(background) + n(waiting);
+}
+
+/**
+ * What a session started with `pifi run` is started again with: the directory, environment, Pi
+ * and configuration flags it was launched with (`wakeArgs`; PiFi selects the session), as a Pi
+ * started from a terminal. The environment is the launch's alone, not the host agent's: every
+ * other variable is removed. Its extensions are its own, so the host's extra ones are not added.
+ */
+function launchedStart(
+  spec: LaunchSpec,
+  workspacePath: string,
+): {
+  cwd: string;
+  env: Record<string, string | undefined>;
+  piBin: string;
+  extraArgs: string[];
+  extensions: string[];
+  launch: "terminal";
+} {
+  const env: Record<string, string | undefined> = {};
+  for (const name of Object.keys(process.env)) env[name] = undefined;
+  Object.assign(env, spec.env, { PIFI_POLICY_REQUIRED: "0" });
+  return {
+    // A directory that is gone since: the session's own, so it still starts.
+    cwd: existsSync(spec.cwd) ? spec.cwd : workspacePath,
+    env,
+    piBin: spec.piBin,
+    extraArgs: wakeArgs(spec.argv),
+    extensions: [],
+    launch: "terminal",
+  };
+}
+
+function refuse(reason: string): { slept: false; reason: string } {
+  return { slept: false, reason };
 }
 
 function realpathOr(p: string): string {
@@ -680,7 +740,93 @@ export class SessionSupervisor {
     const dirs = socketDirs(this.opts.runtimeDir ?? join(tmpdir(), "pifi"));
     // Holders `pifi run` started have no record until they are adopted: keep each whose Pi is up.
     for (const path of launchedHolders(dirs)) keep.add(path);
-    return sweepHolders({ dirs, keep });
+    const swept = await sweepHolders({ dirs, keep });
+    swept.filesDeleted += this.sweepLaunchSpecs();
+    return swept;
+  }
+
+  // ---- launch specs of sessions started with `pifi run` ----
+
+  /** Where a session's launch spec is kept, or null without a launch directory (or a safe id). */
+  private launchFile(sessionId: string): string | null {
+    const dir = this.opts.launchDir;
+    return dir && SAFE_ID.test(sessionId) ? join(dir, `${sessionId}.json`) : null;
+  }
+
+  /**
+   * Keep how the holder at `socketPath` was launched (the spec `pifi run` wrote beside it) for
+   * this session, so it wakes and restarts the same way. A holder without one (an older `pifi
+   * run`) leaves no stale spec behind: the session then starts again as an ordinary one.
+   */
+  private keepLaunch(sessionId: string, socketPath: string): void {
+    const file = this.launchFile(sessionId);
+    if (!file) return;
+    try {
+      const spec = readSpec(specPath(socketPath));
+      if (!spec) {
+        rmSync(file, { force: true });
+        return;
+      }
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+      writeSpec(file, spec);
+    } catch (err) {
+      this.opts.log.warn(
+        { sessionId, err: errorMessage(err) },
+        "could not keep how a terminal session was launched",
+      );
+    }
+  }
+
+  /** The launch spec kept for this session, marked as used; null when there is none. */
+  private useLaunch(sessionId: string): LaunchSpec | null {
+    const file = this.launchFile(sessionId);
+    if (!file) return null;
+    const spec = readSpec(file);
+    if (!spec) return null;
+    try {
+      const now = new Date();
+      utimesSync(file, now, now);
+    } catch {
+      // the sweep may delete it a little early
+    }
+    return spec;
+  }
+
+  /** Delete a session's launch spec: it ended for good (quit, replaced) or was archived. */
+  private forgetLaunch(sessionId: string): void {
+    const file = this.launchFile(sessionId);
+    if (!file) return;
+    try {
+      rmSync(file, { force: true });
+    } catch (err) {
+      this.opts.log.debug({ sessionId, err: errorMessage(err) }, "could not delete a launch spec");
+    }
+  }
+
+  /** Delete launch specs unused for 30 days (a live session's is in use). Returns how many. */
+  private sweepLaunchSpecs(now = Date.now()): number {
+    const dir = this.opts.launchDir;
+    if (!dir) return 0;
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return 0;
+    }
+    let deleted = 0;
+    for (const name of names) {
+      const id = name.endsWith(".json") ? name.slice(0, -5) : null;
+      if (!id || this.live.has(id)) continue;
+      const file = join(dir, name);
+      try {
+        if (now - statSync(file).mtimeMs <= LAUNCH_SPEC_MAX_AGE_MS) continue;
+        rmSync(file, { force: true });
+        deleted++;
+      } catch {
+        // best effort
+      }
+    }
+    return deleted;
   }
 
   /**
@@ -1599,6 +1745,7 @@ export class SessionSupervisor {
     if (result === "reattached") {
       // Only a Pi that is attached is known to be the one the terminal started.
       rec.launch = "terminal";
+      this.keepLaunch(rec.id, socketPath);
       this.db.tx(() => this.saveAndEmit(rec));
       return "adopted";
     }
@@ -1818,6 +1965,16 @@ export class SessionSupervisor {
     const prev = this.getRecord(p.sessionId);
     const policyRequired = p.policyRequired === true || prev?.policyRequired === true;
     if (policyRequired) this.assertPolicySupport();
+    // Started with `pifi run`: it wakes and restarts as it was launched (its arguments, directory,
+    // environment and Pi), still from a terminal. Not when it must run with policies, which a Pi
+    // started from a terminal does not install: then it starts as an ordinary session.
+    const launch =
+      prev?.launch === "terminal" &&
+      !policyRequired &&
+      p.role !== "overseer" &&
+      this.opts.terminalSessions === true
+        ? this.useLaunch(p.sessionId)
+        : null;
     const nativeHandle = p.nativeHandle ?? prev?.nativeHandle ?? null;
     if (nativeHandle) {
       const file = realpathOr(nativeHandle.sessionFile);
@@ -1887,6 +2044,7 @@ export class SessionSupervisor {
       lastAssistantText: prev?.lastAssistantText ?? null,
       lastActivityAt: now,
       createdAt: prev?.createdAt ?? now,
+      ...(launch ? { launch: "terminal" as const } : {}),
     };
     this.records.set(rec.id, rec);
     const l = this.newLive(rec);
@@ -1923,6 +2081,7 @@ export class SessionSupervisor {
             ],
           }
         : {}),
+      ...(launch ? launchedStart(launch, p.workspacePath) : {}),
       runtimeDir: this.opts.runtimeDir,
       nextOrder,
       // The Desk has no terminal to show: it always runs headless.
@@ -1956,6 +2115,14 @@ export class SessionSupervisor {
         "session started",
       );
       this.setHolder(rec, ms.terminalSocket ?? null);
+      // As beside a holder `pifi run` started: a `/new` in it makes a session that wakes the same way.
+      if (launch && ms.terminalSocket) {
+        try {
+          writeSpec(specPath(ms.terminalSocket), launch);
+        } catch {
+          // that next session starts again as an ordinary one
+        }
+      }
       rec.place = null;
       this.db.tx(() => this.saveAndEmit(rec));
     } catch (err) {
@@ -2131,8 +2298,15 @@ export class SessionSupervisor {
     return { cleared };
   }
 
-  /** Graceful stop; the runtime becomes `stopped`. A session that is not live is a no-op. */
-  async stop(sessionId: string): Promise<{ runtime: RuntimeState }> {
+  /**
+   * Graceful stop; the runtime becomes `stopped`. A session that is not live is a no-op.
+   * `forgetLaunch` (archive) also deletes how a terminal-started session was launched.
+   */
+  async stop(
+    sessionId: string,
+    opts: { forgetLaunch?: boolean } = {},
+  ): Promise<{ runtime: RuntimeState }> {
+    if (opts.forgetLaunch) this.forgetLaunch(sessionId);
     // A start still waiting for Pi is interrupted, not waited for.
     const pending = this.starts.get(sessionId);
     if (pending) {
@@ -2158,6 +2332,65 @@ export class SessionSupervisor {
     }
     await l.ms.stop();
     return { runtime: l.rec.runtime };
+  }
+
+  /**
+   * Put an idle session to sleep: stop its Pi, ending it as `slept` (not archived; a prompt, a
+   * message or a view wakes it), but only when nothing would be lost or interrupted. Refuses,
+   * with the reason, unless it is a live PiFi-held session with a session file to resume from,
+   * that is idle, waits on nothing in its terminal, has no queued work and no background work a
+   * plugin holds, is open in no terminal a person opened (a mirror's own views do not count), runs
+   * a current connector, and has an empty draft and no dialog. The coordinator decides when to
+   * ask; this decides whether it is safe.
+   */
+  async sleep(sessionId: string): Promise<{ slept: boolean; reason?: string }> {
+    const l = this.live.get(sessionId);
+    const ms = l?.ms;
+    if (!l || !ms || this.starts.has(sessionId) || !ms.isAlive) return refuse("not running");
+    const blocked = (): string | null => {
+      if (this.live.get(sessionId) !== l || l.ms !== ms || !ms.isAlive) return "not running";
+      const { rec } = l;
+      if (!LIVE_RUNTIMES.includes(rec.runtime)) return "not running";
+      if (rec.external) return "not held by PiFi";
+      // Pi writes its session file with the first reply: without one there is nothing to wake.
+      if (!rec.nativeHandle || !existsSync(rec.nativeHandle.sessionFile))
+        return "nothing to resume";
+      if (rec.runtime !== "idle") return "busy";
+      if (l.nativeDialogOpen || l.terminalPrompt !== null || rec.terminalWait)
+        return "waiting in the terminal";
+      if (rec.queue.steering.length > 0 || rec.queue.followUp.length > 0) return "queued work";
+      if (backgroundHolds(l.pluginState.get(HOLDS_KEY)) > 0) return "background work";
+      if ((l.viewers ?? []).some((v) => v.auto !== true)) return "open in a terminal";
+      if (ms.connectorStale) return "connector out of date";
+      return null;
+    };
+    const before = blocked();
+    if (before) return refuse(before);
+    // Only the bridge sees the editor: a draft typed in the terminal and not sent stays awake.
+    let snapshot: { hasEditorDraft: boolean; pendingDialogs: number };
+    try {
+      snapshot = await ms.resources();
+    } catch {
+      return refuse("unsent draft");
+    }
+    if (snapshot.hasEditorDraft || snapshot.pendingDialogs > 0) return refuse("unsent draft");
+    // Anything may have changed while the bridge answered.
+    const after = blocked();
+    if (after) return refuse(after);
+    l.sleeping = true;
+    try {
+      await ms.stop();
+    } catch (err) {
+      l.sleeping = false;
+      throw err;
+    }
+    if (this.live.get(sessionId) === l && ms.isAlive) {
+      // Pi did not stop: whatever ends it later is not this sleep.
+      l.sleeping = false;
+      return refuse("not stopped");
+    }
+    this.opts.log.info({ sessionId }, "session slept");
+    return { slept: true };
   }
 
   async rename(sessionId: string, title: string) {
@@ -3042,7 +3275,11 @@ export class SessionSupervisor {
       this.invalidateUsage(l);
       rec.runtime = runtime;
       rec.runtimeDetail = detail;
-      rec.endedBy = LIVE_RUNTIMES.includes(runtime) ? null : (endedBy ?? null);
+      const ended = LIVE_RUNTIMES.includes(runtime) ? null : (endedBy ?? null);
+      // The stop `sleep()` asked for: the session sleeps, it did not end.
+      rec.endedBy = ended === "stopped" && l.sleeping === true ? "slept" : ended;
+      // Let go for good: nothing wakes or restarts it as it was launched any more.
+      if (ended === "quit" || ended === "replaced") this.forgetLaunch(rec.id);
       if (runtime !== "running" && runtime !== "waiting_input") {
         rec.queue = runtime === "idle" ? rec.queue : { steering: [], followUp: [] };
       }
@@ -3227,6 +3464,7 @@ export class SessionSupervisor {
       this.expirePending(rec.id, PI_EXITED_SUMMARY, true);
       this.saveAndEmit(rec);
     });
+    this.forgetLaunch(rec.id);
     this.opts.log.info({ sessionId: rec.id }, "Pi started with pifi run switched sessions");
     void l.chain.finally(() => this.teardown(l));
   }

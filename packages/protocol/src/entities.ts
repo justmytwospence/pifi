@@ -431,6 +431,8 @@ export const SessionEnd = z.enum([
   "stopped",
   "crashed",
   "lost",
+  /** PiFi stopped an idle session to free its process (`session.sleep`); a message or a view wakes it. */
+  "slept",
 ]);
 export type SessionEnd = z.infer<typeof SessionEnd>;
 /** Ends that mean the user let the session go. */

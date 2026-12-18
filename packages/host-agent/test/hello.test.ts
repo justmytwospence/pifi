@@ -1,6 +1,6 @@
 // @module-tag slow
 import { join } from "node:path";
-import { WORKSPACE_LANDED_FEATURE } from "@pifi/protocol";
+import { SESSION_SLEEP_FEATURE, WORKSPACE_LANDED_FEATURE } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { HOST_FEATURES } from "../src/link.js";
 import { silentLogger } from "../src/logger.js";
@@ -43,6 +43,9 @@ describe("host hello", () => {
     const { features } = await hello();
     // Without it the coordinator never removes a landed worktree on this host.
     expect(features).toContain(WORKSPACE_LANDED_FEATURE);
+    // Without it the coordinator never puts an idle session to sleep on this host.
+    expect(features).toContain(SESSION_SLEEP_FEATURE);
+    expect(HOST_FEATURES).toContain(SESSION_SLEEP_FEATURE);
     expect([...HOST_FEATURES].filter((f) => !features?.includes(f))).toEqual([]);
   });
 });

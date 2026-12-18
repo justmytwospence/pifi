@@ -204,6 +204,7 @@ export function queueKey(command: HostCommand): string | null {
     command.type === "session.abort" ||
     command.type === "session.clearQueue" ||
     command.type === "session.stop" ||
+    command.type === "session.sleep" ||
     command.type === "session.setControl" ||
     command.type === "session.adapterAction" ||
     command.type === "session.snapshot" ||
@@ -519,7 +520,9 @@ export class CommandRouter {
       case "session.clearQueue":
         return sup.clearQueue(c.sessionId);
       case "session.stop":
-        return sup.stop(c.sessionId);
+        return sup.stop(c.sessionId, { forgetLaunch: c.forgetLaunch === true });
+      case "session.sleep":
+        return sup.sleep(c.sessionId);
       case "session.answer":
         return sup.answer(c.sessionId, c.interactionId, c.revision, c.response, c.deviceId);
       case "session.adapterAction":
