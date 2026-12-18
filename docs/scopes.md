@@ -34,7 +34,7 @@ Sources and clients never talk to each other; both meet at branches and sessions
 | GitHub source | Open assigned issues for a GitHub connection's account in one GitHub owner (optionally some repositories), plus repositories of other owners you add, optionally with a Projects board. With `--follow board`: every open issue on its Projects board, assigned or not | GitHub owns issues, assignees and board columns |
 | Issue (tracked issue) | One open issue a source follows: its title, board priority, parent and sub-issue count, linked branches, pull request and board column, and the branch and worktree PiFi works on | GitHub; PiFi keeps a snapshot |
 | Keep a session in every worktree (project setting) | Every non-main worktree gets one session when it first appears | PiFi |
-| Remove merged worktrees (project setting) | When a worktree's pull request has merged, archive its sessions and remove the worktree and its local branch | GitHub (PR state) and host git |
+| Remove landed worktrees (project setting) | When a worktree's branch has landed (its pull request merged, or its commits are in the base on origin), archive its sessions and remove the worktree and its local branch | GitHub (PR state) and host git |
 
 ## What a scope holds
 
@@ -47,7 +47,7 @@ Sources and clients never talk to each other; both meet at branches and sessions
 
 1. **An issue is assigned to you** in the source's owner: it appears in the Board's Not started column, under the scope. With `--follow board` an issue appears once it is on the board and outside the backlog columns. Issues in repositories that have no project in PiFi are counted in the scope's sync error, which names the repositories.
 2. **Work starts** when the issue has a branch: a linked branch (the issue's Development sidebar) or the head branch of an open pull request that closes it. **Start session** on the Board or in New session → From an issue creates the linked branch (`<number>-<title>`) directly through the GitHub connection when there is no existing link, fetches it into a worktree on the project's default host (or any connected host with a checkout), and opens an idle session titled `#<number> <title>`. A branch that already exists gets its worktree on its own at the next sync, or the worktree you already have is linked.
-3. **The pull request opens**: the branch moves to In review on the Board. **It merges**: the branch moves to Merged, and with "Remove merged worktrees" on, about ten minutes later its sessions are archived and the worktree and local branch removed.
+3. **The pull request opens**: the branch moves to In review on the Board. **It merges**: the branch moves to Merged, and with "Remove landed worktrees" on, about ten minutes later its sessions are archived and the worktree and local branch removed.
 4. **The issue closes, is unassigned, leaves the board or returns to a backlog column with no branch or pull request**: it disappears from the scope. The branch, its worktree and its sessions stay.
 
 **Browse before starting.** On the Board, use **Issue list**, or choose **From an issue** in New session. In a scope with a source, both show its tracked issues; picking a repository only narrows that list. Under All work or a scope of projects you choose, selecting one GitHub repository shows its open issues, including unassigned and off-board issues. A single-repository scope skips the redundant selector. Select a title to read it without starting anything. The original GitHub link still works if PiFi cannot load the description. Start session does not send the description to Pi.
@@ -110,10 +110,10 @@ Settings > Scopes shows each scope as a card: what it contains, where it is mirr
 
 ## Watching only
 
-When something else already starts and finishes your work (for example pi-issues' `issue` tool, which links a branch, makes the worktree and sets the board status, and herdr's worktree-reaper, which removes merged worktrees), let PiFi watch instead of act, so two tools never move the same card or remove the same worktree:
+When something else already starts and finishes your work (for example pi-issues' `issue` tool, which links a branch, makes the worktree and sets the board status, and a multiplexer plugin that removes merged worktrees), let PiFi watch instead of act, so two tools never move the same card or remove the same worktree:
 
 - create the scope without `--write-back` and with `--no-worktrees` (or `pifi scopes edit <name> --no-write-back --no-worktrees`), so it neither moves cards nor makes a worktree for an issue branch that has none;
-- leave "Keep a session in every worktree" and "Remove merged worktrees" off for its projects;
+- leave "Keep a session in every worktree" and "Remove landed worktrees" off for its projects;
 - start work your usual way. The Pi you start is adopted ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)), its worktree is found, and a branch GitHub links to an issue shows that issue, its pull request and its board column.
 
 Start session on the Board still works when you want it.
@@ -133,7 +133,7 @@ Only the status field is ever written. Draft items (not issues) are ignored.
 - Polling only (every two minutes); no webhooks. github.com only, and GitHub is the only source.
 - At most 200 tracked issues per scope; following a board reads its first 500 open issues. Beyond that, nothing is removed until the list fits again.
 - Board columns are not stages: stages (Not started, Working, In review, Merged) come from the branch and its pull request.
-- Landed means: the pull request is merged, the worktree's HEAD is the merged head, the tree is clean, and no session is running, for ten minutes. A squash-merged branch with local commits added afterwards is kept.
+- Landed means, for ten minutes with the same HEAD: the tree is clean, no session is running, and either the pull request is merged and the worktree's HEAD is the merged head, or HEAD is contained in the base branch on origin and the branch has commits of its own (a fresh branch, or one only brought up to date, does not count). That second rule applies only to worktrees PiFi made or ones in the project's worktree folder, never to the base or default branch itself. A squash-merged branch with local commits added afterwards is kept, as is a subagent's worktree (`subagent-*`). A worktree is also kept while a program other than an idle shell has it as its working directory (an editor, a dev server), and on a host that cannot see every process (a host agent in a container, or not running as root on Linux) every worktree is kept. Removal stops if HEAD moves meanwhile, and the local branch is deleted only at the head that was checked. A backend preview removes none. Turn it on per project, or for every project with "Remove landed worktrees in every project" in Settings > Sessions; `pifi workspaces remove-landed` does it now, without the ten minutes.
 - If the GitHub connection has expired or lacks access, a scope reports the error and nothing else changes.
 
 ## From 0.20

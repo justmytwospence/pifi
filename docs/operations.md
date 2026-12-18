@@ -71,7 +71,7 @@ The primary session of a worktree branch that has not landed is never archived b
 
 The host reports how each Pi ended as `endedBy` on the session: `quit`, `replaced`, `reload`, `signal`, `stopped` (PiFi stopped it), `crashed` or `lost` (the host agent restarted). A client that closes the place showing a session calls `POST /api/sessions/:id/release`, recorded as `releasedAt`. Older hosts report no `endedBy`; then only release, branch facts and time apply.
 
-The thresholds are in Settings > Sessions (`GET`/`PUT /api/settings/sessions`): `archiveEndedAfterDays` (setting row `sessionArchiveDays`, default 3, `0` turns the time rule off), `keepUnreadDays` (`sessionArchiveUnreadDays`, default 7) and `archiveWhenClosed` (`sessionArchiveOnLetGo`, default on). `GET /api/diagnostics` reports them under `sessions`.
+The thresholds are in Settings > Sessions (`GET`/`PUT /api/settings/sessions`): `archiveEndedAfterDays` (setting row `sessionArchiveDays`, default 3, `0` turns the time rule off), `keepUnreadDays` (`sessionArchiveUnreadDays`, default 7) `archiveWhenClosed` (`sessionArchiveOnLetGo`, default on) and `removeLandedWorktrees` (`workspaceRemoveLanded`, default off: remove landed worktrees in every project, not only those with the project setting; see [scopes.md](scopes.md#watching-only)). `GET /api/diagnostics` reports them under `sessions`.
 
 Before archiving, the sweep (and every coordinator start) clears what older releases left behind: questions of sessions whose Pi is gone expire and their "Needs input" attention is resolved, and scopes lose pins of archived sessions.
 

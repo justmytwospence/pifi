@@ -27,7 +27,7 @@ On a phone the columns become tabs you swipe between.
 
 ## Starting an issue
 
-Starting an issue opens its branch: PiFi fetches the branch GitHub linked to it (or makes one named from the issue), creates a git worktree for it inside the repository (`<repo>/.worktrees/<branch>` by default) on the host you pick, and opens a session in it, ready for your first message. The card moves to Working, then to In review when the pull request opens and to Merged when it merges. With "Remove merged worktrees" on, a merged, clean, idle worktree is removed and its sessions archived.
+Starting an issue opens its branch: PiFi fetches the branch GitHub linked to it (or makes one named from the issue), creates a git worktree for it inside the repository (`<repo>/.worktrees/<branch>` by default) on the host you pick, and opens a session in it, ready for your first message. The card moves to Working, then to In review when the pull request opens and to Merged when it merges. With "Remove landed worktrees" on, a landed, clean, idle worktree is removed and its sessions archived.
 
 ## Branches that change the same files
 

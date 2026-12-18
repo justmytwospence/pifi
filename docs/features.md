@@ -32,7 +32,7 @@ sequenceDiagram
 2. **The agent asks, you answer anywhere.** Questions and approvals from Pi and its plugins appear as cards in every client and as a notification on the device you are most likely to see. Answer once; every client shows the result.
 3. **You can step in.** Join from any client to watch and send messages, steer the current turn or queue a follow-up, or open Pi's own terminal for the session. A second session on the same branch is possible when you ask for it; it nests under the first.
 4. **The branch moves with its pull request.** Working, In review when the pull request opens, Merged when it merges. With write-back on, PiFi moves the issue's card on your GitHub Projects board too.
-5. **Cleanup follows the merge.** With "Remove merged worktrees" on, a merged, clean, idle worktree is removed and its sessions archived.
+5. **Cleanup follows the merge.** With "Remove landed worktrees" on, a landed, clean, idle worktree is removed and its sessions archived.
 
 **Automations use tasks.** A task has an objective, acceptance criteria, dependencies and a priority; an automation (a schedule, a webhook, another task finishing) or the task board makes it ready, and PiFi dispatches it once to a host, where it gets its own worktree and session, runs your checks, and waits in Review with its diff for you to accept. See [the specification](spec.md).
 
