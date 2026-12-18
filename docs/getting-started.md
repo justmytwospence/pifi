@@ -36,16 +36,22 @@ A phone reaches the coordinator at a URL it can open, so a coordinator on `local
 
 Then sign the phone in: open a fresh `pifi pair` link on it, or use single sign-on ([sign-in and devices](auth.md)). Over HTTPS you can add PiFi to the Home Screen and turn on notifications in Settings › Notifications, so questions reach you as they are asked ([iOS Home Screen push](deployment.md#ios-home-screen-push)).
 
-## 5. Your terminal and herdr
+## 5. Your terminal
 
 A session PiFi starts runs Pi's own TUI in a holder on its host (a terminal session). Sign a terminal in once, then open any of them in it:
 
 ```sh
 pifi login --coordinator http://localhost:7400
 pifi tui <session id>       # Ctrl+] detaches; the session keeps running
+pifi tui                    # choose a session, or start one here
 ```
 
-With the herdr plugin linked (`herdr plugin link <repo>/modules/herdr`), every herdr session is a PiFi **client**: Pi you start in it by hand shows up in PiFi, and the session mirrors nothing until you choose. Bind it to everything or to one scope with `pifi clients bind herdr:<session> --all` (or `--scope <name>`), or in Settings › Clients, and it shows a space per checkout and a tab per active branch, in sync with the web app; closing a tab only closes that view. tmux works the same way. See [clients](clients.md), [terminal sessions](terminal-sessions.md) and the [herdr](../modules/herdr/README.md) and [tmux](../modules/tmux/README.md) client modules.
+In a multiplexer with PiFi's module, every session is a PiFi **client**: it mirrors nothing until you choose. Bind it to everything, one project or one scope with `pifi clients bind <kind>:<session> --all` (or `--project <name>`, `--scope <name>`), or in Settings › Clients, and it opens a tab per active branch, in sync with the web app; closing a tab only closes that view. See [clients](clients.md) and [terminal sessions](terminal-sessions.md).
+
+- **herdr**: link the plugin (`herdr plugin link <repo>/modules/herdr`). A space per checkout and a tab per session; tabs report each session as working, blocked or idle, and come back after a herdr restart. [modules/herdr](../modules/herdr/README.md).
+- **tmux**: load `<repo>/modules/tmux/pifi.tmux` in `.tmux.conf`. A window per session, and `prefix S` opens the picker. [modules/tmux](../modules/tmux/README.md).
+- **Zellij**: add the key binding from `<repo>/modules/zellij/pifi.kdl` and start the daemon from your shell. A tab per session, opened while you are attached; tabs come back after a Zellij restart. [modules/zellij](../modules/zellij/README.md).
+- **Rex**: start the daemon from your shell in a Rex tab. A tab per session; Rex shows each session's status and brings its tabs back by itself. [modules/rex](../modules/rex/README.md).
 
 ## Next
 

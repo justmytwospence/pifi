@@ -15,7 +15,7 @@ A coding agent has to run where your repositories, toolchains and logins are. Yo
 - **Ask PiFi.** An overseer session across every project that reads PiFi's state, wakes on failures and reviews, and acts only through PiFi, asking before it starts or stops anything. [Ask PiFi](docs/overseer.md).
 - **A UI worth living in.** Light and dark themes, a per-session inspector (diffs, commit graph, files, pull request and checks, MCP), and a phone app that is a real mobile layout. [Sessions](docs/sessions.md).
 - **Notifications with manners.** One per session, updated in place; computers first, phones only once you have stepped away, cleared once you have seen it. [Notifications](docs/notifications.md).
-- **Every client, one session.** The web app, your phone, `pifi tui`, and herdr or tmux sessions that mirror a scope as a tab per branch; other multiplexers join as client modules. [Clients](docs/clients.md), [modules](docs/modules.md).
+- **Every client, one session.** The web app, your phone, `pifi tui`, and herdr, tmux, Zellij or Rex sessions that mirror a project or a scope as a tab per branch; other multiplexers join as client modules. [Clients](docs/clients.md), [modules](docs/modules.md).
 - **It plugs into your work where it lives.** GitHub issues, pull requests, checks and Projects boards drive a Board of branches; each gets a worktree and follows its pull request to Merged. [The Board](docs/board.md), [scopes](docs/scopes.md).
 - **Keyboard first.** A herdr-style keymap and leader menu, a Vim layer, opt-in Vim editing in the prompt box. [Keyboard shortcuts](docs/keyboard-shortcuts.md).
 
@@ -52,7 +52,7 @@ There are three kinds of parts:
 
 - **The coordinator** is the one always-on service. It keeps tasks, schedules, notifications, devices and the shared view of every session, and it decides what runs where. It never runs an agent or holds your model-provider credentials, so it can live anywhere: a container, a small server, or your laptop.
 - **Hosts** are your machines. A host agent runs Pi as your OS user, with your repositories, worktrees, Pi packages and model logins, and connects *outbound* to the coordinator. A host needs no open ports, and a laptop can come and go: its sessions keep running while the coordinator is down, and the events catch up when it returns.
-- **Clients** show scopes: a scope is a named part of your work, and a herdr or tmux client can mirror one scope, everything, or nothing. The web app works on desktop and as an installed app on a phone; in a terminal you get Pi's own TUI for any session (`pifi tui`, or a whole herdr session mirroring PiFi), and the scriptable CLI works over the same API. Any client can watch, answer and steer a session; none of them owns it.
+- **Clients** show scopes: a scope is a named part of your work, and a herdr, tmux, Zellij or Rex client can mirror one scope, one project, everything, or nothing. The web app works on desktop and as an installed app on a phone; in a terminal you get Pi's own TUI for any session (`pifi tui`, or a whole herdr session mirroring PiFi), and the scriptable CLI works over the same API. Any client can watch, answer and steer a session; none of them owns it.
 
 For a single machine, `pifi up` runs the coordinator and a host in one process. For more, run the coordinator as a server and enroll each machine as a host. The protocol is the same either way.
 

@@ -55,6 +55,8 @@ export const SIDEBAR: Group[] = [
       doc("terminal-sessions"),
       { path: "modules/herdr/README.md", slug: "docs/herdr", title: "herdr" },
       { path: "modules/tmux/README.md", slug: "docs/tmux", title: "tmux" },
+      { path: "modules/zellij/README.md", slug: "docs/zellij", title: "Zellij" },
+      { path: "modules/rex/README.md", slug: "docs/rex", title: "Rex" },
       doc("github"),
       doc("overseer", "Ask PiFi"),
       doc("automations"),

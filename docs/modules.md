@@ -5,7 +5,7 @@ PiFi's core knows four kinds of thing that come in more than one variety. A **mo
 | Family | The question it answers | Built in | Where its modules run |
 |---|---|---|---|
 | Host | Where does the work run? | A machine running the host agent | On that machine |
-| Client | Where do you look at it? | The web app, the phone and the CLI; herdr and tmux as client modules | On the client's machine, signed in as a device |
+| Client | Where do you look at it? | The web app, the phone and the CLI; herdr, tmux, Zellij and Rex as client modules | On the client's machine, signed in as a device |
 | Scope | What work is it? | Projects you choose; GitHub issues and Projects boards | Coordinator-side catalog worker (`@pifi/catalog-github`) with a GitHub App or PAT |
 | Trigger | What starts unattended work? | Cron, once, webhook, and another task finishing | Wherever the caller is: a trigger is an HTTP request or a schedule |
 | Source of work | Where does an automation's work come from? | A task you write; GitHub issues | In the coordinator: a registered source ([automations.md](automations.md)) |
@@ -17,7 +17,7 @@ Hosts, [clients](clients.md) and [scopes](scopes.md) are in [the model](model.md
 Three words, one rule each:
 
 - A **module** plugs into PiFi. It adds a kind of host, client, scope or trigger.
-- A **plugin** plugs into another program: a Pi plugin, a herdr plugin, a tmux plugin. PiFi has no plugins of its own. A module can contain one: the herdr client module is a herdr plugin (`modules/herdr`) plus a driver for the PiFi CLI's client daemon.
+- A **plugin** plugs into another program: a Pi plugin, a herdr plugin, a tmux plugin. PiFi has no plugins of its own. A module can contain one: the herdr client module is a herdr plugin (`modules/herdr`) plus a driver for the PiFi CLI's client daemon. The Zellij and Rex modules (`modules/zellij`, `modules/rex`) are a launcher script (and, for Zellij, a key binding) plus their drivers.
 - An **adapter** translates between one Pi plugin and PiFi: it turns that plugin's dialogs and state into portable UI ([adapters.md](adapters.md)). The plugin owns it.
 
 What belongs to core and what to each of these is the [ownership contract](plugin-boundaries.md).
@@ -43,7 +43,10 @@ Core never branches on a kind's name. It records what a module reports and what 
 - `focus()`: whether someone is attached, and the focused pane;
 - `open({ argv, title, cwd, group })`: a new tab or window running `argv` (`<launcher> tui <session> [--auto]`), never focused, grouped by checkout as the multiplexer likes; it throws `NotAttached` when it cannot open now, and the daemon tries again later;
 - optionally `rename(pane, title)` (titles flow from PiFi to the tab, never back), `notify(text)` and `watch(onChange, onEnd)` for focus events (without it, focus is polled every 5 seconds);
-- per-kind hooks a view calls in its own pane: `onAttach`, `onStatus`, `onLeave` (herdr uses them to report the agent and its resume command). Status and resume otherwise travel in-band: `pifi tui` writes OSC 7501 and OSC 7577.
+- optionally `alive()`: whether the multiplexer session answers (default: `focus()` resolves); views that vanish while it does not were not closed by you;
+- per-kind hooks a view calls in its own pane: `onAttach`, `onStatus`, `onLeave` (herdr uses them to report the agent and its resume command, Zellij to set the pane's resurrect command). Status and resume otherwise travel in-band: `pifi tui` writes OSC 7501 and OSC 7577, which Rex reads itself.
+
+The four built-in drivers are `herdr.ts`, `tmux.ts`, `zellij.ts` and `rex.ts`, detected in the order herdr, Zellij, Rex, tmux (Zellij inside tmux is Zellij). Each is a few hundred lines at most: the multiplexer's CLI or socket for layout and focus, nothing more.
 
 What a pane shows is a **view**: `pifi tui` registers itself in the local views directory with its client and pane (`PIFI_CLIENT_ID` and `PIFI_PANE_ID` name them for any kind, else a driver detects its multiplexer), and the daemon reads that directory, never multiplexer metadata. Closing a view is `SIGTERM` to its process and only detaches ([clients.md](clients.md#views)).
 
