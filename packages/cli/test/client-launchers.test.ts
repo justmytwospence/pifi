@@ -47,3 +47,37 @@ describe("pifi-zellij.sh", () => {
     );
   });
 });
+
+describe("pifi-rex.sh", () => {
+  it("names the session by its label, never starting a server", () => {
+    const fake = fakePifi("PIFI_REX_SESSION");
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    // Only the top-level label counts, not a window's.
+    writeFileSync(
+      join(bin, "rex"),
+      `#!/bin/sh
+[ "$1" = "--autostart=false" ] || exit 9
+cat <<'JSON'
+{
+  "session_id": "session:1",
+  "label": "My Work@home",
+  "windows": [
+    {
+      "label": "Window 1"
+    }
+  ]
+}
+JSON
+`,
+      { mode: 0o755 },
+    );
+    const env = { REX_SESSION: "session:1", PATH: `${bin}:${process.env.PATH}`, PIFI_CLI: fake };
+    const r = run("rex", ["status"], env);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("|My-Work-home|client|status|--kind|rex|");
+    // Without Rex: the default session.
+    const none = run("rex", ["tui"], { PIFI_CLI: fake });
+    expect(none.stdout).toBe("|pifi|tui|");
+  });
+});

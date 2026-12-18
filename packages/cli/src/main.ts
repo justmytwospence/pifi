@@ -377,7 +377,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
   connectionOptions(
     client.command("daemon").description("Show what a multiplexer session mirrors, as views"),
   )
-    .requiredOption("--kind <kind>", "client kind (herdr, tmux)")
+    .requiredOption("--kind <kind>", "client kind (herdr, zellij, rex, tmux)")
     .option("--session <name>", "multiplexer session (default: the one this runs in)")
     .option("--ensure", "start the daemon in the background unless it runs")
     .option("--once", "sync once and print what changed")
@@ -391,7 +391,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       });
     });
   connectionOptions(client.command("status").description("Which pane shows which session"))
-    .requiredOption("--kind <kind>", "client kind (herdr, tmux)")
+    .requiredOption("--kind <kind>", "client kind (herdr, zellij, rex, tmux)")
     .option("--session <name>", "multiplexer session (default: the one this runs in)")
     .action(async (o) => {
       await clientStatus(ctx, { ...connFlags(o), kind: o.kind, session: o.session });
@@ -400,7 +400,7 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     client.command("pair").description("Pair a multiplexer session with PiFi"),
     "multiplexer session (default: the module's default session)",
   )
-    .requiredOption("--kind <kind>", "client kind (herdr, tmux)")
+    .requiredOption("--kind <kind>", "client kind (herdr, zellij, rex, tmux)")
     .action(async (o) => {
       await clientPair(ctx, o.kind, pairFlags(o));
     });

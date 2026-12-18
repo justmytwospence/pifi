@@ -3,11 +3,12 @@ import { clientId } from "../mirror/binding.js";
 import type { Env } from "../paths.js";
 import type { DriverModule } from "./driver.js";
 import { herdrModule } from "./herdr.js";
+import { rexModule } from "./rex.js";
 import { tmuxModule } from "./tmux.js";
 import { zellijModule } from "./zellij.js";
 
 /** The client modules this CLI drives, in detection order. */
-export const DRIVERS: DriverModule[] = [herdrModule, zellijModule, tmuxModule];
+export const DRIVERS: DriverModule[] = [herdrModule, zellijModule, rexModule, tmuxModule];
 
 export function driverFor(kind: string, drivers: DriverModule[] = DRIVERS): DriverModule | null {
   return drivers.find((d) => d.kind === kind) ?? null;
