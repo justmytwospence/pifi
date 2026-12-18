@@ -9,6 +9,7 @@ import {
   sameWhere,
   sessionIsWhere,
   sessionWhereToken,
+  shownIn,
   whereLabel,
 } from "../src/features/scopes/where";
 import { session } from "./fixtures";
@@ -134,6 +135,41 @@ describe("where", () => {
     const held = { hostId: "h1", external: null, runtime: "idle" } as const;
     expect(sessionWhereToken(held, "Mac", false)).toBeNull();
     expect(sessionWhereToken(held, "Mac", true)).toEqual({ kind: "host", label: "Mac" });
+  });
+
+  it("lists where a session is open, without duplicates", () => {
+    const v = (clientId: string | null, machine: string | null) => ({
+      id: "v",
+      clientId,
+      paneId: null,
+      machine,
+      auto: false,
+      leader: false,
+      passive: false,
+    });
+    const hosts = { h1: { name: "Mac" } };
+    const c = "connected" as const;
+    expect(shownIn({ connectivity: c }, hosts)).toEqual([]);
+    expect(shownIn({ connectivity: "unreachable", viewers: [v(null, "mac-pro")] }, hosts)).toEqual(
+      [],
+    );
+    expect(
+      shownIn(
+        {
+          connectivity: c,
+          viewers: [
+            v(null, "mac-pro"),
+            v(null, "mac-pro"),
+            v("herdr:default@mac-pro", "mac-pro"),
+            v(null, null),
+          ],
+        },
+        hosts,
+      ),
+    ).toEqual(["a terminal on mac-pro", "herdr default on mac-pro"]);
+    expect(shownIn({ connectivity: c, viewers: [v("tmux:main@x", "mac")] }, hosts)).toEqual([
+      "tmux main on Mac",
+    ]);
   });
 
   it("says in Details where a hand-started Pi runs, with the same label", () => {

@@ -131,6 +131,28 @@ export function sessionWhereToken(
 }
 
 /**
+ * Details' "Open in" line: where the session's terminal is open now. A client's pane is named
+ * like `clientLabel` (on the PiFi name of a host with the viewer's machine name, when there is
+ * one); any other terminal is `a terminal on <machine>`. Duplicates are removed.
+ */
+export function shownIn(
+  s: Pick<Session, "viewers"> & Partial<Pick<Session, "connectivity">>,
+  hosts: HostNames,
+): string[] {
+  if (s.connectivity !== "connected") return [];
+  const out = new Set<string>();
+  for (const v of s.viewers ?? []) {
+    if (!v.machine) continue;
+    if (v.clientId) {
+      const machine = v.machine.toLowerCase();
+      const host = Object.values(hosts).find((h) => h.name.toLowerCase() === machine);
+      out.add(clientLabel(v.clientId, host?.name ?? null));
+    } else out.add(`a terminal on ${v.machine}`);
+  }
+  return [...out];
+}
+
+/**
  * Details' "Runs in" line for a Pi started by hand: the terminal it runs in now, or the one it
  * last ran in after it stopped (until PiFi starts it). Null for a session PiFi holds.
  */

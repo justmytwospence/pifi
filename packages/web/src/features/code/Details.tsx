@@ -45,7 +45,7 @@ import { RunOrigin } from "../automations/RunOrigin";
 import { IssuePreview } from "../discovery/IssuePreview";
 import type { IssueLocator } from "../discovery/model";
 import { HostActivityButton } from "../host-activity/HostActivity";
-import { runsIn } from "../scopes/where";
+import { runsIn, shownIn } from "../scopes/where";
 import { protectionLabel } from "../settings/policyLogic";
 import { getSessionIssueWork } from "../workboard/api";
 import { AdapterDiagnostics } from "./AdapterDiagnostics";
@@ -500,6 +500,8 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
   const note = scopeNote(place, session);
   const fullPath = workspace?.path ?? session.cwd;
   const runs = runsIn(session, ctx.hostName);
+  const hostsMap = useSyncStore((s) => s.hosts);
+  const shown = shownIn(session, hostsMap);
   return (
     <dl className="flex min-w-0 flex-col">
       <PropRow compact icon={Folder} label="Project">
@@ -581,6 +583,11 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
       {runs && (
         <PropRow compact icon={SquareTerminal} label="Runs in">
           {runs}
+        </PropRow>
+      )}
+      {shown.length > 0 && (
+        <PropRow compact icon={SquareTerminal} label="Open in">
+          {shown.join(", ")}
         </PropRow>
       )}
       {session.model && (
