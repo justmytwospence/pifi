@@ -53,20 +53,21 @@ jobs:
       - run: npm run contract
 
   test:
-    name: test (${{ matrix.shard }}/5)
+    name: test (pi ${{ matrix.pi }}, ${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5]
+        pi: ["1.5.0", "1.10.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
-      # Real-Pi tests run against the pinned, tested Pi release with a local mock model.
-      - run: npm install -g @earendil-works/pi-coding-agent@1.5.0
+      # Real-Pi tests run against the oldest and newest supported Pi releases with a local mock model.
+      - run: npm install -g @earendil-works/pi-coding-agent@${{ matrix.pi }}
       - run: pi --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -74,8 +75,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: node_modules/.vite/vitest
-          key: vitest-${{ matrix.shard }}-${{ github.sha }}
-          restore-keys: vitest-${{ matrix.shard }}-
+          key: vitest-${{ matrix.pi }}-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: vitest-${{ matrix.pi }}-${{ matrix.shard }}-
       # hanging-process names whatever keeps a worker alive if the run does not exit.
       - run: pnpm test:slow --shard=${{ matrix.shard }}/5 --reporter=default --reporter=hanging-process
 
@@ -106,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pi: ["1.4.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.0"]
+        pi: ["1.4.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.9.1", "1.10.0"]
     env:
       PIFI_REQUIRE_PI_PLUGINS: "1"
       PIFI_PI_PLUGINS_DIR: ${{ github.workspace }}/../pi-plugins
