@@ -74,6 +74,35 @@ describe("tmux", () => {
   });
 });
 
+describe("zellij", () => {
+  const zj = { ZELLIJ: "0", ZELLIJ_SESSION_NAME: "pifi", ZELLIJ_PANE_ID: "4" };
+  it("names the Zellij session, after herdr and before tmux", () => {
+    let probed = false;
+    const tmuxProbe = () => {
+      probed = true;
+      return "work";
+    };
+    expect(clientId(zj, "mac", tmuxProbe)).toBe("zellij:pifi@mac");
+    expect(probed).toBe(false);
+    expect(clientId({ ...zj, HERDR_ENV: "1", HERDR_SESSION: "vo" }, "mac")).toBe("herdr:vo@mac");
+    // ZELLIJ alone (no session name) is not a client.
+    expect(clientId({ ZELLIJ: "0" }, "mac", () => null)).toBeNull();
+    expect(clientId({ ZELLIJ_SESSION_NAME: "pifi" }, "mac", () => null)).toBeNull();
+  });
+
+  it("records the pane as terminal_<n>", () => {
+    expect(paneId(zj)).toBe("terminal_4");
+    expect(paneId({ ...zj, PIFI_PANE_ID: "p" })).toBe("p");
+    expect(paneId({ ...zj, ZELLIJ_PANE_ID: undefined })).toBeNull();
+  });
+
+  it("has no Rex probe: its name needs a rex call", () => {
+    expect(
+      clientId({ REX_SESSION: "session:1", REX_BLOCK: "block:2" }, "mac", () => null),
+    ).toBeNull();
+  });
+});
+
 describe("enrollRuntimeDir", () => {
   it("uses the host agent's runtime directory when it exists", () => {
     const d = stateDir();
