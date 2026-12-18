@@ -1,9 +1,25 @@
 // @module-tag slow
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { PiTerminalProcess, terminalSupport } from "@pifi/pi-runtime";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  launchMarkerPath,
+  metaPath,
+  PiTerminalProcess,
+  sessionMarkerPath,
+  spawnHolder,
+  terminalSupport,
+} from "@pifi/pi-runtime";
 import type { HostEvent } from "@pifi/protocol";
-import { skipRealPi, when } from "@pifi/test-fixtures";
+import { piBin, skipRealPi, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { socketDirs } from "../../pi-runtime/src/bridge/socket-paths.js";
 import { statePaths } from "../src/config.js";
@@ -449,4 +465,151 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions still st
       slow.cleanup();
     }
   });
+});
+
+describe.skipIf(skipRealPi || !terminalSupport().ok)("terminals started with pifi run", () => {
+  /** What `pifi run` starts: a holder running Pi with the caller's arguments, launched from a terminal. */
+  const launch = (h: HostHarness) =>
+    spawnHolder({
+      piBin: piBin(),
+      cwd: h.pi!.cwd,
+      args: h.pi!.args,
+      env: h.pi!.env,
+      runtimeDir: h.scope.runtimeDir,
+      launch: "terminal",
+    });
+  const launched = (e: HostEvent) =>
+    e.type === "session.updated" &&
+    (e.data as any).launch === "terminal" &&
+    (e.data as any).terminal === true &&
+    (e.data as any).runtime === "idle";
+  const type = (h: HostHarness, stream: string, text: string) =>
+    h.coord.sendTerm(stream, { t: "in", d: Buffer.from(text).toString("base64") });
+
+  it("a launched holder becomes a terminal session with launch=terminal and a session marker", async () => {
+    const h = await startHarness({
+      terminalSessions: true,
+      script: [{ when: when.userSays("hello"), reply: { text: "hi" } }],
+    });
+    try {
+      const holder = launch(h);
+      const adopted = await h.coord.waitEvent(launched, 30000, "launched session");
+      const id = adopted.sessionId!;
+      const rec = h.agent.supervisor.record(id)!;
+      expect(rec).toMatchObject({
+        launch: "terminal",
+        terminal: { socketPath: holder.socketPath },
+      });
+      expect(rec.external ?? null).toBeNull();
+      expect(readFileSync(sessionMarkerPath(holder.socketPath), "utf8")).toBe(id);
+      // Local tool permissions, like an enrolled Pi: no policy hooks in this Pi.
+      await waitFor(
+        () => h.agent.supervisor.managedSession(id)?.bridgeFeatures != null,
+        10000,
+        "bridge hello",
+      );
+      expect(h.agent.supervisor.managedSession(id)!.bridgeFeatures!.capabilities.toolPolicy).toBe(
+        false,
+      );
+      // PiFi drives it like any held session.
+      const t0 = Date.now();
+      await h.coord.ok({
+        type: "session.prompt",
+        sessionId: id,
+        text: "hello",
+        images: [],
+        mode: "prompt",
+        origin: "human",
+        controlRevision: 1,
+      });
+      await h.coord.waitEvent(isSettled(id, t0), 30000, "settled");
+
+      // `/new` in its terminal: like an enrolled Pi, the conversation it left ends and the new
+      // one is a session of its own on the same holder.
+      h.coord.sendTerm("trm_run", { t: "open", sessionId: id, cols: 100, rows: 30 });
+      await h.coord.waitUntil(
+        () => h.coord.term.some((f) => f.streamId === "trm_run" && f.msg.t === "out"),
+        10000,
+        "terminal output",
+      );
+      type(h, "trm_run", "/new");
+      await new Promise((r) => setTimeout(r, 500));
+      type(h, "trm_run", "\r");
+      await new Promise((r) => setTimeout(r, 500));
+      if (h.agent.supervisor.record(id)?.runtime !== "stopped") type(h, "trm_run", "\r");
+      await waitFor(() => h.agent.supervisor.record(id)?.runtime === "stopped", 15000, "replaced");
+      expect(h.agent.supervisor.record(id)).toMatchObject({ endedBy: "replaced", terminal: null });
+      const next = await h.coord.waitEvent(
+        (e) => launched(e) && e.sessionId !== id,
+        15000,
+        "the new session",
+      );
+      expect(h.agent.supervisor.record(next.sessionId!)?.terminal?.socketPath).toBe(
+        holder.socketPath,
+      );
+      expect(readFileSync(sessionMarkerPath(holder.socketPath), "utf8")).toBe(next.sessionId);
+      expect(h.agent.supervisor.record(next.sessionId!)?.nativeHandle?.sessionFile).not.toBe(
+        rec.nativeHandle?.sessionFile,
+      );
+      h.coord.sendTerm("trm_run", { t: "close" });
+    } finally {
+      await h.dispose();
+    }
+  }, 120000);
+
+  it("the sweep keeps a launched holder that is not adopted yet", async () => {
+    const h = await startHarness({ terminalSessions: true });
+    try {
+      await h.agent.stop();
+      // Started while no host agent runs: one by `pifi run`, one orphan no record names.
+      const held = launch(h);
+      const orphan = spawnHolder({
+        piBin: piBin(),
+        cwd: h.pi!.cwd,
+        args: h.pi!.args,
+        env: h.pi!.env,
+        runtimeDir: h.scope.runtimeDir,
+      });
+      // And one by `pifi run` whose Pi has not written its meta yet (this one never does).
+      const bin = join(mkdtempSync(join(tmpdir(), "pifi-nometa-")), "pi");
+      writeFileSync(bin, "#!/bin/sh\nexec sleep 600\n");
+      chmodSync(bin, 0o755);
+      const early = spawnHolder({
+        piBin: bin,
+        cwd: h.pi!.cwd,
+        args: [],
+        runtimeDir: h.scope.runtimeDir,
+        launch: "terminal",
+      });
+      expect(readFileSync(launchMarkerPath(early.socketPath), "utf8")).toBe(String(early.pid));
+      await waitFor(() => existsSync(metaPath(held.socketPath)), 20000, "launched meta");
+      await waitFor(() => existsSync(orphan.socketPath), 20000, "orphan holder");
+      await waitFor(() => existsSync(early.socketPath), 20000, "holder without meta");
+      const agent = await h.restartAgent();
+      // The startup sweep stopped the orphan and kept both launched holders; the one with a meta
+      // is adopted.
+      await waitFor(() => !existsSync(orphan.socketPath), 10000, "orphan stopped");
+      expect(existsSync(held.socketPath)).toBe(true);
+      await waitFor(
+        () => agent.supervisor.usesSocket(held.socketPath),
+        15000,
+        "launched holder adopted",
+      );
+      // Adoption starts after the sweep, which left the holder without a meta running.
+      expect(existsSync(early.socketPath)).toBe(true);
+      expect(existsSync(metaPath(early.socketPath))).toBe(false);
+      expect(agent.supervisor.usesSocket(early.socketPath)).toBe(false);
+      // The holder removes its launch marker when it goes.
+      early.kill();
+      await waitFor(
+        () => !existsSync(early.socketPath) && !existsSync(launchMarkerPath(early.socketPath)),
+        10000,
+        "holder without meta stopped",
+      );
+      const id = readFileSync(sessionMarkerPath(held.socketPath), "utf8");
+      expect(agent.supervisor.record(id)?.launch).toBe("terminal");
+    } finally {
+      await h.dispose();
+    }
+  }, 90000);
 });
