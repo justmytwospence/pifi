@@ -20,6 +20,8 @@ function harness() {
     sent,
     bg: (d: unknown) => handlers.get("herdr:background")?.(d),
     wait: (d: unknown) => handlers.get("herdr:waiting")?.(d),
+    agentBg: (d: unknown) => handlers.get("agent:background")?.(d),
+    agentWait: (d: unknown) => handlers.get("agent:waiting")?.(d),
     last: () => sent.at(-1)?.value,
   };
 }
@@ -78,5 +80,38 @@ describe("holdsRelay", () => {
     h.sent.length = 0;
     h.relay.flush();
     expect(h.sent).toEqual([]);
+  });
+
+  it("a repeated hold id counts once", () => {
+    const h = harness();
+    h.bg({ active: true, id: "a" });
+    h.bg({ active: true, id: "a" });
+    expect(h.last()).toEqual({ background: 1, waiting: 0 });
+    h.bg({ active: false, id: "a" });
+    expect(h.sent.at(-1)).toEqual({ type: "plugin_state", key: "pifi.holds", value: undefined });
+  });
+
+  it("the herdr and agent spellings are one hold", () => {
+    const h = harness();
+    // Plugins emit both spellings with the same payload, with an id or without one.
+    const named = { active: true, label: "job", id: "j1" };
+    h.bg(named);
+    h.agentBg(named);
+    const anonymous = { active: true };
+    h.wait(anonymous);
+    h.agentWait(anonymous);
+    expect(h.last()).toEqual({ background: 1, waiting: 1 });
+    // A plugin that knows only the neutral name is heard too.
+    h.agentBg({ active: true, id: "j2" });
+    expect(h.last()).toEqual({ background: 2, waiting: 1 });
+    const done = { active: false, id: "j1" };
+    h.bg(done);
+    h.agentBg(done);
+    const release = { active: false };
+    h.agentWait(release);
+    h.wait(release);
+    expect(h.last()).toEqual({ background: 1, waiting: 0 });
+    h.agentBg({ active: false, id: "j2" });
+    expect(h.sent.at(-1)).toEqual({ type: "plugin_state", key: "pifi.holds", value: undefined });
   });
 });
