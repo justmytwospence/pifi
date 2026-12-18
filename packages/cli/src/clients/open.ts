@@ -10,7 +10,7 @@ import type { PiFiClient } from "@pifi/terminal";
 export const OPEN_API_LEVEL = 26;
 
 /** A request PiFi addressed to this client (`client.open.request`). */
-export interface OpenRequest {
+export interface OpenOnceRequest {
   phase: "preview" | "open";
   requestId: string;
   clientId: string;
@@ -24,7 +24,7 @@ export interface OpenChannel {
   apiLevel(): number | null;
   send(frame: ClientToServer): boolean;
   /** Validated `client.open.request` frames; returns an unsubscribe. */
-  onOpenRequest(fn: (req: OpenRequest) => void): () => void;
+  onOpenRequest(fn: (req: OpenOnceRequest) => void): () => void;
   /** Each time the connection becomes live (first sync and every reconnect). */
   onLive(fn: () => void): () => void;
   /** Each time the live connection drops. */
@@ -86,7 +86,7 @@ export function startOpenService(opts: {
     }
   };
 
-  const send = (req: OpenRequest, rows: OpenReportRow[]) => {
+  const send = (req: OpenOnceRequest, rows: OpenReportRow[]) => {
     if (stopped || !registered) return;
     channel.send({
       type: "client.open.result",
@@ -97,7 +97,7 @@ export function startOpenService(opts: {
     });
   };
 
-  const onRequest = (req: OpenRequest) => {
+  const onRequest = (req: OpenOnceRequest) => {
     if (stopped || !registered || req.clientId !== clientId) return;
     const expires = Date.parse(req.expiresAt);
     const t = now();

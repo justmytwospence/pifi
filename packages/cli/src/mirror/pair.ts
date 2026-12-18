@@ -19,7 +19,7 @@ export function daemonEnv(
   ctx: Ctx,
   flags: ConnectionFlags,
   launcherPath: string | null,
-  kind = "herdr",
+  kind: string,
 ): Env {
   const conn = resolveConnection(flags, ctx.env, ctx.paths);
   return {

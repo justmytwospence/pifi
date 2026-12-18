@@ -18,7 +18,6 @@ import {
   sessionStateDir,
   stableLauncherPath,
   stateDir,
-  wasMirroring,
   writeStableLauncher,
 } from "../clients/paths.js";
 import { driverFor } from "../clients/registry.js";
@@ -79,11 +78,14 @@ function readPid(file: string): number | null {
   }
 }
 
-/** Whether `pid` runs a client daemon of `kind` (`pifi client daemon`, or `pifi <kind> daemon`). */
+/**
+ * Whether `pid` runs a client daemon of `kind` (`pifi clients daemon`, the older `pifi client
+ * daemon`, or `pifi <kind> daemon`).
+ */
 function isDaemon(pid: number | null, kind: string, proc: ProcessHelpers): boolean {
   if (pid === null || !proc.alive(pid)) return false;
   const args = proc.args(pid);
-  return !!args && new RegExp(`(^|\\s)(client|${kind}) daemon(\\s|$)`).test(args);
+  return !!args && new RegExp(`(^|\\s)(clients?|${kind}) daemon(\\s|$)`).test(args);
 }
 
 /** The lock a client's daemon holds: `<state>/<session>/daemon.lock`, naming its pid. */
@@ -160,7 +162,7 @@ export function daemonRunning(
 }
 
 /**
- * `pifi client daemon --kind <kind>`: keep a multiplexer session showing what its client mirrors,
+ * `pifi clients daemon --kind <kind>`: keep a multiplexer session showing what its client mirrors,
  * report it to PiFi, report the focused session as viewed, and offer Open in….
  */
 export async function clientDaemon(ctx: Ctx, flags: ClientDaemonFlags): Promise<void> {
@@ -225,7 +227,7 @@ export async function clientDaemon(ctx: Ctx, flags: ClientDaemonFlags): Promise<
     try {
       const child = spawn(
         process.execPath,
-        [process.argv[1]!, "client", "daemon", "--kind", kind, "--session", name],
+        [process.argv[1]!, "clients", "daemon", "--kind", kind, "--session", name],
         { detached: true, stdio: ["ignore", fd, fd], env: environment },
       );
       child.unref();
@@ -261,7 +263,8 @@ export async function clientDaemon(ctx: Ctx, flags: ClientDaemonFlags): Promise<
     subscribe: (fn) => client.store.subscribe(fn),
     env,
     shows: () => shows,
-    wasMirroring: wasMirroring(dir),
+    // The by-name seed of 0.19 mirrors ended: a client mirrors only what is recorded for it.
+    wasMirroring: false,
     onReported: () => {
       reported = true;
       openService?.reported();
@@ -325,7 +328,7 @@ export async function clientDaemon(ctx: Ctx, flags: ClientDaemonFlags): Promise<
   await new Promise(() => {});
 }
 
-/** `pifi client status --kind <kind>`: which pane shows which session. */
+/** `pifi clients status --kind <kind>`: which pane shows which session. */
 export async function clientStatus(
   ctx: Ctx,
   flags: ConnectionFlags & { kind: string; session?: string },
@@ -353,7 +356,7 @@ export async function clientStatus(
   for (const l of table(["SESSION", "PANE", "AUTO", "RUNTIME"], rows)) ctx.out(l);
 }
 
-/** `pifi client pair --kind <kind>`: write a session's env file and record what it mirrors. */
+/** `pifi clients pair --kind <kind>`: write a session's env file and record what it mirrors. */
 export async function clientPair(ctx: Ctx, kind: string, flags: PairFlags): Promise<void> {
   const m = moduleFor(kind);
   const session = flags.session ?? m.defaultSession;
@@ -365,7 +368,7 @@ export async function clientPair(ctx: Ctx, kind: string, flags: PairFlags): Prom
 
 /**
  * Start this client's daemon in the background unless it runs (`pifi tui` in a multiplexer pane):
- * `pifi client daemon --kind <kind> --session <name> --ensure`, detached.
+ * `pifi clients daemon --kind <kind> --session <name> --ensure`, detached.
  */
 export function ensureClientDaemon(
   kind: string,
@@ -378,7 +381,7 @@ export function ensureClientDaemon(
   try {
     const child = (deps.spawn ?? spawn)(
       process.execPath,
-      [script, "client", "daemon", "--kind", kind, "--session", name, "--ensure"],
+      [script, "clients", "daemon", "--kind", kind, "--session", name, "--ensure"],
       { detached: true, stdio: "ignore", env },
     );
     child.on("error", () => {});

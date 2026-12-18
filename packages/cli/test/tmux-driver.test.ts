@@ -109,8 +109,6 @@ describe("tmux driver", () => {
       ["display-message", "-p", "-t", "$3", "#{session_name}"],
       ["display-message", "-p", "-t", "$3", "#{session_attached}\t#{pane_id}"],
     ]);
-    await d.notify("hello");
-    expect(t.calls.at(-1)).toEqual(["display-message", "-t", "$3", "PiFi: hello"]);
 
     const detached = new TmuxDriver("gone", fakeTmux({ "#{session_attached}": "0\t%1\n" }).run);
     expect((await detached.focus()).attached).toBe(false);

@@ -29,7 +29,7 @@ Sessions started anywhere else (the web app, herdr, your phone) appear here with
 
 1. Sign this machine's CLI in: `pifi login --coordinator <url>`.
 2. Load the plugin: with TPM, `set -g @plugin '<repo>/modules/tmux'`; otherwise `run-shell <repo>/modules/tmux/pifi.tmux` in `.tmux.conf`. It starts the daemon in every tmux session (quiet where the CLI is not signed in); so does `pifi tui` in a tmux pane.
-3. Choose what a session mirrors: `pifi clients bind tmux:work --scope work`, or `pifi client pair --kind tmux --session work --scope work` (also `pifi tmux pair`), which also writes `~/.config/pifi-tmux/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those).
+3. Choose what a session mirrors: `pifi clients bind tmux:work --scope work`, or `pifi clients pair --kind tmux --session work --scope work` (also `pifi tmux pair`), which also writes `~/.config/pifi-tmux/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those).
 4. Start the session: `tmux new-session -s work`.
 
 Upgrading from 0.20: the plugin moved from `integrations/` to `modules/`; load it from the new path in `.tmux.conf`.

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { stableNodePath } from "../commands/service.js";
@@ -77,23 +77,4 @@ export function launcherArgv(
   if (given && existsSync(given)) return ["sh", given];
   if (launcherExists(kind, env)) return ["sh", stableLauncherPath(kind, env)];
   return argv1 ? [execPath, argv1] : ["pifi"];
-}
-
-/**
- * Whether a 0.19 mirror in this state directory created spaces or windows (it was mirroring a
- * scope): seeds the binding once.
- */
-export function wasMirroring(dir: string): boolean {
-  const read = (file: string): Record<string, unknown> => {
-    try {
-      return JSON.parse(readFileSync(join(dir, file), "utf8"));
-    } catch {
-      return {};
-    }
-  };
-  const spaces = read("spaces.json").spaces;
-  const windows = read("windows.json").ownWindows;
-  return (
-    (!!spaces && Object.keys(spaces).length > 0) || (!!windows && Object.keys(windows).length > 0)
-  );
 }

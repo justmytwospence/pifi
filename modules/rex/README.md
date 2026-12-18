@@ -31,9 +31,9 @@ Rex reads what a view reports in-band: each tab shows its session's status (work
 
 1. Sign this machine's CLI in: `pifi login --coordinator <url>`.
 2. Start the daemon in every Rex session: add to your shell's rc file `[ -n "${REX_SESSION:-}" ] && sh <repo>/modules/rex/pifi-rex.sh daemon --ensure` (quiet where the CLI is not signed in; it returns at once when the daemon runs). `pifi tui` in a Rex tab starts it too.
-3. Choose what a session mirrors: `pifi clients bind rex:work --project work`, or `pifi client pair --kind rex --session work --project work`, which also writes `~/.config/pifi-rex/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those).
+3. Choose what a session mirrors: `pifi clients bind rex:work --project work`, or `pifi clients pair --kind rex --session work --project work`, which also writes `~/.config/pifi-rex/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those).
 4. Start the session: `rex new work`.
 
 ## Files
 
-State and logs live in `~/.local/state/pifi-rex/` (`$XDG_STATE_HOME`): the stable launcher (`pifi-rex`, written when the daemon is started through `pifi-rex.sh`), and per session `daemon.log`, `daemon.pid` and `state.json` (sessions whose tab you closed). Which tab shows which session is in `~/.local/state/pifi-views/` (`pifi client status --kind rex` lists them).
+State and logs live in `~/.local/state/pifi-rex/` (`$XDG_STATE_HOME`): the stable launcher (`pifi-rex`, written when the daemon is started through `pifi-rex.sh`), and per session `daemon.log`, `daemon.pid` and `state.json` (sessions whose tab you closed). Which tab shows which session is in `~/.local/state/pifi-views/` (`pifi clients status --kind rex` lists them).

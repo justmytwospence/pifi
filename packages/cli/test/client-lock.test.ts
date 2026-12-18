@@ -24,7 +24,7 @@ function procs(table: Record<number, string>): ProcessHelpers {
   return { alive: (pid) => pid in table, args: (pid) => table[pid] ?? null };
 }
 
-const DAEMON = "node /pifi.js client daemon --kind tmux --session work";
+const DAEMON = "node /pifi.js clients daemon --kind tmux --session work";
 
 describe("the daemon lock", () => {
   it("is exclusive while its daemon runs, and a stale one is replaced", () => {
@@ -43,9 +43,13 @@ describe("the daemon lock", () => {
     expect(lockHolder(lock, "tmux", p)).toBeNull();
     expect(acquireDaemonLock(lock, "tmux", 100, p)).toBe(true);
     expect(readFileSync(lock, "utf8")).toBe("100");
-    // `pifi tmux daemon` (an older plugin script) counts as a daemon too.
+    // `pifi tmux daemon` (an older plugin script) and `pifi client daemon` (an older CLI) count
+    // as a daemon too.
     writeFileSync(lock, "400");
     expect(lockHolder(lock, "tmux", procs({ 400: "pifi tmux daemon" }))).toBe(400);
+    expect(
+      lockHolder(lock, "tmux", procs({ 400: "node /pifi.js client daemon --kind tmux" })),
+    ).toBe(400);
   });
 
   it("ensure starts a daemon only when no live daemon holds the lock or the pid file", () => {
@@ -70,7 +74,7 @@ describe("the daemon lock", () => {
     expect(fakeSpawn).toHaveBeenCalledTimes(1);
     expect((fakeSpawn.mock.calls[0] as unknown[])[1]).toEqual([
       "/pifi.js",
-      "client",
+      "clients",
       "daemon",
       "--kind",
       "tmux",

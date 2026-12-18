@@ -32,9 +32,9 @@ Sessions started anywhere else (the web app, another client, your phone) appear 
 1. Sign this machine's CLI in: `pifi login --coordinator <url>`.
 2. Start the daemon in every Zellij session: Zellij has no plugin hook for it, so add to your shell's rc file `[ -n "${ZELLIJ_SESSION_NAME:-}" ] && sh <repo>/modules/zellij/pifi-zellij.sh daemon --ensure` (quiet where the CLI is not signed in; it returns at once when the daemon runs). `pifi tui` in a Zellij pane starts it too.
 3. Bind the picker to a key: copy the `bind` line from [pifi.kdl](pifi.kdl) into a mode of your Zellij config's `keybinds` (it opens a tab named `pifi` running `pifi tui`).
-4. Choose what a session mirrors: `pifi clients bind zellij:work --project work`, or `pifi client pair --kind zellij --session work --project work`, which also writes `~/.config/pifi-zellij/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those). `--if-unbound` leaves a session whose binding is already recorded alone, for scripts that start sessions.
+4. Choose what a session mirrors: `pifi clients bind zellij:work --project work`, or `pifi clients pair --kind zellij --session work --project work`, which also writes `~/.config/pifi-zellij/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those). `--if-unbound` leaves a session whose binding is already recorded alone, for scripts that start sessions.
 5. Start the session: `zellij attach --create work`.
 
 ## Files
 
-State and logs live in `~/.local/state/pifi-zellij/` (`$XDG_STATE_HOME`): the stable launcher (`pifi-zellij`, written when the daemon is started through `pifi-zellij.sh`), and per session `daemon.log`, `daemon.pid` and `state.json` (sessions whose tab you closed). Which tab shows which session is in `~/.local/state/pifi-views/` (`pifi client status --kind zellij` lists them).
+State and logs live in `~/.local/state/pifi-zellij/` (`$XDG_STATE_HOME`): the stable launcher (`pifi-zellij`, written when the daemon is started through `pifi-zellij.sh`), and per session `daemon.log`, `daemon.pid` and `state.json` (sessions whose tab you closed). Which tab shows which session is in `~/.local/state/pifi-views/` (`pifi clients status --kind zellij` lists them).

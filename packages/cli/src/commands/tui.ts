@@ -18,14 +18,12 @@ import { pinNote, recordedBinding } from "../mirror/binding.js";
 import { chooseSession, terminalHostIds } from "../mirror/choose.js";
 import { Screen, type TerminalIO } from "../mirror/picker.js";
 import { recoverSession, Unreachable } from "../mirror/recover-session.js";
-import { loadMirrorState, type MirrorState } from "../mirror/state.js";
+import { LIVE_RUNTIMES, loadMirrorState, type MirrorState } from "../mirror/state.js";
 import { readKey } from "../mirror/util.js";
 import type { Env } from "../paths.js";
 import { ensureClientDaemon } from "./client.js";
 
 export { paneViewArgv, tuiResumeArgv } from "../clients/resume.js";
-
-const LIVE = new Set(["starting", "idle", "running", "waiting_input"]);
 
 /** The holder's reason when Pi quit: a normal end of `pifi tui`, not an error. */
 const PI_EXITED = "Pi exited";
@@ -385,7 +383,7 @@ async function viewSession(
         await new Promise((r) => setTimeout(r, 500));
         continue;
       }
-      if (!LIVE.has(session.runtime)) {
+      if (!LIVE_RUNTIMES.includes(session.runtime)) {
         if (first && wake) {
           if (recovered)
             throw new CliError(
@@ -442,7 +440,7 @@ async function viewSession(
       ctx.err("This session was archived.");
       return;
     }
-    if (current && !LIVE.has(current.runtime)) continue;
+    if (current && !LIVE_RUNTIMES.includes(current.runtime)) continue;
     if ((await ask(`${result.message}. Enter: retry   a: archive   q: close`)) !== "again") return;
   }
 }

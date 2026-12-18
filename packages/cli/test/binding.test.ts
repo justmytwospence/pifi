@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Client, Scope } from "@pifi/protocol";
 import { ApiClient } from "@pifi/terminal";
 import { describe, expect, it, vi } from "vitest";
-import { type OpenRequest, startOpenService } from "../src/clients/open.js";
+import { type OpenOnceRequest, startOpenService } from "../src/clients/open.js";
 import { writeClientConfig } from "../src/config.js";
 import { pickerBinding, recordedBinding, seedBinding, syncClient } from "../src/mirror/binding.js";
 import { daemonEnv, writePairFile } from "../src/mirror/pair.js";
@@ -243,7 +243,7 @@ describe("Open once registration", () => {
         listeners.down.add(fn);
         return () => listeners.down.delete(fn);
       },
-      request: (r: Partial<OpenRequest> = {}) => {
+      request: (r: Partial<OpenOnceRequest> = {}) => {
         for (const fn of listeners.request)
           fn({
             phase: "preview",
@@ -397,15 +397,15 @@ describe("Open once registration", () => {
 describe("daemonEnv", () => {
   it("adds the resolved connection and launcher to the caller's environment", () => {
     const ctx = testCtx(stubFetch({}).fetch, { PATH: "/bin" });
-    expect(daemonEnv(ctx, { coordinator: "https://sy", credential: "cred" }, "/s/l")).toMatchObject(
-      {
-        PATH: "/bin",
-        PIFI_URL: "https://sy",
-        PIFI_TOKEN: "cred",
-        PIFI_LAUNCHER: "/s/l",
-        PIFI_HERDR_LAUNCHER: "/s/l",
-      },
-    );
+    expect(
+      daemonEnv(ctx, { coordinator: "https://sy", credential: "cred" }, "/s/l", "herdr"),
+    ).toMatchObject({
+      PATH: "/bin",
+      PIFI_URL: "https://sy",
+      PIFI_TOKEN: "cred",
+      PIFI_LAUNCHER: "/s/l",
+      PIFI_HERDR_LAUNCHER: "/s/l",
+    });
     const tmux = daemonEnv(ctx, { coordinator: "https://sy", credential: "cred" }, "/t/l", "tmux");
     expect(tmux).toMatchObject({ PIFI_LAUNCHER: "/t/l", PIFI_TMUX_LAUNCHER: "/t/l" });
     expect(tmux).not.toHaveProperty("PIFI_HERDR_LAUNCHER");
@@ -417,7 +417,7 @@ describe("daemonEnv", () => {
       coordinatorUrl: "https://c",
       credential: "devcred",
     });
-    const env = daemonEnv(ctx, {}, null);
+    const env = daemonEnv(ctx, {}, null, "herdr");
     expect(env).toMatchObject({ PIFI_URL: "https://c", PIFI_TOKEN: "devcred" });
     // The test context's HOME, not this process's.
     expect(env.HOME).toBe(ctx.env.HOME);
@@ -427,6 +427,6 @@ describe("daemonEnv", () => {
 
   it("throws when not signed in", () => {
     const ctx = testCtx(stubFetch({}).fetch, {});
-    expect(() => daemonEnv(ctx, {}, "/s/l")).toThrow(/Not signed in/);
+    expect(() => daemonEnv(ctx, {}, "/s/l", "herdr")).toThrow(/Not signed in/);
   });
 });

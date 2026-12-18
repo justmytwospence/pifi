@@ -56,7 +56,7 @@ PiFi's **Open in…** (web app: a run, project, scope or session) opens the live
 
 1. Sign this machine's CLI in to the coordinator: `pifi login --coordinator <url>` (approve the code in a signed-in browser). Set `PIFI_CLIENT_CONFIG` to keep a separate login per coordinator.
 2. Link or install the plugin: `herdr plugin link <repo>/modules/herdr`. Its startup hook starts the daemon in every herdr session (it stays quiet where the CLI is not signed in), and a focus or a new agent in any pane starts it again if it has stopped; so does `pifi tui` in a herdr pane. Without the daemon, reading a session in herdr does not count as seeing it, so its notification still reaches your phone once you step away.
-3. Choose what a session mirrors: `pifi clients bind herdr:<session> --all` (or `--scope <name>`), or `pifi client pair --kind herdr [--session <name>] [--scope <name> | --all]` (also `pifi herdr pair`), which also writes an env file (below).
+3. Choose what a session mirrors: `pifi clients bind herdr:<session> --all` (or `--scope <name>`), or `pifi clients pair --kind herdr [--session <name>] [--scope <name> | --all]` (also `pifi herdr pair`), which also writes an env file (below).
 4. Start it: `herdr` for `default`, or `herdr --session <name>`.
 
 Upgrading from 0.20: the plugin moved from `integrations/` to `modules/`; link it again from the new path (`herdr plugin unlink pifi`, then step 2).

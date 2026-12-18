@@ -129,10 +129,6 @@ export class TmuxDriver implements ClientDriver {
     if (panes !== "1" || automatic === "1" || name === title) return;
     await this.run(["rename-window", "-t", paneId, title.replaceAll("#", "##")]);
   }
-
-  async notify(text: string): Promise<void> {
-    await this.run(["display-message", "-t", await this.target(), `PiFi: ${text}`]);
-  }
 }
 
 export function createTmuxModule(run: CliRun = defaultRun): DriverModule {

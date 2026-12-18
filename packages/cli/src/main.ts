@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { PiFiError } from "@pifi/protocol";
 import { ApiRequestError } from "@pifi/terminal";
 import { Command, Option } from "commander";
-import { herdrNewHere } from "./clients/herdr.js";
+import type { DriverModule } from "./clients/driver.js";
+import { DRIVERS } from "./clients/registry.js";
 import { login, pair } from "./commands/auth.js";
 import { clientDaemon, clientPair, clientStatus } from "./commands/client.js";
 import { clientsBind, clientsForget, clientsList } from "./commands/clients.js";
@@ -373,96 +374,6 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
     force: o.force,
   });
 
-  const client = program
-    .command("client")
-    .description(
-      "This machine's terminal clients: the daemon that keeps a multiplexer session current",
-    );
-  connectionOptions(
-    client.command("daemon").description("Show what a multiplexer session mirrors, as views"),
-  )
-    .requiredOption("--kind <kind>", "client kind (herdr, zellij, rex, tmux)")
-    .option("--session <name>", "multiplexer session (default: the one this runs in)")
-    .option("--ensure", "start the daemon in the background unless it runs")
-    .option("--once", "sync once and print what changed")
-    .action(async (o) => {
-      await clientDaemon(ctx, {
-        ...connFlags(o),
-        kind: o.kind,
-        session: o.session,
-        ensure: o.ensure,
-        once: o.once,
-      });
-    });
-  connectionOptions(client.command("status").description("Which pane shows which session"))
-    .requiredOption("--kind <kind>", "client kind (herdr, zellij, rex, tmux)")
-    .option("--session <name>", "multiplexer session (default: the one this runs in)")
-    .action(async (o) => {
-      await clientStatus(ctx, { ...connFlags(o), kind: o.kind, session: o.session });
-    });
-  pairOptions(
-    client.command("pair").description("Pair a multiplexer session with PiFi"),
-    "multiplexer session (default: the module's default session)",
-  )
-    .requiredOption("--kind <kind>", "client kind (herdr, zellij, rex, tmux)")
-    .action(async (o) => {
-      await clientPair(ctx, o.kind, pairFlags(o));
-    });
-
-  /** `pifi herdr ...` and `pifi tmux ...`: the generic commands for one kind, as before. */
-  const kindGroup = (kind: string, noun: string, defaultSession: string) => {
-    const group = program
-      .command(kind)
-      .description(`${kind} client module (the same as pifi client ... --kind ${kind})`);
-    connectionOptions(group.command("daemon").description(`Mirror PiFi into this ${kind} session`))
-      .option("--ensure", "start the daemon in the background unless it runs")
-      .option("--once", "sync once and print what changed")
-      .action(async (o) => {
-        await clientDaemon(ctx, { ...connFlags(o), kind, ensure: o.ensure, once: o.once });
-      });
-    // Older module scripts run `pifi <kind> tui ...` for a view.
-    tuiOptions(connectionOptions(group.command("tui [sessionId]", { hidden: true }))).action(
-      tuiAction,
-    );
-    connectionOptions(
-      group.command("pane <sessionId>").description(`Show a session in this ${kind} ${noun}`),
-    )
-      // Older Open once views: a view the daemon leaves alone.
-      .addOption(new Option("--view-only-lifecycle").hideHelp())
-      .action(async (sessionId, o) => {
-        // A mirror's pane is a view the daemon opened; an Open once view is one it leaves alone.
-        const viewOnly = o.viewOnlyLifecycle === true;
-        await tuiCommand(ctx, sessionId, { ...connFlags(o), auto: !viewOnly, noResume: viewOnly });
-      });
-    const newCmd = connectionOptions(
-      group.command("new").description(`Start or open a session from this ${kind} ${noun}`),
-    ).option("--workspace <id>", "the PiFi workspace to offer first");
-    if (kind === "herdr")
-      newCmd.option("--here", "open a new tab in the focused space and start there");
-    newCmd.action(async (o) => {
-      if (o.here) {
-        await herdrNewHere(ctx);
-        return;
-      }
-      await tuiCommand(ctx, undefined, { ...connFlags(o), workspace: o.workspace });
-    });
-    connectionOptions(
-      group.command("status").description(`Which ${kind} ${noun} shows which session`),
-    ).action(async (o) => {
-      await clientStatus(ctx, { ...connFlags(o), kind });
-    });
-    pairOptions(
-      group
-        .command("pair")
-        .description(`Pair a ${kind} session (default: ${defaultSession}) with PiFi`),
-      `${kind} session name (default: ${defaultSession})`,
-    ).action(async (o) => {
-      await clientPair(ctx, kind, pairFlags(o));
-    });
-  };
-  kindGroup("herdr", "pane", "default");
-  kindGroup("tmux", "window", "pifi");
-
   const collect = (v: string, prev: string[] = []) => [...prev, v];
   /** The old name of a command group: say so on stderr, then run. */
   const renamed = (old: string, now: string) => () =>
@@ -499,16 +410,114 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
       group.command("forget <client>").description("Forget a client and its binding"),
     ).action((ref, o) => clientsForget(ctx, ref, connFlags(o)));
   };
-  clientCommands(
-    program
-      .command("clients")
-      .description("Clients: terminal multiplexer sessions, and what each one mirrors"),
-  );
+  const kinds = DRIVERS.map((m) => m.kind).join(", ");
+  /** `daemon`, `status` and `pair` for a client of any kind (`--kind`). */
+  const kindCommands = (group: Command) => {
+    connectionOptions(
+      group.command("daemon").description("Show what a multiplexer session mirrors, as views"),
+    )
+      .requiredOption("--kind <kind>", `client kind (${kinds})`)
+      .option("--session <name>", "multiplexer session (default: the one this runs in)")
+      .option("--ensure", "start the daemon in the background unless it runs")
+      .option("--once", "sync once and print what changed")
+      .action(async (o) => {
+        await clientDaemon(ctx, {
+          ...connFlags(o),
+          kind: o.kind,
+          session: o.session,
+          ensure: o.ensure,
+          once: o.once,
+        });
+      });
+    connectionOptions(group.command("status").description("Which pane shows which session"))
+      .requiredOption("--kind <kind>", `client kind (${kinds})`)
+      .option("--session <name>", "multiplexer session (default: the one this runs in)")
+      .action(async (o) => {
+        await clientStatus(ctx, { ...connFlags(o), kind: o.kind, session: o.session });
+      });
+    pairOptions(
+      group.command("pair").description("Pair a multiplexer session with PiFi"),
+      "multiplexer session (default: the module's default session)",
+    )
+      .requiredOption("--kind <kind>", `client kind (${kinds})`)
+      .action(async (o) => {
+        await clientPair(ctx, o.kind, pairFlags(o));
+      });
+  };
+  const clients = program
+    .command("clients")
+    .description("Clients: terminal multiplexer sessions, and what each one mirrors");
+  clientCommands(clients);
+  kindCommands(clients);
+  // `pifi client daemon|status|pair` from before 0.47 (module scripts and daemons still run it).
+  kindCommands(program.command("client", { hidden: true }));
   clientCommands(
     program
       .command("terminals", { hidden: true })
       .hook("preAction", renamed("terminals", "clients")),
   );
+
+  /** `pifi <kind> ...`: the generic commands for one kind, as `pifi clients ... --kind <kind>`. */
+  const kindGroup = (m: DriverModule) => {
+    const { kind, noun, defaultSession } = m;
+    const group = program
+      .command(kind)
+      .description(`${kind} client module (the same as pifi clients ... --kind ${kind})`);
+    connectionOptions(group.command("daemon").description(`Mirror PiFi into this ${kind} session`))
+      .option("--session <name>", `${kind} session (default: the one this runs in)`)
+      .option("--ensure", "start the daemon in the background unless it runs")
+      .option("--once", "sync once and print what changed")
+      .action(async (o) => {
+        await clientDaemon(ctx, {
+          ...connFlags(o),
+          kind,
+          session: o.session,
+          ensure: o.ensure,
+          once: o.once,
+        });
+      });
+    // Older module scripts run `pifi <kind> tui ...` for a view.
+    tuiOptions(connectionOptions(group.command("tui [sessionId]", { hidden: true }))).action(
+      tuiAction,
+    );
+    // Older views and herdr resume commands (`pifi-herdr pane <id>`).
+    connectionOptions(group.command("pane <sessionId>", { hidden: true }))
+      // Older Open once views: a view the daemon leaves alone.
+      .addOption(new Option("--view-only-lifecycle").hideHelp())
+      .action(async (sessionId, o) => {
+        // A mirror's pane is a view the daemon opened; an Open once view is one it leaves alone.
+        const viewOnly = o.viewOnlyLifecycle === true;
+        await tuiCommand(ctx, sessionId, { ...connFlags(o), auto: !viewOnly, noResume: viewOnly });
+      });
+    const newCmd = connectionOptions(
+      group.command("new").description(`Start or open a session from this ${kind} ${noun}`),
+    ).option("--workspace <id>", "the PiFi workspace to offer first");
+    const newHere = m.newHere;
+    if (newHere) newCmd.option("--here", `open a new ${noun} where you are and start there`);
+    newCmd.action(async (o) => {
+      if (o.here && newHere) {
+        await newHere(ctx);
+        return;
+      }
+      await tuiCommand(ctx, undefined, { ...connFlags(o), workspace: o.workspace });
+    });
+    connectionOptions(
+      group.command("status").description(`Which ${kind} ${noun} shows which session`),
+    )
+      .option("--session <name>", `${kind} session (default: the one this runs in)`)
+      .action(async (o) => {
+        await clientStatus(ctx, { ...connFlags(o), kind, session: o.session });
+      });
+    pairOptions(
+      group
+        .command("pair")
+        .description(`Pair a ${kind} session (default: ${defaultSession}) with PiFi`),
+      `${kind} session name (default: ${defaultSession})`,
+    ).action(async (o) => {
+      await clientPair(ctx, kind, pairFlags(o));
+    });
+  };
+  for (const m of DRIVERS) kindGroup(m);
 
   /** The scope's own options: name, mode and limits. */
   const scopeFlags = (o: Record<string, any>) => ({

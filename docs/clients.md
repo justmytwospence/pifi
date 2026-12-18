@@ -26,7 +26,7 @@ Everything a terminal shows of a session is a **view**: `pifi tui <session>` att
 
 In a view, **Ctrl+] detaches** to a menu: `Enter` reattaches, `a` archives the session (refused while it runs: `Stop the session first.`), and `q` closes the view. A view whose terminal was lost shows the same menu. A view of an archived session says so and closes. `pifi tui` without a session is the **picker**: it offers the workspace of the current directory first, then opens an existing session or starts a new one; each module binds it to a key.
 
-`pifi tui` started in a pane of a multiplexer with a PiFi module registers as that client's view and starts the client's daemon if it is not running (`pifi client daemon --kind <kind> --session <name> --ensure`). A daemon stops by itself once its multiplexer session is gone (it has not answered for a minute); the module or the next view starts it again with the session.
+`pifi tui` started in a pane of a multiplexer with a PiFi module registers as that client's view and starts the client's daemon if it is not running (`pifi clients daemon --kind <kind> --session <name> --ensure`). A daemon stops by itself once its multiplexer session is gone (it has not answered for a minute); the module or the next view starts it again with the session.
 
 ## What a client mirrors
 
@@ -37,7 +37,7 @@ PiFi records what each terminal client mirrors:
 - **a scope**, recorded by id, so renaming the scope keeps it. Deleting the scope makes its clients mirror nothing.
 - **one project**: `--project <name>` binds the scope of just that project (every session of it, on any host, not fed by GitHub), and creates one named after the project when there is none. It is an ordinary scope: edit or delete it like any other.
 
-Choose with `pifi clients bind <kind>:<session> --all | --project <name> | --scope <name> | --none` (`clients list` shows every client; `client pair` takes the same flags), or in the web app under Settings > Clients. `--if-unbound` changes nothing for a client whose binding is already recorded, so a script that starts a session can bind it once (`pifi clients bind zellij:pifi --project pifi --if-unbound`) without undoing what you chose later. A name never binds anything: a herdr session named like a scope mirrors nothing until you choose.
+Choose with `pifi clients bind <kind>:<session> --all | --project <name> | --scope <name> | --none` (`clients list` shows every client; `clients pair --kind <kind>` takes the same flags), or in the web app under Settings > Clients. `--if-unbound` changes nothing for a client whose binding is already recorded, so a script that starts a session can bind it once (`pifi clients bind zellij:pifi --project pifi --if-unbound`) without undoing what you chose later. A name never binds anything: a herdr session named like a scope mirrors nothing until you choose.
 
 A mirror shows **branches**: the daemon opens a view, in a tab (tmux: a window), for each branch's primary session while that session is live (starting, idle, running or waiting for input) or unread. A pin is membership only and opens no tab by itself. With hundreds of stopped sessions, "everything" still opens only the work in hand, at most six views per pass (the rest follow a moment later). Views the multiplexer restored after a restart but has not started yet (Zellij's held panes) count as open. A tab the daemon opened closes once its branch goes inactive, unless you are in it (in any attached client); closing it only closes the view. A view you open yourself (the picker, `pifi tui`, Open in…) is never closed by the daemon. A stopped session's view offers `Enter: resume` instead of resuming by itself.
 
@@ -73,7 +73,7 @@ The session in the focused pane or window of a terminal client you are attached 
 
 ## From 0.19
 
-0.19 bound a herdr or tmux session to `PIFI_VIEW` from its env file, else to the view named after it. On its first start, a later plugin records that once: `PIFI_VIEW` if set, else the scope named after the session only if the plugin was actually mirroring it (it had created spaces or windows). Every other session records nothing, so it mirrors nothing. After that, `PIFI_VIEW` is ignored (the daemon log says so when it disagrees) and `pair` no longer writes it.
+0.19 bound a herdr or tmux session to `PIFI_VIEW` from its env file, else to the view named after it. On its first start, a later plugin records `PIFI_VIEW` once, if set; until 0.47 it also recorded the scope named after the session when the plugin had been mirroring it. Every other session records nothing, so it mirrors nothing. After that, `PIFI_VIEW` is ignored (the daemon log says so when it disagrees) and `pair` no longer writes it.
 
 ## From 0.20
 
@@ -85,5 +85,5 @@ The session in the focused pane or window of a terminal client you are attached 
 ## From 0.46
 
 - **Closing a tab no longer archives.** Closing a view's tab, window, pane or space, or the pane of a Pi you started with `pifi run`, only detaches; the session stays until you quit its Pi or archive it (`a` after Ctrl+], or any client). A Pi you started by hand without `pifi run` (an enrolled one) runs in its pane, so it still stops when that pane closes. A tab you closed stays closed until its session has new activity, as before.
-- The herdr and tmux daemons are one daemon, `pifi client daemon --kind <kind>`. `pifi herdr daemon|status|pair|pane|new` and the same `pifi tmux` commands still work, and resume commands herdr recorded (`pifi-herdr pane <id>`) still bring their tabs back. After upgrading, update the plugin (pull the checkout it is linked or loaded from, or link it again), then stop the old daemon: `kill $(cat ~/.local/state/pifi-<kind>/<session>/daemon.pid)`. The next view or plugin hook starts the new one.
+- The herdr and tmux daemons are one daemon, `pifi clients daemon --kind <kind>` (`pifi client daemon` before 0.47). `pifi herdr daemon|status|pair|pane|new` and the same `pifi tmux` commands still work, and resume commands herdr recorded (`pifi-herdr pane <id>`) still bring their tabs back. After upgrading, update the plugin (pull the checkout it is linked or loaded from, or link it again), then stop the old daemon: `kill $(cat ~/.local/state/pifi-<kind>/<session>/daemon.pid)`. The next view or plugin hook starts the new one.
 - A mirror no longer moves panes between spaces, restarts a pane whose process ended, renames a session when you rename its tab, or offers the picker in tabs you open: run the picker yourself (`pifi tui`; the herdr `pifi: new session` action; in tmux, `prefix S` opens a window with the picker in the current pane's directory).

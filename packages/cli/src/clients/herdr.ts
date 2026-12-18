@@ -302,10 +302,6 @@ export class HerdrDriver implements ClientDriver {
     await this.call("tab.rename", { tab_id: tab, label: title });
   }
 
-  async notify(text: string): Promise<void> {
-    await this.call("notification.show", { title: "PiFi", body: text, sound: "none" });
-  }
-
   watch(onChange: () => void, onEnd: () => void): { close(): void } {
     const subscribe = this.deps.subscribe ?? herdrSubscribe;
     return subscribe(
@@ -411,6 +407,8 @@ export function createHerdrModule(deps: { call?: (env: Env) => HerdrCall } = {})
     pairHint(session) {
       return [`Start it with: ${session === "default" ? "herdr" : `herdr --session ${session}`}`];
     },
+    // herdr's `pifi: new session` action runs outside any pane.
+    newHere: (ctx) => herdrNewHere(ctx),
   };
 }
 
