@@ -126,6 +126,11 @@ export interface ManagedSessionOptions {
   reattachStarting?: boolean;
   /** Last outcome saved by the host, carried across a terminal reattach. */
   initialOutcome?: SessionOutcome;
+  /**
+   * Terminal transport: start Pi as a session started from a terminal (`pifi run`), keeping
+   * local tool permissions, when PiFi wakes or restarts one as it was launched.
+   */
+  launch?: "terminal";
 }
 
 export const STARTING_IN_TERMINAL =
@@ -706,7 +711,11 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         runtimeDir: this.opts.runtimeDir,
       };
       this.proc = terminal
-        ? await PiTerminalProcess.start({ ...startOpts, signal })
+        ? await PiTerminalProcess.start({
+            ...startOpts,
+            signal,
+            ...(this.opts.launch ? { launch: this.opts.launch } : {}),
+          })
         : await PiRpcProcess.start(startOpts);
     } catch (err) {
       if (signal?.aborted || this.closeRequested) return this.cancelStart();

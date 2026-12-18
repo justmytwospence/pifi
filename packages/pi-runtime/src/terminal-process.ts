@@ -117,6 +117,8 @@ export interface PiTerminalStartOptions {
   signal?: AbortSignal;
   /** Observe the exact holder process immediately after spawn. */
   onHolderSpawn?: (child: ChildProcess, socketPath: string) => void;
+  /** `terminal`: Pi was started from a terminal (`pifi run`), or is started again as it was. */
+  launch?: "terminal";
 }
 
 interface PendingRequest {
@@ -218,7 +220,7 @@ export interface SpawnedHolder {
  * `launch: "terminal"` (`pifi run`), Pi learns it was started from a terminal: it writes the meta
  * file the host agent adopts it by, and keeps local tool permissions.
  */
-export function spawnHolder(opts: PiTerminalStartOptions & { launch?: "terminal" }): SpawnedHolder {
+export function spawnHolder(opts: PiTerminalStartOptions): SpawnedHolder {
   const runtimeDir = opts.runtimeDir ?? join(tmpdir(), "pifi");
   const socketPath = shortSocketPath(runtimeDir, "term");
   const env = childEnv(opts.env);

@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { withExtension } from "@pifi/pi-runtime";
+import { readSpec, withExtension } from "@pifi/pi-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { passThroughReason, type RunDeps, runCommand } from "../src/commands/run.js";
 
@@ -194,7 +194,14 @@ describe("pifi run", () => {
     const spawnHolder = vi.fn(holderAt(socketPath));
     const run = vi.fn(async () => ({ reason: "detached" as const }));
     const pi = fakePi(0);
-    const c = ctx({ PIFI_STATE_DIR: state, PIFI_PI_BIN: "/opt/pi", MY_VAR: "kept" });
+    const c = ctx({
+      PIFI_STATE_DIR: state,
+      PIFI_PI_BIN: "/opt/pi",
+      MY_VAR: "kept",
+      OSC7577_TOKEN: "secret",
+      PIFI_LAUNCH: "terminal",
+      PIFI_BRIDGE_SOCKET: "/tmp/other.sock",
+    });
     await runCommand(c.ctx, ["-c", "--model", "x"], {
       ...quiet(),
       tty: true,
@@ -222,6 +229,20 @@ describe("pifi run", () => {
     );
     expect(pi.spawned).toEqual([]);
     expect(c.errors).toEqual(["Detached; the session keeps running. Reattach: pifi tui ses_run"]);
+    // How it was launched, for the host agent to wake it the same way: private to this user, and
+    // without the terminal's resume token or PiFi's per-process launch variables.
+    const specFile = `${socketPath}.spec.json`;
+    expect(statSync(specFile).mode & 0o777).toBe(0o600);
+    const spec = readSpec(specFile)!;
+    expect(spec).toMatchObject({
+      argv: ["-c", "--model", "x"],
+      cwd: process.cwd(),
+      piBin: "/opt/pi",
+    });
+    expect(spec.env.MY_VAR).toBe("kept");
+    expect(spec.env).not.toHaveProperty("OSC7577_TOKEN");
+    expect(spec.env).not.toHaveProperty("PIFI_LAUNCH");
+    expect(spec.env).not.toHaveProperty("PIFI_BRIDGE_SOCKET");
   });
 
   it("registers resume for the session the marker names, again after it changes", async () => {

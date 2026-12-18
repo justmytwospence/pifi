@@ -1,7 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { constants } from "node:os";
-import { readHolderExit, redirectPath, type SpawnedHolder, spawnHolder } from "@pifi/pi-runtime";
+import {
+  LAUNCH_ENV_NAMES,
+  readHolderExit,
+  redirectPath,
+  type SpawnedHolder,
+  spawnHolder,
+  specPath,
+  writeSpec,
+} from "@pifi/pi-runtime";
 import { type RawTerminalOptions, runRawTerminal } from "@pifi/terminal";
 import type { AttachInfo } from "../clients/driver.js";
 import { detectPane, type PaneHere } from "../clients/registry.js";
@@ -139,6 +147,31 @@ function passThrough(
   });
 }
 
+/**
+ * Beside the holder's socket, how this Pi was launched, so the host agent can start the session
+ * again the same way when it wakes from sleep or restarts (it copies the file when it adopts the
+ * holder). The terminal's resume token and PiFi's own launch variables belong to this process
+ * only and are left out. Best effort: without it the session starts again as an ordinary one.
+ */
+export function writeLaunchSpec(
+  socketPath: string,
+  launch: { argv: string[]; cwd: string; env: Env; piBin: string },
+): void {
+  const env: Record<string, string> = {};
+  const drop = new Set(["OSC7577_TOKEN", ...LAUNCH_ENV_NAMES]);
+  for (const [k, v] of Object.entries(launch.env)) if (v !== undefined && !drop.has(k)) env[k] = v;
+  try {
+    writeSpec(specPath(socketPath), {
+      argv: [...launch.argv],
+      cwd: launch.cwd,
+      env,
+      piBin: launch.piBin,
+    });
+  } catch {
+    // the session still runs; it starts again as an ordinary one
+  }
+}
+
 /** Resolve when `cond` does within `ms`, polling every `pollMs`. */
 async function within(ms: number, pollMs: number, cond: () => Promise<boolean>): Promise<boolean> {
   const deadline = Date.now() + ms;
@@ -201,6 +234,7 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
     return;
   }
   const { socketPath } = holder;
+  writeLaunchSpec(socketPath, { argv: piArgs, cwd: process.cwd(), env, piBin });
   const alive = deps.alive ?? processAlive;
   // A holder that died (Pi missing, a bad argument) is not waited for.
   const holderGone = () => holder.pid !== undefined && !alive(holder.pid);
@@ -211,6 +245,7 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
   );
   if (!ready || holderGone()) {
     holder.kill();
+    rmSync(specPath(socketPath), { force: true });
     ctx.err(`PiFi could not start a holder (${holder.logPath}); starting Pi without it.`);
     exitWith(await passThrough(piBin, piArgs, spawnPi));
     return;

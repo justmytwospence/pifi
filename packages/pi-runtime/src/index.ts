@@ -7,6 +7,7 @@ export {
   paneId,
   readEnrollMeta,
 } from "./bridge/enroll.js";
+export { LAUNCH_ENV_NAMES } from "./bridge/launch-env.js";
 export { modelInfo, supportedThinkingLevels } from "./bridge/pi-model.js";
 export { defaultStateDir } from "./bridge/state-dir.js";
 export {
@@ -66,6 +67,7 @@ export {
   resolvePiPackageRoot,
 } from "./importable.js";
 export { JsonlReader, serializeJsonl, writeJsonl } from "./jsonl.js";
+export { type LaunchSpec, readSpec, specPath, wakeArgs, writeSpec } from "./launch-spec.js";
 export { imageRefs, type MediaSink } from "./media.js";
 export {
   branchSession,

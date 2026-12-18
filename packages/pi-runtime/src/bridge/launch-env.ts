@@ -17,6 +17,9 @@ const NAMES = [
   "PIFI_LAUNCH",
 ] as const;
 
+/** The launch variables, so what records a process's environment can leave them out. */
+export const LAUNCH_ENV_NAMES: readonly string[] = NAMES;
+
 export type LaunchEnv = Readonly<Partial<Record<(typeof NAMES)[number], string>>>;
 
 export function launchEnv(env: NodeJS.ProcessEnv = process.env): LaunchEnv {
