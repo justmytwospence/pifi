@@ -563,9 +563,15 @@ describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
     utimesSync(oldLog, eightDays, eightDays);
     const recentLog = join(dir, "term-eeeeeeee.log");
     writeFileSync(recentLog, "new");
-    // Launch markers and metas of launched holders and the host's session markers go with their
-    // holders.
-    const sideFiles = (sock: string) => [`${sock}.json`, `${sock}.session`, `${sock}.launch`];
+    // Launch markers, metas, specs and redirects of launched holders and the host's session
+    // markers go with their holders.
+    const sideFiles = (sock: string) => [
+      `${sock}.json`,
+      `${sock}.session`,
+      `${sock}.launch`,
+      `${sock}.spec.json`,
+      `${sock}.redirect`,
+    ];
     const gone = join(dir, "term-ffffffff.sock");
     for (const sock of [a.socketPath, b.socketPath, stale, gone])
       for (const f of sideFiles(sock)) writeFileSync(f, "x");

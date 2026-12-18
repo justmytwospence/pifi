@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { discoverLedgerWorkRules, piAgentDir } from "@pifi/adapter-sdk";
-import { detectPi, type PiDetection, terminalSupport } from "@pifi/pi-runtime";
+import { detectPi, hostPidPath, type PiDetection, terminalSupport } from "@pifi/pi-runtime";
 import {
   ADAPTER_CONTRACT_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
@@ -284,6 +284,14 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     },
   });
 
+  // `pifi run` holds Pi only while a host agent runs here to adopt it.
+  const pidFile = hostPidPath(paths.runtime);
+  try {
+    writeFileSync(pidFile, String(process.pid), { mode: 0o600 });
+  } catch (err) {
+    log.warn({ err: (err as Error).message }, "could not write host.pid");
+  }
+
   const broker = new AgentBroker({
     link,
     onError: (err, sessionId) => log.warn({ sessionId, err }, "agent broker failed"),
@@ -553,6 +561,11 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         piKeymap.stop();
         projectSettings.stop();
         await link.stop();
+        try {
+          if (readFileSync(pidFile, "utf8").trim() === String(process.pid)) rmSync(pidFile);
+        } catch {
+          // already gone
+        }
         clearInterval(pruneTimer);
         db.close();
       })();

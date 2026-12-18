@@ -33,6 +33,8 @@ import {
   type PiShutdown,
   type PiUiRequest,
   readNativeTranscript,
+  readSessionNameSync,
+  redirectPath,
   resolveInstalledPiResources,
   type SettledInfo,
   sessionMarkerPath,
@@ -1519,6 +1521,8 @@ export class SessionSupervisor {
           { sessionId: l.rec.id, socketPath },
           `${kind.external ? "external Pi" : "launched holder"} skipped: its session is already live`,
         );
+        // A second Pi would write the same session file: `pifi run` attaches to this one instead.
+        if (!kind.external) this.redirect(socketPath, l.rec.id, "live");
         return "skipped";
       }
     }
@@ -1528,12 +1532,27 @@ export class SessionSupervisor {
         "SELECT json FROM sessions WHERE json_extract(json, '$.nativeHandle.sessionFile') = ?",
         [meta.sessionFile],
       )[0];
+    const read = known ? structuredClone(this.records.get(known.id) ?? known) : null;
+    if (
+      !kind.external &&
+      read &&
+      (read.taskId || read.runId || read.policyRequired === true || read.controlMode !== "human")
+    ) {
+      // A task's, a run's, a policy's or an automation's session stays PiFi's: adopting it as
+      // started in a terminal would drop its policy and control.
+      this.opts.log.info(
+        { sessionId: read.id, socketPath },
+        "launched holder skipped: PiFi manages its session",
+      );
+      this.redirect(socketPath, read.id, "managed");
+      return "skipped";
+    }
     const now = nowIso();
     const rec: HostSessionRecord = known
       ? { ...(this.records.get(known.id) ?? known) }
       : {
           id: newId("ses"),
-          title: basename(meta.cwd) || "Terminal",
+          title: readSessionNameSync(meta.sessionFile) ?? (basename(meta.cwd) || "Terminal"),
           subtitle: null,
           cwd: meta.cwd,
           workspaceRoot: meta.cwd,
@@ -1569,7 +1588,6 @@ export class SessionSupervisor {
       rec.runtimeDetail = "Attaching…";
       rec.external = null;
       rec.place = null;
-      rec.launch = "terminal";
     }
     this.setHolder(rec, socketPath);
     rec.endedAt = null;
@@ -1577,7 +1595,35 @@ export class SessionSupervisor {
     this.records.set(rec.id, rec);
     this.db.tx(() => this.saveAndEmit(rec));
     const result = await this.reattachOne(rec, { runtime: "idle", compacting: false });
-    return result === "reattached" ? "adopted" : "skipped";
+    if (kind.external) return result === "reattached" ? "adopted" : "skipped";
+    if (result === "reattached") {
+      // Only a Pi that is attached is known to be the one the terminal started.
+      rec.launch = "terminal";
+      this.db.tx(() => this.saveAndEmit(rec));
+      return "adopted";
+    }
+    if (read) {
+      // Nothing was adopted: the session is as it was before this holder came along (in place, so
+      // anything still holding the record sees it too).
+      for (const key of Object.keys(rec)) delete (rec as unknown as Record<string, unknown>)[key];
+      Object.assign(rec, read);
+      this.db.tx(() => this.saveAndEmit(rec));
+    }
+    return "skipped";
+  }
+
+  /** Tell `pifi run` (through a file beside its holder's socket) to attach to `sessionId`. */
+  private redirect(socketPath: string, sessionId: string, reason: "live" | "managed"): void {
+    try {
+      writeFileSync(redirectPath(socketPath), JSON.stringify({ sessionId, reason }), {
+        mode: 0o600,
+      });
+    } catch (err) {
+      this.opts.log.warn(
+        { sessionId, socketPath, err: errorMessage(err) },
+        "could not write the redirect file",
+      );
+    }
   }
 
   /** Whether a live session runs in `path` (or below it). */

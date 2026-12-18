@@ -167,6 +167,24 @@ export function launchMarkerPath(socketPath: string): string {
   return `${socketPath}.launch`;
 }
 
+/**
+ * Beside the socket of a holder `pifi run` started: written by the host agent instead of adopting
+ * it when its Pi opened a session that is already live or that PiFi manages (a task's, a policy's
+ * or a web-controlled one). `pifi run` then stops that holder and attaches to the session instead.
+ * JSON `{ sessionId, reason: "live" | "managed" }`.
+ */
+export function redirectPath(socketPath: string): string {
+  return `${socketPath}.redirect`;
+}
+
+/**
+ * `<runtime dir>/host.pid`: the running host agent's pid, written once it starts and removed when
+ * it stops, so `pifi run` can tell a host agent that is there from one that ran here once.
+ */
+export function hostPidPath(runtimeDir: string): string {
+  return join(runtimeDir, "host.pid");
+}
+
 /** The holder pid in a launch marker, or null when there is none. */
 export function readLaunchPid(socketPath: string): number | null {
   try {
@@ -175,6 +193,15 @@ export function readLaunchPid(socketPath: string): number | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * `args` with `-e <path>` before the first `--` (everything after it is Pi's message), or at the
+ * end when there is none.
+ */
+export function withExtension(args: readonly string[], path: string): string[] {
+  const end = args.indexOf("--");
+  return end < 0 ? [...args, "-e", path] : [...args.slice(0, end), "-e", path, ...args.slice(end)];
 }
 
 /** A holder started and not yet connected to: its socket, log and process. */
@@ -212,7 +239,7 @@ export function spawnHolder(opts: PiTerminalStartOptions & { launch?: "terminal"
   const cfg = {
     socketPath,
     piBin: opts.piBin ?? "pi",
-    args: [...opts.args, "-e", terminalExtensionPath()],
+    args: withExtension(opts.args, terminalExtensionPath()),
     cwd: opts.cwd,
     env,
     cols: opts.cols ?? 120,
@@ -834,7 +861,9 @@ export async function sweepHolders(opts: {
     const gone = new Set([...out.removed, ...out.killed].map((p) => resolve(p)));
     for (const f of list(dir)) {
       const path = join(dir, f);
-      const sock = f.replace(/\.(exit\.json|json|session|launch)$/, "").replace(/\.log$/, ".sock");
+      const sock = f
+        .replace(/\.(exit\.json|spec\.json|json|session|launch|redirect)$/, "")
+        .replace(/\.log$/, ".sock");
       const sockPath = resolve(join(dir, sock));
       if (keep.has(sockPath)) continue;
       try {
@@ -842,11 +871,11 @@ export async function sweepHolders(opts: {
           rmSync(path, { force: true });
           out.filesDeleted++;
         } else if (
-          /^term-.*\.sock\.(json|session|launch)$/.test(f) &&
+          /^term-.*\.sock\.(spec\.json|json|session|launch|redirect)$/.test(f) &&
           (gone.has(sockPath) || !existsSync(sockPath))
         ) {
-          // The launch marker and meta of a launched holder and the host's session marker, once
-          // their holder is gone.
+          // The launch marker, meta, spec and redirect of a launched holder and the host's session
+          // marker, once their holder is gone.
           rmSync(path, { force: true });
           out.filesDeleted++;
         } else if (/^term-.*\.log$/.test(f) && now - statSync(path).mtimeMs > maxAgeMs) {

@@ -557,6 +557,24 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminals started with pif
     }
   }, 120000);
 
+  it("launch is set only after the holder is attached", async () => {
+    const h = await startHarness({ terminalSessions: true });
+    try {
+      launch(h);
+      const adopted = await h.coord.waitEvent(launched, 30000, "launched session");
+      const updates = h.coord.events
+        .map((e) => e.event)
+        .filter((e) => e.type === "session.updated" && e.sessionId === adopted.sessionId)
+        .map((e) => e.data as any);
+      // While it was attaching, nothing claimed the terminal started it.
+      const starting = updates.filter((s) => s.runtime === "starting");
+      expect(starting.length).toBeGreaterThan(0);
+      for (const s of starting) expect(s.launch ?? null).toBeNull();
+    } finally {
+      await h.dispose();
+    }
+  }, 60000);
+
   it("the sweep keeps a launched holder that is not adopted yet", async () => {
     const h = await startHarness({ terminalSessions: true });
     try {

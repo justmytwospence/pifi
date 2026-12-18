@@ -1,4 +1,4 @@
-import { readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import {
@@ -6,6 +6,7 @@ import {
   metaPath,
   readEnrollMeta,
   readLaunchPid,
+  redirectPath,
   socketDirs,
 } from "@pifi/pi-runtime";
 import type { Logger } from "./logger.js";
@@ -91,7 +92,7 @@ export class ExternalSessionWatcher {
       runtimeDir: string;
       log: Logger;
       intervalMs?: number;
-      /** Whether something listens on an enrolment socket (tests replace the real probe). */
+      /** Whether something listens on a socket (tests replace the real probe). */
       listening?: (path: string) => Promise<boolean>;
     },
   ) {}
@@ -134,11 +135,16 @@ export class ExternalSessionWatcher {
 
   /**
    * A holder `pifi run` started, once its Pi has written the meta (a holder without one is left
-   * alone: the startup sweep owns it). Never removed here: the holder owns its socket.
+   * alone: the startup sweep owns it), while the holder in its launch marker runs and listens. A
+   * holder already told to attach elsewhere (its redirect file) is not offered again. Never
+   * removed here: the holder owns its socket.
    */
   private async offerLaunched(path: string, now: number): Promise<void> {
     const meta = readEnrollMeta(path);
     if (!meta || !processAlive(meta.pid) || !this.due(path, meta, now)) return;
+    const holder = readLaunchPid(path);
+    if (holder === null || !processAlive(holder) || existsSync(redirectPath(path))) return;
+    if (!(await (this.opts.listening ?? listening)(path))) return;
     try {
       const result = await this.opts.supervisor.adoptLaunched(path, meta);
       if (result === "adopted") {
