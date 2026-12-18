@@ -227,6 +227,9 @@ export default function pifiTerminal(
   const enrolled = !socketPath;
   /** In a holder started from a terminal with `pifi run`: the host adopts it by its meta file. */
   const launched = env.PIFI_LAUNCH === "terminal" && !!socketPath;
+  /** A session start that switched a held Pi to another conversation. */
+  const switchedTo = (reason: unknown): boolean =>
+    !!socketPath && (reason === "new" || reason === "resume" || reason === "fork");
 
   let ctx: any = null;
   let completer: any = null;
@@ -450,6 +453,9 @@ export default function pifiTerminal(
           : {}),
         sessionId: ctx.sessionManager.getSessionId(),
         sessionFile: ctx.sessionManager.getSessionFile() ?? null,
+        // A held Pi writes the meta for the session a `/new` switches to (see writeLaunchMeta):
+        // the host may then end this session and adopt the next as a session of its own.
+        ...(socketPath ? { switchMeta: true } : {}),
       });
     } catch {
       // never throw into Pi
@@ -1244,14 +1250,16 @@ export default function pifiTerminal(
   };
   if (socketPath) connect(socketPath, 1);
 
-  // ---- launched with `pifi run`: offer the holder to the host agent ----
+  // ---- a held Pi's next session: offer the holder to the host agent ----
 
   const startedAt = new Date().toISOString();
 
   /**
    * The meta beside the holder's socket, in the enrolment shape, so the host agent adopts this
-   * holder as a session. Written on every session start (a `/new` or `/resume` names another
-   * session) and removed when the session shuts down for anything but a reload.
+   * holder as a session. A Pi `pifi run` started writes it on every session start; any held Pi
+   * writes it for the session a `/new`, `/resume` or `/fork` switches to (the first session of a
+   * Pi PiFi started has its record already). Removed when a session shuts down for anything but
+   * a reload, before the host hears of it.
    */
   const writeLaunchMeta = (c: any, sessionId: string, sessionFile: string): void => {
     if (!socketPath) return;
@@ -1489,7 +1497,8 @@ export default function pifiTerminal(
       writeMeta();
     }
     if (enrolled && sessionFile) listen();
-    if (launched && sessionFile) writeLaunchMeta(c, sessionId, sessionFile);
+    if (sessionFile && (launched || switchedTo(event?.reason)))
+      writeLaunchMeta(c, sessionId, sessionFile);
     for (const cmd of early.splice(0)) handleCommand(cmd);
   });
 
@@ -1582,7 +1591,7 @@ export default function pifiTerminal(
     mcp.stop();
     for (const sig of ["SIGHUP", "SIGTERM"] as const) process.off(sig, onSignal);
     // Before the host hears of it: a session switch must never be adopted again by its old meta.
-    if (launched && event?.reason !== "reload") removeLaunchMeta();
+    if (event?.reason !== "reload") removeLaunchMeta();
     send({
       type: "pi_shutdown",
       reason: typeof event?.reason === "string" ? event.reason : null,

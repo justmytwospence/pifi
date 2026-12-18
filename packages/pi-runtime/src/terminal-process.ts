@@ -347,6 +347,11 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
   remoteDialogs = false;
   treeNavigation = false;
   safeReload = false;
+  /**
+   * The extension writes the meta for the session a `/new`, `/resume` or `/fork` switches to, so
+   * the host can adopt it as a session of its own (false from older extensions).
+   */
+  switchMeta = false;
   helloRuntimeId: string | null = null;
   helloSequence = 0;
   /** Fingerprint of the extension code Pi loaded (bridge/fingerprint.ts); null from older ones. */
@@ -607,7 +612,10 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
     this.bridgePending.cancel(reason);
     this.bridgeFeatures = null;
     this.agentRequests.clear();
-    if (resetTerminalCapabilities) this.bridgeConnected = false;
+    if (resetTerminalCapabilities) {
+      this.bridgeConnected = false;
+      this.switchMeta = false;
+    }
     if (
       resetTerminalCapabilities &&
       (this.treeNavigation || this.safeReload || this.fingerprint !== null)
@@ -723,6 +731,7 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         this.remoteDialogs = rec.remoteDialogs === true;
         this.treeNavigation = rec.treeNavigation === true;
         this.safeReload = rec.safeReload === true;
+        this.switchMeta = rec.switchMeta === true;
         this.helloSequence++;
         this.helloRuntimeId = typeof rec.runtimeId === "string" ? rec.runtimeId : null;
         this.fingerprint = typeof rec.fingerprint === "string" ? rec.fingerprint : null;

@@ -88,7 +88,10 @@ export class ExternalSessionWatcher {
 
   constructor(
     private readonly opts: {
-      supervisor: Pick<SessionSupervisor, "usesSocket" | "adoptExternal" | "adoptLaunched">;
+      supervisor: Pick<
+        SessionSupervisor,
+        "usesSocket" | "adoptExternal" | "adoptLaunched" | "switchedHolder"
+      >;
       runtimeDir: string;
       log: Logger;
       intervalMs?: number;
@@ -135,15 +138,18 @@ export class ExternalSessionWatcher {
 
   /**
    * A holder `pifi run` started, once its Pi has written the meta (a holder without one is left
-   * alone: the startup sweep owns it), while the holder in its launch marker runs and listens. A
-   * holder already told to attach elsewhere (its redirect file) is not offered again. Never
-   * removed here: the holder owns its socket.
+   * alone: the startup sweep owns it), while the holder in its launch marker runs and listens; or
+   * a holder PiFi started whose Pi switched sessions (it has no launch marker: the supervisor
+   * knows it). A holder already told to attach elsewhere (its redirect file) is not offered
+   * again. Never removed here: the holder owns its socket.
    */
   private async offerLaunched(path: string, now: number): Promise<void> {
     const meta = readEnrollMeta(path);
     if (!meta || !processAlive(meta.pid) || !this.due(path, meta, now)) return;
     const holder = readLaunchPid(path);
-    if (holder === null || !processAlive(holder) || existsSync(redirectPath(path))) return;
+    if (existsSync(redirectPath(path))) return;
+    if (holder === null ? !this.opts.supervisor.switchedHolder(path) : !processAlive(holder))
+      return;
     if (!(await (this.opts.listening ?? listening)(path))) return;
     try {
       const result = await this.opts.supervisor.adoptLaunched(path, meta);

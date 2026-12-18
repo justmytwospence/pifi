@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -29,7 +30,14 @@ import { socketDirs } from "../../pi-runtime/src/bridge/socket-paths.js";
 import { statePaths } from "../src/config.js";
 import { openHostDb } from "../src/db/index.js";
 import { NO_TERMINAL } from "../src/index.js";
-import { type HostHarness, slowPi, startCommand, startHarness, waitFor } from "./helpers.js";
+import {
+  type HostHarness,
+  mockProfile,
+  slowPi,
+  startCommand,
+  startHarness,
+  waitFor,
+} from "./helpers.js";
 
 let n = 0;
 const sid = () => `ses_term${Date.now()}${++n}`;
@@ -59,6 +67,28 @@ const isSettled =
     e.sessionId === sessionId &&
     (e.data as any).settled != null &&
     Date.parse(e.at) >= after;
+
+/**
+ * `/new` typed into a session's terminal through the relay on `stream` (left open: it keeps
+ * showing the holder), until `done`.
+ */
+async function slashNew(h: HostHarness, stream: string, id: string, done: () => boolean) {
+  const type = (text: string) =>
+    h.coord.sendTerm(stream, { t: "in", d: Buffer.from(text).toString("base64") });
+  h.coord.sendTerm(stream, { t: "open", sessionId: id, cols: 100, rows: 30 });
+  await h.coord.waitUntil(
+    () => h.coord.term.some((f) => f.streamId === stream && f.msg.t === "out"),
+    10000,
+    "terminal output",
+  );
+  type("/new");
+  await new Promise((r) => setTimeout(r, 500));
+  type("\r");
+  await new Promise((r) => setTimeout(r, 500));
+  // The first Enter may only have taken the completion.
+  if (!done()) type("\r");
+  await waitFor(done, 15000, "the session switch");
+}
 
 describe.skipIf(skipRealPi || !terminalSupport().ok)("terminal sessions on the host", () => {
   let h: HostHarness;
@@ -809,6 +839,57 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminals started with pif
     }
   }, 120000);
 
+  it("the new session of a launched Pi still wakes from its spec", async () => {
+    const h = await startHarness({
+      terminalSessions: true,
+      script: [{ when: when.userSays("hello"), reply: { text: "hi" } }],
+    });
+    try {
+      const holder = launchWithSpec(h, [], { PIFI_WAKE_PROBE: "carried" });
+      const adopted = await h.coord.waitEvent(launched, 30000, "launched session");
+      const id = adopted.sessionId!;
+      expect(existsSync(launchFile(h, id))).toBe(true);
+      // Only the host's copy is left: the next session must get it from the one it replaces.
+      rmSync(specPath(holder.socketPath), { force: true });
+      await slashNew(h, "trm_wake", id, () => h.agent.supervisor.record(id)?.runtime === "stopped");
+      expect(h.agent.supervisor.record(id)).toMatchObject({ endedBy: "replaced", terminal: null });
+      expect(existsSync(launchFile(h, id))).toBe(false);
+      const next = await h.coord.waitEvent(
+        (e) => launched(e) && e.sessionId !== id,
+        15000,
+        "the new session",
+      );
+      const nid = next.sessionId!;
+      expect(readSpec(launchFile(h, nid))?.env.PIFI_WAKE_PROBE).toBe("carried");
+      h.coord.sendTerm("trm_wake", { t: "close" });
+      await waitFor(
+        () => h.agent.supervisor.managedSession(nid)?.bridgeFeatures != null,
+        10000,
+        "bridge hello",
+      );
+      await converse(h, nid);
+      expect(await h.coord.ok({ type: "session.sleep", sessionId: nid })).toEqual({ slept: true });
+      await waitFor(() => h.agent.supervisor.record(nid)?.runtime === "stopped", 10000, "slept");
+      const rec = h.agent.supervisor.record(nid)!;
+      await h.coord.ok(
+        startCommand(nid, rec.cwd, {
+          title: rec.title,
+          profile: rec.profile,
+          nativeHandle: rec.nativeHandle,
+        }),
+      );
+      await waitFor(() => h.agent.supervisor.record(nid)?.runtime === "idle", 30000, "woken");
+      expect(h.agent.supervisor.record(nid)).toMatchObject({ launch: "terminal", endedBy: null });
+      const opts = (
+        h.agent.supervisor.managedSession(nid) as unknown as { opts: Record<string, any> }
+      ).opts;
+      expect(opts.launch).toBe("terminal");
+      expect(opts.env.PIFI_WAKE_PROBE).toBe("carried");
+    } finally {
+      await h.dispose();
+    }
+  }, 120000);
+
   it("launch is set only after the holder is attached", async () => {
     const h = await startHarness({ terminalSessions: true });
     try {
@@ -878,6 +959,140 @@ describe.skipIf(skipRealPi || !terminalSupport().ok)("terminals started with pif
       );
       const id = readFileSync(sessionMarkerPath(held.socketPath), "utf8");
       expect(agent.supervisor.record(id)?.launch).toBe("terminal");
+    } finally {
+      await h.dispose();
+    }
+  }, 90000);
+});
+
+describe.skipIf(skipRealPi || !terminalSupport().ok)("/new in a session PiFi started", () => {
+  /** Answer `session.bind` as a coordinator that requires policies for what asks for them. */
+  function answerBinds(h: HostHarness) {
+    h.coord.socket!.on("message", (raw) => {
+      const frame = JSON.parse(raw.toString());
+      if (frame.type !== "agent.request" || frame.method !== "session.bind") return;
+      h.coord.send({
+        type: "agent.result",
+        requestId: frame.requestId,
+        runtimeId: frame.runtimeId,
+        ok: true,
+        result: {
+          version: 1,
+          sessionId: frame.sessionId,
+          runtimeId: frame.runtimeId,
+          nativeSessionId: frame.nativeSessionId,
+          features: ["agentRequests.v1", "policies.v1"],
+          policyRequired: frame.args?.policyRequired === true,
+          sessionUrl: `http://127.0.0.1/sessions/${frame.sessionId}`,
+        },
+      } as never);
+    });
+  }
+
+  it("/new in a PiFi-started session ends it as replaced and starts a new session with the same profile and policy mode", async () => {
+    const h = await startHarness({
+      terminalSessions: true,
+      welcomeFeatures: ["agentRequests.v1", "policies.v1"],
+    });
+    try {
+      answerBinds(h);
+      const id = sid();
+      const profile = { ...mockProfile, id: "prf_kept", name: "Kept" };
+      await h.coord.ok(
+        startCommand(id, h.pi!.cwd, { profile, projectId: "prj_kept", policyRequired: true }),
+      );
+      await waitFor(
+        () => h.agent.supervisor.record(id)?.bridge?.policyState === "active",
+        20000,
+        "policies active",
+      );
+      expect(h.agent.supervisor.managedSession(id)!.bridgeFeatures!.capabilities.toolPolicy).toBe(
+        true,
+      );
+      const before = structuredClone(h.agent.supervisor.record(id)!);
+      const socketPath = before.terminal!.socketPath;
+      await slashNew(h, "trm_new", id, () => h.agent.supervisor.record(id)?.runtime === "stopped");
+      expect(h.agent.supervisor.record(id)).toMatchObject({
+        endedBy: "replaced",
+        terminal: null,
+        nativeHandle: before.nativeHandle,
+      });
+      const next = await h.coord.waitEvent(
+        (e) =>
+          e.type === "session.updated" &&
+          e.sessionId !== id &&
+          (e.data as any).terminal === true &&
+          (e.data as any).runtime === "idle",
+        20000,
+        "the new session",
+      );
+      const nid = next.sessionId!;
+      const rec = h.agent.supervisor.record(nid)!;
+      // Started as the session it replaced was: same profile, project, control and policy.
+      expect(rec).toMatchObject({
+        profile,
+        projectId: "prj_kept",
+        policyRequired: true,
+        controlMode: "human",
+        origin: "human",
+        provenance: "created",
+        taskId: null,
+        terminal: { socketPath },
+      });
+      expect(rec.launch ?? null).toBeNull();
+      expect(rec.nativeHandle?.sessionFile).not.toBe(before.nativeHandle?.sessionFile);
+      expect(readFileSync(sessionMarkerPath(socketPath), "utf8")).toBe(nid);
+      await waitFor(() => !h.agent.supervisor.switchedHolder(socketPath), 10000, "adopted");
+      // Its Pi keeps its policy hooks, and the new session is bound to them.
+      await waitFor(
+        () => h.agent.supervisor.record(nid)?.bridge?.policyState === "active",
+        20000,
+        "policies active in the new session",
+      );
+      expect(h.agent.supervisor.managedSession(nid)!.bridgeFeatures!.capabilities.toolPolicy).toBe(
+        true,
+      );
+      // The meta of the first session never existed, and the new one is not adopted twice.
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(existsSync(`${socketPath}.redirect`)).toBe(false);
+      expect(h.agent.supervisor.isLive(nid)).toBe(true);
+      h.coord.sendTerm("trm_new", { t: "close" });
+    } finally {
+      await h.dispose();
+    }
+  }, 120000);
+
+  it("/new in a task's session keeps its id", async () => {
+    const h = await startHarness({ terminalSessions: true });
+    try {
+      const id = sid();
+      await h.coord.ok(startCommand(id, h.pi!.cwd));
+      await waitFor(() => h.agent.supervisor.record(id)?.runtime === "idle", 20000, "idle");
+      // The dispatcher follows a task by its session's id.
+      const live = h.agent.supervisor.record(id)!;
+      live.taskId = "tsk_keep";
+      const before = structuredClone(live);
+      await slashNew(
+        h,
+        "trm_task",
+        id,
+        () =>
+          h.agent.supervisor.record(id)?.nativeHandle?.sessionFile !==
+          before.nativeHandle?.sessionFile,
+      );
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(h.agent.supervisor.record(id)).toMatchObject({
+        taskId: "tsk_keep",
+        terminal: { socketPath: before.terminal!.socketPath },
+      });
+      expect(h.agent.supervisor.isLive(id)).toBe(true);
+      expect(h.agent.supervisor.record(id)?.endedBy ?? null).toBeNull();
+      expect(
+        h.coord
+          .eventsOf("session.updated")
+          .some((e) => e.sessionId !== id && (e.data as any).terminal === true),
+      ).toBe(false);
+      h.coord.sendTerm("trm_task", { t: "close" });
     } finally {
       await h.dispose();
     }

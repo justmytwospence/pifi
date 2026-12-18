@@ -173,6 +173,24 @@ const EXTERNAL_PROFILE: Profile = {
 
 export const SESSION_LIVE_CONFLICT = "Session already live on this host";
 
+/**
+ * What the session a held Pi left (`/new`, `/resume`, `/fork`) hands to the one it switched to:
+ * how it was started, so the next session is started the same way (see `replaceHeld`).
+ */
+interface HeldSwitch {
+  launch: HostSessionRecord["launch"];
+  profile: Profile;
+  projectId: string | null;
+  workspaceId: string | null;
+  workspaceRoot: string | undefined;
+  controlMode: HostSessionRecord["controlMode"];
+  origin: HostSessionRecord["origin"];
+  policyRequired: boolean;
+  provenance: HostSessionRecord["provenance"];
+  /** How a Pi `pifi run` started was launched, kept for the next session (it wakes the same way). */
+  spec: LaunchSpec | null;
+}
+
 /** Potential A.1 support; actual protection still requires a live configure receipt. */
 export function supportsAgentBridge(version: string | null | undefined): boolean {
   return supportsPolicies(version);
@@ -587,6 +605,8 @@ export class SessionSupervisor {
   private readonly live = new Map<string, Live>();
   private readonly cardGenerations = new WeakMap<ManagedSession, number>();
   private readonly records = new Map<string, HostSessionRecord>();
+  /** Holders whose Pi switched sessions, by socket, until the next session is adopted. */
+  private readonly switched = new Map<string, HeldSwitch>();
   private readonly adapterDiagnostics = new Map<string, Diagnostic[]>();
   private spawned = 0;
   private closing = false;
@@ -758,11 +778,15 @@ export class SessionSupervisor {
    * this session, so it wakes and restarts the same way. A holder without one (an older `pifi
    * run`) leaves no stale spec behind: the session then starts again as an ordinary one.
    */
-  private keepLaunch(sessionId: string, socketPath: string): void {
+  private keepLaunch(
+    sessionId: string,
+    socketPath: string,
+    fallback: LaunchSpec | null = null,
+  ): void {
     const file = this.launchFile(sessionId);
     if (!file) return;
     try {
-      const spec = readSpec(specPath(socketPath));
+      const spec = readSpec(specPath(socketPath)) ?? fallback;
       if (!spec) {
         rmSync(file, { force: true });
         return;
@@ -1631,6 +1655,14 @@ export class SessionSupervisor {
     }
   }
 
+  /**
+   * Whether the holder at `path` runs a Pi PiFi held that switched sessions and whose next session
+   * is not adopted yet (it has no launch marker, unlike one `pifi run` started).
+   */
+  switchedHolder(path: string): boolean {
+    return this.switched.has(path);
+  }
+
   /** Whether a live session is attached through this socket. */
   usesSocket(path: string): boolean {
     for (const l of this.live.values()) if (l.rec.terminal?.socketPath === path) return true;
@@ -1659,6 +1691,10 @@ export class SessionSupervisor {
     meta: EnrollMeta,
     kind: { external: boolean },
   ): Promise<"adopted" | "skipped"> {
+    // A held Pi that switched sessions: the next session is started as the one it left was.
+    const inherit = kind.external ? undefined : this.switched.get(socketPath);
+    // Only `pifi run` reads a redirect; a Pi PiFi started is offered again later instead.
+    const redirectable = !kind.external && (!inherit || inherit.launch === "terminal");
     const file = realpathOr(meta.sessionFile);
     for (const l of this.live.values()) {
       const other = l.rec.nativeHandle?.sessionFile;
@@ -1668,7 +1704,7 @@ export class SessionSupervisor {
           `${kind.external ? "external Pi" : "launched holder"} skipped: its session is already live`,
         );
         // A second Pi would write the same session file: `pifi run` attaches to this one instead.
-        if (!kind.external) this.redirect(socketPath, l.rec.id, "live");
+        if (redirectable) this.redirect(socketPath, l.rec.id, "live");
         return "skipped";
       }
     }
@@ -1680,7 +1716,7 @@ export class SessionSupervisor {
       )[0];
     const read = known ? structuredClone(this.records.get(known.id) ?? known) : null;
     if (
-      !kind.external &&
+      redirectable &&
       read &&
       (read.taskId || read.runId || read.policyRequired === true || read.controlMode !== "human")
     ) {
@@ -1701,22 +1737,24 @@ export class SessionSupervisor {
           title: readSessionNameSync(meta.sessionFile) ?? (basename(meta.cwd) || "Terminal"),
           subtitle: null,
           cwd: meta.cwd,
-          workspaceRoot: meta.cwd,
-          projectId: null,
-          workspaceId: null,
+          workspaceRoot: inherit ? (inherit.workspaceRoot ?? meta.cwd) : meta.cwd,
+          projectId: inherit?.projectId ?? null,
+          workspaceId: inherit?.workspaceId ?? null,
           runId: null,
           taskId: null,
           dispatchKey: null,
-          profile: EXTERNAL_PROFILE,
+          profile: inherit?.profile ?? EXTERNAL_PROFILE,
           nativeHandle: { sessionId: meta.sessionId, sessionFile: meta.sessionFile },
-          policyRequired: false,
+          policyRequired: inherit?.policyRequired ?? false,
           runtime: "starting",
           runtimeDetail: null,
           controlRevision: 1,
-          controlMode: "human",
-          origin: "human",
+          controlMode: inherit?.controlMode ?? "human",
+          origin: inherit?.origin ?? "human",
           readOnly: false,
-          provenance: "imported",
+          // Started in PiFi stays so (the coordinator then keeps its project and workspace);
+          // anything else is a conversation the coordinator places by its folder.
+          provenance: inherit?.provenance === "created" ? "created" : "imported",
           nextOrder: 0,
           queue: { steering: [], followUp: [] },
           stats: null,
@@ -1724,6 +1762,8 @@ export class SessionSupervisor {
           lastActivityAt: now,
           createdAt: now,
         };
+    // The same Pi keeps its policy hooks: a required policy stays required in what it switched to.
+    if (inherit?.policyRequired) rec.policyRequired = true;
     rec.runtime = "starting";
     if (kind.external) {
       rec.runtimeDetail = "Attaching to your terminal…";
@@ -1743,9 +1783,10 @@ export class SessionSupervisor {
     const result = await this.reattachOne(rec, { runtime: "idle", compacting: false });
     if (kind.external) return result === "reattached" ? "adopted" : "skipped";
     if (result === "reattached") {
+      if (inherit) this.switched.delete(socketPath);
       // Only a Pi that is attached is known to be the one the terminal started.
-      rec.launch = "terminal";
-      this.keepLaunch(rec.id, socketPath);
+      rec.launch = inherit ? inherit.launch : "terminal";
+      if (rec.launch === "terminal") this.keepLaunch(rec.id, socketPath, inherit?.spec ?? null);
       this.db.tx(() => this.saveAndEmit(rec));
       return "adopted";
     }
@@ -3304,6 +3345,9 @@ export class SessionSupervisor {
       this.db.tx(() => this.saveAndEmit(rec));
       this.opts.onDeliveryWake?.(rec.id);
     });
+    // A held Pi's `/new`, `/resume` or `/fork` moves this record to the new conversation only for
+    // a task's session (and a Pi whose extension predates `switchMeta`): any other held session is
+    // detached at the shutdown first and its successor adopted as a new session (`replaceHeld`).
     ms.on("native", (handle) => {
       if (policyIdentity && policyIdentity.nativeSessionId !== handle.sessionId) {
         policyGeneration++;
@@ -3332,10 +3376,14 @@ export class SessionSupervisor {
       this.db.tx(() => this.saveAndEmit(rec));
     });
     ms.on("shutdown", (s: PiShutdown) => {
-      if (rec.launch !== "terminal" || !rec.terminal || !this.isAttached(l, ms)) return;
-      if (s.reason === "new" || s.reason === "resume" || s.reason === "fork") {
-        this.replaceLaunched(l, ms);
-      }
+      if (s.reason !== "new" && s.reason !== "resume" && s.reason !== "fork") return;
+      // A task's session keeps its id (the task and its run follow it by that id): its record
+      // follows the conversation through the `native` swap above. An enrolled Pi ends on its own.
+      if (rec.taskId || rec.external || !rec.terminal || !this.isAttached(l, ms)) return;
+      // An older extension writes no meta for the next session: nothing could adopt it, so the
+      // record follows the conversation until that Pi reloads (`pifi run` always wrote one).
+      if (rec.launch !== "terminal" && !ms.switchMeta) return;
+      this.replaceHeld(l, ms);
     });
     ms.on("prompt_cache", (p) => {
       rec.promptCache = p;
@@ -3433,14 +3481,33 @@ export class SessionSupervisor {
   }
 
   /**
-   * `/new`, `/resume` or `/fork` in a Pi started with `pifi run`, as for an enrolled Pi: the
-   * session it leaves ends (`replaced`), and the one it switches to is adopted from the meta Pi
-   * writes next, as a new session or the record its session file already has. Detached at the
-   * old session's shutdown, before the new one's hello, so no binding of the old record ever
-   * names the new conversation; the holder keeps Pi running meanwhile.
+   * `/new`, `/resume` or `/fork` in a held Pi (one PiFi started, or `pifi run`), except a task's:
+   * the session it leaves ends (`replaced`), and the one it switches to is adopted from the meta
+   * Pi writes next, as a new session started the same way (launch mode, profile, project,
+   * workspace, control and policy requirement; see `HeldSwitch`) or the record its session file
+   * already has. Detached at the old session's shutdown, before the new one's hello, so no
+   * binding of the old record ever names the new conversation; the holder keeps Pi running
+   * meanwhile.
    */
-  private replaceLaunched(l: Live, ms: ManagedSession): void {
+  private replaceHeld(l: Live, ms: ManagedSession): void {
     const { rec } = l;
+    const socketPath = rec.terminal?.socketPath;
+    if (socketPath) {
+      for (const path of this.switched.keys()) if (!existsSync(path)) this.switched.delete(path);
+      const spec = rec.launch === "terminal" ? this.useLaunch(rec.id) : null;
+      this.switched.set(socketPath, {
+        launch: rec.launch ?? null,
+        profile: rec.profile,
+        projectId: rec.projectId,
+        workspaceId: rec.workspaceId,
+        workspaceRoot: rec.workspaceRoot,
+        controlMode: rec.controlMode,
+        origin: rec.origin,
+        policyRequired: rec.policyRequired === true,
+        provenance: rec.provenance,
+        spec,
+      });
+    }
     ms.detach();
     l.connectorUpdate.dispose();
     l.viewers = undefined;
@@ -3465,7 +3532,7 @@ export class SessionSupervisor {
       this.saveAndEmit(rec);
     });
     this.forgetLaunch(rec.id);
-    this.opts.log.info({ sessionId: rec.id }, "Pi started with pifi run switched sessions");
+    this.opts.log.info({ sessionId: rec.id }, "held Pi switched sessions");
     void l.chain.finally(() => this.teardown(l));
   }
 

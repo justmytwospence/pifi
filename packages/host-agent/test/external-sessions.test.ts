@@ -57,9 +57,10 @@ function holder(sock: string, pid = process.pid) {
   writeFileSync(`${sock}.launch`, String(pid));
 }
 
-function watcher(inUse = new Set<string>()) {
+function watcher(inUse = new Set<string>(), switched = new Set<string>()) {
   const supervisor = {
     usesSocket: vi.fn((p: string) => inUse.has(p)),
+    switchedHolder: vi.fn((p: string) => switched.has(p)),
     adoptExternal: vi.fn(async (p: string) => {
       inUse.add(p);
       return "adopted" as const;
@@ -142,6 +143,19 @@ describe("ExternalSessionWatcher", () => {
     await w.scan();
     expect(supervisor.adoptLaunched).toHaveBeenCalledExactlyOnceWith(ok, expect.anything());
     expect(existsSync(noMarker) && existsSync(deadHolder) && existsSync(deaf)).toBe(true);
+  });
+
+  it("adopts a held Pi that switched sessions without a launch marker", async () => {
+    // PiFi started this holder (no launch marker); its Pi wrote the meta after a `/new`.
+    const switchedSock = await enrol("term-0000b001.sock", {});
+    const other = await enrol("term-0000b002.sock", {});
+    const { w, supervisor } = watcher(new Set(), new Set([switchedSock]));
+    await w.scan();
+    expect(supervisor.adoptLaunched).toHaveBeenCalledExactlyOnceWith(
+      switchedSock,
+      expect.anything(),
+    );
+    expect(existsSync(other)).toBe(true);
   });
 
   it("offers a Pi it could not adopt again only later or with a new session", async () => {
@@ -284,6 +298,30 @@ describe("adopting a launched holder", () => {
     expect(statSync(`${sock}.redirect`).mode & 0o777).toBe(0o600);
     expect([...sup["records"].keys()]).toEqual(["ses_held"]);
     expect(rec.launch).toBeUndefined();
+  });
+
+  it("a Pi PiFi started that switched to a live session is not redirected", async () => {
+    const sup = supervisor();
+    const rec = record();
+    sup["records"].set(rec.id, rec);
+    sup["live"].set(rec.id, sup["newLive"](rec));
+    const sock = join(dir, "runtime", "term-0000abce.sock");
+    sup["switched"].set(sock, {
+      launch: null,
+      profile: mockProfile,
+      projectId: null,
+      workspaceId: null,
+      workspaceRoot: "/repo",
+      controlMode: "human",
+      origin: "human",
+      policyRequired: true,
+      provenance: "created",
+      spec: null,
+    });
+    // Nothing reads a redirect there: it is offered again later instead.
+    expect(await sup.adoptLaunched(sock, meta)).toBe("skipped");
+    expect(existsSync(`${sock}.redirect`)).toBe(false);
+    expect(sup.switchedHolder(sock)).toBe(true);
   });
 
   it("a task's session is redirected as managed", async () => {

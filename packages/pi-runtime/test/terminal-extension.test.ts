@@ -1,5 +1,5 @@
 // @module-tag slow
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -475,6 +475,40 @@ describe("pifi terminal extension", () => {
     expect(holder.lines.filter((l) => l.type === "agent.hello").at(-1).runtimeId).toBe(
       hello.runtimeId,
     );
+  });
+
+  it("a held Pi writes the meta for the session it switches to, never for its first", async () => {
+    const meta = `${holder.path}.json`;
+    const { ui } = fakeUi();
+    const { pi, ctx } = await load(ui);
+    expect(holder.lines.find((l) => l.type === "extension_hello")).toMatchObject({
+      switchMeta: true,
+    });
+    // PiFi started it: its first session has a record already.
+    expect(existsSync(meta)).toBe(false);
+    pi.emit("session_shutdown", { reason: "new" }, ctx);
+    const next = fakePi();
+    pifiTerminal(next);
+    await until(() => holder.lines.filter((l) => l.role === "extension").length >= 2);
+    const nextCtx = fakeCtx(ui, {
+      sessionManager: {
+        getSessionId: () => "nat-2",
+        getSessionFile: () => "/tmp/nat-2.jsonl",
+        getEntries: () => [],
+      },
+    });
+    next.emit("session_start", { reason: "new" }, nextCtx);
+    await until(() => existsSync(meta));
+    expect(JSON.parse(readFileSync(meta, "utf8"))).toMatchObject({
+      pid: process.pid,
+      sessionId: "nat-2",
+      sessionFile: "/tmp/nat-2.jsonl",
+    });
+    // Gone before the host hears of the next switch: the old meta is never adopted again.
+    const shutdowns = holder.lines.filter((l) => l.type === "pi_shutdown").length;
+    next.emit("session_shutdown", { reason: "resume" }, nextCtx);
+    expect(existsSync(meta)).toBe(false);
+    await until(() => holder.lines.filter((l) => l.type === "pi_shutdown").length > shutdowns);
   });
 
   it("announces a changed native session without claiming a missing draft guard", async () => {

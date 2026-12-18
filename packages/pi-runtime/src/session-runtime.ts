@@ -516,6 +516,13 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   get treeNavigation(): boolean {
     return this.proc instanceof PiTerminalProcess && this._treeNavigation;
   }
+  /**
+   * Whether the attached terminal Pi writes the meta for the session a `/new`, `/resume` or
+   * `/fork` switches to (so the host can adopt that session as a new one).
+   */
+  get switchMeta(): boolean {
+    return this.proc instanceof PiTerminalProcess && this.proc.switchMeta;
+  }
   /** Whether remote clients can answer extension dialogs (always for RPC). */
   get remoteDialogs(): boolean {
     return this.proc instanceof PiTerminalProcess ? this.proc.remoteDialogs : true;
