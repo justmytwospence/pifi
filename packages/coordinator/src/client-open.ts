@@ -45,8 +45,6 @@ const MAX_RECEIPTS_PER_CLIENT = 20;
 export interface ResolvedOpen {
   /** Live terminal sessions on eligible hosts, deduplicated, in display order. */
   sessions: Session[];
-  /** Live sessions started by hand in a terminal (never sent to a client). */
-  external: Session[];
   /** Sessions left out, counted by reason. */
   excluded: Map<string, number>;
   /** Changes of a run without a session yet. */
@@ -64,23 +62,13 @@ function exclusion(ctx: { store: Store; hostHub: HostCheck }, s: Session): strin
   if (s.readOnly) return "Read-only";
   if (s.runtime === "starting") return "Starting";
   if (!LIVE.has(s.runtime)) return "Stopped";
-  if (!liveTerminal({ ...s, external: null })) return "Not a terminal session";
+  if (!liveTerminal(s)) return "Not a terminal session";
   const host = ctx.store.hosts.get(s.hostId);
   if (!host) return "Host not found";
   if (host.revokedAt) return "Host revoked";
   if (host.capabilities?.terminal !== true) return "Host has no terminals";
   if (!ctx.hostHub.isConnected(host.id)) return "Host offline";
   return null;
-}
-
-function liveExternal(s: Session): boolean {
-  return (
-    !!s.external &&
-    s.archivedAt === null &&
-    !s.readOnly &&
-    s.provenance !== "subagent" &&
-    LIVE.has(s.runtime)
-  );
 }
 
 /**
@@ -140,19 +128,10 @@ export function resolveOpenTarget(ctx: CoordinatorContext, target: OpenTarget): 
   }
   const seen = new Set<string>();
   const sessions: Session[] = [];
-  const external: Session[] = [];
   const excluded = new Map<string, number>();
   for (const s of candidates) {
     if (seen.has(s.id)) continue;
     seen.add(s.id);
-    if (s.external) {
-      if (liveExternal(s)) external.push(s);
-      else {
-        const why = s.archivedAt !== null ? "Archived" : "Stopped";
-        excluded.set(why, (excluded.get(why) ?? 0) + 1);
-      }
-      continue;
-    }
     const why = exclusion(ctx, s);
     if (why) excluded.set(why, (excluded.get(why) ?? 0) + 1);
     else sessions.push(s);
@@ -164,7 +143,7 @@ export function resolveOpenTarget(ctx: CoordinatorContext, target: OpenTarget): 
     return `${(p && names.get(p)) ?? "\uffff"}\n${w?.branch ?? ""}`;
   };
   sessions.sort((a, b) => key(a).localeCompare(key(b)) || a.createdAt.localeCompare(b.createdAt));
-  return { sessions, external, excluded, notStarted };
+  return { sessions, excluded, notStarted };
 }
 
 /** A row with server-owned names: title, project and branch come from the store, never a client. */
@@ -363,13 +342,6 @@ export class ClientOpenBroker<S extends OpenSocket> {
         row.status === "open" || row.status === "already" ? row.status : "unavailable";
       return entryOf(this.store, s, status, row.reason);
     });
-    for (const s of resolved.external) {
-      entries.push(
-        s.external?.client === clientId
-          ? entryOf(this.store, s, "already", "Started by hand in this client")
-          : entryOf(this.store, s, "unavailable", "Started by hand in another terminal"),
-      );
-    }
     const now = this.now();
     const preview: Preview<S> = {
       previewId: randomUUID(),

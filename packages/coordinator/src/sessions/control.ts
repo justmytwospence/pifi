@@ -331,11 +331,3 @@ export async function archiveSession(ctx: CoordinatorContext, sessionId: string)
     return ctx.store.putSession({ ...cur, archivedAt: cur.archivedAt ?? ctx.store.nowIso() });
   });
 }
-
-/**
- * Does nothing since 0.47: older client daemons called it when a view closed, and it stopped and
- * archived sessions. It remains so those clients get an answer; closing a view never ends a session.
- */
-export function releaseSession(ctx: CoordinatorContext, sessionId: string): Session {
-  return ctx.store.sessions.require(sessionId);
-}

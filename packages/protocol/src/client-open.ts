@@ -105,15 +105,12 @@ const RUNNING_RUNTIMES = new Set(["idle", "running", "waiting_input"]);
 
 /** A session whose held Pi terminal a client can attach to now. */
 export function liveTerminal(
-  s: Pick<Session, "archivedAt" | "readOnly" | "provenance" | "terminal" | "runtime"> & {
-    external?: Session["external"];
-  },
+  s: Pick<Session, "archivedAt" | "readOnly" | "provenance" | "terminal" | "runtime">,
 ): boolean {
   return (
     s.archivedAt === null &&
     !s.readOnly &&
     s.provenance !== "subagent" &&
-    !s.external &&
     s.terminal === true &&
     RUNNING_RUNTIMES.has(s.runtime)
   );

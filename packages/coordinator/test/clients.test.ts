@@ -282,8 +282,6 @@ describe("open once", () => {
     await session("ses_starting", { runtime: "starting" });
     await session("ses_plain", { terminal: false });
     await session("ses_archived", { archivedAt: store.nowIso() });
-    await session("ses_hand", { terminal: false, external: { client: ID } });
-    await session("ses_elsewhere", { terminal: false, external: { client: "tmux:x@y" } });
 
     const dev = await enrollDevice(t, "cli");
     expect((await t.admin("GET", "/api/clients/open-destinations")).body).toEqual([]);
@@ -337,8 +335,6 @@ describe("open once", () => {
       branch: "feat-a",
     });
     expect(rows.ses_extra).toMatchObject({ status: "already", branch: "feat-a" });
-    expect(rows.ses_hand).toMatchObject({ status: "already" });
-    expect(rows.ses_elsewhere).toMatchObject({ status: "unavailable" });
     expect(rows.ses_archived).toBeUndefined();
     expect(Object.fromEntries(p.body.excluded.map((x: any) => [x.reason, x.count]))).toEqual({
       Stopped: 1,

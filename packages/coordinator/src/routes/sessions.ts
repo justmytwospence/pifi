@@ -41,7 +41,6 @@ import { parse } from "../http.js";
 import { requireService } from "../services.js";
 import {
   archiveSession,
-  releaseSession,
   resumeSession,
   returnToAutomation,
   stopSession,
@@ -502,7 +501,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     requireWritableSession(s);
     requireSessionControls(ctx, s);
     if (
-      !(s.terminal === true || (s.external != null && s.treeNavigation === true)) ||
+      s.terminal !== true ||
       ctx.store.hosts.get(s.hostId)?.capabilities?.treeNavigation !== true
     ) {
       throw new PiFiError("invalid_request", "Rewind needs a terminal session on an updated host");
@@ -663,14 +662,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const s = get(idOf(req));
     requireWritableSession(s);
     requireConnected(ctx, s.hostId);
-    // Enrolled: only its own terminal can start it again. One started with `pifi run` restarts
-    // as it was launched (the host keeps its arguments, directory and environment).
-    if (s.external) {
-      throw new PiFiError(
-        "invalid_request",
-        "PiFi cannot restart a Pi you started. Quit it and start it again in its terminal.",
-      );
-    }
+    // One started with `pifi run` restarts as it was launched (the host keeps its arguments,
+    // directory and environment).
     if (!s.nativeHandle) {
       throw new PiFiError(
         "native_session_missing",
@@ -726,9 +719,6 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
    * offline if its Pi process may still be live (nothing could stop it or confirm it is gone).
    */
   app.post("/api/sessions/:id/archive", async (req) => archiveSession(ctx, idOf(req)));
-
-  /** The pane, tab or window showing the session was closed: archive it unless its branch keeps it. */
-  app.post("/api/sessions/:id/release", async (req) => releaseSession(ctx, idOf(req)));
 
   app.post("/api/sessions/:id/primary", async (req) => {
     const body = parse(SetPrimaryRequest, req.body);

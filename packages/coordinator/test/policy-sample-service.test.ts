@@ -210,10 +210,7 @@ async function customRule(
 }
 
 describe("read-only host-classified policy samples", () => {
-  it.each([
-    ["enrolled", { external: { client: null } }],
-    ["launched with pifi run", { launch: "terminal" as const }],
-  ])(
+  it.each([["launched with pifi run", { launch: "terminal" as const }]])(
     "tests %s requests only with a live binding, without classifying tools or writing state",
     async (_kind, local) => {
       updateSession(local);
@@ -234,8 +231,8 @@ describe("read-only host-classified policy samples", () => {
     },
   );
 
-  it("invalidates an enrolled sample when its binding is lost during evaluation", async () => {
-    updateSession({ external: { client: null } });
+  it("invalidates a terminal-started sample when its binding is lost during evaluation", async () => {
+    updateSession({ launch: "terminal" });
     bridge({ policyState: "unsupported", policyPhases: [] });
     const binding = vi.fn(() => true);
     evaluator.evaluateRules = vi.fn(async () => {

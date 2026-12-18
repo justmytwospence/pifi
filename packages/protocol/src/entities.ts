@@ -497,20 +497,22 @@ export const Session = z.object({
   createdAt: Iso,
   /** A live terminal session: `pifi tui` can attach to its Pi terminal. */
   terminal: z.boolean().optional(),
-  /** Live host evidence that this session can navigate its conversation tree. */
+  /**
+   * Live host evidence that an enrolled Pi could navigate its conversation tree. Always absent
+   * since PiFi dropped enrolment: a held session navigates through `terminal`. Kept for parsing.
+   */
   treeNavigation: z.boolean().optional(),
   /**
-   * A Pi the user started in their own terminal and enrolled (`client`: the id of the herdr or
-   * tmux client it runs in, when known). PiFi never shows or closes that terminal.
+   * Always absent: a Pi started by hand and enrolled, which PiFi no longer has (a Pi started
+   * without `pifi run` is not a PiFi session). Kept optional so older hosts and rows still parse.
    */
   external: z
     .object({ client: z.string().min(1).max(200).nullable() })
     .nullable()
     .optional(),
   /**
-   * Where this Pi last ran by hand (host-owned): the client (`herdr:<s>@<m>`, `tmux:<s>@<m>`;
-   * the wire field keeps the name `terminalId`) and pane. Kept after it stops; cleared once
-   * PiFi starts it. Older hosts omit it.
+   * Always absent: where an enrolled Pi last ran by hand, which PiFi no longer has; where a
+   * session is open now is `viewers`. Kept optional so older hosts and rows still parse.
    */
   place: z
     .object({
@@ -595,12 +597,12 @@ export const Session = z.object({
 export type Session = z.infer<typeof Session>;
 
 /**
- * Whether a session keeps local tool permissions: a Pi the user started, enrolled (`external`) or
- * with `pifi run` (`launch: "terminal"`). PiFi checks its agent requests but installs no tool
- * policy hooks, so the coordinator being unreachable never blocks its tools.
+ * Whether a session keeps local tool permissions: a Pi the user started with `pifi run`
+ * (`launch: "terminal"`). PiFi checks its agent requests but installs no tool policy hooks, so the
+ * coordinator being unreachable never blocks its tools.
  */
-export function localPermissions(s: { external?: unknown; launch?: string | null }): boolean {
-  return !!s.external || s.launch === "terminal";
+export function localPermissions(s: { launch?: string | null }): boolean {
+  return s.launch === "terminal";
 }
 export type PiRefresh = NonNullable<Session["piRefresh"]>;
 

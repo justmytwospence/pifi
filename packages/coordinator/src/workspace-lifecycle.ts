@@ -321,9 +321,6 @@ export class WorkspaceLifecycleService {
     const sessions = this.sessionsOf(w);
     const busy = sessions.find((s) => BUSY.includes(s.runtime));
     if (busy) return this.keep(w, "session running", { sessionId: busy.id });
-    // A Pi the user started is theirs: never remove its worktree from under it.
-    const external = sessions.find((s) => s.external && LIVE.includes(s.runtime));
-    if (external) return this.keep(w, "external session", { sessionId: external.id });
     // A task's session belongs to its run: the dispatcher, not this rule, ends it.
     const task = sessions.find((s) => s.taskId !== null);
     if (task) return this.keep(w, "task session", { sessionId: task.id, taskId: task.taskId });

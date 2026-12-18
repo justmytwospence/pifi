@@ -37,7 +37,7 @@ export * from "./web-bridge.js";
 export const PROTOCOL_VERSION = 1;
 /** Web/coordinator API level. Bump when the coordinator gains REST or WebSocket behavior a newer web app depends on. */
 export const WEB_API_LEVEL = 27;
-/** Oldest web app API level the coordinator still serves. Raise it when the coordinator drops or changes what older web apps use. */
+/** Oldest web app API level the coordinator still serves. Raise it when the coordinator drops or changes what older web apps use. Removing enrolment (0.47) left `external` and `place` absent, which older web apps treat as "not hand-started", so they keep working at 2. */
 export const MIN_WEB_API_LEVEL = 2;
 export const PI_SUPPORTED_RANGE = ">=1.4.0 <1.11.0";
 /** Pi versions whose extension API carries the policy bridge (a subrange of the supported range). */

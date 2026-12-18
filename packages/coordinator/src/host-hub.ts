@@ -157,11 +157,14 @@ export type AgentRequestHandler = (
 
 // Negotiated support is a snapshot of initialized implementation availability at hello.
 
+/** Enrolled Pis are gone: drop an older host's (or an older row's) evidence of one. */
+function withoutEnrolment(s: Session): Session {
+  const { external: _external, place: _place, treeNavigation: _tree, ...rest } = s;
+  return rest;
+}
+
 /** Session fields the host is authoritative for; the rest belong to the coordinator. */
 const HOST_SESSION_FIELDS = [
-  "external",
-  "treeNavigation",
-  "place",
   "viewers",
   "background",
   "launch",
@@ -1358,22 +1361,6 @@ export class HostHub {
       for (const k of HOST_SESSION_FIELDS) {
         if (partial[k] !== undefined) (next as Record<string, unknown>)[k] = partial[k];
       }
-      // Full host session projections include external, including old hosts without this capability.
-      // Unrelated partial events must not erase live evidence.
-      if (
-        partial.external !== undefined &&
-        (partial.external === null || partial.treeNavigation === undefined)
-      ) {
-        next.treeNavigation = false;
-      }
-      // Full projections from older hosts do not carry pending-update evidence. An exit or
-      // external detach also ends the attachment that owned it; partial events preserve it.
-      if (
-        (partial.external !== undefined && partial.connectorUpdatePending === undefined) ||
-        (existing.external && partial.external === null)
-      ) {
-        next.connectorUpdatePending = false;
-      }
       // Never lose a native handle we already know.
       if (!next.nativeHandle && existing.nativeHandle) next.nativeHandle = existing.nativeHandle;
     } else {
@@ -1414,6 +1401,7 @@ export class HostHub {
         connectivity,
       });
     }
+    next = withoutEnrolment(next);
     if (partial.runtime !== undefined && !isLiveRuntime(partial.runtime)) {
       next.connectorUpdatePending = false;
     }

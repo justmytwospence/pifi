@@ -516,13 +516,6 @@ describe("sessions", () => {
     await host!.event("session.updated", hostSession("ses_run", { runtime: "running" }));
     expect((await t!.admin("POST", "/api/sessions/ses_run/restart")).status).toBe(409);
 
-    await host!.event(
-      "session.updated",
-      hostSession("ses_ext", { runtime: "idle", external: { client: "x" } }),
-    );
-    const ext = await t!.admin("POST", "/api/sessions/ses_ext/restart");
-    expect(ext.body.error.code).toBe("invalid_request");
-
     // Started with `pifi run`: restarted like any session; the host starts it as it was launched.
     await host!.event(
       "session.updated",
@@ -795,19 +788,12 @@ describe("sessions", () => {
     ]);
   });
 
-  it("release changes nothing", async () => {
+  it("has no release route any more", async () => {
     await setup();
     await host!.event("session.updated", hostSession("ses_idle", { runtime: "idle" }));
-    await host!.event(
-      "session.updated",
-      hostSession("ses_done", { runtime: "stopped", unreadSince: new Date().toISOString() }),
-    );
-    for (const id of ["ses_idle", "ses_done"]) {
-      const before = t!.c.store.sessions.require(id);
-      const r = await t!.admin("POST", `/api/sessions/${id}/release`);
-      expect(r.status, id).toBe(200);
-      expect(t!.c.store.sessions.require(id), id).toEqual(before);
-    }
+    const before = t!.c.store.sessions.require("ses_idle");
+    expect((await t!.admin("POST", "/api/sessions/ses_idle/release")).status).toBe(404);
+    expect(t!.c.store.sessions.require("ses_idle")).toEqual(before);
     expect(host!.commands.some((c) => c.command.type === "session.stop")).toBe(false);
   });
 });
@@ -1108,33 +1094,17 @@ describe("session controls", () => {
       ).toHaveLength(1);
     });
 
-    it("navigates capable enrolled sessions and clears stale host evidence", async () => {
+    it("navigates only held terminal sessions; an older host's enrolled one is refused", async () => {
       await navSetup({ terminal: false, external: { client: null }, treeNavigation: true });
-      const body = { entryId: "e1" };
-      const result = await t!.admin("POST", "/api/sessions/ses_c/navigate", body);
-      expect(result.status).toBe(200);
-      expect(result.body).toEqual({ prefill: "hi", epoch: 1 });
-      await host!.event("session.updated", { id: "ses_c", title: "Partial" });
-      expect(t!.c.store.sessions.require("ses_c").treeNavigation).toBe(true);
-      await host!.event(
-        "session.updated",
-        hostSession("ses_c", { terminal: false, external: { client: null } }),
-      );
-      expect(t!.c.store.sessions.require("ses_c").treeNavigation).toBe(false);
+      expect(t!.c.store.sessions.require("ses_c").treeNavigation).toBeUndefined();
       const count = host!.commands.length;
+      const body = { entryId: "e1" };
       expect((await t!.admin("POST", "/api/sessions/ses_c/navigate", body)).status).toBe(400);
       expect(host!.commands.length).toBe(count);
-      await host!.event("session.updated", {
-        id: "ses_c",
-        external: { client: null },
-        treeNavigation: true,
-      });
-      await host!.event("session.updated", { id: "ses_c", external: null });
-      expect(t!.c.store.sessions.require("ses_c").treeNavigation).toBe(false);
     });
 
     it("rejects archived and read-only sessions without an RPC", async () => {
-      await navSetup({ terminal: false, external: { client: null }, treeNavigation: true });
+      await navSetup();
       const body = { entryId: "e1" };
       const original = t!.c.store.sessions.require("ses_c");
       const count = host!.commands.length;
@@ -1164,7 +1134,7 @@ describe("session controls", () => {
     });
 
     it("refuses navigation when the host lacks navigation support", async () => {
-      await navSetup({ terminal: false, external: { client: null }, treeNavigation: true }, false);
+      await navSetup({}, false);
       const count = host!.commands.length;
       expect(
         (await t!.admin("POST", "/api/sessions/ses_c/navigate", { entryId: "e1" })).status,

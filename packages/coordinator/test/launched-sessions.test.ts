@@ -33,7 +33,7 @@ afterEach(async () => {
   await h.t.cleanup();
 });
 
-describe("sessions a host announces from your terminal", () => {
+describe("sessions started from a terminal (pifi run)", () => {
   it("map to the workspace containing their cwd and join views by project, not by terminal", async () => {
     const client = "herdr:daily@mac";
     const legacy = await h.t.admin("POST", "/api/scopes", {
@@ -54,15 +54,20 @@ describe("sessions a host announces from your terminal", () => {
         cwd: `${ROOT}/packages/app`,
         workspaceId: null,
         projectId: null,
+        launch: "terminal",
+        terminal: true,
+        // What an older host reports for a Pi it enrolled: dropped, enrolment is gone.
         external: { client },
-        terminal: false,
+        place: { terminalId: client, pane: "p1" },
+        treeNavigation: true,
       }),
     );
     await until(() => h.t.c.store.sessions.get("ses_ext") !== undefined);
     const s = h.t.c.store.sessions.require("ses_ext");
     const ws = h.t.c.store.workspaceByPath(h.creds.hostId, ROOT)!;
-    expect(s).toMatchObject({ workspaceId: ws.id, projectId: h.project.id, external: { client } });
-    expect("startedIn" in s).toBe(false);
+    expect(s).toMatchObject({ workspaceId: ws.id, projectId: h.project.id, launch: "terminal" });
+    for (const field of ["startedIn", "external", "place", "treeNavigation"])
+      expect(field in s).toBe(false);
     const workspaces = Object.fromEntries(h.t.c.store.workspaces.list().map((w) => [w.id, w]));
     const inView = (id: string) => sessionInScope(h.t.c.store.scopes.require(id), s, workspaces);
     expect(inView(byProject.body.id)).toBe(true);
@@ -97,8 +102,8 @@ describe("sessions a host announces from your terminal", () => {
         workspaceId: null,
         projectId: null,
         provenance: "imported",
-        external: { client: "herdr:d@mac" },
-        terminal: false,
+        launch: "terminal",
+        terminal: true,
         ...over,
       }),
     );

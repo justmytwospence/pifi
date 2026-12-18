@@ -119,7 +119,7 @@ const BindingArgs = z
     // Legacy unprotected hosts remain readable; protected bindings must supply this proof.
     controllerEpoch: z.string().min(1).max(200).optional(),
     policyBoundary: HostPolicyBoundary.optional(),
-    /** A Pi the user started and enrolled: agent tools, never policies. */
+    /** A Pi with local tool permissions (`pifi run`; named for enrolment): agent tools, never policies. */
     enrolled: z.literal(true).optional(),
   })
   .strict();
