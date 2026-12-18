@@ -440,6 +440,43 @@ describe("remove landed", () => {
     expect(archivedAt()).not.toBeNull();
   });
 
+  describe("kept log", () => {
+    const kept = () =>
+      (h.t.c.ctx.log.info as unknown as { mock: { calls: unknown[][] } }).mock.calls
+        .filter(([, msg]) => msg === "landed removal: kept workspace")
+        .map(([fields]) => (fields as { reason: string }).reason);
+
+    beforeEach(() => {
+      vi.spyOn(h.t.c.ctx.log, "info");
+    });
+
+    it("says why a landed worktree is kept, once per reason", async () => {
+      inUse = "vim (pid 5)";
+      const archivedAt = await stoppedSession();
+      await lifecycle().tick(0);
+      await lifecycle().tick(LANDED_GRACE_MS);
+      await lifecycle().tick(LANDED_GRACE_MS + 1);
+      expect(kept()).toEqual(["in use"]);
+      store().putSession({ ...store().sessions.require("ses_done"), runtime: "running" });
+      await lifecycle().tick(LANDED_GRACE_MS + 2);
+      await lifecycle().tick(LANDED_GRACE_MS + 3);
+      expect(kept()).toEqual(["in use", "session running"]);
+      expect(removes()).toHaveLength(0);
+      store().putSession({ ...store().sessions.require("ses_done"), runtime: "stopped" });
+      inUse = null;
+      await lifecycle().tick(LANDED_GRACE_MS + 4);
+      expect(removes()).toHaveLength(1);
+      expect(archivedAt()).not.toBeNull();
+    });
+
+    it("says when the host cannot check, once", async () => {
+      await h.host.close();
+      await h.host.open({ features: ["agentRequests.v1", "policies.v1"] });
+      await neverRemoves();
+      expect(kept()).toEqual(["host lacks workspace.landed.v1"]);
+    });
+  });
+
   it("a host that does not say who works in it keeps the worktree", async () => {
     inUse = undefined;
     const archivedAt = await stoppedSession();

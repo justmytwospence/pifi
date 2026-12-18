@@ -67,6 +67,8 @@ export class WorkspaceLifecycleService {
   private readonly checked = new Set<string>();
   /** Checkouts with a rescan in flight. */
   private readonly rescanning = new Set<string>();
+  /** Why each landed worktree was last kept, so the reason is logged once per change. */
+  private readonly keptFor = new Map<string, string>();
   private readonly onEvent = (ev: EventEnvelope) => {
     if (ev.type === "session.updated") this.noteSession(ev.data as Session);
   };
@@ -227,13 +229,14 @@ export class WorkspaceLifecycleService {
     if (!w.branch || !canWorkOnProject(this.ctx, w.projectId)) return false;
     // A subagent's worktree belongs to the session that made it.
     if (basename(w.path).startsWith("subagent-")) return false;
-    // A host that cannot report who works in the worktree, or guard its HEAD, keeps it.
-    if (!this.ctx.hostHub.supportsWorkspaceLanded(w.hostId)) return false;
-    const sessions = this.sessionsOf(w);
-    if (sessions.some((s) => BUSY.includes(s.runtime))) return false;
-    // A Pi the user started is theirs: never remove its worktree from under it.
-    if (sessions.some((s) => s.external && LIVE.includes(s.runtime))) return false;
+    // A host that cannot report who works in the worktree, or guard its HEAD, keeps it (and
+    // cannot tell whether it landed, so every worktree on it is kept).
+    if (!this.ctx.hostHub.supportsWorkspaceLanded(w.hostId)) {
+      if (!this.ctx.hostHub.isConnected(w.hostId)) return false;
+      return this.keep(w, "host lacks workspace.landed.v1");
+    }
     const notLanded = () => {
+      this.keptFor.delete(w.id);
       store.deleteSetting(landedKey(w.id));
       store.deleteSetting(legacyLandedKey(w.id));
       return false;
@@ -291,11 +294,15 @@ export class WorkspaceLifecycleService {
       }
       if (now - seen.at < LANDED_GRACE_MS) return false;
     }
+    const sessions = this.sessionsOf(w);
+    const busy = sessions.find((s) => BUSY.includes(s.runtime));
+    if (busy) return this.keep(w, "session running", { sessionId: busy.id });
+    // A Pi the user started is theirs: never remove its worktree from under it.
+    const external = sessions.find((s) => s.external && LIVE.includes(s.runtime));
+    if (external) return this.keep(w, "external session", { sessionId: external.id });
     // Someone works in it, or the host could not tell: keep it, and its sessions, for now.
-    if (inUse !== null) {
-      log.debug({ workspaceId: w.id, inUse }, "landed workspace is in use");
-      return false;
-    }
+    if (inUse !== null) return this.keep(w, "in use", { inUse: inUse ?? "unknown" });
+    this.keptFor.delete(w.id);
     try {
       for (const s of sessions) {
         if (!canWorkOnProject(this.ctx, w.projectId)) return false;
@@ -319,13 +326,29 @@ export class WorkspaceLifecycleService {
       return true;
     } catch (err) {
       const code = (err as { code?: string }).code;
-      // A person may have removed it first, or a program is working in it: both are normal.
-      log[code === "not_found" || code === "conflict" ? "debug" : "warn"](
+      // A program is working in it, or its HEAD moved: it stays.
+      if (code === "conflict") {
+        return this.keep(w, "removal refused", { detail: (err as Error).message });
+      }
+      // A person may have removed it first: normal.
+      log[code === "not_found" ? "debug" : "warn"](
         { err, workspaceId: w.id },
         "could not remove landed workspace",
       );
       return false;
     }
+  }
+
+  /** Keep a worktree that would otherwise be removed, logging the reason when it changes. */
+  private keep(w: Workspace, reason: string, detail: Record<string, unknown> = {}): false {
+    if (this.keptFor.get(w.id) !== reason) {
+      this.keptFor.set(w.id, reason);
+      this.ctx.log.info(
+        { workspaceId: w.id, path: w.path, branch: w.branch, reason, ...detail },
+        "landed removal: kept workspace",
+      );
+    }
+    return false;
   }
 
   /**
