@@ -403,6 +403,17 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** Plugin state the bridge publishes for background and waiting holds (`bridge/holds.ts`). */
+const HOLDS_KEY = "pifi.holds";
+
+/** Background and waiting holds together; 0 when none are reported. */
+export function backgroundHolds(value: unknown): number {
+  if (!value || typeof value !== "object") return 0;
+  const { background, waiting } = value as { background?: unknown; waiting?: unknown };
+  const n = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
+  return n(background) + n(waiting);
+}
+
 function realpathOr(p: string): string {
   try {
     return realpathSync(p);
@@ -1618,6 +1629,7 @@ export class SessionSupervisor {
       treeNavigation: !!rec.external && ms?.isAlive === true && ms.treeNavigation,
       place: rec.place ?? null,
       viewers: l?.viewers ?? [],
+      background: backgroundHolds(l?.pluginState.get(HOLDS_KEY)),
       launch: rec.launch ?? null,
       terminalWait: rec.terminalWait ?? null,
       runError: rec.runError ?? null,
@@ -3067,6 +3079,8 @@ export class SessionSupervisor {
     ms.on("plugin_state", ({ key, value }) => {
       if (value === undefined) l.pluginState.delete(key);
       else l.pluginState.set(key, value);
+      // Holds keep an idle session awake (the coordinator's sleep rule reads `background`).
+      if (key === HOLDS_KEY) this.db.tx(() => this.saveAndEmit(rec));
       this.enqueue(l, () => l.adapters?.onPluginState(key, value));
     });
     ms.on("evidence", (events) => {
