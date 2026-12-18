@@ -63,10 +63,10 @@ Vibe Kanban is a historical board-oriented precedent, not a deployment dependenc
 
 - Single owner, multiple trusted devices and hosts.
 - Pi is the harness; do not build another agent loop.
-- One Pi process owns each live session: managed by PiFi, or started by the user and enrolled.
+- One Pi process owns each live session, run by PiFi: in a terminal holder (including a Pi the user starts with `pifi run`) or headless.
 - The terminal interface is a new client of the managed session. Stock Pi TUI preservation is not required.
 - Arbitrary Pi terminal widgets need adapters.
-- Import inactive existing Pi sessions. A running Pi is adopted only when it enrols itself through the PiFi extension; unmanaged processes are never attached to.
+- Import inactive existing Pi sessions. A running Pi is adopted only when `pifi run` started it in a PiFi terminal holder; other processes are never attached to.
 - Viewing can move across devices; execution stays on its host.
 - Closing clients never stops execution.
 

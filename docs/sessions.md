@@ -49,7 +49,7 @@ Settings › Projects › a project › Pi settings compares each host's per-pro
 
 ## Reload and restart
 
-- **Reload** asks the live Pi to reload its extensions and the PiFi connector. The conversation, the terminal draft and an enrolled Pi's attachment survive. A Pi you started from the web can be reloaded from the web.
+- **Reload** asks the live Pi to reload its extensions and the PiFi connector. The conversation and the terminal draft survive. A Pi you started from the web can be reloaded from the web.
 - **Restart** replaces the Pi process, resuming the same conversation, never a silent new one.
 - Sending to an archived session unarchives it.
 

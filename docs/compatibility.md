@@ -19,7 +19,7 @@ The gate tests run the real installed `pi` (override with `PIFI_PI_BIN`) against
 
 Host and coordinator negotiate optional features without a global protocol version bump. Older hosts remain connected and browsable, but protected launches require a capable host and Pi `>=1.5.0 <1.11.0`. Actual bridge state, not host capability alone, determines protection. A live Pi process with an older bridge remains unprotected until its bridge is updated. Supported stale terminal connectors reload automatically when safe, refreshing all Pi extensions; legacy connectors may need one manual reload, and PiFi never automatically restarts a process. Policy status remains visible independently of an update. See [operations.md](operations.md#upgrading) and [policies.md](policies.md). Feature negotiation is a permanent compatibility mechanism, not a temporary shim.
 
-The optional `localShellGate.v1` negotiation lets a managed bridge pass evidence of a local permission decision for the same shell call. Older bridges, hosts, coordinators and gates may still check the call twice; missing evidence never disables the fallback. Enrolled bridges do not negotiate tool policy, but updated bridges and brokers let enrolled agent requests wait for PiFi approval. If either is too old, an approval-required request cannot perform the action; reload the managed connector build after upgrading the host.
+The optional `localShellGate.v1` negotiation lets a managed bridge pass evidence of a local permission decision for the same shell call. Older bridges, hosts, coordinators and gates may still check the call twice; missing evidence never disables the fallback. Bridges of sessions started with `pifi run` (local tool permissions) do not negotiate tool policy, but updated bridges and brokers let their agent requests wait for PiFi approval; the bind still names them `enrolled: true`, after the enrolment they were first for. If either is too old, an approval-required request cannot perform the action; reload the managed connector build after upgrading the host.
 
 Pre-provider `model_request` enforcement is deferred; no compatibility claim implies a spending cap during a running turn.
 
@@ -86,7 +86,6 @@ The transcript, interaction and panel REST reads are not projected per client; a
 
 | Feature | Meaning |
 |---|---|
-| Enrolment | A Pi started outside PiFi with `pifi-terminal.js` loaded listens on `<runtime>/ext-*.sock` (meta in `ext-*.sock.json`) and plays the holder's control side; the host agent adopts it with the terminal reattach path. The session reports `terminal: false` and `external`. |
 | `adapterContract.v2` | Negotiated in `welcome`: the coordinator reads the contract v2 shapes ([above](#adapter-contract-v2)). Without the echo the host sends v1 shapes. |
 | `workspace.push.v1` | The host answers `workspace.push`: push a clean worktree's branch to `origin` with the host's git credentials, never forced. Without it automation items stop at local commits. |
 | `workspace.newBranch.v1` | `workspace.create` and `dispatch.start`'s `createFrom` honor `requireNew`: a branch that exists as a local branch, as a worktree or on `origin` is refused with `branch_exists` instead of being checked out. A host without it would check the branch out, so the coordinator never sends the option to one: that start is refused with `unsupported_capability`. |
@@ -141,7 +140,16 @@ The host wire keeps `tracker.prepareBranch` (pure `git fetch`) and optional `hel
 
 ## Session lifecycle (0.29)
 
-Hosts report `endedBy` on sessions; an older host sends none, and then only branch facts and time archive its sessions. The PiFi extension must be this release to report quits, replacements and signals. An older CLI mirror archives on tab close (`/archive`), so it archives a worktree branch's primary too. `/release` does nothing since 0.47; it remains for older clients. The web app reads the old `all` session filter as Current. `slept` (a session PiFi put to sleep) is newer than some web apps: they read it as unknown (`endedBy: null`) and show the session as Stopped; the backend archives and wakes it the same either way.
+Hosts report `endedBy` on sessions; an older host sends none, and then only branch facts and time archive its sessions. The PiFi extension must be this release to report quits, replacements and signals. An older CLI mirror archives on tab close (`/archive`), so it archives a worktree branch's primary too. `/release` is gone since 0.47 (older client daemons get a 404; closing a view only detaches). The web app reads the old `all` session filter as Current. `slept` (a session PiFi put to sleep) is newer than some web apps: they read it as unknown (`endedBy: null`) and show the session as Stopped; the backend archives and wakes it the same either way.
+
+## Enrolment removed (0.47)
+
+A Pi started without `pifi run` no longer appears in PiFi: PiFi's extension does nothing in a Pi that no holder started, so the global shim (`~/.pi/agent/extensions/pifi.js`) can be removed, and `pifi host pi-extension` is deprecated (hidden; it prints the path with a notice). Start Pi with [`pifi run`](terminal-sessions.md#sessions-you-start-yourself) to have it in PiFi.
+
+- `Session.external`, `Session.place` and `Session.treeNavigation` stay in the schema, optional, so older hosts and stored rows parse, but are always absent: the coordinator drops them from what a host reports, and from a stored row when its host next updates it. Where a session is open is `viewers` (a `pifi run` pane is a view).
+- An older host's Pi enrolled at the upgrade keeps running in its terminal; the new host agent does not attach it again (its session stops, as `lost`) and leaves its `ext-*.sock` to that Pi.
+- `POST /api/sessions/:id/release` is gone: older client daemons get a 404 when a view closes, which changes nothing.
+- `MIN_WEB_API_LEVEL` stays 2: older web apps read `external` and `place` as absent, which they already treat as a session PiFi started, so they keep working without the update banner.
 
 ## Open issues by repository
 

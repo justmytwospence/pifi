@@ -16,7 +16,7 @@ herdr, tmux, Zellij and Rex are **client modules**: each is a small plugin or sc
 
 Every herdr, tmux, Zellij or Rex session where the PiFi module runs and the CLI is signed in is a client, with the id `<kind>:<session>@<machine>` (`herdr:work@mac`, `zellij:pifi@mac`; a Rex session is named by its label, with spaces, `@` and `/` as `-`).
 
-A Pi you start in a client's pane with [`pifi run`](terminal-sessions.md#sessions-you-start-yourself) is held by PiFi like any session, and that pane is a [view](#views) of it: the session is found under that client in the Sessions list's run-location filter, its row and Details (Viewed in) name the client, the mirror opens no second tab for it, and it counts as read while its pane is focused. (A Pi started by hand without `pifi run` [enrols](terminal-sessions.md#enrolment-deprecated) under that client instead, which is deprecated.) Third-party client modules can set `PIFI_CLIENT_ID` (`<kind>:<session>` or `<kind>:<session>@<machine>`) and `PIFI_PANE_ID` in pane environments, so `pifi tui` and `pifi run` register their views under their own client kind.
+A Pi you start in a client's pane with [`pifi run`](terminal-sessions.md#sessions-you-start-yourself) is held by PiFi like any session, and that pane is a [view](#views) of it: the session is found under that client in the Sessions list's run-location filter, its row and Details (Viewed in) name the client, the mirror opens no second tab for it, and it counts as read while its pane is focused. A Pi started there without `pifi run` is not a PiFi session ([terminal-sessions.md](terminal-sessions.md#a-pi-started-without-pifi-run)). Third-party client modules can set `PIFI_CLIENT_ID` (`<kind>:<session>` or `<kind>:<session>@<machine>`) and `PIFI_PANE_ID` in pane environments, so `pifi tui` and `pifi run` register their views under their own client kind.
 
 ## Views
 
@@ -69,7 +69,7 @@ The request travels over the client's own `/ws/client` connection to that one cl
 
 ## Focus counts as reading
 
-The session in the focused pane or window of a terminal client you are attached to counts as viewed, as in the web app: it is not marked unread when it finishes, and it sends no new notification, while you are at the computer. That is the session of the view in that pane (`pifi tui`, `pifi run`, or a Pi started there by hand and enrolled). The daemon refreshes this every 15 seconds while something is focused (tmux: checked every 5 seconds). A Rex session counts as attached while the Rex app shows it, not while only `rex` commands talk to it. This holds for every client, mirroring or not.
+The session in the focused pane or window of a terminal client you are attached to counts as viewed, as in the web app: it is not marked unread when it finishes, and it sends no new notification, while you are at the computer. That is the session of the view in that pane (`pifi tui` or `pifi run`). The daemon refreshes this every 15 seconds while something is focused (tmux: checked every 5 seconds). A Rex session counts as attached while the Rex app shows it, not while only `rex` commands talk to it. This holds for every client, mirroring or not.
 
 ## From 0.19
 
@@ -84,6 +84,6 @@ The session in the focused pane or window of a terminal client you are attached 
 
 ## From 0.46
 
-- **Closing a tab no longer archives.** Closing a view's tab, window, pane or space, or the pane of a Pi you started with `pifi run`, only detaches; the session stays until you quit its Pi or archive it (`a` after Ctrl+], or any client). A Pi you started by hand without `pifi run` (an enrolled one) runs in its pane, so it still stops when that pane closes. A tab you closed stays closed until its session has new activity, as before.
+- **Closing a tab no longer archives.** Closing a view's tab, window, pane or space, or the pane of a Pi you started with `pifi run`, only detaches; the session stays until you quit its Pi or archive it (`a` after Ctrl+], or any client). A tab you closed stays closed until its session has new activity, as before.
 - The herdr and tmux daemons are one daemon, `pifi clients daemon --kind <kind>` (`pifi client daemon` before 0.47). `pifi herdr daemon|status|pair|pane|new` and the same `pifi tmux` commands still work, and resume commands herdr recorded (`pifi-herdr pane <id>`) still bring their tabs back. After upgrading, update the plugin (pull the checkout it is linked or loaded from, or link it again), then stop the old daemon: `kill $(cat ~/.local/state/pifi-<kind>/<session>/daemon.pid)`. The next view or plugin hook starts the new one.
 - A mirror no longer moves panes between spaces, restarts a pane whose process ended, renames a session when you rename its tab, or offers the picker in tabs you open: run the picker yourself (`pifi tui`; the herdr `pifi: new session` action; in tmux, `prefix S` opens a window with the picker in the current pane's directory).
