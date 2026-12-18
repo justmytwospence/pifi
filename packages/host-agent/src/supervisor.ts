@@ -603,6 +603,12 @@ export class SessionSupervisor {
   private readonly records = new Map<string, HostSessionRecord>();
   /** Holders whose Pi switched sessions, by socket, until the next session is adopted. */
   private readonly switched = new Map<string, HeldSwitch>();
+  /**
+   * How a record being adopted was launched, while its holder is attached: `rec.launch` is set only
+   * once it is, but its Pi binds during the attach and must bind as it was launched (a Pi `pifi
+   * run` started has no policy hooks, so it binds with local permissions).
+   */
+  private readonly adopting = new Map<string, HostSessionRecord["launch"]>();
   private readonly adapterDiagnostics = new Map<string, Diagnostic[]>();
   private spawned = 0;
   private closing = false;
@@ -1752,7 +1758,13 @@ export class SessionSupervisor {
     rec.lastActivityAt = now;
     this.records.set(rec.id, rec);
     this.db.tx(() => this.saveAndEmit(rec));
-    const result = await this.reattachOne(rec, { runtime: "idle", compacting: false });
+    this.adopting.set(rec.id, inherit ? inherit.launch : "terminal");
+    let result: "reattached" | "interrupted" | "stopped" | "detached";
+    try {
+      result = await this.reattachOne(rec, { runtime: "idle", compacting: false });
+    } finally {
+      this.adopting.delete(rec.id);
+    }
     if (result === "reattached") {
       if (inherit) this.switched.delete(socketPath);
       // Only a Pi that is attached is known to be the one the terminal started.
@@ -3080,7 +3092,7 @@ export class SessionSupervisor {
       sessionId: rec.id,
       mode: ms.transport,
       policyRequired: rec.policyRequired === true,
-      localPermissions: localPermissions(rec),
+      localPermissions: localPermissions({ launch: rec.launch ?? this.adopting.get(rec.id) }),
       getPolicyBoundary: async () => {
         const fence = policyFence();
         const boundary = await verifiedBoundary(fence);
