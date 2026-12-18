@@ -361,9 +361,13 @@ describe("coordinated issue lifecycle", () => {
     await engine(h).tick();
     await untilItem(h, seed.id, (i) => i.state === "merged");
     await untilItem(h, dependent.id, (i) => i.state === "running");
-    const start = commandsOf(h.host, "dispatch.start").find(
-      (c) => "createFrom" in c.workspace && c.workspace.createFrom.branch === "3-issue-3",
-    )!;
+    // The item runs once its task is dispatched; the start request reaches the host after.
+    const startOf3 = () =>
+      commandsOf(h.host, "dispatch.start").find(
+        (c) => "createFrom" in c.workspace && c.workspace.createFrom.branch === "3-issue-3",
+      );
+    await until(() => startOf3() !== undefined, 5000);
+    const start = startOf3()!;
     expect("createFrom" in start.workspace && start.workspace.createFrom.base).toBe("origin/main");
   });
 
