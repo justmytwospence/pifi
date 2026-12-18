@@ -24,7 +24,7 @@ import { defaultDoctorDeps, printDoctor, runDoctor } from "./commands/doctor.js"
 import { herdrDaemon, herdrNew, herdrPair, herdrPane, herdrStatus } from "./commands/herdr.js";
 import { hostBackup, hostEnroll, hostPiExtension, hostRun, hostStatus } from "./commands/host.js";
 import { hostsFolders, hostsList, hostsLocation, hostsScan } from "./commands/hosts.js";
-import { projectsDelivery } from "./commands/projects.js";
+import { projectsDelivery, workspacesRemoveLanded } from "./commands/projects.js";
 import {
   scopesCreate,
   scopesDelete,
@@ -760,6 +760,18 @@ export function buildProgram(ctx: Ctx = defaultCtx()): Command {
         previewUrl: o.previewUrl,
         refreshHours: o.refreshHours,
       }),
+    );
+
+  const workspaces = program.command("workspaces").description("Worktrees");
+  connectionOptions(
+    workspaces
+      .command("remove-landed")
+      .description("Remove worktrees whose branch has landed now, skipping the ten-minute wait"),
+  )
+    .option("--project <name>", "Only this project")
+    .option("--json", "JSON output")
+    .action((o) =>
+      workspacesRemoveLanded(ctx, { ...connFlags(o), project: o.project, json: o.json }),
     );
 
   const decisions = program

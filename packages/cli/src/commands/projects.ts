@@ -51,3 +51,18 @@ export async function projectsDelivery(ctx: Ctx, ref: string, flags: DeliveryFla
   });
   ctx.out(`Updated unattended work for ${project.name}`);
 }
+
+/** Remove the worktrees whose branches have landed now, without the ten-minute grace. */
+export async function workspacesRemoveLanded(
+  ctx: Ctx,
+  flags: ConnectionFlags & { project?: string; json?: boolean },
+): Promise<void> {
+  const { api } = connect(ctx, flags);
+  const project = flags.project ? await resolveProject(api, flags.project) : undefined;
+  const { removed } = await api.request<{
+    removed: { workspaceId: string; project: string; branch: string }[];
+  }>("POST", "/api/workspaces/remove-landed", project ? { projectId: project.id } : {});
+  if (flags.json) ctx.out(JSON.stringify({ removed }, null, 2));
+  else if (removed.length === 0) ctx.out("Nothing to remove.");
+  else for (const r of removed) ctx.out(`Removed ${r.project} · ${r.branch}`);
+}
