@@ -464,8 +464,8 @@ export function createAgentChannel(options: {
     },
     onControlAttached() {
       if (closed) return;
-      // A controller attaching proves the transport is up: an enrolled Pi's host may have
-      // disconnected (restart, deploy) and attached again, and must get a fresh hello.
+      // A controller attaching proves the transport is up: the host may have disconnected
+      // (restart, deploy) and attached again, and must get a fresh hello.
       connected = true;
       retireBinding();
       invalidate();
@@ -654,12 +654,12 @@ export function createAgentChannel(options: {
         const graceUntil = graceFor(opts.reconnectGraceMs);
         let seenReconnects = reconnects;
         const caps = options.getCapabilities();
-        const enrolledWait =
+        // A Pi with local tool permissions (`pifi run`) waits for approvals of its agent requests.
+        const localWait =
           (method === "policy.status" || method === "policy.cancel") &&
           caps.agentTools &&
           !caps.toolPolicy;
-        const feature =
-          method.startsWith("policy.") && !enrolledWait ? "policies" : "agentRequests";
+        const feature = method.startsWith("policy.") && !localWait ? "policies" : "agentRequests";
         const binding = opts.binding ? { ...opts.binding } : undefined;
         let initialNative = syncNative();
         while (true) {

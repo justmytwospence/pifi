@@ -1,12 +1,4 @@
-export {
-  clientId,
-  type EnrollMeta,
-  enrollRuntimeDir,
-  isEnrollMeta,
-  metaPath,
-  paneId,
-  readEnrollMeta,
-} from "./bridge/enroll.js";
+export { type EnrollMeta, metaPath, readEnrollMeta } from "./bridge/enroll.js";
 export { LAUNCH_ENV_NAMES } from "./bridge/launch-env.js";
 export { modelInfo, supportedThinkingLevels } from "./bridge/pi-model.js";
 export { defaultStateDir } from "./bridge/state-dir.js";

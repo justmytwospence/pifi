@@ -15,24 +15,18 @@
  * Other extensions that draw a custom terminal dialog can also ask the same question as a
  * web-only dialog through `pifi.remote-ui.v1` on `pi.events`; the first answer wins.
  *
- * Enrolled mode: loaded into a Pi the user started themselves (no `PIFI_CONTROL_SOCKET`),
- * the extension plays the holder's part instead. It listens on an `ext-*.sock` in the host
- * agent's runtime directory, and the host attaches to it like to a holder. It gets PiFi's agent
- * tools and message delivery. The terminal stays the user's: no policy hooks, no remote answers to the editor, and
- * `shutdown` never quits Pi. See `enroll.ts`.
- *
  * Launched mode: in a holder `pifi run` started (`PIFI_LAUNCH=terminal`), the extension writes the
- * enrolment meta beside the holder's socket so the host agent adopts the holder, and, like an
- * enrolled Pi, installs no policy hooks.
+ * meta beside the holder's socket (`enroll.ts`) so the host agent adopts the holder, and installs
+ * no policy hooks: the session keeps local tool permissions.
  */
 import { randomUUID } from "node:crypto";
-import { chmodSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection, createServer, type Server, type Socket } from "node:net";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createConnection, type Socket } from "node:net";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createAgentChannel } from "./agent-channel.js";
 import { registerAgentTools } from "./agent-tools.js";
 import { registerCoordinationRenderers } from "./coordination-renderer.js";
-import { clientId, type EnrollMeta, enrollRuntimeDir, metaPath, paneId } from "./enroll.js";
+import { type EnrollMeta, metaPath } from "./enroll.js";
 import { freshBridgeCopy, tryBridgeFingerprint } from "./fingerprint.js";
 import { holdsRelay } from "./holds.js";
 import { launchEnv } from "./launch-env.js";
@@ -44,7 +38,6 @@ import { pluginStateRelay } from "./plugin-state.js";
 import { installPolicyHooks } from "./policy.js";
 import { createReloadReadiness } from "./reload-readiness.js";
 import { resourceSnapshot } from "./resource-snapshot.js";
-import { shortSocketPath } from "./socket-paths.js";
 import { FOCUS_IN, FOCUS_OFF, FOCUS_ON, FOCUS_OUT, terminalEvidence } from "./terminal-evidence.js";
 
 const PATCHED = Symbol.for("pifi.terminal");
@@ -53,20 +46,6 @@ const WRAPPED = Symbol.for("pifi.terminal.wrapped");
 const REMOTE_UI_CHANNEL = "pifi.remote-ui.v1";
 /** Set while one copy of this extension is active in the process (a global shim plus `-e`). */
 const LOADED = Symbol.for("pifi.terminal.loaded");
-/**
- * An enrolled Pi's control server and the host's connection to it. A `/reload` replaces this
- * extension but not the process: the reloaded instance takes these over (and routes them to
- * itself), so the host stays attached and sees the new bridge instead of a Pi that quit.
- */
-const ENROLLED = Symbol.for("pifi.terminal.enrolled");
-interface EnrolledServer {
-  server: Server;
-  path: string;
-  socket: Socket | null;
-  route: { attach(s: Socket): void; line(s: Socket, line: string): void; close(s: Socket): void };
-}
-/** Records kept for the host while no controller is attached (enrolled mode). */
-const BACKLOG_MAX = 5000;
 
 type Json = Record<string, unknown>;
 type Body = { value?: string; confirmed?: boolean; cancelled?: boolean };
@@ -186,15 +165,10 @@ export default function pifiTerminal(
   if (g[LOADED]) return;
   const env = launchEnv();
   const socketPath = env.PIFI_CONTROL_SOCKET;
+  // Outside a PiFi holder it does nothing at all (a Pi started without `pifi run`).
+  if (!socketPath) return;
   // Inside a holder, only the copy the holder loaded with -e runs (or the fresh copy it hands to).
-  if (socketPath && !opts?.fresh && !isCopy(env.PIFI_TERMINAL_EXTENSION)) return;
-  const enrollDir = socketPath
-    ? null
-    : enrollRuntimeDir(
-        { ...process.env, ...env },
-        process.stdin.isTTY === true && process.stdout.isTTY === true,
-      );
-  if (!socketPath && !enrollDir) return;
+  if (!opts?.fresh && !isCopy(env.PIFI_TERMINAL_EXTENSION)) return;
   // What this Pi runs (its shell tool, subagents) is inside a PiFi session: `pifi run` there runs
   // plain Pi, so an agent cannot start a session of its own that looks started by hand. Not a
   // launchEnv name: those are taken from process.env, and this one must stay in it.
@@ -223,13 +197,11 @@ export default function pifiTerminal(
     }
   };
   for (const sig of ["SIGHUP", "SIGTERM"] as const) process.on(sig, onSignal);
-  /** Started by the user, not inside a PiFi holder. */
-  const enrolled = !socketPath;
   /** In a holder started from a terminal with `pifi run`: the host adopts it by its meta file. */
-  const launched = env.PIFI_LAUNCH === "terminal" && !!socketPath;
+  const launched = env.PIFI_LAUNCH === "terminal";
   /** A session start that switched a held Pi to another conversation. */
   const switchedTo = (reason: unknown): boolean =>
-    !!socketPath && (reason === "new" || reason === "resume" || reason === "fork");
+    reason === "new" || reason === "resume" || reason === "fork";
 
   let ctx: any = null;
   let completer: any = null;
@@ -304,10 +276,9 @@ export default function pifiTerminal(
     return resourceSnapshot(pi, ctx, nativeDialogs + pending.size);
   });
   snapshotRegistered = true;
-  // A Pi the user started (enrolled, or with `pifi run`) gets the agent tools and messages, but no
-  // policy hooks: they would block its tools whenever the coordinator is unreachable
-  // (docs/policies.md).
-  toolPolicy = enrolled || launched ? false : installPolicyHooks(pi, channel);
+  // A Pi the user started with `pifi run` gets the agent tools and messages, but no policy hooks:
+  // they would block its tools whenever the coordinator is unreachable (docs/policies.md).
+  toolPolicy = launched ? false : installPolicyHooks(pi, channel);
   registerAgentTools(pi, channel);
   const delivery = createMessageDelivery(pi, {
     channel,
@@ -315,22 +286,9 @@ export default function pifiTerminal(
     isDialogOpen: () => nativeDialogs > 0 || pending.size > 0,
     mode: "terminal",
   });
-  const backlog: string[] = [];
-  let gap = false;
-
   const send = (obj: unknown): void => {
     try {
-      if (!socket || socket.destroyed) {
-        // Enrolled: keep records for the host agent until it attaches, like a holder does.
-        if (enrolled) {
-          backlog.push(JSON.stringify(obj));
-          if (backlog.length > BACKLOG_MAX) {
-            backlog.shift();
-            gap = true;
-          }
-        }
-        return;
-      }
+      if (!socket || socket.destroyed) return;
       socket.write(`${JSON.stringify(obj)}\n`);
     } catch {
       // never throw into Pi
@@ -455,7 +413,7 @@ export default function pifiTerminal(
         sessionFile: ctx.sessionManager.getSessionFile() ?? null,
         // A held Pi writes the meta for the session a `/new` switches to (see writeLaunchMeta):
         // the host may then end this session and adopt the next as a session of its own.
-        ...(socketPath ? { switchMeta: true } : {}),
+        switchMeta: true,
       });
     } catch {
       // never throw into Pi
@@ -680,8 +638,7 @@ export default function pifiTerminal(
         );
       }
       const origEditor = ui.editor;
-      // Enrolled: nothing can dismiss the editor remotely (no pty), so it stays terminal-only.
-      if (typeof origEditor === "function" && !enrolled) {
+      if (typeof origEditor === "function") {
         ui.editor = wrap((title: string, prefill: unknown) =>
           raceEditor(ui, origEditor, title, prefill),
         );
@@ -926,8 +883,6 @@ export default function pifiTerminal(
           return;
         case "shutdown":
           respond(id, type);
-          // Never quit a Pi the user started.
-          if (enrolled) return;
           setImmediate(() => {
             try {
               ctx.shutdown();
@@ -938,35 +893,6 @@ export default function pifiTerminal(
           return;
         case "navigate_tree": {
           const entryId = String(cmd.entryId ?? "");
-          const enrolledGuard = (c: any, commandContext = false): string | null => {
-            try {
-              if (
-                !internalRegistered ||
-                typeof c?.ui?.getEditorText !== "function" ||
-                typeof c?.sessionManager?.getEntry !== "function" ||
-                (commandContext && typeof c?.navigateTree !== "function")
-              )
-                return "Rewind isn’t available in this Pi.";
-              const draft = c.ui.getEditorText();
-              if (typeof draft !== "string") return "Rewind isn’t available in this Pi.";
-              if ((cmd.sessionFile ?? null) !== (c.sessionManager.getSessionFile() ?? null))
-                return "The session changed; reload and try again";
-              if (!c.isIdle()) return "Wait for the current reply to finish";
-              if (pending.size > 0 || nativeDialogs > 0) return "Answer the open dialog first";
-              if (!c.sessionManager.getEntry(entryId)) return "That message is not in this session";
-              if (draft) return "Send or clear the draft in your terminal before rewinding.";
-              return null;
-            } catch {
-              return "Rewind isn’t available in this Pi.";
-            }
-          };
-          if (enrolled) {
-            const error = enrolledGuard(ctx);
-            if (error) {
-              respond(id, type, undefined, error);
-              return;
-            }
-          }
           if ((cmd.sessionFile ?? null) !== (ctx.sessionManager.getSessionFile() ?? null)) {
             respond(id, type, undefined, "The session changed; reload and try again");
             return;
@@ -987,13 +913,6 @@ export default function pifiTerminal(
           const summarize = cmd.summarize === true;
           runInternal(async (c) => {
             try {
-              if (enrolled) {
-                const error = enrolledGuard(c, true);
-                if (error) {
-                  respond(id, type, undefined, error);
-                  return;
-                }
-              }
               const r = await c.navigateTree(entryId, {
                 summarize,
                 customInstructions: cmd.instructions || undefined,
@@ -1248,21 +1167,20 @@ export default function pifiTerminal(
     s.unref();
     s.write(`${JSON.stringify({ role: "extension" })}\n`);
   };
-  if (socketPath) connect(socketPath, 1);
+  connect(socketPath, 1);
 
   // ---- a held Pi's next session: offer the holder to the host agent ----
 
   const startedAt = new Date().toISOString();
 
   /**
-   * The meta beside the holder's socket, in the enrolment shape, so the host agent adopts this
+   * The meta beside the holder's socket (`EnrollMeta`), so the host agent adopts this
    * holder as a session. A Pi `pifi run` started writes it on every session start; any held Pi
    * writes it for the session a `/new`, `/resume` or `/fork` switches to (the first session of a
    * Pi PiFi started has its record already). Removed when a session shuts down for anything but
    * a reload, before the host hears of it.
    */
   const writeLaunchMeta = (c: any, sessionId: string, sessionFile: string): void => {
-    if (!socketPath) return;
     const meta: EnrollMeta = {
       pid: process.pid,
       cwd: c.cwd ?? process.cwd(),
@@ -1279,153 +1197,10 @@ export default function pifiTerminal(
     }
   };
   const removeLaunchMeta = (): void => {
-    if (!socketPath) return;
     try {
       rmSync(metaPath(socketPath), { force: true });
     } catch {
       // ignore
-    }
-  };
-
-  // ---- enrolled: listen like a holder ----
-
-  let server: Server | null = null;
-  let enrollSocket: string | null = null;
-  let attachedBefore = false;
-
-  const writeMeta = (): void => {
-    if (!enrollSocket || !ctx) return;
-    const file = ctx.sessionManager.getSessionFile?.();
-    if (!file) return;
-    const meta: EnrollMeta = {
-      pid: process.pid,
-      cwd: ctx.cwd ?? process.cwd(),
-      client: clientId(process.env),
-      pane: paneId(process.env),
-      sessionId: ctx.sessionManager.getSessionId(),
-      sessionFile: file,
-      startedAt,
-    };
-    try {
-      writeFileSync(metaPath(enrollSocket), JSON.stringify(meta), { mode: 0o600 });
-    } catch {
-      // never throw into Pi
-    }
-  };
-
-  const removeEnrollFiles = (): void => {
-    if (!enrollSocket) return;
-    for (const f of [enrollSocket, metaPath(enrollSocket)]) {
-      try {
-        rmSync(f, { force: true });
-      } catch {
-        // ignore
-      }
-    }
-  };
-
-  /** A host agent attached: replay what it missed, then announce like a fresh holder attach. */
-  let enrolledServer: EnrolledServer | null = null;
-  const attachControl = (s: Socket): void => {
-    if (socket && socket !== s) socket.destroy();
-    socket = s;
-    if (enrolledServer) enrolledServer.socket = s;
-    s.write(`${JSON.stringify({ type: "holder_status", piPid: process.pid })}\n`);
-    if (gap) s.write(`${JSON.stringify({ type: "holder_gap" })}\n`);
-    for (const line of backlog.splice(0)) s.write(`${line}\n`);
-    gap = false;
-    announce();
-    if (attachedBefore) channel.onControlAttached();
-    else channel.onConnect();
-    attachedBefore = true;
-  };
-
-  const route: EnrolledServer["route"] = {
-    attach: (s) => attachControl(s),
-    line: (s, line) => {
-      if (socket !== s) return;
-      try {
-        if (JSON.parse(line)?.type === "holder_kill") return; // the user's Pi is not killed
-      } catch {
-        return;
-      }
-      onLine(line);
-    },
-    close: (s) => {
-      if (socket === s) {
-        channel.onDisconnect();
-        socket = null;
-        if (enrolledServer) enrolledServer.socket = null;
-      }
-    },
-  };
-
-  const listen = (): void => {
-    if (!enrollDir || server) return;
-    const kept = g[ENROLLED] as EnrolledServer | undefined;
-    if (kept?.server.listening) {
-      // Reloaded: take over the server and the host's connection from the instance we replace.
-      enrolledServer = kept;
-      kept.route = route;
-      server = kept.server;
-      enrollSocket = kept.path;
-      process.once("exit", removeEnrollFiles);
-      writeMeta();
-      if (kept.socket && !kept.socket.destroyed) attachControl(kept.socket);
-      return;
-    }
-    try {
-      const path = shortSocketPath(enrollDir, "ext");
-      const state: EnrolledServer = {
-        server: null as unknown as Server,
-        path,
-        socket: null,
-        route,
-      };
-      const srv = createServer((s) => {
-        let role: string | null = null;
-        const lines = new LineSplitter((line) => {
-          if (role === "control") {
-            state.route.line(s, line);
-            return;
-          }
-          try {
-            role = String(JSON.parse(line)?.role ?? "");
-          } catch {
-            role = "";
-          }
-          if (role === "control") state.route.attach(s);
-          else s.destroy(); // no viewers: the terminal is the user's
-        });
-        s.setEncoding("utf8");
-        s.on("data", (chunk: string) => lines.push(chunk));
-        s.on("error", () => {});
-        s.on("close", () => state.route.close(s));
-        s.unref();
-      });
-      state.server = srv;
-      enrolledServer = state;
-      g[ENROLLED] = state;
-      srv.on("error", () => {});
-      const old = process.umask(0o077);
-      try {
-        srv.listen(path, () => {
-          try {
-            chmodSync(path, 0o600);
-          } catch {
-            // ignore
-          }
-          writeMeta();
-        });
-      } finally {
-        process.umask(old);
-      }
-      srv.unref();
-      server = srv;
-      enrollSocket = path;
-      process.once("exit", removeEnrollFiles);
-    } catch {
-      // No socket, no enrolment; Pi works as usual.
     }
   };
 
@@ -1494,9 +1269,7 @@ export default function pifiTerminal(
     mcp.start();
     if (event?.reason && event.reason !== "startup") {
       send({ type: "pifi_native", sessionId, sessionFile });
-      writeMeta();
     }
-    if (enrolled && sessionFile) listen();
     if (sessionFile && (launched || switchedTo(event?.reason)))
       writeLaunchMeta(c, sessionId, sessionFile);
     for (const cmd of early.splice(0)) handleCommand(cmd);
@@ -1602,22 +1375,6 @@ export default function pifiTerminal(
     delivery.close();
     channel.close();
     delete g[LOADED];
-    if (enrolled && event?.reason === "reload" && enrolledServer) {
-      // The reloaded instance takes over the server and the host's connection (see ENROLLED).
-      process.removeListener("exit", removeEnrollFiles);
-      socket = null;
-      server = null;
-      enrolledServer = null;
-    } else if (enrolled) {
-      delete g[ENROLLED];
-      // Like a holder whose Pi quit: the host marks the session stopped.
-      send({ type: "holder_exit", code: 0, signal: null, screen: [] });
-      socket?.end();
-      server?.close();
-      server = null;
-      removeEnrollFiles();
-      process.removeListener("exit", removeEnrollFiles);
-    }
   });
   on("input", (event) => {
     if (event?.source !== "interactive") return;
