@@ -9,10 +9,11 @@ Everything is one command, `pifi`. Install it with `npm install -g @spencerbouch
 | `up` | Run a coordinator and a local host in one process; prints a sign-in link on first start when there is no single sign-on or device, and opens it (`--no-open` to only print it) |
 | `pair` / `pair host` | Print a single-use sign-in link and QR for a browser, or (`pair host`) a host enrollment token, using the admin token: for local servers and recovery |
 | `coordinator start` / `backup` / `restore` / `migrate` | Run the coordinator; back up, restore and migrate its database |
-| `host pi-extension` | Print the extension path a Pi you start yourself loads to appear in PiFi ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)) |
+| `host pi-extension` | Print the extension path a Pi you start yourself without `run` loads to enrol in PiFi ([terminal-sessions.md](terminal-sessions.md#enrolment-deprecated)) |
 | `host enroll` / `run` / `install-service` / `backup` / `status` | Enroll this machine (`--token` or `--secret`), run the host agent (it waits for enrollment instead of exiting), install it as a launchd or systemd user service (`--instance <name>` with `--config` and `--state-dir` installs a second agent, e.g. for a development coordinator), back it up and inspect it (`status --instance <name>` with `--config` and `--state-dir` for a second agent) |
 | `login` | Sign this terminal in by approving a code in a browser (`--coordinator`, `--name`, `--open`/`--no-open`; `--token <link>` from `pair` instead) |
-| `tui <sessionId>` | Open a terminal session's Pi TUI (Ctrl+] detaches; see [terminal-sessions.md](terminal-sessions.md)) |
+| `run [pi args...]` | Start Pi here, held by PiFi: what `pi` should run ([terminal-sessions.md](terminal-sessions.md#sessions-you-start-yourself)). Every argument goes to Pi |
+| `tui [sessionId]` | Open a terminal session's Pi TUI (Ctrl+] detaches; see [terminal-sessions.md](terminal-sessions.md)); without an id, choose a session or start one, beginning with the workspace of the current directory |
 | `clients list` / `bind` / `forget` | Clients: the herdr and tmux sessions PiFi knows about. `bind <client> --all \| --scope <name> \| --none` records what one mirrors (`herdr:<session>` or `tmux:<session>` on this machine, or a full id `herdr:<session>@<machine>`); `forget` drops one ([clients.md](clients.md#what-a-client-mirrors)) |
 | `herdr daemon` / `pane` / `new` / `status` / `pair` | The herdr client module: mirror PiFi into a herdr session, a space per workspace and a tab per active branch ([modules/herdr](../modules/herdr/README.md)); `pair` writes the env file (how to run pifi, which client.json) and records `--scope`, `--all` or `--none` |
 | `tmux daemon` / `pane` / `new` / `status` / `pair` | The tmux client module: mirror PiFi into a tmux session, a window per active branch ([modules/tmux](../modules/tmux/README.md)) |
@@ -70,7 +71,8 @@ The full table, with defaults, is in [deployment.md](deployment.md#environment-r
 | `PIFI_LISTEN`, `PIFI_TRUSTED_PROXIES`, `PIFI_OIDC_*` | The coordinator (`up` uses `--port` and `--bind` instead of `PIFI_LISTEN`) |
 | `PIFI_HOST_ENROLL_SECRET` | The coordinator (enables secret enrollment) and hosts |
 | `PIFI_COORDINATOR_URL`, `PIFI_HOST_NAME` | Hosts that enroll themselves |
-| `PIFI_HOST_CONFIG`, `PIFI_STATE_DIR`, `PIFI_PI_BIN` | The host agent |
+| `PIFI_HOST_CONFIG`, `PIFI_STATE_DIR`, `PIFI_PI_BIN` | The host agent; `run` and `tui` read `PIFI_STATE_DIR` to find the local host agent's holders, and `run` starts `PIFI_PI_BIN` |
+| `PIFI_RUN` | `run`: `0` runs plain `pi` instead of a held Pi |
 | `PIFI_ADMIN_TOKEN` | `pair` and local work commands |
 | `PIFI_URL`, `PIFI_TOKEN` | Work commands |
 | `PIFI_CLIENT_CONFIG` | Work commands and `login`: use this client.json instead of `~/.config/pifi/client.json` |
@@ -81,6 +83,12 @@ The full table, with defaults, is in [deployment.md](deployment.md#environment-r
 ```sh
 pifi login --coordinator https://pifi.example.com
 pifi tui <session id>
+pifi tui                      # choose a session, or start one
+pifi run [pi args...]         # start Pi here, held by PiFi
 ```
 
-`tui` opens the session's real Pi terminal through the coordinator; Ctrl+] detaches and the session keeps running. See [terminal-sessions.md](terminal-sessions.md). There is no PiFi-specific terminal UI: use Pi's terminal or the web app.
+`tui` opens the session's real Pi terminal through the coordinator; a session whose holder runs on this machine it opens directly, so that works with the coordinator unreachable. Ctrl+] detaches and the session keeps running. Without an id it shows a picker: the workspace of the current directory first (open one of its sessions or start one there), or any project and workspace; leaving it exits with status 1.
+
+`run` starts Pi in this directory with this shell's environment and arguments, in a terminal holder the local host agent adopts, so the Pi you start by hand is a PiFi session. Ctrl+] detaches and prints the `pifi tui <id>` that reattaches; quitting Pi ends `run` with Pi's exit code. It runs plain `pi` instead without a terminal, with `PIFI_RUN=0`, without a host agent on this machine, for Pi's own commands (`install`, `remove`, `uninstall`, `update`, `list`, `config`, `auth`, `mcp`), for `-p`/`--print`, `--mode`, `--export`, `--list-models`, `-h`/`--help`, `-v`/`--version` and `--no-session`, and when the holder does not start within 10 seconds.
+
+See [terminal-sessions.md](terminal-sessions.md). There is no PiFi-specific terminal UI: use Pi's terminal or the web app.

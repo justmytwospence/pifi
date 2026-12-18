@@ -2,7 +2,7 @@
 
 A **terminal session** is a session whose Pi runs its own interactive TUI in a pseudo-terminal that PiFi holds (`Session.terminal` on the wire), so you can open the real Pi interface from any terminal, the web app or a herdr tab, while phones and browsers keep their structured view: questions as cards, notifications, review. The other kind is an **RPC session**: Pi runs headless (`pi --mode rpc`) and has no TUI to open.
 
-A session's Pi runs in one of three ways: **held** in PiFi's holder (a terminal session), **in your own pane** (a Pi you started by hand, [enrolled](#sessions-you-start-yourself)), or **headless** (an RPC session); Details names the place under Runs in for the second. Terminal sessions are the default on every host that can run them; a host that cannot falls back to RPC sessions.
+A session's Pi runs in one of three ways: **held** in PiFi's holder (a terminal session, including a Pi you start yourself with [`pifi run`](#sessions-you-start-yourself)), **in your own pane** (a Pi you started by hand without it, [enrolled](#enrolment-deprecated)), or **headless** (an RPC session); Details names the place under Runs in for the second. Terminal sessions are the default on every host that can run them; a host that cannot falls back to RPC sessions.
 
 The herdr and tmux sessions that show these sessions as tabs are [clients](clients.md).
 
@@ -13,7 +13,7 @@ The herdr and tmux sessions that show these sessions as tabs are [clients](clien
 - **Questions go to the terminal and to your phone.** Every extension's `ctx.ui` is one shared object in Pi. The extension wraps `select`, `confirm`, `input` and `editor` on it, so a question shows in the terminal and as a card at the same time, and the first answer wins. A card answered remotely closes the terminal dialog: through Pi's abort signal, or with Esc for the editor. A question answered in the terminal shows "Answered in the terminal" on the card. If that object cannot be patched (a future Pi might freeze it), the extension says so at startup, and cards tell you to answer in the terminal instead.
 - **OSC 7501 in.** The holder speaks the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status): it answers Pi's support query and reads Pi's status reports, and keeps them out of what viewers see. When Pi waits on something PiFi shows no card for (the project trust prompt, a sign-in, a custom overlay), the session shows the wait and its reason, for example "Needs approval: Trust project folder?". A run that ended with an error shows Pi's message, in every kind of session.
 - **OSC 7501 and 7577 out.** `pifi tui` tells the terminal it runs in what the session is doing (working, waiting with its reason, finished, failed), from PiFi's view of it: a question answered on your phone or a finished session you already read elsewhere does not linger. It asks the terminal first, as Pi does; `PIFI_PROGRAM_STATUS=1` or `0` skips the question. In a terminal that sets `OSC7577_TOKEN` (the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume)), `pifi tui` registers itself so the terminal can bring it back after a restart; it does so only when it uses the default sign-in (`client.json`), since the resumed command cannot carry environment variables.
-- **Terminal bytes go through the coordinator.** `pifi tui <session>` connects to `/ws/terminal/<session>` on the coordinator, which relays to the host over the existing host link, which connects to the holder. It works from any machine signed in to the coordinator, and hosts still need no open ports. A headless terminal in the holder repaints the current screen for each new viewer.
+- **Terminal bytes go through the coordinator.** `pifi tui <session>` connects to `/ws/terminal/<session>` on the coordinator, which relays to the host over the existing host link, which connects to the holder. It works from any machine signed in to the coordinator, and hosts still need no open ports. On the holder's own machine, `pifi tui` and `pifi run` connect to the holder's socket directly instead (the host agent marks each holder with its session id), so typing has no round trip and a coordinator outage does not hide your own Pi. A headless terminal in the holder repaints the current screen for each new viewer.
 
 ## Turning it off
 
@@ -28,7 +28,10 @@ Requirements:
 
 ```sh
 pifi tui <session id>       # Ctrl+] detaches; the session keeps running
+pifi tui                    # choose a session, or start one
 ```
+
+Without an id, `pifi tui` offers the workspace of the current directory first (open one of its sessions or start one there), or any project and workspace. Leaving the picker exits with status 1.
 
 The CLI retries temporary coordinator or host disconnections in the same terminal. It also retries if the WebSocket opens but the host's terminal holder does not send its initial screen within 10 seconds. Input typed while disconnected is discarded, not replayed. Ctrl+] explicitly detaches even while reconnecting; recovery never resumes or creates a session.
 
@@ -42,7 +45,25 @@ Policy approval requests show a PiFi URL in Pi; answer through the existing web 
 
 ## Sessions you start yourself
 
-A Pi you start by hand in your own terminal can show up in PiFi too, so you can follow it and answer it from your phone. Load PiFi's extension into every Pi on the machine with a one-line global extension:
+Start Pi with `pifi run` and it is a PiFi session from the start, so you can follow it, answer it and open it from your phone, the web app or another terminal. Make `pi` run it with a shell function:
+
+```sh
+# ~/.zshrc or ~/.bashrc
+pi() { pifi run "$@"; }
+```
+
+`pifi run [pi args...]` starts a terminal holder for Pi in the current directory, with this shell's environment (`HERDR_*`, `TMUX*` and the rest) and Pi's arguments, and attaches this terminal to it directly. The host agent on this machine adopts the holder within a second or two as a terminal session (`launch: "terminal"` on the wire) in the workspace containing that directory:
+
+- Ctrl+] detaches and prints `pifi tui <id>` to reattach; Pi keeps running. Closing the terminal also only detaches. Quitting Pi ends `pifi run` with Pi's exit code, and the session stops like any other.
+- It keeps local tool permissions, like an enrolled Pi: no tool policy hooks, so an unreachable coordinator never blocks its tools, while PiFi checks agent requests ([policies.md](policies.md#enrolled-sessions)). Sending to it once it has stopped resumes it as an ordinary PiFi session, with policies.
+- `/new`, `/resume` and `/fork` in it end the session it leaves (as `replaced`, so it is archived like a closed one) and make the conversation it switches to a session of its own, on the same Pi and terminal. In a terminal that sets `OSC7577_TOKEN`, `pifi run` registers `pifi tui <id>` for whichever session it currently runs.
+- A host agent restart keeps it running, even before Pi has started, and the next agent adopts it again.
+- PiFi never restarts it, like an enrolled Pi: to bring it up to date, PiFi reloads it, or you quit it and start it again in its terminal.
+- It runs plain `pi` instead when there is no terminal, with `PIFI_RUN=0`, when no host agent runs on this machine (no `<state dir>/runtime`), for Pi's own commands (`install`, `remove`, `uninstall`, `update`, `list`, `config`, `auth`, `mcp`), for `-p`/`--print`, `--mode`, `--export`, `--list-models`, `-h`, `-v` and `--no-session`, and when the holder does not start within 10 seconds (it says so).
+
+### Enrolment (deprecated)
+
+Enrolment is the older way, and the fallback for a Pi started without `pifi run`; it will be removed. Load PiFi's extension into every Pi on the machine with a one-line global extension:
 
 ```sh
 echo "export { default } from \"$(pifi host pi-extension)\";" > ~/.pi/agent/extensions/pifi.js
