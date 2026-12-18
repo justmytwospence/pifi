@@ -92,8 +92,9 @@ it("returns null when processes cannot be listed", async () => {
 
 describe("cwdUsers on Linux", () => {
   /**
-   * A stub /proc: pid -> [comm, cwd, ppid] (cwd null: no cwd link, as for a zombie; ppid
-   * default 1).
+   * A stub /proc: pid -> [comm, cwd, ppid] (cwd null: no cwd link, as for a zombie; "denied": a
+   * cwd that cannot be read while the rest of the entry can, as for a process the kernel shields
+   * from this user; ppid default 1).
    */
   function proc(procs: Record<number, [string, string | null, number?]>): {
     root: string;
@@ -111,7 +112,9 @@ describe("cwdUsers on Linux", () => {
         join(root, pid, "stat"),
         `${pid} (${comm} x) S ${ppid ?? (pid === "1" ? 0 : 1)} ${pid} 0\n`,
       );
-      if (cwd !== null) symlinkSync(cwd.replace("$WORK", work), join(root, pid, "cwd"));
+      // readlink fails on a file that is not a link, as it does on a cwd the kernel withholds.
+      if (cwd === "denied") writeFileSync(join(root, pid, "cwd"), "");
+      else if (cwd !== null) symlinkSync(cwd.replace("$WORK", work), join(root, pid, "cwd"));
     }
     writeFileSync(join(root, "uptime"), "1 1\n");
     return {
@@ -174,28 +177,46 @@ describe("cwdUsers on Linux", () => {
     expect(await cwdUsers(p.work, p.source)).toBeNull();
   });
 
-  it.skipIf(process.getuid?.() === 0)("an own unreadable process does", async () => {
-    const p = proc({ 1: ["systemd", "/"], 100: ["sshd", "/"] });
+  it.skipIf(process.getuid?.() === 0)("an unreadable process is skipped", async () => {
+    const p = proc({ 1: ["systemd", "/"], 100: ["sshd", "$WORK"], 101: ["vim", "$WORK"] });
     chmodSync(join(p.root, "100"), 0o000);
     try {
-      expect(await cwdUsers(p.work, p.source)).toBeNull();
+      const counts: number[] = [];
+      expect(await cwdUsers(p.work, p.source, { onUnreadable: (n) => counts.push(n) })).toEqual([
+        { pid: 101, name: "vim" },
+      ]);
+      expect(counts).toEqual([1]);
     } finally {
       chmodSync(join(p.root, "100"), 0o700);
     }
   });
 
-  it.skipIf(process.getuid?.() === 0)(
-    "another user's unreadable process does not blind the check",
-    async () => {
-      const p = proc({ 1: ["systemd", "/"], 100: ["sshd", "/"], 101: ["vim", "$WORK"] });
-      chmodSync(join(p.root, "100"), 0o000);
-      try {
-        // The stub's entries belong to this user: run as someone else, they are another user's.
-        const uid = (process.getuid?.() ?? 0) + 1;
-        expect(await cwdUsers(p.work, { ...p.source, uid })).toEqual([{ pid: 101, name: "vim" }]);
-      } finally {
-        chmodSync(join(p.root, "100"), 0o700);
-      }
-    },
-  );
+  it("a non-dumpable process of this user's is skipped; its children still count", async () => {
+    // As `systemd --user`, its `(sd-pam)` or ssh-agent: listed, but its cwd is withheld.
+    const p = proc({
+      1: ["systemd", "/"],
+      50: ["systemd", "denied"],
+      51: ["(sd-pam)", "denied", 50],
+      60: ["ssh-agent", "denied"],
+      70: ["make", "$WORK/sub", 50],
+    });
+    const counts: number[] = [];
+    expect(await cwdUsers(p.work, p.source, { onUnreadable: (n) => counts.push(n) })).toEqual([
+      { pid: 70, name: "make" },
+    ]);
+    expect(counts).toEqual([3]);
+    const q = proc({ 1: ["systemd", "/"], 50: ["systemd", "denied"], 60: ["ssh-agent", "denied"] });
+    expect(await inUseBy(q.work, q.source)).toBeNull();
+  });
+
+  it.skipIf(process.getuid?.() === 0)("unknown when /proc cannot be listed", async () => {
+    const p = proc({ 1: ["systemd", "/"] });
+    // Pid 1 can be read, but not the list of processes.
+    chmodSync(p.root, 0o100);
+    try {
+      expect(await cwdUsers(p.work, p.source)).toBeNull();
+    } finally {
+      chmodSync(p.root, 0o700);
+    }
+  });
 });

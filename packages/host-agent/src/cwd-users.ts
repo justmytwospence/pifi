@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, readlink, realpath } from "node:fs/promises";
 import { basename, join, sep } from "node:path";
 
 const IDLE_SHELLS = new Set(["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu"]);
@@ -17,8 +17,6 @@ export interface ProcSource {
   platform?: NodeJS.Platform;
   /** Linux: the proc filesystem (default `/proc`). */
   procRoot?: string;
-  /** Linux: this process's user id (default `process.getuid()`). */
-  uid?: number;
 }
 
 export interface CwdUsersOptions {
@@ -27,6 +25,8 @@ export interface CwdUsersOptions {
    * sessions: the Pi, the tools it runs, and the terminal holder that runs it).
    */
   ignoreTrees?: number[];
+  /** Linux: called with how many processes were skipped because their directory could not be read. */
+  onUnreadable?: (count: number) => void;
 }
 
 interface ProcTable {
@@ -34,6 +34,8 @@ interface ProcTable {
   procs: Map<number, { cwd: string; name: string }>;
   /** pid -> parent pid, for every process whose parent could be read. */
   parents: Map<number, number>;
+  /** Processes left out because their directory could not be read. */
+  unreadable: number;
 }
 
 function run(cmd: string, args: string[]): Promise<string | null> {
@@ -61,14 +63,14 @@ function parentOfStat(line: string): number | undefined {
 
 /**
  * Linux: every process from `/proc`; null when this host cannot see every process (a `/proc`
- * whose pid 1 is not the host's init, or one of this user's own processes whose directory it may
- * not read). Other users' processes it may not read are left out: a host agent that is not root
- * cannot read them, and they are not the user's programs.
+ * whose pid 1 is not the host's init, or one that cannot be listed). Processes whose directory
+ * may not be read are left out, whoever owns them, and counted: a host agent that is not root
+ * cannot read other users' processes, nor its own user's that the kernel shields from it (one
+ * with capabilities this one lacks, such as `systemd --user`, its `(sd-pam)`, or one that is not
+ * dumpable: ssh-agent, gpg-agent, setuid helpers). They are not programs the user works in a
+ * worktree with; were they counted, no worktree could ever be removed on such a host.
  */
-async function linuxProcesses(
-  procRoot: string,
-  uid: number | undefined,
-): Promise<ProcTable | null> {
+async function linuxProcesses(procRoot: string): Promise<ProcTable | null> {
   try {
     const init = (await readFile(join(procRoot, "1", "comm"), "utf8")).trim();
     if (!HOST_INITS.has(init)) return null;
@@ -83,7 +85,7 @@ async function linuxProcesses(
   }
   const procs = new Map<number, { cwd: string; name: string }>();
   const parents = new Map<number, number>();
-  let blind = false;
+  let unreadable = 0;
   await Promise.all(
     entries
       .filter((e) => /^\d+$/.test(e))
@@ -99,16 +101,8 @@ async function linuxProcesses(
         try {
           cwd = await readlink(join(procRoot, e, "cwd"));
         } catch (err) {
-          // Gone (or a zombie, which has no cwd) since the listing.
-          if (errCode(err) === "ENOENT" || errCode(err) === "ESRCH") return;
-          let owner: number;
-          try {
-            owner = (await stat(join(procRoot, e))).uid;
-          } catch {
-            return;
-          }
-          // One of this user's own processes hides a program that may work in the worktree.
-          if (uid === undefined || owner === uid) blind = true;
+          // Gone (or a zombie, which has no cwd) since the listing; else one it may not read.
+          if (errCode(err) !== "ENOENT" && errCode(err) !== "ESRCH") unreadable++;
           return;
         }
         let name = "unknown";
@@ -120,7 +114,7 @@ async function linuxProcesses(
         procs.set(pid, { cwd, name });
       }),
   );
-  return blind ? null : { procs, parents };
+  return { procs, parents, unreadable };
 }
 
 /** macOS: every process from lsof and ps; null when they cannot be run. */
@@ -144,7 +138,7 @@ async function lsofProcesses(): Promise<ProcTable | null> {
     else if (line.startsWith("n") && pid !== null && Number.isInteger(pid))
       procs.set(pid, { cwd: line.slice(1), name: names.get(pid) ?? "unknown" });
   }
-  return { procs, parents };
+  return { procs, parents, unreadable: 0 };
 }
 
 /** Every pid in `roots`, their descendants, and each root's direct parent. */
@@ -185,10 +179,9 @@ export async function cwdUsers(
 ): Promise<{ pid: number; name: string }[] | null> {
   const platform = source.platform ?? process.platform;
   const table =
-    platform === "linux"
-      ? await linuxProcesses(source.procRoot ?? "/proc", source.uid ?? process.getuid?.())
-      : await lsofProcesses();
+    platform === "linux" ? await linuxProcesses(source.procRoot ?? "/proc") : await lsofProcesses();
   if (table === null) return null;
+  if (table.unreadable > 0) opts.onUnreadable?.(table.unreadable);
   const ignored = ignoredPids(opts.ignoreTrees ?? [], table.parents);
   let real = path;
   try {

@@ -619,7 +619,20 @@ export class CommandRouter {
           path: c.path,
           git: await worktreeStatus(c.path, c.base, { landed: c.landed === true }),
           ...(c.inUse
-            ? { inUse: await inUseBy(c.path, {}, { ignoreTrees: sup.sessionPids(c.path) }) }
+            ? {
+                inUse: await inUseBy(
+                  c.path,
+                  {},
+                  {
+                    ignoreTrees: sup.sessionPids(c.path),
+                    onUnreadable: (unreadable) =>
+                      this.opts.log.debug(
+                        { path: c.path, unreadable },
+                        "processes whose directory could not be read were left out",
+                      ),
+                  },
+                ),
+              }
             : {}),
         };
       case "workspace.remove":

@@ -103,7 +103,19 @@ export class WorkspaceService {
       deleteBranch,
       ...(checkInUse
         ? {
-            inUse: (p: string) => inUseBy(p, {}, { ignoreTrees: this.opts.sessionPids?.(p) ?? [] }),
+            inUse: (p: string) =>
+              inUseBy(
+                p,
+                {},
+                {
+                  ignoreTrees: this.opts.sessionPids?.(p) ?? [],
+                  onUnreadable: (unreadable) =>
+                    this.opts.log.debug(
+                      { path: p, unreadable },
+                      "processes whose directory could not be read were left out",
+                    ),
+                },
+              ),
           }
         : {}),
       ...(expectHead ? { expectHead } : {}),
