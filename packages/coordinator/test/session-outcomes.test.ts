@@ -58,7 +58,7 @@ function setup(opts: { checks?: string[]; exits?: number[]; stallAfterMs?: numbe
   const ctx = {
     store,
     hub,
-    hostHub: { request },
+    hostHub: { request, supportsWorkspaceLanded: () => false },
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
   } as unknown as CoordinatorContext;
   const outcomes = new SessionOutcomeService(ctx, messages, {
