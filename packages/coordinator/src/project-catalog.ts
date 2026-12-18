@@ -443,6 +443,7 @@ export class ProjectCatalog {
         worktreeDir: DEFAULT_WORKTREE_DIR,
         ensureSessions: false,
         removeLanded: false,
+        keepLanded: false,
         createdAt: now,
         updatedAt: now,
       };

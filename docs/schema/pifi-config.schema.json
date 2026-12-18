@@ -430,6 +430,9 @@
           "removeLanded": {
             "type": "boolean"
           },
+          "keepLanded": {
+            "type": "boolean"
+          },
           "delivery": {
             "type": "object",
             "properties": {

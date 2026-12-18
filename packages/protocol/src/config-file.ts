@@ -161,6 +161,7 @@ export const ConfigProject = z
     worktreeDir: WorktreeDir,
     ensureSessions: z.boolean(),
     removeLanded: z.boolean(),
+    keepLanded: z.boolean(),
     delivery: ProjectDeliveryPatch.omit({ publishHours: true })
       .extend({ publishHours: ConfigHours.nullable() })
       .partial()

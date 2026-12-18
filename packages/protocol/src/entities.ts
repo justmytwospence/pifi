@@ -184,6 +184,8 @@ export const Project = z.object({
   ensureSessions: z.boolean().default(false),
   /** Archive sessions and remove a worktree (and its local branch) once its PR has merged. */
   removeLanded: z.boolean().default(false),
+  /** Never remove this project's landed worktrees, whatever the setting for every project says. */
+  keepLanded: z.boolean().default(false),
   /** How far unattended work (automations) may go here, and how it is delivered. */
   delivery: ProjectDelivery.optional(),
   createdAt: Iso,
@@ -253,6 +255,11 @@ export const Workspace = z.object({
   archivedAt: Iso.nullable(),
   updatedAt: Iso,
   github: WorkspaceGitHub.optional(),
+  /**
+   * Coordinator-owned: why a landed worktree is kept (`Landed; kept: <reason>`); null or absent
+   * when it is not landed or nothing keeps it.
+   */
+  landedNote: z.string().max(200).nullable().optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 

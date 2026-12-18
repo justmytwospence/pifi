@@ -55,6 +55,7 @@ function projectToConfig(ctx: CoordinatorContext, names: Names, p: Project): Jso
     worktreeDir: undefined as never,
     ensureSessions: false,
     removeLanded: false,
+    keepLanded: false,
     delivery: undefined,
   });
   const out: Json = {};
@@ -73,6 +74,7 @@ function projectToConfig(ctx: CoordinatorContext, names: Names, p: Project): Jso
     "worktreeDir",
     "ensureSessions",
     "removeLanded",
+    "keepLanded",
   ] as const) {
     if (!isDefault(cur[k], blank[k])) out[k] = cur[k];
   }

@@ -53,9 +53,13 @@ function within(path: string, dir: string): boolean {
   return path === d || path.startsWith(`${d}/`);
 }
 
+/** The longest `landedNote` a workspace stores. */
+const NOTE_MAX = 200;
+
 /**
  * Per-project workspace rules: keep one session in every worktree (`ensureSessions`) and remove
- * landed worktrees (`removeLanded`, or the global setting). Both are off unless opted in.
+ * landed worktrees (`removeLanded`, or the global setting, unless `keepLanded`). Both are off
+ * unless opted in.
  */
 export class WorkspaceLifecycleService {
   private timer: NodeJS.Timeout | null = null;
@@ -176,10 +180,11 @@ export class WorkspaceLifecycleService {
 
   private async runTick(now: number): Promise<void> {
     const { store } = this.ctx;
+    const global = sessionLifecycleSettings(store).removeLandedWorktrees;
     for (const p of store.projects.list()) {
-      const removeLanded =
-        !previewInert(store) &&
-        (p.removeLanded || sessionLifecycleSettings(store).removeLandedWorktrees);
+      const removeLanded = !previewInert(store) && !p.keepLanded && (p.removeLanded || global);
+      // A worktree this project no longer removes is not "kept" for a reason any more.
+      if (!removeLanded) this.clearNotes(p.id);
       if (!p.ensureSessions && !removeLanded) continue;
       for (const checkout of store.checkouts.list("project_id = ?", [p.id])) {
         if (!canWorkOnProject(this.ctx, p.id)) break;
@@ -207,7 +212,25 @@ export class WorkspaceLifecycleService {
   private sessionsOf(w: Workspace): Session[] {
     return this.ctx.store.sessions
       .list("archived_at IS NULL", [])
-      .filter((s) => s.workspaceId === w.id || s.cwd === w.path);
+      .filter((s) => s.hostId === w.hostId && (s.workspaceId === w.id || s.cwd === w.path));
+  }
+
+  /** Store why a landed worktree is kept (null: it is not, or no longer). */
+  private setNote(w: Workspace, note: string | null): void {
+    const { store } = this.ctx;
+    store.tx(() => {
+      const cur = store.workspaces.get(w.id);
+      if (!cur || (cur.landedNote ?? null) === note) return;
+      store.putWorkspace({ ...cur, landedNote: note });
+    });
+  }
+
+  private clearNotes(projectId: string): void {
+    for (const w of this.ctx.store.workspaces.list("project_id = ? AND archived_at IS NULL", [
+      projectId,
+    ])) {
+      if (w.landedNote) this.setNote(w, null);
+    }
   }
 
   /**
@@ -233,24 +256,25 @@ export class WorkspaceLifecycleService {
     // cannot tell whether it landed, so every worktree on it is kept).
     if (!this.ctx.hostHub.supportsWorkspaceLanded(w.hostId)) {
       if (!this.ctx.hostHub.isConnected(w.hostId)) return false;
-      return this.keep(w, "host lacks workspace.landed.v1");
+      // Not known to have landed: no note.
+      return this.keep(w, "host lacks workspace.landed.v1", {}, false);
     }
     const notLanded = () => {
       this.keptFor.delete(w.id);
       store.deleteSetting(landedKey(w.id));
       store.deleteSetting(legacyLandedKey(w.id));
+      this.setNote(w, null);
       return false;
     };
     let head: string | undefined;
     let dirty = true;
     let byGit = false;
-    let inUse: string | null | undefined;
     try {
-      const fresh = await refreshWorkspaceStatus(this.ctx, w, { landed: true, inUse: true });
+      // Who works in the worktree is asked only once it has stayed landed for the grace.
+      const fresh = await refreshWorkspaceStatus(this.ctx, w, { landed: true });
       head = fresh.git.head;
       dirty = fresh.git.dirty;
       byGit = fresh.git.landed === true;
-      inUse = fresh.inUse;
     } catch (err) {
       log.warn({ err, workspaceId: w.id }, "landed check: status failed");
       return notLanded();
@@ -300,8 +324,22 @@ export class WorkspaceLifecycleService {
     // A Pi the user started is theirs: never remove its worktree from under it.
     const external = sessions.find((s) => s.external && LIVE.includes(s.runtime));
     if (external) return this.keep(w, "external session", { sessionId: external.id });
+    // A task's session belongs to its run: the dispatcher, not this rule, ends it.
+    const task = sessions.find((s) => s.taskId !== null);
+    if (task) return this.keep(w, "task session", { sessionId: task.id, taskId: task.taskId });
+    let inUse: string | null | undefined;
+    try {
+      const fresh = await refreshWorkspaceStatus(this.ctx, w, { landed: true, inUse: true });
+      if (fresh.git.head !== head || fresh.git.dirty) return notLanded();
+      inUse = fresh.inUse;
+    } catch (err) {
+      log.warn({ err, workspaceId: w.id }, "landed check: status failed");
+      return notLanded();
+    }
     // Someone works in it, or the host could not tell: keep it, and its sessions, for now.
-    if (inUse !== null) return this.keep(w, "in use", { inUse: inUse ?? "unknown" });
+    if (inUse !== null) {
+      return this.keep(w, "in use", { inUse: inUse ?? "unknown" }, true, inUse ?? undefined);
+    }
     this.keptFor.delete(w.id);
     try {
       for (const s of sessions) {
@@ -319,6 +357,7 @@ export class WorkspaceLifecycleService {
           requireWorkProject(this.ctx, w.projectId);
         },
       });
+      this.setNote(w, null);
       log.info(
         { workspaceId: w.id, branch: w.branch, pr: prNumber, byGit: byGitOnly },
         "removed landed workspace",
@@ -328,7 +367,8 @@ export class WorkspaceLifecycleService {
       const code = (err as { code?: string }).code;
       // A program is working in it, or its HEAD moved: it stays.
       if (code === "conflict") {
-        return this.keep(w, "removal refused", { detail: (err as Error).message });
+        const detail = (err as Error).message;
+        return this.keep(w, "removal refused", { detail }, true, detail);
       }
       // A person may have removed it first: normal.
       log[code === "not_found" ? "debug" : "warn"](
@@ -339,8 +379,22 @@ export class WorkspaceLifecycleService {
     }
   }
 
-  /** Keep a worktree that would otherwise be removed, logging the reason when it changes. */
-  private keep(w: Workspace, reason: string, detail: Record<string, unknown> = {}): false {
+  /**
+   * Keep a worktree that would otherwise be removed, logging the reason when it changes. With
+   * `landed`, the reason (and `more`, such as who works in it) is shown on the workspace as
+   * `landedNote`.
+   */
+  private keep(
+    w: Workspace,
+    reason: string,
+    detail: Record<string, unknown> = {},
+    landed = true,
+    more?: string,
+  ): false {
+    if (landed) {
+      const note = `Landed; kept: ${reason}${more ? ` (${more})` : ""}`;
+      this.setNote(w, note.length > NOTE_MAX ? `${note.slice(0, NOTE_MAX - 1)}…` : note);
+    }
     if (this.keptFor.get(w.id) !== reason) {
       this.keptFor.set(w.id, reason);
       this.ctx.log.info(
@@ -353,7 +407,8 @@ export class WorkspaceLifecycleService {
 
   /**
    * Remove every landed worktree now, without the grace (a running session, uncommitted changes or
-   * a program working in the worktree still keep it). One project, or all.
+   * a program working in the worktree still keep it). One project, or all but those that keep
+   * their landed worktrees.
    */
   removeLandedNow(
     projectId?: string,
@@ -372,9 +427,10 @@ export class WorkspaceLifecycleService {
     const { store } = this.ctx;
     const removed: { workspaceId: string; project: string; branch: string }[] = [];
     const now = store.now().getTime();
+    // A project that never removes its landed worktrees is left out unless named.
     const projects = projectId
       ? [store.projects.get(projectId)].filter((p): p is Project => p !== undefined)
-      : store.projects.list();
+      : store.projects.list().filter((p) => !p.keepLanded);
     for (const p of projects) {
       for (const checkout of store.checkouts.list("project_id = ?", [p.id])) {
         if (!canWorkOnProject(this.ctx, p.id)) break;

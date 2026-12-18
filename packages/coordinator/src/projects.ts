@@ -17,6 +17,7 @@ export function withDefaults(p: Project): Project {
     worktreeDir: worktreeDirOf(p),
     ensureSessions: p.ensureSessions ?? false,
     removeLanded: p.removeLanded ?? false,
+    keepLanded: p.keepLanded ?? false,
     delivery: deliveryOf(p),
   };
 }

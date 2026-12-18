@@ -235,9 +235,18 @@ export async function refreshCheckoutWorkspaces(
             : null,
         ...(existing?.baseExplicit ? { baseExplicit: true } : {}),
         provenance: existing?.provenance === "managed" ? "managed" : wt.provenance,
-        git: wt.git ?? existing?.git ?? ZERO_GIT,
+        // Discovery does not ask whether the branch landed: keep the last answer while HEAD stays.
+        git: wt.git
+          ? {
+              ...wt.git,
+              ...(existing?.git.landed !== undefined && existing.git.head === wt.git.head
+                ? { landed: existing.git.landed }
+                : {}),
+            }
+          : (existing?.git ?? ZERO_GIT),
         setup: existing?.setup ?? NO_SETUP,
         github: githubForBranch(existing?.github, stripRef(wt.branch), ctx.store),
+        ...(existing?.landedNote !== undefined ? { landedNote: existing.landedNote } : {}),
         archivedAt: null,
         updatedAt: existing?.updatedAt ?? now,
       };

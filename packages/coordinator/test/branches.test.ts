@@ -146,6 +146,58 @@ describe("rescan", () => {
     expect(at("feature").baseBranch).toBeNull();
   });
 
+  it("discovery keeps landed while the head is unchanged", async () => {
+    const checkout = store().checkouts.list()[0]!;
+    const H1 = "1".repeat(40);
+    const H2 = "2".repeat(40);
+    let head = H1;
+    const path = `${ROOT}/.worktrees/done`;
+    const git = () => ({
+      dirty: false,
+      changedFiles: 0,
+      ahead: 1,
+      behind: 0,
+      unmerged: true,
+      head,
+    });
+    h.override = (cmd) => {
+      if (cmd.type === "workspace.discover") {
+        return [
+          {
+            path,
+            head,
+            branch: "refs/heads/done",
+            bare: false,
+            detached: false,
+            locked: false,
+            prunable: false,
+            provenance: "managed",
+            git: git(),
+          },
+        ];
+      }
+      return undefined;
+    };
+    await refreshCheckoutWorkspaces(h.t.c.ctx, checkout);
+    const at = () => store().workspaceByPath(h.creds.hostId, path)!;
+    // What the landed check stored.
+    store().putWorkspace({
+      ...at(),
+      git: { ...git(), landed: true },
+      landedNote: "Landed; kept: session running",
+    });
+    const before = at();
+    await refreshCheckoutWorkspaces(h.t.c.ctx, checkout);
+    expect(at().git.landed).toBe(true);
+    expect(at().landedNote).toBe("Landed; kept: session running");
+    // Nothing changed, so nothing was written.
+    expect(at().updatedAt).toBe(before.updatedAt);
+    head = H2;
+    await refreshCheckoutWorkspaces(h.t.c.ctx, checkout);
+    expect(at().git.head).toBe(H2);
+    expect(at().git.landed).toBeUndefined();
+  });
+
   it("rescans a host's checkouts when it connects", async () => {
     await h.t.cleanup();
     h = await setupHarness({ coordinator: { workspaceLifecycleTickMs: 3_600_000 } });

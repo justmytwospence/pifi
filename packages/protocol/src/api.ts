@@ -95,6 +95,7 @@ export const UpdateProjectRequest = z.object({
   worktreeDir: WorktreeDir.optional(),
   ensureSessions: z.boolean().optional(),
   removeLanded: z.boolean().optional(),
+  keepLanded: z.boolean().optional(),
   delivery: ProjectDeliveryPatch.optional(),
 });
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequest>;
