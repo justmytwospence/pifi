@@ -22,7 +22,14 @@ export function parseDays(text: string): number | null {
   return n >= 0 && n <= 365 ? n : null;
 }
 
-/** Settings › Sessions: when stopped sessions are archived. */
+/** Whole minutes between 0 and 10080 (a week), or null. */
+export function parseMinutes(text: string): number | null {
+  if (!/^\d{1,5}$/.test(text.trim())) return null;
+  const n = Number(text);
+  return n >= 0 && n <= 10080 ? n : null;
+}
+
+/** Settings › Sessions: when idle sessions sleep and stopped sessions are archived. */
 export function SessionsSection() {
   const res = useApiResource<SessionLifecycleSettings>(PATH);
   const ids = useId();
@@ -31,20 +38,25 @@ export function SessionsSection() {
   const settings = res.data;
   const [ended, setEnded] = useState("");
   const [unread, setUnread] = useState("");
+  const [sleep, setSleep] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!settings) return;
     setEnded(String(settings.archiveEndedAfterDays));
     setUnread(String(settings.keepUnreadDays));
+    setSleep(String(settings.sleepIdleAfterMinutes));
   }, [settings]);
 
   const endedDays = parseDays(ended);
   const unreadDays = parseDays(unread);
+  const sleepMinutes = parseMinutes(sleep);
   const dirty =
     !!settings &&
     (ended !== String(settings.archiveEndedAfterDays) ||
-      unread !== String(settings.keepUnreadDays));
+      unread !== String(settings.keepUnreadDays) ||
+      sleep !== String(settings.sleepIdleAfterMinutes));
+  const invalid = endedDays === null || unreadDays === null || sleepMinutes === null;
   const save = async (patch: Partial<SessionLifecycleSettings>) => {
     setBusy(true);
     setError(null);
@@ -59,10 +71,11 @@ export function SessionsSection() {
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (endedDays === null || unreadDays === null) return;
+    if (endedDays === null || unreadDays === null || sleepMinutes === null) return;
     void save({
       ...(lock("archiveEndedAfterDays") ? {} : { archiveEndedAfterDays: endedDays }),
       ...(lock("keepUnreadDays") ? {} : { keepUnreadDays: unreadDays }),
+      ...(lock("sleepIdleAfterMinutes") ? {} : { sleepIdleAfterMinutes: sleepMinutes }),
     });
   };
 
@@ -90,6 +103,7 @@ export function SessionsSection() {
               "removeLandedWorktrees",
               "archiveEndedAfterDays",
               "keepUnreadDays",
+              "sleepIdleAfterMinutes",
             ].some(lock) && (
               <ManagedNote
                 reason="Some of these settings are set in pifi.yaml and cannot be changed here."
@@ -159,14 +173,32 @@ export function SessionsSection() {
                 })}
               />
             </Field>
+            <Field
+              id={`${ids}-sleep`}
+              label="Sleep idle sessions after (minutes)"
+              hint="A session with no terminal or web terminal open and no background work is stopped; it wakes when you open or prompt it. 0 never sleeps."
+              error={sleepMinutes === null ? "Enter a whole number from 0 to 10080." : undefined}
+            >
+              <TextInput
+                id={`${ids}-sleep`}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={10080}
+                step={1}
+                value={sleep}
+                onChange={(e) => setSleep(e.target.value)}
+                disabled={!!lock("sleepIdleAfterMinutes")}
+                className="max-w-32"
+                {...fieldControlProps(`${ids}-sleep`, {
+                  hint: true,
+                  error: sleepMinutes === null ? "invalid" : undefined,
+                })}
+              />
+            </Field>
             {error && <InlineError error={error} />}
             <div>
-              <Button
-                type="submit"
-                variant="primary"
-                busy={busy}
-                disabled={!dirty || endedDays === null || unreadDays === null}
-              >
+              <Button type="submit" variant="primary" busy={busy} disabled={!dirty || invalid}>
                 Save
               </Button>
             </div>
