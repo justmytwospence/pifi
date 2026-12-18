@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs `pifi client ... --kind rex` (and `pifi tui ...` for a view) for the Rex session this
+# Runs `pifi clients ... --kind rex` (and `pifi tui ...` for a view) for the Rex session this
 # process belongs to. A Rex session is paired with a PiFi coordinator by
 # ~/.config/pifi-rex/<session>.env, where <session> is the session's label with whitespace, `@`
 # and `/` replaced by `-`:
@@ -31,11 +31,20 @@ fi
 if [ -n "${PIFI_CLIENT_CONFIG:-}" ]; then
   export PIFI_CLIENT_CONFIG
 fi
+# `daemon --ensure` runs from every new shell: answer from the daemon's lock without starting node
+# when the daemon is already up.
+if [ "${1:-}" = "daemon" ] && [ "${2:-}" = "--ensure" ]; then
+  lock="${XDG_STATE_HOME:-$HOME/.local/state}/pifi-rex/$name/daemon.lock"
+  if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then
+    exit 0
+  fi
+fi
 # Unquoted on purpose: PIFI_CLI may be "node /path/to/main.js".
 if [ "${1:-}" = "tui" ]; then
   shift
   # shellcheck disable=SC2086
   exec ${PIFI_CLI:-pifi} tui "$@"
 fi
+# `client` (not `clients`), so an older pifi on PATH runs it too.
 # shellcheck disable=SC2086
 exec ${PIFI_CLI:-pifi} client "$@" --kind rex

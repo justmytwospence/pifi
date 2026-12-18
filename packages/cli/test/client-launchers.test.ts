@@ -48,6 +48,35 @@ describe("pifi-zellij.sh", () => {
   });
 });
 
+describe("daemon --ensure", () => {
+  it("returns without running pifi while the daemon's lock names a live process", () => {
+    for (const [kind, env] of [
+      ["zellij", { ZELLIJ: "0", ZELLIJ_SESSION_NAME: "work" }],
+      ["rex", { PIFI_REX_SESSION: "work" }],
+    ] as const) {
+      const fake = fakePifi("XDG_STATE_HOME");
+      const state = join(home, "state");
+      const dir = join(state, `pifi-${kind}`, "work");
+      mkdirSync(dir, { recursive: true });
+      const withState = { ...env, XDG_STATE_HOME: state, PIFI_CLI: fake };
+      writeFileSync(join(dir, "daemon.lock"), String(process.pid));
+      const up = run(kind, ["daemon", "--ensure"], withState);
+      expect(up.status, kind).toBe(0);
+      expect(up.stdout, kind).toBe("");
+      // A stale lock: pifi decides.
+      writeFileSync(join(dir, "daemon.lock"), "999999");
+      expect(run(kind, ["daemon", "--ensure"], withState).stdout, kind).toBe(
+        `|${state}|client|daemon|--ensure|--kind|${kind}|`,
+      );
+      // Other commands always run pifi.
+      writeFileSync(join(dir, "daemon.lock"), String(process.pid));
+      expect(run(kind, ["status"], withState).stdout, kind).toBe(
+        `|${state}|client|status|--kind|${kind}|`,
+      );
+    }
+  });
+});
+
 describe("pifi-rex.sh", () => {
   it("names the session by its label, never starting a server", () => {
     const fake = fakePifi("PIFI_REX_SESSION");

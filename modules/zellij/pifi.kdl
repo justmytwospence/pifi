@@ -5,6 +5,6 @@
 //
 // keybinds {
 //     tmux {
-//         bind "a" { Run "zellij" "action" "new-tab" "--name" "pifi" "--" "pifi" "tui" { background true; }; SwitchToMode "Locked"; }
+//         bind "a" { Run "zellij" "action" "new-tab" "--name" "pifi" "--close-on-exit" "--" "pifi" "tui" { background true; }; SwitchToMode "Locked"; }
 //     }
 // }

@@ -30,7 +30,7 @@ Rex reads what a view reports in-band: each tab shows its session's status (work
 ## Setup
 
 1. Sign this machine's CLI in: `pifi login --coordinator <url>`.
-2. Start the daemon in every Rex session: add to your shell's rc file `[ -n "${REX_SESSION:-}" ] && sh <repo>/modules/rex/pifi-rex.sh daemon --ensure` (quiet where the CLI is not signed in; it returns at once when the daemon runs). `pifi tui` in a Rex tab starts it too.
+2. Start the daemon in every Rex session: add to your shell's rc file `[ -n "${REX_SESSION:-}" ] && sh <repo>/modules/rex/pifi-rex.sh daemon --ensure` (quiet where the CLI is not signed in; it returns at once, without starting node, when the daemon runs). `pifi tui` in a Rex tab starts it too.
 3. Choose what a session mirrors: `pifi clients bind rex:work --project work`, or `pifi clients pair --kind rex --session work --project work`, which also writes `~/.config/pifi-rex/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those).
 4. Start the session: `rex new work`.
 

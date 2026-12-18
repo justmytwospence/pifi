@@ -30,8 +30,8 @@ Sessions started anywhere else (the web app, another client, your phone) appear 
 ## Setup
 
 1. Sign this machine's CLI in: `pifi login --coordinator <url>`.
-2. Start the daemon in every Zellij session: Zellij has no plugin hook for it, so add to your shell's rc file `[ -n "${ZELLIJ_SESSION_NAME:-}" ] && sh <repo>/modules/zellij/pifi-zellij.sh daemon --ensure` (quiet where the CLI is not signed in; it returns at once when the daemon runs). `pifi tui` in a Zellij pane starts it too.
-3. Bind the picker to a key: copy the `bind` line from [pifi.kdl](pifi.kdl) into a mode of your Zellij config's `keybinds` (it opens a tab named `pifi` running `pifi tui`).
+2. Start the daemon in every Zellij session: Zellij has no plugin hook for it, so add to your shell's rc file `[ -n "${ZELLIJ_SESSION_NAME:-}" ] && sh <repo>/modules/zellij/pifi-zellij.sh daemon --ensure` (quiet where the CLI is not signed in; it returns at once, without starting node, when the daemon runs). `pifi tui` in a Zellij pane starts it too.
+3. Bind the picker to a key: copy the `bind` line from [pifi.kdl](pifi.kdl) into a mode of your Zellij config's `keybinds` (it opens a tab named `pifi` running `pifi tui`, which closes when the picker or its view ends).
 4. Choose what a session mirrors: `pifi clients bind zellij:work --project work`, or `pifi clients pair --kind zellij --session work --project work`, which also writes `~/.config/pifi-zellij/work.env` (`--cli` and `--client-config` set `PIFI_CLI` and `PIFI_CLIENT_CONFIG`; the file is only needed for those). `--if-unbound` leaves a session whose binding is already recorded alone, for scripts that start sessions.
 5. Start the session: `zellij attach --create work`.
 
