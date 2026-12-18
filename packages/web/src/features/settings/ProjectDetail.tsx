@@ -33,7 +33,14 @@ import {
   useRemoveEverywhere,
 } from "./landedWorktrees";
 import { PiSettingsCard } from "./PiSettingsCard";
-import { SectionPage, settingsPath, splitLines, useHydrated, validateAbsolutePath } from "./shared";
+import {
+  REMOVE_LANDED_DESCRIPTION,
+  SectionPage,
+  settingsPath,
+  splitLines,
+  useHydrated,
+  validateAbsolutePath,
+} from "./shared";
 import { WorkspacesCard } from "./WorkspacesCard";
 import { WORKTREE_DIR_HINT, worktreeDirProblem } from "./worktreeDir";
 
@@ -333,11 +340,7 @@ function ProjectForm({
           onChange={setEnsureSessions}
           disabled={off("ensureSessions")}
         />
-        <Field
-          id={`${ids}-landed`}
-          label="Landed worktrees"
-          hint="Ten minutes after a worktree's branch lands (its pull request is merged, or its commits are in the base branch on origin), archive its sessions and remove the worktree and local branch. Skipped while a session is running, a program other than a shell or PiFi's own idle sessions is working in it, or it has uncommitted changes."
-        >
+        <Field id={`${ids}-landed`} label="Landed worktrees" hint={REMOVE_LANDED_DESCRIPTION}>
           <Select
             id={`${ids}-landed`}
             value={landed}

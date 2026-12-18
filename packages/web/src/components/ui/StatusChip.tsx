@@ -108,7 +108,7 @@ export function outcomeStatus(s: {
   return null;
 }
 
-/** Pi is not running, but the session starts again as soon as you send to it. */
+/** PiFi stopped an idle session to free its process; a message or opening it wakes it. */
 export const ASLEEP_STATUS: StatusInfo = {
   label: "Asleep",
   icon: Moon,
@@ -116,13 +116,15 @@ export const ASLEEP_STATUS: StatusInfo = {
   glyph: "none",
 };
 
-/** A session's state as shown to people: a stopped session that can start again is only asleep. */
+/**
+ * A session's state as shown to people: a session PiFi put to sleep is asleep, any other stopped
+ * one is stopped. An older backend reports no `slept` end (it reads as null): those are stopped.
+ */
 export function sessionRuntimeStatus(s: {
   runtime: RuntimeState;
-  nativeHandle?: unknown;
-  readOnly?: boolean;
+  endedBy?: string | null;
 }): StatusInfo {
-  return s.runtime === "stopped" && s.nativeHandle && !s.readOnly
+  return s.runtime === "stopped" && s.endedBy === "slept"
     ? ASLEEP_STATUS
     : RUNTIME_STATUS[s.runtime];
 }

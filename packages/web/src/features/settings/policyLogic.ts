@@ -1,5 +1,6 @@
 import {
   CreatePolicyRuleRequest,
+  isLiveRuntime,
   localPermissions,
   POLICY_CAPABILITY_EXPLANATION,
   type PolicyPhase,
@@ -30,8 +31,13 @@ export function testablePhases(session: Session): PolicyPhase[] {
   return bridge.policyState === "active" ? bridge.policyPhases : [];
 }
 
-export function protectionLabel(session: Pick<Session, "bridge" | "external" | "launch">): string {
+export function protectionLabel(
+  session: Pick<Session, "bridge" | "external" | "launch"> & Partial<Pick<Session, "runtime">>,
+): string {
   if (localPermissions(session)) return "Tool permissions are local. PiFi checks agent requests.";
+  // Its Pi is not running (stopped, asleep): there is nothing to enforce until it starts.
+  if (session.runtime !== undefined && !isLiveRuntime(session.runtime))
+    return "Applies when it starts again";
   const bridge = session.bridge;
   if (bridge?.policyState === "active") {
     const phases = bridge.policyPhases.map((p) =>

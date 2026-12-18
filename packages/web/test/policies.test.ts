@@ -149,6 +149,9 @@ describe("policy surfaces", () => {
         },
       }),
     ).toBe("Active: Tool call");
+    // A session whose Pi is not running has nothing enforced until it starts again.
+    expect(protectionLabel({ runtime: "stopped" })).toBe("Applies when it starts again");
+    expect(protectionLabel({ runtime: "idle" })).toContain("Not enforced");
   });
 });
 

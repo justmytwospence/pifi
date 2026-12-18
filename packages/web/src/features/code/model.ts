@@ -58,6 +58,11 @@ export function isLive(s: Pick<Session, "runtime">): boolean {
   return isLiveRuntime(s.runtime);
 }
 
+/** A stopped session (asleep, or ended on its own) that finished with something not read yet. */
+function unreadStopped(s: Pick<Session, "runtime" | "unreadSince">): boolean {
+  return s.runtime === "stopped" && !!s.unreadSince;
+}
+
 export function isBusy(s: Pick<Session, "runtime">): boolean {
   return isBusyRuntime(s.runtime);
 }
@@ -617,7 +622,7 @@ export function buildSessionList(input: NavInput, opts: NavOptions): SessionList
         ? "scope"
         : !sessionIsWhere(opts.where, s)
           ? "where"
-          : (opts.filter === "active" && !isLive(s) && !needs) ||
+          : (opts.filter === "active" && !isLive(s) && !needs && !unreadStopped(s)) ||
               (opts.filter === "attention" && !needs)
             ? "status"
             : null;
@@ -1007,10 +1012,11 @@ export interface PiNotice {
 /** The note above the status line about this live Pi (older PiFi, policies off), or null. */
 export function piNotice(s: Session): PiNotice | null {
   if (!isLiveRuntime(s.runtime)) return null;
-  // A Pi the user started (enrolled, or with `pifi run`) is never restarted by PiFi, only reloaded.
+  // An enrolled Pi is never restarted by PiFi, only reloaded; one started with `pifi run`
+  // restarts as it was launched.
   const userStarted = localPermissions(s);
   const given = s.piRefresh ?? (s.external ? "manual" : s.terminal ? "reload" : "restart");
-  const refresh = userStarted && given === "restart" ? "manual" : given;
+  const refresh = s.external && given === "restart" ? "manual" : given;
   const state = s.bridge?.policyState;
   const off = state === undefined || state === "unsupported";
   const action = refresh === "manual" ? null : refresh;

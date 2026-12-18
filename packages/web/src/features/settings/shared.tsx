@@ -159,6 +159,10 @@ export const SECTION_GROUPS: { label: SectionGroup; sections: SectionDef[] }[] =
 
 export const settingsPath = (sub?: string) => (sub ? `/settings/${sub}` : "/settings");
 
+/** What removing landed worktrees does: the project switch and the switch for every project. */
+export const REMOVE_LANDED_DESCRIPTION =
+  "Ten minutes after a worktree's branch lands (its pull request is merged, or its commits are in the base branch on origin), archive its sessions and remove the worktree and local branch. Skipped while a session is running, a program other than a shell or PiFi's own idle sessions is working in it, or it has uncommitted changes.";
+
 /* ------------------------------------------------------------------ */
 /* Page scaffolding                                                    */
 /* ------------------------------------------------------------------ */

@@ -8,7 +8,7 @@ import type {
   Workspace,
 } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
-import { outcomeStatus } from "../src/components/ui/StatusChip";
+import { outcomeStatus, sessionRuntimeStatus } from "../src/components/ui/StatusChip";
 import { normalizeEntries, normalizeFile } from "../src/features/code/api";
 import { prefillDecision } from "../src/features/code/branching";
 import {
@@ -298,6 +298,25 @@ describe("session navigator", () => {
     }
     expect(ids(buildSessionList(input, { ...base, query: "no match", keepId: "b" }))).toEqual([]);
     expect(ids(buildSessionList(input, { ...base, keepId: "d" }))).not.toContain("d");
+  });
+
+  it("an unread stopped session stays in Active", () => {
+    const sessions = {
+      ...input.sessions,
+      unread: session("unread", {
+        workspaceId: "w1",
+        runtime: "stopped",
+        endedBy: "slept",
+        unreadSince: T0,
+      }),
+      read: session("read", { workspaceId: "w1", runtime: "stopped", endedBy: "slept" }),
+    } as Record<string, Session>;
+    const active = ids(buildSessionList({ ...input, sessions }, { ...base, filter: "active" }));
+    expect(active).toContain("unread");
+    expect(active).not.toContain("read");
+    // Stopped and read: gone from Active (b), still under Current.
+    expect(active).not.toContain("b");
+    expect(ids(buildSessionList({ ...input, sessions }, base))).toContain("read");
   });
 
   it("names sessions by the actual checkout, with fallbacks for missing records", () => {
@@ -1097,6 +1116,20 @@ describe("rowPreview", () => {
   });
 });
 
+describe("asleep", () => {
+  it("Asleep only for slept sessions", () => {
+    const status = (patch: Partial<Session>) =>
+      sessionRuntimeStatus(
+        session("s", { nativeHandle: { sessionId: "n", sessionFile: "/f" }, ...patch }),
+      );
+    expect(status({ runtime: "stopped", endedBy: "slept" }).label).toBe("Asleep");
+    // Stopped any other way, or by an older backend that reports no end (null): stopped.
+    for (const endedBy of ["stopped", "quit", "crashed", "lost", null] as const)
+      expect(status({ runtime: "stopped", endedBy }).label).toBe("Stopped");
+    expect(status({ runtime: "idle", endedBy: null }).label).not.toBe("Asleep");
+  });
+});
+
 describe("terminal waits and run errors", () => {
   const s = (patch: Partial<Session>) => session("s", patch);
   const wait = { kind: "auth", message: "Sign in" } as const;
@@ -1244,14 +1277,14 @@ describe("piNotice", () => {
       text: "This Pi runs an older PiFi version. Restart it in its terminal.",
       action: null,
     });
-    // Started with `pifi run`: reloaded when its host can, else restarted in its terminal.
+    // Started with `pifi run`: reloaded when its host can, else PiFi restarts it as it was launched.
     const launch = "terminal" as const;
     expect(n({ launch, terminal: true, connectorStale: true, piRefresh: "reload" })).toMatchObject({
       kind: "outdated",
       action: "reload",
     });
     expect(n({ launch, terminal: true, connectorStale: true, piRefresh: "restart" })).toMatchObject(
-      { text: "This Pi runs an older PiFi version. Restart it in its terminal.", action: null },
+      { text: "This Pi runs an older PiFi version", action: "restart" },
     );
     expect(n({ launch, terminal: true, bridge: bridge("unsupported") })).toBeNull();
   });
