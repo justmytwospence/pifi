@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from "node:net";
 import { JsonlReader } from "@pifi/pi-runtime";
-import { type TermCoordinatorMsg, TermServerToViewer } from "@pifi/protocol";
+import { type TermCoordinatorMsg, type TerminalViewer, TermServerToViewer } from "@pifi/protocol";
 import type { Logger } from "./logger.js";
 import type { SessionSupervisor } from "./supervisor.js";
 
@@ -26,7 +26,7 @@ export class TerminalRelay {
   handle(streamId: string, msg: TermCoordinatorMsg): void {
     switch (msg.t) {
       case "open":
-        this.open(streamId, msg.sessionId, msg.cols, msg.rows, msg.passive === true);
+        this.open(streamId, msg.sessionId, msg.cols, msg.rows, msg.passive === true, msg.viewer);
         return;
       case "in":
       case "claim":
@@ -62,6 +62,7 @@ export class TerminalRelay {
     cols: number,
     rows: number,
     passive: boolean,
+    viewer?: TerminalViewer,
   ): void {
     const existing = this.streams.get(streamId);
     if (existing) return;
@@ -94,6 +95,13 @@ export class TerminalRelay {
       }
       if (!entry.closed) this.opts.send(streamId, parsed.data);
     });
-    socket.write(`${JSON.stringify({ role: "viewer", cols, rows, passive })}\n`);
+    const hello = {
+      role: "viewer",
+      cols,
+      rows,
+      passive,
+      viewer: viewer ?? { clientId: null, paneId: null, machine: null, auto: false },
+    };
+    socket.write(`${JSON.stringify(hello)}\n`);
   }
 }

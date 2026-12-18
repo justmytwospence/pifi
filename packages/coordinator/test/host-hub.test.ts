@@ -319,6 +319,27 @@ describe("host link", () => {
     expect(capable.commands[0]!.command).toMatchObject({ policyRequired: true });
   });
 
+  it("passes the host's viewers and launch through a session update", async () => {
+    t = await startCoordinator();
+    const creds = await enrollHost(t);
+    const h = await connect(t, creds);
+    await h.event("session.updated", hostSession("ses_view"));
+    const viewer = {
+      id: "v1",
+      clientId: null,
+      paneId: null,
+      machine: "mac",
+      auto: false,
+      leader: true,
+      passive: false,
+    };
+    await h.event("session.updated", { id: "ses_view", viewers: [viewer], launch: "terminal" });
+    expect(t.c.store.sessions.require("ses_view")).toMatchObject({
+      viewers: [viewer],
+      launch: "terminal",
+    });
+  });
+
   it("checks negotiation and session ownership before invoking the injected agent handler", async () => {
     t = await startCoordinator();
     const creds = await enrollHost(t);

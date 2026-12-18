@@ -12,6 +12,15 @@ import { BLOCKED_KINDS, PROGRAM_STATES } from "./program-status.js";
 const Cols = z.number().int().min(10).max(1000);
 const Rows = z.number().int().min(5).max(500);
 
+/** Who is viewing: a client's pane or a plain terminal. `auto` is a view the client opened itself. */
+export const TerminalViewer = z.object({
+  clientId: z.string().min(1).max(200).nullable(),
+  paneId: z.string().min(1).max(200).nullable(),
+  machine: z.string().min(1).max(200).nullable(),
+  auto: z.boolean(),
+});
+export type TerminalViewer = z.infer<typeof TerminalViewer>;
+
 export const TermViewerToServer = z.discriminatedUnion("t", [
   z.object({ t: z.literal("in"), d: z.string() }),
   z.object({ t: z.literal("resize"), cols: Cols, rows: Rows }),
@@ -50,6 +59,7 @@ export const TermCoordinatorMsg = z.discriminatedUnion("t", [
     cols: Cols,
     rows: Rows,
     passive: z.boolean().optional(),
+    viewer: TerminalViewer.optional(),
   }),
   z.object({ t: z.literal("claim") }),
   z.object({ t: z.literal("in"), d: z.string() }),

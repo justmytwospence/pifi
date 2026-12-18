@@ -1,4 +1,5 @@
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
 import type { Session } from "@pifi/protocol";
 import { runRawTerminal } from "@pifi/terminal";
@@ -99,6 +100,15 @@ export async function tuiCommand(
     coordinatorUrl: conn.url,
     credential: conn.credential,
     sessionId,
+    viewer: {
+      clientId: null,
+      paneId: null,
+      machine:
+        hostname()
+          .replace(/\.local$/, "")
+          .slice(0, 200) || null,
+      auto: false,
+    },
     ...(argv ? { resume: { argv, cwd: process.cwd() } } : {}),
   });
   if (result.reason === "detached") {

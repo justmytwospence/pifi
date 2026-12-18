@@ -71,6 +71,15 @@ interface PtyModule {
   ): Pty;
 }
 
+const TERMINAL_REPORT =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: matches escape sequences
+  /^(?:\x1b\[[?>]?[\d;]*[cnRtuy]|\x1b\[\d*;\d*\$y|\x1b\[\?[\d;]*\$y|\x1b\[[IO]|\x1b\[\?997;\d+n|\x1b\][\d;]+[^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
+
+/** Input that is only a terminal's replies to queries (DA, DSR, CPR, DECRPM, focus, colors, XTVERSION): not typing. */
+export function isTerminalReport(s: string): boolean {
+  return TERMINAL_REPORT.test(s);
+}
+
 const MAX_BUFFER = 20_000;
 const MAX_TO_EXTENSION = 1000;
 const EXIT_WAIT_MS = 5 * 60_000;
@@ -131,6 +140,20 @@ export function runHolder(cfg: HolderConfig): void {
   let control: Socket | null = null;
   let extension: Socket | null = null;
   const viewers = new Set<Socket>();
+  /** Who each viewer is (from its hello); ids `v1`, `v2`, ... */
+  const viewerInfo = new Map<
+    Socket,
+    {
+      id: string;
+      clientId: string | null;
+      paneId: string | null;
+      machine: string | null;
+      auto: boolean;
+      passive: boolean;
+      status: boolean;
+    }
+  >();
+  let viewerSeq = 0;
   const buffer: string[] = [];
   const toExtension: string[] = [];
   let gap = false;
@@ -150,12 +173,43 @@ export function runHolder(cfg: HolderConfig): void {
   });
   const serializer = new SerializeAddon();
   term.loadAddon(serializer as never);
+  // Nobody attached: answer the terminal queries Pi sends (DA1, cursor position) ourselves.
+  term.onData((d) => {
+    if (viewers.size === 0 && proc && !exitInfo) proc.write(d);
+  });
 
   let proc: Pty | null = null;
   let killRequested = false;
 
   /** Pi's latest OSC 7501 root report, as the line sent to the control (only the latest). */
   let statusLine: string | null = null;
+  /** The root report as viewers asking for `status` get it (null when there is none). */
+  let rootStatus: { state: string; kind?: string; app?: string; msg?: string } | null = null;
+  const sendStatus = (v: Socket) => {
+    write(v, JSON.stringify({ t: "status", status: rootStatus }));
+  };
+  let viewersLine: string | null = null;
+  const sendViewers = () => {
+    const list = [...viewers].flatMap((v) => {
+      const i = viewerInfo.get(v);
+      if (!i) return [];
+      return [
+        {
+          id: i.id,
+          clientId: i.clientId,
+          paneId: i.paneId,
+          machine: i.machine,
+          auto: i.auto,
+          leader: v === owner,
+          passive: i.passive,
+        },
+      ];
+    });
+    const line = JSON.stringify({ type: "holder_viewers", viewers: list });
+    if (line === viewersLine) return;
+    viewersLine = line;
+    if (control && !control.destroyed) write(control, line);
+  };
   term.parser.registerOscHandler(PROGRAM_STATUS_OSC, (data) => {
     const report = parseProgramStatusBody(data);
     if (report === "query") {
@@ -164,6 +218,8 @@ export function runHolder(cfg: HolderConfig): void {
       const line = JSON.stringify({ type: "holder_program_status", root: report.root });
       if (line !== statusLine) {
         statusLine = line;
+        rootStatus = report.root;
+        for (const v of viewers) if (viewerInfo.get(v)?.status) sendStatus(v);
         if (control && !control.destroyed) write(control, line);
       }
     }
@@ -313,6 +369,8 @@ export function runHolder(cfg: HolderConfig): void {
         v.end();
       }
       viewers.clear();
+      viewerInfo.clear();
+      sendViewers();
       if (control && !control.destroyed) {
         write(control, exitRecord);
         exitDelivered = true;
@@ -384,6 +442,7 @@ export function runHolder(cfg: HolderConfig): void {
           }
           for (const l of buffer.splice(0)) write(socket, l);
           if (statusLine) write(socket, statusLine);
+          if (viewersLine) write(socket, viewersLine);
           if (exitRecord) {
             write(socket, exitRecord);
             exitDelivered = true;
@@ -400,11 +459,24 @@ export function runHolder(cfg: HolderConfig): void {
             return;
           }
           viewers.add(socket);
+          const hv = hello.viewer && typeof hello.viewer === "object" ? hello.viewer : {};
+          const str = (x: unknown) => (typeof x === "string" && x !== "" ? x : null);
+          viewerInfo.set(socket, {
+            id: `v${++viewerSeq}`,
+            clientId: str(hv.clientId),
+            paneId: str(hv.paneId),
+            machine: str(hv.machine),
+            auto: hv.auto === true,
+            passive: hello.passive === true,
+            status: hello.status === true,
+          });
           if (ownerMode && hello.passive !== true) {
             sizes.set(socket, { cols: Number(hello.cols), rows: Number(hello.rows) });
             makeOwner(socket);
           }
           report(socket, Number(hello.cols), Number(hello.rows));
+          sendViewers();
+          if (hello.status === true) sendStatus(socket);
           // Paint the current screen once the resize has been applied.
           setImmediate(() => {
             try {
@@ -463,11 +535,23 @@ export function runHolder(cfg: HolderConfig): void {
       }
       if (msg?.t === "in" && typeof msg.d === "string") {
         if (!exitInfo && proc) proc.write(Buffer.from(msg.d, "base64").toString("utf8"));
+        // Leader sizing: the last viewer to type sets the size.
+        if (
+          ownerMode &&
+          owner !== socket &&
+          viewerInfo.get(socket)?.passive === false &&
+          !isTerminalReport(Buffer.from(msg.d, "base64").toString("utf8"))
+        ) {
+          makeOwner(socket);
+          sendSizes();
+          sendViewers();
+        }
       } else if (msg?.t === "resize") {
         report(socket, Number(msg.cols), Number(msg.rows));
       } else if (msg?.t === "claim" && ownerMode) {
         makeOwner(socket);
         sendSizes();
+        sendViewers();
       }
     });
     socket.on("close", () => {
@@ -482,6 +566,8 @@ export function runHolder(cfg: HolderConfig): void {
         }
         if (sizes.delete(socket) && !ownerMode) apply();
         sendSizes();
+        viewerInfo.delete(socket);
+        sendViewers();
       } else if (role === "control" && control === socket) control = null;
       else if (role === "extension" && extension === socket) extension = null;
     });

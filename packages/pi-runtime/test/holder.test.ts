@@ -278,6 +278,175 @@ describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
     await h.done;
   });
 
+  const kill = async (h: { socketPath: string; done: Promise<number | null> }) => {
+    const c = await connect(h.socketPath, { role: "control" });
+    c.send({ type: "holder_kill", signal: "SIGKILL" });
+    await h.done;
+  };
+  const viewersOf = (lines: any[]) => lines.filter((l) => l.type === "holder_viewers");
+
+  it("the leader moves to the next viewer when the owner leaves", async () => {
+    const h = startHolder(SIZE_SCRIPT);
+    await new Promise((r) => setTimeout(r, 300));
+    const c = await connect(h.socketPath, { role: "control" });
+    await connect(h.socketPath, { role: "viewer", cols: 100, rows: 30 });
+    await until(() => viewersOf(c.lines).at(-1)?.viewers.length === 1);
+    const b = await connect(h.socketPath, { role: "viewer", cols: 90, rows: 20 });
+    await until(() => viewersOf(c.lines).at(-1).viewers.length === 2);
+    expect(
+      viewersOf(c.lines)
+        .at(-1)
+        .viewers.map((v: any) => v.leader),
+    ).toEqual([false, true]);
+    b.s.destroy();
+    await until(() => viewersOf(c.lines).at(-1).viewers.length === 1);
+    expect(viewersOf(c.lines).at(-1).viewers[0]).toMatchObject({ id: "v1", leader: true });
+    await kill(h);
+  });
+
+  it("Pi's exit reports no viewers", async () => {
+    const h = startHolder("sleep 1; exit 0");
+    await new Promise((r) => setTimeout(r, 300));
+    const c = await connect(h.socketPath, { role: "control" });
+    await connect(h.socketPath, { role: "viewer", cols: 100, rows: 30 });
+    await until(() => viewersOf(c.lines).at(-1)?.viewers.length === 1);
+    await until(() => c.lines.some((l) => l.type === "holder_exit"));
+    expect(viewersOf(c.lines).at(-1).viewers).toEqual([]);
+    await h.done;
+  });
+
+  it("reports viewers to the control and replays them", async () => {
+    const h = startHolder(SIZE_SCRIPT);
+    await new Promise((r) => setTimeout(r, 300));
+    const c = await connect(h.socketPath, { role: "control" });
+    const a = await connect(h.socketPath, {
+      role: "viewer",
+      cols: 100,
+      rows: 30,
+      viewer: { clientId: "herdr:default@mac", paneId: "p1", machine: "mac", auto: true },
+    });
+    await until(() => viewersOf(c.lines).length > 0);
+    expect(viewersOf(c.lines).at(-1).viewers).toEqual([
+      {
+        id: "v1",
+        clientId: "herdr:default@mac",
+        paneId: "p1",
+        machine: "mac",
+        auto: true,
+        leader: true,
+        passive: false,
+      },
+    ]);
+    // Unvalidated fields are coerced.
+    await connect(h.socketPath, {
+      role: "viewer",
+      cols: 90,
+      rows: 20,
+      passive: true,
+      viewer: { clientId: 5, machine: "web", auto: "yes" },
+    });
+    await until(() => viewersOf(c.lines).at(-1).viewers.length === 2);
+    expect(viewersOf(c.lines).at(-1).viewers[1]).toEqual({
+      id: "v2",
+      clientId: null,
+      paneId: null,
+      machine: "web",
+      auto: false,
+      leader: false,
+      passive: true,
+    });
+    // A control that attaches afterwards gets the current list.
+    const c2 = await connect(h.socketPath, { role: "control" });
+    await until(() => viewersOf(c2.lines).length > 0);
+    expect(viewersOf(c2.lines).at(-1).viewers).toHaveLength(2);
+    a.s.destroy();
+    await until(() => viewersOf(c2.lines).at(-1).viewers.length === 1);
+    await kill(h);
+  });
+
+  it("a viewer that types takes the size", async () => {
+    const h = startHolder(SIZE_SCRIPT);
+    await new Promise((r) => setTimeout(r, 300));
+    const a = await connect(h.socketPath, { role: "viewer", cols: 120, rows: 40 });
+    await until(() => decoded(a.lines).includes("ready"));
+    const b = await connect(h.socketPath, { role: "viewer", cols: 80, rows: 30 });
+    await until(() => sizes(a.lines).at(-1) === "80x30");
+    a.send({ t: "resize", cols: 120, rows: 40 });
+    a.send({ t: "in", d: Buffer.from("x").toString("base64") });
+    await until(() => sizes(a.lines).at(-1) === "120x40");
+    expect(a.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: true });
+    expect(b.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: false });
+    await kill(h);
+  });
+
+  it("a terminal's query replies do not take the size", async () => {
+    const h = startHolder(SIZE_SCRIPT);
+    await new Promise((r) => setTimeout(r, 300));
+    const a = await connect(h.socketPath, { role: "viewer", cols: 120, rows: 40 });
+    await until(() => decoded(a.lines).includes("ready"));
+    const b = await connect(h.socketPath, { role: "viewer", cols: 80, rows: 30 });
+    await until(() => sizes(a.lines).at(-1) === "80x30");
+    a.send({ t: "resize", cols: 120, rows: 40 });
+    a.send({ t: "in", d: Buffer.from("\x1b[?62;22c").toString("base64") });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(a.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: false });
+    expect(b.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: true });
+    await kill(h);
+  });
+
+  it("a passive viewer never takes it", async () => {
+    const h = startHolder(SIZE_SCRIPT);
+    await new Promise((r) => setTimeout(r, 300));
+    const a = await connect(h.socketPath, { role: "viewer", cols: 120, rows: 40 });
+    await until(() => decoded(a.lines).includes("ready"));
+    const p = await connect(h.socketPath, {
+      role: "viewer",
+      cols: 60,
+      rows: 20,
+      passive: true,
+    });
+    await until(() => p.lines.some((l) => l.t === "size"));
+    p.send({ t: "in", d: Buffer.from("x").toString("base64") });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(p.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: false });
+    expect(a.lines.filter((l) => l.t === "size").at(-1)).toMatchObject({ owner: true });
+    expect(sizes(a.lines).at(-1) ?? "120x40").not.toBe("60x20");
+    await kill(h);
+  });
+
+  it("answers a DA1 query while nobody is attached and stays silent with a viewer", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sy-holder-da1-"));
+    dirs.push(dir);
+    const none = join(dir, "none");
+    const some = join(dir, "some");
+    const script = (out: string) =>
+      `stty raw -echo; sleep 1; printf '\\033[c'; head -c 1 > "${out}"; exec cat`;
+    const a = startHolder(script(none));
+    await until(() => existsSync(none) && readFileSync(none, "utf8").length === 1, 10000);
+    expect(readFileSync(none, "utf8")).toBe("\x1b");
+    const b = startHolder(script(some));
+    await new Promise((r) => setTimeout(r, 200));
+    await connect(b.socketPath, { role: "viewer", cols: 80, rows: 24 });
+    await new Promise((r) => setTimeout(r, 2000));
+    expect(existsSync(some) ? readFileSync(some, "utf8") : "").toBe("");
+    await kill(a);
+    await kill(b);
+  }, 30000);
+
+  it("sends status frames to a viewer that asked", async () => {
+    const h = startHolder(
+      "sleep 1; printf '\\033]7501;state=working\\033\\\\'; sleep 0.3; printf '\\033]7501;state=clear\\033\\\\'; exec cat",
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    const v = await connect(h.socketPath, { role: "viewer", cols: 80, rows: 24, status: true });
+    const plain = await connect(h.socketPath, { role: "viewer", cols: 80, rows: 24 });
+    const st = (lines: any[]) => lines.filter((l) => l.t === "status").map((l) => l.status);
+    await until(() => st(v.lines).length >= 3, 10000);
+    expect(st(v.lines)).toEqual([null, { state: "working" }, null]);
+    expect(st(plain.lines)).toEqual([]);
+    await kill(h);
+  }, 30000);
+
   it("latest sizing follows the last resize", async () => {
     const h = startHolder(SIZE_SCRIPT, {}, undefined, "latest");
     await new Promise((r) => setTimeout(r, 300));

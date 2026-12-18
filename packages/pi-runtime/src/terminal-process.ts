@@ -660,6 +660,11 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         if (root !== undefined) this.emit("program_status", root);
         return;
       }
+      case "holder_viewers": {
+        const viewers = viewersOf(rec.viewers);
+        if (viewers) this.emit("viewers", viewers);
+        return;
+      }
       case "holder_exit":
         this.finish({
           code: typeof rec.code === "number" ? rec.code : null,
@@ -790,6 +795,36 @@ export async function sweepHolders(opts: {
         // best effort
       }
     }
+  }
+  return out;
+}
+
+export interface HolderViewer {
+  id: string;
+  clientId: string | null;
+  paneId: string | null;
+  machine: string | null;
+  auto: boolean;
+  leader: boolean;
+  passive: boolean;
+}
+
+/** The holder's viewer list; undefined when malformed. */
+export function viewersOf(raw: unknown): HolderViewer[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const str = (x: unknown) => (typeof x === "string" && x !== "" ? x.slice(0, 200) : null);
+  const out: HolderViewer[] = [];
+  for (const v of raw.slice(0, 50)) {
+    if (!v || typeof v !== "object" || typeof v.id !== "string") continue;
+    out.push({
+      id: v.id,
+      clientId: str(v.clientId),
+      paneId: str(v.paneId),
+      machine: str(v.machine),
+      auto: v.auto === true,
+      leader: v.leader === true,
+      passive: v.passive === true,
+    });
   }
   return out;
 }

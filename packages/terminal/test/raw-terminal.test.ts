@@ -57,6 +57,17 @@ describe("terminalWsUrl", () => {
   });
 });
 
+describe("terminalWsUrl viewer", () => {
+  it("puts the viewer in the URL", () => {
+    const viewer = { clientId: "tmux:main@mac", paneId: "%3", machine: "mac", auto: false };
+    const url = new URL(terminalWsUrl("http://h:7400", "ses_1", 80, 24, viewer));
+    expect(url.searchParams.get("cols")).toBe("80");
+    expect(
+      JSON.parse(Buffer.from(url.searchParams.get("viewer")!, "base64url").toString()),
+    ).toEqual(viewer);
+  });
+});
+
 describe("runRawTerminal", () => {
   it("sends keystrokes, writes output, and detaches on Ctrl+]", async () => {
     const url = await server();

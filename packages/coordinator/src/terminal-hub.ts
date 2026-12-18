@@ -3,6 +3,7 @@ import {
   newId,
   type Session,
   type TermCoordinatorMsg,
+  type TerminalViewer,
   type TermServerToViewer,
   TermViewerToServer,
   terminalProgramStatus,
@@ -51,6 +52,7 @@ export class TerminalHub {
     rows: number,
     passive = false,
     status = false,
+    viewer?: TerminalViewer,
   ): void {
     const refuse = (
       reason: string,
@@ -107,6 +109,7 @@ export class TerminalHub {
         cols,
         rows,
         ...(passive ? { passive } : {}),
+        ...(viewer ? { viewer } : {}),
       })
     ) {
       this.streams.delete(streamId);

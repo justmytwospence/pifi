@@ -47,6 +47,7 @@ import {
 } from "./rpc-process.js";
 import {
   currentTerminalFingerprint,
+  type HolderViewer,
   isStaleConnector,
   PiTerminalProcess,
 } from "./terminal-process.js";
@@ -251,6 +252,8 @@ export interface ManagedSessionEventMap {
   agent_request: [BridgeAgentRequest];
   bridge_features: [BridgeFeatures];
   bridge_lost: [];
+  /** Who views the terminal Pi runs in, from the holder. */
+  viewers: [HolderViewer[]];
   runtime: [RuntimeChange];
   /** A wait in Pi's terminal PiFi has no card for, or the last run's error, changed. */
   outcome: [SessionOutcome];
@@ -1485,6 +1488,9 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     proc.on("program_status", (s: ProgramStatus | null) => {
       this.piStatus = s;
       this.refreshTerminalWait();
+    });
+    proc.on("viewers", (v) => {
+      if (proc === this.proc) this.emit("viewers", v);
     });
     proc.on("agent_request", (frame: BridgeAgentRequest) => {
       if (

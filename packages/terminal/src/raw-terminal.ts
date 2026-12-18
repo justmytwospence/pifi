@@ -2,6 +2,7 @@ import {
   PROGRAM_STATUS_QUERY,
   type ProgramStatus,
   programStatusSequence,
+  type TerminalViewer,
   TermServerToViewer,
 } from "@pifi/protocol";
 import WebSocket from "ws";
@@ -173,11 +174,14 @@ export function terminalWsUrl(
   sessionId: string,
   cols: number,
   rows: number,
+  viewer?: TerminalViewer,
 ): string {
   const u = new URL(coordinatorUrl.replace(/\/+$/, ""));
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
   u.pathname = `${u.pathname.replace(/\/+$/, "")}/ws/terminal/${encodeURIComponent(sessionId)}`;
-  u.search = `?cols=${cols}&rows=${rows}&status=1`;
+  u.search = `?cols=${cols}&rows=${rows}&status=1${
+    viewer ? `&viewer=${Buffer.from(JSON.stringify(viewer)).toString("base64url")}` : ""
+  }`;
   u.hash = "";
   return u.toString();
 }
@@ -186,6 +190,8 @@ export interface RawTerminalOptions {
   coordinatorUrl: string;
   credential: string | null;
   sessionId: string;
+  /** Who is viewing, reported to the session. */
+  viewer?: TerminalViewer;
   stdin?: NodeJS.ReadStream;
   stdout?: NodeJS.WriteStream;
   WebSocketImpl?: typeof WebSocket;
@@ -377,9 +383,12 @@ export function runRawTerminal(opts: RawTerminalOptions): Promise<RawTerminalRes
       const rows = Math.min(500, Math.max(5, stdout.rows || 24));
       let socket: WebSocket;
       try {
-        socket = new Impl(terminalWsUrl(opts.coordinatorUrl, opts.sessionId, cols, rows), {
-          headers,
-        });
+        socket = new Impl(
+          terminalWsUrl(opts.coordinatorUrl, opts.sessionId, cols, rows, opts.viewer),
+          {
+            headers,
+          },
+        );
       } catch {
         retry();
         return;

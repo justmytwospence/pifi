@@ -89,6 +89,25 @@ describe("terminal relay", () => {
     expect(v.messages.at(-1)).toEqual({ t: "closed", reason: "Pi exited" });
   });
 
+  it("passes the viewer descriptor to the host", async () => {
+    const { t, h, device } = await setup(true);
+    const descriptor = { clientId: "herdr:default@mac", paneId: "p1", machine: "mac", auto: true };
+    const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+    viewer(t, device.credential, `?cols=90&rows=20&viewer=${enc(descriptor)}`);
+    await until(() => termFrames(h).length > 0);
+    expect(termFrames(h)[0].msg).toEqual({
+      t: "open",
+      sessionId: "ses_term",
+      cols: 90,
+      rows: 20,
+      viewer: descriptor,
+    });
+    // An invalid descriptor is ignored.
+    viewer(t, device.credential, `?cols=90&rows=20&viewer=${enc({ machine: 5 })}`);
+    await until(() => termFrames(h).length > 1);
+    expect(termFrames(h)[1].msg).toEqual({ t: "open", sessionId: "ses_term", cols: 90, rows: 20 });
+  });
+
   it("closes viewers when the host disconnects, and tells the host when a viewer leaves", async () => {
     const { t, h, device } = await setup(true);
     const a = viewer(t, device.credential);

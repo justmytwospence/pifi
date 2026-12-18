@@ -227,6 +227,8 @@ export interface HostSessionRecord {
   terminal?: { socketPath: string } | null;
   /** A Pi the user started and enrolled (its socket is the extension's, not a holder's). */
   external?: { client: string | null } | null;
+  /** Started from a terminal with `pifi run`. */
+  launch?: "terminal" | null;
   /** Where this Pi last ran by hand: kept after it stops, cleared when PiFi starts it. */
   place?: { terminalId: string; pane: string | null } | null;
   /** A wait in Pi's terminal that PiFi shows no card for (OSC 7501 `blocked`). */
@@ -365,6 +367,8 @@ interface Live {
   adaptersWithoutResources: boolean;
   nativeDialogOpen: boolean;
   launchPromptPending: boolean;
+  /** Who has the terminal open (memory only), as the holder last reported. */
+  viewers?: NonNullable<Session["viewers"]>;
   offeredStatusSlots: Set<string>;
   startReady: Promise<void>;
   started: boolean;
@@ -1554,6 +1558,8 @@ export class SessionSupervisor {
       external: rec.external ?? null,
       treeNavigation: !!rec.external && ms?.isAlive === true && ms.treeNavigation,
       place: rec.place ?? null,
+      viewers: l?.viewers ?? [],
+      launch: rec.launch ?? null,
       terminalWait: rec.terminalWait ?? null,
       runError: rec.runError ?? null,
       ...(rec.bridge ? { bridge: rec.bridge } : {}),
@@ -2953,6 +2959,11 @@ export class SessionSupervisor {
       this.db.tx(() => this.saveAndEmit(rec));
       void this.refreshStats(l);
     });
+    ms.on("viewers", (v) => {
+      if (l.ms !== ms || this.live.get(rec.id) !== l) return;
+      l.viewers = v;
+      this.db.tx(() => this.saveAndEmit(rec));
+    });
     ms.on("prompt_cache", (p) => {
       rec.promptCache = p;
       this.db.tx(() => this.saveAndEmit(rec));
@@ -3021,6 +3032,7 @@ export class SessionSupervisor {
       policyGeneration++;
       policyIdentity = null;
       handle?.close();
+      l.viewers = undefined;
       // Runtime (stopped/interrupted) was already recorded by the runtime handler.
       if (rec.terminal) {
         rec.terminal = null;

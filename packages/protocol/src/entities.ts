@@ -16,6 +16,7 @@ import { MediaRefList } from "./media.js";
 import { CompletedUsageWatermark, PolicyPermission, PolicyPhase } from "./policies.js";
 import { BLOCKED_KINDS } from "./program-status.js";
 import { ProjectSettingsManifest } from "./project-settings.js";
+import { TerminalViewer } from "./terminal-wire.js";
 import { ToolViewData } from "./tool-view.js";
 import { UINodeSchema } from "./ui.js";
 
@@ -499,6 +500,15 @@ export const Session = z.object({
     })
     .nullable()
     .optional(),
+  /** Who has the terminal open right now (host-owned, memory only). Older hosts omit it. */
+  viewers: z
+    .array(TerminalViewer.extend({ id: z.string(), leader: z.boolean(), passive: z.boolean() }))
+    .max(50)
+    .optional(),
+  /** Background or waiting work a plugin holds (host-owned). */
+  background: z.number().int().min(0).optional(),
+  /** Started from a terminal with `pifi run` (host-owned); null otherwise. */
+  launch: z.enum(["terminal"]).nullable().optional(),
   /** The session this subagent was started by (coordinator-owned). */
   parentSessionId: Id.nullable().optional(),
   /** Chosen as its branch's primary session (coordinator-owned); without one the primary is derived. */

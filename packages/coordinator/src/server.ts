@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import fastifyCookie from "@fastify/cookie";
 import fastifyWebsocket from "@fastify/websocket";
-import { type ConfigStatus, DEFAULT_PORT, PiFiError } from "@pifi/protocol";
+import { type ConfigStatus, DEFAULT_PORT, PiFiError, TerminalViewer } from "@pifi/protocol";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { Logger } from "pino";
 import { AttentionService } from "./attention.js";
@@ -157,6 +157,19 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   "/readyz",
   "/ws/host",
 ]);
+
+/** The `viewer` query of a terminal socket: base64url JSON, ignored when invalid. */
+function viewerOf(raw: string | undefined): TerminalViewer | undefined {
+  if (!raw || raw.length > 2000) return undefined;
+  try {
+    const parsed = TerminalViewer.safeParse(
+      JSON.parse(Buffer.from(raw, "base64url").toString("utf8")),
+    );
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Files `@fastify/static` registered from the web build (it marks them with `config.file`). */
 function isStaticFileRoute(req: FastifyRequest): boolean {
@@ -360,7 +373,13 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
     );
     scope.get("/ws/terminal/:sessionId", { websocket: true }, (socket, req) => {
       const { sessionId } = req.params as { sessionId: string };
-      const q = req.query as { cols?: string; rows?: string; passive?: string; status?: string };
+      const q = req.query as {
+        cols?: string;
+        rows?: string;
+        passive?: string;
+        status?: string;
+        viewer?: string;
+      };
       const size = (v: string | undefined, min: number, max: number, dflt: number) => {
         const n = Number.parseInt(v ?? "", 10);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt;
@@ -372,6 +391,7 @@ export function createCoordinator(opts: CreateCoordinatorOptions): Coordinator {
         size(q.rows, 5, 500, 24),
         q.passive === "1",
         q.status === "1",
+        viewerOf(q.viewer),
       );
     });
   });
