@@ -1,31 +1,23 @@
 import type { Session } from "@pifi/protocol";
-import {
-  ArrowLeft,
-  EllipsisVertical,
-  FileDiff,
-  ListTree,
-  Square,
-  SquareKanban,
-  SquareTerminal,
-} from "lucide-react";
+import { Ellipsis, ListTree, Share2, Square, SquareKanban, SquareTerminal } from "lucide-react";
 import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
-import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
-import { backLinkClick, useBackTo } from "../../app/useBackTo";
+import { useLocation, useNavigate } from "react-router";
+import { useSwipeBack } from "../../app/chrome";
+import { useBackTo } from "../../app/useBackTo";
 import { useShortViewport } from "../../app/useBreakpoint";
 import { useTypingInComposer } from "../../app/useComposing";
 import { CountBadge } from "../../components/ui/Badge";
-import { buttonClasses } from "../../components/ui/Button";
-import { IconButton } from "../../components/ui/IconButton";
-import { Menu, type MenuItem } from "../../components/ui/Menu";
-import { Sheet } from "../../components/ui/Overlay";
+import type { MenuItem } from "../../components/ui/Menu";
+import { Screen } from "../../components/ui/Screen";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { sessionRuntimeStatus } from "../../components/ui/StatusChip";
 import { StatusDot } from "../../components/ui/StatusGlyph";
 import { toast } from "../../components/ui/Toast";
 import { appendQuote, useDraft, useReplyNotes } from "../../drafts";
 import { cn } from "../../lib/cn";
+import { shareLink } from "../../lib/share";
 import { useSwipeTabs } from "../../lib/useSwipeTabs";
+import { shell } from "../../native/native";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { FamilyPanel } from "../families/FamilyPanel";
@@ -39,7 +31,7 @@ import { MobileChanges, type WorkspaceDiff } from "./Changes";
 import { Composer } from "./Composer";
 import { ConversationHeader, sessionMenuItems } from "./ConversationHeader";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
-import { MobileDetails, SessionFacts } from "./Details";
+import { MobileDetails } from "./Details";
 import { DocumentTabs, DocumentView } from "./DocumentView";
 import { useRequestDock } from "./dockState";
 import { useDocuments, useSessionDocuments } from "./documents";
@@ -398,14 +390,19 @@ export function MobileSession({
       else navigate(location.pathname, { replace: true, state: rest });
       return;
     }
+    // In the app the panes are one screen: its back leaves the session, not a pane.
+    const native = shell() === "native";
     navigate(location.pathname, {
-      replace: tab !== "chat",
-      state: { ...rest, syPanel: next, syPanelPushed: tab === "chat" || syPanelPushed === true },
+      replace: native || tab !== "chat",
+      state: {
+        ...rest,
+        syPanel: next,
+        syPanelPushed: !native && (tab === "chat" || syPanelPushed === true),
+      },
     });
   };
   const github = usePullRequest(ctx, tab === "pr");
   const [visited, setVisited] = useState<Set<MobileTab>>(() => new Set([tab]));
-  const [infoOpen, setInfoOpen] = useState(false);
   const dock = useRequestDock(session.id, focusInteractionId);
   const pending = dock.pending;
   const full = dock.size === "full";
@@ -417,16 +414,15 @@ export function MobileSession({
   const openComposer = () => {
     if (dock.size === "full") dock.setSize("half");
   };
-  const [headerRef, headerHeight] = useElementHeight<HTMLDivElement>();
   const d = useComposerDraft(session.id);
   const [expandedOutput, outputItem, beforeOutputToggle] = useOutputMenu();
   const tree = useTreeControls(ctx);
   useSubagentRefresh(session);
-  useHideBottomNav(true); // Back replaces the bottom navigation here.
   const { image, openImage, closeImage } = useImageRoute();
   const latestImage = useRef(openImage);
   latestImage.current = openImage;
-  useSwipeBack(image ? closeImage : tab === "chat" ? back : () => setTab("chat"));
+  // Back from the chat is the stack's; from a pane, the Screen's own back.
+  useSwipeBack(image ? closeImage : null);
 
   // Changes and Details mount on first visit, then stay mounted.
   useEffect(() => setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))), [tab]);
@@ -473,13 +469,15 @@ export function MobileSession({
   const mounted = (t: MobileTab) =>
     tab === t || visited.has(t) || Math.abs(swipeIds.indexOf(t) - at) === 1;
   const scopes = useSyncStore((st) => st.scopes);
+  const allItems = sessionMenuItems(ctx, actions, Object.values(scopes));
+  const shareSession = async () => {
+    const out = await shareLink({
+      title: name.header,
+      url: `${window.location.origin}/code/${encodeURIComponent(session.id)}`,
+    });
+    if (out === "copied") toast.success("Link copied");
+  };
   const menuItems: MenuItem[] = [
-    {
-      id: "changes",
-      label: `Changes and details${changed > 0 ? ` (${changed})` : ""}`,
-      icon: <FileDiff className="size-4" />,
-      onSelect: () => setTab("changes"),
-    },
     ...(session.nativeHandle
       ? [
           {
@@ -489,9 +487,6 @@ export function MobileSession({
             onSelect: () => tree.setTreeOpen(true),
           },
         ]
-      : []),
-    ...(github.snapshot?.pullRequest
-      ? [{ id: "pr", label: "Pull request", onSelect: () => setTab("pr") }]
       : []),
     ...(canUseTerminal(session, ctx.host)
       ? [
@@ -513,6 +508,12 @@ export function MobileSession({
           },
         ]
       : []),
+    {
+      id: "share",
+      label: "Share link",
+      icon: <Share2 className="size-4" />,
+      onSelect: () => void shareSession(),
+    },
     outputItem,
     ...(actions.canStop
       ? [
@@ -525,228 +526,220 @@ export function MobileSession({
           },
         ]
       : []),
-    ...sessionMenuItems(ctx, actions, Object.values(scopes)),
+    ...allItems.filter((i) => !i.kind && i.id !== "info"),
+  ];
+  const options = allItems.filter((i) => i.kind === "checkbox");
+  const status = sessionRuntimeStatus(session);
+  const typing = useTypingInComposer();
+  const panelOptions = [
+    { value: "chat" as const, label: "Chat" },
+    {
+      value: "changes" as const,
+      label: "Changes",
+      badge:
+        changed > 0 ? (
+          <CountBadge count={changed} label="changed files" tone="neutral" />
+        ) : undefined,
+    },
+    ...(github.snapshot?.pullRequest || tab === "pr"
+      ? [{ value: "pr" as const, label: "PR" }]
+      : []),
+    { value: "details" as const, label: "Details" },
+    ...(family ? [{ value: "sessions" as const, label: "Sessions" }] : []),
   ];
 
   return (
     <CodeContext.Provider value={codeCtx}>
-      <div className="absolute inset-0 flex min-w-0 flex-col overflow-x-clip bg-bg">
-        <div
-          ref={headerRef}
-          data-testid="mobile-header-shell"
-          className="pifi-session-header sticky top-0 z-20 shrink-0 border-b border-border bg-bg safe-pt"
-        >
-          {tab === "chat" ? (
-            <>
-              <header className="flex min-h-11 min-w-0 items-center gap-0.5 px-1.5">
-                <Link
-                  to="/code"
-                  onClick={backLinkClick(back)}
-                  aria-label="Back to sessions"
-                  title="Back to sessions"
-                  className={buttonClasses("ghost", "md", "size-10 shrink-0 px-0")}
-                >
-                  <ArrowLeft aria-hidden className="size-5" />
-                </Link>
-                <StatusDot status={sessionRuntimeStatus(session)} className="mx-1" />
-                <h1 className="min-w-0 flex-1 text-base leading-6 font-semibold">
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => setInfoOpen(true)}
-                    className="tap block w-full truncate text-left leading-5"
-                  >
-                    {name.header}
-                  </button>
-                </h1>
-                <Menu
-                  label="Session actions"
-                  items={menuItems}
-                  trigger={(p) => (
-                    <IconButton
-                      {...p}
-                      label="More actions"
-                      className="shrink-0"
-                      icon={<EllipsisVertical className="size-5" />}
-                    />
-                  )}
-                />
-              </header>
-              <MobileFamilyPills session={session} />
-            </>
+      <Screen
+        scroll="content"
+        tabBar="hidden"
+        className="overflow-x-clip"
+        title={
+          tab === "terminal" ? (
+            "Terminal"
           ) : (
-            <header className="flex min-w-0 items-center gap-1 px-1.5 py-1">
-              <button
-                type="button"
-                aria-label={
+            <button
+              type="button"
+              data-testid="session-title-button"
+              onClick={() => setTab("details")}
+              className="block w-full truncate"
+            >
+              {name.header}
+            </button>
+          )
+        }
+        titleText={tab === "terminal" ? "Terminal" : name.header}
+        subtitle={
+          tab === "terminal" ? undefined : (
+            <>
+              <StatusDot status={status} />
+              <span className="truncate">
+                {status.label}
+                {ctx.project ? ` · ${ctx.project.name}` : ""}
+              </span>
+            </>
+          )
+        }
+        subtitleText={`${status.label}${ctx.project ? ` · ${ctx.project.name}` : ""}`}
+        back={
+          tab === "chat"
+            ? { label: "Back to sessions", to: "/code" }
+            : {
+                label:
                   pending.length > 0
                     ? `Back to chat, ${pending.length} pending ${pending.length === 1 ? "question" : "questions"}`
-                    : "Back to chat"
-                }
-                title="Back to chat"
-                onClick={() => setTab("chat")}
-                className={buttonClasses("ghost", "md", "relative size-11 shrink-0 px-0")}
-              >
-                <ArrowLeft aria-hidden className="size-5" />
-                {pending.length > 0 && (
-                  <span
-                    aria-hidden
-                    className="absolute top-2 right-2 size-2 rounded-full bg-warning"
-                  />
-                )}
-              </button>
-              {tab === "terminal" ? (
-                <h1 className="min-w-0 flex-1 truncate text-base leading-6 font-semibold">
-                  Terminal
-                </h1>
-              ) : (
-                <div className="min-w-0 flex-1 pr-1.5" data-testid="session-panel-tabs">
-                  <SegmentedControl<MobileTab>
-                    label="Session panel"
-                    progress={swipe.progress}
-                    block
-                    value={tab}
-                    onChange={setTab}
-                    options={[
-                      {
-                        value: "changes",
-                        label: "Changes",
-                        badge:
-                          changed > 0 ? (
-                            <CountBadge count={changed} label="changed files" tone="neutral" />
-                          ) : undefined,
-                      },
-                      ...(github.snapshot?.pullRequest || tab === "pr"
-                        ? [{ value: "pr" as const, label: "PR" }]
-                        : []),
-                      { value: "details", label: "Details" },
-                      ...(family ? [{ value: "sessions" as const, label: "Sessions" }] : []),
-                    ]}
-                  />
-                </div>
-              )}
-            </header>
-          )}
-        </div>
-        <div
-          aria-hidden="true"
-          className="pifi-session-header-spacer"
-          style={{ height: headerHeight }}
-        />
-        {/* Chat and the panel's tabs sit side by side, in swipe order; the track slides. */}
-        <div
-          {...swipe.bind}
-          hidden={tab === "terminal"}
-          className="relative flex min-h-0 min-w-0 flex-1 touch-pan-y overflow-clip"
-        >
-          <div ref={swipe.innerRef} className="pifi-pager min-h-0">
-            <section
-              data-testid="conversation"
-              aria-label="Chat"
-              {...swipe.pane("chat")}
-              className="relative flex min-h-0 flex-col"
-            >
-              <Transcript
-                sessionId={session.id}
-                expandedOutput={expandedOutput}
-                beforeOutputToggle={beforeOutputToggle}
-                onQuote={d.onQuote}
-                onComment={d.onComment}
-                interactionReadOnly={interactionReadOnly(ctx)}
-                focusInteractionId={focusInteractionId}
-                active={tab === "chat" && !full}
-                hidden={full}
-                jumpToEntry={tree.jumpToEntry}
-                bottomInset={composerHeight}
-                footer={<SessionStatusBar ctx={ctx} actions={actions} />}
-              />
-              <div
-                data-no-swipe
-                ref={composerRef}
-                className={cn("absolute inset-x-0 bottom-0 z-10 flex flex-col", full && "top-0")}
-              >
-                <Composer
-                  ctx={ctx}
-                  draft={d.draft}
-                  setDraft={d.setDraft}
-                  clearDraft={d.clearDraft}
-                  replyNotes={d.replyNotes}
-                  mobile
-                  suggestion={d.suggestion}
-                  stop={{
-                    can: actions.canStop,
-                    busy: actions.busy.stop,
-                    request: actions.requestStop,
-                  }}
-                  dockSize={dock.size}
-                  answering={answering}
-                  onOpenComposer={openComposer}
-                  dock={({ collapsed }) => (
-                    <RequestDock
-                      dock={dock}
-                      readOnlyReason={interactionReadOnly(ctx)}
-                      collapsed={collapsed}
-                      mobile
-                    />
-                  )}
+                    : "Back to chat",
+                onBack: () => setTab("chat"),
+              }
+        }
+        actions={[
+          {
+            id: "more",
+            label: "More actions",
+            icon: <Ellipsis className="size-5" />,
+            symbol: "ellipsis",
+            menu: menuItems,
+          },
+        ]}
+        subheader={
+          tab === "terminal" || typing ? undefined : (
+            <>
+              <MobileFamilyPills session={session} />
+              <div data-testid="session-panel-tabs" className="px-screen pb-2">
+                <SegmentedControl<MobileTab>
+                  variant="tabs"
+                  label="Session panel"
+                  progress={swipe.progress}
+                  block
+                  value={tab}
+                  onChange={setTab}
+                  options={panelOptions}
                 />
               </div>
-            </section>
-            <section
-              aria-label="Changes"
-              {...swipe.pane("changes")}
-              className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain"
-            >
-              {mounted("changes") && <MobileChanges ctx={ctx} />}
-            </section>
-            {swipeIds.includes("pr") && (
+            </>
+          )
+        }
+      >
+        <div className="absolute inset-0 flex min-w-0 flex-col">
+          {/* Chat and the panel's tabs sit side by side, in swipe order; the track slides. */}
+          <div
+            {...swipe.bind}
+            hidden={tab === "terminal"}
+            className="relative flex min-h-0 min-w-0 flex-1 touch-pan-y overflow-clip"
+          >
+            <div ref={swipe.innerRef} className="pifi-pager min-h-0">
               <section
-                aria-label="PR"
-                {...swipe.pane("pr")}
-                className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3"
+                data-testid="conversation"
+                aria-label="Chat"
+                {...swipe.pane("chat")}
+                className="relative flex min-h-0 flex-col"
               >
-                {mounted("pr") && <PullRequest ctx={ctx} state={github} active={tab === "pr"} />}
+                <Transcript
+                  sessionId={session.id}
+                  expandedOutput={expandedOutput}
+                  beforeOutputToggle={beforeOutputToggle}
+                  onQuote={d.onQuote}
+                  onComment={d.onComment}
+                  interactionReadOnly={interactionReadOnly(ctx)}
+                  focusInteractionId={focusInteractionId}
+                  active={tab === "chat" && !full}
+                  hidden={full}
+                  jumpToEntry={tree.jumpToEntry}
+                  bottomInset={composerHeight}
+                  footer={<SessionStatusBar ctx={ctx} actions={actions} />}
+                />
+                <div
+                  data-no-swipe
+                  ref={composerRef}
+                  className={cn("absolute inset-x-0 bottom-0 z-10 flex flex-col", full && "top-0")}
+                >
+                  <Composer
+                    ctx={ctx}
+                    draft={d.draft}
+                    setDraft={d.setDraft}
+                    clearDraft={d.clearDraft}
+                    replyNotes={d.replyNotes}
+                    mobile
+                    suggestion={d.suggestion}
+                    stop={{
+                      can: actions.canStop,
+                      busy: actions.busy.stop,
+                      request: actions.requestStop,
+                    }}
+                    dockSize={dock.size}
+                    answering={answering}
+                    onOpenComposer={openComposer}
+                    dock={({ collapsed }) => (
+                      <RequestDock
+                        dock={dock}
+                        readOnlyReason={interactionReadOnly(ctx)}
+                        collapsed={collapsed}
+                        mobile
+                      />
+                    )}
+                  />
+                </div>
               </section>
-            )}
-            <section
-              aria-label="Details"
-              {...swipe.pane("details")}
-              className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain"
-            >
-              {mounted("details") && <MobileDetails ctx={ctx} actions={actions} github={github} />}
-            </section>
-            {family && (
               <section
-                aria-label="Sessions"
-                {...swipe.pane("sessions")}
-                className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3"
+                aria-label="Changes"
+                {...swipe.pane("changes")}
+                className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain"
               >
-                {mounted("sessions") && <FamilyPanel session={session} />}
+                {mounted("changes") && <MobileChanges ctx={ctx} />}
               </section>
-            )}
+              {swipeIds.includes("pr") && (
+                <section
+                  aria-label="PR"
+                  {...swipe.pane("pr")}
+                  className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3"
+                >
+                  {mounted("pr") && <PullRequest ctx={ctx} state={github} active={tab === "pr"} />}
+                </section>
+              )}
+              <section
+                aria-label="Details"
+                {...swipe.pane("details")}
+                className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain"
+              >
+                {mounted("details") && (
+                  <MobileDetails
+                    ctx={ctx}
+                    actions={actions}
+                    github={github}
+                    options={options}
+                    onInfo={actions.openInfo}
+                  />
+                )}
+              </section>
+              {family && (
+                <section
+                  aria-label="Sessions"
+                  {...swipe.pane("sessions")}
+                  className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3"
+                >
+                  {mounted("sessions") && <FamilyPanel session={session} />}
+                </section>
+              )}
+            </div>
           </div>
+          {tab === "terminal" && (
+            <section aria-label="Terminal" className="relative min-h-0 min-w-0 flex-1">
+              <TerminalView session={session} />
+            </section>
+          )}
+          <TreeDialog
+            session={session}
+            mode="tree"
+            open={tree.treeOpen}
+            mobile
+            canRewind={tree.canRewind}
+            onClose={() => tree.setTreeOpen(false)}
+            onJump={tree.onJump}
+            onPick={(id) => void tree.onPick(id)}
+          />
+          {actions.dialogs}
         </div>
-        {tab === "terminal" && (
-          <section aria-label="Terminal" className="relative min-h-0 min-w-0 flex-1">
-            <TerminalView session={session} />
-          </section>
-        )}
-        <Sheet open={infoOpen} onClose={() => setInfoOpen(false)} title="Session details">
-          <p className="mb-3 text-sm font-medium break-words">{session.title}</p>
-          <SessionFacts ctx={ctx} />
-        </Sheet>
-        <TreeDialog
-          session={session}
-          mode="tree"
-          open={tree.treeOpen}
-          mobile
-          canRewind={tree.canRewind}
-          onClose={() => tree.setTreeOpen(false)}
-          onJump={tree.onJump}
-          onPick={(id) => void tree.onPick(id)}
-        />
-        {actions.dialogs}
-      </div>
+      </Screen>
     </CodeContext.Provider>
   );
 }

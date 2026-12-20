@@ -26,6 +26,8 @@ import { Markdown } from "../../components/intent/Markdown";
 import { Button, buttonClasses } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
+import { ListRow, ListSection, ListSwitchRow } from "../../components/ui/List";
+import type { MenuItem } from "../../components/ui/Menu";
 import { Dialog } from "../../components/ui/Overlay";
 import { Meter, PaneSection, PropRow } from "../../components/ui/PropertyGrid";
 import { StatusChip } from "../../components/ui/StatusChip";
@@ -620,10 +622,15 @@ export function MobileDetails({
   ctx,
   actions,
   github,
+  options = [],
+  onInfo,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
   github: PullRequestState;
+  /** The session's switches (primary, pins, cache warning), from its menu. */
+  options?: MenuItem[];
+  onInfo?: () => void;
 }) {
   const { openInspector } = useCodeContext();
   const transcript = useTranscript(ctx.session.id);
@@ -632,57 +639,91 @@ export function MobileDetails({
     (panel) => panel.contribution?.placement === "session.panel",
   );
   return (
-    <div className="flex min-w-0 flex-col px-3 pb-3 [&>section:first-child]:pt-1">
-      <PaneSection title="Session">
+    <div className="flex min-w-0 flex-col pb-6">
+      <h2 className="pifi-group-title pt-2">Session</h2>
+      <div className="pifi-group">
         <SessionFacts ctx={ctx} />
-      </PaneSection>
-      <GitHubStatus ctx={ctx} state={github} onOpen={() => openInspector?.("pr")} />
-      {/* A section with nothing in it is left out, not announced as empty. */}
-      {(actions.canTakeover || actions.canReturn || actions.canStop) && (
-        <PaneSection title="Automation and control">
-          <ControlButtons ctx={ctx} actions={actions} />
-        </PaneSection>
+      </div>
+      {options.length > 0 && (
+        <ListSection title="Options">
+          {options.map((o) => (
+            <ListSwitchRow
+              key={o.id}
+              label={o.label}
+              checked={!!o.checked}
+              disabled={o.disabled}
+              onChange={() => o.onSelect()}
+            />
+          ))}
+        </ListSection>
       )}
-      {ctx.task && (
-        <PaneSection title="Task">
-          <TaskSection ctx={ctx} actions={actions} showControls={false} />
-        </PaneSection>
+      <ListSection title="Actions">
+        {onInfo && <ListRow tone="accent" title="Session info" onPress={onInfo} />}
+        {actions.canTakeover && (
+          <ListRow tone="accent" title="Take over" onPress={actions.takeover} />
+        )}
+        {actions.canReturn && (
+          <ListRow
+            tone="accent"
+            title="Return to automation"
+            onPress={actions.returnToAutomation}
+          />
+        )}
+        {actions.canStop && <ListRow tone="danger" title="Stop" onPress={actions.requestStop} />}
+      </ListSection>
+      {(actions.canTakeover || actions.canReturn) && (
+        <p className="px-title pt-1.5 text-footnote text-muted">
+          {ctx.control === "automation"
+            ? "Taking over pauses automatic continuations; Pi keeps running."
+            : "You have control; returning lets automation continue."}
+        </p>
       )}
-      {subagents.length > 0 && (
-        <PaneSection title="Subagents">
-          <ul className="flex flex-col divide-y divide-border">
-            {subagents.map((s) =>
-              s.kind === "subagent" ? (
-                <li key={s.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-sm">
-                  <span className="min-w-0 truncate">{s.data.label}</span>
-                  <span className="text-xs text-muted">{s.data.status}</span>
-                  {s.data.linkedSessionId && (
-                    <TextLink to={`/code/${encodeURIComponent(s.data.linkedSessionId)}`}>
-                      Open (view only)
-                    </TextLink>
-                  )}
-                </li>
-              ) : null,
-            )}
-          </ul>
-        </PaneSection>
-      )}
-      {sessionPanels.length > 0 && (
-        <PaneSection title="Session panels">
-          <div className="flex flex-col gap-3">
-            {sessionPanels.map((panel) => (
-              <AdapterPanel
-                key={`${panel.adapterId}:${panel.slot}`}
-                ctx={ctx}
-                panel={panel}
-                allowFrame={false}
-              />
-            ))}
-          </div>
-        </PaneSection>
-      )}
-      <div className="pt-4">
-        <ExtensionsDisclosure ctx={ctx} />
+      <div className="flex min-w-0 flex-col px-screen pt-4 [&>section:first-child]:pt-1">
+        <GitHubStatus ctx={ctx} state={github} onOpen={() => openInspector?.("pr")} />
+        {ctx.task && (
+          <PaneSection title="Task">
+            <TaskSection ctx={ctx} actions={actions} showControls={false} />
+          </PaneSection>
+        )}
+        {subagents.length > 0 && (
+          <PaneSection title="Subagents">
+            <ul className="flex flex-col divide-y divide-border">
+              {subagents.map((s) =>
+                s.kind === "subagent" ? (
+                  <li
+                    key={s.id}
+                    className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-sm"
+                  >
+                    <span className="min-w-0 truncate">{s.data.label}</span>
+                    <span className="text-xs text-muted">{s.data.status}</span>
+                    {s.data.linkedSessionId && (
+                      <TextLink to={`/code/${encodeURIComponent(s.data.linkedSessionId)}`}>
+                        Open (view only)
+                      </TextLink>
+                    )}
+                  </li>
+                ) : null,
+              )}
+            </ul>
+          </PaneSection>
+        )}
+        {sessionPanels.length > 0 && (
+          <PaneSection title="Session panels">
+            <div className="flex flex-col gap-3">
+              {sessionPanels.map((panel) => (
+                <AdapterPanel
+                  key={`${panel.adapterId}:${panel.slot}`}
+                  ctx={ctx}
+                  panel={panel}
+                  allowFrame={false}
+                />
+              ))}
+            </div>
+          </PaneSection>
+        )}
+        <div className="pt-4">
+          <ExtensionsDisclosure ctx={ctx} />
+        </div>
       </div>
     </div>
   );

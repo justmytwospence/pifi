@@ -157,19 +157,36 @@ export function FormRenderer({ node, className }: FormRendererProps) {
           className={cn(
             "flex flex-wrap items-center gap-2",
             dock && "sticky -bottom-3 z-10 -mx-3 border-t border-border bg-bg px-3 pt-2 pb-3",
+            dock && "phone:flex-nowrap phone:border-transparent phone:bg-surface",
           )}
         >
           {stepped && at > 0 && (
-            <Button type="button" variant="secondary" onClick={() => setStep(at - 1)}>
+            <Button
+              type="button"
+              variant="secondary"
+              className="phone:order-1 phone:h-control-lg"
+              onClick={() => setStep(at - 1)}
+            >
               Back
             </Button>
           )}
           {stepped && !last ? (
-            <Button type="button" variant="primary" onClick={() => setStep(at + 1)}>
+            <Button
+              type="button"
+              variant="primary"
+              className="phone:order-3 phone:h-control-lg phone:flex-1"
+              onClick={() => setStep(at + 1)}
+            >
               Next
             </Button>
           ) : (
-            <Button ref={submitRef} type="submit" variant="primary" busy={busy}>
+            <Button
+              ref={submitRef}
+              type="submit"
+              variant="primary"
+              busy={busy}
+              className="phone:order-3 phone:h-control-lg phone:flex-1"
+            >
               {node.submitLabel || "Submit"}
             </Button>
           )}
@@ -177,6 +194,7 @@ export function FormRenderer({ node, className }: FormRendererProps) {
             type="button"
             variant="secondary"
             disabled={busy}
+            className="phone:order-2 phone:h-control-lg"
             onClick={() => onRespond?.({ kind: "cancel" })}
           >
             {node.cancelLabel || "Cancel"}
@@ -360,9 +378,12 @@ function OptionCard({
   return (
     <label
       className={cn(
-        "tap flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-sm",
+        "tap flex min-w-0 cursor-pointer items-start gap-3 rounded-row border px-3 py-2.5 text-sm",
+        "pifi-option phone:border-transparent phone:px-3.5",
         "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent",
-        checked ? "border-accent bg-accent-soft" : "border-border bg-surface hover:bg-surface-2",
+        checked
+          ? "border-accent bg-accent-soft phone:shadow-[inset_0_0_0_1.5px_var(--pifi-accent)]"
+          : "border-border bg-surface hover:bg-surface-2 phone:bg-surface-2",
         disabled && "cursor-not-allowed opacity-70",
       )}
     >
@@ -378,7 +399,7 @@ function OptionCard({
       <span
         aria-hidden
         className={cn(
-          "mt-0.5 inline-flex size-4 shrink-0 items-center justify-center border",
+          "mt-0.5 inline-flex size-4 shrink-0 items-center justify-center border phone:size-[1.375rem]",
           multi ? "rounded" : "rounded-full",
           checked ? "border-accent bg-accent text-accent-fg" : "border-border-strong bg-surface",
         )}
@@ -391,9 +412,14 @@ function OptionCard({
           ))}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-medium break-words">{option.label}</span>
+        <span className="block font-medium break-words phone:text-body">{option.label}</span>
         {option.description && (
-          <span className={cn("block text-muted break-words", dense && !checked && "line-clamp-2")}>
+          <span
+            className={cn(
+              "block text-muted break-words phone:text-subhead",
+              dense && !checked && "line-clamp-2",
+            )}
+          >
             {option.description}
           </span>
         )}

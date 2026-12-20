@@ -73,13 +73,14 @@ export function RequestDock({
       aria-label="Needs input"
       className={cn(
         "flex min-w-0 flex-col rounded-lg border border-border-strong bg-bg",
+        "pifi-dock phone:border-transparent phone:bg-surface phone:px-1.5",
         full && "min-h-0 flex-1",
       )}
     >
       {mobile && (
         <div
           aria-hidden
-          className="mx-auto mt-1.5 h-1 w-9 shrink-0 rounded-full bg-border-strong"
+          className="pifi-grab mx-auto mt-1.5 h-1 w-9 shrink-0 rounded-full bg-border-strong"
         />
       )}
       <header
@@ -92,7 +93,7 @@ export function RequestDock({
           aria-expanded={!folded}
           aria-label={folded ? "Show the question" : "Fold the question"}
           onClick={() => dock.setSize(folded ? "half" : "peek")}
-          className="tap min-w-0 flex-1 truncate text-left text-xs font-medium text-muted"
+          className="tap min-w-0 flex-1 truncate text-left text-xs font-medium text-muted phone:text-footnote phone:font-semibold phone:text-warning"
         >
           {folded ? current.title : "Needs input"}
         </button>

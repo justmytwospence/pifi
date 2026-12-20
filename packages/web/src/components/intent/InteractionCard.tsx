@@ -201,7 +201,7 @@ export function InteractionCard({
         <>
           <h3
             className={cn(
-              "text-sm font-semibold break-words",
+              "text-sm font-semibold break-words phone:text-headline",
               clampTitle && !titleOpen && "line-clamp-3",
             )}
           >

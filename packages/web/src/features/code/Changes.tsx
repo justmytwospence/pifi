@@ -1,6 +1,5 @@
 import type { DiffFile as ChangedFile, DiffResult, LogResult } from "@pifi/protocol";
 import {
-  ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -12,13 +11,13 @@ import {
   Undo2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useHideBottomNav } from "../../app/chrome";
 import { DiffView } from "../../components/intent/DiffView";
 import { type DiffFile, parseUnifiedDiff } from "../../components/intent/diff";
 import { CountBadge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
+import { Screen } from "../../components/ui/Screen";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import {
   EmptyState,
@@ -959,15 +958,14 @@ function FullScreenDiff({
   setCommentDraft: (d: CommentDraft | null) => void;
   onSaveComment: (text: string) => void;
 }) {
-  useHideBottomNav(true);
-  const backRef = useRef<HTMLButtonElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: focus the header when the file changes
-  useEffect(() => backRef.current?.focus(), [file.path]);
   const mine = comments.filter((c) => c.file === file.path).length;
+  const summary = `File ${index + 1} of ${total} · +${file.added} -${file.deleted}${
+    mine > 0 ? ` · ${mine} comment${mine === 1 ? "" : "s"}` : ""
+  }`;
   return (
     <section
       aria-label={`Diff of ${file.path}`}
-      className="fixed inset-0 z-40 flex min-w-0 flex-col bg-bg safe-pt safe-px"
+      className="fixed inset-0 z-40 flex min-w-0 flex-col bg-bg"
       onKeyDown={(e) => {
         if (e.key === "Escape" && !commentDraft) {
           e.preventDefault();
@@ -975,45 +973,47 @@ function FullScreenDiff({
         }
       }}
     >
-      <header className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border bg-bg px-2 py-1.5">
-        <IconButton
-          ref={backRef}
-          label="Back to changed files"
-          icon={<ArrowLeft className="size-4" />}
-          onClick={onBack}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-mono text-xs" title={file.path}>
+      <Screen
+        tabBar="hidden"
+        title={
+          <span className="font-mono text-footnote" title={file.path}>
             {file.path}
-          </div>
-          <div className="text-xs text-muted">
-            File {index + 1} of {total} · +{file.added} -{file.deleted}
-            {mine > 0 && ` · ${mine} comment${mine === 1 ? "" : "s"}`}
-          </div>
+          </span>
+        }
+        titleText={file.path}
+        subtitle={summary}
+        subtitleText={summary}
+        back={{ label: "Back to changed files", onBack }}
+        actions={[
+          {
+            id: "prev",
+            label: "Previous file",
+            icon: <ChevronLeft className="size-5" />,
+            symbol: "chevron.left",
+            disabled: index === 0,
+            onPress: onPrev,
+          },
+          {
+            id: "next",
+            label: "Next file",
+            icon: <ChevronRight className="size-5" />,
+            symbol: "chevron.right",
+            disabled: index >= total - 1,
+            onPress: onNext,
+          },
+        ]}
+      >
+        <div className="min-w-0 px-2 pt-2 safe-pb-2">
+          <p className="mb-2 text-xs text-muted">Tap a line to add a review comment.</p>
+          <FileDiffView
+            ctx={ctx}
+            diff={diff}
+            path={file.path}
+            comments={comments}
+            onComment={setCommentDraft}
+          />
         </div>
-        <IconButton
-          label="Previous file"
-          icon={<ChevronLeft className="size-4" />}
-          disabled={index === 0}
-          onClick={onPrev}
-        />
-        <IconButton
-          label="Next file"
-          icon={<ChevronRight className="size-4" />}
-          disabled={index >= total - 1}
-          onClick={onNext}
-        />
-      </header>
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 safe-pb-2">
-        <p className="mb-2 text-xs text-muted">Tap a line to add a review comment.</p>
-        <FileDiffView
-          ctx={ctx}
-          diff={diff}
-          path={file.path}
-          comments={comments}
-          onComment={setCommentDraft}
-        />
-      </div>
+      </Screen>
       <CommentForm
         draft={commentDraft}
         mobile

@@ -7,7 +7,7 @@ import { startedBySession } from "../desk/provenance";
 import { familyPills } from "../families/attentionFamily";
 import { useFamilies } from "../families/useFamilies";
 
-const PILL = "min-w-0 max-w-full truncate rounded-full px-2 py-0.5 text-xs";
+const PILL = "min-w-0 max-w-full truncate rounded-full px-2 py-0.5 text-xs phone:text-footnote";
 const QUIET = cn(PILL, "border border-border text-muted");
 
 /**
@@ -30,7 +30,7 @@ export function MobileFamilyPills({ session }: { session: Session }) {
   );
   if (!parentId && !waitingOn && !childNeedsInput) return null;
   return (
-    <div data-testid="family-pills" className="flex min-w-0 flex-wrap gap-1.5 px-3 pb-1.5">
+    <div data-testid="family-pills" className="flex min-w-0 flex-wrap gap-1.5 px-screen pb-1.5">
       {parentId && (
         <Link
           to={`/code/${encodeURIComponent(parentId)}`}

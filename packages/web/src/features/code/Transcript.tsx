@@ -67,7 +67,7 @@ const CRAMPED_PX = 160;
 const HIGHLIGHT_MS = 4000;
 /** A round floating control over the transcript. */
 const FLOAT =
-  "tap inline-flex size-10 items-center justify-center rounded-full border border-border-strong bg-surface-2/90 text-muted shadow-pop backdrop-blur-xs transition-colors hover:text-text";
+  "tap inline-flex size-10 items-center justify-center rounded-full border border-border-strong bg-surface-2/90 text-muted shadow-pop backdrop-blur-xs transition-colors hover:text-text pifi-glass phone:border-transparent";
 /** Every row sits in one centered column so the left edge stays aligned; plans span the full width. */
 const ROW =
   "mx-auto w-full min-w-0 max-w-[80ch] has-[[data-testid=document-interaction]]:max-w-none";
@@ -557,7 +557,7 @@ export function Transcript({
           // The scroller stops at the composer's top, so its scrollbar never runs under it; a sticky
           // fade at the end keeps text dissolving into the composer's edge.
           style={{ marginBottom: bottomInset, scrollPaddingBottom: 16 }}
-          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-3 max-md:touch-pan-y md:px-6 [overflow-anchor:none] focus-visible:outline-offset-[-2px]"
+          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-3 phone:px-screen max-md:touch-pan-y md:px-6 [overflow-anchor:none] focus-visible:outline-offset-[-2px]"
         >
           <div className="flex w-full min-w-0 flex-col gap-3 pb-4">
             {t.loaded && t.hasMore && (

@@ -58,6 +58,7 @@ export function PropRow({
     <div
       className={cn(
         "grid min-w-0 items-baseline gap-x-2 py-1 text-sm",
+        "phone:border-t phone:border-border phone:px-4 phone:py-2.5 phone:first:border-t-0",
         compact ? "grid-cols-[6.5rem_minmax(0,1fr)]" : "grid-cols-[8.5rem_minmax(0,1fr)]",
       )}
     >

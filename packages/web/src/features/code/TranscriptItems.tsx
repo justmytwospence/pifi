@@ -266,6 +266,7 @@ function UserMessage({
         {...(phone ? press : {})}
         className={cn(
           "w-full min-w-0 rounded-xl border border-border/80 bg-surface-2 px-3 py-2 transition-shadow",
+          "pifi-bubble phone:ml-auto phone:w-fit phone:max-w-[88%] phone:rounded-[1.25rem] phone:border-transparent",
           highlighted && "ring-2 ring-accent/70",
           phone && LONG_PRESS_CLASS,
         )}

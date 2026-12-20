@@ -73,7 +73,8 @@ test.describe("mobile coding view", () => {
   }) => {
     await page.goto(`/code/${state.sessions.long}`);
     const tabs = page.getByTestId("session-panel-tabs");
-    await expect(tabs).toHaveCount(0);
+    // The panes' switcher is always under the bar, the chat selected.
+    await expect(tabs.getByRole("radio", { name: "Chat" })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("mobile-tabs")).toHaveCount(0);
     // No miniature desktop sidebars.
     await expect(page.getByTestId("navigator")).toHaveCount(0);
@@ -85,13 +86,13 @@ test.describe("mobile coding view", () => {
     await expect(page.getByRole("link", { name: "Back to sessions" })).toBeVisible();
     await expect(bottomNav(page)).toHaveCount(0);
 
-    // Tapping the title shows the session facts.
+    // Tapping the title shows the session facts: the Details pane.
     await heading.getByRole("button").tap();
-    const info = page.getByRole("dialog", { name: "Session details" });
-    await expect(info).toContainText("Demo project");
-    await expect(info).toContainText("Manual session");
-    await info.getByRole("button", { name: "Close" }).tap();
-    await expect(info).toHaveCount(0);
+    const facts = page.getByRole("region", { name: "Details" });
+    await expect(facts).toContainText("Demo project");
+    await expect(facts).toContainText("Manual session");
+    await backToChat(page);
+    await expect(page.getByTestId("transcript")).toBeVisible();
 
     await openSessionPanel(page);
     await expect(tabs.getByRole("radio", { name: "Changes" })).toHaveAttribute(
@@ -161,13 +162,11 @@ test.describe("mobile coding view", () => {
     await expectSingleLineOverflow();
     await expect(page.getByRole("button", { name: "More actions" })).toBeInViewport();
     await titleButton.tap();
-    const infoSheet = page.getByRole("dialog", { name: "Session details" });
-    await expect(infoSheet).toContainText(title);
-    await infoSheet.getByRole("button", { name: "Close" }).tap();
+    await expect(page.getByRole("region", { name: "Details" })).toBeVisible();
+    await backToChat(page);
 
     await page.getByRole("button", { name: "More actions" }).tap();
-    const changes = page.getByRole("menuitem", { name: /^Changes and details/ });
-    await expect(changes).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Share link" })).toBeVisible();
     const tree = page.getByRole("menuitem", { name: "Conversation tree" });
     await expect(tree).toHaveCount(session.nativeHandle ? 1 : 0);
     if (session.nativeHandle) {
@@ -181,10 +180,9 @@ test.describe("mobile coding view", () => {
       .getByRole("button");
     await expect(shortTitle).toHaveCSS("white-space", "nowrap");
     await expect(shortTitle).toContainText(`${state.projectName} · main`);
-    await page.getByRole("button", { name: "More actions" }).tap();
     await expect(
-      page.getByRole("menuitem", { name: `Changes and details (${state.changedFiles.length})` }),
-    ).toBeVisible();
+      page.getByTestId("session-panel-tabs").getByRole("radio", { name: /^Changes/ }),
+    ).toContainText(String(state.changedFiles.length));
   });
 
   test("Return inserts a newline and Send sends", async ({ page, state, api }, info) => {
@@ -599,69 +597,11 @@ test.describe("mobile coding view", () => {
 
   test("the session header adds the top safe-area inset", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
-    const top = page.locator("header").first().locator("..");
+    const top = page.locator("header.pifi-nav").first();
     await expect(top).toBeVisible();
     await page.evaluate(() => document.documentElement.style.setProperty("--safe-top", "20px"));
-    // The inset sits on a wrapper with no padding utility, so it is not lost to the header's py-1.
+    // The nav bar takes the inset itself, above its row.
     await expect(top).toHaveCSS("padding-top", "20px");
-  });
-
-  test("installed session header reserves its measured height and safe inset", async ({
-    page,
-    state,
-  }) => {
-    await page.goto(`/code/${state.sessions.long}`);
-    await page.evaluate(() => {
-      document.documentElement.style.setProperty("--safe-top", "20px");
-      // Chromium cannot satisfy the iOS supports guard. Apply its actual guarded rules instead.
-      for (const sheet of Array.from(document.styleSheets)) {
-        for (const rule of Array.from(sheet.cssRules)) {
-          if (!(rule instanceof CSSSupportsRule) || !rule.cssText.includes(".pifi-session-header"))
-            continue;
-          const media = Array.from(rule.cssRules).find(
-            (r) => r instanceof CSSMediaRule,
-          ) as CSSMediaRule;
-          const style = document.createElement("style");
-          style.textContent = Array.from(media.cssRules, (r) => r.cssText).join("\n");
-          document.head.append(style);
-          return;
-        }
-      }
-      throw new Error("Installed session header rules not found");
-    });
-    const header = page.getByTestId("mobile-header-shell");
-    const spacer = page.locator(".pifi-session-header-spacer");
-    await expect(header).toHaveCSS("position", "fixed");
-    await expect(header).toHaveCSS("padding-top", "20px");
-    await expect(page.locator(".pifi-edge-strip")).toBeHidden();
-    await expect
-      .poll(async () => (await spacer.boundingBox())?.height)
-      .toBe((await header.boundingBox())!.height);
-    const geometry = await header.evaluate((el) => {
-      const css = getComputedStyle(el);
-      const box = el.getBoundingClientRect();
-      const child = el.querySelector("header")!.getBoundingClientRect();
-      return {
-        top: box.top,
-        width: box.width,
-        inset: child.top - box.top,
-        background: css.backgroundColor,
-        filter: css.backdropFilter,
-        transform: css.transform,
-      };
-    });
-    expect(geometry.top).toBe(0);
-    expect(geometry.width).toBe(page.viewportSize()!.width);
-    expect(geometry.inset).toBe(20);
-    expect(geometry.background).not.toBe("rgba(0, 0, 0, 0)");
-    expect(geometry.filter).toBe("none");
-    expect(geometry.transform).toBe("none");
-    expect((await page.getByTestId("transcript").boundingBox())!.y).toBeGreaterThanOrEqual(
-      (await header.boundingBox())!.height,
-    );
-    await expect(page.getByRole("button", { name: "More actions" })).toBeInViewport();
-    await openSessionPanel(page);
-    await expect(page.getByRole("radio", { name: "Changes" })).toBeVisible();
   });
 
   test("issue browsing in the launcher never starts work", async ({ page, state }) => {
@@ -723,7 +663,10 @@ test.describe("mobile coding view", () => {
     const sheet = page.getByRole("dialog", { name: "New session" });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText(/Step \d of/)).toHaveCount(0);
-    expect(Math.round((await sheet.boundingBox())!.height)).toBe(page.viewportSize()!.height);
+    // A large sheet: it leaves only a sliver of the screen behind it.
+    expect(Math.round((await sheet.boundingBox())!.height)).toBeGreaterThanOrEqual(
+      page.viewportSize()!.height - 64,
+    );
     const text = `Mobile hello ${uid(info)}`;
     await sheet.getByLabel("What should Pi do?").fill(text);
     await sheet.getByTestId("another-session").check();

@@ -115,17 +115,11 @@ export function uid(info: TestInfo): string {
   return `${info.project.name.split("-")[0]}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 }
 
-/** Phone: open the panel over the chat (Changes), then pick one of its tabs. */
+/** Phone: switch the session to one of its panes (the switcher under the nav bar). */
 export async function openSessionPanel(page: Page, tab: "Changes" | "Details" | "PR" = "Changes") {
   const tabs = page.getByTestId("session-panel-tabs");
-  const button = page.getByRole("button", { name: "More actions" });
-  // A `?tab=` link opens the panel by itself.
-  await expect(tabs.or(button)).toBeVisible();
-  if (!(await tabs.isVisible())) {
-    await button.click();
-    await page.getByRole("menuitem", { name: /^Changes and details/ }).click();
-  }
-  await tabs.getByRole("radio", { name: tab }).click();
+  await expect(tabs).toBeVisible();
+  await tabs.getByRole("radio", { name: new RegExp(`^${tab}`) }).click();
 }
 
 /** Phone: leave the panel for the chat. */
