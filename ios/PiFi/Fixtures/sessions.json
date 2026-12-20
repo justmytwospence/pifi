@@ -1,0 +1,234 @@
+{
+  "ready": true,
+  "canStart": true,
+  "startHint": null,
+  "scope": null,
+  "scopes": [
+    {
+      "id": "p1",
+      "name": "storefront"
+    },
+    {
+      "id": "p2",
+      "name": "billing-api"
+    },
+    {
+      "id": "p3",
+      "name": "docs"
+    }
+  ],
+  "filter": "all",
+  "filters": [
+    {
+      "value": "all",
+      "label": "All",
+      "count": 5
+    },
+    {
+      "value": "waiting_input",
+      "label": "Needs input",
+      "count": 1
+    },
+    {
+      "value": "working",
+      "label": "Working",
+      "count": 1
+    },
+    {
+      "value": "review",
+      "label": "Review",
+      "count": 3
+    }
+  ],
+  "query": "",
+  "groupBy": "status",
+  "groupings": [
+    {
+      "value": "none",
+      "label": "None"
+    },
+    {
+      "value": "status",
+      "label": "Status"
+    },
+    {
+      "value": "project",
+      "label": "Project"
+    }
+  ],
+  "sort": "updated",
+  "sorts": [
+    {
+      "value": "updated",
+      "label": "Last updated"
+    },
+    {
+      "value": "created",
+      "label": "Created"
+    },
+    {
+      "value": "title",
+      "label": "Title"
+    }
+  ],
+  "needsInputFirst": true,
+  "showSubagents": false,
+  "sections": [
+    {
+      "key": "waiting_input",
+      "label": "Needs input",
+      "tone": "warning",
+      "rows": [
+        {
+          "id": "s1",
+          "path": "/code/s1",
+          "title": "Retry declined card payments",
+          "meta": "billing-api · retry-declines",
+          "projectName": "billing-api",
+          "status": {
+            "label": "Needs input",
+            "tone": "warning",
+            "glyph": "?",
+            "spin": false
+          },
+          "preview": "How many times should a temporary decline be retried?",
+          "previewTone": "warning",
+          "time": "2m",
+          "pills": [
+            {
+              "text": "+142 −18",
+              "tone": null
+            }
+          ],
+          "depth": 0,
+          "archived": false,
+          "busy": false,
+          "readOnly": false,
+          "canClear": false
+        }
+      ]
+    },
+    {
+      "key": "review",
+      "label": "Ready to review",
+      "tone": "success",
+      "rows": [
+        {
+          "id": "s2",
+          "path": "/code/s2",
+          "title": "Close the cart drawer with Escape",
+          "meta": "storefront · cart-escape",
+          "projectName": "storefront",
+          "status": {
+            "label": "Ready to review",
+            "tone": "success",
+            "glyph": "✓",
+            "spin": false
+          },
+          "preview": "The drawer now closes on Escape and returns focus to the cart button.",
+          "previewTone": "muted",
+          "time": "14m",
+          "pills": [
+            {
+              "text": "PR #212",
+              "tone": "success"
+            },
+            {
+              "text": "+31 −4",
+              "tone": null
+            }
+          ],
+          "depth": 0,
+          "archived": false,
+          "busy": false,
+          "readOnly": false,
+          "canClear": false
+        },
+        {
+          "id": "s3",
+          "path": "/code/s3",
+          "title": "Per-customer rate limits",
+          "meta": "billing-api · rate-limits",
+          "projectName": "billing-api",
+          "status": {
+            "label": "Ready to review",
+            "tone": "success",
+            "glyph": "✓",
+            "spin": false
+          },
+          "preview": "Added a token bucket keyed by customer, with limits in config.",
+          "previewTone": "muted",
+          "time": "1h",
+          "pills": [
+            {
+              "text": "+260 −42",
+              "tone": null
+            }
+          ],
+          "depth": 0,
+          "archived": false,
+          "busy": false,
+          "readOnly": false,
+          "canClear": false
+        },
+        {
+          "id": "s4",
+          "path": "/code/s4",
+          "title": "Refresh the getting-started guide",
+          "meta": "docs · refresh-guide",
+          "projectName": "docs",
+          "status": {
+            "label": "Ready to review",
+            "tone": "success",
+            "glyph": "✓",
+            "spin": false
+          },
+          "preview": "Rewrote the install steps and the first-session walkthrough.",
+          "previewTone": "muted",
+          "time": "3h",
+          "pills": [
+            {
+              "text": "+88 −61",
+              "tone": null
+            }
+          ],
+          "depth": 0,
+          "archived": false,
+          "busy": false,
+          "readOnly": false,
+          "canClear": false
+        }
+      ]
+    },
+    {
+      "key": "working",
+      "label": "Working",
+      "tone": "info",
+      "rows": [
+        {
+          "id": "s5",
+          "path": "/code/s5",
+          "title": "Render invoices as PDF",
+          "meta": "billing-api · invoice-pdf",
+          "projectName": "billing-api",
+          "status": {
+            "label": "Working",
+            "tone": "info",
+            "glyph": null,
+            "spin": true
+          },
+          "preview": null,
+          "previewTone": "muted",
+          "time": "now",
+          "pills": [],
+          "depth": 0,
+          "archived": false,
+          "busy": true,
+          "readOnly": false,
+          "canClear": false
+        }
+      ]
+    }
+  ],
+  "emptyTitle": null
+}

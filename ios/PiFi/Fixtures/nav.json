@@ -1,0 +1,75 @@
+{
+  "bar": [
+    {
+      "id": "code",
+      "path": "/code",
+      "label": "Sessions",
+      "description": "Coding sessions",
+      "badge": {
+        "count": 1,
+        "tone": "info"
+      }
+    },
+    {
+      "id": "board",
+      "path": "/board",
+      "label": "Board",
+      "description": "Tasks by status",
+      "badge": null
+    },
+    {
+      "id": "attention",
+      "path": "/attention",
+      "label": "Attention",
+      "description": "What needs you",
+      "badge": {
+        "count": 3,
+        "tone": "danger"
+      }
+    },
+    {
+      "id": "ask",
+      "path": "/ask",
+      "label": "Ask",
+      "description": "Ask across your work",
+      "badge": null
+    }
+  ],
+  "more": [
+    {
+      "id": "tasks",
+      "path": "/tasks",
+      "label": "Tasks",
+      "description": "Your task list",
+      "badge": null
+    },
+    {
+      "id": "queue",
+      "path": "/queue",
+      "label": "Queue",
+      "description": "Messages waiting to send",
+      "badge": null
+    },
+    {
+      "id": "automations",
+      "path": "/automations",
+      "label": "Automations",
+      "description": "Scheduled and triggered runs",
+      "badge": null
+    },
+    {
+      "id": "time",
+      "path": "/time",
+      "label": "Time",
+      "description": "Where the hours went",
+      "badge": null
+    },
+    {
+      "id": "settings",
+      "path": "/settings",
+      "label": "Settings",
+      "description": "Hosts, clients and preferences",
+      "badge": null
+    }
+  ]
+}

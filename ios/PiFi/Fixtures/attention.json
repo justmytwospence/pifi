@@ -1,0 +1,72 @@
+{
+  "show": "open",
+  "openCount": 3,
+  "dismissedCount": 1,
+  "groups": [
+    {
+      "key": "needs_input",
+      "label": "Needs input",
+      "tone": "warning",
+      "rows": [
+        {
+          "key": "q1",
+          "kind": "item",
+          "title": "Retry declined card payments",
+          "meta": "billing-api · asks a question",
+          "time": "2m",
+          "status": {
+            "label": "Needs input",
+            "tone": "warning",
+            "glyph": "?",
+            "spin": false
+          },
+          "sessionPath": "/code/s1",
+          "detailPath": "/attention?item=q1",
+          "canDismiss": false,
+          "canClear": false
+        }
+      ]
+    },
+    {
+      "key": "review",
+      "label": "Ready to review",
+      "tone": "success",
+      "rows": [
+        {
+          "key": "r1",
+          "kind": "item",
+          "title": "Close the cart drawer with Escape",
+          "meta": "storefront · finished",
+          "time": "14m",
+          "status": {
+            "label": "Ready to review",
+            "tone": "success",
+            "glyph": "✓",
+            "spin": false
+          },
+          "sessionPath": "/code/s2",
+          "detailPath": "/attention?item=r1",
+          "canDismiss": true,
+          "canClear": true
+        },
+        {
+          "key": "r2",
+          "kind": "item",
+          "title": "Per-customer rate limits",
+          "meta": "billing-api · finished",
+          "time": "1h",
+          "status": {
+            "label": "Ready to review",
+            "tone": "success",
+            "glyph": "✓",
+            "spin": false
+          },
+          "sessionPath": "/code/s3",
+          "detailPath": "/attention?item=r2",
+          "canDismiss": true,
+          "canClear": true
+        }
+      ]
+    }
+  ]
+}

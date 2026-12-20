@@ -18,6 +18,7 @@
       "!.worktrees",
       "!.pi",
       "!raycast",
+      "!ios",
       "!docs/schema"
     ]
   },

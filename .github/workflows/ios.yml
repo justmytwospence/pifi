@@ -1,0 +1,44 @@
+name: ios
+# The iOS app's UI screenshot tests (ios/), on pull requests into dev that touch it.
+on:
+  pull_request:
+    branches: [dev]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  ui-tests:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          phones = [d for ds in json.load(sys.stdin)["devices"].values() for d in ds
+                    if d["name"].startswith("iPhone") and "Pro" in d["name"] and d["isAvailable"]]
+          print(phones[-1]["udid"])
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid"
+      - name: Build and run the screenshot tests
+        run: |
+          xcodebuild test -project ios/PiFi.xcodeproj -scheme PiFi -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:PiFiUITests/ScreenshotTests \
+            -resultBundlePath "$RUNNER_TEMP/pifi-ios.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Export screenshots
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/pifi-ios.xcresult" \
+            --output-path "$RUNNER_TEMP/pifi-ios-shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: ${{ runner.temp }}/pifi-ios-shots
+          if-no-files-found: ignore

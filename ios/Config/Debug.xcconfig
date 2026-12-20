@@ -1,0 +1,7 @@
+#include "Dev.xcconfig"
+
+// The seeded demo (node site/capture/demo-stack.ts). The host must be 127.0.0.1,
+// the demo's public URL, or its same-origin check refuses writes.
+PIFI_ORIGIN = http:/$()/127.0.0.1:7490
+
+#include? "Local.xcconfig"
