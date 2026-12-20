@@ -35,6 +35,11 @@ test("deploy templates pin the current release", () => {
   assert.deepEqual(stale, [], `pin ghcr.io/justmytwospence/pifi:${version}`);
 });
 
+test("the iOS app carries the current release", () => {
+  const config = readFileSync(join(root, "ios/Config/Shared.xcconfig"), "utf8");
+  assert.match(config, new RegExp(`^MARKETING_VERSION = ${version.replace(/\./g, "\\.")}$`, "m"));
+});
+
 test("every recipe has compose.yaml and an .env.example covering its required variables", () => {
   assert.ok(recipeDirs.length > 0);
   for (const dir of recipeDirs) {

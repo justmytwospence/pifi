@@ -81,6 +81,17 @@ npm run contract   # needs pnpm install at the root
 
 `src/lib/types.ts` is the extension's hand-written slice of the protocol. `contract/protocol.ts` checks at compile time that every protocol type is still assignable to it, so a protocol change that breaks the extension fails CI's `raycast` job: update the slice in the same commit.
 
+## Phone UI and the iOS app
+
+The contract for platforms, breakpoints and the native layer is [platforms.md](platforms.md); the wire contract with the app is [native-bridge.md](native-bridge.md).
+
+- **Tokens.** `packages/web/src/tokens.css` defines type roles, radii, control heights and motion by width (768 px). Wide values are today's; the phone's apply below it. Use the role utilities (`text-headline`, `rounded-card`, `h-control`, `px-screen`) and `phone:`; do not test the platform in a component. `test/tokens.test.ts` guards the tokens.
+- **Stack navigator.** On a phone `src/app/stack/` renders the URL's screen chain (`screens.ts`, one pure function from a path to its tab and screens) with each screen kept mounted in React `Activity`, push and pop transitions, and per-tab memory (`model.ts`, `StackHost.tsx`). The installed iOS web app swipes back from the left edge (`swipeBack.ts`). The tab bar is `src/app/TabBar.tsx`.
+- **`Screen`.** Every page declares its title, back, actions, primary action, search, subheader and bottom bar once with `components/ui/Screen.tsx`; it draws a nav bar on a phone, a page header on wide layouts, and in the app reports a `Chrome` to the app (`nativeScreen.ts`). Rows use `components/ui/List.tsx`.
+- **The bridge page.** `src/native/BridgePage.tsx` serves `/native/bridge`, `bridge.ts` holds the wire shapes and the pure mappers, `NativeRouteGuard.tsx` turns navigation inside an app screen into `open` and `pop`. `test/bridge.test.ts` covers the mappers. Change the contract in `docs/native-bridge.md` and `ios/PiFi/Bridge/Models.swift` together.
+- **The app.** `ios/` is a committed Xcode project (see [native builds](platforms.md#native-builds)); `scripts/ios.sh sim` builds and runs it in the booted simulator against the seeded demo (`node site/capture/demo-stack.ts`), `scripts/ios.sh device` on a connected iPhone. Point a build at another coordinator with `PIFI_HOST` in the git-ignored `ios/Config/Local.xcconfig`. The `ios` workflow runs the fixture screenshot tests on pull requests into `dev` that touch `ios/`; run them locally with `xcodebuild test -project ios/PiFi.xcodeproj -scheme PiFi -configuration Debug -destination 'platform=iOS Simulator,name=<an iPhone>' -only-testing:PiFiUITests/ScreenshotTests CODE_SIGNING_ALLOWED=NO`.
+- **Phone browser specs.** `e2e/phone-shell.spec.ts` covers the shell (labels, a list that survives opening a session, tabs keeping their place, the page in the app's user agent). Run it with `--project=mobile-390x844`.
+
 ## Workflow
 
 1. **Change** on `dev` (the main checkout's branch), or on a branch in `.worktrees/<branch>` from `dev` for larger or parallel work, merged back into `dev`. Never commit to `main` directly.
@@ -115,4 +126,4 @@ Pushing a `v*` tag publishes a public release and deploys nothing at home. Every
 - **image:** builds the container on native linux/amd64 and linux/arm64 runners and publishes one multi-platform tag to GHCR;
 - **npm:** builds and smoke-tests both the CLI and `@spencerboucher/pifi-client` SDK, then publishes each with npm trusted publishing (GitHub OIDC, with provenance), skipping an exact version that is already on npm. First publication of the SDK may require configuring its trusted publisher in npm; do not substitute a long-lived npm token. See [client-sdk.md](client-sdk.md).
 
-Every package shares the version in its `package.json`. A release also bumps the image tag pinned in `deploy/` (`deploy/compose.yaml` and every recipe in `deploy/compose/`); `pnpm test:deploy` fails until they match.
+Every package shares the version in its `package.json`. A release also bumps the image tag pinned in `deploy/` (`deploy/compose.yaml` and every recipe in `deploy/compose/`) and the iOS app's `MARKETING_VERSION` (`ios/Config/Shared.xcconfig`); `pnpm test:deploy` fails until they match.

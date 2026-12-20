@@ -48,6 +48,7 @@ Vibe Kanban is a historical board-oriented precedent, not a deployment dependenc
 - Native macOS/Linux host agents.
 - Docker Compose coordinator.
 - Responsive web/PWA, terminal client, scriptable CLI.
+- An iOS app over the web core ([platforms.md](platforms.md)).
 - Single sign-on and passkey sign-in, browser-approved terminals, device revocation.
 - Remote headless execution.
 - Repo-local worktrees and discovery.
@@ -72,7 +73,7 @@ Vibe Kanban is a historical board-oriented precedent, not a deployment dependenc
 
 ### Deferred
 
-Native apps, public relay service, other harnesses, Pi Durable, team permissions, live host migration, arbitrary workflow graphs, browser automation, multi-model races, full IDE editing, and automatic Git merging/deployment.
+Android app, push in the iOS app, public relay service, other harnesses, Pi Durable, team permissions, live host migration, arbitrary workflow graphs, browser automation, multi-model races, full IDE editing, and automatic Git merging/deployment.
 
 ## 4. Architecture and implementation stack
 
@@ -324,9 +325,15 @@ These are binding product decisions, not copied upstream layouts.
 
 Support light and dark with restrained surfaces, clear borders, readable text, and no decorative dashboard charts. Settings > This device > Display chooses the appearance (System, Light or Dark) and a light and a dark theme: PiFi (the default), Solarized, GitHub, Catppuccin, Gruvbox and Rosé Pine in light; PiFi, Solarized, GitHub, Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night and One Dark in dark. Every theme keeps text at WCAG AA contrast; code highlighting follows the theme, and the terminal uses the dark theme.
 
+### Platforms
+
+Desktop web, mobile web, the installed web app and the iOS app share one web core and one design system. [platforms.md](platforms.md) is the contract: layout follows width (the breakpoints above), affordances follow input capability (`pointer-coarse`, `pointer-fine`, hover), and only `native.ts` knows the platform (`data-platform` is `web`, `ios` or `android`; `data-shell` is `browser`, `pwa` or `native`; both are truthful). Every phone browser and the PWA get one PiFi phone look. The shared primitives (`Dialog`, `Sheet`, `Menu`, `Screen`, `List`) adapt to the width themselves. A capability exists on every surface that can support it.
+
 ### Typography and density
 
 Interface text (navigation, headings, labels, controls, your own messages) uses the system sans. Reading text (Pi's replies, plans, task objectives, issue and pull request bodies, Markdown previews) uses Source Serif 4 with sans headings, mono code and sans tables. Headings are balanced and paragraphs avoid orphans; reading text keeps a 60-80 character measure where the layout allows; tables use tabular figures.
+
+Type is set in roles, not sizes: large title, title, headline, body, callout, subhead, footnote and caption, defined with the radii, control heights and motion in one token file (`tokens.css`). Wide layouts keep their sizes (22, 16, 15, 14, 14, 13, 12 and 11 px). Below 768 px the roles grow (34, 17, 17, 17, 16, 15, 13 and 11 px), controls become capsules 44 px tall, cards, groups and sheets take larger radii, and bars are translucent glass; the legacy `text-xs` to `text-2xl` and `rounded-md` to `rounded-2xl` scales follow the phone values so existing screens scale with them.
 
 Settings > This device > Display > Density offers Compact, Standard and Comfortable, and decides how much each list item and transcript entry shows. Unset, it is Compact at phone widths and Standard elsewhere. Compact keeps session rows to two lines and cards to their essentials; Standard adds each session's latest reply and the cards' details; Comfortable adds the run location, issues, two-line previews and task objectives. In conversations it sets reading-text size and leading (15/1.5, 16/1.6, 17/1.65 px) and the space between entries; Comfortable also shows every message's time and the last lines of a finished command. Touch screens keep 44x44 targets at every density. With "Use a roomier layout when everything fits" (on by default) the session list and both boards use the roomiest density at or above the setting whose content still fits without scrolling (a board only when every column fits), and return toward the setting, animated, as they fill up; they change only after a moment without touching, scrolling or typing, and not while a search has text. Conversations always follow the setting.
 
@@ -338,7 +345,7 @@ Toolbar selects are chips that read `Label: value`; the picker stays the native 
 
 Touch targets: at least 44×44 CSS pixels. Respect safe areas and on-screen keyboards.
 
-Touch gestures (phone): gestures are shortcuts for controls that are also on screen, never the only way to do something. Long-press opens an item's actions (session rows, Board and task cards, your own messages); the item sinks or highlights while held, and no text selection starts. Menus open as native-style action sheets: grouped cards, settings as switches, destructive actions last, a Cancel button, drag down to close. A session row swipes left to reveal More and Archive (Stop while it runs; a long swipe runs the outer one, and Archive offers Undo) and right to reveal Rename (and Clear when it needs input). An attention item swipes right to open its session and left to clear or dismiss it. The Board and Tasks lists swipe sideways between columns, empty ones included, and the tab underline (or a segmented control's selection) follows the finger. In a session, swipe left from the chat to Changes, PR and Details, and right back to the chat and then to the session list. In the installed iOS app, swiping from the left edge goes back. Tapping the current bottom tab scrolls its list to the top. Haptics confirm a committed swipe or long-press where the device has them.
+Touch gestures (phone): gestures are shortcuts for controls that are also on screen, never the only way to do something. Long-press opens an item's actions (session rows, Board and task cards, your own messages); the item sinks or highlights while held, and no text selection starts. Menus open as bottom action sheets: grouped cards, settings as switches, destructive actions last, a Cancel button, drag down to close. A session row swipes left to reveal More and Archive (Stop while it runs; a long swipe runs the outer one, and Archive offers Undo) and right to reveal Rename (and Clear when it needs input). An attention item swipes right to open its session and left to clear or dismiss it. The Board and Tasks lists swipe sideways between columns, empty ones included, and the tab underline (or a segmented control's selection) follows the finger. In a session, swipe left from the chat to Changes, PR and Details, and right back to the chat and then to the session list. Swiping from the left edge goes back one screen where the system has no back gesture of its own (the installed iOS web app; Safari and the iOS app have theirs): the screen moves with the finger and the one beneath it, the real previous screen, slides out from under it. Tapping the current bottom tab returns to the tab's first screen, and tapping it there scrolls to the top. Haptics confirm a committed swipe, a tab change or a sent message where the device has them (the system's feedback in the iOS app).
 
 Use consistent terminology: task, run, session, workspace, host.
 
@@ -357,7 +364,7 @@ Destinations:
 - Automations.
 - Settings.
 
-Mobile bottom navigation: Sessions, Board, Attention, Ask, More by default; More contains Tasks, Queue, Automations, and Settings. A device that stored its order before Ask PiFi existed finds it under More. The order of the destinations and which of them the bottom bar shows (one to four, beside More) are set per device, in Settings > This device > Navigation or with Edit on the More page: drag a page by its handle (or move it with the arrow keys); a page dropped into a full bar pushes the bar's last one under More. The desktop rail lists every destination in the same order. When Attention is under More, More shows its count.
+Mobile bottom navigation: Sessions, Board, Attention, Ask, More by default; More contains Tasks, Queue, Automations, and Settings. The bar floats over the page as glass and every tab shows its icon and its label. A screen's main action (New session, New task, New automation) is a round accent button at the bottom right beside the bar, or in the nav bar when the bar is hidden. The Ask PiFi quick panel is offered there only when Ask is not in the bar and the screen has no main action of its own. Each tab keeps its place: tapping it returns to the screen it was left on. A device that stored its order before Ask PiFi existed finds it under More. The order of the destinations and which of them the bottom bar shows (one to four, beside More) are set per device, in Settings > This device > Navigation or with Edit on the More page: drag a page by its handle (or move it with the arrow keys); a page dropped into a full bar pushes the bar's last one under More. The desktop rail lists every destination in the same order. When Attention is under More, More shows its count.
 
 Hide bottom navigation while composing with the keyboard; preserve access through Back/header controls.
 
@@ -493,15 +500,13 @@ Review comments can be collected and sent as one follow-up. Do not silently send
 
 One primary surface at a time. No miniature desktop sidebars.
 
-The chat fills the screen. Header, one row:
+The chat fills the screen under a navigation bar, and the tab bar steps aside. The bar has:
 
-- Back to session list.
-- Session title (tap for the session's facts).
-- Status.
-- A button with the changed-file count, which opens the panel.
-- Overflow menu, which also opens the Terminal.
+- Back to the session list (Back to chat, marked when a question is waiting, from a panel).
+- The session title (tap for the session's facts), with its status and project under it.
+- A More actions menu, which also opens the Terminal and shares a link to the session.
 
-The panel covers the chat and holds Changes, PR (when the branch has one) and Details behind one switcher. Its header has Back to chat, marked when a question is waiting. Opening the panel or the Terminal is a history entry, so Back returns to the chat; a `?tab=` link opens the panel directly.
+Under the bar, a switcher is always visible: Chat, Changes (with the changed-file count), PR (when the branch has one), Details, and Sessions (when the session started or was started by others). Swiping sideways moves between them. It steps aside for the Terminal and while the keyboard is up for the composer. Opening a panel or the Terminal is a history entry, so Back returns to the chat; a `?tab=` link opens a panel directly.
 
 ### Chat
 
@@ -513,7 +518,7 @@ On a touch screen an image opens full screen, in portrait or landscape: pinch or
 
 Composer remains above the keyboard, grows to approximately one-third of viewport height, then scrolls internally.
 
-Mobile Return inserts a newline; use an explicit Send button.
+Mobile Return inserts a newline; use an explicit Send button. On a phone the composer is one capsule card with the controls beside the text: the `+` menu (which also holds Commands) on the left, then dictation, Queue or Steer, Stop and Send on the right.
 
 Photos, the camera, dictation and commands are in the `+` menu.
 
@@ -535,7 +540,7 @@ Use unified diff on mobile. Horizontal scrolling is confined to code blocks, not
 
 Task criteria, host/workspace, subagents, limits, automation state, extension panels, and an Extensions line that opens the adapter diagnostics.
 
-Take over, Return to automation, and Stop are separate labeled actions.
+On a phone Details is a grouped list: the session's facts, its options as switches (the toggles that are in the overflow menu on a desktop), and its actions as rows (Session info, then Take over, Return to automation and Stop as separate labeled actions, Stop in the danger color).
 
 When a plugin panel is not mobile-compatible, show its fallback and exact limitation; never a blank panel.
 
@@ -544,6 +549,8 @@ When a plugin panel is not mobile-compatible, show its fallback and exact limita
 The same grouping, sorting, rows, controls and filters as the desktop navigator adapt to the available width; fresh defaults are None / Recent activity / Active. Saved phone and desktop preferences remain independent. Search opens on tap on the phone; desktop keeps a directly focusable field. Run location and Clear appear only when applicable.
 
 Each session has its own row, with a status icon, up to two lines of title, project, branch, issue and state as applicable, and a compact activity time. Optional headings use only the selected grouping; there are no day sections or nested rows. Scope exceptions and adapter badges appear only when present; pending questions and failures show their preview by default. Standard density adds the latest reply; Comfortable shows it on two lines and adds the run location and the issue title.
+
+The phone's list is a large-title screen: the title is the scope picker, Search and View options are in the navigation bar, the filters are a row of chips under the title, and New session is the round button beside the tab bar. Group headings take the color of their status. The list stays mounted under an open session, so Back returns to the same scroll position and search.
 
 Start a new session from mobile using the same creation fields as desktop in a full-height sheet.
 
@@ -639,9 +646,11 @@ Offer a grouped List toggle for users who want several statuses together.
 
 Do not require precision drag-and-drop on mobile.
 
+The Tasks screen has Search and Filters in its navigation bar and New task as its main action; the status tabs stay visible while the cards scroll.
+
 Card tap opens a full-screen task detail with:
 
-- Back navigation preserving board position.
+- Back navigation preserving board position (the tab bar steps aside; Move task is in the navigation bar).
 - Objective and criteria.
 - Status and blocked reason.
 - Open session.
@@ -675,11 +684,13 @@ Resolving a question updates the same runtime interaction. Acknowledging a notif
 
 Not filtered by the selected scope; says so while one is selected.
 
+On a phone, Attention is a large-title screen with Open, Dismissed and History as a segmented control under the title, group headings in the color of their kind, and rows of up to two lines: swipe right to open the session, left to clear or dismiss. In the iOS app the list is native and an item opens as a web screen.
+
 ### Ask PiFi
 
 Ask PiFi is the overseer session: one Pi session with no project that reads all of PiFi and acts only through PiFi. See [overseer.md](overseer.md).
 
-`/ask` shows its conversation with live chips: a link to a session or task renders as a chip with that entity's current state from PiFi, not the overseer's words. The side pane (a sheet behind Details on the phone) lists what is in play, its pending approvals (also in Attention), what wakes it, its standing instructions, its host, today's cost and wakes, and earlier conversations. New conversation starts a fresh Pi session. It never appears among sessions or on the Board; a session it started shows "Started from Ask PiFi", and a task it created "Created from Ask PiFi". In the command palette, `?` followed by a question asks it, with the current session or task attached as context ("Ask PiFi without context" leaves it out), and the answer shows in the palette, where it was asked: the reply streams with live chips, then offers rows to open what it mentions, review its approvals, ask a follow-up (Tab) or continue in Ask PiFi (Cmd+Enter). Any search that is not a `?` question ends with a row that asks it of Ask PiFi. Reading it, on its page or in the palette, clears its dot; its replies never send push notifications. On Board, Attention, Tasks, Queue and Automations a small Ask PiFi pill sits in the bottom-right corner (above the tab bar on a phone); it opens a compact panel with the latest exchange, questions that fit the page and a composer. `?` alone in the palette suggests questions for the current page, and "New Ask PiFi conversation" starts a fresh one. Settings › Ask PiFi turns it on and chooses its host, profile, wake events and standing instructions.
+`/ask` shows its conversation with live chips: a link to a session or task renders as a chip with that entity's current state from PiFi, not the overseer's words. The side pane (a sheet behind Details on the phone) lists what is in play, its pending approvals (also in Attention), what wakes it, its standing instructions, its host, today's cost and wakes, and earlier conversations. New conversation starts a fresh Pi session. It never appears among sessions or on the Board; a session it started shows "Started from Ask PiFi", and a task it created "Created from Ask PiFi". In the command palette, `?` followed by a question asks it, with the current session or task attached as context ("Ask PiFi without context" leaves it out), and the answer shows in the palette, where it was asked: the reply streams with live chips, then offers rows to open what it mentions, review its approvals, ask a follow-up (Tab) or continue in Ask PiFi (Cmd+Enter). Any search that is not a `?` question ends with a row that asks it of Ask PiFi. Reading it, on its page or in the palette, clears its dot; its replies never send push notifications. On Board, Attention, Tasks, Queue and Automations a small Ask PiFi pill sits in the bottom-right corner (on a phone beside the tab bar, where Ask is not in the bar and the screen has no main action of its own); it opens a compact panel with the latest exchange, questions that fit the page and a composer. `?` alone in the palette suggests questions for the current page, and "New Ask PiFi conversation" starts a fresh one. Settings › Ask PiFi turns it on and chooses its host, profile, wake events and standing instructions.
 
 ### Queue
 
@@ -687,7 +698,7 @@ Running and queued sections.
 
 Each queued row explains its wait: dependency, host offline, project limit, workspace occupied, scheduled time, or invalid configuration.
 
-Allow priority changes and pause of future dispatch without terminating active runs.
+Allow priority changes and pause of future dispatch without terminating active runs. On a phone the Dispatch toggle is in the page body, under the large title.
 
 Not filtered by the selected scope; says so while one is selected.
 
@@ -709,6 +720,8 @@ Editor fields:
 
 Include a human-readable summary and "Preview resulting task."
 
+On a phone the list's main action, New automation, offers the presets; the editor hides the tab bar, keeps Run now (or Discard draft for a new one) in the navigation bar and the save bar at the bottom.
+
 Provide history separate from development-board tasks.
 
 An automation can also work through items ([automations.md](automations.md)): the editor adds where it runs (one project, several, a scope), what it works on (a task you write, or GitHub issues), how each item runs (one prompt, or assess then implement), how far (local commits, push, pull request) and its pace (at once, per day, review backlog, cost, allowed hours). Its Items card and Automations › Activity list items grouped by outcome. New automation offers presets.
@@ -716,6 +729,8 @@ An automation can also work through items ([automations.md](automations.md)): th
 ### Settings
 
 Hosts, devices, projects, Pi profiles, adapters, notifications, backups, diagnostics.
+
+On a phone Settings is an inset-grouped list of its sections with a one-line summary each; a section is a screen with Back to Settings.
 
 Host detail shows capabilities, connectivity, checkout location, checkout mappings, and version compatibility. The connected Git provider (GitHub App or Personal Access Token connections) owns the active repository list, PR/issue/board APIs, and linked-branch creation, even with no hosts online. A host's checkout location defaults to `~/Projects`; saving it does not scan. Preparing a checkout previews reuse or a clone for confirmation. Clearing the location disables new managed clones without removing existing checkouts. A Model sign-in card lists the model providers Pi knows on the host and whether each is signed in; Sign in (or Use an API key) runs Pi's own provider login on the host and relays its links and questions, so a login that expired needs no terminal. `/login [provider]` in a session opens the same dialog, and an authentication error from Pi in a transcript offers a button for it. The credential lives in the host's Pi `auth.json`, so every session on that host uses it.
 

@@ -8,6 +8,10 @@ For plugin or adapter development, read [skills/pifi-plugin-development/SKILL.md
 
 Build, test and release details are in [docs/development.md](docs/development.md). `raycast/` is a standalone npm project (the Raycast extension, [docs/development.md](docs/development.md#raycast-extension)): a protocol change it reads updates `raycast/src/lib/types.ts` in the same commit.
 
+## Platforms
+
+Desktop, mobile web, the PWA and the iOS app share one web core. Read [docs/platforms.md](docs/platforms.md) before adding breakpoints, device checks, gestures or native features: layout follows width, affordances follow input capability, and only `packages/web/src/native/native.ts` knows the platform. A change to what the bridge page or `Screen` sends updates [docs/native-bridge.md](docs/native-bridge.md) and `ios/PiFi/Bridge/Models.swift` in the same commit.
+
 ## Branches and worktrees
 
 - `dev` is the working branch (and GitHub's default), checked out in the main checkout `~/Projects/pifi`. `main` is the stable web app: it moves only by `scripts/promote.sh`, never by a direct commit or push.
@@ -19,7 +23,7 @@ Build, test and release details are in [docs/development.md](docs/development.md
 - The pre-push hook (about 10 s) is the whole local gate. Do not rerun it or its parts by hand, and do not run `pnpm build`, `pnpm test`, `pnpm test:slow`, whole `--project` runs or `pnpm test:e2e` as routine checks: CI runs all of them on every push in about 2.5 minutes.
 - While working, run only the test files you changed or that cover what you changed. Run a slow (real-Pi) file or a browser spec only when you changed what it covers or are debugging its failure, one at a time ([docs/development.md](docs/development.md#tests-against-real-pi)).
 - Do not wait for CI before `preview.sh up` or `deploy-dev.sh`: they deploy as soon as the image is pushed. Check CI's result afterwards; only `promote.sh` needs it green.
-- Promoting to the main web app: only on explicit instruction. Once Spencer approves what is on dev.pifi, `scripts/promote.sh` fast-forwards `main` to it and moves https://pifi.spencerboucher.com. Every promotion is also a release, without asking: bump the version on `dev` first (minor when it brings features, else patch: every `package.json` and the pinned image tags in `deploy/`, README and docs/deployment.md, until `pnpm test:deploy` passes), promote, then push the `vX.Y.Z` tag on `main` (docs/development.md). The tag publishes npm and the image and deploys nothing at home; `release.yml` refuses tags that are not on `main`. After a tidy that rewrites `dev`, run `scripts/deploy-dev.sh` again so the backend runs the promoted revision.
+- Promoting to the main web app: only on explicit instruction. Once Spencer approves what is on dev.pifi, `scripts/promote.sh` fast-forwards `main` to it and moves https://pifi.spencerboucher.com. Every promotion is also a release, without asking: bump the version on `dev` first (minor when it brings features, else patch: every `package.json`, the pinned image tags in `deploy/`, README and docs/deployment.md, and `MARKETING_VERSION` in `ios/Config/Shared.xcconfig`, until `pnpm test:deploy` passes), promote, then push the `vX.Y.Z` tag on `main` (docs/development.md). The tag publishes npm and the image and deploys nothing at home; `release.yml` refuses tags that are not on `main`. After a tidy that rewrites `dev`, run `scripts/deploy-dev.sh` again so the backend runs the promoted revision.
 
 ## Anything for Spencer to review goes to a deployment
 

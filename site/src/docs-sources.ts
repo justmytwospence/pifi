@@ -58,6 +58,8 @@ export const SIDEBAR: Group[] = [
       doc("time"),
       doc("scopes"),
       doc("clients"),
+      doc("platforms"),
+      doc("native-bridge"),
       doc("terminal-sessions"),
       { path: "modules/herdr/README.md", slug: "docs/herdr", title: "herdr" },
       { path: "modules/tmux/README.md", slug: "docs/tmux", title: "tmux" },

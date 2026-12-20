@@ -35,7 +35,7 @@ Beside the day chart is a **dial** of the same seven days: a 24-hour clock face 
 
 ### On a phone
 
-Under 768 px wide the page keeps its three views and shows less in each. The range sits under the view chips; the scope and the estimates switch are behind View options. Charts answer a tap instead of a pointer: tap a bar to read that day or hour above the chart, and tap it again to clear it.
+Under 768 px wide the page keeps its three views and shows less in each. The view chips and the range sit under the title; the scope and the estimates switch are behind View options in the title bar. Charts answer a tap instead of a pointer: tap a bar to read that day or hour above the chart, and tap it again to clear it.
 
 - **Breakdown**: attention, agent-hours and waiting first, then cost: the two phone views one after the other. Tap a number to chart it and to rank projects by it; tap a project to focus on it and list its Pi sessions.
 - **Timeline**: the seven days as a dial, the day's You and Agents lanes, and the day's Pi sessions with the most attention first. Drag a finger along the lanes to read one moment; tap a session for its visits. Zooming, measuring a stretch, lanes per project and sorting need a larger screen.

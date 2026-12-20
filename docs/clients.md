@@ -7,6 +7,7 @@ A client is anything signed in that shows your work. All of them look at the sam
 | Client | What it shows |
 |---|---|
 | The web app, in a browser or installed on a phone | Whatever you select there: every session, or one [scope](scopes.md) |
+| The iOS app: native lists and bars over the web app ([platforms.md](platforms.md)) | Whatever you select there: every session, or one [scope](scopes.md) |
 | The CLI | What you ask for (`pifi sessions list`, `pifi tui <session>`) |
 | A terminal client: a herdr, tmux, Zellij or Rex session | What PiFi records for it: nothing, everything, one project or one scope, as a tab or window per active branch |
 

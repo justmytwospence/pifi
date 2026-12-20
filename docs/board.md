@@ -17,7 +17,7 @@ With a GitHub Projects board attached to the scope, the columns can follow its S
 
 A card shows its title, project, branch or issue number, a status mark (working, asking, ready for review), and the time it last moved. The mark of a session that asks a question is the amber question mark, and a failure shows its reason on the card. Columns fold to a narrow strip; the toolbar filters by scope and repository and searches branches and issues.
 
-On a phone the columns become tabs you swipe between.
+On a phone the columns become tabs you swipe between, under a title bar with search and View options.
 
 ## Layouts
 

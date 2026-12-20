@@ -4,7 +4,7 @@ Ask PiFi is one Pi session that looks after all of your PiFi work at once. It be
 
 ## Where to find it
 
-- **Ask** in the navigation rail on a computer, and in the tab bar on a phone, on every page: the page is `/ask`, with the conversation in the middle and what it is watching on the right (what is in play, what waits on you, what it listens for, your standing instructions, the host and what it cost today).
+- **Ask** in the navigation rail on a computer, and in the tab bar on a phone (or under More, when your tab bar holds other pages), on every page: the page is `/ask`, with the conversation in the middle and what it is watching on the right (what is in play, what waits on you, what it listens for, your standing instructions, the host and what it cost today).
 - **The palette:** start a query with `?` (alone, it suggests questions for the page) and the answer shows in the palette, with this page's session or task as context. `Cmd+Enter` continues in the Ask page ([keyboard shortcuts](keyboard-shortcuts.md)).
 - **Branch overlaps:** it sees which branches change the same files ([the Board](board.md#branches-that-change-the-same-files)), so a morning digest can say "merge one before the other moves on".
 
