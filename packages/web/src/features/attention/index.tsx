@@ -20,6 +20,8 @@ import { Button, buttonClasses } from "../../components/ui/Button";
 import { ChipTabs } from "../../components/ui/ChipTabs";
 import { Sheet } from "../../components/ui/Overlay";
 import { PageHeader, TITLE } from "../../components/ui/PageHeader";
+import { Screen } from "../../components/ui/Screen";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ATTENTION_STATUS, StatusChip } from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
@@ -36,7 +38,7 @@ import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
 import { useFilter } from "../../prefs";
-import { apiPost, errorMessage } from "../../sync/api";
+import { errorMessage } from "../../sync/api";
 import { useOpenAttention, useSyncStore } from "../../sync/store";
 import { type BatchState, refreshBatches, useBatch, useBatches } from "../automations/useBatches";
 import { dismissAttentionItem } from "../code/SessionActions";
@@ -54,22 +56,26 @@ import {
 } from "./AssessmentDetail";
 import { BackLink, BatchAttention, BatchListRow } from "./BatchAttention";
 import {
-  ASSESSMENT_LABEL,
   ATTENTION_ACTION_HELP,
   type AttentionDisplayGroup,
+  type AttentionRowView,
   type AttentionShow,
+  acknowledgeItem,
   annotateAttention,
   assessmentKind,
   attentionMeta,
   batchRefreshKey,
   DISPLAY_GROUPS,
+  describeAttentionRow,
   type FamilyAttentionItem,
+  GROUP_LABEL,
   inboxRows,
   type ListedRow,
   linkedToAutomation,
   normalizeShow,
   openAttentionCount,
   reviewTargetOf,
+  sessionHrefOf,
 } from "./logic";
 import { ReaderScroll } from "./Reader";
 import { type AutomationItemsState, useAutomationItemLists } from "./useAssessment";
@@ -90,8 +96,12 @@ const GROUP_HINT: Record<AttentionDisplayGroup, string> = {
     "Idle sessions whose prompt cache is about to expire. Send a message to keep it warm.",
 };
 
-const GROUP_LABEL = (g: AttentionDisplayGroup) =>
-  g === "plans" ? "Plans to review" : ATTENTION_STATUS[g].label;
+/** The tone of a group's heading on a phone. */
+const GROUP_TONE: Partial<Record<AttentionDisplayGroup, "warning" | "danger" | "success">> = {
+  needs_input: "warning",
+  failed: "danger",
+  ready_for_review: "success",
+};
 
 /**
  * What the page knows about a Ready for review item whose task works on an automation item:
@@ -410,6 +420,15 @@ export default function AttentionView() {
     );
   }, [targetItemId]);
 
+  const showOptions: { value: AttentionShow; label: string; badge?: ReactNode }[] = [
+    { value: "open", label: "Open", badge: openCount > 0 ? count(openCount) : undefined },
+    {
+      value: "dismissed",
+      label: "Dismissed",
+      badge: dismissedCount > 0 ? count(dismissedCount) : undefined,
+    },
+    { value: "history", label: "History" },
+  ];
   const header = (
     <PageHeader
       className="safe-pt-1.5"
@@ -420,20 +439,17 @@ export default function AttentionView() {
         className="pb-1"
         value={show}
         onChange={setShow}
-        options={[
-          { value: "open", label: "Open", badge: openCount > 0 ? count(openCount) : undefined },
-          {
-            value: "dismissed",
-            label: "Dismissed",
-            badge: dismissedCount > 0 ? count(dismissedCount) : undefined,
-          },
-          { value: "history", label: "History" },
-        ]}
+        options={showOptions}
       />
     </PageHeader>
   );
   const notes = (
-    <div className="flex min-w-0 flex-col gap-2 px-3.5 empty:hidden pointer-fine:px-3">
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-2 empty:hidden",
+        phone ? "px-screen" : "px-3.5 pointer-fine:px-3",
+      )}
+    >
       <UnfilteredNote what="sessions" />
       <LastKnownNote
         subject="attention items"
@@ -445,7 +461,10 @@ export default function AttentionView() {
   let body: ReactNode;
   if (show === "history") {
     body = (
-      <div data-testid="attention-history" className="flex min-w-0 flex-col gap-2 px-1.5">
+      <div
+        data-testid="attention-history"
+        className={cn("flex min-w-0 flex-col gap-2", phone ? "px-screen" : "px-1.5")}
+      >
         {!history.data && history.loading ? (
           <LoadingState label="Loading history…" />
         ) : !history.data && history.error ? (
@@ -522,7 +541,13 @@ export default function AttentionView() {
           <h2
             id={`att-${reason}`}
             title={GROUP_HINT[reason]}
-            className="flex items-center justify-between px-2 pt-2 pb-0.5 text-xs font-semibold text-subtle"
+            data-tone={phone ? GROUP_TONE[reason] : undefined}
+            className={cn(
+              "justify-between",
+              phone
+                ? "pifi-section"
+                : "flex items-center px-2 pt-2 pb-0.5 text-xs font-semibold text-subtle",
+            )}
           >
             <span>{GROUP_LABEL(reason)}</span>
             <span className="tabular-nums">{groups[reason].length}</span>
@@ -532,7 +557,7 @@ export default function AttentionView() {
               row.kind === "item" ? (
                 <AttentionListRow
                   key={row.key}
-                  item={row.item}
+                  row={row}
                   assessment={reviews.get(row.item.id)?.context ?? undefined}
                   selected={row === selected}
                   onOpen={() => selectRow(row)}
@@ -570,7 +595,10 @@ export default function AttentionView() {
       tabIndex={-1}
       data-keyboard-scope
       data-keyboard-default
-      className="flex min-w-0 flex-col gap-2 px-1.5 pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      className={cn(
+        "flex min-w-0 flex-col gap-2 pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+        !phone && "px-1.5",
+      )}
     >
       {body}
     </section>
@@ -618,8 +646,22 @@ export default function AttentionView() {
 
   if (phone) {
     return (
-      <div className="flex w-full min-w-0 flex-col gap-1">
-        {header}
+      <Screen
+        largeTitle
+        title="Attention"
+        subheader={
+          <div className="px-screen pb-2">
+            <SegmentedControl
+              variant="tabs"
+              block
+              label="Show"
+              value={show}
+              onChange={setShow}
+              options={showOptions}
+            />
+          </div>
+        }
+      >
         {notes}
         {list}
         <Sheet
@@ -636,7 +678,7 @@ export default function AttentionView() {
             </div>
           )}
         </Sheet>
-      </div>
+      </Screen>
     );
   }
   // A batch takes the whole content area: its own list of changes replaces the inbox's.
@@ -1010,19 +1052,20 @@ function DecisionsGroup({
   );
 }
 
-/** One fixed-height row of the queue. */
+/** One row of the queue: fixed height wide, as tall as its text on a phone. */
 function AttentionListRow({
-  item,
+  row: listed,
   assessment,
   selected,
   onOpen,
 }: {
-  item: FamilyAttentionItem & { decisions: DecisionRequest[] };
+  row: Extract<ListedRow<FamilyAttentionItem>, { kind: "item" }>;
   /** The item is an automation's assessed plan: its issue and what it waits for. */
   assessment?: AssessmentContext;
   selected: boolean;
   onOpen: () => void;
 }) {
+  const item = listed.item;
   const project = useSyncStore((s) => (item.projectId ? s.projects[item.projectId] : undefined));
   const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
   const session = useSyncStore((s) => (item.sessionId ? s.sessions[item.sessionId] : undefined));
@@ -1031,20 +1074,14 @@ function AttentionListRow({
   );
   const phone = useBreakpoint() === "mobile";
   const navigate = useNavigate();
-  const planned = assessment?.item;
-  const title = planned
-    ? `${planned.subject.kind === "issue" ? `#${planned.subject.number} ` : ""}${
-        planned.coordination?.phase === "grouped" ? planned.coordination.title : planned.title
-      }`
-    : interaction?.title?.trim() || task?.title || session?.title || item.summary;
-  const meta = [
-    assessment
-      ? [project?.name, ASSESSMENT_LABEL[assessment.kind]].filter(Boolean).join(" · ")
-      : attentionMeta(project, task, session),
-    item.acknowledgedAt ? `Dismissed ${formatRelative(item.acknowledgedAt)}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const view = describeAttentionRow(listed, {
+    project: () => project,
+    task: () => task,
+    session: () => session,
+    interaction: () => interaction,
+    assessment: () =>
+      assessment ? { context: assessment, status: assessmentStatus(assessment.kind) } : undefined,
+  });
   const button = (
     <button
       type="button"
@@ -1053,17 +1090,25 @@ function AttentionListRow({
       aria-current={selected ? "true" : undefined}
       onClick={onOpen}
       className={cn(
-        "flex h-[60px] w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left outline-offset-[-2px] pointer-fine:h-[52px]",
-        selected ? "bg-surface-2" : "hover:bg-surface-2",
+        "flex w-full min-w-0 text-left outline-offset-[-2px]",
+        phone
+          ? "pifi-item items-start active:bg-surface-2"
+          : "h-[60px] items-center gap-3 rounded-lg px-2 pointer-fine:h-[52px]",
+        selected ? "bg-surface-2" : !phone && "hover:bg-surface-2",
       )}
     >
-      <StatusGlyph
-        status={assessment ? assessmentStatus(assessment.kind) : ATTENTION_STATUS[item.reason]}
-      />
+      <StatusGlyph status={view.status} className={phone ? "mt-0.5" : undefined} />
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-callout leading-5 font-semibold pointer-fine:text-sm">
-            {title}
+          <span
+            className={cn(
+              "min-w-0 flex-1 font-semibold",
+              phone
+                ? "line-clamp-2 text-headline"
+                : "truncate text-callout leading-5 pointer-fine:text-sm",
+            )}
+          >
+            {view.title}
           </span>
           {item.decisions.length > 0 && (
             <span
@@ -1074,14 +1119,21 @@ function AttentionListRow({
               {item.decisions.length === 1 ? "decision" : `${item.decisions.length} decisions`}
             </span>
           )}
-          <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle tabular-nums">
-            {formatRelative(item.createdAt)}
+          <time
+            dateTime={item.createdAt}
+            className={cn("shrink-0 text-subtle tabular-nums", phone ? "text-footnote" : "text-xs")}
+          >
+            {view.time}
           </time>
         </span>
         <span
-          className={cn("truncate text-xs leading-4 text-muted", item.starter && "pr-[10.5rem]")}
+          className={cn(
+            "truncate text-muted",
+            phone ? "text-subhead" : "text-xs leading-4",
+            item.starter && "pr-[10.5rem]",
+          )}
         >
-          {meta}
+          {view.meta}
         </span>
       </span>
     </button>
@@ -1096,16 +1148,7 @@ function AttentionListRow({
   if (!phone) return <li className="min-w-0">{row}</li>;
   return (
     <li className="min-w-0">
-      <SwipeRow
-        className="rounded-lg"
-        {...attentionSwipeActions(item, {
-          clearable: interaction?.state !== "pending",
-          sessionHref: sessionHrefOf(item),
-          navigate,
-        })}
-      >
-        {row}
-      </SwipeRow>
+      <SwipeRow {...attentionSwipeActions(item, view, navigate)}>{row}</SwipeRow>
     </li>
   );
 }
@@ -1137,38 +1180,14 @@ function StarterContext({
   );
 }
 
-function sessionHrefOf(item: AttentionItem): string | null {
-  return item.sessionId
-    ? item.interactionId
-      ? ROUTES.interaction(item.sessionId, item.interactionId)
-      : ROUTES.session(item.sessionId)
-    : null;
-}
-
-async function acknowledgeItem(item: AttentionItem): Promise<void> {
-  const res = await apiPost<AttentionItem>(
-    `/api/attention/${encodeURIComponent(item.id)}/acknowledge`,
-  );
-  const next =
-    res && typeof res === "object" && "id" in res
-      ? res
-      : { ...item, acknowledgedAt: new Date().toISOString() };
-  useSyncStore.setState((s) =>
-    s.attention[item.id] ? { attention: { ...s.attention, [item.id]: next } } : {},
-  );
-}
-
 /** The phone's swipes on an item: right opens its session, left clears or dismisses it. */
 function attentionSwipeActions(
   item: AttentionItem,
-  {
-    clearable,
-    sessionHref,
-    navigate,
-  }: { clearable: boolean; sessionHref: string | null; navigate: NavigateFunction },
+  view: Pick<AttentionRowView, "canClear" | "canDismiss" | "sessionPath">,
+  navigate: NavigateFunction,
 ): { leading: SwipeAction[]; trailing: SwipeAction[] } {
   const trailing: SwipeAction[] = [];
-  if (clearable) {
+  if (view.canClear) {
     trailing.push({
       id: "clear",
       label: "Clear",
@@ -1186,7 +1205,7 @@ function attentionSwipeActions(
       },
     });
   }
-  if (!item.acknowledgedAt) {
+  if (view.canDismiss) {
     trailing.push({
       id: "dismiss",
       label: "Dismiss",
@@ -1202,6 +1221,7 @@ function attentionSwipeActions(
       },
     });
   }
+  const sessionHref = view.sessionPath;
   const leading: SwipeAction[] = sessionHref
     ? [
         {

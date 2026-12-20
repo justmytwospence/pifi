@@ -4,13 +4,20 @@ import type {
   AutomationBatchSummary,
   AutomationItem,
   DecisionRequest,
+  Interaction,
   Project,
   Session,
   SessionFamilies,
   Task,
 } from "@pifi/protocol";
+import { ATTENTION_STATUS, type StatusInfo } from "../../components/ui/StatusChip";
+import { formatRelative } from "../../lib/time";
+import { apiPost } from "../../sync/api";
+import { useSyncStore } from "../../sync/store";
+import { batchTitle } from "../automations/BatchOverview";
 import { isSnoozed } from "../decisions/useDecisions";
 import { starterOf } from "../families/model";
+import type { AssessmentContext } from "./AssessmentDetail";
 
 export const ATTENTION_GROUPS: AttentionReason[] = [
   "needs_input",
@@ -530,4 +537,120 @@ export function attentionMeta(project?: Project, task?: Task, session?: Session)
       .filter(Boolean)
       .join(" · ") || "PiFi"
   );
+}
+
+export const GROUP_LABEL = (g: AttentionDisplayGroup) =>
+  g === "plans" ? "Plans to review" : ATTENTION_STATUS[g].label;
+
+/** The route of the session an item is about, at its interaction when it names one. */
+export function sessionHrefOf(item: AttentionItem): string | null {
+  return item.sessionId
+    ? item.interactionId
+      ? `/code/${encodeURIComponent(item.sessionId)}?interaction=${encodeURIComponent(item.interactionId)}`
+      : `/code/${encodeURIComponent(item.sessionId)}`
+    : null;
+}
+
+/** Dismisses an item from the badge: the item stays, flagged as acknowledged. */
+export async function acknowledgeItem(item: AttentionItem): Promise<void> {
+  const res = await apiPost<AttentionItem>(
+    `/api/attention/${encodeURIComponent(item.id)}/acknowledge`,
+  );
+  const next =
+    res && typeof res === "object" && "id" in res
+      ? res
+      : { ...item, acknowledgedAt: new Date().toISOString() };
+  useSyncStore.setState((s) =>
+    s.attention[item.id] ? { attention: { ...s.attention, [item.id]: next } } : {},
+  );
+}
+
+/** "1 needs you", "3 need you". */
+const needsYou = (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`;
+
+/** What a row of the queue says, as plain strings: drawn by the page and handed to the app. */
+export interface AttentionRowView {
+  title: string;
+  meta: string;
+  /** How long ago the row began, "2m ago". */
+  time: string;
+  status: StatusInfo;
+  /** Where its session is, for the swipe that opens it. */
+  sessionPath: string | null;
+  /** It is not yet dismissed from the badge. */
+  canDismiss: boolean;
+  /** Clearing it is allowed: no interaction is still pending on it. */
+  canClear: boolean;
+}
+
+/** Where `describeAttentionRow` finds what a row refers to. */
+export interface AttentionLook {
+  project(id: string | null): Project | undefined;
+  task(id: string | null): Task | undefined;
+  session(id: string | null): Session | undefined;
+  interaction(id: string | null): Interaction | undefined;
+  /** The automation's assessed plan an item stands for, with its glyph. */
+  assessment?(itemId: string): { context: AssessmentContext; status: StatusInfo } | undefined;
+}
+
+/** The strings of one row of the queue: an item or a coordinated batch. */
+export function describeAttentionRow(
+  row: ListedRow<FamilyAttentionItem>,
+  look: AttentionLook,
+): AttentionRowView {
+  if (row.kind === "batch") {
+    const lead = row.children[0];
+    const created = !lead
+      ? row.batch.updatedAt
+      : lead.kind === "item"
+        ? lead.item.createdAt
+        : lead.decision.createdAt;
+    const status =
+      !lead || lead.kind === "decision"
+        ? ATTENTION_STATUS.needs_input
+        : (look.assessment?.(lead.item.id)?.status ?? ATTENTION_STATUS[lead.item.reason]);
+    return {
+      title: batchTitle(row.batch),
+      meta: [
+        needsYou(row.children.length),
+        row.batch.queuedCount > 0 ? `${row.batch.queuedCount} queued` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      time: formatRelative(created),
+      status,
+      sessionPath: null,
+      canDismiss: false,
+      canClear: false,
+    };
+  }
+  const item = row.item;
+  const project = look.project(item.projectId);
+  const task = look.task(item.taskId);
+  const session = look.session(item.sessionId);
+  const interaction = look.interaction(item.interactionId);
+  const assessment = look.assessment?.(item.id);
+  const planned = assessment?.context.item;
+  const title = planned
+    ? `${planned.subject.kind === "issue" ? `#${planned.subject.number} ` : ""}${
+        planned.coordination?.phase === "grouped" ? planned.coordination.title : planned.title
+      }`
+    : interaction?.title?.trim() || task?.title || session?.title || item.summary;
+  const meta = [
+    assessment
+      ? [project?.name, ASSESSMENT_LABEL[assessment.context.kind]].filter(Boolean).join(" · ")
+      : attentionMeta(project, task, session),
+    item.acknowledgedAt ? `Dismissed ${formatRelative(item.acknowledgedAt)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return {
+    title,
+    meta,
+    time: formatRelative(item.createdAt),
+    status: assessment?.status ?? ATTENTION_STATUS[item.reason],
+    sessionPath: sessionHrefOf(item),
+    canDismiss: !item.acknowledgedAt,
+    canClear: interaction?.state !== "pending",
+  };
 }

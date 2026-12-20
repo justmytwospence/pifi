@@ -240,7 +240,7 @@ export function WorkCard({
       data-testid="work-card"
       data-board-card-id={card.issue?.id ?? card.key}
       className={cn(
-        "group/card flex min-w-0 items-stretch gap-2 rounded-xl border border-border bg-surface px-3 py-2.5 shadow-xs transition-colors pointer-fine:hover:border-border-strong pointer-fine:hover:bg-surface-2",
+        "group/card flex min-w-0 items-stretch gap-2 rounded-xl phone:rounded-card phone:border-transparent border border-border bg-surface px-3 py-2.5 shadow-xs transition-colors pointer-fine:hover:border-border-strong pointer-fine:hover:bg-surface-2",
         phone && LONG_PRESS_CLASS,
         dragging && "opacity-40",
       )}
@@ -253,16 +253,16 @@ export function WorkCard({
             data-board-card-focus
             onClick={() => (inspectable && card.issue ? board.inspect(card.issue.id) : openWork())}
           >
-            <span className="line-clamp-2 text-sm leading-5 font-semibold break-words">
+            <span className="line-clamp-2 text-sm leading-5 font-semibold break-words phone:text-headline">
               {card.title}
             </span>
           </button>
         ) : (
-          <span className="line-clamp-2 text-sm leading-5 font-semibold break-words">
+          <span className="line-clamp-2 text-sm leading-5 font-semibold break-words phone:text-headline">
             {card.title}
           </span>
         )}
-        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted phone:text-subhead">
           {status && <StatusGlyph status={status} size="sm" />}
           {card.project && <ProjectAvatar name={card.project} />}
           <span className="min-w-0 flex-1 truncate">
@@ -343,7 +343,7 @@ export function WorkCard({
             disabled={board.pending}
             onClick={() => (startProblem ? toast.info(startProblem) : openWork())}
             className={cn(
-              "tap inline-flex size-8 items-center justify-center rounded-full transition-colors disabled:opacity-55",
+              "tap inline-flex size-control-sm items-center justify-center rounded-full transition-colors disabled:opacity-55",
               !phone &&
                 "pointer-fine:opacity-0 pointer-fine:group-focus-within/card:opacity-100 pointer-fine:group-hover/card:opacity-100",
               startProblem

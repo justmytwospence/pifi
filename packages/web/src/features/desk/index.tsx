@@ -8,6 +8,7 @@ import { EntityLinkContext } from "../../components/intent/entityLinks";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Sheet } from "../../components/ui/Overlay";
+import { Screen } from "../../components/ui/Screen";
 import { Spinner } from "../../components/ui/Spinner";
 import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip";
 import { EmptyState } from "../../components/ui/states";
@@ -368,6 +369,7 @@ export default function DeskView() {
   const [starting, setStarting] = useState(false);
   const sessionId = state?.sessionId ?? null;
   useViewingSession(sessionId);
+  const session = useSyncStore((s) => (sessionId ? s.sessions[sessionId] : undefined));
 
   const restart = async () => {
     setStarting(true);
@@ -401,16 +403,22 @@ export default function DeskView() {
     );
   }
   const side = <DeskSide state={state} sessionId={sessionId} activity={activity} />;
-  const header = (session: Session | undefined) => (
-    <DeskHeader
-      session={session}
-      unavailable={state.unavailableReason}
-      mobile={mobile}
-      starting={starting}
-      onRestart={() => void restart()}
-      onDetails={() => setDetailsOpen(true)}
-    />
-  );
+  // A phone's header is the screen's own; `<></>` and not null, which would bring the
+  // conversation's header back.
+  const header = (session: Session | undefined) =>
+    mobile ? (
+      // biome-ignore lint/complexity/noUselessFragments: not null, which brings the conversation's header back
+      <></>
+    ) : (
+      <DeskHeader
+        session={session}
+        unavailable={state.unavailableReason}
+        mobile={mobile}
+        starting={starting}
+        onRestart={() => void restart()}
+        onDetails={() => setDetailsOpen(true)}
+      />
+    );
   const body = sessionId ? (
     <DeskConversation sessionId={sessionId} mobile={mobile} header={header} />
   ) : (
@@ -428,30 +436,68 @@ export default function DeskView() {
       }
     />
   );
-  return (
-    <EntityLinkContext.Provider value={renderEntityLink}>
-      {/* On a phone the bottom bar floats over the page: keep the composer above it. */}
-      <div
-        className="absolute inset-x-0 top-0 flex min-w-0 flex-col"
-        style={{ bottom: mobile ? "var(--shell-bottom, 0px)" : 0 }}
-      >
-        <div className="flex min-h-0 flex-1">
-          <div className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col")}>
-            {!sessionId && header(undefined)}
-            <div className="relative min-h-0 flex-1">{body}</div>
-          </div>
-          {!mobile && (
-            <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-border bg-surface">
-              {side}
-            </aside>
-          )}
+  const page = (
+    <>
+      <div className="flex min-h-0 flex-1">
+        <div className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col")}>
+          {!sessionId && header(undefined)}
+          <div className="relative min-h-0 flex-1">{body}</div>
         </div>
-        {mobile && (
-          <Sheet open={detailsOpen} onClose={() => setDetailsOpen(false)} title={ASK_LABEL} flush>
+        {!mobile && (
+          <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-border bg-surface">
             {side}
-          </Sheet>
+          </aside>
         )}
       </div>
+      {mobile && (
+        <Sheet open={detailsOpen} onClose={() => setDetailsOpen(false)} title={ASK_LABEL} flush>
+          {side}
+        </Sheet>
+      )}
+    </>
+  );
+  if (mobile) {
+    const status = session ? sessionRuntimeStatus(session) : null;
+    return (
+      <EntityLinkContext.Provider value={renderEntityLink}>
+        <Screen
+          scroll="content"
+          title={ASK_LABEL}
+          subtitle={
+            status ? (
+              <StatusChip kind="custom" status={status} size="sm" />
+            ) : (
+              state.unavailableReason
+            )
+          }
+          subtitleText={status ? status.label : (state.unavailableReason ?? undefined)}
+          actions={[
+            {
+              id: "new",
+              label: "New conversation",
+              icon: starting ? <Spinner className="size-5" /> : <SquarePen className="size-5" />,
+              symbol: "square.and.pencil",
+              disabled: starting,
+              onPress: () => void restart(),
+            },
+            {
+              id: "details",
+              label: "Details",
+              icon: <PanelRight className="size-5" />,
+              symbol: "sidebar.right",
+              onPress: () => setDetailsOpen(true),
+            },
+          ]}
+        >
+          {/* The bottom bar floats over the page: keep the composer above it. */}
+          <div className="flex h-full min-w-0 flex-col pb-[var(--shell-bottom,0px)]">{page}</div>
+        </Screen>
+      </EntityLinkContext.Provider>
+    );
+  }
+  return (
+    <EntityLinkContext.Provider value={renderEntityLink}>
+      <div className="absolute inset-x-0 top-0 bottom-0 flex min-w-0 flex-col">{page}</div>
     </EntityLinkContext.Provider>
   );
 }
