@@ -530,7 +530,7 @@ export function Transcript({
         <span
           data-testid="jump-count"
           aria-hidden
-          className="absolute -top-1.5 -right-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg tabular-nums"
+          className="absolute -top-1.5 -right-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-caption font-bold text-accent-fg tabular-nums"
         >
           {unseen > 99 ? "99+" : unseen}
         </span>

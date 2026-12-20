@@ -127,7 +127,7 @@ export function ActionSheet({
                         aria-describedby={item.description ? `${id}-${item.id}-desc` : undefined}
                         disabled={item.disabled}
                         className={cn(
-                          "flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left text-[15px] leading-5 outline-none",
+                          "flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left text-callout leading-5 outline-none",
                           "active:bg-surface-3 focus-visible:bg-surface-3 disabled:opacity-45",
                           i > 0 && "border-t border-border",
                           item.danger ? "text-danger" : "text-text",
@@ -175,7 +175,7 @@ export function ActionSheet({
         <button
           type="button"
           onClick={onClose}
-          className="h-13 w-full shrink-0 rounded-2xl bg-surface text-[15px] font-semibold text-accent shadow-pop active:bg-surface-2"
+          className="h-13 w-full shrink-0 rounded-2xl bg-surface text-callout font-semibold text-accent shadow-pop active:bg-surface-2"
         >
           Cancel
         </button>

@@ -1,5 +1,6 @@
 import { type FormFactor, PUSH_FEATURE } from "@pifi/protocol";
 import { writeBadgeRev } from "./badgeRev";
+import { shell } from "./native/native";
 import { type FamilyMember, NOTIFICATION_BADGE, NOTIFICATION_ICON, pruneFamily } from "./swPush";
 import { api, apiGet, apiPost } from "./sync/api";
 
@@ -20,6 +21,7 @@ export function pushSupported(): boolean {
 export function isStandalone(): boolean {
   if (typeof window === "undefined") return false;
   return (
+    shell() === "native" ||
     window.matchMedia?.("(display-mode: standalone)").matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   );

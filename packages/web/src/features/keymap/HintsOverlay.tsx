@@ -125,7 +125,7 @@ export function HintsOverlay() {
             key={h.label}
             data-hint={h.label}
             style={{ left: Math.max(0, h.rect.left), top: Math.max(0, h.rect.top) }}
-            className="absolute rounded bg-warning px-1 font-mono text-[11px] leading-4 font-bold text-black shadow"
+            className="absolute rounded bg-warning px-1 font-mono text-caption leading-4 font-bold text-black shadow"
           >
             {typed && <span className="opacity-40">{typed}</span>}
             {h.label.slice(typed.length)}

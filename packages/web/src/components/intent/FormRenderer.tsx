@@ -401,7 +401,7 @@ function OptionCard({
       {keycap !== undefined && (
         <kbd
           aria-hidden
-          className="mt-0.5 hidden h-5 min-w-5 shrink-0 items-center justify-center rounded border border-border-strong px-1 font-mono text-[11px] text-muted pointer-fine:inline-flex"
+          className="mt-0.5 hidden h-5 min-w-5 shrink-0 items-center justify-center rounded border border-border-strong px-1 font-mono text-caption text-muted pointer-fine:inline-flex"
         >
           {keycap}
         </kbd>

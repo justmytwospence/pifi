@@ -1062,7 +1062,7 @@ function AttentionListRow({
       />
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm">
+          <span className="min-w-0 flex-1 truncate text-callout leading-5 font-semibold pointer-fine:text-sm">
             {title}
           </span>
           {item.decisions.length > 0 && (

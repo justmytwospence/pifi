@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { dismissResult, lockAxis, rubberBand, velocity } from "./gestures";
+import { motion } from "./motion";
 
 const FORM = "input, textarea, select, [contenteditable], [data-no-sheet-drag]";
 
@@ -28,7 +29,7 @@ export function useDragDismiss(
       samples: { t: number; v: number }[];
     } | null = null;
     const settle = (to: string, ms: number, done?: () => void) => {
-      el.style.transition = `transform ${ms}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
+      el.style.transition = `transform ${ms}ms ${motion().ease}`;
       el.style.transform = to;
       window.setTimeout(() => {
         if (!done) {

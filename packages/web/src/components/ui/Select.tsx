@@ -48,7 +48,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
     return (
       <span
         className={cn(
-          "relative inline-flex h-8 max-w-64 min-w-0 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-[13px] text-text hover:border-border-strong has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-[var(--pifi-focus)] has-[select:disabled]:opacity-55",
+          "relative inline-flex h-8 max-w-64 min-w-0 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-subhead text-text hover:border-border-strong has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-[var(--pifi-focus)] has-[select:disabled]:opacity-55",
           className,
         )}
       >

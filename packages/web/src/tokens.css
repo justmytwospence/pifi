@@ -1,0 +1,540 @@
+/*
+ * Design tokens by width (docs/platforms.md). Wide layouts (>= 768 px) keep the values the app has
+ * always had; phones get the PiFi phone look: larger type, capsule controls, inset-grouped lists,
+ * glass bars. Components use the utilities below (text-headline, rounded-card, h-control, px-screen)
+ * or the kit classes; they never test the platform.
+ */
+@custom-variant phone (@media (width < 48rem));
+@custom-variant native (&:where([data-shell="native"], [data-shell="native"] *));
+
+:root {
+  --pifi-large-title-size: 1.375rem;
+  --pifi-large-title-leading: 1.75rem;
+  --pifi-large-title-weight: 700;
+  --pifi-title-size: 1rem;
+  --pifi-title-leading: 1.5rem;
+  --pifi-title-weight: 600;
+  --pifi-headline-size: 0.9375rem;
+  --pifi-headline-leading: 1.25rem;
+  --pifi-headline-weight: 600;
+  --pifi-body-size: 0.875rem;
+  --pifi-body-leading: 1.25rem;
+  --pifi-callout-size: 0.875rem;
+  --pifi-callout-leading: 1.25rem;
+  --pifi-subhead-size: 0.8125rem;
+  --pifi-subhead-leading: 1.125rem;
+  --pifi-footnote-size: 0.75rem;
+  --pifi-footnote-leading: 1rem;
+  --pifi-caption-size: 0.6875rem;
+  --pifi-caption-leading: 0.875rem;
+  --pifi-radius-control: 0.375rem;
+  --pifi-radius-field: 0.375rem;
+  --pifi-radius-row: 0.5rem;
+  --pifi-radius-card: 0.5rem;
+  --pifi-radius-menu: 0.5rem;
+  --pifi-radius-sheet: 0.75rem;
+  --pifi-control-sm: 2rem;
+  --pifi-control: 2.25rem;
+  --pifi-control-lg: 2.5rem;
+  --pifi-nav-height: 3rem;
+  --pifi-screen-margin: 1rem;
+  --pifi-title-margin: 1rem;
+  --pifi-ease-spatial: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pifi-ease-effects: ease-out;
+  --pifi-dur-push: 180ms;
+  --pifi-dur-sheet: 220ms;
+  --pifi-dur-fast: 160ms;
+  --pifi-glass: var(--pifi-surface);
+  --pifi-glass-edge: var(--pifi-border);
+}
+
+/* A phone on its side is wider than the phone breakpoint but keeps the phone's 17 px inline title. */
+:root[data-short] {
+  --pifi-title-size: 1.0625rem;
+  --pifi-title-leading: 1.375rem;
+  --pifi-title-weight: 600;
+}
+
+@media (width < 48rem) {
+  :root {
+    --pifi-large-title-size: 2.125rem;
+    --pifi-large-title-leading: 2.5625rem;
+    --pifi-large-title-weight: 700;
+    --pifi-title-size: 1.0625rem;
+    --pifi-title-leading: 1.375rem;
+    --pifi-title-weight: 600;
+    --pifi-headline-size: 1.0625rem;
+    --pifi-headline-leading: 1.375rem;
+    --pifi-headline-weight: 600;
+    --pifi-body-size: 1.0625rem;
+    --pifi-body-leading: 1.375rem;
+    --pifi-callout-size: 1rem;
+    --pifi-callout-leading: 1.3125rem;
+    --pifi-subhead-size: 0.9375rem;
+    --pifi-subhead-leading: 1.25rem;
+    --pifi-footnote-size: 0.8125rem;
+    --pifi-footnote-leading: 1.125rem;
+    --pifi-caption-size: 0.6875rem;
+    --pifi-caption-leading: 0.8125rem;
+    --pifi-radius-control: 999px;
+    --pifi-radius-field: 0.75rem;
+    --pifi-radius-row: 0.875rem;
+    --pifi-radius-card: 1.375rem;
+    --pifi-radius-menu: 0.875rem;
+    --pifi-radius-sheet: 2.25rem;
+    --pifi-control-sm: 2.125rem;
+    --pifi-control: 2.75rem;
+    --pifi-control-lg: 3.125rem;
+    --pifi-nav-height: 2.75rem;
+    --pifi-screen-margin: 1rem;
+    --pifi-title-margin: 1.25rem;
+    --pifi-ease-spatial: cubic-bezier(0.32, 0.72, 0, 1);
+    --pifi-ease-effects: ease-out;
+    --pifi-dur-push: 460ms;
+    --pifi-dur-sheet: 420ms;
+    --pifi-dur-fast: 180ms;
+    --pifi-glass: color-mix(in srgb, var(--pifi-surface-2) 72%, transparent);
+    --pifi-glass-edge: color-mix(in srgb, var(--pifi-text) 12%, transparent);
+
+    /* The legacy ramp scales with the phone, so existing text-* and rounded-* follow. */
+    --text-xs: 0.8125rem;
+    --text-xs--line-height: calc(18 / 13);
+    --text-sm: 0.9375rem;
+    --text-sm--line-height: calc(20 / 15);
+    --text-base: 1.0625rem;
+    --text-base--line-height: calc(22 / 17);
+    --text-lg: 1.25rem;
+    --text-lg--line-height: calc(25 / 20);
+    --text-xl: 1.375rem;
+    --text-xl--line-height: calc(28 / 22);
+    --text-2xl: 1.75rem;
+    --text-2xl--line-height: calc(34 / 28);
+    --radius-md: 0.625rem;
+    --radius-lg: 0.875rem;
+    --radius-xl: 1.25rem;
+    --radius-2xl: 1.625rem;
+  }
+}
+
+@theme inline {
+  --text-large-title: var(--pifi-large-title-size);
+  --text-large-title--line-height: var(--pifi-large-title-leading);
+  --text-large-title--font-weight: var(--pifi-large-title-weight);
+  --text-title: var(--pifi-title-size);
+  --text-title--line-height: var(--pifi-title-leading);
+  --text-title--font-weight: var(--pifi-title-weight);
+  --text-headline: var(--pifi-headline-size);
+  --text-headline--line-height: var(--pifi-headline-leading);
+  --text-headline--font-weight: var(--pifi-headline-weight);
+  --text-body: var(--pifi-body-size);
+  --text-body--line-height: var(--pifi-body-leading);
+  --text-callout: var(--pifi-callout-size);
+  --text-callout--line-height: var(--pifi-callout-leading);
+  --text-subhead: var(--pifi-subhead-size);
+  --text-subhead--line-height: var(--pifi-subhead-leading);
+  --text-footnote: var(--pifi-footnote-size);
+  --text-footnote--line-height: var(--pifi-footnote-leading);
+  --text-caption: var(--pifi-caption-size);
+  --text-caption--line-height: var(--pifi-caption-leading);
+  --radius-control: var(--pifi-radius-control);
+  --radius-field: var(--pifi-radius-field);
+  --radius-row: var(--pifi-radius-row);
+  --radius-card: var(--pifi-radius-card);
+  --radius-menu: var(--pifi-radius-menu);
+  --radius-sheet: var(--pifi-radius-sheet);
+  --spacing-control-sm: var(--pifi-control-sm);
+  --spacing-control: var(--pifi-control);
+  --spacing-control-lg: var(--pifi-control-lg);
+  --spacing-screen: var(--pifi-screen-margin);
+  --spacing-title: var(--pifi-title-margin);
+  --spacing-nav: var(--pifi-nav-height);
+}
+
+/* A switch, at every width: compact with a mouse, iOS-sized on a phone. */
+@layer components {
+  .pifi-switch {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    width: 2.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background: var(--pifi-border-strong);
+    transition: background-color 160ms ease-out;
+  }
+  .pifi-switch::after {
+    content: "";
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+    transition: transform 160ms var(--pifi-ease-spatial);
+  }
+  .pifi-switch[data-on] {
+    background: var(--pifi-accent);
+  }
+  .pifi-switch[data-on]::after {
+    transform: translateX(1rem);
+  }
+}
+
+/* The phone kit, from the design mockup. */
+@media (width < 48rem) {
+  @layer components {
+    .pifi-switch {
+      width: 3.1875rem;
+      height: 1.9375rem;
+    }
+    .pifi-switch::after {
+      top: 0.125rem;
+      left: 0.125rem;
+      width: 1.6875rem;
+      height: 1.6875rem;
+      box-shadow: 0 2px 4px rgb(0 0 0 / 0.25);
+    }
+    .pifi-switch[data-on]::after {
+      transform: translateX(1.25rem);
+    }
+
+    .pifi-glass {
+      background: var(--pifi-glass);
+      -webkit-backdrop-filter: blur(24px) saturate(1.7);
+      backdrop-filter: blur(24px) saturate(1.7);
+      box-shadow:
+        inset 0 0 0 0.5px var(--pifi-glass-edge),
+        0 4px 16px rgb(0 0 0 / 0.16);
+    }
+
+    /* Nav bar */
+    .pifi-nav {
+      flex: none;
+      padding-top: var(--pifi-nav-inset, var(--safe-top));
+      background: linear-gradient(to bottom, var(--pifi-bg) 70%, transparent);
+      position: relative;
+      z-index: 20;
+    }
+    .pifi-nav-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 0.5rem;
+      height: var(--pifi-nav-height);
+      padding: 0 var(--pifi-screen-margin);
+      margin-top: 0.25rem;
+    }
+    .pifi-nav-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 999px;
+      color: var(--pifi-text);
+      flex: none;
+    }
+    .pifi-nav-group {
+      display: inline-flex;
+      border-radius: 999px;
+      flex: none;
+    }
+    .pifi-nav-group .pifi-nav-btn {
+      background: none;
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      width: 2.625rem;
+    }
+    .pifi-large-title {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+      padding: 0.125rem var(--pifi-title-margin) 0.5rem;
+      font-size: var(--pifi-large-title-size);
+      line-height: var(--pifi-large-title-leading);
+      font-weight: var(--pifi-large-title-weight);
+      letter-spacing: -0.01em;
+    }
+
+    /* Tab bar */
+    .pifi-tabbar-wrap {
+      position: absolute;
+      left: 1rem;
+      right: 1rem;
+      bottom: max(calc(var(--safe-bottom) - 12px), 10px);
+      height: 3.875rem;
+      display: flex;
+      gap: 0.625rem;
+      z-index: 40;
+    }
+    .pifi-tabbar {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      padding: 0.25rem;
+      border-radius: 999px;
+    }
+    .pifi-tab {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.1875rem;
+      border-radius: 999px;
+      font-size: 0.625rem;
+      line-height: 0.75rem;
+      font-weight: 500;
+      color: var(--pifi-text);
+      transition: color 160ms ease-out;
+    }
+    .pifi-tab[aria-current="page"],
+    .pifi-tab[data-lit="1"] {
+      color: var(--pifi-accent);
+    }
+    .pifi-tab[data-lit="0"] {
+      color: var(--pifi-text);
+    }
+    .pifi-tab-badge {
+      position: absolute;
+      top: 0.25rem;
+      left: 50%;
+      margin-left: 0.3125rem;
+    }
+    .pifi-fab {
+      width: 3.875rem;
+      height: 3.875rem;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      background: var(--pifi-accent);
+      color: var(--pifi-accent-fg);
+      box-shadow:
+        0 6px 18px rgb(0 0 0 / 0.3),
+        inset 0 0 0 0.5px rgb(255 255 255 / 0.35);
+    }
+    .pifi-fab:disabled {
+      opacity: 0.55;
+    }
+
+    /* Chips and segmented capsule */
+    .pifi-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      height: 2.125rem;
+      padding: 0 0.875rem;
+      border-radius: 999px;
+      background: var(--pifi-surface-2);
+      color: var(--pifi-muted);
+      font-size: var(--pifi-subhead-size);
+      font-weight: 500;
+      white-space: nowrap;
+      flex: none;
+    }
+    .pifi-chip[data-on] {
+      background: var(--pifi-text);
+      color: var(--pifi-bg);
+    }
+    .pifi-seg {
+      position: relative;
+      display: flex;
+      padding: 3px;
+      border-radius: 18px;
+      background: var(--pifi-surface-2);
+    }
+    .pifi-seg-item {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      min-width: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.25rem;
+      height: 1.875rem;
+      padding: 0 0.5rem;
+      border-radius: 15px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      white-space: nowrap;
+      color: var(--pifi-text);
+    }
+    .pifi-seg-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 0;
+      border-radius: 15px;
+      background: var(--pifi-surface-3);
+      box-shadow:
+        0 1px 3px rgb(0 0 0 / 0.25),
+        inset 0 0 0 0.5px var(--pifi-glass-edge);
+    }
+    [data-scheme="light"] .pifi-seg-thumb {
+      background: var(--pifi-surface);
+    }
+
+    /* Plain lists */
+    .pifi-section {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.875rem var(--pifi-title-margin) 0.375rem;
+      font-size: var(--pifi-subhead-size);
+      line-height: var(--pifi-subhead-leading);
+      font-weight: 600;
+      color: var(--pifi-muted);
+    }
+    .pifi-section[data-tone="warning"] {
+      color: var(--pifi-warning);
+    }
+    .pifi-section[data-tone="success"] {
+      color: var(--pifi-success);
+    }
+    .pifi-section[data-tone="info"] {
+      color: var(--pifi-info);
+    }
+    .pifi-section[data-tone="danger"] {
+      color: var(--pifi-danger);
+    }
+    .pifi-item {
+      position: relative;
+      display: flex;
+      gap: 0.75rem;
+      padding: 0.6875rem var(--pifi-title-margin);
+    }
+    .pifi-item-sep + .pifi-item-sep::before,
+    .pifi-item + .pifi-item::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: calc(var(--pifi-title-margin) + 2.125rem);
+      border-top: 0.5px solid var(--pifi-border-strong);
+    }
+
+    /* Inset grouped lists */
+    .pifi-group-title {
+      padding: 1.125rem calc(var(--pifi-screen-margin) + 1rem) 0.4375rem;
+      font-size: var(--pifi-footnote-size);
+      line-height: var(--pifi-footnote-leading);
+      color: var(--pifi-muted);
+    }
+    .pifi-group {
+      margin: 0 var(--pifi-screen-margin);
+      border-radius: var(--pifi-radius-card);
+      background: var(--pifi-surface);
+      overflow: hidden;
+    }
+    .pifi-cell {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      min-height: 3.25rem;
+      padding: 0.5rem 1rem;
+      font-size: var(--pifi-body-size);
+      line-height: var(--pifi-body-leading);
+    }
+    .pifi-cell + .pifi-cell::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 1rem;
+      border-top: 0.5px solid var(--pifi-border-strong);
+    }
+    .pifi-cell:has(.pifi-cell-tile) + .pifi-cell:has(.pifi-cell-tile)::before {
+      left: 3.625rem;
+    }
+    .pifi-cell-tile {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.875rem;
+      height: 1.875rem;
+      border-radius: 0.5rem;
+      background: var(--pifi-surface-3);
+      flex: none;
+    }
+
+    /* Transcript, dock, composer, sheet */
+    .pifi-bubble {
+      align-self: flex-end;
+      width: fit-content;
+      max-width: 88%;
+      margin-left: auto;
+      padding: 0.625rem 0.875rem;
+      border: 0;
+      border-radius: 1.25rem;
+      background: var(--pifi-surface-2);
+    }
+    .pifi-dock {
+      border: 0;
+      border-radius: 1.75rem;
+      background: var(--pifi-surface);
+      box-shadow:
+        var(--pifi-shadow),
+        inset 0 0 0 0.5px var(--pifi-border-strong);
+    }
+    .pifi-grab {
+      width: 2.25rem;
+      height: 0.3125rem;
+      border-radius: 3px;
+      background: var(--pifi-border-strong);
+      margin: 0.4375rem auto 0.125rem;
+      flex: none;
+    }
+    .pifi-option {
+      border: 0;
+      border-radius: var(--pifi-radius-row);
+      background: var(--pifi-surface-2);
+    }
+    .pifi-option[data-checked] {
+      background: var(--pifi-accent-soft);
+      box-shadow: inset 0 0 0 1.5px var(--pifi-accent);
+    }
+    .pifi-composer {
+      border: 0;
+      border-radius: 1.625rem;
+      background: var(--pifi-glass);
+      -webkit-backdrop-filter: blur(24px) saturate(1.7);
+      backdrop-filter: blur(24px) saturate(1.7);
+      box-shadow:
+        inset 0 0 0 0.5px var(--pifi-glass-edge),
+        0 4px 16px rgb(0 0 0 / 0.16);
+    }
+    .pifi-sheet {
+      border: 0;
+      border-radius: var(--pifi-radius-sheet);
+      background: var(--pifi-bg);
+      box-shadow:
+        var(--pifi-shadow),
+        inset 0 0 0 0.5px var(--pifi-border-strong);
+    }
+  }
+}
+
+@media (width < 48rem) and (prefers-reduced-transparency: reduce) {
+  .pifi-glass,
+  .pifi-composer {
+    background: var(--pifi-surface-2);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* A banner above the phone shell takes the status bar's inset itself. */
+.pifi-phone-shell:has(> [data-shell-banners]:not(:empty)) {
+  --pifi-nav-inset: 0px;
+}

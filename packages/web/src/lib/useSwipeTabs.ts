@@ -8,6 +8,7 @@ import {
 } from "react";
 import { EDGE, lockAxis, pageResult, rubberBand, velocity } from "./gestures";
 import { haptic } from "./haptics";
+import { motion as motionTokens } from "./motion";
 import { createSwipeProgress, type SwipeProgress } from "./swipeProgress";
 
 /** Drags that start here belong to the element (fields, swipeable rows, opt-outs). */
@@ -42,8 +43,7 @@ export interface SwipeTabs {
 }
 
 /** How a pager glides between panes, or back to rest: quick off the finger, soft landing. */
-const GLIDE_EASING = "cubic-bezier(0.2, 0.85, 0.3, 1)";
-const GLIDE_MS = 260;
+const GLIDE_MS = () => Math.min(motionTokens().push, 320);
 
 const shift = (dx: number) => `translate3d(${dx}px, 0, 0)`;
 
@@ -125,8 +125,8 @@ export function useSwipeTabs(
     el.style.transform = shift(0);
     if (typeof el.animate !== "function") return rest();
     const a = el.animate([{ transform: shift(dx) }, { transform: shift(0) }], {
-      duration: GLIDE_MS,
-      easing: GLIDE_EASING,
+      duration: GLIDE_MS(),
+      easing: motionTokens().ease,
     });
     glide.current = a;
     a.onfinish = () => {
@@ -178,7 +178,7 @@ export function useSwipeTabs(
         { transform: `translateX(${dir * 40}px)`, opacity: 0.3 },
         { transform: "none", opacity: 1 },
       ],
-      { duration: 220, easing: "cubic-bezier(0.2, 0.9, 0.25, 1)" },
+      { duration: 220, easing: motionTokens().ease },
     );
   }, [value]);
 
@@ -186,7 +186,7 @@ export function useSwipeTabs(
     if (pager) return place(offset.current, "glide");
     const el = innerRef.current;
     if (!el) return;
-    el.style.transition = "transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1)";
+    el.style.transition = `transform 220ms ${motionTokens().ease}`;
     el.style.transform = "";
   };
 
@@ -206,7 +206,7 @@ export function useSwipeTabs(
       const el = innerRef.current;
       haptic();
       if (el) {
-        el.style.transition = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+        el.style.transition = `transform 180ms ${motionTokens().ease}`;
         el.style.transform = pager ? shift(width) : `translateX(${width}px)`;
       }
       window.setTimeout(() => {

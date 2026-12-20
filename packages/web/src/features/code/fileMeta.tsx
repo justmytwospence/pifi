@@ -63,7 +63,7 @@ export function StatusBadge({ status }: { status: ChangeStatus | undefined }) {
   return (
     <span
       title={STATUS_LABEL[status]}
-      className={cn("shrink-0 font-mono text-[11px] font-semibold", b.tone)}
+      className={cn("shrink-0 font-mono text-caption font-semibold", b.tone)}
     >
       {b.letter}
     </span>

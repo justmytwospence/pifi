@@ -362,7 +362,7 @@ function EffortSlider({
           className="peer absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none bg-transparent opacity-0 [&::-moz-range-thumb]:size-4 [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none"
         />
       </div>
-      <div className="relative h-4 text-[11px] text-muted">
+      <div className="relative h-4 text-caption text-muted">
         {levels.map((l, i) => (
           <span
             key={l}

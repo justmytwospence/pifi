@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
 /* A phone on its side: the rail-and-panes layout with little height (<html data-short>, set by
    installShortViewport). */
@@ -484,10 +485,10 @@ html[data-density="comfortable"] {
     background-color: var(--pifi-surface-2);
   }
   .pifi-sheet-in {
-    animation: pifi-sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation: pifi-sheet-in var(--pifi-dur-sheet) var(--pifi-ease-spatial);
   }
   .pifi-drawer-in {
-    animation: pifi-drawer-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation: pifi-drawer-in var(--pifi-dur-sheet) var(--pifi-ease-spatial);
   }
   .pifi-pop-in {
     animation: pifi-pop-in 160ms ease-out;
@@ -496,10 +497,10 @@ html[data-density="comfortable"] {
     animation: pifi-fade-in 200ms ease-out;
   }
   .pifi-slide-from-right {
-    animation: pifi-slide-from-right 180ms ease-out;
+    animation: pifi-slide-from-right var(--pifi-dur-fast) ease-out;
   }
   .pifi-slide-from-left {
-    animation: pifi-slide-from-left 180ms ease-out;
+    animation: pifi-slide-from-left var(--pifi-dur-fast) ease-out;
   }
   /* Panes side by side in a track that useSwipeTabs (pager mode) slides: each is one full
      width, and only the current one shows at rest (while the track moves, all do). */

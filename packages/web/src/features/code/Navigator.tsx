@@ -1179,7 +1179,7 @@ function SessionRowContent({
           )}
           <span
             data-testid="session-title"
-            className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold pointer-fine:text-sm"
+            className="min-w-0 flex-1 truncate text-callout leading-5 font-semibold pointer-fine:text-sm"
             title={sessionNameTooltip(name, session.title)}
           >
             {name.primary}
@@ -1383,7 +1383,7 @@ function SessionRow({
         <span
           aria-hidden
           data-testid="row-key-badge"
-          className="pointer-events-none absolute top-[9px] left-0.5 z-10 rounded pointer-fine:top-1.5 bg-accent px-1 text-[10px] leading-4 font-semibold text-accent-fg"
+          className="pointer-events-none absolute top-[9px] left-0.5 z-10 rounded pointer-fine:top-1.5 bg-accent px-1 text-caption leading-4 font-semibold text-accent-fg"
         >
           {keyBadge}
         </span>

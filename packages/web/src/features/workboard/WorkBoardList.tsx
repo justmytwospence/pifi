@@ -90,7 +90,7 @@ export function WorkBoardList({ board, phone }: { board: WorkBoard; phone?: bool
           aria-hidden
           className={cn(
             ROW,
-            "sticky top-0 z-10 h-8 border-b border-border bg-bg text-[11.5px] font-semibold text-subtle",
+            "sticky top-0 z-10 h-8 border-b border-border bg-bg text-caption font-semibold text-subtle",
           )}
         >
           <span />

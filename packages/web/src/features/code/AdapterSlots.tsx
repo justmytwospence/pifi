@@ -301,7 +301,7 @@ function QuickActionButton({
       disabled={disabled}
       onClick={() => void run()}
       className={cn(
-        "inline-flex h-6 shrink-0 items-center rounded-full px-2 text-[11px] font-medium transition-colors disabled:opacity-50",
+        "inline-flex h-6 shrink-0 items-center rounded-full px-2 text-caption font-medium transition-colors disabled:opacity-50",
         action.tone === "danger"
           ? "text-danger hover:bg-danger-soft"
           : action.tone === "primary"

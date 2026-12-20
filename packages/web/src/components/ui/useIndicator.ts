@@ -1,7 +1,8 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { motion } from "../../lib/motion";
 import type { SwipeProgress } from "../../lib/swipeProgress";
 
-const EASE = "cubic-bezier(0.2, 0.9, 0.25, 1)";
+const EASE = () => motion().ease;
 
 /**
  * A selection indicator (a tab underline, a segmented control's thumb) that slides between the
@@ -24,7 +25,7 @@ export function useIndicator(
   const place = (x: number, w: number, animate: boolean) => {
     const el = indicator.current;
     if (!el) return;
-    el.style.transition = animate ? `transform 260ms ${EASE}, width 260ms ${EASE}` : "none";
+    el.style.transition = animate ? `transform 260ms ${EASE()}, width 260ms ${EASE()}` : "none";
     el.style.transform = `translateX(${x}px)`;
     el.style.width = `${w}px`;
     el.style.opacity = w > 0 ? "1" : "0";

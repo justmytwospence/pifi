@@ -246,7 +246,7 @@ function PromptItem({
       >
         <span
           className={cn(
-            "mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium tabular-nums",
+            "mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-caption font-medium tabular-nums",
             current ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted",
           )}
         >
@@ -381,7 +381,7 @@ function GraphItem({
             {n.text || <span className="text-muted italic">(empty)</span>}
           </span>
         ) : (
-          <span className="line-clamp-1 text-[13px] leading-5 break-words text-muted">
+          <span className="line-clamp-1 text-subhead leading-5 break-words text-muted">
             {n.text ? n.text : <span className="italic">Worked</span>}
           </span>
         )}

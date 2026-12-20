@@ -3,6 +3,7 @@ import { useId, useRef, useState } from "react";
 import { Button } from "../components/ui/Button";
 import { cn } from "../lib/cn";
 import { haptic } from "../lib/haptics";
+import { motion } from "../lib/motion";
 import { usePrefs } from "../prefs";
 import {
   DEFAULT_NAV_BAR,
@@ -145,8 +146,7 @@ export function NavigationEditor() {
           const dragging = drag?.from === i;
           const style = {
             transform: `translateY(${dragging ? drag.dy : shift(i)}px)`,
-            transition:
-              dragging || !drag ? "none" : "transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+            transition: dragging || !drag ? "none" : `transform 200ms ${motion().ease}`,
           };
           if (entry === "more") {
             return (
@@ -251,7 +251,7 @@ function BarPreview({ order, bar }: { order: NavId[]; bar: number }) {
         return (
           <span
             key={d.id}
-            className="flex min-w-0 flex-col items-center gap-0.5 text-[11px] text-muted"
+            className="flex min-w-0 flex-col items-center gap-0.5 text-caption text-muted"
           >
             <Icon className="size-4" />
             <span className="max-w-full truncate px-1">{d.label}</span>

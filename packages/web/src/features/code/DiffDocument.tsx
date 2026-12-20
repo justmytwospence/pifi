@@ -208,7 +208,7 @@ export function DiffDocument({
               entry ? CHANGE_BADGE[entry.status].tone : "text-muted",
             )}
           />
-          <h2 className="min-w-0 truncate text-[15px]" title={path}>
+          <h2 className="min-w-0 truncate text-callout" title={path}>
             {entry?.status === "renamed" && entry.oldPath ? (
               <span className="font-semibold">{`${entry.oldPath} → ${path}`}</span>
             ) : (

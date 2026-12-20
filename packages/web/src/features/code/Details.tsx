@@ -160,7 +160,7 @@ function RunRow({ run }: { run: Run }) {
 function Limits({ task, run }: { task: Task; run: Run | null }) {
   const c = run?.limits ?? task.policy.continuation;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl border border-border bg-surface p-3 text-[13px]">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-xl border border-border bg-surface p-3 text-subhead">
       <dt className="text-muted">Continuation</dt>
       <dd>{c.enabled ? "Enabled" : "Off: stops after one turn"}</dd>
       {c.enabled && (

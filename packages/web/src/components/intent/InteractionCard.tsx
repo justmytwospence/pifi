@@ -705,7 +705,7 @@ function DocumentInteraction({
           sticky && (flush ? "md:sticky md:top-0" : "max-md:static md:sticky md:-top-3"),
         )}
       >
-        <h3 className="min-w-0 flex-1 truncate text-[15px] leading-snug font-semibold md:text-sm">
+        <h3 className="min-w-0 flex-1 truncate text-callout leading-snug font-semibold md:text-sm">
           {title}
         </h3>
         {/* A plan shows here only while it waits, which the dock's own header says; while its

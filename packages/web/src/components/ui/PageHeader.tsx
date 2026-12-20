@@ -6,7 +6,7 @@ import { cn } from "../../lib/cn";
  * does at compact height) on a phone on its side.
  */
 export const TITLE =
-  "truncate text-[22px] leading-7 font-bold tracking-tight pointer-fine:text-base pointer-fine:leading-6 short:text-[17px] short:leading-6";
+  "truncate text-large-title leading-7 font-bold tracking-tight pointer-fine:text-base pointer-fine:leading-6 short:text-title short:leading-6";
 
 /**
  * One header pattern for every list page: a title row with its actions (or a search field that
@@ -37,7 +37,7 @@ export function PageHeader({
               type="button"
               data-testid={search.cancelTestId}
               onClick={search.onCancel}
-              className="tap shrink-0 px-2 text-[15px] font-medium text-accent"
+              className="tap shrink-0 px-2 text-callout font-medium text-accent"
             >
               Cancel
             </button>

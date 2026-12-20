@@ -13,6 +13,7 @@ import { AppRoutes } from "./app/routes";
 import { installTextAlign } from "./app/textAlign";
 import { installTheme } from "./app/theme";
 import { installShortViewport } from "./app/useBreakpoint";
+import { installViewport } from "./app/viewport";
 import { captureCatalogCallback } from "./features/settings/catalogCallback";
 import { closeResolvedNotifications } from "./push";
 
@@ -49,6 +50,7 @@ installDensity();
 installTextAlign();
 installShortViewport();
 installTheme();
+installViewport();
 installAppUpdates();
 installAppName();
 if (

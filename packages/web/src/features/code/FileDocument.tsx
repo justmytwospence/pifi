@@ -190,7 +190,7 @@ export function FileDocument({
       <header className="flex shrink-0 flex-col gap-1 border-b border-border px-4 py-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Icon aria-hidden className="size-4 shrink-0 text-muted" />
-          <h2 className="min-w-0 truncate text-[15px] font-semibold" title={path}>
+          <h2 className="min-w-0 truncate text-callout font-semibold" title={path}>
             {name}
           </h2>
           {status && (

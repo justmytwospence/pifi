@@ -31,7 +31,7 @@ export function StatusPill({
     <span
       className={cn(
         "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md font-semibold",
-        size === "md" ? "h-[22px] px-2 text-xs" : "h-[18px] px-1.5 text-[11px]",
+        size === "md" ? "h-[22px] px-2 text-xs" : "h-[18px] px-1.5 text-caption",
         PILL_CLASSES[status.tone],
         className,
       )}

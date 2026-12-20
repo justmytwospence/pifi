@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react";
  * height recorded while no text field was focused (per layout width, so rotation starts a new
  * baseline), falling back to the oriented screen height before one exists.
  */
-function isTextField(el: Element | null): boolean {
+export function isTextField(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLTextAreaElement) return true;
   if (el instanceof HTMLInputElement) {

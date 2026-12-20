@@ -161,7 +161,7 @@ function SpanRow({
                   onChange({ days: on ? days.filter((x) => x !== day) : [...days, day] })
                 }
                 className={cn(
-                  "tap inline-flex h-8 min-w-11 items-center justify-center rounded-full px-3 text-[13px] font-medium transition-colors disabled:opacity-55",
+                  "tap inline-flex h-8 min-w-11 items-center justify-center rounded-full px-3 text-subhead font-medium transition-colors disabled:opacity-55",
                   on ? "bg-text text-bg" : "bg-surface-2 text-muted hover:text-text",
                 )}
               >

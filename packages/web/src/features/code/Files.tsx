@@ -321,7 +321,7 @@ export function FilesTab({
                   onFocus={() => setFocused(rel)}
                   style={{ paddingLeft: 8 + depth * 14 }}
                   className={cn(
-                    "flex h-8 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left text-[13px] hover:bg-surface-2",
+                    "flex h-8 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left text-subhead hover:bg-surface-2",
                     !isDir &&
                       rel === activePath &&
                       "bg-accent-soft text-accent hover:bg-accent-soft",

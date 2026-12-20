@@ -1097,7 +1097,7 @@ export function Composer({
                     {activeSuggestion.text}
                   </span>
                   {!mobile && (
-                    <kbd className="hidden shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted md:inline-flex">
+                    <kbd className="hidden shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-caption text-muted md:inline-flex">
                       Tab
                     </kbd>
                   )}
@@ -1397,7 +1397,7 @@ export function Composer({
                 {vim.mode && focused && (
                   <span
                     className={cn(
-                      "rounded-md px-1.5 py-0.5 text-[11px] leading-4 font-semibold tracking-wide uppercase",
+                      "rounded-md px-1.5 py-0.5 text-caption leading-4 font-semibold tracking-wide uppercase",
                       VIM_MODE[vim.mode].pill,
                     )}
                     aria-live="polite"

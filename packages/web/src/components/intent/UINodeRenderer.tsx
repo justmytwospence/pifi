@@ -233,7 +233,7 @@ function SectionView({ node }: { node: Extract<UINode, { t: "section" }> }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: UINode trees have no ids
           <div key={i} className="flex min-w-0 flex-col gap-1.5">
             <NodeView node={g[0]!} />
-            <p className="px-0.5 text-[13px] leading-snug text-muted">
+            <p className="px-0.5 text-subhead leading-snug text-muted">
               {(g[1] as Extract<UINode, { t: "text" }>).text}
             </p>
           </div>
@@ -553,7 +553,7 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
                 disabled={busy || a.disabled === true || noHandler}
                 onClick={() => trigger(a)}
                 className={cn(
-                  "tap flex min-h-9 w-full items-center gap-2 px-3 text-left text-[13px] disabled:opacity-50",
+                  "tap flex min-h-9 w-full items-center gap-2 px-3 text-left text-subhead disabled:opacity-50",
                   a.active
                     ? "bg-surface-2 font-semibold text-text"
                     : "text-muted hover:bg-surface-2/60 hover:text-text",
@@ -590,7 +590,7 @@ function ActionsView({ node }: { node: Extract<UINode, { t: "actions" }> }) {
               disabled={busy || a.disabled === true || noHandler}
               onClick={() => trigger(a)}
               className={cn(
-                "tap inline-flex min-h-8 min-w-0 flex-1 items-center justify-center rounded-lg px-3 text-[13px] font-medium transition-colors disabled:opacity-50",
+                "tap inline-flex min-h-8 min-w-0 flex-1 items-center justify-center rounded-lg px-3 text-subhead font-medium transition-colors disabled:opacity-50",
                 a.active
                   ? a.tone === "danger"
                     ? "bg-danger-tint font-semibold text-danger-ink shadow-xs ring-1 ring-danger/30"

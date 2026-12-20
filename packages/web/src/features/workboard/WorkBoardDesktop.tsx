@@ -180,7 +180,7 @@ export function EmptyWorktreesToggle({ board }: { board: WorkBoard }) {
       onClick={() => board.setPrefs({ ...board.prefs, empty: !board.prefs.empty })}
       title={`${board.prefs.empty ? "Hide" : "Show"} ${n} ${n === 1 ? "worktree" : "worktrees"} with no session, issue or pull request`}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium transition-colors",
+        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-subhead font-medium transition-colors",
         board.prefs.empty
           ? "border-transparent bg-text text-bg"
           : "border-border bg-surface text-muted hover:text-text",

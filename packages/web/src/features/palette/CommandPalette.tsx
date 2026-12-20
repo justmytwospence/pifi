@@ -43,7 +43,7 @@ import { usePaletteFocus } from "./usePaletteFocus";
 const RECENT_KEY = "pifi:palette:recent";
 
 const KBD =
-  "inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface-2 px-1.5 font-mono text-[11px] leading-none text-muted";
+  "inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface-2 px-1.5 font-mono text-caption leading-none text-muted";
 
 const GROUP_ICON: Record<PaletteItem["group"], LucideIcon> = {
   Sessions: MessagesSquare,
@@ -422,7 +422,7 @@ export function CommandPalette() {
                 setActive(0);
                 setFallbackSelectedFor(null);
               }}
-              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-text outline-none placeholder:text-subtle"
+              className="h-full min-w-0 flex-1 bg-transparent text-callout text-text outline-none placeholder:text-subtle"
             />
             <kbd className={cn(KBD, "hidden sm:inline-flex")} aria-hidden>
               esc
@@ -463,7 +463,7 @@ export function CommandPalette() {
                   {label && (
                     <p
                       className={cn(
-                        "px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider text-subtle uppercase",
+                        "px-2.5 pb-1.5 text-caption font-semibold tracking-wider text-subtle uppercase",
                         i === 0 ? "pt-1.5" : "pt-4",
                       )}
                     >

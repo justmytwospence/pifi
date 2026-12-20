@@ -94,7 +94,7 @@ export function DecisionCard({
       className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface px-3 py-2.5"
     >
       {!compact && (
-        <h3 className="min-w-0 text-[15px] leading-5 font-semibold break-words pointer-fine:text-sm">
+        <h3 className="min-w-0 text-callout leading-5 font-semibold break-words pointer-fine:text-sm">
           {decision.title}
         </h3>
       )}

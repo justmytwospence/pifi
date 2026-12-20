@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { statusBar } from "../native/native";
 import { usePrefs } from "../prefs";
 import {
   resolveScheme,
@@ -37,6 +38,7 @@ export function applyTheme(
       meta.setAttribute("content", bg);
     }
   }
+  statusBar(scheme);
   return { scheme, theme };
 }
 

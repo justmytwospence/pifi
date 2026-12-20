@@ -16,6 +16,10 @@
         var d = document.documentElement;
         d.dataset.scheme = dark ? "dark" : "light";
         d.dataset.theme = (dark ? s.darkTheme : s.lightTheme) || (dark ? "pifi-dark" : "pifi-light");
+        // Truthful platform and shell (docs/platforms.md); keep in step with src/native/native.ts.
+        var app = /PiFiApp\/\S+ \((ios|android)\)/.exec(navigator.userAgent);
+        d.dataset.platform = app ? app[1] : "web";
+        d.dataset.shell = app ? "native" : (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true ? "pwa" : "browser";
       })();
     </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />

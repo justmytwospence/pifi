@@ -10,6 +10,7 @@ import {
   velocity,
 } from "../../lib/gestures";
 import { haptic } from "../../lib/haptics";
+import { motion } from "../../lib/motion";
 
 export interface SwipeAction {
   id: string;
@@ -30,7 +31,7 @@ const TONE: Record<SwipeAction["tone"], string> = {
   green: "bg-[#30a46c] text-white",
 };
 
-const SETTLE = "transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1)";
+const SETTLE = () => `transform 260ms ${motion().ease}`;
 const SKIP = "input, textarea, select, [contenteditable], [data-no-swipe]";
 
 let closeOpenRow: (() => void) | null = null;
@@ -81,7 +82,7 @@ export function SwipeRow({
   const place = (to: number, animate: boolean) => {
     const el = fg.current;
     if (el) {
-      el.style.transition = animate ? SETTLE : "none";
+      el.style.transition = animate ? SETTLE() : "none";
       el.style.transform = to === 0 ? "" : `translateX(${to}px)`;
     }
     offsetRef.current = to;
@@ -112,7 +113,7 @@ export function SwipeRow({
       if (row && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
         row.animate?.([{ height: `${row.offsetHeight}px` }, { height: "0px" }], {
           duration: 220,
-          easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+          easing: motion().ease,
           fill: "forwards",
         });
       }
