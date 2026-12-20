@@ -36,6 +36,43 @@ test.describe("phone shell", () => {
     await expect(page.getByRole("searchbox", { name: "Search sessions" })).toHaveValue("main");
   });
 
+  test("session rows are cards on the page", async ({ page }) => {
+    await page.goto("/code");
+    const row = page.getByTestId("session-row").first();
+    await expect(row).toBeVisible();
+    const colors = await row.evaluate((el) => {
+      const card = el.closest(".touch-pan-y") ?? el;
+      const probe = (v: string) => {
+        const s = document.createElement("span");
+        s.style.color = `var(${v})`;
+        document.body.append(s);
+        const c = getComputedStyle(s).color;
+        s.remove();
+        return c;
+      };
+      return {
+        card: getComputedStyle(card).backgroundColor,
+        surface: probe("--pifi-surface"),
+        radius: getComputedStyle(el).borderTopLeftRadius,
+      };
+    });
+    expect(colors.card).toBe(colors.surface);
+    expect(Number.parseFloat(colors.radius)).toBeGreaterThan(0);
+  });
+
+  test("a sheet spans the screen and sits on its bottom edge", async ({ page, state }) => {
+    await page.goto(`/code/${state.sessions.long}`);
+    await page.getByTestId("session-controls").getByRole("button").first().tap();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(600);
+    const box = (await sheet.boundingBox())!;
+    const { w, h } = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+    expect(box.x).toBe(0);
+    expect(box.width).toBe(w);
+    expect(Math.round(box.y + box.height)).toBe(h);
+  });
+
   test("tabs keep their place", async ({ page }) => {
     await page.goto("/more");
     await page.getByRole("link", { name: /^Settings/ }).tap();
@@ -96,5 +133,40 @@ test.describe("in the native app", () => {
       .poll(async () => (await messages()).some((m) => m.type === "open" && m.path === "/settings"))
       .toBe(true);
     await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.long}$`));
+  });
+
+  test("a warm page becomes the screen it is given, without asking to push it", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn();
+    await page.addInitScript(() => {
+      const w = window as unknown as { __messages: unknown[]; webkit: unknown };
+      w.__messages = [];
+      w.webkit = {
+        messageHandlers: {
+          pifi: {
+            postMessage: async (m: unknown) => {
+              w.__messages.push(m);
+              return null;
+            },
+          },
+        },
+      };
+    });
+    await page.goto("/native/blank");
+    const messages = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __messages: { type: string; [k: string]: unknown }[] })
+            .__messages,
+      );
+    await expect.poll(async () => (await messages()).some((m) => m.type === "warm")).toBe(true);
+    await page.evaluate(() =>
+      (window as unknown as { pifiGo(path: string): void }).pifiGo("/settings"),
+    );
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect.poll(async () => (await messages()).some((m) => m.type === "screen")).toBe(true);
+    expect((await messages()).some((m) => m.type === "open")).toBe(false);
   });
 });
