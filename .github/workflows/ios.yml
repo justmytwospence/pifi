@@ -1,14 +1,22 @@
 name: ios
-# The iOS app's UI screenshot tests (ios/), on pull requests into dev that touch it.
+# The iOS app (ios/). Pull requests into dev that touch it run the UI screenshot tests. dev is the
+# app's staging, as dev.pifi is the web app's: a push to dev that touches the app uploads PiFi Dev
+# to TestFlight (docs/platforms.md, "Native builds"). Web-only changes need no build: the app
+# loads the web app from its server.
 on:
   pull_request:
     branches: [dev]
     paths: ["ios/**", ".github/workflows/ios.yml"]
-concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
+  push:
+    branches: [dev]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   ui-tests:
+    if: github.event_name == 'pull_request'
+    concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -42,3 +50,63 @@ jobs:
           name: ios-screenshots
           path: ${{ runner.temp }}/pifi-ios-shots
           if-no-files-found: ignore
+  testflight:
+    if: github.event_name != 'pull_request'
+    name: TestFlight
+    # GitHub's Xcode 27 image (macOS 27, arm64), pinned to Xcode 27.2, the newest release on it.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # One upload at a time: build numbers are the latest plus one. Runs queue rather than cancel.
+    concurrency: { group: ios-testflight, cancel-in-progress: false }
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+    steps:
+      # A repository without the signing secrets (a fork) has nothing to upload.
+      - name: Check for the signing secrets
+        id: signing
+        env:
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+        run: |
+          if [ -n "$MATCH_PASSWORD" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No signing secrets in this repository: nothing uploaded."; fi
+      - uses: actions/checkout@v4
+        if: steps.signing.outputs.ready
+      - run: xcodebuild -version
+        if: steps.signing.outputs.ready
+      - uses: ruby/setup-ruby@v1
+        if: steps.signing.outputs.ready
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+          working-directory: ios
+      - name: App Store Connect API key
+        if: steps.signing.outputs.ready
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s' "$ASC_KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Build PiFi Dev and upload it to TestFlight
+        if: steps.signing.outputs.ready
+        working-directory: ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          # fastlane match (ios/fastlane/Matchfile): passphrase and read-only deploy key.
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_PRIVATE_KEY: ${{ secrets.MATCH_GIT_PRIVATE_KEY }}
+          # The server the staging app starts on (the variable IOS_DEV_HOST); unset, it asks.
+          PIFI_HOST: ${{ vars.IOS_DEV_HOST }}
+        run: bundle exec fastlane beta configuration:Dev
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs
+          path: |
+            ios/build/logs
+            ~/Library/Logs/gym
+          if-no-files-found: ignore
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

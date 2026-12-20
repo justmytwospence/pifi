@@ -3,8 +3,9 @@
 #   scripts/ios.sh sim [Debug|Dev|Release] [app arguments...]   booted simulator (default Debug;
 #                                                               PIFI_SIM=<udid> picks another)
 #   scripts/ios.sh device [Dev|Release]                         first connected iPhone (default Dev)
-# Debug talks to the seeded demo (http://127.0.0.1:7490), Dev to dev.pifi, Release to pifi. Put
-# PIFI_HOST = <host> in ios/Config/Local.xcconfig (git-ignored) to point Dev or Release elsewhere.
+# Debug starts on the seeded demo (http://127.0.0.1:7490). Dev and Release ask for a server, unless
+# PIFI_HOST = <host> in ios/Config/Local.xcconfig (git-ignored) names one to start on.
+# TestFlight uploads run in CI (.github/workflows/ios.yml, ios/fastlane/Fastfile).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

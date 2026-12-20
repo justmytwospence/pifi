@@ -2,3 +2,7 @@ Config/Local.xcconfig
 build/
 *.xcuserstate
 xcuserdata/
+.bundle/
+vendor/
+fastlane/report.xml
+fastlane/README.md

@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "ios-release": {
+      "commit": "bda04325f15d9d26d9692e564279c3fd5b4c110f",
+      "computedHash": "55e41fd3efdc40510b370e73816f26d23a92670eeb2525a6c7f739ac204839fc",
+      "skillPath": "skills/ios-release/SKILL.md",
+      "source": "justmytwospence/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

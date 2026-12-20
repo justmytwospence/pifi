@@ -1,0 +1,7 @@
+# fastlane match: the team's Apple Distribution certificate and App Store profiles, encrypted in a
+# private repository (MATCH_PASSWORD). CI reads them with readonly; see the Fastfile.
+git_url("git@github.com:justmytwospence/ios-certificates.git")
+storage_mode("git")
+type("appstore")
+team_id("H85BMD57JA")
+app_identifier(["com.spencerboucher.pifi.dev"])

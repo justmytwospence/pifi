@@ -102,7 +102,7 @@ Signed out of its server, the app shows a welcome screen: Sign in, which opens t
 - Push notifications. The app shows nothing when closed; notifications reach the PWA and browsers ([notifications.md](notifications.md)).
 - Passkeys in the app. They need an `apple-app-site-association` route on the coordinator.
 - Universal links. A link opened on the phone opens in the browser, not the app.
-- TestFlight and the App Store. Builds are installed from Xcode or `scripts/ios.sh`.
+- The App Store. PiFi Dev reaches TestFlight from `dev` ([native builds](#native-builds)); the Release app has no upload yet.
 - A native composer, request dock or transcript.
 
 ## Apps and environments
@@ -112,7 +112,7 @@ Signed out of its server, the app shows a welcome screen: Sign in, which opens t
 | Configuration | App | Bundle identifier | Starts on | Icon |
 |---|---|---|---|---|
 | `Release` | PiFi | `com.spencerboucher.pifi` | The server the person chooses | `AppIcon` |
-| `Dev` | PiFi Dev | `com.spencerboucher.pifi.dev` | The server the person chooses | `AppIconDev` |
+| `Dev` | PiFi Dev | `com.spencerboucher.pifi.dev` | The server the person chooses; the TestFlight build starts on the staging web app | `AppIconDev` |
 | `Debug` | PiFi Dev | `com.spencerboucher.pifi.dev` | `http://127.0.0.1:7490`, the seeded demo | `AppIconDev` |
 
 `Debug` is `Dev` starting on the seeded demo (`node site/capture/demo-stack.ts`), which must be reached as `127.0.0.1`, also its public URL, or its same-origin check refuses writes. Debug builds also accept `-pairLink <url>`.
@@ -139,6 +139,8 @@ scripts/ios.sh device [Dev|Release]                         # the first connecte
 ```
 
 `sim` builds into `ios/build`, installs and launches; extra arguments go to the app (`PIFI_SIM=<udid>` picks another simulator). `device` builds with provisioning updates allowed, installs and launches with `devicectl`. Both use Xcode's developer directory when `xcode-select` points at the command line tools.
+
+**Staging.** `dev` is the app's staging as it is the web app's: a push to `dev` that touches `ios/**` runs the `beta` lane (`ios/fastlane/Fastfile`) in the `ios` workflow, and PiFi Dev appears in TestFlight with the repository's version and the next build number; `gh workflow run ios.yml --ref dev` uploads by hand. Uploads run only in CI. The build starts on the host in the repository variable `IOS_DEV_HOST` (the staging web app), and asks for a server when the variable is unset. A web-only change needs no build: the app loads the web app from its server. Signing is fastlane match (`ios/fastlane/Matchfile`, the project's ios-release skill): the team's Apple Distribution certificate and the app's App Store profile are read from the private certificates repository, so no build creates a certificate. The secrets are `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `MATCH_PASSWORD` and `MATCH_GIT_PRIVATE_KEY`. The app record must exist in App Store Connect (PiFi Dev is `com.spencerboucher.pifi.dev`, whose Internal group gets every build); the Release app has neither a record nor a profile yet.
 
 Against the real web core: start the demo with `node site/capture/demo-stack.ts` (it prints the URL and a device enrollment token), then `scripts/ios.sh sim Debug -pairLink "http://127.0.0.1:7490/sign-in#token=<token>"`. `ios/PiFiUITests/LiveTests` drives the same paths when the runner gets what they need, and skips them otherwise: `TEST_RUNNER_PIFI_LIVE_PAIR="<a fresh pairing link>"` signs in and opens Sessions, a session and its menu, Attention and Board; `TEST_RUNNER_PIFI_LIVE_SERVER=127.0.0.1:7490` chooses the server by its address on a new install; `TEST_RUNNER_PIFI_LIVE_SSO="<origin>/sign-in"` checks that single sign-on leaves for Safari.
 

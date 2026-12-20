@@ -1,0 +1,115 @@
+# Builds the native iOS app (ios/PiFi.xcodeproj) and uploads it to TestFlight. Run by
+# .github/workflows/ios.yml; see docs/platforms.md ("Native builds"). Uploads run only in CI
+# (gh workflow run ios.yml --ref dev).
+#
+# Signing is manual with fastlane match (ios/fastlane/Matchfile): the Apple Distribution
+# certificate and App Store profiles live encrypted in justmytwospence/ios-certificates, and CI
+# reads them with readonly (secrets MATCH_PASSWORD and MATCH_GIT_PRIVATE_KEY). No build creates
+# or revokes a certificate.
+#
+#   ASC_KEY_PATH (the .p8), ASC_KEY_ID, ASC_ISSUER_ID   App Store Connect API key
+#   PIFI_HOST                                           the server the build starts on; unset, the
+#                                                       app asks for one
+require "json"
+require "net/http"
+require "uri"
+
+default_platform(:ios)
+
+# The GitHub Actions variable APPLE_TEAM_ID, else the team in ios/Config/Shared.xcconfig.
+TEAM_ID = ENV["APPLE_TEAM_ID"].to_s.empty? ? "H85BMD57JA" : ENV["APPLE_TEAM_ID"]
+
+# Settings from ios/Config/<configuration>.xcconfig.
+def xcconfig(ios, configuration)
+  settings = {}
+  File.foreach(File.join(ios, "Config", "#{configuration}.xcconfig")) do |line|
+    next unless (m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/))
+    settings[m[1]] = m[2]
+  end
+  settings
+end
+
+# The highest build number uploaded for this app, including uploads Apple is still processing,
+# which TestFlight's build list does not show for several minutes after an upload.
+def latest_upload_number(bundle_id)
+  token = Spaceship::ConnectAPI.token
+  token.refresh! if token&.expired?
+  return 0 unless token
+  get = lambda do |path|
+    res = Net::HTTP.get_response(URI("https://api.appstoreconnect.apple.com/v1/#{path}"), { "Authorization" => "Bearer #{token.text}" })
+    res.is_a?(Net::HTTPSuccess) ? JSON.parse(res.body) : {}
+  end
+  app = (get.call("apps?filter[bundleId]=#{bundle_id}")["data"] || []).find { |a| a.dig("attributes", "bundleId") == bundle_id }
+  return 0 unless app
+  (get.call("apps/#{app["id"]}/buildUploads?limit=200")["data"] || []).map { |u| u.dig("attributes", "cfBundleVersion").to_i }.max || 0
+rescue StandardError => e
+  UI.important("Could not list build uploads: #{e.message}")
+  0
+end
+
+platform :ios do
+  desc "Build Dev or Release and upload it to TestFlight (option configuration:, default Dev)"
+  lane :beta do |options|
+    UI.user_error!("TestFlight uploads run in CI: gh workflow run ios.yml --ref dev") unless is_ci
+    configuration = options[:configuration] || ENV["IOS_CONFIGURATION"] || "Dev"
+    UI.user_error!("configuration must be Dev or Release, not #{configuration}") unless %w[Dev Release].include?(configuration)
+
+    ios = File.expand_path("..") # lanes run inside ios/fastlane
+    root = File.expand_path("..", ios)
+    bundle_id = xcconfig(ios, configuration).fetch("PRODUCT_BUNDLE_IDENTIFIER")
+    host = ENV["PIFI_HOST"].to_s.strip
+    UI.user_error!("PIFI_HOST must be a host name, not #{host.inspect}") unless host.empty? || host.match?(/\A[A-Za-z0-9.-]+(:\d+)?\z/)
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_filepath: File.expand_path(ENV.fetch("ASC_KEY_PATH"))
+    )
+
+    latest = latest_testflight_build_number(api_key: api_key, app_identifier: bundle_id, initial_build_number: 0).to_i
+    build_number = [latest, latest_upload_number(bundle_id)].max + 1
+    version = JSON.parse(File.read(File.join(root, "package.json"))).fetch("version")
+    UI.message("#{configuration}: #{bundle_id} #{version} (#{build_number}), #{host.empty? ? "asks for its server" : "starts on https://#{host}"}")
+
+    setup_ci
+    match(api_key: api_key, readonly: true, app_identifier: bundle_id)
+    profile = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING].fetch(bundle_id)
+    update_code_signing_settings(
+      path: File.join(ios, "PiFi.xcodeproj"),
+      use_automatic_signing: false,
+      team_id: TEAM_ID,
+      targets: ["PiFi"],
+      build_configurations: [configuration],
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile,
+      bundle_identifier: bundle_id
+    )
+    xcargs = "DEVELOPMENT_TEAM=#{TEAM_ID} CURRENT_PROJECT_VERSION=#{build_number} MARKETING_VERSION=#{version}"
+    xcargs += " PIFI_HOST=#{host}" unless host.empty?
+    ipa = build_app(
+      project: File.join(ios, "PiFi.xcodeproj"),
+      scheme: "PiFi",
+      configuration: configuration,
+      xcargs: xcargs,
+      export_method: "app-store-connect",
+      export_team_id: TEAM_ID,
+      export_options: { signingStyle: "manual", provisioningProfiles: { bundle_id => profile }, teamID: TEAM_ID, manageAppVersionAndBuildNumber: false },
+      skip_profile_detection: true,
+      output_directory: File.join(ios, "build"),
+      output_name: "PiFi-#{configuration}",
+      buildlog_path: File.join(ios, "build", "logs"),
+      result_bundle: true
+    )
+
+    # The "Internal" tester group has access to every build, so it gets this one once Apple has
+    # processed it; there is nothing to wait for here.
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: ipa,
+      app_identifier: bundle_id,
+      skip_waiting_for_build_processing: true,
+      skip_submission: true
+    )
+    UI.success("Uploaded #{bundle_id} #{version} (#{build_number}). It shows in TestFlight once processed.")
+  end
+end
