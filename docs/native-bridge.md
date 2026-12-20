@@ -69,7 +69,8 @@ Any page (the bridge page and every screen) may send:
 |---|---|---|
 | `{ type: "haptic", kind }` | `null` | Play feedback. `kind` is `"select"`, `"impact"`, `"success"` or `"warning"`. |
 | `{ type: "share", title?, url }` | `"shared"` or `"cancelled"` | Show the system share sheet for `url`. A bad `url` rejects. |
-| `{ type: "theme", theme }` | `null` | `"light"` or `"dark"`: the page's resolved theme, sent whenever it is applied. The app matches its bars. |
+| `{ type: "theme", theme, colors? }` | `null` | `"light"` or `"dark"`: the page's resolved theme, sent whenever it is applied. `colors` is the palette for that scheme, one `#rrggbbaa` per token (`bg`, `surface`, `surface-2`, `surface-3`, `border`, `border-strong`, `text`, `muted`, `subtle`, `accent`, `accent-fg`, `accent-soft`, `success`, `success-soft`, `warning`, `warning-soft`, `danger`, `danger-soft`, `info`, `info-soft`, `overlay`; [palette.ts](../packages/web/src/native/palette.ts)), omitted when the page cannot read it. The app matches its bars and draws its native screens in it. |
+| `{ type: "warm" }` | `null` | Sent once by a page that booted on `/native/blank`: it is ready to be given a screen with `window.pifiGo`. |
 
 A visible screen (not the bridge page) may also send:
 
@@ -90,6 +91,8 @@ When the app replies to `open` or `pop` (the reply is not `missing`), the page u
 
 A page inside a sheet that sends `pop` dismisses the sheet; one in a stack removes its own screen.
 
+`window.pifiGo(path)` moves a page to `path` and makes that its screen: the guard adopts the new location as its first one and sends neither `open` nor `pop`. The app calls it on a warm web view (`/native/blank`) when it pushes a screen.
+
 ## Screens
 
 The app calls back into a visible screen with `window.pifiScreen`, which dispatches to the `Screen` that is on top in that page (a nested `Screen` takes over while it is mounted and hands back when it unmounts):
@@ -101,6 +104,7 @@ The app calls back into a visible screen with `window.pifiScreen`, which dispatc
 | `primary()` | The primary action's `onPress`. |
 | `primaryItem(itemId)` | The `onSelect` of that item of the primary action's menu. |
 | `back()` | The screen's `onBack`. |
+| `dismiss()` | Closes the top overlay, as Escape does (the app's dimmed bars were tapped). |
 
 A `Screen` in the app draws no nav bar, back control or tab bar. It draws, in order: the search field row when it is searching, a row of the actions that are page controls (`node`), its `subheader`, its body, its `bottomBar`. Everything else is in `Chrome`: an action with `node` is not reported; a back that is a link (`to`) is not reported either (the app draws its own back and the route guard turns the navigation into `pop`); a back with `onBack` is reported and the app calls `back()`.
 
@@ -116,7 +120,7 @@ type Dest = { id: string; path: string; label: string; description: string; badg
 type Nav = { bar: Dest[]; more: Dest[] };
 type Route = { tab: string; chain: { key: string; path: string }[] };
 type SessionRow = { id: string; path: string; title: string; meta: string; projectName: string | null; status: Status; preview: string | null; previewTone: "warning" | "muted"; time: string; pills: { text: string; tone: string | null }[]; depth: 0 | 1; archived: boolean; busy: boolean; readOnly: boolean; canClear: boolean };
-type SessionSection = { key: string; label: string; tone: Tone | null; rows: SessionRow[] };
+type SessionSection = { key: string; label: string; tone: Tone | null; status: Status | null; rows: SessionRow[] };
 type Choice = { value: string; label: string };
 type SessionList = {
   ready: boolean; canStart: boolean; startHint: string | null;
@@ -139,6 +143,6 @@ Notes on the shapes:
 - `Me.origin` is the coordinator's public URL.
 - `Nav` lists the destinations in the device's own order: `bar` is what the tab bar shows, `more` the rest. `Dest.id` is the destination id (`code`, `board`, `attention`, `ask`, `tasks`, `queue`, `automations`, `time`, `settings`). `Dest.badge` carries the attention count (tone `danger`) or the Sessions count (tone `danger` or `info`) when there is one.
 - `Route.tab` is `chain[0].key`: a destination id from `Nav.bar`, or `"more"` for a destination under More and for a path outside every stack rule. `chain[0]` is the tab's root and the rest are the screens pushed on it. A key is stable across answers (`session:<id>`, `task:<id>`, `settings:hosts`, ...).
-- A `SessionSection` has a `tone` only when the list is grouped by status. An `AttentionList` has only the groups that have rows, in display order (Needs input, Failed, Plans, Ready for review, then the rest).
+- A `SessionSection` has a `tone` and a `status` (its heading's pill) only when the list is grouped by status. An `AttentionList` has only the groups that have rows, in display order (Needs input, Failed, Plans, Ready for review, then the rest).
 - `SessionRow.path` is `/code/<id>`; `AttentionRow.detailPath` is `/attention?item=<key>` or `/attention?batch=<key>`, which the app pushes as a web screen.
 - `Chrome.title` is the screen's plain-text title (`titleText`, else its title when that is a string); `symbol` is an SF Symbol name, or `null` when the action has only a label; `badge` is a dot (`true`) or a count; `checked` is `null` for an item that is not a toggle. `primary` is the screen's primary action. `tabBar: "hidden"` asks the app to hide its tab bar for the screen (a task, an automation editor, a session).

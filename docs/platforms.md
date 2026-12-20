@@ -53,10 +53,12 @@ Components in `packages/web/src/components/ui` adapt to the width themselves, so
 | Primitive | Wide (768 px and up) | Phone (under 768 px) |
 |---|---|---|
 | `Dialog` | A centered modal | A bottom sheet; `phone="center"` keeps it a centered alert (`ConfirmDialog` does) |
-| `Sheet` | A bottom sheet | A floating sheet with a grabber and rounded corners; `fullHeight` fills the screen under the status bar |
+| `Sheet` | A bottom sheet | Edge to edge on the screen's bottom edge, with a grabber, rounded top corners and a centered title beside a close button; `fullHeight` fills the screen under the status bar |
 | `Menu` | A dropdown beside its trigger | A bottom action sheet of grouped rows with Cancel; `presentation="dropdown"` keeps a dropdown |
 | `Screen` | A page header (back, title, description, actions, primary action) over the page | A nav bar over a scroller, a large title on a tab's root, the primary action beside the tab bar |
 | `List` | Today's bordered rows | Inset-grouped cards (`inset`) or a full-width list with hairlines (`plain`) |
+
+A phone's session and attention rows are cards, as on the wide list: the surface colour on the page's, rounded, 2 px apart, under pill headings for status groups (`SwipeRow` with `tile`). The composer is the same two-row card at every width: the text on top, then attach, commands, dictate and Send, then the model and context row.
 
 `Screen` is the one declaration of a page's title, subtitle, back, actions, primary action, search, subheader and bottom bar. In the iOS app it draws no bars and instead tells the app what it declares ([screens](#web-screens-and-their-bars)). Overlays in the app are the same as on a phone; they report when one is open so the app keeps its own bars inert.
 
@@ -85,7 +87,15 @@ Each web view is one screen. When a page navigates to another screen, `NativeRou
 
 ### Modals
 
-A web overlay dims only its web view. When one opens, the page sends `modal` and the app puts a scrim over its tab bar area and disables its toolbar until the last overlay closes.
+A web overlay dims only its web view. When one opens, the page sends `modal`; the app hides its tab bar (the page's sheet then reaches the screen's bottom edge) and dims its bars above the web view in the page's own overlay colour, so the two read as one dimmed screen. A tap on the dimmed bars calls `pifiScreen.dismiss()`, which closes the top overlay as Escape does. The bars stay inert until the last overlay closes.
+
+### One look
+
+The native screens draw the web's components, not system defaults: card rows, the web's status glyphs and project tiles, pill headings, chips. Their colours are the page's: with each `theme` message the page sends its palette (`theme.colors`, the `--pifi-*` tokens as `#rrggbbaa`), and the app keeps it across launches, so a native screen and the web screen beside it share their background, surfaces and text in every theme. A web screen ends at the tab bar when one shows and runs to the screen's edge when none does. WebKit's bar above the keyboard is removed; dragging the transcript down dismisses the keyboard.
+
+### Pushing a web screen
+
+The app keeps one web view warm on `/native/blank`, with the web app booted and every page's code preloaded. A pushed screen takes it and moves it to its path with `window.pifiGo(path)`, which the page adopts as its own screen without asking to push it, and a new one starts warming. The page reports its screen about 50 ms after the push. When none is ready (just after launch, or after iOS killed it), the screen loads cold.
 
 ### Pairing and sign-in
 
@@ -95,7 +105,7 @@ Signed out of its server, the app shows a welcome screen: Sign in, which opens t
 
 ### Haptics, share, theme
 
-`haptic(kind)` (`select`, `impact`, `success`, `warning`) and `shareLink({ title, url })` call the app when there is one, else the browser. The page sends its resolved theme whenever it applies one, and the app switches its own color scheme to match.
+`haptic(kind)` (`select`, `impact`, `success`, `warning`) and `shareLink({ title, url })` call the app when there is one, else the browser. The page sends its resolved theme and palette whenever it applies one, and the app switches its own color scheme and colours to match.
 
 ### What is not there
 
