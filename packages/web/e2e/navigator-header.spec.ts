@@ -183,17 +183,20 @@ test.describe("Sessions navigator header", () => {
     const row = nav.getByTestId("session-row").first();
     await expect(row).toBeVisible();
 
-    // Height above the first session row: 255 px at 1440x900 and 281 px at 390x844 before.
+    // Height above the first session row: 255 px at 1440x900 and 281 px at 390x844 before; a
+    // phone's large title (34 px, as iOS) takes the rest.
     const top = (await nav.boundingBox())!.y;
     const offset = Math.round((await row.boundingBox())!.y - top);
     info.annotations.push({
       type: "header-height",
       description: `${offset}px`,
     });
-    expect(offset).toBeLessThan(phone ? 175 : 255);
+    expect(offset).toBeLessThan(phone ? 230 : 255);
 
     const header = nav.getByTestId("navigator-header");
-    await expect(header.getByLabel("Scope", { exact: true })).toHaveValue("");
+    // A phone's scope title and search are in the screen's bar, above the filter rows.
+    const bar = phone ? nav : header;
+    await expect(bar.getByLabel("Scope", { exact: true })).toHaveValue("");
     await expect(nav.getByTestId("scope-chip")).not.toHaveAttribute("data-active", "true");
     await expect(nav.getByTestId("where-chip")).toHaveCount(0);
     await expect(nav.getByTestId("clear-filters")).toHaveCount(0);
@@ -204,9 +207,14 @@ test.describe("Sessions navigator header", () => {
     await expect(nav.getByTestId("filter-count-current")).toHaveText(/^\d+$/);
     await expect(nav.getByTestId("filter-count-archived")).toHaveCount(0);
     await expect(nav.getByTestId("session-filters")).toBeVisible();
-    await expect(header.getByRole("heading", { name: "Sessions" })).toBeVisible();
-    await expect(header.getByRole("button", { name: "New session" })).toBeVisible();
-    const headingBox = (await header.getByRole("heading", { name: "Sessions" }).boundingBox())!;
+    const heading = phone
+      ? nav.getByRole("heading", { level: 1 })
+      : header.getByRole("heading", { name: "Sessions" });
+    await expect(heading).toBeVisible();
+    await expect(
+      (phone ? page : header).getByRole("button", { name: "New session" }),
+    ).toBeVisible();
+    const headingBox = (await heading.boundingBox())!;
     const filtersBox = (await nav.getByTestId("session-filters").boundingBox())!;
     expect(filtersBox.y).toBeGreaterThan(headingBox.y);
     // Sessions are grouped by status by default.
@@ -226,17 +234,17 @@ test.describe("Sessions navigator header", () => {
     ).toBeVisible();
     await page.keyboard.press("Escape");
 
-    const search = header.getByLabel("Search sessions", { exact: true });
+    const search = bar.getByLabel("Search sessions", { exact: true });
     if (phone) {
       // Search collapses to an icon on the phone.
-      await expect(header.getByRole("searchbox")).toHaveCount(0);
+      await expect(bar.getByRole("searchbox")).toHaveCount(0);
       await nav.getByTestId("toggle-search").tap();
     }
     if (!phone) {
       await page.keyboard.press("/");
       await expect(search).toBeFocused();
     }
-    await header.getByRole("searchbox", { name: "Search sessions" }).fill("Long transcript");
+    await bar.getByRole("searchbox", { name: "Search sessions" }).fill("Long transcript");
     await expect(nav.getByTestId("session-row")).toHaveCount(1);
     await expect(nav.getByTestId("filter-count-active")).toHaveText("1");
     // One filter clears on its own; Clear appears once two are set.
@@ -245,7 +253,7 @@ test.describe("Sessions navigator header", () => {
       // On the phone the search field takes the title row; Cancel puts the scope back and
       // clears the query. Needs input is the second filter there.
       await nav.getByTestId("toggle-search").tap();
-      await expect(header.getByRole("searchbox")).toHaveCount(0);
+      await expect(bar.getByRole("searchbox")).toHaveCount(0);
       await attention.tap();
     }
 
@@ -254,24 +262,24 @@ test.describe("Sessions navigator header", () => {
       name: `chip-${uid(info)}`,
       mode: "pinned",
     });
-    await header.getByLabel("Scope", { exact: true }).selectOption(v.id);
+    await bar.getByLabel("Scope", { exact: true }).selectOption(v.id);
     await expect(nav.getByTestId("scope-chip")).toHaveAttribute("data-active", "true");
     await expect(nav.getByRole("button", { name: "Edit scope" })).toHaveCount(0);
-    await header.getByLabel("Scope", { exact: true }).selectOption("__edit");
+    await bar.getByLabel("Scope", { exact: true }).selectOption("__edit");
     await expect(page.getByRole("dialog", { name: "Edit scope" })).toBeVisible();
     await page.keyboard.press("Escape");
     await nav.getByTestId("clear-filters").click();
     await expect(nav.getByTestId("clear-filters")).toHaveCount(0);
-    await expect(header.getByLabel("Scope", { exact: true })).toHaveValue("");
+    await expect(bar.getByLabel("Scope", { exact: true })).toHaveValue("");
     await expect(nav.getByTestId("scope-chip")).not.toHaveAttribute("data-active", "true");
-    if (phone) await expect(header.getByRole("searchbox")).toHaveCount(0);
+    if (phone) await expect(bar.getByRole("searchbox")).toHaveCount(0);
     else await expect(search).toHaveValue("");
-    await header.getByLabel("Scope", { exact: true }).selectOption(v.id);
-    await header.getByLabel("Scope", { exact: true }).selectOption("");
-    await header.getByLabel("Scope", { exact: true }).selectOption("__new");
+    await bar.getByLabel("Scope", { exact: true }).selectOption(v.id);
+    await bar.getByLabel("Scope", { exact: true }).selectOption("");
+    await bar.getByLabel("Scope", { exact: true }).selectOption("__new");
     await expect(page.getByRole("dialog", { name: "New scope" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(header.getByLabel("Scope", { exact: true })).toHaveValue("");
+    await expect(bar.getByLabel("Scope", { exact: true })).toHaveValue("");
     await api("DELETE", `/api/scopes/${v.id}`);
   });
 
@@ -556,7 +564,8 @@ test.describe("Sessions navigator header", () => {
     await page.goto("/code");
     const nav = page.getByTestId("navigator");
     await expect(nav.getByText("No active projects", { exact: true })).toBeVisible();
-    await expect(nav.getByTestId("new-session")).toBeDisabled();
+    // A phone's New session is the tab bar's button beside the list.
+    await expect((phone ? page : nav).getByTestId("new-session")).toBeDisabled();
     await expect(nav.getByTestId("navigator-filters")).toHaveCount(0);
     if (!phone) {
       const sep = page.getByRole("separator", { name: "Resize navigator" });

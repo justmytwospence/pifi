@@ -424,6 +424,21 @@
       border-top: 0.5px solid var(--pifi-border-strong);
     }
 
+    /* A list row whose item sits deeper (a swipe row): the hairline is the li's. */
+    .pifi-item-li {
+      position: relative;
+    }
+    .pifi-item-li + .pifi-item-li::before {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      top: 0;
+      right: 0;
+      left: calc(var(--pifi-title-margin) + 2.125rem);
+      border-top: 0.5px solid var(--pifi-border-strong);
+      pointer-events: none;
+    }
+
     /* Inset grouped lists */
     .pifi-group-title {
       padding: 1.125rem calc(var(--pifi-screen-margin) + 1rem) 0.4375rem;

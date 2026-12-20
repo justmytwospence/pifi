@@ -431,7 +431,7 @@ export function CodeMobile(props: LayoutProps) {
         onBrowseRepository={(pid) =>
           setNewFor({ projectId: pid, mode: "issue", browseRepository: true })
         }
-        className="min-h-0 flex-1 safe-pt"
+        className="min-h-0 flex-1"
       />
       {newFor && (
         <NewSessionFlow
