@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerKeyboardLayer } from "../src/components/ui/keyboardLayers";
 import { Screen } from "../src/components/ui/Screen";
 
 const bp = vi.hoisted(() => ({ value: "mobile" }));
@@ -139,6 +140,16 @@ describe("Screen in the native app", () => {
       </MemoryRouter>,
     );
     expect(last()?.title).toBe("Session");
+    // The app's scrim closes the top overlay.
+    const onEscape = vi.fn();
+    const off = registerKeyboardLayer({
+      root: { current: document.body },
+      onEscape,
+      trapsFocus: true,
+    });
+    (window as unknown as { pifiScreen: { dismiss(): void } }).pifiScreen.dismiss();
+    expect(onEscape).toHaveBeenCalled();
+    off();
     delete (window as unknown as { webkit?: unknown }).webkit;
   });
 });

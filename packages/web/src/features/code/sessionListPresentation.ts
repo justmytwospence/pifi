@@ -15,7 +15,17 @@ import {
   type NavRow,
   type NavSort,
   rowPreview,
+  type StatusBucket,
 } from "./model";
+
+/** The status each status group stands for: its heading's pill, and the native list's. */
+export const BUCKET_STATUS: Record<StatusBucket, StatusInfo> = {
+  needs_input: RUNTIME_STATUS.waiting_input,
+  failed: RUNTIME_STATUS.failed,
+  review: REVIEW_STATUS,
+  running: RUNTIME_STATUS.running,
+  idle: RUNTIME_STATUS.idle,
+};
 
 export interface NavPrefs {
   filter: NavFilter;

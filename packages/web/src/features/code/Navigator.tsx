@@ -33,12 +33,7 @@ import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import { Reveal } from "../../components/ui/Reveal";
 import { Screen, ScreenTop } from "../../components/ui/Screen";
-import {
-  REVIEW_STATUS,
-  RUNTIME_STATUS,
-  StatusChip,
-  type StatusInfo,
-} from "../../components/ui/StatusChip";
+import { StatusChip } from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
 import { StatusPill } from "../../components/ui/StatusPill";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
@@ -79,7 +74,12 @@ import {
 import { useSessionName } from "./place";
 import { archiveWithUndo, clearNeedsInput } from "./rowActions";
 import { useSessionActions } from "./SessionActions";
-import { describeSessionRow, emptyListTitle, shortActivity } from "./sessionListPresentation";
+import {
+  BUCKET_STATUS,
+  describeSessionRow,
+  emptyListTitle,
+  shortActivity,
+} from "./sessionListPresentation";
 import { useSessionListModel } from "./useSessionListModel";
 
 export interface NavigatorProps {
@@ -860,15 +860,6 @@ const BADGE_TONE = {
   warning: "text-warning",
   danger: "text-danger",
 } as const;
-
-/** The status each status-group heading draws as a pill. */
-const BUCKET_STATUS: Record<StatusBucket, StatusInfo> = {
-  needs_input: RUNTIME_STATUS.waiting_input,
-  failed: RUNTIME_STATUS.failed,
-  review: REVIEW_STATUS,
-  running: RUNTIME_STATUS.running,
-  idle: RUNTIME_STATUS.idle,
-};
 
 const NO_BADGES: ReturnType<typeof useSessionBadges>[string] = [];
 

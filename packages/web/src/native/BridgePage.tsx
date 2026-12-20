@@ -209,7 +209,7 @@ export default function BridgePage() {
           }
           case "attentionAction": {
             const row = l.inbox.inbox.ordered.find((r) => r.key === args.key);
-            if (!row || row.kind !== "item") throw bad("key");
+            if (row?.kind !== "item") throw bad("key");
             if (args.action === "dismiss") await acknowledgeItem(row.item);
             else if (args.action === "clear") await dismissAttentionItem(row.item);
             else throw bad("action");

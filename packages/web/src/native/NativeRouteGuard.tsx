@@ -7,6 +7,10 @@ import { postNative } from "./native";
 
 const href = (l: Location) => l.pathname + l.search + l.hash;
 
+/** Set while `window.pifiGo` moves this web view to the screen the app gives it. */
+let adopting = false;
+let warmed = false;
+
 /**
  * In the native app each web view is one screen: a link to another screen asks the app to push it
  * (`open`), a link to the screen beneath asks it to pop (`pop`), and this page stays where it was.
@@ -19,7 +23,25 @@ export function NativeRouteGuard() {
   const root = useRef<ScreenRef[] | null>(null);
   const allowed = useRef<Location | null>(null);
   const undoing = useRef(false);
+  // A warm web view (`/native/blank`) is handed its screen by the app: it becomes that screen.
   useEffect(() => {
+    (window as unknown as { pifiGo?: (path: string) => void }).pifiGo = (path) => {
+      adopting = true;
+      navigate(path, { replace: true });
+    };
+    if (location.pathname === "/native/blank" && !warmed) {
+      warmed = true;
+      void postNative({ type: "warm" });
+    }
+    // biome-ignore lint/correctness/useExhaustiveDependencies: installed once, on the first screen
+  }, [navigate, location.pathname]);
+  useEffect(() => {
+    if (adopting) {
+      adopting = false;
+      root.current = screenChain(location.pathname, nav);
+      allowed.current = location;
+      return;
+    }
     if (!root.current) {
       root.current = screenChain(location.pathname, nav);
       allowed.current = location;

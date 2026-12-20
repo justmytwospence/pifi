@@ -24,7 +24,11 @@ import {
   type NavRow,
   type StatusBucket,
 } from "../features/code/model";
-import { describeSessionRow, emptyListTitle } from "../features/code/sessionListPresentation";
+import {
+  BUCKET_STATUS,
+  describeSessionRow,
+  emptyListTitle,
+} from "../features/code/sessionListPresentation";
 import type { SessionListModel } from "../features/code/useSessionListModel";
 
 export const BRIDGE_VERSION = 1;
@@ -78,6 +82,8 @@ export interface SessionSection {
   key: string;
   label: string;
   tone: Tone | null;
+  /** The group's status when the list is grouped by status, for its heading's pill. */
+  status: Status | null;
   rows: SessionRow[];
 }
 export interface Choice {
@@ -244,12 +250,16 @@ export function toSessionList(model: ListModel, now: Date): WireSessionList {
   const sections: SessionSection[] =
     model.groupBy === "none"
       ? model.list.rows.length > 0
-        ? [{ key: "all", label: "", tone: null, rows: model.list.rows.map(row) }]
+        ? [{ key: "all", label: "", tone: null, status: null, rows: model.list.rows.map(row) }]
         : []
       : model.list.sections.map((sec) => ({
           key: sec.key,
           label: sec.label,
           tone: model.groupBy === "status" ? BUCKET_TONE[sec.key.slice(2) as StatusBucket] : null,
+          status:
+            model.groupBy === "status"
+              ? toStatus(BUCKET_STATUS[sec.key.slice(2) as StatusBucket])
+              : null,
           rows: sec.rows.map(row),
         }));
   const empty = sections.every((s) => s.rows.length === 0);

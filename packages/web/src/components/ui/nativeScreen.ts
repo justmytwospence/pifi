@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { toChrome } from "../../native/bridge";
 import { postNative, shell } from "../../native/native";
+import { topKeyboardLayer } from "./keyboardLayers";
 import type { MenuHeading, MenuItem } from "./Menu";
 import type { ScreenProps } from "./Screen";
 
@@ -49,6 +50,8 @@ function install(): void {
       const back = top()?.back;
       if (back && "onBack" in back) back.onBack();
     },
+    // The app's scrim was tapped: close the top overlay, as Escape does.
+    dismiss: () => topKeyboardLayer()?.onEscape(),
   };
 }
 

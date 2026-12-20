@@ -69,8 +69,11 @@ export async function postNative(
   }
 }
 
-/** Light or dark bars to match the page; native only (the web has theme-color). */
-export function statusBar(theme: "light" | "dark"): void {
+/**
+ * Light or dark bars to match the page, and the page's colours so the app draws its own screens
+ * in them; native only (the web has theme-color).
+ */
+export function statusBar(theme: "light" | "dark", colors?: Record<string, string> | null): void {
   if (platform() === "web") return;
-  void postNative({ type: "theme", theme });
+  void postNative({ type: "theme", theme, ...(colors ? { colors } : {}) });
 }

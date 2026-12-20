@@ -75,7 +75,7 @@ describe("toSessionList", () => {
   it("one section for an ungrouped list, with the rows' words", () => {
     const list = toSessionList(model(), now);
     expect(list.sections).toHaveLength(1);
-    expect(list.sections[0]).toMatchObject({ key: "all", label: "" });
+    expect(list.sections[0]).toMatchObject({ key: "all", label: "", status: null });
     expect(list.sections[0]!.rows[0]).toMatchObject({
       id: "a",
       path: "/code/a",
@@ -86,7 +86,7 @@ describe("toSessionList", () => {
     });
     expect(list.emptyTitle).toBeNull();
   });
-  it("status sections carry their tone", () => {
+  it("status sections carry their tone and status", () => {
     const list = toSessionList(
       model({
         groupBy: "status",
@@ -99,7 +99,11 @@ describe("toSessionList", () => {
       }),
       now,
     );
-    expect(list.sections[0]).toMatchObject({ label: "Needs input", tone: "warning" });
+    expect(list.sections[0]).toMatchObject({
+      label: "Needs input",
+      tone: "warning",
+      status: { tone: "warning", glyph: "needs_input" },
+    });
     expect(list.sections[0]!.rows[0]!.canClear).toBe(true);
   });
   it("an empty list says why", () => {

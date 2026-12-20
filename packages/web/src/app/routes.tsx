@@ -122,6 +122,8 @@ export function ShellRoutes({ location }: { location?: Location }) {
   return (
     <Routes location={location}>
       <Route index element={<Navigate to="/code" replace />} />
+      {/* The native app's warm web view waits here for its first screen (docs/native-bridge.md). */}
+      <Route path="native/blank" element={null} />
       <Route
         path="code"
         element={
