@@ -14,6 +14,7 @@ import { Checkbox } from "../../components/ui/Checkbox";
 import { Field } from "../../components/ui/Field";
 import { IconButton } from "../../components/ui/IconButton";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
+import { Screen } from "../../components/ui/Screen";
 import { Select } from "../../components/ui/Select";
 import { ErrorState } from "../../components/ui/states";
 import { TextArea, TextInput } from "../../components/ui/TextArea";
@@ -314,6 +315,7 @@ export function NewSessionFlow({
   initialIssue,
   browseRepository,
   pane,
+  page,
 }: {
   open: boolean;
   onClose: () => void;
@@ -325,6 +327,8 @@ export function NewSessionFlow({
   browseRepository?: boolean;
   /** Desktop: fill the conversation's place instead of opening over it. */
   pane?: boolean;
+  /** The native app: a screen of its own, under the app's bars. */
+  page?: boolean;
 }) {
   const id = useId();
   const [selectedScope] = useSelectedScope();
@@ -909,7 +913,10 @@ export function NewSessionFlow({
   };
   const body = (
     <div className="space-y-4">
-      <fieldset aria-label="New session mode" className="flex gap-1.5">
+      <fieldset
+        aria-label="New session mode"
+        className="flex gap-1.5 phone:gap-0 phone:rounded-[18px] phone:bg-surface-2 phone:p-[3px]"
+      >
         {(
           [
             ["prompt", "Write a prompt"],
@@ -924,7 +931,10 @@ export function NewSessionFlow({
             onClick={() => changeMode(mode)}
             className={cn(
               MODE_CHIP,
-              launchMode === mode ? "bg-text text-bg" : "bg-surface-2 text-muted hover:text-text",
+              "phone:h-[1.875rem] phone:flex-1 phone:justify-center phone:rounded-[15px]",
+              launchMode === mode
+                ? "bg-text text-bg phone:bg-surface-3 phone:text-text"
+                : "bg-surface-2 text-muted hover:text-text phone:bg-transparent phone:text-text",
             )}
           >
             {label}
@@ -1218,6 +1228,20 @@ export function NewSessionFlow({
           </div>
         </div>
       </section>
+    );
+  }
+  if (page) {
+    return (
+      <Screen
+        title="New session"
+        bottomBar={
+          <div className="flex flex-wrap items-center justify-end gap-2 px-screen py-2">
+            {footer}
+          </div>
+        }
+      >
+        <div className="px-screen py-3">{body}</div>
+      </Screen>
     );
   }
   if (!mobile) {

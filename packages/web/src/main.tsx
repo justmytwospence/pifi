@@ -15,6 +15,8 @@ import { installTheme } from "./app/theme";
 import { installShortViewport } from "./app/useBreakpoint";
 import { installViewport } from "./app/viewport";
 import { captureCatalogCallback } from "./features/settings/catalogCallback";
+import { NativeRouteGuard } from "./native/NativeRouteGuard";
+import { shell } from "./native/native";
 import { closeResolvedNotifications } from "./push";
 
 /** Notification clicks on an open window navigate in place (see sw.ts). */
@@ -64,6 +66,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <ServiceWorkerNavigation />
+      {shell() === "native" && location.pathname !== "/native/bridge" && <NativeRouteGuard />}
       <AppRoutes />
     </BrowserRouter>
   </StrictMode>,

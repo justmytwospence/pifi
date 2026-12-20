@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { type Location, useLocation, useNavigate } from "react-router";
+import { create } from "zustand";
 import { motion } from "../../lib/motion";
 import { shell } from "../../native/native";
 import { isIos } from "../../push";
@@ -34,11 +35,13 @@ export function useFrame(): FrameInfo {
   return useContext(FrameContext);
 }
 
-const TabHrefContext = createContext<(id: string, rootPath: string) => string>((_, p) => p);
+/** The live stacks, for the tab bar (which sits beside the stack, not in it). */
+const useStacks = create<{ state: StackState | null }>(() => ({ state: null }));
 
 /** Where a tab button leads: back to where its stack was left, or its root. */
 export function useTabHref(): (id: string, rootPath: string) => string {
-  return useContext(TabHrefContext);
+  const state = useStacks((s) => s.state);
+  return (id, rootPath) => (state ? tabHref(state, id, rootPath) : rootPath);
 }
 
 /** The frame on screen in the phone's stack, or null outside it. */
@@ -219,7 +222,10 @@ export function StackHost() {
     },
   });
 
-  const href = (id: string, rootPath: string) => tabHref(current, id, rootPath);
+  useEffect(() => {
+    useStacks.setState({ state: current });
+  }, [current]);
+  useEffect(() => () => useStacks.setState({ state: null }), []);
   const views: React.ReactNode[] = [];
   for (const tab of current.tabs) {
     const isActive = tab === active;
@@ -256,15 +262,13 @@ export function StackHost() {
   }
 
   return (
-    <TabHrefContext.Provider value={href}>
-      <main
-        ref={host}
-        id="main"
-        tabIndex={-1}
-        className="relative min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
-      >
-        {views}
-      </main>
-    </TabHrefContext.Provider>
+    <main
+      ref={host}
+      id="main"
+      tabIndex={-1}
+      className="relative min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
+    >
+      {views}
+    </main>
   );
 }

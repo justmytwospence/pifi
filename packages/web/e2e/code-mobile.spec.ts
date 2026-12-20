@@ -76,8 +76,8 @@ test.describe("mobile coding view", () => {
     // The panes' switcher is always under the bar, the chat selected.
     await expect(tabs.getByRole("radio", { name: "Chat" })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("mobile-tabs")).toHaveCount(0);
-    // No miniature desktop sidebars.
-    await expect(page.getByTestId("navigator")).toHaveCount(0);
+    // No miniature desktop sidebars (the list stays mounted, hidden, under the session).
+    await expect(page.getByTestId("navigator")).toBeHidden();
     await expect(page.getByTestId("inspector")).toHaveCount(0);
     await expect(page.getByTestId("transcript")).toBeVisible();
     // An older session in the main checkout is named for its place and its title's first words.
@@ -597,7 +597,7 @@ test.describe("mobile coding view", () => {
 
   test("the session header adds the top safe-area inset", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
-    const top = page.locator("header.pifi-nav").first();
+    const top = page.locator("header.pifi-nav").filter({ visible: true });
     await expect(top).toBeVisible();
     await page.evaluate(() => document.documentElement.style.setProperty("--safe-top", "20px"));
     // The nav bar takes the inset itself, above its row.

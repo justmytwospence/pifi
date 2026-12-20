@@ -37,6 +37,7 @@ import {
 import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
+import { shell } from "../../native/native";
 import { useFilter } from "../../prefs";
 import { errorMessage } from "../../sync/api";
 import { useOpenAttention, useSyncStore } from "../../sync/store";
@@ -644,6 +645,14 @@ export default function AttentionView() {
       />
     );
 
+  // In the native app the item is a screen of its own, pushed over the app's Attention list.
+  if (phone && selected && shell() === "native") {
+    return (
+      <Screen title="Attention item">
+        <div className="@container flex flex-col">{renderSelected(selected)}</div>
+      </Screen>
+    );
+  }
   if (phone) {
     return (
       <Screen

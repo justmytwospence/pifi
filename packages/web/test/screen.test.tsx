@@ -98,3 +98,47 @@ describe("Screen on a wide layout", () => {
     expect(screen.getByText("Scheduled work")).toBeTruthy();
   });
 });
+
+describe("Screen in the native app", () => {
+  it("draws no bars, reports them, and takes the app's taps", async () => {
+    document.documentElement.dataset.shell = "native";
+    const messages: { type: string; chrome?: { title: string; actions: { id: string }[] } }[] = [];
+    (window as unknown as { webkit: unknown }).webkit = {
+      messageHandlers: {
+        pifi: {
+          postMessage: async (m: (typeof messages)[number]) => {
+            messages.push(m);
+            return null;
+          },
+        },
+      },
+    };
+    const onPress = vi.fn();
+    const { rerender } = wrap(
+      <Screen title="Session" actions={[{ id: "x", label: "More", icon: "M", onPress }]}>
+        body
+      </Screen>,
+    );
+    expect(document.querySelector("header")).toBeNull();
+    const last = () => messages.filter((m) => m.type === "screen").at(-1)?.chrome;
+    expect(last()?.title).toBe("Session");
+    expect(last()?.actions.map((a) => a.id)).toEqual(["x"]);
+    (window as unknown as { pifiScreen: { action(id: string): void } }).pifiScreen.action("x");
+    expect(onPress).toHaveBeenCalled();
+    rerender(
+      <MemoryRouter>
+        <Screen title="Session">
+          <Screen title="Diff">inner</Screen>
+        </Screen>
+      </MemoryRouter>,
+    );
+    expect(last()?.title).toBe("Diff");
+    rerender(
+      <MemoryRouter>
+        <Screen title="Session">body</Screen>
+      </MemoryRouter>,
+    );
+    expect(last()?.title).toBe("Session");
+    delete (window as unknown as { webkit?: unknown }).webkit;
+  });
+});

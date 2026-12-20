@@ -1,13 +1,14 @@
 import type { Session } from "@pifi/protocol";
 import { MousePointerClick, SearchX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
 import { useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
 import { Drawer } from "../../components/ui/Overlay";
 import { Splitter } from "../../components/ui/Splitter";
 import { EmptyState, PageLoading } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
+import { postNative, shell } from "../../native/native";
 import { PANE_LIMITS, usePrefs } from "../../prefs";
 import type { IssueLocator } from "../discovery/model";
 import { useProvideCommands } from "../keymap/commands";
@@ -401,6 +402,8 @@ function SessionPanes({
 /** Mobile: the session list at /code, one session screen at /code/:id. */
 export function CodeMobile(props: LayoutProps) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const launch = params.get("launch");
   const [newFor, setNewFor] = useLauncherRequest();
   const ctx = useSessionContext(props.session);
   const onCreated = useCallback(
@@ -419,6 +422,19 @@ export function CodeMobile(props: LayoutProps) {
         ctx={ctx}
         focus={props.focusInteractionId}
         tabRequest={props.tabRequest}
+      />
+    );
+  }
+  // The native app opens New session as a screen of its own (`/code?launch=new`).
+  if (shell() === "native" && launch === "new") {
+    return (
+      <NewSessionFlow
+        open
+        page
+        projectId={null}
+        onClose={() => void postNative({ type: "pop" })}
+        onCreated={onCreated}
+        mobile
       />
     );
   }

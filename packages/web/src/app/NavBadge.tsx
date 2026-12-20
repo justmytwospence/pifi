@@ -29,9 +29,11 @@ export function NavBadge({
   return <SessionsBadge compact={compact} className={className} />;
 }
 
-function AttentionBadge({ compact, className }: { compact: boolean; className?: string }) {
-  // One row per item, per coordinated batch with requests, and per decision that sits with
-  // neither: the Attention page's Open tab counts with the same selector.
+/**
+ * What the Attention destination counts: one row per item, per coordinated batch with requests,
+ * and per decision that sits with neither (the Attention page's Open tab counts the same way).
+ */
+export function useAttentionBadgeCount(): number {
   const open = useOpenAttention();
   const tasks = useSyncStore((s) => s.tasks);
   const { decisions } = useOpenDecisions();
@@ -44,7 +46,11 @@ function AttentionBadge({ compact, className }: { compact: boolean; className?: 
     [open, decisions, tasks],
   );
   const { batches } = useBatches({ enabled: linked, refreshKey });
-  const count = openAttentionCount(open, decisions, Date.now(), tasks, batches);
+  return openAttentionCount(open, decisions, Date.now(), tasks, batches);
+}
+
+function AttentionBadge({ compact, className }: { compact: boolean; className?: string }) {
+  const count = useAttentionBadgeCount();
   return <CountBadge count={count} label="need attention" solid={compact} className={className} />;
 }
 

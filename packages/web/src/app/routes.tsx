@@ -26,6 +26,7 @@ const BatchView = lazyWithReload(() =>
 const TimeView = lazyWithReload(() => import("../features/time"));
 const SettingsView = lazyWithReload(() => import("../features/settings"));
 const MoreView = lazyWithReload(() => import("../features/more"));
+const BridgePage = lazyWithReload(() => import("../native/BridgePage"));
 const EnrollView = lazyWithReload(() => import("../features/enroll"));
 const TerminalLoginView = lazyWithReload(() => import("../features/terminal-login"));
 
@@ -263,6 +264,15 @@ export function AppRoutes() {
         }
       />
       <Route path="/enroll" element={<LegacyEnrollRedirect />} />
+      {/* The native app's hidden bridge (docs/native-bridge.md); it reports sign-out itself. */}
+      <Route
+        path="/native/bridge"
+        element={
+          <Suspense fallback={null}>
+            <BridgePage />
+          </Suspense>
+        }
+      />
       <Route element={<AuthGate />}>
         <Route
           path="terminal-login"

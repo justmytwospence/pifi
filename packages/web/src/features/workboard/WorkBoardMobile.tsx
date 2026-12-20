@@ -1,5 +1,5 @@
 import { Search, SlidersHorizontal, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -29,6 +29,11 @@ import { WorkCard } from "./WorkCard";
 /** Mobile Board: one column at a time (tabs or a sideways swipe); cards move from their actions menu. */
 export function WorkBoardMobile({ board }: { board: WorkBoard }) {
   useRestoreColumnAnchor(board);
+  // Leaving the Board (a session it started, another tab) closes the issue sheet: the Board stays
+  // mounted underneath, and the sheet would otherwise be open again, with focus, on return.
+  const inspect = useRef(board.inspect);
+  inspect.current = board.inspect;
+  useEffect(() => () => inspect.current(null), []);
   const [prefs, setPrefs] = useFilter<{ tab: string }>("workboard-mobile", { tab: "working" });
   const column = board.columns.find((c) => c.id === prefs.tab) ?? board.columns[0];
   const [viewOpen, setViewOpen] = useState(false);

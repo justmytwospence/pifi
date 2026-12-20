@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
+import { postNative, shell } from "../../native/native";
 import {
   registerKeyboardLayer,
   topKeyboardLayer,
@@ -22,6 +23,16 @@ export function focusableWithin(root: HTMLElement): HTMLElement[] {
  * inside it, closes on Escape, and returns focus to the element that had it
  * (the trigger) when deactivated.
  */
+/** Open focus traps: in the native app, the first and the last tell it a modal is up or gone. */
+let traps = 0;
+function trapCount(delta: 1 | -1): void {
+  const before = traps;
+  traps = Math.max(0, traps + delta);
+  if (shell() !== "native") return;
+  if (before === 0 && traps > 0) void postNative({ type: "modal", open: true });
+  else if (before > 0 && traps === 0) void postNative({ type: "modal", open: false });
+}
+
 export function useFocusTrap(
   ref: RefObject<HTMLElement | null>,
   active: boolean,
@@ -47,7 +58,8 @@ export function useFocusTrap(
       captured && !root.contains(captured)
         ? captured
         : (document.activeElement as HTMLElement | null);
-    const unregister = registerKeyboardLayer({
+    trapCount(1);
+    const unregisterLayer = registerKeyboardLayer({
       root: ref,
       onEscape: () => escRef.current?.(),
       trapsFocus: true,
@@ -85,7 +97,8 @@ export function useFocusTrap(
       cancelAnimationFrame(raf);
       document.removeEventListener("keydown", onTab);
       const wasTop = topKeyboardLayer() === layer;
-      unregister();
+      unregisterLayer();
+      trapCount(-1);
       // Do not steal focus if this was an underlying layer. For a nested close, only
       // return to an opener that belongs to the still-open top layer.
       if (!wasTop) return;
