@@ -89,7 +89,9 @@ A web overlay dims only its web view. When one opens, the page sends `modal` and
 
 ### Pairing and sign-in
 
-The app's origin is fixed in the build ([apps and environments](#apps-and-environments)). Signed out, it shows a welcome screen: Scan pairing code (a QR code from `pifi pair`, read in the app), Paste pairing link, and Sign in another way, which opens the site's `/sign-in` page in a sheet, where single sign-on works as in an installed web app. A scanned or pasted link opens the sign-in page for the same host and port in a sheet; a link for another PiFi is refused. All web views share one data store, so once the sheet signs in, the app asks again and shows the lists. The app enrolls as a `pwa` device ([auth.md](auth.md)).
+The app talks to one PiFi server at a time, and the person chooses it: nothing in the app names a deployment. On a new install it asks for the server: type the address PiFi is opened at in a browser (`pifi.example.com`; a scheme is optional, https is tried first and http first for an address on the local network), or scan or paste a pairing link (a QR code from `pifi pair`), which names its server and signs in at once. The app loads the server's `/native/bridge` page and takes the server once that page answers; a page that never does (not PiFi, or a PiFi older than the bridge page) is reported as not found. The choice is kept across launches, More shows it with Switch server, and leaving a server keeps its sign-in for the next time. A build can name a server to start on (`PIFI_HOST`, below), which the person can still leave.
+
+Signed out of its server, the app shows a welcome screen: Sign in, which opens the server's `/sign-in` page in a sheet, where single sign-on leaves for Safari and comes back as in an installed web app; Scan pairing code; Paste pairing link; and Use a different server. A link opens its sign-in page on the chosen server when it names that host, or a parent or subdomain of it on the same port: a coordinator's links name its public URL, and its other web apps (dev, a preview) are subdomains that share its sign-in (`PIFI_SHARED_DOMAIN`). Any other link names another server, which the app connects to instead. All web views share one data store, so once the sheet signs in, the app asks again and shows the lists. The app enrolls as a `pwa` device ([auth.md](auth.md)).
 
 ### Haptics, share, theme
 
@@ -101,34 +103,33 @@ The app's origin is fixed in the build ([apps and environments](#apps-and-enviro
 - Passkeys in the app. They need an `apple-app-site-association` route on the coordinator.
 - Universal links. A link opened on the phone opens in the browser, not the app.
 - TestFlight and the App Store. Builds are installed from Xcode or `scripts/ios.sh`.
-- A server picker. The origin is a build setting.
 - A native composer, request dock or transcript.
 
 ## Apps and environments
 
-`ios/Config/*.xcconfig` define three configurations, each with its own bundle identifier, so they install side by side.
+`ios/Config/*.xcconfig` define three configurations. Dev and Release have their own bundle identifiers, so they install side by side.
 
-| Configuration | App | Bundle identifier | Origin | Icon |
+| Configuration | App | Bundle identifier | Starts on | Icon |
 |---|---|---|---|---|
-| `Release` | PiFi | `com.spencerboucher.pifi` | `https://pifi.spencerboucher.com` | `AppIcon` |
-| `Dev` | PiFi Dev | `com.spencerboucher.pifi.dev` | `https://dev.pifi.spencerboucher.com` | `AppIconDev` |
+| `Release` | PiFi | `com.spencerboucher.pifi` | The server the person chooses | `AppIcon` |
+| `Dev` | PiFi Dev | `com.spencerboucher.pifi.dev` | The server the person chooses | `AppIconDev` |
 | `Debug` | PiFi Dev | `com.spencerboucher.pifi.dev` | `http://127.0.0.1:7490`, the seeded demo | `AppIconDev` |
 
-`Debug` is `Dev` with another origin: the seeded demo (`node site/capture/demo-stack.ts`) must be reached as `127.0.0.1`, which is also its public URL, or its same-origin check refuses writes. Debug builds also accept `-pairLink <url>`.
+`Debug` is `Dev` starting on the seeded demo (`node site/capture/demo-stack.ts`), which must be reached as `127.0.0.1`, also its public URL, or its same-origin check refuses writes. Debug builds also accept `-pairLink <url>`.
 
-`Shared.xcconfig` holds what every configuration shares: the team, iPhone only, iOS 26 as the minimum, `MARKETING_VERSION`, and the origin as `https://$(PIFI_HOST)`. A git-ignored `ios/Config/Local.xcconfig` is included last by every configuration, so it can override anything, usually `PIFI_HOST` to run a build against another coordinator, such as a branch preview:
+`Shared.xcconfig` holds what every configuration shares: the team, iPhone only, iOS 26 as the minimum, `MARKETING_VERSION`, and `PIFI_HOST`, empty. A build with `PIFI_HOST` set starts on `https://<host>` instead of asking; the repository names no host. Set it for every local build in a git-ignored `ios/Config/Local.xcconfig`, which every configuration includes last:
 
 ```
-PIFI_HOST = my-branch.pifi.spencerboucher.com
+PIFI_HOST = pifi.example.com
 ```
 
 ## Native builds
 
 The app is `ios/PiFi.xcodeproj`: committed, with folder-synchronized groups, no dependencies, Swift 6 with main-actor isolation by default, iPhone only, portrait. It needs Xcode with the iOS 26 SDK or later. Biome ignores `ios/`.
 
-**Fixtures.** The app launches on bundled JSON in the contract's shapes instead of the bridge page when given `-uiFixture`. With it: `-uiSignedOut` starts signed out, `-uiScreen sessions|attention|more` picks the tab, `-uiTheme light|dark` forces a color scheme. Web screens show a placeholder in fixture mode. Fixture mode needs no coordinator and caches nothing.
+**Fixtures.** The app launches on bundled JSON in the contract's shapes instead of the bridge page when given `-uiFixture`. With it: `-uiSignedOut` starts signed out, `-uiNoServer` with no server chosen, `-uiScreen sessions|attention|more` picks the tab, `-uiTheme light|dark` forces a color scheme. Web screens show a placeholder in fixture mode. Fixture mode needs no coordinator and caches nothing.
 
-**UI tests.** `ios/PiFiUITests/ScreenshotTests` launches the app on fixtures and saves screenshots (Sessions in light, dark and at the largest text size, Attention, More, Welcome). `.github/workflows/ios.yml` runs them on pull requests into `dev` that touch `ios/**` and uploads the screenshots as an artifact.
+**UI tests.** `ios/PiFiUITests/ScreenshotTests` launches the app on fixtures and saves screenshots (Sessions in light, dark and at the largest text size, Attention, More, Welcome, and choosing and leaving a server). `.github/workflows/ios.yml` runs them on pull requests into `dev` that touch `ios/**` and uploads the screenshots as an artifact.
 
 **`scripts/ios.sh`.**
 
@@ -139,7 +140,7 @@ scripts/ios.sh device [Dev|Release]                         # the first connecte
 
 `sim` builds into `ios/build`, installs and launches; extra arguments go to the app (`PIFI_SIM=<udid>` picks another simulator). `device` builds with provisioning updates allowed, installs and launches with `devicectl`. Both use Xcode's developer directory when `xcode-select` points at the command line tools.
 
-Against the real web core: start the demo with `node site/capture/demo-stack.ts` (it prints the URL and a device enrollment token), then `scripts/ios.sh sim Debug -pairLink "http://127.0.0.1:7490/sign-in#token=<token>"`. `ios/PiFiUITests/LiveTests` drives the same path (sign in, Sessions, a session and its menu, Attention, Board) when the runner gets a fresh pairing link: `TEST_RUNNER_PIFI_LIVE_PAIR="<link>" xcodebuild test ... -only-testing:PiFiUITests/LiveTests`; without one it is skipped.
+Against the real web core: start the demo with `node site/capture/demo-stack.ts` (it prints the URL and a device enrollment token), then `scripts/ios.sh sim Debug -pairLink "http://127.0.0.1:7490/sign-in#token=<token>"`. `ios/PiFiUITests/LiveTests` drives the same paths when the runner gets what they need, and skips them otherwise: `TEST_RUNNER_PIFI_LIVE_PAIR="<a fresh pairing link>"` signs in and opens Sessions, a session and its menu, Attention and Board; `TEST_RUNNER_PIFI_LIVE_SERVER=127.0.0.1:7490` chooses the server by its address on a new install; `TEST_RUNNER_PIFI_LIVE_SSO="<origin>/sign-in"` checks that single sign-on leaves for Safari.
 
 ## Adding Android
 

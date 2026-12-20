@@ -7,6 +7,40 @@ final class LiveTests: XCTestCase {
     continueAfterFailure = false
   }
 
+  /// A new install against the demo: typing its address finds it (http, as it is local) and opens
+  /// its sign-in page. Needs `PIFI_LIVE_SERVER=127.0.0.1:7490` (TEST_RUNNER_PIFI_LIVE_SERVER=…).
+  @MainActor
+  func testConnectByAddress() throws {
+    let address = ProcessInfo.processInfo.environment["PIFI_LIVE_SERVER"] ?? ""
+    try XCTSkipIf(address.isEmpty, "Set TEST_RUNNER_PIFI_LIVE_SERVER to a running PiFi's address")
+    let app = XCUIApplication()
+    app.launchArguments = ["-uiNoServer"]
+    app.launch()
+    let field = app.textFields["Server address"]
+    XCTAssertTrue(field.waitForExistence(timeout: 20))
+    field.tap()
+    field.typeText("nothing.invalid")
+    app.buttons["Connect"].tap()
+    XCTAssertTrue(app.element(startingWith: "Couldn't find PiFi at nothing.invalid").waitForExistence(timeout: 40))
+    save(app, as: "live-connect-problem")
+    field.tap()
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "nothing.invalid".count) + address)
+    app.buttons["Connect"].tap()
+    // The server's sign-in page opens; or, when this simulator is still signed in to it, its lists.
+    let signIn = app.navigationBars["Sign in"]
+    let tabs = app.tabBars.firstMatch
+    let deadline = Date().addingTimeInterval(40)
+    while !signIn.exists && !tabs.exists && Date() < deadline { usleep(300_000) }
+    XCTAssertTrue(signIn.exists || tabs.exists)
+    sleep(2)
+    save(app, as: "live-connect-connected")
+    if signIn.exists {
+      signIn.buttons.firstMatch.tap()
+      XCTAssertTrue(app.staticTexts[address].waitForExistence(timeout: 10))
+      save(app, as: "live-connect-welcome")
+    }
+  }
+
   /// Single sign-on leaves for Safari, where the provider's session and passkeys are. Needs a build
   /// whose origin offers it and `PIFI_LIVE_SSO=<that origin>/sign-in` (TEST_RUNNER_PIFI_LIVE_SSO=…).
   @MainActor
@@ -47,7 +81,8 @@ final class LiveTests: XCTestCase {
     save(app, as: "live-sessions")
     row.tap()
     // The session's web screen under the native bar: its title comes from the page.
-    XCTAssertTrue(app.navigationBars.staticTexts["storefront · checkout-retry"].waitForExistence(timeout: 30))
+    let title = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "storefront · checkout-retry"))
+    XCTAssertTrue(title.firstMatch.waitForExistence(timeout: 30))
     sleep(3)
     save(app, as: "live-session")
     let more = app.navigationBars.buttons["More actions"]

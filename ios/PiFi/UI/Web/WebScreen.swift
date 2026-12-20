@@ -68,7 +68,7 @@ struct WebScreen: UIViewRepresentable {
   @Environment(AppModel.self) private var model
 
   func makeCoordinator() -> Coordinator {
-    Coordinator(controller: controller, origin: model.origin)
+    Coordinator(controller: controller, origin: model.server)
   }
 
   func makeUIView(context: Context) -> WKWebView {
@@ -84,7 +84,7 @@ struct WebScreen: UIViewRepresentable {
     webView.scrollView.backgroundColor = .clear
     context.coordinator.proxy = proxy
     controller.webView = webView
-    if let url = URL(string: path, relativeTo: model.origin)?.absoluteURL {
+    if let url = URL(string: path, relativeTo: model.server)?.absoluteURL {
       webView.load(URLRequest(url: url))
     }
     return webView

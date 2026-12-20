@@ -1,11 +1,23 @@
 import SwiftUI
 
 enum AppConfig {
-  /// The origin this build talks to: PIFI_ORIGIN from the xcconfig, through Info.plist.
-  static let origin: URL = {
+  /// The server a build starts on, when it names one: PIFI_ORIGIN from the xcconfig, through
+  /// Info.plist. The repository's Dev and Release builds name none (the person chooses their own
+  /// server); Debug names the seeded demo.
+  static let defaultOrigin: URL? = {
     let raw = Bundle.main.object(forInfoDictionaryKey: "PiFiOrigin") as? String ?? ""
-    return URL(string: raw) ?? URL(string: "https://pifi.spencerboucher.com")!
+    return ServerAddress.origin(of: raw)
   }()
+
+  /// The chosen server: what the person connected to, else the build's own. An empty saved
+  /// value means they left the build's server and have not chosen another.
+  static var origin: URL? {
+    get {
+      guard let saved = UserDefaults.standard.string(forKey: "server") else { return defaultOrigin }
+      return ServerAddress.origin(of: saved)
+    }
+    set { UserDefaults.standard.set(newValue?.absoluteString ?? "", forKey: "server") }
+  }
 
   static let services = NativeServices()
 
@@ -20,6 +32,8 @@ struct LaunchOptions {
   var fixture = false
   /// `-uiSignedOut`: with `-uiFixture`, start signed out.
   var signedOut = false
+  /// `-uiNoServer`: start with no server chosen, whatever was saved or built in.
+  var noServer = false
   /// `-uiScreen sessions|attention|more`: the tab to start on.
   var screen: String?
   /// `-uiTheme light|dark`: force a colour scheme.
@@ -30,6 +44,7 @@ struct LaunchOptions {
   init(_ args: [String] = CommandLine.arguments) {
     fixture = args.contains("-uiFixture")
     signedOut = args.contains("-uiSignedOut")
+    noServer = args.contains("-uiNoServer")
     func value(_ flag: String) -> String? {
       guard let i = args.firstIndex(of: flag), args.indices.contains(i + 1) else { return nil }
       return args[i + 1]
@@ -50,11 +65,16 @@ struct PiFiApp: App {
 
   init() {
     let options = LaunchOptions()
-    let bridge: any BridgeAPI =
-      options.fixture
-      ? FixtureBridge(signedOut: options.signedOut)
-      : Bridge(origin: AppConfig.origin, services: AppConfig.services)
-    let model = AppModel(bridge: bridge, origin: AppConfig.origin, isFixture: options.fixture)
+    let model: AppModel
+    if options.fixture {
+      model = AppModel(
+        origin: options.noServer ? nil : URL(string: "https://pifi.example.com"), isFixture: true
+      ) { _, _ in FixtureBridge(signedOut: options.signedOut) }
+    } else {
+      model = AppModel(origin: options.noServer ? nil : AppConfig.origin, isFixture: false) {
+        Bridge(origin: $0, services: AppConfig.services, timeout: $1)
+      }
+    }
     switch options.screen {
     case "attention": model.tab = "attention"
     case "more": model.tab = "more"

@@ -11,13 +11,15 @@ struct RootView: View {
       switch model.phase {
       case .launching:
         LaunchView()
+      case .needsServer:
+        ConnectView(pairLink: pairLink)
       case .signedOut:
         WelcomeView(pairLink: pairLink)
       case .signedIn:
         MainTabs()
       }
     }
-    .background { BridgeHost(view: model.bridge.hostView).frame(width: 1, height: 1) }
+    .background { BridgeHost(views: model.hostViews).frame(width: 1, height: 1) }
     .sheet(item: $model.sheet, onDismiss: { if model.phase == .signedOut { model.retry() } }) { destination in
       WebSheet(destination: destination)
     }
@@ -89,10 +91,11 @@ private struct LaunchView: View {
       ContentUnavailableView {
         Label("Can't reach PiFi", systemImage: "wifi.slash")
       } description: {
-        Text("Couldn't reach PiFi.")
+        Text("Couldn't reach \(model.serverLabel).")
       } actions: {
         Button("Try Again") { model.retry() }
           .buttonStyle(.glassProminent)
+        Button("Use a different server") { model.leaveServer() }
       }
     } else {
       ProgressView()

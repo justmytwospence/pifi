@@ -1,11 +1,15 @@
 // Settings every configuration shares. Local.xcconfig (git-ignored) is included
-// last by each configuration file, so it can override PIFI_HOST and the rest.
+// last by each configuration file, so it can set PIFI_HOST and override the rest.
 DEVELOPMENT_TEAM = H85BMD57JA
 CODE_SIGN_STYLE = Automatic
 TARGETED_DEVICE_FAMILY = 1
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 MARKETING_VERSION = 0.46.1
 CURRENT_PROJECT_VERSION = 1
+// The server a build starts on. Empty here: the app asks for the person's own server.
+// PIFI_HOST = <host> (Local.xcconfig, or on the xcodebuild command line) builds an app that
+// starts on that server; they can still switch to another.
+PIFI_HOST =
 PIFI_ORIGIN = https:/$()/$(PIFI_HOST)
 
 #include? "Local.xcconfig"

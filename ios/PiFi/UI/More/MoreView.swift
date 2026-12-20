@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MoreView: View {
   @Environment(AppModel.self) private var model
+  @State private var switching = false
 
   var body: some View {
     List {
@@ -30,13 +31,25 @@ struct MoreView: View {
             .accessibilityElement(children: .combine)
           }
         }
+      }
+      Section {
+        LabeledContent("Server", value: model.serverLabel)
+        Button("Switch server") { switching = true }
+          .confirmationDialog(
+            "Switch to another PiFi server?", isPresented: $switching, titleVisibility: .visible
+          ) {
+            Button("Switch server", role: .destructive) { model.leaveServer() }
+          } message: {
+            Text("You stay signed in to \(model.serverLabel) and can connect to it again.")
+          }
       } footer: {
-        Text("\(model.origin.host() ?? "") · PiFi \(AppConfig.version)")
+        Text("PiFi \(AppConfig.version)")
           .frame(maxWidth: .infinity)
           .padding(.top, 8)
       }
     }
     .listStyle(.insetGrouped)
     .navigationTitle("More")
+
   }
 }

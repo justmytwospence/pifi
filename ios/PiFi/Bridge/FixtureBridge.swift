@@ -32,6 +32,8 @@ final class FixtureBridge: BridgeAPI {
     return value
   }
 
+  var resolvedOrigin: URL? { nil }
+
   func start() {
     onEvent?(.connection(.connected))
   }

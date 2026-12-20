@@ -41,10 +41,36 @@ final class ScreenshotTests: XCTestCase {
     save(app, as: "more-light")
   }
 
+  /// A new install: type the server's address, and the app is on it.
+  @MainActor
+  func testConnect() {
+    let app = launchFixture(extra: ["-uiNoServer"])
+    let field = app.textFields["Server address"]
+    XCTAssertTrue(field.waitForExistence(timeout: 20))
+    XCTAssertFalse(app.buttons["Connect"].isEnabled)
+    save(app, as: "connect-light")
+    field.tap()
+    field.typeText("pifi.example.com")
+    app.buttons["Connect"].tap()
+    XCTAssertTrue(app.element(startingWith: "Retry declined card payments").waitForExistence(timeout: 20))
+    // More names the server and lets you leave it.
+    app.tabBars.buttons["More"].tap()
+    XCTAssertTrue(app.element(containing: "pifi.example.com").waitForExistence(timeout: 10))
+    app.buttons["Switch server"].tap()
+    XCTAssertTrue(app.element(startingWith: "You stay signed in to pifi.example.com").waitForExistence(timeout: 10))
+    sleep(1)
+    save(app, as: "switch-server-light")
+    // The dialog's own button, over the row's.
+    let choices = app.buttons.matching(NSPredicate(format: "label == %@", "Switch server")).allElementsBoundByIndex
+    choices.max { $0.frame.minY < $1.frame.minY }?.tap()
+    XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 10))
+  }
+
   @MainActor
   func testWelcome() {
     let app = launchFixture(signedOut: true)
     XCTAssertTrue(app.buttons["Scan pairing code"].waitForExistence(timeout: 20))
+    XCTAssertTrue(app.buttons["Use a different server"].exists)
     save(app, as: "welcome-light")
   }
 }

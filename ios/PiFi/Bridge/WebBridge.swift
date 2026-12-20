@@ -85,9 +85,13 @@ final class WebBridge: NSObject, WKNavigationDelegate {
   private var ready = false
   private var waiters: [CheckedContinuation<Void, Error>] = []
   private var timeout: Task<Void, Never>?
+  private let patience: Duration
   var onEvent: ((BridgeEvent) -> Void)?
 
-  init(origin: URL, services: NativeServices) {
+  /// `timeout` is how long the page gets to say it is ready: a PiFi too old to have the bridge
+  /// page, or something that is not PiFi at all, loads but never does.
+  init(origin: URL, services: NativeServices, timeout: Duration) {
+    patience = timeout
     url = origin.appending(path: "native/bridge")
     proxy = MessageProxy(services: services)
     webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: WebConfig.make(proxy: proxy))
@@ -103,7 +107,7 @@ final class WebBridge: NSObject, WKNavigationDelegate {
     webView.load(URLRequest(url: url))
     timeout?.cancel()
     timeout = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(20))
+      try? await Task.sleep(for: self?.patience ?? .seconds(20))
       guard !Task.isCancelled else { return }
       self?.fail()
     }
@@ -190,9 +194,10 @@ final class WebBridge: NSObject, WKNavigationDelegate {
   }
 }
 
-/// Keeps the hidden bridge web view in the window, so iOS does not suspend it.
+/// Keeps the hidden bridge web views (the server's, and one being tried) in the window, so iOS
+/// does not suspend them.
 struct BridgeHost: UIViewRepresentable {
-  let view: UIView?
+  let views: [UIView]
 
   func makeUIView(context: Context) -> UIView {
     let host = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -202,8 +207,10 @@ struct BridgeHost: UIViewRepresentable {
   }
 
   func updateUIView(_ host: UIView, context: Context) {
-    guard let view, view.superview !== host else { return }
-    view.frame = host.bounds
-    host.addSubview(view)
+    for old in host.subviews where !views.contains(where: { $0 === old }) { old.removeFromSuperview() }
+    for view in views where view.superview !== host {
+      view.frame = host.bounds
+      host.addSubview(view)
+    }
   }
 }

@@ -100,7 +100,7 @@ struct SessionsView: View {
     } label: {
       Label("Rename", systemImage: "pencil")
     }
-    if let url = URL(string: row.path, relativeTo: model.origin)?.absoluteURL {
+    if let url = URL(string: row.path, relativeTo: model.server)?.absoluteURL {
       ShareLink(item: url) { Label("Share link", systemImage: "square.and.arrow.up") }
     }
     if row.archived {

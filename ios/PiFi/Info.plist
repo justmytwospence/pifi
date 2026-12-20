@@ -28,9 +28,13 @@
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a pairing code to sign in.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to a PiFi server on your network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Dictate messages to your sessions.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

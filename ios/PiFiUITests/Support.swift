@@ -27,6 +27,10 @@ extension XCTestCase {
 
 extension XCUIApplication {
   /// An element whose label starts with `text` (rows combine their texts into one label).
+  func element(containing text: String) -> XCUIElement {
+    descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+  }
+
   func element(startingWith text: String) -> XCUIElement {
     descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
   }

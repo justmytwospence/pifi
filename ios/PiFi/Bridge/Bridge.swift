@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import WebKit
 
 enum Connection: Equatable {
   case connecting, connected, failed
@@ -47,6 +48,8 @@ protocol BridgeAPI: AnyObject {
   var onEvent: ((BridgeEvent) -> Void)? { get set }
   /// The hidden bridge page's web view, for `BridgeHost`.
   var hostView: UIView? { get }
+  /// The origin the bridge page ended up on (after redirects, such as http to https), once up.
+  var resolvedOrigin: URL? { get }
   func start()
   func me() async throws -> Me?
   func nav() async throws -> Nav
@@ -68,8 +71,10 @@ final class Bridge: BridgeAPI {
   }
   var hostView: UIView? { web.webView }
 
-  init(origin: URL, services: NativeServices) {
-    web = WebBridge(origin: origin, services: services)
+  var resolvedOrigin: URL? { web.webView.url.flatMap { ServerAddress.origin(of: $0.absoluteString) } }
+
+  init(origin: URL, services: NativeServices, timeout: Duration = .seconds(20)) {
+    web = WebBridge(origin: origin, services: services, timeout: timeout)
   }
 
   func start() { web.load() }

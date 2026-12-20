@@ -21,7 +21,8 @@ struct WebDestination: Identifiable, Hashable {
 
 @Observable
 final class AppModel {
-  enum Phase { case launching, signedOut, signedIn }
+  /// `needsServer`: no PiFi server is chosen yet (a new install, or after leaving one).
+  enum Phase { case launching, needsServer, signedOut, signedIn }
 
   var phase: Phase = .launching
   var connection: Connection = .connecting
@@ -35,27 +36,47 @@ final class AppModel {
   var modalOpen = false
   var notice: String?
 
-  let bridge: any BridgeAPI
-  let origin: URL
+  /// The chosen server's origin and the bridge page on it.
+  private(set) var origin: URL?
+  private(set) var bridge: (any BridgeAPI)?
+  /// The bridge to a server that is being tried, until it answers.
+  private(set) var trying: (any BridgeAPI)?
   let isFixture: Bool
+  private let makeBridge: (URL, Duration) -> any BridgeAPI
   private let defaults: UserDefaults?
 
-  init(bridge: any BridgeAPI, origin: URL, isFixture: Bool) {
-    self.bridge = bridge
+  init(origin: URL?, isFixture: Bool, makeBridge: @escaping (URL, Duration) -> any BridgeAPI) {
     self.origin = origin
     self.isFixture = isFixture
+    self.makeBridge = makeBridge
     defaults = isFixture ? nil : .standard
   }
+
+  /// The server's origin for building URLs; screens that use it exist only once one is chosen.
+  var server: URL { origin ?? URL(string: "about:blank")! }
+  var serverLabel: String { ServerAddress.label(origin) }
+  var hostViews: [UIView] { [bridge?.hostView, trying?.hostView].compactMap { $0 } }
 
   // MARK: Lifecycle
 
   func start() {
-    bridge.onEvent = { [weak self] event in self?.receive(event) }
+    guard let origin else {
+      phase = .needsServer
+      return
+    }
+    let bridge = makeBridge(origin, .seconds(20))
+    attach(bridge)
     loadCache()
     bridge.start()
   }
 
+  private func attach(_ bridge: any BridgeAPI) {
+    self.bridge = bridge
+    bridge.onEvent = { [weak self] event in self?.receive(event) }
+  }
+
   func retry() {
+    guard let bridge else { return }
     if connection == .connected {
       Task { await connected() }
     } else {
@@ -63,8 +84,98 @@ final class AppModel {
     }
   }
 
+  // MARK: Choosing a server
+
+  /// Connects to the server at a typed address and opens its sign-in page. Returns what went
+  /// wrong, or nil.
+  func connect(_ text: String) async -> String? {
+    let candidates = ServerAddress.candidates(text)
+    guard let first = candidates.first else {
+      return "Enter the address you open PiFi at, like pifi.example.com."
+    }
+    for candidate in candidates where await use(candidate) {
+      if phase == .signedOut { sheet = WebDestination(title: "Sign in", path: "/sign-in") }
+      return nil
+    }
+    return Self.notFound(first)
+  }
+
+  /// Opens a pairing link's sign-in page. A link for this server (or its public address) opens
+  /// here; any other names its own server, which becomes the app's. Returns what went wrong, or nil.
+  func pair(_ text: String) async -> String? {
+    let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let parts = URLComponents(string: link), let named = ServerAddress.origin(of: link) else {
+      return "That isn't a pairing link."
+    }
+    if let origin, let path = ServerAddress.pairingPath(link, origin: origin) {
+      sheet = WebDestination(title: "Sign in", path: path)
+      return nil
+    }
+    guard await use(named) else { return Self.notFound(named) }
+    if phase == .signedOut { sheet = WebDestination(title: "Sign in", path: ServerAddress.path(of: parts)) }
+    return nil
+  }
+
+  private static func notFound(_ origin: URL) -> String {
+    "Couldn't find PiFi at \(ServerAddress.label(origin)). Check the address, and that the server is up to date."
+  }
+
+  /// Tries the server at `candidate`: once its bridge page answers, it becomes the app's server.
+  private func use(_ candidate: URL) async -> Bool {
+    let bridge = makeBridge(candidate, .seconds(10))
+    trying = bridge
+    defer { trying = nil }
+    let up = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+      var answered = false
+      bridge.onEvent = { event in
+        guard !answered, case .connection(let state) = event, state != .connecting else { return }
+        answered = true
+        done.resume(returning: state == .connected)
+      }
+      bridge.start()
+    }
+    guard up else {
+      bridge.onEvent = nil
+      return false
+    }
+    let resolved = bridge.resolvedOrigin ?? candidate
+    forget()
+    origin = resolved
+    if !isFixture { AppConfig.origin = resolved }
+    attach(bridge)
+    connection = .connected
+    phase = .launching
+    await connected()
+    return true
+  }
+
+  /// Leaves the server, back to choosing one. Its sign-in stays in the web data, so connecting
+  /// to it again needs no new sign-in.
+  func leaveServer() {
+    forget()
+    origin = nil
+    if !isFixture { AppConfig.origin = nil }
+    phase = .needsServer
+  }
+
+  private func forget() {
+    bridge?.onEvent = nil
+    bridge = nil
+    me = nil
+    nav = nil
+    sessions = nil
+    attention = nil
+    paths = [:]
+    tab = "code"
+    sheet = nil
+    modalOpen = false
+    connection = .connecting
+    for key in ["me", "nav", "sessions", "attention"] { cache(Optional<Me>.none, as: key) }
+  }
+
   /// Asks for everything once the bridge page is up.
   func connected() async {
+    guard let bridge else { return }
     do {
       guard let me = try await bridge.me() else {
         self.me = nil
@@ -123,6 +234,7 @@ final class AppModel {
       return
     }
     if sheet { self.sheet = nil }
+    guard let bridge else { return }
     Task {
       do {
         let route = try await bridge.route(path)
@@ -162,7 +274,7 @@ final class AppModel {
   }
 
   private func perform(_ body: @escaping (any BridgeAPI) async throws -> Void) {
-    let bridge = bridge
+    guard let bridge else { return }
     Task {
       do { try await body(bridge) } catch { notice = error.localizedDescription }
     }
