@@ -119,8 +119,14 @@ extension Color {
   init(light: String, dark: String) {
     let l = RGBA(hex: light)?.uiColor ?? .clear
     let d = RGBA(hex: dark)?.uiColor ?? .clear
-    self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? d : l })
+    self.init(uiColor: dynamicColor(light: l, dark: d))
   }
+}
+
+/// SwiftUI resolves colours off the main thread too (a glass tint), so the provider must not be
+/// main-actor isolated, as the target's default isolation would make it.
+nonisolated private func dynamicColor(light: UIColor, dark: UIColor) -> UIColor {
+  UIColor { @Sendable traits in traits.userInterfaceStyle == .dark ? dark : light }
 }
 
 /// The web tokens as SwiftUI colours. Reading one inside a view's body tracks the store, so the

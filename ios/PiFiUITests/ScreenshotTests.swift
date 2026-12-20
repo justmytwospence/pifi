@@ -25,6 +25,17 @@ final class ScreenshotTests: XCTestCase {
     save(app, as: "sessions-accessibility")
   }
 
+  /// View options is a pull-down menu from the toolbar, not a sheet.
+  @MainActor
+  func testViewOptionsMenu() {
+    let app = sessions(theme: "light")
+    app.navigationBars.buttons["View options"].tap()
+    XCTAssertTrue(app.buttons["Group by"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.switches["Needs input first"].exists)
+    XCTAssertEqual(app.sheets.count, 0)
+    save(app, as: "sessions-view-options")
+  }
+
   @MainActor
   func testAttention() {
     for theme in ["light", "dark"] {

@@ -148,13 +148,19 @@ final class AuditTests: XCTestCase {
     let idle = any(app, beginning: "storefront · cart-focus")
     if !idle.waitForExistence(timeout: 5) { app.swipeUp(); sleep(1) }
     XCTAssertTrue(idle.waitForExistence(timeout: 10))
-    // How long a pushed web screen takes to show its content.
+    // How long a pushed web screen takes to show its content, the second time (the first push
+    // after launch may come before the warm web view is ready).
+    let content = app.element(containing: "Ready for review in #36")
+    idle.tap()
+    _ = content.waitForExistence(timeout: 30)
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    sleep(4)
     let start = Date()
     idle.tap()
-    let content = any(app, beginning: "Message Pi")
     _ = content.waitForExistence(timeout: 30)
     let took = Date().timeIntervalSince(start)
-    let a = XCTAttachment(string: String(format: "push to content: %.2f s", took))
+    // XCUITest sees web content late; the app logs its own time (subsystem com.spencerboucher.pifi, "pool" and "web").
+    let a = XCTAttachment(string: String(format: "push to content as XCUITest sees it: %.2f s", took))
     a.name = "tree-timing"
     a.lifetime = .keepAlways
     add(a)
@@ -168,7 +174,7 @@ final class AuditTests: XCTestCase {
     shot("session-idle")
     dump(app, "session-idle")
     // Model & effort, a web sheet: full width, the bars dimmed above it; the dim closes it.
-    let model = any(app, .button, beginning: "Sonnet")
+    let model = any(app, .button, beginning: "Model:")
     if tap(model, "model control", wait: 4) {
       sleep(2)
       shot("model-sheet")

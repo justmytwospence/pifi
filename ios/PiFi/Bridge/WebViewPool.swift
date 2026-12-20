@@ -24,7 +24,11 @@ final class WebViewPool: NSObject, WKNavigationDelegate {
 
   /// The warm web view and its message handler, when one is ready; a new one starts warming.
   func take() -> (WKWebView, MessageProxy)? {
-    guard ready, let webView = spare, let proxy else { return nil }
+    guard ready, let webView = spare, let proxy else {
+      log.info("no warm web view ready (spare: \(self.spare != nil))")
+      return nil
+    }
+    log.info("pushing on the warm web view")
     spare = nil
     self.proxy = nil
     ready = false
@@ -49,7 +53,10 @@ final class WebViewPool: NSObject, WKNavigationDelegate {
     webView.scrollView.backgroundColor = .clear
     InputAccessory.remove(from: webView)
     webView.navigationDelegate = self
-    proxy.onWarm = { [weak self] in self?.ready = true }
+    proxy.onWarm = { [weak self] in
+      log.info("warm web view ready")
+      self?.ready = true
+    }
     self.proxy = proxy
     spare = webView
     webView.load(URLRequest(url: origin.appending(path: "native/blank")))

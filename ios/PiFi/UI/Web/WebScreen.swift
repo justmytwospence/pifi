@@ -17,6 +17,7 @@ final class ScreenController: ScreenMessages {
   @ObservationIgnored weak var webView: WKWebView?
 
   func screen(_ chrome: Chrome) {
+    if self.chrome == nil { log.info("screen \(chrome.title, privacy: .public) ready") }
     self.chrome = chrome
   }
 
