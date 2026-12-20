@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { create } from "zustand";
 import { ASK_LABEL } from "../../app/ask";
+import { useNavLayout } from "../../app/navigation";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { EntityLinkContext } from "../../components/intent/entityLinks";
 import { Button } from "../../components/ui/Button";
@@ -165,7 +166,8 @@ export function AskCorner() {
   useFocusTrap(panel, open && !mobile && onCornerPage && available, close);
   const sessionId = state?.sessionId ?? null;
   const unread = useSyncStore((s) => (sessionId ? !!s.sessions[sessionId]?.unreadSince : false));
-  const offered = mobile && onCornerPage && available;
+  const askInBar = useNavLayout().bar.some((d) => d.id === "ask");
+  const offered = mobile && onCornerPage && available && !askInBar;
   useEffect(() => {
     useAskDock.setState({ offered, unread });
   }, [offered, unread]);

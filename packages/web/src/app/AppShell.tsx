@@ -1,15 +1,6 @@
-import {
-  Compass,
-  Ellipsis,
-  Keyboard,
-  Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Sun,
-  TriangleAlert,
-} from "lucide-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { Keyboard, Moon, PanelLeftClose, PanelLeftOpen, Sun, TriangleAlert } from "lucide-react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { Menu } from "../components/ui/Menu";
 import { Spinner } from "../components/ui/Spinner";
 import { statusInfo } from "../components/ui/StatusChip";
@@ -17,7 +8,7 @@ import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
 import { OpenInClientDialog } from "../features/clients/OpenInClient";
 import { useConfigStatus } from "../features/config/useConfigStatus";
-import { AskCorner, useAskDock } from "../features/desk/AskCorner";
+import { AskCorner } from "../features/desk/AskCorner";
 import { HintsOverlay } from "../features/keymap/HintsOverlay";
 import { KeyboardHelp } from "../features/keymap/KeyboardHelp";
 import { LeaderMenu } from "../features/keymap/LeaderMenu";
@@ -25,40 +16,20 @@ import { useKeymapRuntime } from "../features/keymap/useKeymapRuntime";
 import { CommandPalette } from "../features/palette/CommandPalette";
 import { usePalette } from "../features/palette/registry";
 import { cn } from "../lib/cn";
-import { lockAxis, SLOP } from "../lib/gestures";
+import { EmbedShell } from "../native/EmbedShell";
+import { shell } from "../native/native";
 import { usePrefs } from "../prefs";
-import { isIos, isStandalone } from "../push";
 import { syncClient } from "../sync/client";
-import { useNoticeCounts } from "../sync/notices";
-import {
-  useApiMismatch,
-  useAttentionCount,
-  useConnectionState,
-  useStaleSince,
-  useSyncStore,
-} from "../sync/store";
-import { ASK_LABEL } from "./ask";
-import { useChrome } from "./chrome";
+import { useApiMismatch, useConnectionState, useStaleSince, useSyncStore } from "../sync/store";
 import { NavBadge } from "./NavBadge";
 import { isActive, useNavLayout } from "./navigation";
+import { ShellRoutes } from "./routes";
+import { StackHost } from "./stack/StackHost";
+import { TabBar } from "./TabBar";
 import { useActiveScheme, useSchemeTheme, useSystemDark } from "./theme";
 import { THEMES, toggledMode } from "./themeRegistry";
 import { useAppBadge } from "./useAppBadge";
 import { useBreakpoint, useShortViewport } from "./useBreakpoint";
-import { useComposingWithKeyboard } from "./useComposing";
-import { useEdgeSwipeBack } from "./useEdgeSwipeBack";
-
-const MORE = { to: "/more", label: "More", icon: Ellipsis };
-
-/** Re-tapping the current tab scrolls its list to the top. */
-function scrollToTop(): void {
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const behavior = reduced ? "auto" : "smooth";
-  document.getElementById("main")?.scrollTo({ top: 0, behavior });
-  for (const el of document.querySelectorAll<HTMLElement>("[data-scroll-root]")) {
-    el.scrollTo({ top: 0, behavior });
-  }
-}
 
 /** One line when pifi.yaml has an error: the last good configuration stays in force. */
 export function ConfigErrorBanner() {
@@ -82,40 +53,88 @@ export function ConfigErrorBanner() {
 }
 
 /**
- * App frame: a 64 px global rail that pushes the content aside when expanded to 200 px at
- * >= 768 px; a bottom nav below 768 px that hides while composing with the on-screen keyboard.
+ * App frame. Wide: a 64 px global rail that pushes the content aside when expanded to 200 px, and
+ * the page on an inset canvas. Phone: the stack navigator under the floating tab bar
+ * (docs/platforms.md). In the native app: only the page; the app draws the bars.
  */
 export function AppShell() {
   const bp = useBreakpoint();
-  const connState = useConnectionState();
-  const apiMismatch = useApiMismatch();
-  const staleSince = useStaleSince();
-  const mobile = bp === "mobile";
-  const { pathname } = useLocation();
-  // Pages sit on an inset sheet; the session view draws its own (CodeDesktop).
-  const canvas = !mobile && !pathname.startsWith("/code");
   useKeymapRuntime();
   const navigate = useNavigate();
   const openNotice = useCallback((url: string) => navigate(url), [navigate]);
   useAppBadge(openNotice);
-  useEdgeSwipeBack(mobile && isIos() && isStandalone());
+  if (shell() === "native") return <EmbedShell />;
+  return bp === "mobile" ? <PhoneShell /> : <WideShell />;
+}
+
+/** The overlays every shell has. */
+function Overlays() {
+  return (
+    <>
+      <CommandPalette />
+      <KeyboardHelp />
+      <LeaderMenu />
+      <HintsOverlay />
+      <Toaster />
+    </>
+  );
+}
+
+function SkipLink() {
+  return (
+    <a
+      href="#main"
+      className="sr-only z-[70] rounded bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+    >
+      Skip to content
+    </a>
+  );
+}
+
+function PhoneShell() {
+  const connState = useConnectionState();
+  const apiMismatch = useApiMismatch();
+  const staleSince = useStaleSince();
+  return (
+    <div className="pifi-phone-shell fixed inset-x-0 top-0 flex h-[var(--pifi-vh,100dvh)] min-w-0 flex-col overflow-hidden">
+      <SkipLink />
+      <div data-shell-banners className="safe-pt empty:hidden">
+        <ApiMismatchBanner mismatch={apiMismatch} />
+        <ConfigErrorBanner />
+      </div>
+      <ReconnectingBanner
+        state={connState}
+        lastSyncedAt={staleSince}
+        onRetry={() => syncClient.reconnectNow()}
+      />
+      <StackHost />
+      <AskCorner />
+      <OpenInClientDialog />
+      <TabBar />
+      <Overlays />
+    </div>
+  );
+}
+
+function WideShell() {
+  const connState = useConnectionState();
+  const apiMismatch = useApiMismatch();
+  const staleSince = useStaleSince();
+  const { pathname } = useLocation();
+  // Pages sit on an inset sheet; the session view draws its own (CodeDesktop).
+  const canvas = !pathname.startsWith("/code");
   return (
     <div
       className={cn(
-        "flex h-dvh min-h-0 w-full min-w-0 overflow-hidden",
+        "flex h-dvh min-h-0 w-full min-w-0 flex-row overflow-hidden",
         // A phone on its side reports a safe area on both sides (the sensor housing is on either
-        // one): the rail keeps clear of the left one, the content of the right one. The inset takes
-        // the place of the content's own margin instead of adding to it.
-        mobile ? "flex-col" : "flex-row pr-[max(0px,calc(var(--safe-right)-0.5rem))]",
+        // one): the rail keeps clear of the left one, the content of the right one. The inset
+        // takes the place of the content's own margin instead of adding to it.
+        "pr-[max(0px,calc(var(--safe-right)-0.5rem))]",
       )}
     >
-      <a
-        href="#main"
-        className="sr-only z-[70] rounded bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-      >
-        Skip to content
-      </a>
-      {!mobile && <Rail />}
+      <SkipLink />
+      <Rail />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <ApiMismatchBanner mismatch={apiMismatch} />
         <ConfigErrorBanner />
@@ -132,20 +151,14 @@ export function AppShell() {
             canvas &&
               "pifi-canvas my-2 mr-2 rounded-xl border border-border shadow-xs short:mt-1.5 short:mb-[max(0.375rem,calc(var(--safe-bottom)-0.375rem))]",
           )}
-          style={{ paddingBottom: mobile ? "var(--shell-bottom, 0px)" : undefined }}
         >
           <ScrollReset />
-          <Outlet />
+          <ShellRoutes />
         </main>
         <AskCorner />
         <OpenInClientDialog />
-        {mobile && <BottomNav />}
       </div>
-      <CommandPalette />
-      <KeyboardHelp />
-      <LeaderMenu />
-      <HintsOverlay />
-      <Toaster />
+      <Overlays />
     </div>
   );
 }
@@ -413,260 +426,4 @@ function Rail() {
       </nav>
     </div>
   );
-}
-
-function BottomNav() {
-  const { pathname } = useLocation();
-  const attentionCount = useAttentionCount();
-  const counts = useNoticeCounts();
-  const composing = useComposingWithKeyboard();
-  const hiddenByView = useChrome((s) => s.hideBottomNav > 0);
-  const nav = useNavLayout();
-  const ask = useAskDock();
-  const hidden = composing || hiddenByView;
-  // Lists pad their end by this much so the floating bar never covers their last row.
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty(
-      "--shell-bottom",
-      hidden ? "0px" : "calc(var(--tabbar-space) + var(--safe-bottom))",
-    );
-    return () => {
-      document.documentElement.style.removeProperty("--shell-bottom");
-    };
-  }, [hidden]);
-  // The filled pill behind the current tab slides to the next one instead of jumping.
-  const list = useRef<HTMLUListElement>(null);
-  const thumb = useRef<HTMLSpanElement>(null);
-  const placed = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the tab, the tabs or the badge change
-  useLayoutEffect(() => {
-    const root = list.current;
-    const el = thumb.current;
-    if (!root || !el) {
-      placed.current = false;
-      return;
-    }
-    const place = () => {
-      // A scrub lights the tab under the pill; the route has caught up, so the classes take over.
-      for (const a of root.querySelectorAll<HTMLElement>("[data-lit]")) delete a.dataset.lit;
-      const cur = root.querySelector<HTMLElement>('[aria-current="page"]');
-      el.style.transition = placed.current
-        ? "transform 260ms cubic-bezier(0.2, 0.9, 0.25, 1), width 260ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 160ms"
-        : "none";
-      el.style.opacity = cur ? "1" : "0";
-      if (!cur) return;
-      el.style.transform = `translateX(${cur.offsetLeft}px)`;
-      el.style.width = `${cur.offsetWidth}px`;
-      placed.current = true;
-    };
-    place();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(place);
-    ro.observe(root);
-    return () => ro.disconnect();
-  }, [pathname, hidden, nav.bar.length, attentionCount, counts.waiting, counts.done]);
-  const items = [
-    ...nav.bar,
-    {
-      ...MORE,
-      id: "more",
-      // A page moved under More still shows its count here.
-      badge: nav.more.find((m) => m.badge)?.badge,
-      match: ["/more", ...nav.more.flatMap((m) => m.match)],
-    },
-  ];
-  const targets = useRef<string[]>([]);
-  targets.current = items.map((d) => d.to);
-  useTabBarScrub(list, thumb, targets, hidden);
-  if (hidden) return null;
-  return (
-    <nav
-      aria-label="Primary"
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-center justify-center gap-2 bg-linear-to-t from-bg/95 to-bg/0 pt-4 safe-pb-2"
-    >
-      <ul
-        ref={list}
-        data-testid="tab-bar"
-        className="pointer-events-auto relative flex touch-none items-center gap-0.5 rounded-full border border-border-strong bg-surface-2/90 p-1 shadow-pop backdrop-blur-md"
-      >
-        <span
-          ref={thumb}
-          aria-hidden
-          className="pifi-motion pointer-events-none absolute top-1 bottom-1 left-0 rounded-full bg-text opacity-0"
-        />
-        {items.map((d) => {
-          const active = isActive(d, pathname);
-          const Icon = d.icon;
-          return (
-            <li key={d.to}>
-              <Link
-                to={d.to}
-                aria-current={active ? "page" : undefined}
-                onClick={(e) => {
-                  if (pathname === d.to) {
-                    e.preventDefault();
-                    scrollToTop();
-                  }
-                }}
-                className={cn(
-                  "relative flex h-11 min-w-12 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors data-[lit=0]:text-muted data-[lit=1]:text-bg",
-                  active ? "text-bg" : "text-muted",
-                )}
-              >
-                <Icon aria-hidden className="size-5 shrink-0" />
-                {d.badge && (
-                  <NavBadge kind={d.badge} compact className="absolute -top-1 right-0.5" />
-                )}
-                <span className={active ? "whitespace-nowrap" : "sr-only"}>{d.label}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      {ask.offered && (
-        <button
-          type="button"
-          onClick={() => useAskDock.setState({ open: true })}
-          aria-label={ask.unread ? `${ASK_LABEL}, has news` : ASK_LABEL}
-          title={ASK_LABEL}
-          data-testid="tab-bar-ask"
-          className="tap pointer-events-auto relative inline-flex size-[54px] shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-2/90 text-muted shadow-pop backdrop-blur-md transition-colors hover:text-text"
-        >
-          <Compass aria-hidden className="size-5" />
-          {ask.unread && <span className="absolute top-3 right-3 size-2 rounded-full bg-accent" />}
-        </button>
-      )}
-    </nav>
-  );
-}
-
-/**
- * Swipe along the tab bar to move between tabs: the pill starts on the current tab and steps one
- * tab per tab width travelled (at least one), wherever the finger is, and lifting it opens that
- * tab. Like paging, the direction is natural: swiping left moves to the next tab on the right.
- * The tab under the pill takes the pill's text colour while it moves. A tap is a plain link.
- */
-function useTabBarScrub(
-  list: RefObject<HTMLUListElement | null>,
-  thumb: RefObject<HTMLSpanElement | null>,
-  targets: RefObject<string[]>,
-  hidden: boolean,
-): void {
-  const navigate = useNavigate();
-  useEffect(() => {
-    const root = list.current;
-    if (hidden || !root) return;
-    let track: {
-      x: number;
-      y: number;
-      scrubbing: boolean;
-      origin: number;
-      index: number;
-    } | null = null;
-    const tabs = () =>
-      Array.from(root.children).filter((c): c is HTMLLIElement => c.tagName === "LI");
-    const activeIndex = () => {
-      const li = root.querySelector<HTMLElement>('[aria-current="page"]')?.closest("li");
-      return li ? tabs().indexOf(li as HTMLLIElement) : -1;
-    };
-    const indexAt = (x: number) => {
-      const lis = tabs();
-      let best = -1;
-      let dist = Number.POSITIVE_INFINITY;
-      lis.forEach((li, i) => {
-        const r = li.getBoundingClientRect();
-        const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-        if (d < dist) {
-          dist = d;
-          best = i;
-        }
-      });
-      return best;
-    };
-    const moveThumb = (i: number) => {
-      const el = thumb.current;
-      const li = tabs()[i];
-      if (!el || !li) return;
-      el.style.transition =
-        "transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), width 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 160ms";
-      el.style.opacity = "1";
-      el.style.transform = `translateX(${li.offsetLeft}px)`;
-      el.style.width = `${li.offsetWidth}px`;
-      tabs().forEach((t, j) => {
-        const a = t.querySelector<HTMLElement>("a");
-        if (a) a.dataset.lit = j === i ? "1" : "0";
-      });
-    };
-    const unlight = () => {
-      for (const a of root.querySelectorAll<HTMLElement>("[data-lit]")) delete a.dataset.lit;
-    };
-    const onStart = (e: TouchEvent) => {
-      const t = e.touches[0];
-      if (e.touches.length !== 1 || !t) {
-        track = null;
-        return;
-      }
-      const active = activeIndex();
-      const origin = active >= 0 ? active : indexAt(t.clientX);
-      track = { x: t.clientX, y: t.clientY, scrubbing: false, origin, index: origin };
-    };
-    const onMove = (e: TouchEvent) => {
-      const t = e.touches[0];
-      if (!track || !t) return;
-      if (!track.scrubbing) {
-        const axis = lockAxis(t.clientX - track.x, t.clientY - track.y);
-        if (axis === null) return;
-        if (axis === "y") {
-          track = null;
-          return;
-        }
-        track.scrubbing = true;
-      }
-      e.preventDefault();
-      const lis = tabs();
-      const dx = t.clientX - track.x;
-      const step = lis.length > 0 ? root.clientWidth / lis.length : 1;
-      const travel = Math.max(0, Math.abs(dx) - SLOP);
-      const steps = -Math.sign(dx) * Math.ceil(travel / step);
-      const i = Math.max(0, Math.min(lis.length - 1, track.origin + steps));
-      if (i !== track.index) {
-        track.index = i;
-        moveThumb(i);
-      }
-    };
-    const onEnd = (e: TouchEvent) => {
-      const done = track;
-      track = null;
-      if (!done?.scrubbing) return;
-      // No click after a scrub: the finger may have lifted on a tab it did not start on.
-      e.preventDefault();
-      const to = targets.current?.[done.index];
-      if (to && to !== window.location.pathname) navigate(to);
-      else if (to) {
-        // Back on the current tab: put the pill where it belongs (its label is showing).
-        const cur = root.querySelector<HTMLElement>('[aria-current="page"]');
-        const li = cur?.closest("li");
-        if (li) moveThumb(tabs().indexOf(li as HTMLLIElement));
-        unlight();
-      }
-    };
-    const onCancel = () => {
-      const done = track;
-      track = null;
-      if (!done?.scrubbing) return;
-      const li = root.querySelector<HTMLElement>('[aria-current="page"]')?.closest("li");
-      if (li) moveThumb(tabs().indexOf(li as HTMLLIElement));
-      unlight();
-    };
-    root.addEventListener("touchstart", onStart, { passive: true });
-    root.addEventListener("touchmove", onMove, { passive: false });
-    root.addEventListener("touchend", onEnd, { passive: false });
-    root.addEventListener("touchcancel", onCancel);
-    return () => {
-      root.removeEventListener("touchstart", onStart);
-      root.removeEventListener("touchmove", onMove);
-      root.removeEventListener("touchend", onEnd);
-      root.removeEventListener("touchcancel", onCancel);
-    };
-  }, [list, thumb, targets, hidden, navigate]);
 }

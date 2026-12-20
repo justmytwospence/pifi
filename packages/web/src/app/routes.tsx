@@ -1,5 +1,5 @@
 import { Suspense, useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { type Location, Navigate, Route, Routes, useLocation } from "react-router";
 import { ErrorBoundary } from "../components/ui/ErrorBoundary";
 import { EmptyState, PageLoading } from "../components/ui/states";
 import { AppShell } from "./AppShell";
@@ -113,6 +113,144 @@ function NotFound() {
   );
 }
 
+/**
+ * Every page inside the app shell. The phone's stack navigator renders one of these per screen
+ * with that screen's own location (`location`); everything else renders it once.
+ */
+export function ShellRoutes({ location }: { location?: Location }) {
+  return (
+    <Routes location={location}>
+      <Route index element={<Navigate to="/code" replace />} />
+      <Route
+        path="code"
+        element={
+          <Page>
+            <CodeView />
+          </Page>
+        }
+      />
+      <Route
+        path="code/:sessionId"
+        element={
+          <Page>
+            <CodeView />
+          </Page>
+        }
+      />
+      <Route
+        path="board"
+        element={
+          <Page>
+            <WorkBoardView />
+          </Page>
+        }
+      />
+      {/* One layout for /tasks and /tasks/:taskId so the task board stays mounted under the drawer. */}
+      <Route
+        element={
+          <Page>
+            <BoardView />
+          </Page>
+        }
+      >
+        <Route path="tasks" element={null} />
+        <Route path="tasks/:taskId" element={null} />
+      </Route>
+      <Route
+        path="attention"
+        element={
+          <Page>
+            <AttentionView />
+          </Page>
+        }
+      />
+      <Route path="desk" element={<LegacyDeskRedirect />} />
+      <Route
+        path="ask"
+        element={
+          <Page>
+            <DeskView />
+          </Page>
+        }
+      />
+      <Route
+        path="queue"
+        element={
+          <Page>
+            <QueueView />
+          </Page>
+        }
+      />
+      <Route path="now" element={<Navigate to="/queue" replace />} />
+      <Route
+        path="automations"
+        element={
+          <Page>
+            <AutomationsView />
+          </Page>
+        }
+      />
+      <Route
+        path="automations/activity"
+        element={
+          <Page>
+            <ActivityView />
+          </Page>
+        }
+      />
+      <Route
+        path="automations/batches"
+        element={
+          <Page>
+            <BatchesView />
+          </Page>
+        }
+      />
+      <Route
+        path="automations/batches/:seedId"
+        element={
+          <Page>
+            <BatchView />
+          </Page>
+        }
+      />
+      <Route
+        path="automations/:automationId"
+        element={
+          <Page>
+            <AutomationView />
+          </Page>
+        }
+      />
+      <Route
+        path="time/*"
+        element={
+          <Page>
+            <TimeView />
+          </Page>
+        }
+      />
+      <Route
+        path="settings/*"
+        element={
+          <Page>
+            <SettingsView />
+          </Page>
+        }
+      />
+      <Route
+        path="more"
+        element={
+          <Page>
+            <MoreView />
+          </Page>
+        }
+      />
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  );
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -134,135 +272,7 @@ export function AppRoutes() {
             </Suspense>
           }
         />
-        <Route element={<AppShell />}>
-          <Route index element={<Navigate to="/code" replace />} />
-          <Route
-            path="code"
-            element={
-              <Page>
-                <CodeView />
-              </Page>
-            }
-          />
-          <Route
-            path="code/:sessionId"
-            element={
-              <Page>
-                <CodeView />
-              </Page>
-            }
-          />
-          <Route
-            path="board"
-            element={
-              <Page>
-                <WorkBoardView />
-              </Page>
-            }
-          />
-          {/* One layout for /tasks and /tasks/:taskId so the task board stays mounted under the drawer. */}
-          <Route
-            element={
-              <Page>
-                <BoardView />
-              </Page>
-            }
-          >
-            <Route path="tasks" element={null} />
-            <Route path="tasks/:taskId" element={null} />
-          </Route>
-          <Route
-            path="attention"
-            element={
-              <Page>
-                <AttentionView />
-              </Page>
-            }
-          />
-          <Route path="desk" element={<LegacyDeskRedirect />} />
-          <Route
-            path="ask"
-            element={
-              <Page>
-                <DeskView />
-              </Page>
-            }
-          />
-          <Route
-            path="queue"
-            element={
-              <Page>
-                <QueueView />
-              </Page>
-            }
-          />
-          <Route path="now" element={<Navigate to="/queue" replace />} />
-          <Route
-            path="automations"
-            element={
-              <Page>
-                <AutomationsView />
-              </Page>
-            }
-          />
-          <Route
-            path="automations/activity"
-            element={
-              <Page>
-                <ActivityView />
-              </Page>
-            }
-          />
-          <Route
-            path="automations/batches"
-            element={
-              <Page>
-                <BatchesView />
-              </Page>
-            }
-          />
-          <Route
-            path="automations/batches/:seedId"
-            element={
-              <Page>
-                <BatchView />
-              </Page>
-            }
-          />
-          <Route
-            path="automations/:automationId"
-            element={
-              <Page>
-                <AutomationView />
-              </Page>
-            }
-          />
-          <Route
-            path="time/*"
-            element={
-              <Page>
-                <TimeView />
-              </Page>
-            }
-          />
-          <Route
-            path="settings/*"
-            element={
-              <Page>
-                <SettingsView />
-              </Page>
-            }
-          />
-          <Route
-            path="more"
-            element={
-              <Page>
-                <MoreView />
-              </Page>
-            }
-          />
-          <Route path="*" element={<NotFound />} />
-        </Route>
+        <Route path="*" element={<AppShell />} />
       </Route>
     </Routes>
   );

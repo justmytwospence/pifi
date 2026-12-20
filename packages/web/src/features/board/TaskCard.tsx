@@ -15,6 +15,7 @@ import { type HTMLAttributes, type ReactNode, type Ref, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ASK_LABEL } from "../../app/ask";
 import { ROUTES } from "../../app/routes";
+import { activeFrame } from "../../app/stack/StackHost";
 import { BACK_STATE } from "../../app/useBackTo";
 import { TONE_TEXT } from "../../components/ui/Badge";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
@@ -216,7 +217,8 @@ export function TaskCard({
               e.altKey
             )
               return;
-            boardMemory.mainScrollTop = document.getElementById("main")?.scrollTop ?? 0;
+            boardMemory.mainScrollTop =
+              (activeFrame() ?? document.getElementById("main"))?.scrollTop ?? 0;
             boardMemory.focusTaskId = task.id;
           }}
           className="tap mt-1.5 min-w-0 truncate rounded text-xs text-muted hover:underline"

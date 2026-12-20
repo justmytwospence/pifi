@@ -13,6 +13,7 @@ import { useNavigate } from "react-router";
 import { useHideBottomNav, useSwipeBack } from "../../app/chrome";
 import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
 import { ROUTES } from "../../app/routes";
+import { activeFrame } from "../../app/stack/StackHost";
 import { BACK_STATE, useBackTo } from "../../app/useBackTo";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -55,7 +56,7 @@ interface MobilePrefs {
   layout: "column" | "list";
 }
 
-const mainEl = () => document.getElementById("main");
+const mainEl = () => activeFrame() ?? document.getElementById("main");
 
 /** Mobile board: one status at a time with scrollable tabs, or a grouped list. No drag-and-drop. */
 export function BoardMobile() {
