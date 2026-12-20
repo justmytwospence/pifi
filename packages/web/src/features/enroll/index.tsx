@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { checkAuth, takeReturnTo, useAuth } from "../../app/auth";
 import { usePasskeyCeremony } from "../../app/passkeyCeremony";
+import { useBreakpoint } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
 import { Spinner } from "../../components/ui/Spinner";
 import { ErrorState, LoadingState } from "../../components/ui/states";
@@ -44,6 +45,7 @@ export default function EnrollView() {
   const status = useAuth((s) => s.status);
   const signedOutReason = useAuth((s) => s.signedOutReason);
   const deviceName = useMemo(() => defaultDeviceName(), []);
+  const phone = useBreakpoint() === "mobile";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
 
@@ -90,11 +92,11 @@ export default function EnrollView() {
 
   return (
     <div className="flex min-h-dvh items-start justify-center px-4 safe-pt-10 safe-pb-10 sm:items-center">
-      <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-sm">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-sm phone:border-0 phone:bg-transparent phone:p-0 phone:shadow-none">
         <div className="mb-4 flex items-center gap-3">
-          <img src="/icon.svg" alt="" className="size-10 rounded-lg" />
+          <img src="/icon.svg" alt="" className="size-10 rounded-lg phone:size-14" />
           <div>
-            <h1 className="text-lg font-semibold">PiFi</h1>
+            <h1 className="text-lg font-semibold phone:text-large-title">PiFi</h1>
             <p className="text-sm text-muted">{token ? "Sign in this browser" : "Sign in"}</p>
           </div>
         </div>
@@ -121,6 +123,8 @@ export default function EnrollView() {
             <Button
               type="submit"
               variant="primary"
+              size={phone ? "lg" : "md"}
+              block={phone}
               data-testid="signin-link"
               busy={busy}
               disabled={error?.code === "enrollment_expired" || error?.code === "enrollment_used"}
@@ -172,6 +176,7 @@ function SignInPanel({ next }: { next: string | null }) {
   const [handoff, setHandoff] = useState<{ flowId: string; pollToken: string } | null>(null);
   const authorizeUrlRef = useRef<string | null>(null);
   const ceremony = usePasskeyCeremony();
+  const phone = useBreakpoint() === "mobile";
 
   // Show a callback error once, then drop it from the address bar.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount
@@ -310,6 +315,8 @@ function SignInPanel({ next }: { next: string | null }) {
           <Button
             data-testid="signin-oidc"
             variant="primary"
+            size={phone ? "lg" : "md"}
+            block={phone}
             busy={busy === "oidc"}
             disabled={busy !== null}
             icon={<LogIn className="size-4" />}
@@ -322,6 +329,8 @@ function SignInPanel({ next }: { next: string | null }) {
           <Button
             data-testid="signin-passkey"
             variant={setup.oidc ? "secondary" : "primary"}
+            size={phone ? "lg" : "md"}
+            block={phone}
             busy={busy === "passkey"}
             disabled={busy !== null}
             icon={<KeyRound className="size-4" />}

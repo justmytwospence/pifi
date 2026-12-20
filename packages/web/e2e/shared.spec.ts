@@ -13,7 +13,8 @@ async function noHorizontalOverflow(
 /** Wait until the app has rendered its view (live sync connected, no loading spinner). */
 async function settled(page: Page) {
   await expect(page.locator("#main")).toBeVisible();
-  await expect(page.getByText(/^Loading/)).toHaveCount(0);
+  // Frames kept under the visible screen (hidden ancestors of a deep link) may still say Loading.
+  await expect(page.getByText(/^Loading/).filter({ visible: true })).toHaveCount(0);
   await page.waitForTimeout(300);
 }
 

@@ -2,6 +2,7 @@ import type { TerminalLoginRequest } from "@pifi/protocol";
 import { Terminal, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import { useBreakpoint } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
 import { InlineError, LoadingState } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
@@ -18,6 +19,7 @@ export default function TerminalLoginView() {
   const [request, setRequest] = useState<TerminalLoginRequest | null>(null);
   const [notFound, setNotFound] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
+  const phone = useBreakpoint() === "mobile";
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
 
@@ -136,6 +138,8 @@ export default function TerminalLoginView() {
         <div className="flex gap-2">
           <Button
             variant="primary"
+            size={phone ? "lg" : "md"}
+            block={phone}
             data-testid="terminal-login-approve"
             busy={busy}
             onClick={() => void act("approve")}
@@ -143,6 +147,8 @@ export default function TerminalLoginView() {
             Approve
           </Button>
           <Button
+            size={phone ? "lg" : "md"}
+            block={phone}
             data-testid="terminal-login-deny"
             disabled={busy}
             onClick={() => void act("deny")}
@@ -156,11 +162,11 @@ export default function TerminalLoginView() {
 
   return (
     <div className="flex min-h-dvh items-start justify-center px-4 safe-pt-10 safe-pb-10 sm:items-center">
-      <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-sm">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-sm phone:border-0 phone:bg-transparent phone:p-0 phone:shadow-none">
         <div className="mb-4 flex items-center gap-3">
-          <img src="/icon.svg" alt="" className="size-10 rounded-lg" />
+          <img src="/icon.svg" alt="" className="size-10 rounded-lg phone:size-14" />
           <div>
-            <h1 className="text-lg font-semibold">PiFi</h1>
+            <h1 className="text-lg font-semibold phone:text-large-title">PiFi</h1>
             <p className="flex items-center gap-1 text-sm text-muted">
               <Terminal aria-hidden className="size-3.5" /> Terminal sign-in
             </p>

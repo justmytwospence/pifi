@@ -1,6 +1,8 @@
 import type { AutomationActivity } from "@pifi/protocol";
 import { Plus, Workflow } from "lucide-react";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useBreakpoint } from "../../app/useBreakpoint";
+import { Screen } from "../../components/ui/Screen";
 import { Select } from "../../components/ui/Select";
 import { EmptyState, ErrorState, InlineError, LoadingState } from "../../components/ui/states";
 import { apiGet } from "../../sync/api";
@@ -22,6 +24,7 @@ type State =
 /** `/automations/activity`: what every automation took on lately, grouped as in the report. */
 export function ActivityView() {
   const ids = useId();
+  const phone = useBreakpoint() === "mobile";
   const automations = useMergedAutomations();
   const [hours, setHours] = useState<string>("24");
   const [automationId, setAutomationId] = useState("");
@@ -107,58 +110,62 @@ export function ActivityView() {
   }
 
   return (
-    <div
-      data-testid="automation-activity"
-      className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6"
+    <Screen
+      testId="automation-activity"
+      title={phone ? "Automations" : "Automation activity"}
+      description="What your automations took on, and how far each piece of work got."
+      subheader={
+        <div className="px-screen pb-1 md:px-0 md:pt-4 md:pb-0">
+          <AutomationsTabs current="activity" />
+        </div>
+      }
     >
-      <header className="min-w-0">
-        <h1 className="text-lg font-semibold">Automation activity</h1>
-        <p className="text-sm text-muted">
-          What your automations took on, and how far each piece of work got.
-        </p>
-      </header>
-      <AutomationsTabs current="activity" />
-      <div className="flex min-w-0 flex-wrap items-end gap-3">
-        <label className="flex min-w-0 flex-col gap-1 text-sm font-medium" htmlFor={`${ids}-since`}>
-          Since
-          <Select
-            id={`${ids}-since`}
-            width="auto"
-            value={hours}
-            onChange={(e) => choose(setHours)(e.target.value)}
+      <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">
+        <div className="flex min-w-0 flex-wrap items-end gap-3">
+          <label
+            className="flex min-w-0 flex-col gap-1 text-sm font-medium"
+            htmlFor={`${ids}-since`}
           >
-            {SINCE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label
-          className="flex min-w-0 flex-col gap-1 text-sm font-medium"
-          htmlFor={`${ids}-automation`}
-        >
-          Automation
-          <Select
-            id={`${ids}-automation`}
-            width="auto"
-            value={automationId}
-            onChange={(e) => choose(setAutomationId)(e.target.value)}
+            Since
+            <Select
+              id={`${ids}-since`}
+              width="auto"
+              value={hours}
+              onChange={(e) => choose(setHours)(e.target.value)}
+            >
+              {SINCE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label
+            className="flex min-w-0 flex-col gap-1 text-sm font-medium"
+            htmlFor={`${ids}-automation`}
           >
-            <option value="">All</option>
-            {automationId && !automations[automationId] && (
-              <option value={automationId}>Removed automation</option>
-            )}
-            {options.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
-        </label>
+            Automation
+            <Select
+              id={`${ids}-automation`}
+              width="auto"
+              value={automationId}
+              onChange={(e) => choose(setAutomationId)(e.target.value)}
+            >
+              <option value="">All</option>
+              {automationId && !automations[automationId] && (
+                <option value={automationId}>Removed automation</option>
+              )}
+              {options.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </div>
+        {body}
       </div>
-      {body}
-    </div>
+    </Screen>
   );
 }
 

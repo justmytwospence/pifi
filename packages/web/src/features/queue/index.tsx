@@ -20,8 +20,10 @@ import {
 import { useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../app/routes";
+import { useBreakpoint } from "../../app/useBreakpoint";
 import { buttonClasses } from "../../components/ui/Button";
 import { PrioritySelect } from "../../components/ui/Priority";
+import { Screen } from "../../components/ui/Screen";
 import { Spinner } from "../../components/ui/Spinner";
 import { StatusChip } from "../../components/ui/StatusChip";
 import {
@@ -59,6 +61,7 @@ const WAIT_ICONS: Record<WaitReason, LucideIcon> = {
 
 /** /queue: running and queued work, each queued row explaining its wait. */
 export default function QueueView() {
+  const phone = useBreakpoint() === "mobile";
   const now = useNow();
   const tasks = useSyncStore((s) => s.tasks);
   const runs = useSyncStore((s) => s.runs);
@@ -102,88 +105,91 @@ export default function QueueView() {
     );
 
   return (
-    <div className="flex min-h-full w-full min-w-0 flex-col gap-4 px-4 pb-4 safe-pt-4 md:px-6">
-      <header className="flex min-w-0 flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-lg font-semibold">Queue</h1>
-        <DispatchToggle />
-      </header>
-      <UnfilteredNote what="tasks" />
-      <p className="text-sm text-muted">
-        Pausing stops new work from starting. Runs already in progress keep going.
-      </p>
-      <LastKnownNote subject="queue" show={!!now.data} />
-      {unsupported && (
-        <UnsupportedCapability
-          capability="Queue explanations"
-          reason="This coordinator does not report why queued tasks are waiting. The list below comes from local data."
-        />
-      )}
-      {now.error != null && !unsupported && (
-        <ErrorState
-          compact
-          title="Could not refresh running and queued work"
-          error={errorMessage(now.error)}
-          onRetry={now.reload}
-        />
-      )}
+    <Screen
+      largeTitle
+      title="Queue"
+      actions={phone ? [] : [{ id: "dispatch", label: "Dispatch", node: <DispatchToggle /> }]}
+    >
+      <div className="flex w-full min-w-0 flex-col gap-4 px-4 pt-4 pb-4 md:px-6">
+        {phone && <DispatchToggle />}
+        <UnfilteredNote what="tasks" />
+        <p className="text-sm text-muted">
+          Pausing stops new work from starting. Runs already in progress keep going.
+        </p>
+        <LastKnownNote subject="queue" show={!!now.data} />
+        {unsupported && (
+          <UnsupportedCapability
+            capability="Queue explanations"
+            reason="This coordinator does not report why queued tasks are waiting. The list below comes from local data."
+          />
+        )}
+        {now.error != null && !unsupported && (
+          <ErrorState
+            compact
+            title="Could not refresh running and queued work"
+            error={errorMessage(now.error)}
+            onRetry={now.reload}
+          />
+        )}
 
-      {loading ? (
-        <LoadingState label="Loading running and queued work…" />
-      ) : fatal && running.length === 0 && queued.length === 0 ? null : running.length === 0 &&
-        queued.length === 0 ? (
-        <EmptyState
-          icon={<Timer className="size-8" />}
-          title="Nothing running or queued"
-          description="Move a task to Ready on the board and the dispatcher starts it when it is eligible."
-          action={{ label: "Go to Tasks", to: ROUTES.tasks }}
-        />
-      ) : (
-        <section
-          aria-label="Running and queued tasks"
-          tabIndex={-1}
-          data-keyboard-scope
-          data-keyboard-default
-          className="grid min-w-0 grid-cols-1 gap-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent xl:grid-cols-2 xl:items-start"
-        >
-          <section aria-labelledby="now-running" className="flex min-w-0 flex-col gap-2">
-            <h2 id="now-running" className="text-base font-semibold">
-              Running <span className="text-sm font-normal text-muted">({running.length})</span>
-            </h2>
-            {running.length === 0 ? (
-              <p className="text-sm text-muted">Nothing is running.</p>
-            ) : (
-              <ul className="flex min-w-0 flex-col gap-2">
-                {running.map((r) => (
-                  <li key={r.runId}>
-                    <RunningRow taskId={r.taskId} runId={r.runId} sessionId={r.sessionId} />
-                  </li>
-                ))}
-              </ul>
-            )}
+        {loading ? (
+          <LoadingState label="Loading running and queued work…" />
+        ) : fatal && running.length === 0 && queued.length === 0 ? null : running.length === 0 &&
+          queued.length === 0 ? (
+          <EmptyState
+            icon={<Timer className="size-8" />}
+            title="Nothing running or queued"
+            description="Move a task to Ready on the board and the dispatcher starts it when it is eligible."
+            action={{ label: "Go to Tasks", to: ROUTES.tasks }}
+          />
+        ) : (
+          <section
+            aria-label="Running and queued tasks"
+            tabIndex={-1}
+            data-keyboard-scope
+            data-keyboard-default
+            className="grid min-w-0 grid-cols-1 gap-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent xl:grid-cols-2 xl:items-start"
+          >
+            <section aria-labelledby="now-running" className="flex min-w-0 flex-col gap-2">
+              <h2 id="now-running" className="text-base font-semibold">
+                Running <span className="text-sm font-normal text-muted">({running.length})</span>
+              </h2>
+              {running.length === 0 ? (
+                <p className="text-sm text-muted">Nothing is running.</p>
+              ) : (
+                <ul className="flex min-w-0 flex-col gap-2">
+                  {running.map((r) => (
+                    <li key={r.runId}>
+                      <RunningRow taskId={r.taskId} runId={r.runId} sessionId={r.sessionId} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <section aria-labelledby="now-queued" className="flex min-w-0 flex-col gap-2">
+              <h2 id="now-queued" className="text-base font-semibold">
+                Queued <span className="text-sm font-normal text-muted">({queued.length})</span>
+              </h2>
+              {queued.length === 0 ? (
+                <p className="text-sm text-muted">No Ready tasks are waiting.</p>
+              ) : (
+                <ul className="flex min-w-0 flex-col gap-2">
+                  {queued.map((q) => (
+                    <li key={q.taskId}>
+                      <QueuedRow
+                        task={tasks[q.taskId]}
+                        taskId={q.taskId}
+                        eligibility={q.eligibility}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </section>
-          <section aria-labelledby="now-queued" className="flex min-w-0 flex-col gap-2">
-            <h2 id="now-queued" className="text-base font-semibold">
-              Queued <span className="text-sm font-normal text-muted">({queued.length})</span>
-            </h2>
-            {queued.length === 0 ? (
-              <p className="text-sm text-muted">No Ready tasks are waiting.</p>
-            ) : (
-              <ul className="flex min-w-0 flex-col gap-2">
-                {queued.map((q) => (
-                  <li key={q.taskId}>
-                    <QueuedRow
-                      task={tasks[q.taskId]}
-                      taskId={q.taskId}
-                      eligibility={q.eligibility}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </section>
-      )}
-    </div>
+        )}
+      </div>
+    </Screen>
   );
 }
 

@@ -1,8 +1,9 @@
-import { ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
 import { useBreakpoint } from "../../app/useBreakpoint";
+import { ListRow, ListSection } from "../../components/ui/List";
+import { Screen } from "../../components/ui/Screen";
 import { EmptyState, LastKnownNote } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { isActiveProject, useSyncStore } from "../../sync/store";
@@ -172,8 +173,7 @@ function useSummaries(): Record<string, string | undefined> {
 function MobileIndex() {
   const summaries = useSummaries();
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-xl flex-col gap-3 px-4 py-4">
-      <h1 className="text-lg font-semibold">Settings</h1>
+    <Screen largeTitle title="Settings">
       <LastKnownNote />
       <nav
         aria-label="Settings sections"
@@ -181,38 +181,26 @@ function MobileIndex() {
         tabIndex={-1}
         data-keyboard-scope
         data-keyboard-default
-        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        className="pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
       >
         {SECTION_GROUPS.map((g) => (
-          <div key={g.label}>
-            <h2 className="px-1 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
-              {g.label}
-            </h2>
-            <ul className="overflow-hidden rounded-lg border border-border bg-surface">
-              {g.sections.map(({ path, label, description, icon: Icon }) => (
-                <li key={path} className="border-b border-border last:border-b-0">
-                  <Link
-                    to={settingsPath(path)}
-                    state={BACK_STATE}
-                    data-keyboard-item
-                    className="tap flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-surface-2"
-                  >
-                    <Icon aria-hidden className="size-5 shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-medium">{label}</span>
-                      <span className="block truncate text-sm text-muted">
-                        {summaries[path] ?? description}
-                      </span>
-                    </span>
-                    <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <ListSection key={g.label} title={g.label}>
+            {g.sections.map(({ path, label, description, icon: Icon }) => (
+              <ListRow
+                key={path}
+                to={settingsPath(path)}
+                state={BACK_STATE}
+                data-keyboard-item
+                leading={<Icon aria-hidden />}
+                title={label}
+                subtitle={summaries[path] ?? description}
+                chevron
+              />
+            ))}
+          </ListSection>
         ))}
       </nav>
-    </div>
+    </Screen>
   );
 }
 

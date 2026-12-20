@@ -3,8 +3,10 @@ import { createTask, densityPrefs, expect, poll, test, uid } from "./support";
 
 test.skip(({ isMobile }) => !isMobile, "Mobile board only");
 
-const mainScrollTop = (page: Page) =>
-  page.locator("#main").evaluate((el) => Math.round(el.scrollTop));
+/** The scroller of the screen on top: Screen scrolls its children inside the stack frame. */
+const screenScroll = (page: Page) =>
+  page.locator("#main [data-frame]:not([inert]) [data-screen-scroll]");
+const mainScrollTop = (page: Page) => screenScroll(page).evaluate((el) => Math.round(el.scrollTop));
 
 test.describe("mobile board", () => {
   test.beforeEach(async ({ signIn }) => {
@@ -83,8 +85,9 @@ test.describe("mobile board", () => {
     const cards = page.getByTestId("task-card");
     await expect(cards).toHaveCount(10);
     await expect(cards.first()).toBeVisible();
-    const main = page.locator("#main");
-    expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight + 200)).toBe(true);
+    expect(await screenScroll(page).evaluate((el) => el.scrollHeight > el.clientHeight + 200)).toBe(
+      true,
+    );
 
     const target = cards.last();
     const label = (await target.getAttribute("aria-label"))!;
@@ -97,7 +100,7 @@ test.describe("mobile board", () => {
     const detail = page.getByTestId("task-page");
     await expect(detail).toBeVisible();
     await expect(detail.getByRole("heading", { name: title })).toBeVisible();
-    expect((await detail.boundingBox())!.width).toBe(page.viewportSize()!.width);
+    expect((await detail.boundingBox())!.width).toBeCloseTo(page.viewportSize()!.width, 0);
     // Full screen: the bottom nav is hidden.
     await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
 
@@ -192,10 +195,12 @@ test.describe("mobile board", () => {
     await expect(page.getByPlaceholder("Search tasks")).toHaveCount(0);
     await page.getByRole("button", { name: "Show search" }).tap();
     await expect(page.getByPlaceholder("Search tasks")).toBeFocused();
-    await page.locator("#main").evaluate((el) => {
+    const top = Math.round((await header.boundingBox())!.y);
+    await screenScroll(page).evaluate((el) => {
       el.scrollTop = 400;
     });
-    expect(Math.round((await header.boundingBox())!.y)).toBeLessThanOrEqual(1);
+    // The header stays where it was, under the nav bar.
+    expect(Math.round((await header.boundingBox())!.y)).toBe(top);
     await page.getByRole("button", { name: /^Dispatch (on|paused)/ }).tap();
     const sheet = page.getByRole("dialog", { name: "Dispatch" });
     await expect(sheet.getByRole("button", { name: /^(Pause|Resume) dispatch$/ })).toBeVisible();

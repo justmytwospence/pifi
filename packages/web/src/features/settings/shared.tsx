@@ -2,7 +2,6 @@ import type { Host } from "@pifi/protocol";
 import { PI_SUPPORTED_RANGE } from "@pifi/protocol";
 import {
   Archive,
-  ArrowLeft,
   Bell,
   ChevronLeft,
   CircleCheck,
@@ -24,10 +23,9 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { useSwipeBack } from "../../app/chrome";
 import { backLinkClick, useBackTo } from "../../app/useBackTo";
 import { useBreakpoint } from "../../app/useBreakpoint";
-import { buttonClasses } from "../../components/ui/Button";
+import { Screen } from "../../components/ui/Screen";
 import { InlineStatus } from "../../components/ui/StatusChip";
 import { useSyncStore } from "../../sync/store";
 
@@ -189,45 +187,63 @@ export function SectionPage({
 }) {
   const mobile = useBreakpoint() === "mobile";
   const backLink = back ?? (mobile ? { to: settingsPath(), label: "Settings" } : null);
+  if (mobile) {
+    return (
+      <Screen
+        title={title}
+        testId={testId}
+        back={backLink ? { label: `Back to ${backLink.label}`, to: backLink.to } : null}
+      >
+        <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4">
+          {description && <p className="text-subhead text-muted">{description}</p>}
+          {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+          {children}
+        </div>
+      </Screen>
+    );
+  }
+  return (
+    <WideSectionPage {...{ title, description, actions, testId, backLink }}>
+      {children}
+    </WideSectionPage>
+  );
+}
+
+function WideSectionPage({
+  title,
+  description,
+  actions,
+  testId,
+  backLink,
+  children,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  testId?: string;
+  backLink: { to: string; label: string } | null;
+  children?: ReactNode;
+}) {
   const goBack = useBackTo(backLink?.to ?? settingsPath());
-  const compactBack = mobile && !!backLink;
-  useSwipeBack(compactBack ? goBack : null);
   return (
     <section data-testid={testId} className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">
-      {compactBack && backLink ? (
-        <header className="sticky top-0 z-20 -mx-4 -mt-4 flex min-w-0 items-center gap-1 border-b border-border bg-surface px-1 pb-1 safe-pt-1">
-          <Link
-            to={backLink.to}
-            onClick={backLinkClick(goBack)}
-            aria-label={`Back to ${backLink.label}`}
-            title={`Back to ${backLink.label}`}
-            className={buttonClasses("ghost", "md", "size-11 px-0")}
-          >
-            <ArrowLeft aria-hidden className="size-5" />
-          </Link>
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>
-        </header>
-      ) : (
-        backLink && (
-          <Link
-            to={backLink.to}
-            onClick={backLinkClick(goBack)}
-            className="tap -ml-2 inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-accent hover:bg-surface-2"
-          >
-            <ChevronLeft aria-hidden className="size-4" />
-            Back to {backLink.label}
-          </Link>
-        )
+      {backLink && (
+        <Link
+          to={backLink.to}
+          onClick={backLinkClick(goBack)}
+          className="tap -ml-2 inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-accent hover:bg-surface-2"
+        >
+          <ChevronLeft aria-hidden className="size-4" />
+          Back to {backLink.label}
+        </Link>
       )}
-      {(!compactBack || description || actions) && (
-        <header className="flex min-w-0 flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-[1_1_15rem]">
-            {!compactBack && <h1 className="break-words text-lg font-semibold">{title}</h1>}
-            {description && <p className="text-sm text-muted">{description}</p>}
-          </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-        </header>
-      )}
+      <header className="flex min-w-0 flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-[1_1_15rem]">
+          <h1 className="break-words text-lg font-semibold">{title}</h1>
+          {description && <p className="text-sm text-muted">{description}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </header>
       {children}
     </section>
   );

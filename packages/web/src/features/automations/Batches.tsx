@@ -3,8 +3,10 @@ import { Layers } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ROUTES } from "../../app/routes";
+import { useBreakpoint } from "../../app/useBreakpoint";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { Screen } from "../../components/ui/Screen";
 import {
   EmptyState,
   ErrorState,
@@ -94,6 +96,7 @@ function BatchLink({ batch }: { batch: AutomationBatchSummary }) {
  * with working ones above finished ones and discarded plans folded away. `?automationId=` shows one automation's.
  */
 export function BatchesView() {
+  const phone = useBreakpoint() === "mobile";
   const [params, setParams] = useSearchParams();
   const automationId = params.get("automationId");
   const { batches, status, error, refresh } = useBatches();
@@ -176,41 +179,41 @@ export function BatchesView() {
     );
 
   return (
-    <div
-      data-testid="automation-batches"
-      className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6"
+    <Screen
+      testId="automation-batches"
+      title={phone ? "Automations" : "Automation runs"}
+      description="Each run of an automation: why it took these issues, how it divided the work and what is waiting."
+      subheader={
+        <div className="px-screen pb-1 md:px-0 md:pt-4 md:pb-0">
+          <AutomationsTabs current="batches" />
+        </div>
+      }
     >
-      <header className="min-w-0">
-        <h1 className="text-lg font-semibold">Automation runs</h1>
-        <p className="text-sm text-muted">
-          Each run of an automation: why it took these issues, how it divided the work and what is
-          waiting.
-        </p>
-      </header>
-      <AutomationsTabs current="batches" />
-      {automationId && (
-        <p
-          data-testid="batches-filter"
-          className="flex min-w-0 flex-wrap items-center gap-2 text-sm"
-        >
-          <span className="min-w-0 break-words">Showing {name}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              setParams((p) => {
-                const next = new URLSearchParams(p);
-                next.delete("automationId");
-                return next;
-              })
-            }
+      <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">
+        {automationId && (
+          <p
+            data-testid="batches-filter"
+            className="flex min-w-0 flex-wrap items-center gap-2 text-sm"
           >
-            Show all
-          </Button>
-        </p>
-      )}
-      {body}
-    </div>
+            <span className="min-w-0 break-words">Showing {name}</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                setParams((p) => {
+                  const next = new URLSearchParams(p);
+                  next.delete("automationId");
+                  return next;
+                })
+              }
+            >
+              Show all
+            </Button>
+          </p>
+        )}
+        {body}
+      </div>
+    </Screen>
   );
 }
 
@@ -219,6 +222,7 @@ export function BatchesView() {
  * with the requests that wait on you answered exactly as there. Discarded plans are read-only.
  */
 export function BatchView() {
+  const phone = useBreakpoint() === "mobile";
   const { seedId = "" } = useParams();
   const { state, reload } = useBatch(seedId);
   const { batches } = useBatches();
@@ -228,16 +232,31 @@ export function BatchView() {
   const back = <BackLink to={ROUTES.batches} label="Runs" />;
 
   if (summary) {
+    const batch = (
+      <StandaloneBatch
+        summary={summary}
+        detail={state}
+        back={phone ? null : back}
+        onReload={() => {
+          reload();
+        }}
+      />
+    );
+    if (phone)
+      return (
+        <Screen
+          tabBar="hidden"
+          scroll="content"
+          testId="automation-batch"
+          title="Run"
+          back={{ label: "Back to Runs", to: ROUTES.batches }}
+        >
+          {batch}
+        </Screen>
+      );
     return (
       <div data-testid="automation-batch" className="absolute inset-0 flex min-w-0 flex-col">
-        <StandaloneBatch
-          summary={summary}
-          detail={state}
-          back={back}
-          onReload={() => {
-            reload();
-          }}
-        />
+        {batch}
       </div>
     );
   }
@@ -259,6 +278,17 @@ export function BatchView() {
     );
   } else body = <LoadingState label="Loading the run…" />;
 
+  if (phone)
+    return (
+      <Screen
+        tabBar="hidden"
+        testId="automation-batch"
+        title="Run"
+        back={{ label: "Back to Runs", to: ROUTES.batches }}
+      >
+        <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4">{body}</div>
+      </Screen>
+    );
   return (
     <div
       data-testid="automation-batch"

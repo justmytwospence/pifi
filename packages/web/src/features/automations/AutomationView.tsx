@@ -6,7 +6,6 @@ import {
   usesItems,
 } from "@pifi/protocol";
 import {
-  ArrowLeft,
   CalendarClock,
   CircleDot,
   Play,
@@ -18,9 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { useSwipeBack } from "../../app/chrome";
-import { backLinkClick, useBackTo } from "../../app/useBackTo";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { useBackTo } from "../../app/useBackTo";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
@@ -31,6 +29,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { ConfirmDialog } from "../../components/ui/Overlay";
 import { PriorityIcon, PrioritySelect } from "../../components/ui/Priority";
 import { RadioCards } from "../../components/ui/RadioCards";
+import { Screen, type ScreenAction } from "../../components/ui/Screen";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Select } from "../../components/ui/Select";
 import { Switch, SwitchRow } from "../../components/ui/Switch";
@@ -224,7 +223,7 @@ function Editor({ automation }: { automation: Automation | null }) {
   const [params, setParams] = useSearchParams();
   const back = useBackTo(LIST_PATH);
   const bp = useBreakpoint();
-  useSwipeBack(bp === "mobile" ? back : null);
+  const phone = bp === "mobile";
   const desktop = bp === "desktop";
   const projects = useProjects();
   const hosts = useHosts();
@@ -480,178 +479,205 @@ function Editor({ automation }: { automation: Automation | null }) {
     </>
   );
 
+  const phoneActions: ScreenAction[] = !isNew
+    ? [
+        {
+          id: "run",
+          label: batch ? RUN_BATCH_LABEL : "Run now",
+          icon: <Play />,
+          symbol: "play.fill",
+          disabled: running,
+          onPress: runNow,
+        },
+      ]
+    : dirty
+      ? [
+          {
+            id: "discard",
+            label: "Discard draft",
+            icon: <X />,
+            symbol: "xmark",
+            onPress: discardNew,
+          },
+        ]
+      : [];
+
   return (
-    <div
-      data-testid="automation-editor"
-      className="flex w-full min-w-0 flex-col gap-4 px-4 pt-4 md:px-6"
-    >
-      <header className="flex min-w-0 flex-col gap-2">
-        <Link
-          to={LIST_PATH}
-          onClick={backLinkClick(back)}
-          className="tap inline-flex items-center gap-1 self-start rounded text-sm text-muted hover:text-text"
-        >
-          <ArrowLeft aria-hidden className="size-4" />
-          Automations
-        </Link>
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="min-w-0 text-lg font-semibold break-words">{title}</h1>
-            {dirty && (
-              <span className="inline-flex items-center gap-1 text-xs text-muted">
-                <CircleDot aria-hidden className="size-3.5" />
-                Unsaved changes
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions}
-            {desktop && saveButton()}
-          </div>
-        </div>
-      </header>
-
-      <LastKnownNote
-        subject="automations"
-        consequence="Changes are sent once the coordinator is reachable again."
-      />
-      {selectedHost && selectedHost.connectivity !== "connected" && (
-        <HostUnavailable
-          compact
-          hostName={selectedHost.name}
-          connectivity={selectedHost.connectivity}
-          lastSeenAt={selectedHost.lastSeenAt}
-          detail="Occurrences are still recorded; their tasks wait until the host is reachable."
-        />
-      )}
-      {remoteChanged && (
-        <p
-          role="status"
-          className="flex items-start gap-1.5 rounded-md border border-border bg-warning-soft px-3 py-2 text-sm"
-        >
-          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          This automation changed elsewhere. Saving overwrites those changes with yours.
-        </p>
-      )}
-
-      <div
-        className={cn(
-          "grid min-w-0 gap-4",
-          desktop ? "grid-cols-[minmax(0,1fr)_minmax(320px,400px)] items-start" : "grid-cols-1",
-        )}
-      >
-        <form
-          id={formId}
-          ref={formRef}
-          noValidate
-          aria-label={title}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-          className="flex min-w-0 flex-col gap-4"
-        >
-          {locked && automation && (
-            <ManagedNote reason={locked} kind="automation" id={automation.id} />
-          )}
-          <fieldset disabled={!!locked} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-            <BasicsSection
-              draft={draft}
-              update={update}
-              err={err}
-              projects={projects}
-              scopes={scopes}
-            />
-            <SourceSection draft={draft} update={update} err={err} />
-            {watched ? (
-              <p data-testid="watched-source-note" className="px-1 text-sm text-muted">
-                {WATCHED_SOURCE_NOTE}
-              </p>
-            ) : (
-              <>
-                <TriggerSection
-                  draft={draft}
-                  update={update}
-                  err={err}
-                  tasks={tasks}
-                  projectsById={projectsById}
-                  savedAutomation={automation}
-                  segmented={bp !== "mobile"}
-                />
-                <FiltersSection draft={draft} setDraft={setDraft} err={err} />
-              </>
-            )}
-            <TemplateSection draft={draft} update={update} err={err} items={items} />
-            <ExecutionSection
-              draft={draft}
-              update={update}
-              err={err}
-              hosts={hosts}
-              profiles={Object.values(profiles).sort((a, b) => a.name.localeCompare(b.name))}
-              defaultHostName={
-                project?.defaultHostId ? hostsById[project.defaultHostId]?.name : undefined
-              }
-              defaultProfileName={
-                project?.defaultProfileId ? profiles[project.defaultProfileId]?.name : undefined
-              }
-              selectedProfileMissing={!!selectedProfileId && !profiles[selectedProfileId]}
-              items={items}
-            />
-            {items && <GatesSection draft={draft} update={update} />}
-            {items && <ReactionsSection draft={draft} update={update} />}
-            {!watched && <PoliciesSection draft={draft} update={update} items={items} />}
-            <LimitsSection draft={draft} update={update} err={err} />
-            <PaceSection draft={draft} update={update} err={err} />
-            <ReviewSection
-              draft={draft}
-              update={update}
-              err={err}
-              projectChecks={project?.checks}
-              items={items}
-            />
-            {errors.form && <FieldError>{errors.form}</FieldError>}
-          </fieldset>
-        </form>
-        <aside aria-label="Summary, preview and history" className="flex min-w-0 flex-col gap-4">
-          {aside}
-        </aside>
-      </div>
-
-      {!isNew && automation && (
-        <DangerZone description="Future occurrences stop. Tasks it already created stay on the board; its history is removed.">
-          <Button
-            variant="danger"
-            icon={<Trash className="size-4" />}
-            disabled={!!locked}
-            onClick={() => setConfirmDelete(true)}
-          >
-            Delete automation
-          </Button>
-        </DangerZone>
-      )}
-
-      {desktop ? (
-        <div className="h-4" />
-      ) : (
-        <div className="sticky bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-border bg-surface px-4 py-2 md:-mx-6 md:px-6">
-          <span className="min-w-0 flex-1 truncate text-sm text-muted">
-            {dirty ? "Unsaved changes" : isNew ? "Not saved yet" : "All changes saved"}
+    <Screen
+      testId="automation-editor"
+      tabBar="hidden"
+      title={title}
+      titleText={title}
+      subtitle={dirty ? "Unsaved changes" : undefined}
+      subtitleText={dirty ? "Unsaved changes" : undefined}
+      description={
+        dirty ? (
+          <span className="inline-flex items-center gap-1 text-xs">
+            <CircleDot aria-hidden className="size-3.5" />
+            Unsaved changes
           </span>
-          {saveButton()}
-        </div>
-      )}
+        ) : undefined
+      }
+      back={{ label: "Back to Automations", text: "Automations", to: LIST_PATH }}
+      actions={
+        phone
+          ? phoneActions
+          : [
+              {
+                id: "actions",
+                label: "Actions",
+                node: (
+                  <>
+                    {actions}
+                    {desktop && saveButton()}
+                  </>
+                ),
+              },
+            ]
+      }
+      bottomBar={
+        desktop ? undefined : (
+          <div className="sticky bottom-0 z-10 flex items-center gap-3 border-t border-border bg-surface px-4 py-2 md:px-6">
+            <span className="min-w-0 flex-1 truncate text-sm text-muted">
+              {dirty ? "Unsaved changes" : isNew ? "Not saved yet" : "All changes saved"}
+            </span>
+            {saveButton()}
+          </div>
+        )
+      }
+    >
+      <div className="flex w-full min-w-0 flex-col gap-4 px-4 pt-4 pb-4 md:px-6">
+        <LastKnownNote
+          subject="automations"
+          consequence="Changes are sent once the coordinator is reachable again."
+        />
+        {selectedHost && selectedHost.connectivity !== "connected" && (
+          <HostUnavailable
+            compact
+            hostName={selectedHost.name}
+            connectivity={selectedHost.connectivity}
+            lastSeenAt={selectedHost.lastSeenAt}
+            detail="Occurrences are still recorded; their tasks wait until the host is reachable."
+          />
+        )}
+        {remoteChanged && (
+          <p
+            role="status"
+            className="flex items-start gap-1.5 rounded-md border border-border bg-warning-soft px-3 py-2 text-sm"
+          >
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+            This automation changed elsewhere. Saving overwrites those changes with yours.
+          </p>
+        )}
 
-      <ConfirmDialog
-        open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
-        title={`Delete ${automation?.name ?? "automation"}?`}
-        description="Future occurrences stop. Tasks it already created stay on the board; its history is removed."
-        confirmLabel="Delete automation"
-        confirmIcon={<Trash className="size-4" />}
-        busy={deleting}
-        onConfirm={() => void remove()}
-      />
-    </div>
+        <div
+          className={cn(
+            "grid min-w-0 gap-4",
+            desktop ? "grid-cols-[minmax(0,1fr)_minmax(320px,400px)] items-start" : "grid-cols-1",
+          )}
+        >
+          <form
+            id={formId}
+            ref={formRef}
+            noValidate
+            aria-label={title}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+            className="flex min-w-0 flex-col gap-4"
+          >
+            {locked && automation && (
+              <ManagedNote reason={locked} kind="automation" id={automation.id} />
+            )}
+            <fieldset disabled={!!locked} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+              <BasicsSection
+                draft={draft}
+                update={update}
+                err={err}
+                projects={projects}
+                scopes={scopes}
+              />
+              <SourceSection draft={draft} update={update} err={err} />
+              {watched ? (
+                <p data-testid="watched-source-note" className="px-1 text-sm text-muted">
+                  {WATCHED_SOURCE_NOTE}
+                </p>
+              ) : (
+                <>
+                  <TriggerSection
+                    draft={draft}
+                    update={update}
+                    err={err}
+                    tasks={tasks}
+                    projectsById={projectsById}
+                    savedAutomation={automation}
+                    segmented={bp !== "mobile"}
+                  />
+                  <FiltersSection draft={draft} setDraft={setDraft} err={err} />
+                </>
+              )}
+              <TemplateSection draft={draft} update={update} err={err} items={items} />
+              <ExecutionSection
+                draft={draft}
+                update={update}
+                err={err}
+                hosts={hosts}
+                profiles={Object.values(profiles).sort((a, b) => a.name.localeCompare(b.name))}
+                defaultHostName={
+                  project?.defaultHostId ? hostsById[project.defaultHostId]?.name : undefined
+                }
+                defaultProfileName={
+                  project?.defaultProfileId ? profiles[project.defaultProfileId]?.name : undefined
+                }
+                selectedProfileMissing={!!selectedProfileId && !profiles[selectedProfileId]}
+                items={items}
+              />
+              {items && <GatesSection draft={draft} update={update} />}
+              {items && <ReactionsSection draft={draft} update={update} />}
+              {!watched && <PoliciesSection draft={draft} update={update} items={items} />}
+              <LimitsSection draft={draft} update={update} err={err} />
+              <PaceSection draft={draft} update={update} err={err} />
+              <ReviewSection
+                draft={draft}
+                update={update}
+                err={err}
+                projectChecks={project?.checks}
+                items={items}
+              />
+              {errors.form && <FieldError>{errors.form}</FieldError>}
+            </fieldset>
+          </form>
+          <aside aria-label="Summary, preview and history" className="flex min-w-0 flex-col gap-4">
+            {aside}
+          </aside>
+        </div>
+
+        {!isNew && automation && (
+          <DangerZone description="Future occurrences stop. Tasks it already created stay on the board; its history is removed.">
+            <Button
+              variant="danger"
+              icon={<Trash className="size-4" />}
+              disabled={!!locked}
+              onClick={() => setConfirmDelete(true)}
+            >
+              Delete automation
+            </Button>
+          </DangerZone>
+        )}
+
+        <ConfirmDialog
+          open={confirmDelete}
+          onClose={() => setConfirmDelete(false)}
+          title={`Delete ${automation?.name ?? "automation"}?`}
+          description="Future occurrences stop. Tasks it already created stay on the board; its history is removed."
+          confirmLabel="Delete automation"
+          confirmIcon={<Trash className="size-4" />}
+          busy={deleting}
+          onConfirm={() => void remove()}
+        />
+      </div>
+    </Screen>
   );
 }
 

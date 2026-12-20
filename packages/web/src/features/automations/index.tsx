@@ -25,11 +25,12 @@ import {
   Workflow,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, type NavigateFunction, useNavigate } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { Button, buttonClasses } from "../../components/ui/Button";
-import { Menu } from "../../components/ui/Menu";
+import { Menu, type MenuProps } from "../../components/ui/Menu";
+import { Screen } from "../../components/ui/Screen";
 import { Select } from "../../components/ui/Select";
 import { Switch } from "../../components/ui/Switch";
 import {
@@ -161,51 +162,67 @@ export default function AutomationsView() {
     );
   }
 
+  const navigate = useNavigate();
+  const phone = bp === "mobile";
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold">Automations</h1>
-          <p className="text-sm text-muted">
-            Scheduled, webhook and dependency automations. Routine successes stay in each
-            automation's history.
-          </p>
+    <Screen
+      title="Automations"
+      description="Scheduled, webhook and dependency automations. Routine successes stay in each automation's history."
+      subheader={
+        <div className="px-screen pb-1 md:px-0 md:pt-4 md:pb-0">
+          <AutomationsTabs current="list" />
         </div>
-        <NewAutomationMenu />
-      </header>
-      <AutomationsTabs current="list" />
-      <LastKnownNote
-        subject="automations"
-        consequence="Changes are sent once the coordinator is reachable again."
-      />
-      {body}
-      {haveData && <ItemsAtOnce />}
-    </div>
+      }
+      primaryAction={
+        phone
+          ? {
+              label: "New automation",
+              icon: <Plus />,
+              symbol: "plus",
+              menu: newAutomationItems(navigate),
+            }
+          : null
+      }
+      actions={phone ? [] : [{ id: "new", label: "New automation", node: <NewAutomationMenu /> }]}
+    >
+      <div className="flex w-full min-w-0 flex-col gap-4 px-4 py-4 md:px-6">
+        <LastKnownNote
+          subject="automations"
+          consequence="Changes are sent once the coordinator is reachable again."
+        />
+        {body}
+        {haveData && <ItemsAtOnce />}
+      </div>
+    </Screen>
   );
+}
+
+function newAutomationItems(navigate: NavigateFunction): MenuProps["items"] {
+  const go = (path: string) => () => navigate(path, { state: BACK_STATE });
+  return [
+    {
+      id: "blank",
+      label: "Blank automation",
+      icon: <FilePlus className="size-4" />,
+      onSelect: go(NEW_PATH),
+    },
+    "separator",
+    ...PRESETS.map((p) => ({
+      id: p,
+      label: PRESET_LABELS[p],
+      icon: <CircleDot className="size-4" />,
+      onSelect: go(`${NEW_PATH}?preset=${p}`),
+    })),
+  ];
 }
 
 /** "New automation": a blank editor, or one prefilled from a preset. */
 function NewAutomationMenu() {
   const navigate = useNavigate();
-  const go = (path: string) => () => navigate(path, { state: BACK_STATE });
   return (
     <Menu
       label="New automation"
-      items={[
-        {
-          id: "blank",
-          label: "Blank automation",
-          icon: <FilePlus className="size-4" />,
-          onSelect: go(NEW_PATH),
-        },
-        "separator",
-        ...PRESETS.map((p) => ({
-          id: p,
-          label: PRESET_LABELS[p],
-          icon: <CircleDot className="size-4" />,
-          onSelect: go(`${NEW_PATH}?preset=${p}`),
-        })),
-      ]}
+      items={newAutomationItems(navigate)}
       trigger={(p) => (
         <Button {...p} variant="primary" icon={<Plus className="size-4" />}>
           New automation

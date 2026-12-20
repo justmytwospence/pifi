@@ -74,7 +74,7 @@ test("mobile parent link restores board scroll and source focus", async ({
   const card = page.locator(`[data-task-id="${child.id}"]`);
   const link = card.getByRole("link", { name: `Parent: ${parent.title}` });
   await link.scrollIntoViewIfNeeded();
-  const main = page.locator("#main");
+  const main = page.locator("#main [data-frame]:not([inert]) [data-screen-scroll]");
   const before = await main.evaluate((el) => Math.round(el.scrollTop));
   expect(before).toBeGreaterThan(0);
   // Observe whether React prevented modified clicks, then suppress browser navigation.
