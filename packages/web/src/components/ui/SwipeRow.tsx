@@ -59,6 +59,7 @@ export function SwipeRow({
   children,
   className,
   contentClassName,
+  tile,
 }: {
   leading?: SwipeAction[];
   trailing?: SwipeAction[];
@@ -66,6 +67,8 @@ export function SwipeRow({
   children: ReactNode;
   className?: string;
   contentClassName?: string;
+  /** The row is a card: its content keeps the surface colour, at rest too. */
+  tile?: boolean;
 }) {
   const fg = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -250,11 +253,11 @@ export function SwipeRow({
       )}
       <div
         ref={fg}
-        // Opaque only while the actions show, and in the page's own background: at rest the row
-        // is transparent, so it reads like any other row instead of a raised tile.
+        // A card keeps its surface. A plain row is opaque only while the actions show, and in the
+        // page's own background: at rest it is transparent, so it reads like any other row.
         className={cn(
           "relative touch-pan-y rounded-[inherit]",
-          offset !== 0 && "bg-bg",
+          tile ? "bg-surface" : offset !== 0 && "bg-bg",
           contentClassName,
         )}
         onPointerDown={onPointerDown}

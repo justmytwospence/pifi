@@ -81,7 +81,7 @@
     --pifi-radius-row: 0.875rem;
     --pifi-radius-card: 1.375rem;
     --pifi-radius-menu: 0.875rem;
-    --pifi-radius-sheet: 2.25rem;
+    --pifi-radius-sheet: 1.375rem;
     --pifi-control-sm: 2.125rem;
     --pifi-control: 2.75rem;
     --pifi-control-lg: 3.125rem;
@@ -424,21 +424,6 @@
       border-top: 0.5px solid var(--pifi-border-strong);
     }
 
-    /* A list row whose item sits deeper (a swipe row): the hairline is the li's. */
-    .pifi-item-li {
-      position: relative;
-    }
-    .pifi-item-li + .pifi-item-li::before {
-      content: "";
-      position: absolute;
-      z-index: 1;
-      top: 0;
-      right: 0;
-      left: calc(var(--pifi-title-margin) + 2.125rem);
-      border-top: 0.5px solid var(--pifi-border-strong);
-      pointer-events: none;
-    }
-
     /* Inset grouped lists */
     .pifi-group-title {
       padding: 1.125rem calc(var(--pifi-screen-margin) + 1rem) 0.4375rem;
@@ -522,30 +507,11 @@
       background: var(--pifi-accent-soft);
       box-shadow: inset 0 0 0 1.5px var(--pifi-accent);
     }
-    .pifi-composer {
-      border: 0;
-      border-radius: 1.625rem;
-      background: var(--pifi-glass);
-      -webkit-backdrop-filter: blur(24px) saturate(1.7);
-      backdrop-filter: blur(24px) saturate(1.7);
-      box-shadow:
-        inset 0 0 0 0.5px var(--pifi-glass-edge),
-        0 4px 16px rgb(0 0 0 / 0.16);
-    }
-    .pifi-sheet {
-      border: 0;
-      border-radius: var(--pifi-radius-sheet);
-      background: var(--pifi-bg);
-      box-shadow:
-        var(--pifi-shadow),
-        inset 0 0 0 0.5px var(--pifi-border-strong);
-    }
   }
 }
 
 @media (width < 48rem) and (prefers-reduced-transparency: reduce) {
-  .pifi-glass,
-  .pifi-composer {
+  .pifi-glass {
     background: var(--pifi-surface-2);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

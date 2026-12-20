@@ -101,10 +101,11 @@ function Surface({
           placement === "bottom" &&
             (fullHeight
               ? isPhone
-                ? "mt-[calc(var(--safe-top)+0.5rem)] h-[calc(var(--pifi-vh,100dvh)-var(--safe-top)-0.5rem)] w-full rounded-t-sheet border-t border-border safe-pb"
+                ? "mt-[calc(var(--safe-top)+0.5rem)] h-[calc(var(--pifi-vh,100dvh)-var(--safe-top)-0.5rem)] w-full rounded-t-sheet safe-pb"
                 : "h-dvh w-full safe-pt safe-pb"
               : isPhone
-                ? "pifi-sheet mx-2 mb-[max(0.5rem,var(--safe-bottom))] max-h-[calc(var(--pifi-vh,100dvh)-var(--safe-top)-1rem)] w-[calc(100%-1rem)]"
+                ? // A phone's sheet spans the screen and sits on its bottom edge.
+                  "max-h-[calc(var(--pifi-vh,100dvh)-var(--safe-top)-1rem)] w-full rounded-t-sheet safe-pb"
                 : "max-h-[90dvh] w-full rounded-t-xl border-t border-border safe-pb"),
           placement === "center" &&
             (alert
@@ -114,18 +115,23 @@ function Surface({
         )}
       >
         {placement === "bottom" && (isPhone || !fullHeight) && (
-          <div className="flex h-5 shrink-0 justify-center pt-2" aria-hidden>
-            <div className="h-1 w-9 rounded-full bg-border-strong pifi-grab" />
+          <div className="flex h-4 shrink-0 items-end justify-center" aria-hidden>
+            <div data-grabber className="h-[5px] w-9 rounded-full bg-border-strong" />
           </div>
         )}
         <div
           className={cn(
-            "flex items-start gap-2 border-b border-border px-4 py-3",
-            isPhone && "items-center border-transparent pt-1",
-            alert && "pb-1",
+            "flex gap-2 px-4",
+            // One of three headers: a phone's sheet (centred title beside the close button), a
+            // phone's alert, or the bordered header of every other surface.
+            isPhone && placement === "bottom"
+              ? "min-h-12 items-center py-1.5"
+              : alert
+                ? "items-start pt-4 pb-1"
+                : "items-start border-b border-border py-3",
           )}
         >
-          {isPhone && placement === "bottom" && <span aria-hidden className="w-11 shrink-0" />}
+          {isPhone && placement === "bottom" && <span aria-hidden className="w-8 shrink-0" />}
           <div className={cn("min-w-0 flex-1", isPhone && placement === "bottom" && "text-center")}>
             <h2 id={titleId} className="text-title">
               {title}
@@ -137,14 +143,18 @@ function Surface({
             )}
           </div>
           {headerActions}
-          {!alert && (
-            <IconButton
-              label="Close"
-              variant={isPhone ? "glass" : "ghost"}
-              icon={<X className="size-4" />}
-              onClick={onClose}
-            />
-          )}
+          {!alert &&
+            (isPhone ? (
+              <IconButton
+                label="Close"
+                size="sm"
+                className="size-8 bg-surface-2 text-muted"
+                icon={<X className="size-4" strokeWidth={2.5} />}
+                onClick={onClose}
+              />
+            ) : (
+              <IconButton label="Close" icon={<X className="size-4" />} onClick={onClose} />
+            ))}
         </div>
         <div
           data-sheet-scroll

@@ -97,13 +97,6 @@ const GROUP_HINT: Record<AttentionDisplayGroup, string> = {
     "Idle sessions whose prompt cache is about to expire. Send a message to keep it warm.",
 };
 
-/** The tone of a group's heading on a phone. */
-const GROUP_TONE: Partial<Record<AttentionDisplayGroup, "warning" | "danger" | "success">> = {
-  needs_input: "warning",
-  failed: "danger",
-  ready_for_review: "success",
-};
-
 /**
  * What the page knows about a Ready for review item whose task works on an automation item:
  * whether that item's list is loaded and, when the item is an assessed plan, its context.
@@ -542,18 +535,12 @@ export default function AttentionView() {
           <h2
             id={`att-${reason}`}
             title={GROUP_HINT[reason]}
-            data-tone={phone ? GROUP_TONE[reason] : undefined}
-            className={cn(
-              "justify-between",
-              phone
-                ? "pifi-section"
-                : "flex items-center px-2 pt-2 pb-0.5 text-xs font-semibold text-subtle",
-            )}
+            className="flex items-center justify-between px-2 pt-2 pb-0.5 text-xs font-semibold text-subtle"
           >
             <span>{GROUP_LABEL(reason)}</span>
             <span className="tabular-nums">{groups[reason].length}</span>
           </h2>
-          <ul className="flex min-w-0 flex-col">
+          <ul className="flex min-w-0 flex-col gap-0.5">
             {groups[reason].map((row) =>
               row.kind === "item" ? (
                 <AttentionListRow
@@ -597,8 +584,7 @@ export default function AttentionView() {
       data-keyboard-scope
       data-keyboard-default
       className={cn(
-        "flex min-w-0 flex-col gap-2 pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-        !phone && "px-1.5",
+        "flex min-w-0 flex-col gap-2 px-1.5 pb-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
       )}
     >
       {body}
@@ -1099,24 +1085,14 @@ function AttentionListRow({
       aria-current={selected ? "true" : undefined}
       onClick={onOpen}
       className={cn(
-        "flex w-full min-w-0 text-left outline-offset-[-2px]",
-        phone
-          ? "pifi-item items-start active:bg-surface-2"
-          : "h-[60px] items-center gap-3 rounded-lg px-2 pointer-fine:h-[52px]",
-        selected ? "bg-surface-2" : !phone && "hover:bg-surface-2",
+        "flex h-[60px] w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left outline-offset-[-2px] pointer-fine:h-[52px]",
+        selected ? "bg-surface-2" : "hover:bg-surface-2",
       )}
     >
-      <StatusGlyph status={view.status} className={phone ? "mt-0.5" : undefined} />
+      <StatusGlyph status={view.status} />
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span
-            className={cn(
-              "min-w-0 flex-1 font-semibold",
-              phone
-                ? "line-clamp-2 text-headline"
-                : "truncate text-callout leading-5 pointer-fine:text-sm",
-            )}
-          >
+          <span className="min-w-0 flex-1 truncate text-callout leading-5 font-semibold pointer-fine:text-sm phone:text-subhead">
             {view.title}
           </span>
           {item.decisions.length > 0 && (
@@ -1128,19 +1104,12 @@ function AttentionListRow({
               {item.decisions.length === 1 ? "decision" : `${item.decisions.length} decisions`}
             </span>
           )}
-          <time
-            dateTime={item.createdAt}
-            className={cn("shrink-0 text-subtle tabular-nums", phone ? "text-footnote" : "text-xs")}
-          >
+          <time dateTime={item.createdAt} className="shrink-0 text-xs text-subtle tabular-nums">
             {view.time}
           </time>
         </span>
         <span
-          className={cn(
-            "truncate text-muted",
-            phone ? "text-subhead" : "text-xs leading-4",
-            item.starter && "pr-[10.5rem]",
-          )}
+          className={cn("truncate text-xs leading-4 text-muted", item.starter && "pr-[10.5rem]")}
         >
           {view.meta}
         </span>
@@ -1157,7 +1126,9 @@ function AttentionListRow({
   if (!phone) return <li className="min-w-0">{row}</li>;
   return (
     <li className="min-w-0">
-      <SwipeRow {...attentionSwipeActions(item, view, navigate)}>{row}</SwipeRow>
+      <SwipeRow {...attentionSwipeActions(item, view, navigate)} className="rounded-lg" tile>
+        {row}
+      </SwipeRow>
     </li>
   );
 }

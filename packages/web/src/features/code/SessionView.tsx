@@ -6,7 +6,6 @@ import { useSwipeBack } from "../../app/chrome";
 import { useBackTo } from "../../app/useBackTo";
 import { useShortViewport } from "../../app/useBreakpoint";
 import { useTypingInComposer } from "../../app/useComposing";
-import { CountBadge } from "../../components/ui/Badge";
 import type { MenuItem } from "../../components/ui/Menu";
 import { Screen } from "../../components/ui/Screen";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -538,7 +537,10 @@ export function MobileSession({
       label: "Changes",
       badge:
         changed > 0 ? (
-          <CountBadge count={changed} label="changed files" tone="neutral" />
+          <span className="shrink-0 text-subtle tabular-nums">
+            {changed}
+            <span className="sr-only"> changed files</span>
+          </span>
         ) : undefined,
     },
     ...(github.snapshot?.pullRequest || tab === "pr"

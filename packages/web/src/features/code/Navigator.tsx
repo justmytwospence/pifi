@@ -507,7 +507,8 @@ export function Navigator({
   const listBody = (
     <ListDensityContext.Provider value={fit.density}>
       {screen && <ScreenTop />}
-      {body}
+      {/* A phone's rows are cards: they keep a margin from the screen's edges. */}
+      <div className={cn(screen && "px-2 pt-1")}>{body}</div>
       {prefs.filter === "archived" && archived.more && (
         <div className="flex justify-center pb-4">
           <Button variant="ghost" size="sm" busy={archived.loading} onClick={archived.loadMore}>
@@ -869,15 +870,6 @@ const BUCKET_STATUS: Record<StatusBucket, StatusInfo> = {
   idle: RUNTIME_STATUS.idle,
 };
 
-/** The colour of each status group's heading on a phone. */
-const BUCKET_TONE: Record<StatusBucket, string | undefined> = {
-  needs_input: "warning",
-  failed: "danger",
-  review: "success",
-  running: "info",
-  idle: undefined,
-};
-
 const NO_BADGES: ReturnType<typeof useSessionBadges>[string] = [];
 
 function SessionGroup({
@@ -904,7 +896,6 @@ function SessionGroup({
   const listId = useId();
   const count = section.rows.filter((row) => !row.outside).length;
   const projectCard = rowProps.framed && groupBy === "project";
-  const screen = !!rowProps.onRowActions;
   return (
     <section
       data-testid="session-group"
@@ -914,146 +905,101 @@ function SessionGroup({
         projectCard && "rounded-lg bg-surface-2/45 ring-1 ring-border ring-inset",
       )}
     >
-      {screen ? (
-        <div
-          data-flip-id={`group:${section.key}`}
-          data-tone={
-            groupBy === "status" ? BUCKET_TONE[section.key.slice(2) as StatusBucket] : undefined
-          }
-          className="pifi-section"
+      <div
+        data-flip-id={`group:${section.key}`}
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 px-2",
+          projectCard ? "py-1" : "pt-2 pb-0.5",
+        )}
+      >
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-controls={listId}
+          aria-label={`${collapsed ? "Expand" : "Collapse"} ${section.label}`}
+          onClick={onToggle}
+          className="tap -ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-text"
         >
-          <h3
-            id={headingId}
-            title={section.label}
-            className="flex min-w-0 items-center gap-1.5 truncate"
-          >
-            {groupBy === "status" ? (
-              <StatusGlyph status={BUCKET_STATUS[section.key.slice(2) as StatusBucket]} />
-            ) : (
-              groupBy === "project" && <ProjectAvatar name={section.label} />
-            )}
-            <span className="truncate">{section.label}</span>
-          </h3>
-          <span className="flex-1" />
-          {section.hostState && section.hostState !== "connected" && (
-            <StatusChip kind="host" value={section.hostState} size="sm" />
-          )}
-          <span className="shrink-0 font-normal text-subtle tabular-nums">
-            {count}
-            <span className="sr-only"> {count === 1 ? "session" : "sessions"}</span>
-          </span>
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-controls={listId}
-            aria-label={`${collapsed ? "Expand" : "Collapse"} ${section.label}`}
-            onClick={onToggle}
-            className="tap -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-subtle"
-          >
-            <ChevronRight
-              aria-hidden
-              className={cn("size-4 transition-transform", !collapsed && "rotate-90")}
-            />
-          </button>
-        </div>
-      ) : (
-        <div
-          data-flip-id={`group:${section.key}`}
+          <ChevronRight
+            aria-hidden
+            className={cn("size-3.5 transition-transform", !collapsed && "rotate-90")}
+          />
+        </button>
+        <h3
+          id={headingId}
+          title={section.label}
           className={cn(
-            "flex min-w-0 items-center gap-1.5 px-2",
-            projectCard ? "py-1" : "pt-2 pb-0.5",
+            SECTION_HEADING,
+            "flex min-w-0 items-center gap-1.5 truncate",
+            groupBy === "status" && "text-text",
           )}
         >
+          {groupBy === "status" ? (
+            <StatusPill
+              status={BUCKET_STATUS[section.key.slice(2) as StatusBucket]}
+              label={section.label}
+            />
+          ) : (
+            <>
+              {groupBy === "project" && <ProjectAvatar name={section.label} />}
+              <span className="truncate">{section.label}</span>
+            </>
+          )}
+        </h3>
+        <span className="flex-1" />
+        {section.hostState && section.hostState !== "connected" && (
+          <StatusChip kind="host" value={section.hostState} size="sm" />
+        )}
+        <span className="shrink-0 text-xs text-subtle tabular-nums">
+          {count}
+          <span className="sr-only"> {count === 1 ? "session" : "sessions"}</span>
+        </span>
+        {onOnly && (
           <button
             type="button"
-            aria-expanded={!collapsed}
-            aria-controls={listId}
-            aria-label={`${collapsed ? "Expand" : "Collapse"} ${section.label}`}
-            onClick={onToggle}
-            className="tap -ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-text"
+            data-testid="group-only"
+            aria-label={`Only ${section.label}`}
+            title={`Show only sessions on ${section.label}`}
+            onClick={onOnly}
+            className="tap shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-text"
           >
-            <ChevronRight
-              aria-hidden
-              className={cn("size-3.5 transition-transform", !collapsed && "rotate-90")}
-            />
+            Only this
           </button>
-          <h3
-            id={headingId}
-            title={section.label}
-            className={cn(
-              SECTION_HEADING,
-              "flex min-w-0 items-center gap-1.5 truncate",
-              groupBy === "status" && "text-text",
-            )}
-          >
-            {groupBy === "status" ? (
-              <StatusPill
-                status={BUCKET_STATUS[section.key.slice(2) as StatusBucket]}
-                label={section.label}
-              />
-            ) : (
-              <>
-                {groupBy === "project" && <ProjectAvatar name={section.label} />}
-                <span className="truncate">{section.label}</span>
-              </>
-            )}
-          </h3>
-          <span className="flex-1" />
-          {section.hostState && section.hostState !== "connected" && (
-            <StatusChip kind="host" value={section.hostState} size="sm" />
-          )}
-          <span className="shrink-0 text-xs text-subtle tabular-nums">
-            {count}
-            <span className="sr-only"> {count === 1 ? "session" : "sessions"}</span>
-          </span>
-          {onOnly && (
-            <button
-              type="button"
-              data-testid="group-only"
-              aria-label={`Only ${section.label}`}
-              title={`Show only sessions on ${section.label}`}
-              onClick={onOnly}
-              className="tap shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-text"
-            >
-              Only this
-            </button>
-          )}
-          {onBrowse && (
-            <IconButton
-              size="sm"
-              label={`Browse repository issues in ${section.label}`}
-              icon={<BookOpen aria-hidden className="size-4" />}
-              onClick={onBrowse}
-              className="size-7"
-            />
-          )}
-          {onOpenIn && (
-            <IconButton
-              size="sm"
-              label={`Open all of ${section.label} in…`}
-              icon={<SquareArrowOutUpRight aria-hidden className="size-4" />}
-              onClick={onOpenIn}
-              className="size-7"
-            />
-          )}
-          {onNew && (
-            <IconButton
-              size="sm"
-              label={`New session in ${section.label}`}
-              icon={<Plus aria-hidden className="size-4" />}
-              onClick={onNew}
-              className="size-7"
-            />
-          )}
-        </div>
-      )}
+        )}
+        {onBrowse && (
+          <IconButton
+            size="sm"
+            label={`Browse repository issues in ${section.label}`}
+            icon={<BookOpen aria-hidden className="size-4" />}
+            onClick={onBrowse}
+            className="size-7"
+          />
+        )}
+        {onOpenIn && (
+          <IconButton
+            size="sm"
+            label={`Open all of ${section.label} in…`}
+            icon={<SquareArrowOutUpRight aria-hidden className="size-4" />}
+            onClick={onOpenIn}
+            className="size-7"
+          />
+        )}
+        {onNew && (
+          <IconButton
+            size="sm"
+            label={`New session in ${section.label}`}
+            icon={<Plus aria-hidden className="size-4" />}
+            onClick={onNew}
+            className="size-7"
+          />
+        )}
+      </div>
       <ul
         id={listId}
         aria-labelledby={headingId}
         className={cn(
-          "flex min-w-0 flex-col",
-          !screen && "gap-0.5",
-          projectCard ? "pr-1 pb-1 pl-2 empty:hidden" : !screen && "mt-1",
+          "flex min-w-0 flex-col gap-0.5",
+          projectCard ? "pr-1 pb-1 pl-2 empty:hidden" : "mt-1",
         )}
       >
         {(collapsed
@@ -1109,7 +1055,7 @@ function SessionRowContent({
     </>
   );
   return (
-    <>
+    <span className="flex min-w-0 flex-1 items-start gap-3">
       <span className="flex h-5 shrink-0 items-center">
         <StatusGlyph data-testid="row-status" status={status} />
       </span>
@@ -1128,7 +1074,7 @@ function SessionRowContent({
           )}
           <span
             data-testid="session-title"
-            className="min-w-0 flex-1 truncate text-callout leading-5 font-semibold pointer-fine:text-sm phone:text-headline"
+            className="min-w-0 flex-1 truncate text-callout leading-5 font-semibold pointer-fine:text-sm phone:text-subhead"
             title={sessionNameTooltip(name, session.title)}
           >
             {name.primary}
@@ -1136,7 +1082,7 @@ function SessionRowContent({
           {activity}
         </span>
         {(previewOnLine2 || meta || row.leaves || row.outside || waiting || badges.length > 0) && (
-          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted phone:text-subhead">
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
             {previewOnLine2 ? (
               <span
                 data-testid="row-preview"
@@ -1248,7 +1194,7 @@ function SessionRowContent({
           </Reveal>
         )}
       </span>
-    </>
+    </span>
   );
 }
 
@@ -1346,12 +1292,11 @@ function SessionRow({
         state={BACK_STATE}
         aria-current={selected ? "page" : undefined}
         className={cn(
-          swipeable
-            ? "pifi-item min-w-0 items-start bg-bg outline-offset-[-2px]"
-            : "flex min-h-[52px] min-w-0 items-start gap-3 rounded-lg px-2 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1",
+          // A phone centres a one-line row in its card; the wide list keeps it at the top.
+          "flex min-h-[52px] min-w-0 items-start rounded-lg px-2 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1 phone:items-center",
           selected && rowProps.framed && "bg-accent-tint ring-1 ring-accent/35 ring-inset",
-          selected && !rowProps.framed && !swipeable && "bg-surface shadow-xs ring-1 ring-border",
-          !selected && !swipeable && "hover:bg-surface-2/70",
+          selected && !rowProps.framed && "bg-surface shadow-xs ring-1 ring-border",
+          !selected && "hover:bg-surface-2/70",
           swipeable && cn(LONG_PRESS_CLASS, "pifi-press-row"),
         )}
       >
@@ -1368,7 +1313,7 @@ function SessionRow({
               data-testid="row-activity"
               dateTime={valid ? activity.toISOString() : undefined}
               title={activityLabel}
-              className="max-w-16 shrink-0 truncate text-xs text-subtle tabular-nums phone:text-footnote"
+              className="max-w-16 shrink-0 truncate text-xs text-subtle tabular-nums"
             >
               <span aria-hidden>{shortActivity(at, now)}</span>
               <span className="sr-only">{activityLabel}</span>
@@ -1388,16 +1333,10 @@ function SessionRow({
     </div>
   );
   return (
-    <li
-      data-flip-id={session.id}
-      className={cn(
-        "min-w-0",
-        swipeable ? "pifi-item-li" : row.startedDepth === 1 && "ml-4",
-        swipeable && row.startedDepth === 1 && "pl-4",
-      )}
-    >
+    <li data-flip-id={session.id} className={cn("min-w-0", row.startedDepth === 1 && "ml-4")}>
       {swipeable ? (
-        <SwipeRow leading={leading} trailing={trailing}>
+        // A phone's row is a card: the surface colour on the page's, as it always was.
+        <SwipeRow leading={leading} trailing={trailing} className="rounded-lg" tile>
           {line}
         </SwipeRow>
       ) : (

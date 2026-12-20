@@ -934,40 +934,6 @@ export function Composer({
     </div>
   );
 
-  const dictateControl =
-    dictation.supported &&
-    (dictation.listening ? (
-      <button
-        type="button"
-        aria-label="Stop dictation"
-        aria-pressed
-        onPointerDown={(e) => e.preventDefault()}
-        onClick={dictation.stop}
-        className="tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 text-xs font-medium text-danger"
-      >
-        <span aria-hidden className="pifi-wave flex h-3.5 items-center gap-0.5">
-          <i className="h-1.5" />
-          <i className="h-3.5" />
-          <i className="h-2" />
-          <i className="h-3" />
-        </span>
-        <span className="tabular-nums">
-          {formatDuration(Math.max(0, dictationNow - (dictation.startedAt ?? dictationNow)))}
-        </span>
-        <span>Done</span>
-      </button>
-    ) : (
-      <IconButton
-        size="sm"
-        label="Dictate"
-        icon={<Mic className="size-4" />}
-        className="rounded-full"
-        disabled={session.readOnly}
-        onPointerDown={(e) => e.preventDefault()}
-        onClick={startDictation}
-      />
-    ));
-
   return (
     <section
       data-testid="composer"
@@ -975,7 +941,7 @@ export function Composer({
       className={cn(
         // The conversation fades out under the top edge; everything on the composer stays on a
         // solid ground, so neither it nor the text behind is hard to read.
-        "shrink-0 px-3 pt-4 md:px-6 short:pt-2 phone:px-2 phone:pt-2",
+        "shrink-0 px-3 pt-4 md:px-6 short:pt-2",
         full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--pifi-bg)_14px)]",
         mobile ? "safe-pb-2" : "pb-2.5 short:pb-1.5",
         full && "flex min-h-0 flex-1 flex-col",
@@ -996,7 +962,7 @@ export function Composer({
               type="button"
               aria-label="Message Pi"
               onClick={openComposer}
-              className="tap pifi-composer flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-left text-sm text-muted hover:bg-surface-2 phone:min-h-[3.125rem] phone:border-transparent phone:bg-transparent phone:text-body"
+              className="tap flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-left text-sm text-muted hover:bg-surface-2"
             >
               <MessageSquare aria-hidden className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">Message Pi…</span>
@@ -1088,8 +1054,6 @@ export function Composer({
               // Never squeezed by a full-height dock above it (shrink-0). A phone on its side has
               // the buttons beside the text instead of on a row of their own.
               "flex min-w-0 shrink-0 flex-col rounded-xl border border-border bg-surface transition-colors focus-within:ring-2 short:flex-row short:flex-wrap short:items-end",
-              // A phone: one glass capsule that grows, + on the left, mic and Send on the right.
-              "pifi-composer phone:flex-row phone:flex-wrap phone:items-end phone:border-transparent phone:bg-transparent",
               vim.mode
                 ? VIM_MODE[vim.mode].frame
                 : "focus-within:border-accent/70 focus-within:ring-accent/15",
@@ -1111,7 +1075,7 @@ export function Composer({
               ) : null,
             )}
             {showSuggestion && activeSuggestion && (
-              <div className="flex min-w-0 items-center gap-1.5 rounded-t-xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5 short:basis-full phone:order-[-2] phone:basis-full phone:rounded-t-[1.625rem]">
+              <div className="flex min-w-0 items-center gap-1.5 rounded-t-xl border-b border-border/60 bg-surface-2/45 px-2.5 py-1.5 short:basis-full">
                 <button
                   type="button"
                   data-testid="suggestion-chip"
@@ -1160,7 +1124,7 @@ export function Composer({
               </div>
             )}
             {(hasNotes || attachments.length > 0) && (
-              <div className="flex min-w-0 flex-col gap-2 px-3 pt-2.5 short:basis-full phone:order-[-2] phone:basis-full">
+              <div className="flex min-w-0 flex-col gap-2 px-3 pt-2.5 short:basis-full">
                 {replyNotes && replyNotes.notes.length > 0 && (
                   <ul aria-label="Comments on the reply" className="flex flex-wrap gap-2">
                     {replyNotes.notes.map((n) => (
@@ -1219,7 +1183,7 @@ export function Composer({
               </div>
             )}
 
-            <div className="relative min-w-0 short:flex-1 phone:flex-1">
+            <div className="relative min-w-0 short:flex-1">
               {completing && (
                 <SlashCompletions
                   className="absolute bottom-full left-0 z-20 mb-1 w-full rounded-lg border border-border bg-surface p-1 shadow-pop"
@@ -1284,7 +1248,7 @@ export function Composer({
                 bare
                 className={cn(
                   // Beside the buttons, a long placeholder would take a second line.
-                  "px-3 pt-2.5 pb-1 short:py-3 short:placeholder:truncate phone:py-3.5 phone:pl-1 phone:placeholder:truncate",
+                  "px-3 pt-2.5 pb-1 short:py-3 short:placeholder:truncate",
                   // A fixed-width font keeps Vim's block cursor one character wide.
                   vimOn && "font-mono",
                   vim.mode && vim.mode !== "insert" && "caret-transparent",
@@ -1408,7 +1372,7 @@ export function Composer({
 
             <div
               data-testid="composer-buttons"
-              className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5 short:shrink-0 short:py-0.5 short:pl-0 phone:contents"
+              className="flex min-w-0 items-center justify-between gap-2 px-1.5 pb-1.5 short:shrink-0 short:py-0.5 short:pl-0"
             >
               <input
                 ref={fileRef}
@@ -1432,7 +1396,7 @@ export function Composer({
                   e.target.value = "";
                 }}
               />
-              <div className="flex min-w-0 items-center gap-1 phone:order-[-1] phone:py-1.5 phone:pl-1.5">
+              <div className="flex min-w-0 items-center gap-1">
                 {vim.mode && focused && (
                   <span
                     className={cn(
@@ -1456,16 +1420,57 @@ export function Composer({
                       {...p}
                       size="sm"
                       label="Add"
-                      icon={<Plus className="size-4 phone:size-5" />}
-                      className="rounded-full phone:bg-surface-3 phone:text-text"
+                      icon={<Plus className="size-4" />}
+                      className="rounded-full"
                       disabled={session.readOnly}
                     />
                   )}
                 />
-                {!mobile && dictateControl}
+                {mobile && !session.readOnly && (
+                  <IconButton
+                    size="sm"
+                    label="Commands"
+                    icon={<Slash className="size-4" />}
+                    className="rounded-full"
+                    onClick={openCommands}
+                  />
+                )}
+                {dictation.supported &&
+                  (dictation.listening ? (
+                    <button
+                      type="button"
+                      aria-label="Stop dictation"
+                      aria-pressed
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={dictation.stop}
+                      className="tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-2.5 text-xs font-medium text-danger"
+                    >
+                      <span aria-hidden className="pifi-wave flex h-3.5 items-center gap-0.5">
+                        <i className="h-1.5" />
+                        <i className="h-3.5" />
+                        <i className="h-2" />
+                        <i className="h-3" />
+                      </span>
+                      <span className="tabular-nums">
+                        {formatDuration(
+                          Math.max(0, dictationNow - (dictation.startedAt ?? dictationNow)),
+                        )}
+                      </span>
+                      <span>Done</span>
+                    </button>
+                  ) : (
+                    <IconButton
+                      size="sm"
+                      label="Dictate"
+                      icon={<Mic className="size-4" />}
+                      className="rounded-full"
+                      disabled={session.readOnly}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={startDictation}
+                    />
+                  ))}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5 phone:py-1.5 phone:pr-1.5">
-                {mobile && dictateControl}
+              <div className="flex shrink-0 items-center gap-1.5">
                 {running &&
                   hasContent &&
                   modes.steer &&
@@ -1559,7 +1564,7 @@ export function Composer({
             (mobile ? (
               <div
                 data-testid="status-footer"
-                className="pifi-scroll-x flex min-w-0 shrink-0 items-center justify-center gap-1.5 px-0.5"
+                className="pifi-scroll-x flex min-w-0 shrink-0 items-center gap-1.5 px-0.5 [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]"
               >
                 {pills ? (
                   <div
@@ -1584,6 +1589,8 @@ export function Composer({
                   </span>
                 )}
                 <McpChip ctx={ctx} />
+                <PlaceChips ctx={ctx} className="shrink-0" changed={0} />
+                <span aria-hidden className="w-4 shrink-0" />
               </div>
             ) : (
               !integrated && desktopFooter

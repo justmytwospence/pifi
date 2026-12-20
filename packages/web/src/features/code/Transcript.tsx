@@ -16,6 +16,7 @@ import { Button } from "../../components/ui/Button";
 import { ErrorState, TranscriptLoading } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/time";
+import { useKeyboardDismiss } from "../../lib/useKeyboardDismiss";
 import { usePrefs } from "../../prefs";
 import { usePendingInteractions, useStreams, useSyncStore, useTranscript } from "../../sync/store";
 import { TRANSCRIPT_EVENT, type TranscriptAction } from "../keymap/transcriptKeys";
@@ -161,6 +162,7 @@ export function Transcript({
     session?.runtime === "running" && !entries.some((e) => e.type === "work" && e.live);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  useKeyboardDismiss(scrollRef);
   const atBottomRef = useRef(true);
   const savedTop = useRef(0);
   const [atBottom, setAtBottom] = useState(true);

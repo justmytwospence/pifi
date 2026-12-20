@@ -90,13 +90,15 @@ export function SegmentedControl<T extends string>({
             className={cn(
               "tap relative inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-colors",
               "phone:min-h-[1.875rem] phone:rounded-[15px] phone:px-2",
+              // A screen's panes size to their labels and share what is left, so none is cut or crowded.
+              variant === "tabs" && "phone:min-w-0 phone:flex-auto phone:gap-1 phone:px-2",
               selected
                 ? "text-text phone:font-semibold"
                 : "text-muted hover:text-text phone:text-text",
             )}
           >
             {o.icon}
-            {o.label}
+            {variant === "tabs" ? <span className="min-w-0 truncate">{o.label}</span> : o.label}
             {o.badge}
           </button>
         );

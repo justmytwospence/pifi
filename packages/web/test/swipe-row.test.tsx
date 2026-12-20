@@ -3,11 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SwipeRow } from "../src/components/ui/SwipeRow";
 
-function setup(opts: { removes?: boolean; onAction?: () => unknown } = {}) {
+function setup(opts: { removes?: boolean; onAction?: () => unknown; tile?: boolean } = {}) {
   const onAction = vi.fn(opts.onAction ?? (() => undefined));
   const lead = vi.fn();
   render(
     <SwipeRow
+      tile={opts.tile}
       trailing={[
         {
           id: "archive",
@@ -52,6 +53,14 @@ describe("SwipeRow", () => {
     expect(fg.className).not.toMatch(/\bbg-/);
     drag(fg, "touch", 250, 140);
     expect(fg.className).toMatch(/\bbg-bg\b/);
+  });
+
+  it("a tile keeps its surface at rest and while its actions show", () => {
+    const { fg } = setup({ tile: true });
+    expect(fg.className).toMatch(/\bbg-surface\b/);
+    drag(fg, "touch", 250, 140);
+    expect(fg.className).toMatch(/\bbg-surface\b/);
+    expect(fg.className).not.toMatch(/\bbg-bg\b/);
   });
 
   it("leaves both trailing buttons open after a short swipe", () => {

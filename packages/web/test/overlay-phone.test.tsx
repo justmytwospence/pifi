@@ -16,15 +16,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("overlays on a phone", () => {
-  it("a dialog is a bottom sheet with a grabber", () => {
+  it("a dialog is an edge-to-edge bottom sheet with a grabber", () => {
     render(
       <Dialog open onClose={() => undefined} title="Rename session">
         body
       </Dialog>,
     );
     const dialog = screen.getByRole("dialog", { name: "Rename session" });
-    expect(dialog.className).toContain("pifi-sheet");
-    expect(dialog.querySelector(".pifi-grab")).toBeTruthy();
+    expect(dialog.className).toMatch(/\bw-full\b/);
+    expect(dialog.className).toMatch(/\brounded-t-sheet\b/);
+    expect(dialog.className).not.toMatch(/\bmx-/);
+    expect(dialog.querySelector("[data-grabber]")).toBeTruthy();
   });
 
   it("a confirmation stays a centered alert", () => {
