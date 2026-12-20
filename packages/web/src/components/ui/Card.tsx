@@ -27,7 +27,10 @@ export function Card({
     <section
       aria-labelledby={title ? titleId : undefined}
       data-testid={testId}
-      className={cn("min-w-0 rounded-lg border border-border bg-surface p-4", className)}
+      className={cn(
+        "min-w-0 rounded-card border border-border bg-surface p-4 phone:border-transparent",
+        className,
+      )}
     >
       {(title || actions) && (
         <div

@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { type ReactNode, type RefObject, useId, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useBreakpoint } from "../../app/useBreakpoint";
 import { cn } from "../../lib/cn";
 import { useDragDismiss } from "../../lib/useDragDismiss";
 import { errorMessage } from "../../sync/api";
@@ -32,12 +33,13 @@ export interface OverlayProps {
   bodyClassName?: string;
   /** Bottom sheet only: fill the viewport height. */
   fullHeight?: boolean;
+  /** Dialog only: on a phone, a bottom sheet (default) or a centered alert. */
+  phone?: "sheet" | "center";
 }
 
 type Placement = "right" | "bottom" | "center";
 
 function Surface({
-  placement,
   open,
   onClose,
   title,
@@ -51,9 +53,17 @@ function Surface({
   flush,
   bodyClassName,
   fullHeight,
-  style,
+  style: givenStyle,
+  placement: given,
+  phone: phoneMode = "sheet",
 }: OverlayProps & { placement: Placement; style?: React.CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
+  const isPhone = useBreakpoint() === "mobile";
+  // On a phone a dialog is a bottom sheet, unless it is a short alert.
+  const placement: Placement =
+    isPhone && given === "center" && phoneMode === "sheet" ? "bottom" : given;
+  const style = placement === given ? givenStyle : undefined;
+  const alert = isPhone && placement === "center";
   const titleId = useId();
   const descId = useId();
   useFocusTrap(ref, open, onClose, initialFocus);
@@ -63,7 +73,7 @@ function Surface({
   return createPortal(
     <div
       className={cn(
-        "fixed inset-0 z-50 flex",
+        "fixed inset-x-0 top-0 z-50 flex h-[var(--pifi-vh,100dvh)]",
         placement === "right" && "justify-end",
         placement === "bottom" && "items-end",
         placement === "center" && "items-center justify-center p-4",
@@ -90,21 +100,34 @@ function Surface({
           placement === "right" && "h-full max-w-full border-l border-border safe-pt safe-pb",
           placement === "bottom" &&
             (fullHeight
-              ? "h-dvh w-full safe-pt safe-pb"
-              : "max-h-[90dvh] w-full rounded-t-xl border-t border-border safe-pb"),
+              ? isPhone
+                ? "mt-[calc(var(--safe-top)+0.5rem)] h-[calc(var(--pifi-vh,100dvh)-var(--safe-top)-0.5rem)] w-full rounded-t-sheet border-t border-border safe-pb"
+                : "h-dvh w-full safe-pt safe-pb"
+              : isPhone
+                ? "pifi-sheet mx-2 mb-[max(0.5rem,var(--safe-bottom))] max-h-[calc(var(--pifi-vh,100dvh)-var(--safe-top)-1rem)] w-[calc(100%-1rem)]"
+                : "max-h-[90dvh] w-full rounded-t-xl border-t border-border safe-pb"),
           placement === "center" &&
-            "max-h-[min(90dvh,720px)] w-full max-w-lg rounded-xl border border-border",
+            (alert
+              ? "max-h-[min(90dvh,720px)] w-full max-w-[20rem] rounded-[1.75rem] border border-border"
+              : "max-h-[min(90dvh,720px)] w-full max-w-lg rounded-xl border border-border"),
           className,
         )}
       >
-        {placement === "bottom" && !fullHeight && (
+        {placement === "bottom" && (isPhone || !fullHeight) && (
           <div className="flex h-5 shrink-0 justify-center pt-2" aria-hidden>
-            <div className="h-1 w-9 rounded-full bg-border-strong" />
+            <div className="h-1 w-9 rounded-full bg-border-strong pifi-grab" />
           </div>
         )}
-        <div className="flex items-start gap-2 border-b border-border px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-base font-semibold leading-6">
+        <div
+          className={cn(
+            "flex items-start gap-2 border-b border-border px-4 py-3",
+            isPhone && "items-center border-transparent pt-1",
+            alert && "pb-1",
+          )}
+        >
+          {isPhone && placement === "bottom" && <span aria-hidden className="w-11 shrink-0" />}
+          <div className={cn("min-w-0 flex-1", isPhone && placement === "bottom" && "text-center")}>
+            <h2 id={titleId} className="text-title">
               {title}
             </h2>
             {description && (
@@ -114,7 +137,14 @@ function Surface({
             )}
           </div>
           {headerActions}
-          <IconButton label="Close" icon={<X className="size-4" />} onClick={onClose} />
+          {!alert && (
+            <IconButton
+              label="Close"
+              variant={isPhone ? "glass" : "ghost"}
+              icon={<X className="size-4" />}
+              onClick={onClose}
+            />
+          )}
         </div>
         <div
           data-sheet-scroll
@@ -127,7 +157,13 @@ function Surface({
           {children}
         </div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3",
+              isPhone && "border-transparent",
+              alert && "flex-nowrap [&>button]:h-control-lg [&>button]:flex-1",
+            )}
+          >
             {footer}
           </div>
         )}
@@ -199,6 +235,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Dialog
+      phone="center"
       open={open}
       onClose={busy ? () => undefined : onClose}
       dismissOnBackdrop={!busy}

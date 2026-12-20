@@ -14,23 +14,9 @@ interface SwitchBase {
   className?: string;
 }
 
-function SwitchTrack({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors",
-        checked ? "border-accent bg-accent" : "border-border-strong bg-surface-2",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute size-4 rounded-full shadow-sm transition-transform",
-          checked ? "translate-x-5 bg-accent-fg" : "translate-x-1 bg-muted",
-        )}
-      />
-    </span>
-  );
+/** The switch's track and thumb (`.pifi-switch` in tokens.css): compact with a mouse, iOS-sized on a phone. */
+export function SwitchTrack({ checked }: { checked: boolean }) {
+  return <span aria-hidden data-on={checked ? "" : undefined} className="pifi-switch" />;
 }
 
 /** Compact on/off switch: the track plus text that states the current value. */

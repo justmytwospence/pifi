@@ -95,7 +95,7 @@ export function useLongPress(
   const recent = () => Date.now() - firedAt.current < RECENT_MS;
   const fire = () => {
     firedAt.current = Date.now();
-    haptic("medium");
+    haptic("impact");
     window.getSelection()?.removeAllRanges();
     cb.current();
   };

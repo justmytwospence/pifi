@@ -22,6 +22,8 @@ export interface SegmentedControlProps<T extends string> {
   block?: boolean;
   /** A swipe between the options' panels; the selection follows it. */
   progress?: SwipeProgress;
+  /** "tabs": the phone's capsule switcher for a screen's panes (today's look on wide layouts). */
+  variant?: "segmented" | "tabs";
 }
 
 /** Radio-group style switcher (e.g. mobile Chat / Changes / Details). */
@@ -33,6 +35,7 @@ export function SegmentedControl<T extends string>({
   className,
   block,
   progress,
+  variant = "segmented",
 }: SegmentedControlProps<T>) {
   const root = useRef<HTMLDivElement>(null);
   const thumb = useIndicator(root, value, progress);
@@ -43,8 +46,10 @@ export function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-label={label}
       data-indicator-root
+      data-variant={variant}
       className={cn(
         "relative inline-flex rounded-lg border border-border bg-surface-2 p-0.5",
+        "phone:rounded-[18px] phone:border-transparent phone:p-[3px]",
         block && "flex w-full",
         className,
       )}
@@ -64,7 +69,10 @@ export function SegmentedControl<T extends string>({
       <span
         ref={thumb}
         aria-hidden
-        className="pointer-events-none absolute inset-y-0.5 left-0 rounded-md border border-border bg-surface opacity-0 shadow-sm"
+        className={cn(
+          "pointer-events-none absolute inset-y-0.5 left-0 rounded-md border border-border bg-surface opacity-0 shadow-sm",
+          "pifi-seg-thumb phone:inset-y-[3px] phone:border-0",
+        )}
       />
       {options.map((o) => {
         const selected = o.value === value;
@@ -81,7 +89,10 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(o.value)}
             className={cn(
               "tap relative inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap transition-colors",
-              selected ? "text-text" : "text-muted hover:text-text",
+              "phone:min-h-[1.875rem] phone:rounded-[15px] phone:px-2",
+              selected
+                ? "text-text phone:font-semibold"
+                : "text-muted hover:text-text phone:text-text",
             )}
           >
             {o.icon}

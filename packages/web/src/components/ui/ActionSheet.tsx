@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { cn } from "../../lib/cn";
 import { useDragDismiss } from "../../lib/useDragDismiss";
 import type { MenuHeading, MenuItem } from "./Menu";
+import { SwitchTrack } from "./Switch";
 import { useFocusTrap, useScrollLock } from "./useFocusTrap";
 
 type Entry = MenuItem | MenuHeading | "separator";
@@ -74,7 +75,7 @@ export function ActionSheet({
   if (!open) return null;
   const groups = groupItems(items);
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
+    <div className="fixed inset-x-0 top-0 z-50 flex h-[var(--pifi-vh,100dvh)] items-end justify-center">
       <div className="pifi-fade-in absolute inset-0 bg-overlay" aria-hidden onClick={onClose} />
       <div
         ref={panel}
@@ -84,7 +85,7 @@ export function ActionSheet({
         tabIndex={-1}
         className="pifi-sheet-in relative flex max-h-[85dvh] w-full max-w-md flex-col gap-2 px-2 pb-[calc(var(--safe-bottom)+0.5rem)] outline-none select-none [-webkit-touch-callout:none]"
       >
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-pop">
+        <div className="flex min-h-0 flex-col overflow-hidden rounded-card bg-surface shadow-pop">
           <div className="flex shrink-0 justify-center pt-2 pb-1" aria-hidden>
             <div className="h-1 w-9 rounded-full bg-border-strong" />
           </div>
@@ -127,7 +128,7 @@ export function ActionSheet({
                         aria-describedby={item.description ? `${id}-${item.id}-desc` : undefined}
                         disabled={item.disabled}
                         className={cn(
-                          "flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left text-callout leading-5 outline-none",
+                          "flex min-h-[3.25rem] w-full items-center gap-3 px-4 py-2.5 text-left text-body outline-none",
                           "active:bg-surface-3 focus-visible:bg-surface-3 disabled:opacity-45",
                           i > 0 && "border-t border-border",
                           item.danger ? "text-danger" : "text-text",
@@ -160,7 +161,7 @@ export function ActionSheet({
                             </span>
                           )}
                         </span>
-                        {item.kind === "checkbox" && <Toggle on={!!item.checked} />}
+                        {item.kind === "checkbox" && <SwitchTrack checked={!!item.checked} />}
                         {item.kind === "radio" && item.checked && (
                           <Check aria-hidden className="size-5 shrink-0 text-accent" />
                         )}
@@ -175,32 +176,12 @@ export function ActionSheet({
         <button
           type="button"
           onClick={onClose}
-          className="h-13 w-full shrink-0 rounded-2xl bg-surface text-callout font-semibold text-accent shadow-pop active:bg-surface-2"
+          className="h-control-lg w-full shrink-0 rounded-card bg-surface text-headline text-accent shadow-pop active:bg-surface-2"
         >
           Cancel
         </button>
       </div>
     </div>,
     document.body,
-  );
-}
-
-/** A switch-shaped indicator for checkbox items (the row itself is the control). */
-function Toggle({ on }: { on: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors",
-        on ? "bg-accent" : "bg-border-strong",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform",
-          on ? "translate-x-[18px]" : "translate-x-0.5",
-        )}
-      />
-    </span>
   );
 }

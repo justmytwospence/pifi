@@ -48,7 +48,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
     return (
       <span
         className={cn(
-          "relative inline-flex h-8 max-w-64 min-w-0 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-subhead text-text hover:border-border-strong has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-[var(--pifi-focus)] has-[select:disabled]:opacity-55",
+          "relative inline-flex h-control-sm max-w-64 min-w-0 shrink-0 items-center gap-1 rounded-field border border-border bg-surface px-2.5 text-subhead text-text hover:border-border-strong has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-[var(--pifi-focus)] has-[select:disabled]:opacity-55",
           className,
         )}
       >
@@ -73,7 +73,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
     <select
       ref={ref}
       className={cn(
-        "tap block h-9 min-w-0 px-2.5",
+        "tap block h-control min-w-0 px-2.5",
         width === "auto" ? "w-auto" : "w-full",
         CONTROL_CLASSES,
         className,

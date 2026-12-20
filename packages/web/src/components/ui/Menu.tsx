@@ -186,7 +186,7 @@ export function Menu({
           style={fixed ?? undefined}
           className={cn(
             fixed ? "fixed" : "absolute",
-            "z-40 max-h-[min(28rem,calc(100dvh-8rem))] min-w-48 max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface py-1 shadow-pop",
+            "z-40 max-h-[min(28rem,calc(100dvh-8rem))] min-w-48 max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-menu border border-border bg-surface py-1 shadow-pop",
             !fixed && (side === "top" ? "bottom-full mb-1" : "top-full mt-1"),
             !fixed && (align === "end" ? "right-0" : "left-0"),
           )}

@@ -413,8 +413,9 @@
       gap: 0.75rem;
       padding: 0.6875rem var(--pifi-title-margin);
     }
-    .pifi-item-sep + .pifi-item-sep::before,
-    .pifi-item + .pifi-item::before {
+    .pifi-item + .pifi-item::before,
+    li + li > .pifi-item::before,
+    li + li > * > .pifi-item::before {
       content: "";
       position: absolute;
       top: 0;
@@ -446,7 +447,8 @@
       font-size: var(--pifi-body-size);
       line-height: var(--pifi-body-leading);
     }
-    .pifi-cell + .pifi-cell::before {
+    .pifi-cell + .pifi-cell::before,
+    li + li > .pifi-cell::before {
       content: "";
       position: absolute;
       top: 0;
@@ -454,7 +456,8 @@
       left: 1rem;
       border-top: 0.5px solid var(--pifi-border-strong);
     }
-    .pifi-cell:has(.pifi-cell-tile) + .pifi-cell:has(.pifi-cell-tile)::before {
+    .pifi-cell:has(.pifi-cell-tile) + .pifi-cell:has(.pifi-cell-tile)::before,
+    li + li > .pifi-cell:has(.pifi-cell-tile)::before {
       left: 3.625rem;
     }
     .pifi-cell-tile {

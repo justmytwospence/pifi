@@ -165,7 +165,7 @@ export function Tabs({
             disabled={t.disabled}
             onClick={() => onChange(t.id)}
             className={cn(
-              "tap inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap",
+              "tap inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap phone:min-h-12 phone:text-callout",
               // The selected underline covers the list's border, except where the list scrolls.
               !scrollable && "-mb-px",
               "border-transparent transition-colors",

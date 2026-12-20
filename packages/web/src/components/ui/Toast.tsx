@@ -1,5 +1,6 @@
 import { CircleCheck, CircleX, Info, X } from "lucide-react";
 import { create } from "zustand";
+import { useBreakpoint } from "../../app/useBreakpoint";
 import { cn } from "../../lib/cn";
 
 export type ToastTone = "success" | "error" | "info";
@@ -46,7 +47,9 @@ const ICONS = { success: CircleCheck, error: CircleX, info: Info };
 
 /** Toast region; mounted once by the app shell. */
 export function Toaster() {
-  const toasts = useToasts((s) => s.toasts);
+  const all = useToasts((s) => s.toasts);
+  const phone = useBreakpoint() === "mobile";
+  const toasts = phone ? all.slice(-2) : all;
   const dismiss = useToasts((s) => s.dismiss);
   return (
     <section
@@ -62,6 +65,7 @@ export function Toaster() {
             role={t.tone === "error" ? "alert" : "status"}
             className={cn(
               "pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-pop",
+              "phone:rounded-card phone:px-4 phone:py-2.5 phone:text-subhead",
             )}
           >
             <Icon
@@ -73,7 +77,7 @@ export function Toaster() {
                 t.tone === "info" && "text-info",
               )}
             />
-            <span className="min-w-0 flex-1">{t.message}</span>
+            <span className="min-w-0 flex-1 phone:line-clamp-2">{t.message}</span>
             {t.action && (
               <button
                 type="button"

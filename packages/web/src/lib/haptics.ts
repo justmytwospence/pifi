@@ -1,4 +1,16 @@
+import { platform, postNative } from "../native/native";
+
 let iosSwitch: HTMLLabelElement | null = null;
+
+/** The kinds the apps play (docs/native-bridge.md). */
+export type HapticKind = "select" | "impact" | "success" | "warning";
+
+const VIBRATE: Record<HapticKind, number | number[]> = {
+  select: 8,
+  impact: 15,
+  success: [10, 40, 10],
+  warning: [20, 60, 20],
+};
 
 function isAppleTouch(): boolean {
   return (
@@ -8,13 +20,18 @@ function isAppleTouch(): boolean {
 }
 
 /**
- * A short tap of the haptic engine. Android has `navigator.vibrate`; iOS Safari (18+) has none,
- * but toggling a native switch control plays its haptic, so we click a hidden one.
+ * A tap of the haptic engine. In the app it is the system's own feedback; Android browsers have
+ * `navigator.vibrate`; iOS Safari (18+) has none, but toggling a native switch control plays its
+ * haptic, so we click a hidden one.
  */
-export function haptic(kind: "light" | "medium" = "light"): void {
+export function haptic(kind: HapticKind = "select"): void {
   try {
+    if (platform() !== "web") {
+      void postNative({ type: "haptic", kind });
+      return;
+    }
     if (typeof navigator.vibrate === "function") {
-      navigator.vibrate(kind === "light" ? 8 : 15);
+      navigator.vibrate(VIBRATE[kind]);
       return;
     }
     if (!isAppleTouch()) return;

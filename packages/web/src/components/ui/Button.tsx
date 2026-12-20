@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 import { Spinner } from "./Spinner";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
-export type ButtonSize = "sm" | "md";
+export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -22,14 +22,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-accent text-accent-fg border-accent hover:bg-accent-hover hover:border-accent-hover",
-  secondary: "bg-surface text-text border-border hover:bg-surface-2",
+  secondary:
+    "bg-surface text-text border-border hover:bg-surface-2 phone:border-transparent phone:bg-surface-2",
   ghost: "bg-transparent text-text border-transparent hover:bg-surface-2",
   danger: "bg-danger text-danger-fg border-danger hover:bg-danger-hover hover:border-danger-hover",
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 px-2.5 text-sm gap-1.5",
-  md: "h-9 px-3.5 text-sm gap-2",
+  sm: "h-control-sm px-2.5 text-sm gap-1.5 phone:px-3.5",
+  md: "h-control px-3.5 text-sm gap-2 phone:px-5 phone:text-headline",
+  lg: "h-control-lg px-5 text-headline gap-2",
 };
 
 export function buttonClasses(
@@ -38,7 +40,7 @@ export function buttonClasses(
   extra?: string,
 ): string {
   return cn(
-    "tap inline-flex items-center justify-center rounded-md border font-medium whitespace-nowrap select-none",
+    "tap inline-flex items-center justify-center rounded-control border font-medium whitespace-nowrap select-none phone:active:opacity-80",
     "transition-colors disabled:opacity-55 disabled:pointer-events-none",
     VARIANTS[variant],
     SIZES[size],

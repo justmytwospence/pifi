@@ -22,13 +22,13 @@ export interface SwipeAction {
   removes?: boolean;
 }
 
-/** Saturated, theme-independent colours, as in native swipe actions. */
+/** The theme's tones, as native swipe actions use the system's. */
 const TONE: Record<SwipeAction["tone"], string> = {
-  red: "bg-[#e5484d] text-white",
-  orange: "bg-[#f76b15] text-white",
-  blue: "bg-[#0090ff] text-white",
-  gray: "bg-[#6e7681] text-white",
-  green: "bg-[#30a46c] text-white",
+  red: "bg-danger text-danger-fg",
+  orange: "bg-warning text-bg",
+  blue: "bg-accent text-accent-fg",
+  gray: "bg-surface-3 text-text",
+  green: "bg-success text-bg",
 };
 
 const SETTLE = () => `transform 260ms ${motion().ease}`;

@@ -71,8 +71,8 @@ function Panel({
       <div className="text-muted" aria-hidden>
         {icon}
       </div>
-      <h2 className="text-base font-semibold">{title}</h2>
-      {children && <div className="text-sm text-muted">{children}</div>}
+      <h2 className="text-headline">{title}</h2>
+      {children && <div className="text-subhead text-muted">{children}</div>}
       {actions && <div className="flex flex-wrap justify-center gap-2">{actions}</div>}
     </div>
   );
@@ -274,7 +274,7 @@ export function ReconnectingBanner({
   return (
     <div
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-[calc(var(--safe-top)+0.5rem)] z-50 flex justify-center px-3",
+        "pointer-events-none fixed inset-x-0 top-[calc(var(--safe-top)+0.5rem)] z-50 flex justify-center px-3 phone:top-[calc(var(--safe-top)+var(--pifi-nav-height)+0.5rem)]",
         className,
       )}
     >

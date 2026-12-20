@@ -14,6 +14,7 @@ export {
   fieldControlProps,
 } from "./Field";
 export { IconButton, type IconButtonProps } from "./IconButton";
+export { List, ListRow, ListSection, ListSwitchRow } from "./List";
 export { Menu, type MenuItem, type MenuProps } from "./Menu";
 export {
   ConfirmDialog,
