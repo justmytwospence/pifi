@@ -101,7 +101,7 @@ struct WelcomeView: View {
       .padding(.bottom, 24)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color(.systemBackground))
+    .background(Theme.bg)
     .sheet(isPresented: $pairing.scanning) {
       PairingScanner { pairing.open($0, in: model) }
     }

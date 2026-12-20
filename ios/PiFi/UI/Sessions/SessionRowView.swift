@@ -1,9 +1,24 @@
 import SwiftUI
 
+/// A session as the web's card row: the status glyph, the title with its time, then a line of the
+/// question (or the project tile and context) and, under it, the other.
 struct SessionRowView: View {
   let row: SessionRow
+  /// The list is grouped by project, so the heading already names it.
+  var groupedByProject = false
 
   @Environment(\.dynamicTypeSize) private var typeSize
+
+  private var preview: String? {
+    guard let p = row.preview?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty else { return nil }
+    return p
+  }
+  private var meta: String? {
+    let m = row.meta.trimmingCharacters(in: .whitespacesAndNewlines)
+    return m.isEmpty ? nil : m
+  }
+  /// A question leads; otherwise who and where.
+  private var urgent: Bool { row.previewTone == "warning" && preview != nil }
 
   var body: some View {
     Group {
@@ -11,59 +26,85 @@ struct SessionRowView: View {
         // Large text: the glyph and time share a line, the text gets the full width.
         VStack(alignment: .leading, spacing: 6) {
           HStack {
-            StatusGlyph(status: row.status)
+            StatusGlyph(status: row.status, size: 20)
             Spacer()
             time
           }
-          details
+          title
+          lines(limit: 3)
         }
       } else {
         HStack(alignment: .top, spacing: 12) {
           StatusGlyph(status: row.status)
-            .padding(.top, 1)
-          details
-          Spacer(minLength: 4)
-          time
+            .frame(height: 20)
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+              if row.depth == 1 {
+                Text("↳").foregroundStyle(Theme.subtle).padding(.trailing, -4)
+              }
+              title
+              Spacer(minLength: 4)
+              time
+            }
+            lines(limit: 1)
+          }
         }
       }
     }
-    .padding(.leading, CGFloat(row.depth) * 20)
+    .padding(.leading, row.depth == 1 ? 16 : 0)
     .accessibilityElement(children: .combine)
+  }
+
+  private var title: some View {
+    Text(row.title)
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(Theme.text)
+      .lineLimit(1)
   }
 
   private var time: some View {
     Text(row.time)
-      .font(.footnote)
-      .foregroundStyle(.tertiary)
+      .font(.caption)
+      .monospacedDigit()
+      .foregroundStyle(Theme.subtle)
   }
 
-  private var details: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      Text(row.title)
-        .font(.headline)
-        .lineLimit(2)
-      Text(row.meta)
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .lineLimit(2)
-      if let preview = row.preview {
+  @ViewBuilder private func lines(limit: Int) -> some View {
+    if urgent, let preview {
+      Text(preview)
+        .font(.footnote)
+        .foregroundStyle(Theme.warning)
+        .lineLimit(limit)
+      if let meta { identity(meta, limit: limit) }
+    } else {
+      if meta != nil || !row.pills.isEmpty { identity(meta ?? "", limit: limit) }
+      if let preview {
         Text(preview)
-          .font(.subheadline)
-          .foregroundStyle(row.previewTone == "warning" ? Theme.warning : .secondary)
-          .lineLimit(2)
+          .font(.footnote)
+          .foregroundStyle(Theme.muted)
+          .lineLimit(limit)
       }
-      if !row.pills.isEmpty {
-        HStack(spacing: 6) {
-          ForEach(row.pills, id: \.self) { pill in
-            Text(pill.text)
-              .font(.caption2.weight(.medium))
-              .foregroundStyle(Theme.color(pill.tone))
-              .padding(.horizontal, 7)
-              .padding(.vertical, 2)
-              .background(Theme.color(pill.tone).opacity(0.14), in: Capsule())
-          }
-        }
-        .padding(.top, 2)
+    }
+  }
+
+  private func identity(_ meta: String, limit: Int) -> some View {
+    HStack(spacing: 6) {
+      if !groupedByProject, let project = row.projectName, !meta.isEmpty {
+        ProjectTile(name: project)
+      }
+      if !meta.isEmpty {
+        Text(meta)
+          .font(.footnote)
+          .foregroundStyle(Theme.muted)
+          .lineLimit(limit)
+      }
+      ForEach(row.pills, id: \.self) { pill in
+        Text(pill.text)
+          .font(.caption2.weight(.medium))
+          .foregroundStyle(Theme.color(pill.tone))
+          .padding(.horizontal, 6)
+          .padding(.vertical, 1)
+          .background(Theme.soft(pill.tone), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
       }
     }
   }

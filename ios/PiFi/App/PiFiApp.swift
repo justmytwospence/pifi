@@ -82,8 +82,9 @@ struct PiFiApp: App {
     default: break
     }
     _model = State(initialValue: model)
-    AppConfig.services.onTheme = { theme in
+    AppConfig.services.onTheme = { theme, colors in
       UserDefaults.standard.set(theme, forKey: "scheme")
+      if let colors { ThemeStore.shared.apply(scheme: theme, colors: colors) }
     }
   }
 

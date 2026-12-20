@@ -31,7 +31,8 @@ struct ConnectView: View {
             .accessibilityLabel("Server address")
             .padding(.horizontal, 18)
             .frame(minHeight: 52)
-            .background(Color(.secondarySystemBackground), in: Capsule())
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.border))
           Button(action: connect) {
             HStack(spacing: 8) {
               if connecting { ProgressView() }
@@ -90,7 +91,7 @@ struct ConnectView: View {
     }
     .scrollBounceBehavior(.basedOnSize)
     .scrollDismissesKeyboard(.interactively)
-    .background(Color(.systemBackground))
+    .background(Theme.bg)
     .sheet(isPresented: $pairing.scanning) {
       PairingScanner { pairing.open($0, in: model) }
     }

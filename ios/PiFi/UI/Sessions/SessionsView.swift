@@ -1,56 +1,67 @@
 import SwiftUI
 
+/// The sessions list as the web's phone list: cards on the page colour under pill headings, the
+/// filter chips as the list's first row (they scroll with it), search in the navigation drawer, and
+/// View options and New session in the toolbar.
 struct SessionsView: View {
   @Environment(AppModel.self) private var model
   @State private var query = ""
-  @State private var showOptions = false
+  @State private var searching = false
   @State private var renaming: SessionRow?
   @State private var newTitle = ""
+  @AppStorage("sessions.collapsed") private var collapsedJSON = "[]"
+
+  private var collapsed: Set<String> {
+    Set((try? JSONDecoder().decode([String].self, from: Data(collapsedJSON.utf8))) ?? [])
+  }
+
+  private func toggle(_ key: String) {
+    var set = collapsed
+    if set.contains(key) { set.remove(key) } else { set.insert(key) }
+    collapsedJSON = String(data: (try? JSONEncoder().encode(set.sorted())) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
+  }
 
   var body: some View {
     let list = model.sessions
     List {
+      if let list, list.filters.count > 1 {
+        chips(list)
+      }
       ForEach(list?.sections ?? []) { section in
-        Section {
+        if section.key != "all" {
+          GroupHeader(
+            label: section.label,
+            status: section.status,
+            projectName: list?.groupBy == "project" ? section.label : nil,
+            count: section.rows.count,
+            collapsed: collapsed.contains(section.key),
+            toggle: { withAnimation(.snappy) { toggle(section.key) } }
+          )
+          .cardListRow(vertical: 0)
+        }
+        if section.key == "all" || !collapsed.contains(section.key) {
           ForEach(section.rows) { row in
-            NavigationLink(value: ScreenRef(key: "session:\(row.id)", path: row.path, title: row.title)) {
-              SessionRowView(row: row)
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailing(row) }
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-              if row.canClear {
-                Button("Clear") { model.sessionAction(row.id, .clear) }.tint(.indigo)
-              }
-            }
-            .contextMenu { menu(row) }
-          }
-        } header: {
-          if section.key != "all" {
-            HStack {
-              Text(section.label).foregroundStyle(Theme.color(section.tone))
-              Spacer()
-              Text("\(section.rows.count)").foregroundStyle(.secondary)
-            }
-            .font(.subheadline.weight(.semibold))
-            .textCase(nil)
+            card(row, groupedByProject: list?.groupBy == "project")
           }
         }
       }
+      Color.clear.frame(height: 8).cardListRow(vertical: 0)
     }
     .listStyle(.plain)
+    .scrollContentBackground(.hidden)
+    .background(Theme.bg)
+    .environment(\.defaultMinListRowHeight, 0)
     .overlay {
       if let list, let title = list.emptyTitle {
         ContentUnavailableView(title, systemImage: "bubble.left.and.bubble.right")
       }
     }
     .navigationTitle(list?.scope?.name ?? "All sessions")
-    .toolbarTitleMenu {
-      Button("All sessions") { model.setSessionList(SessionListUpdate(scopeId: .some(nil))) }
-      ForEach(list?.scopes ?? []) { scope in
-        Button(scope.name) { model.setSessionList(SessionListUpdate(scopeId: .some(scope.id))) }
-      }
-    }
-    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
+    .navigationBarTitleDisplayMode(.large)
+    .searchable(
+      text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic),
+      prompt: "Search sessions"
+    )
     .task(id: query) {
       guard let current = model.sessions?.query, current != query else { return }
       try? await Task.sleep(for: .milliseconds(250))
@@ -58,22 +69,28 @@ struct SessionsView: View {
       model.setSessionList(SessionListUpdate(query: query))
     }
     .onAppear { query = model.sessions?.query ?? "" }
-    .safeAreaInset(edge: .top, spacing: 0) {
-      if let list, list.filters.count > 1 { FilterChips(list: list) }
-    }
     .toolbar {
+      ToolbarItemGroup(placement: .topBarTrailing) {
+        Button {
+          searching = true
+        } label: {
+          Label("Search sessions", systemImage: "magnifyingglass")
+        }
+        if let list { ViewOptionsMenu(list: list) }
+      }
+      ToolbarSpacer(.fixed, placement: .topBarTrailing)
       ToolbarItem(placement: .topBarTrailing) {
         Button {
-          showOptions = true
+          model.sheet = WebDestination(title: "New session", path: "/code?launch=new")
         } label: {
-          Label("View options", systemImage: "slider.horizontal.3")
+          Label("New session", systemImage: "plus")
         }
+        .buttonStyle(.glassProminent)
+        .tint(Theme.accent)
+        .disabled(!(list?.canStart ?? false))
+        .accessibilityHint(list?.startHint ?? "")
       }
     }
-    .sheet(isPresented: $showOptions) {
-      if let list { SessionOptionsSheet(list: list) }
-    }
-    .overlay(alignment: .bottomTrailing) { newSessionButton(list) }
     .alert("Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Title", text: $newTitle)
       Button("Cancel", role: .cancel) {}
@@ -83,6 +100,41 @@ struct SessionsView: View {
         }
       }
     }
+  }
+
+  private func chips(_ list: SessionList) -> some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        ForEach(list.filters) { filter in
+          FilterChip(label: filter.label, count: filter.count, selected: filter.value == list.filter) {
+            AppConfig.services.haptic("select")
+            model.setSessionList(SessionListUpdate(filter: filter.value))
+          }
+        }
+      }
+      .padding(.horizontal, 16)
+    }
+    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 6, trailing: 0))
+    .listRowBackground(Color.clear)
+    .listRowSeparator(.hidden)
+  }
+
+  private func card(_ row: SessionRow, groupedByProject: Bool) -> some View {
+    Button {
+      model.push(ScreenRef(key: "session:\(row.id)", path: row.path, title: row.title))
+    } label: {
+      SessionRowView(row: row, groupedByProject: groupedByProject)
+    }
+    .buttonStyle(CardButtonStyle())
+    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailing(row) }
+    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+      if row.canClear {
+        Button("Clear") { model.sessionAction(row.id, .clear) }.tint(.indigo)
+      }
+    }
+    .contextMenu { menu(row) }
+    .cardListRow()
   }
 
   @ViewBuilder private func trailing(_ row: SessionRow) -> some View {
@@ -112,53 +164,46 @@ struct SessionsView: View {
       Button(role: .destructive) { model.sessionAction(row.id, .stop) } label: { Label("Stop", systemImage: "stop.circle") }
     }
   }
-
-  private func newSessionButton(_ list: SessionList?) -> some View {
-    Button {
-      model.sheet = WebDestination(title: "New session", path: "/code?launch=new")
-    } label: {
-      Image(systemName: "plus")
-        .font(.title2.weight(.semibold))
-        .frame(width: 56, height: 56)
-    }
-    .buttonStyle(.glassProminent)
-    .buttonBorderShape(.circle)
-    .disabled(!(list?.canStart ?? false))
-    .accessibilityLabel("New session")
-    .accessibilityHint(list?.startHint ?? "")
-    .padding(.trailing, 20)
-    .padding(.bottom, 12)
-  }
 }
 
-private struct FilterChips: View {
+/// Scope, grouping, sort and the two toggles, as a pull-down menu from the toolbar.
+private struct ViewOptionsMenu: View {
   let list: SessionList
   @Environment(AppModel.self) private var model
 
+  private var current: SessionList { model.sessions ?? list }
+
   var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 8) {
-        ForEach(list.filters) { filter in
-          let selected = filter.value == list.filter
-          Button {
-            AppConfig.services.haptic("select")
-            model.setSessionList(SessionListUpdate(filter: filter.value))
-          } label: {
-            HStack(spacing: 5) {
-              Text(filter.label)
-              if let count = filter.count { Text("\(count)").foregroundStyle(selected ? .primary : .secondary) }
-            }
-            .font(.subheadline.weight(selected ? .semibold : .regular))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-          }
-          .buttonStyle(.plain)
-          .glassEffect(selected ? .regular.tint(Theme.accent.opacity(0.35)).interactive() : .regular.interactive(), in: Capsule())
-          .accessibilityAddTraits(selected ? .isSelected : [])
+    Menu {
+      Section("Scope") {
+        Picker("Scope", selection: binding(current.scope?.id ?? "") { SessionListUpdate(scopeId: .some($0.isEmpty ? nil : $0)) }) {
+          Text("All sessions").tag("")
+          ForEach(current.scopes) { Text($0.name).tag($0.id) }
         }
+        .pickerStyle(.inline)
       }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 8)
+      Section("Group by") {
+        Picker("Group by", selection: binding(current.groupBy) { SessionListUpdate(groupBy: $0) }) {
+          ForEach(current.groupings) { Text($0.label).tag($0.value) }
+        }
+        .pickerStyle(.inline)
+      }
+      Section("Sort by") {
+        Picker("Sort by", selection: binding(current.sort) { SessionListUpdate(sort: $0) }) {
+          ForEach(current.sorts) { Text($0.label).tag($0.value) }
+        }
+        .pickerStyle(.inline)
+      }
+      Section {
+        Toggle("Needs input first", isOn: binding(current.needsInputFirst) { SessionListUpdate(needsInputFirst: $0) })
+        Toggle("Show subagents", isOn: binding(current.showSubagents) { SessionListUpdate(showSubagents: $0) })
+      }
+    } label: {
+      Label("View options", systemImage: "slider.horizontal.3")
     }
+  }
+
+  private func binding<V>(_ value: V, update: @escaping (V) -> SessionListUpdate) -> Binding<V> {
+    Binding(get: { value }, set: { model.setSessionList(update($0)) })
   }
 }

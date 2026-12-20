@@ -15,8 +15,8 @@ struct MoreView: View {
                 .foregroundStyle(Theme.accent)
                 .frame(width: 28)
               VStack(alignment: .leading, spacing: 2) {
-                Text(dest.label).font(.headline)
-                Text(dest.description).font(.subheadline).foregroundStyle(.secondary)
+                Text(dest.label).font(.headline).foregroundStyle(Theme.text)
+                Text(dest.description).font(.subheadline).foregroundStyle(Theme.muted)
               }
               Spacer(minLength: 4)
               if let badge = dest.badge, badge.count > 0 {
@@ -30,11 +30,18 @@ struct MoreView: View {
             }
             .accessibilityElement(children: .combine)
           }
+          .listRowBackground(Theme.surface)
         }
       }
       Section {
-        LabeledContent("Server", value: model.serverLabel)
+        LabeledContent("Server") {
+          Text(model.serverLabel).foregroundStyle(Theme.muted)
+        }
+        .foregroundStyle(Theme.text)
+        .listRowBackground(Theme.surface)
         Button("Switch server") { switching = true }
+          .foregroundStyle(Theme.accent)
+          .listRowBackground(Theme.surface)
           .confirmationDialog(
             "Switch to another PiFi server?", isPresented: $switching, titleVisibility: .visible
           ) {
@@ -44,12 +51,14 @@ struct MoreView: View {
           }
       } footer: {
         Text("PiFi \(AppConfig.version)")
+          .foregroundStyle(Theme.subtle)
           .frame(maxWidth: .infinity)
           .padding(.top, 8)
       }
     }
     .listStyle(.insetGrouped)
+    .scrollContentBackground(.hidden)
+    .background(Theme.bg)
     .navigationTitle("More")
-
   }
 }

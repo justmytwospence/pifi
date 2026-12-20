@@ -2,8 +2,8 @@ import UIKit
 
 /// What pages may ask of the device: haptics, the share sheet and the colour scheme.
 final class NativeServices {
-  /// Called with "light" or "dark" when the page's theme changes.
-  var onTheme: ((String) -> Void)?
+  /// Called with "light" or "dark", and the page's colours when it sent them, when its theme changes.
+  var onTheme: ((String, [String: String]?) -> Void)?
 
   func haptic(_ kind: String) {
     switch kind {
@@ -43,8 +43,8 @@ final class NativeServices {
     }
   }
 
-  func theme(_ theme: String) {
-    onTheme?(theme)
+  func theme(_ theme: String, colors: [String: String]? = nil) {
+    onTheme?(theme, colors)
   }
 
   private static func topViewController() -> UIViewController? {

@@ -88,7 +88,7 @@
           "status": {
             "label": "Needs input",
             "tone": "warning",
-            "glyph": "?",
+            "glyph": "needs_input",
             "spin": false
           },
           "preview": "How many times should a temporary decline be retried?",
@@ -106,7 +106,13 @@
           "readOnly": false,
           "canClear": false
         }
-      ]
+      ],
+      "status": {
+        "label": "Needs input",
+        "tone": "warning",
+        "glyph": "needs_input",
+        "spin": false
+      }
     },
     {
       "key": "review",
@@ -122,7 +128,7 @@
           "status": {
             "label": "Ready to review",
             "tone": "success",
-            "glyph": "✓",
+            "glyph": "review",
             "spin": false
           },
           "preview": "The drawer now closes on Escape and returns focus to the cart button.",
@@ -153,7 +159,7 @@
           "status": {
             "label": "Ready to review",
             "tone": "success",
-            "glyph": "✓",
+            "glyph": "review",
             "spin": false
           },
           "preview": "Added a token bucket keyed by customer, with limits in config.",
@@ -175,12 +181,12 @@
           "id": "s4",
           "path": "/code/s4",
           "title": "Refresh the getting-started guide",
-          "meta": "docs · refresh-guide",
+          "meta": "",
           "projectName": "docs",
           "status": {
             "label": "Ready to review",
             "tone": "success",
-            "glyph": "✓",
+            "glyph": "review",
             "spin": false
           },
           "preview": "Rewrote the install steps and the first-session walkthrough.",
@@ -198,7 +204,13 @@
           "readOnly": false,
           "canClear": false
         }
-      ]
+      ],
+      "status": {
+        "label": "Ready to review",
+        "tone": "success",
+        "glyph": "review",
+        "spin": false
+      }
     },
     {
       "key": "working",
@@ -214,7 +226,7 @@
           "status": {
             "label": "Working",
             "tone": "info",
-            "glyph": null,
+            "glyph": "running",
             "spin": true
           },
           "preview": null,
@@ -227,7 +239,13 @@
           "readOnly": false,
           "canClear": false
         }
-      ]
+      ],
+      "status": {
+        "label": "Working",
+        "tone": "info",
+        "glyph": "running",
+        "spin": true
+      }
     }
   ],
   "emptyTitle": null

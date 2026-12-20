@@ -246,6 +246,11 @@ final class AppModel {
     }
   }
 
+  /// Pushes a screen on the current tab's stack.
+  func push(_ ref: ScreenRef) {
+    paths[tab, default: []].append(ref)
+  }
+
   /// A web screen went to its parent: leave it.
   func pop(fromSheet: Bool = false) {
     if fromSheet {

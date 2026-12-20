@@ -72,6 +72,8 @@ struct SessionSection: Codable, Equatable, Identifiable {
   var key: String
   var label: String
   var tone: String?
+  /// The group's status when the list is grouped by status (its heading's pill).
+  var status: Status?
   var rows: [SessionRow]
   var id: String { key }
 }

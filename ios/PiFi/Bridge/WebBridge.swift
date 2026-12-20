@@ -37,7 +37,13 @@ final class MessageProxy: NSObject, WKScriptMessageHandlerWithReply {
       guard let raw = body["url"]?.string, let url = URL(string: raw) else { return (nil, "bad url") }
       return (await services.share(title: body["title"]?.string, url: url), nil)
     case "theme":
-      if let theme = body["theme"]?.string { services.theme(theme) }
+      if let theme = body["theme"]?.string {
+        var colors: [String: String]?
+        if case .object(let map)? = body["colors"] {
+          colors = map.compactMapValues(\.string)
+        }
+        services.theme(theme, colors: colors)
+      }
     case "screen":
       if let chrome = try? body["chrome"]?.decode(Chrome.self) {
         screen?.screen(chrome)
