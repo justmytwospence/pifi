@@ -175,24 +175,24 @@ private struct ViewOptionsMenu: View {
 
   var body: some View {
     Menu {
-      Section("Scope") {
+      Section {
         Picker("Scope", selection: binding(current.scope?.id ?? "") { SessionListUpdate(scopeId: .some($0.isEmpty ? nil : $0)) }) {
           Text("All sessions").tag("")
           ForEach(current.scopes) { Text($0.name).tag($0.id) }
         }
-        .pickerStyle(.inline)
+        .pickerStyle(.menu)
       }
-      Section("Group by") {
+      Section {
         Picker("Group by", selection: binding(current.groupBy) { SessionListUpdate(groupBy: $0) }) {
           ForEach(current.groupings) { Text($0.label).tag($0.value) }
         }
-        .pickerStyle(.inline)
+        .pickerStyle(.menu)
       }
-      Section("Sort by") {
+      Section {
         Picker("Sort by", selection: binding(current.sort) { SessionListUpdate(sort: $0) }) {
           ForEach(current.sorts) { Text($0.label).tag($0.value) }
         }
-        .pickerStyle(.inline)
+        .pickerStyle(.menu)
       }
       Section {
         Toggle("Needs input first", isOn: binding(current.needsInputFirst) { SessionListUpdate(needsInputFirst: $0) })

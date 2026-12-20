@@ -10,16 +10,18 @@ struct WebScreenView: View {
 
   var body: some View {
     let chrome = controller.chrome
+    // Without the tab bar the page runs to the screen's edge and keeps its own content above the
+    // home indicator; with it, the page ends at the tab bar so nothing hides under it.
+    let tabBarHidden = chrome?.tabBar == "hidden" || model.modalOpen
     Group {
       if model.isFixture {
         ContentUnavailableView(
           placeholderTitle ?? "Web screen", systemImage: "globe",
           description: Text(path))
       } else {
-        // Down to the screen's bottom edge: the page keeps its own content above the home
-        // indicator (env(safe-area-inset-bottom)), as in Safari.
         WebScreen(path: path, controller: controller)
-          .ignoresSafeArea(.container, edges: .bottom)
+          .ignoresSafeArea(.container, edges: tabBarHidden || inSheet ? .bottom : [])
+          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { controller.top = $0 }
           .overlay {
             if controller.failed {
               ContentUnavailableView {
@@ -27,18 +29,19 @@ struct WebScreenView: View {
               } actions: {
                 Button("Try Again") { controller.reload() }
               }
-              .background(Color(.systemBackground))
+              .background(Theme.bg)
             }
           }
       }
     }
-    .background((controller.background ?? Color(.systemBackground)).ignoresSafeArea())
+    .background(Theme.bg.ignoresSafeArea())
     .onAppear { controller.inSheet = inSheet }
     .navigationTitle(chrome?.title ?? placeholderTitle ?? "")
     .navigationSubtitle(chrome?.subtitle ?? "")
     .navigationBarTitleDisplayMode(.inline)
-    .toolbarVisibility(chrome?.tabBar == "hidden" ? .hidden : .automatic, for: .tabBar)
-    .navigationBarBackButtonHidden(chrome?.back != nil)
+    // An open overlay is a sheet: the tab bar steps aside, as under a native sheet.
+    .toolbarVisibility(tabBarHidden ? .hidden : .automatic, for: .tabBar)
+    .navigationBarBackButtonHidden(model.modalOpen || chrome?.back != nil)
     .toolbar {
       if chrome?.back != nil {
         ToolbarItem(placement: .topBarLeading) {
@@ -183,6 +186,7 @@ struct WebSheet: View {
           }
         }
     }
+    .modalScrim(inSheet: true)
     .presentationDetents([.large])
   }
 }

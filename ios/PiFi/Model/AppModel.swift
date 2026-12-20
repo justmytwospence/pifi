@@ -12,6 +12,14 @@ struct ScreenRef: Hashable {
   var title: String?
 }
 
+/// An open overlay in a web screen: where the web view begins (the app dims everything above it
+/// to match the page's own dimming), whether it is in a sheet, and who closes it.
+struct WebModal {
+  var top: CGFloat
+  var inSheet: Bool
+  weak var controller: ScreenController?
+}
+
 /// A page shown in a sheet (sign-in, New session).
 struct WebDestination: Identifiable, Hashable {
   let id = UUID()
@@ -33,7 +41,9 @@ final class AppModel {
   var tab = "code"
   var paths: [String: [ScreenRef]] = [:]
   var sheet: WebDestination?
-  var modalOpen = false
+  /// A web screen's overlay (a sheet, a menu, a dialog) is open.
+  var modal: WebModal?
+  var modalOpen: Bool { modal != nil }
   var notice: String?
 
   /// The chosen server's origin and the bridge page on it.
@@ -55,7 +65,9 @@ final class AppModel {
   /// The server's origin for building URLs; screens that use it exist only once one is chosen.
   var server: URL { origin ?? URL(string: "about:blank")! }
   var serverLabel: String { ServerAddress.label(origin) }
-  var hostViews: [UIView] { [bridge?.hostView, trying?.hostView].compactMap { $0 } }
+  var hostViews: [UIView] { [bridge?.hostView, trying?.hostView, pool?.spare].compactMap { $0 } }
+  /// The warm web view for the next pushed screen, once signed in.
+  private(set) var pool: WebViewPool?
 
   // MARK: Lifecycle
 
@@ -159,6 +171,8 @@ final class AppModel {
   }
 
   private func forget() {
+    pool?.drop()
+    pool = nil
     bridge?.onEvent = nil
     bridge = nil
     me = nil
@@ -168,7 +182,7 @@ final class AppModel {
     paths = [:]
     tab = "code"
     sheet = nil
-    modalOpen = false
+    modal = nil
     connection = .connecting
     for key in ["me", "nav", "sessions", "attention"] { cache(Optional<Me>.none, as: key) }
   }
@@ -192,6 +206,7 @@ final class AppModel {
       cache(sessions, as: "sessions")
       cache(attention, as: "attention")
       phase = .signedIn
+      if pool == nil, !isFixture, let origin { pool = WebViewPool(origin: origin) }
     } catch {
       log.error("connect failed: \(error.localizedDescription, privacy: .public)")
       if phase == .launching { connection = .failed }

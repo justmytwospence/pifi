@@ -11,19 +11,13 @@ final class ScreenController: ScreenMessages {
   var chrome: Chrome?
   var failed = false
   var inSheet = false
-  /// The page's own background, drawn behind the bars and the home indicator so they match it.
-  var background: Color?
+  /// Where the web view begins on the screen (global), for the scrim over the bars.
+  @ObservationIgnored var top: CGFloat = 0
   @ObservationIgnored weak var model: AppModel?
   @ObservationIgnored weak var webView: WKWebView?
 
   func screen(_ chrome: Chrome) {
     self.chrome = chrome
-    matchBackground()
-  }
-
-  func matchBackground() {
-    guard let color = webView?.underPageBackgroundColor else { return }
-    background = Color(uiColor: color)
   }
 
   func open(_ path: String) {
@@ -35,8 +29,11 @@ final class ScreenController: ScreenMessages {
   }
 
   func modal(_ open: Bool) {
-    model?.modalOpen = open
+    model?.modal = open ? WebModal(top: top, inSheet: inSheet, controller: self) : nil
   }
+
+  /// The scrim over the bars was tapped: close the page's top overlay.
+  func dismissModal() { call("dismiss()") }
 
   func reload() {
     failed = false
@@ -73,6 +70,17 @@ struct WebScreen: UIViewRepresentable {
 
   func makeUIView(context: Context) -> WKWebView {
     controller.model = model
+    // A warm web view has the app booted already: it becomes this screen at once.
+    if let (webView, proxy) = model.pool?.take() {
+      proxy.screen = controller
+      webView.navigationDelegate = context.coordinator
+      webView.uiDelegate = context.coordinator
+      context.coordinator.proxy = proxy
+      controller.webView = webView
+      let path = (try? String(data: JSONEncoder().encode(path), encoding: .utf8)) ?? "\"/\""
+      webView.evaluateJavaScript("window.pifiGo && window.pifiGo(\(path))")
+      return webView
+    }
     let proxy = MessageProxy(services: AppConfig.services)
     proxy.screen = controller
     let webView = WKWebView(frame: .zero, configuration: WebConfig.make(proxy: proxy))
@@ -82,6 +90,7 @@ struct WebScreen: UIViewRepresentable {
     webView.isOpaque = false
     webView.backgroundColor = .clear
     webView.scrollView.backgroundColor = .clear
+    InputAccessory.remove(from: webView)
     context.coordinator.proxy = proxy
     controller.webView = webView
     if let url = URL(string: path, relativeTo: model.server)?.absoluteURL {
@@ -140,10 +149,6 @@ struct WebScreen: UIViewRepresentable {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
       controller.failed = false
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      controller.matchBackground()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

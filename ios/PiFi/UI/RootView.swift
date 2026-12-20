@@ -53,16 +53,7 @@ private struct MainTabs: View {
       }
     }
     .tabBarMinimizeBehavior(.onScrollDown)
-    .overlay(alignment: .bottom) {
-      if model.modalOpen {
-        // A web sheet only dims its own web view: this keeps the tab bar inert as well.
-        Color.black.opacity(0.4)
-          .frame(height: 140)
-          .ignoresSafeArea()
-          .contentShape(Rectangle())
-          .onTapGesture {}
-      }
-    }
+    .modalScrim(inSheet: false)
   }
 
   @ViewBuilder private func root(_ dest: Dest) -> some View {

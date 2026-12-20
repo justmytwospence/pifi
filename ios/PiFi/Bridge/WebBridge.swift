@@ -19,6 +19,8 @@ final class MessageProxy: NSObject, WKScriptMessageHandlerWithReply {
   let services: NativeServices
   /// The bridge page's `ready` and pushes (`me`, `nav`, `sessions`, `attention`).
   var onBridgeMessage: ((String, JSON) -> Void)?
+  /// A warm web view's page has booted (`warm`).
+  var onWarm: (() -> Void)?
 
   init(services: NativeServices) {
     self.services = services
@@ -56,6 +58,8 @@ final class MessageProxy: NSObject, WKScriptMessageHandlerWithReply {
       screen?.pop()
     case "modal":
       screen?.modal(body["open"]?.bool ?? false)
+    case "warm":
+      onWarm?()
     case "ready":
       onBridgeMessage?("ready", body)
     case "me", "nav", "sessions", "attention":
