@@ -29,6 +29,7 @@ import {
   ProjectSettingsManifest,
   ProjectSettingsTarget,
 } from "./project-settings.js";
+import { HostSessionFeed } from "./session-feed.js";
 import { TermCoordinatorMsg, TermServerToViewer } from "./terminal-wire.js";
 import { InteractionResponseSchema } from "./ui.js";
 
@@ -774,6 +775,8 @@ export const HostToCoordinator = z.discriminatedUnion("type", [
     settings: ProjectSettingsManifest,
   }),
   z.object({ type: z.literal("term"), streamId: z.string(), msg: TermServerToViewer }),
+  /** The latest snapshot of another runtime's sessions (`sessionFeed.v1`), or null to clear it. */
+  z.object({ type: z.literal("sessionFeed"), feed: HostSessionFeed.nullable() }),
 ]);
 export type HostToCoordinator = z.infer<typeof HostToCoordinator>;
 

@@ -1,0 +1,19 @@
+{
+	"name": "@spencerboucher/pifi-roam",
+	"version": "0.1.0",
+	"description": "A Pi Roam plugin that publishes the owner's session status for PiFi to show, read-only.",
+	"type": "module",
+	"license": "MIT",
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"exports": {
+		"./contract": "./contract.ts"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.10.0"
+	}
+}

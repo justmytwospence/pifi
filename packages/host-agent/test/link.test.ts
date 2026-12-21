@@ -13,6 +13,7 @@ import {
   MEDIA_FEATURE,
   PI_KEYMAP_FEATURE,
   type Receipt,
+  SESSION_FEED_FEATURE,
 } from "@pifi/protocol";
 import { makeRepo, type TempRepo } from "@pifi/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -408,6 +409,50 @@ describe("agent request transport", () => {
     expect(link.sendActivity(5)).toBe(true);
     await waitFor(() => frames.some((f) => f.type === "activity"));
     expect(frames.find((f) => f.type === "activity")).toEqual({ type: "activity", idleMs: 5 });
+  });
+
+  it("sends session feeds only once negotiated", async () => {
+    const feed = {
+      sourceId: "roam",
+      label: "Pi Roam",
+      origin: null,
+      arrivalPrefix: "/at/w/",
+      generatedAt: 1,
+      partial: false,
+      rows: [],
+    };
+    linkFeatures = [SESSION_FEED_FEATURE];
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 2);
+    expect(frames.filter((f) => f.type === "hello").at(-1).features).toContain(
+      SESSION_FEED_FEATURE,
+    );
+    // An older coordinator echoes nothing: nothing is sent.
+    await welcome([]);
+    expect(link.sendSessionFeed(feed)).toBe(false);
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 3);
+    await welcome([SESSION_FEED_FEATURE]);
+    expect(link.sendSessionFeed(feed)).toBe(true);
+    await waitFor(() => frames.some((f) => f.type === "sessionFeed"));
+    expect(frames.find((f) => f.type === "sessionFeed")).toEqual({ type: "sessionFeed", feed });
+  });
+
+  it("never advertises session feeds over an insecure hostname", async () => {
+    linkFeatures = [SESSION_FEED_FEATURE];
+    Object.defineProperty(link, "url", { value: link.url });
+    (link as unknown as { opts: { coordinatorUrl: string } }).opts.coordinatorUrl =
+      "http://pifi:7400";
+    socket.close();
+    await waitFor(() => !link.connected);
+    await waitFor(() => frames.filter((f) => f.type === "hello").length === 2);
+    expect(frames.filter((f) => f.type === "hello").at(-1).features).not.toContain(
+      SESSION_FEED_FEATURE,
+    );
+    await welcome([SESSION_FEED_FEATURE]);
+    expect(link.sendSessionFeed(null)).toBe(false);
   });
 
   it("refuses private queue reads over insecure hostnames even with forged negotiation", async () => {

@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pifi.sessions",
+	"version": "0.1.0",
+	"title": "PiFi session visibility",
+	"description": "Lets PiFi show which of your Pi Roam sessions are working, failed, unread or waiting on you, read-only."
+}

@@ -8,6 +8,7 @@ import {
   ProviderSignIn,
   ProviderSignInAnswerRequest,
   ProviderSignInStartRequest,
+  type SessionFeedsResponse,
   UpdateHostRequest,
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
@@ -69,6 +70,17 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
     // Conservatively account for time in transit without comparing clocks on different hosts.
     const ageMs = parsed.data.ageMs + Math.ceil(performance.now() - start);
     return ageMs >= HOST_ACTIVITY_TTL_MS ? { state: "stale" } : { ...parsed.data, ageMs };
+  });
+
+  /**
+   * Sessions other runtimes own, as hosts forward them (`sessionFeed.v1`): read-only rows for the signed-in owner's
+   * device, from memory, never cached. No agent, host or token reaches it.
+   */
+  app.get("/api/session-feeds", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const device = ctx.store.devices.get(deviceOf(req).id);
+    if (!device || device.revokedAt) throw new PiFiError("forbidden", "Device is no longer active");
+    return { feeds: ctx.hostHub.sessionFeeds() } satisfies SessionFeedsResponse;
   });
 
   // Model provider sign-in (`providerSignIn.v1`): Pi's own login, run on the host.

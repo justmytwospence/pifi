@@ -21,6 +21,8 @@ import {
   HostAgentRequestFrame,
   HostCommand,
   type HostEvent,
+  type HostFeed,
+  type HostSessionFeed,
   HostToCoordinator,
   type HostToolPolicyContext,
   Interaction,
@@ -45,6 +47,8 @@ import {
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   SAFE_ID,
+  SESSION_FEED_FEATURE,
+  SESSION_FEED_TTL_MS,
   SESSION_SLEEP_FEATURE,
   SESSION_SPAWN_FEATURE,
   Session,
@@ -112,6 +116,11 @@ interface Conn {
   socket: WebSocket;
   alive: boolean;
   features: Set<string>;
+  /**
+   * Another runtime's latest session snapshot on this connection (`sessionFeed.v1`), in memory only, with when it
+   * arrived on the monotonic clock: it goes with the connection and ages out (`SESSION_FEED_TTL_MS`).
+   */
+  feed?: { value: HostSessionFeed; receivedAt: number };
   checkoutProvision: boolean;
   /** The host answers `workspace.log` and `workspace.diff` with `rev`. */
   gitLog: boolean;
@@ -288,6 +297,23 @@ export class HostHub {
 
   setImportedCheckoutHandler(handler: ((session: Session) => void) | null): void {
     this.importedCheckoutHandler = handler;
+  }
+
+  /**
+   * Every connected, unrevoked host's current session snapshot (another runtime's sessions, read-only), each with
+   * the host's id from its authenticated link. Expired, superseded and disconnected ones are left out.
+   */
+  sessionFeeds(now = performance.now()): HostFeed[] {
+    const out: HostFeed[] = [];
+    for (const [hostId, conn] of this.conns) {
+      const feed = conn.feed;
+      if (!feed || now - feed.receivedAt > SESSION_FEED_TTL_MS) continue;
+      if (!this.isCurrentSocket(hostId, conn.socket)) continue;
+      const host = this.store.hosts.get(hostId);
+      if (!host || host.revokedAt) continue;
+      out.push({ ...feed.value, hostId });
+    }
+    return out;
   }
 
   supportsCheckoutProvision(hostId: string): boolean {
@@ -776,6 +802,7 @@ export class HostHub {
         PI_KEYMAP_FEATURE,
         LEDGER_FEATURE,
         LEDGER_WORK_FEATURE,
+        SESSION_FEED_FEATURE,
       ].filter((f) => hello.features?.includes(f)),
     );
     if (!features.has(LEDGER_FEATURE)) features.delete(LEDGER_WORK_FEATURE);
@@ -913,6 +940,20 @@ export class HostHub {
       case "activity":
         this.opts.presence?.noteHostActivity(hostId, frame.idleMs);
         return;
+      case "sessionFeed": {
+        const conn = this.conns.get(hostId);
+        if (!conn || conn.socket !== socket || !conn.features.has(SESSION_FEED_FEATURE)) return;
+        const host = this.store.hosts.get(hostId);
+        if (!host || host.revokedAt) return;
+        if (frame.feed === null) {
+          delete conn.feed;
+          return;
+        }
+        // An older snapshot than the one held never replaces it.
+        if (conn.feed && frame.feed.generatedAt < conn.feed.value.generatedAt) return;
+        conn.feed = { value: frame.feed, receivedAt: performance.now() };
+        return;
+      }
       case "piKeymap": {
         const host = this.store.hosts.get(hostId);
         if (!host || host.revokedAt) return;

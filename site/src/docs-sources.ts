@@ -65,6 +65,7 @@ export const SIDEBAR: Group[] = [
       { path: "modules/tmux/README.md", slug: "docs/tmux", title: "tmux" },
       { path: "modules/zellij/README.md", slug: "docs/zellij", title: "Zellij" },
       { path: "modules/rex/README.md", slug: "docs/rex", title: "Rex" },
+      { path: "modules/roam/README.md", slug: "docs/pi-roam", title: "Pi Roam" },
       doc("github"),
       doc("overseer", "Ask PiFi"),
       doc("automations"),

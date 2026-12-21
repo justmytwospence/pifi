@@ -19,6 +19,7 @@ import {
   HostAgentRequestFrame,
   type HostEvent,
   type HostEventType,
+  type HostSessionFeed,
   type HostToCoordinator,
   type HostToolPolicyContext,
   LEDGER_FEATURE,
@@ -40,6 +41,7 @@ import {
   QUEUE_CLEAR_FEATURE,
   type Receipt,
   reconnectDelay,
+  SESSION_FEED_FEATURE,
   SESSION_SLEEP_FEATURE,
   SESSION_SPAWN_FEATURE,
   type StreamDelta,
@@ -171,7 +173,8 @@ export function hostSocketUrl(coordinatorUrl: string): string {
   return u.toString();
 }
 
-function allowsPrivateCommand(coordinatorUrl: string): boolean {
+/** Whether data that must stay private (activity, clone grants, session feeds) may travel this link. */
+export function allowsPrivateCommand(coordinatorUrl: string): boolean {
   const parsed = new URL(coordinatorUrl);
   if (parsed.protocol === "https:") return true;
   if (parsed.protocol !== "http:") return false;
@@ -490,6 +493,7 @@ export class CoordinatorLink {
             f === HOST_ACTIVITY_FEATURE ||
             (f === HOST_QUEUE_ACTIVITY_FEATURE && allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === PI_KEYMAP_FEATURE ||
+            (f === SESSION_FEED_FEATURE && allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === LEDGER_FEATURE ||
             f === LEDGER_WORK_FEATURE ||
             AGENT_FEATURES.some((known) => known === f),
@@ -792,6 +796,12 @@ export class CoordinatorLink {
   sendPiKeymap(keybindings: PiKeybindings | null): boolean {
     if (!this.ready || !this.features.has(PI_KEYMAP_FEATURE)) return false;
     return this.send({ type: "piKeymap", keybindings });
+  }
+
+  /** Send another runtime's session snapshot (or null to clear it); only once the coordinator took it. */
+  sendSessionFeed(feed: HostSessionFeed | null): boolean {
+    if (!this.ready || !this.features.has(SESSION_FEED_FEATURE)) return false;
+    return this.send({ type: "sessionFeed", feed });
   }
 
   /** Report a watched checkout's project settings (only the coordinator's own watch asks). */

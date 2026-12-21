@@ -24,6 +24,7 @@ import {
   PROVIDER_SIGN_IN_FEATURE,
   QUEUE_CLEAR_FEATURE,
   type Receipt,
+  SESSION_FEED_FEATURE,
   SESSION_SLEEP_FEATURE,
   SESSION_SPAWN_FEATURE,
   WORKSPACE_LANDED_FEATURE,
@@ -58,6 +59,7 @@ import { HostMediaStore } from "./media.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
 import { startPiKeymapReports } from "./piKeymap.js";
 import { defaultProjectSettingsPaths, ProjectSettingsWatcher } from "./projectSettings.js";
+import { readFeedConfig, type SessionFeedConfig, startSessionFeed } from "./session-feed.js";
 import { SessionSupervisor, supportsAgentBridge } from "./supervisor.js";
 import { TerminalRelay } from "./terminal-relay.js";
 import { WorkspaceService } from "./workspaces.js";
@@ -191,6 +193,13 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
   const paths = statePaths(opts.stateDir ?? defaultStateDir(mergedEnv));
   const piBin = opts.piBin ?? mergedEnv.PIFI_PI_BIN ?? "pi";
 
+  // Another runtime's sessions, forwarded read-only when the owner opted in (session-feed.ts).
+  let feedConfig: SessionFeedConfig | null = null;
+  try {
+    feedConfig = await readFeedConfig(paths.root, config.coordinatorUrl, config.hostId);
+  } catch (err) {
+    log.warn({ err: (err as Error).message }, "session feed config ignored");
+  }
   const db = openHostDb(paths.db);
   pruneHostDb(db);
   const media = new HostMediaStore(paths.media);
@@ -272,6 +281,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         GIT_CONFLICTS_FEATURE,
         LEDGER_FEATURE,
         LEDGER_WORK_FEATURE,
+        ...(feedConfig ? [SESSION_FEED_FEATURE] : []),
       ],
       protocolVersion: PROTOCOL_VERSION,
     }),
@@ -471,6 +481,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
   // waiting for that binding before the link that establishes it has even started.
   const activity = reportActivity ? startActivityReports(link) : null;
   const piKeymap = startPiKeymapReports(link);
+  const sessionFeed = feedConfig ? startSessionFeed(link, feedConfig) : null;
   link.start();
   // After discovery: a reattached session opens its adapters, and a dialog Pi asks again must be
   // claimed by them (a plan, a question form), not shown as the generic fallback.
@@ -563,6 +574,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         await new Promise((r) => setTimeout(r, 50));
         activity?.stop();
         piKeymap.stop();
+        sessionFeed?.stop();
         projectSettings.stop();
         await link.stop();
         try {
