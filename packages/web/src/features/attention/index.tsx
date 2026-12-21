@@ -51,6 +51,9 @@ import { dismissAttentionItem } from "../code/SessionActions";
 import { DecisionCard } from "../decisions/DecisionCard";
 import { isSnoozed, useOpenDecisions } from "../decisions/useDecisions";
 import { useFamilies } from "../families/useFamilies";
+import { FeedRow } from "../feeds/FeedRows";
+import { feedAttention } from "../feeds/model";
+import { useSessionFeeds } from "../feeds/store";
 import { UnfilteredNote } from "../scopes/UnfilteredNote";
 import {
   type AssessmentContext,
@@ -232,6 +235,14 @@ function AttentionPage() {
   const { inbox, reviews, openCount, dismissedCount, batchStatus, linked, decisionsLoading } =
     useInbox(show);
   const { groups, ordered, loose, items } = inbox;
+  // Sessions other runtimes own that wait on you or failed: listed after PiFi's own, read-only.
+  const feeds = useSessionFeeds();
+  const feedHosts = useSyncStore((s) => s.hosts);
+  const externalRows = useMemo(
+    () => (show === "open" ? feedAttention(feeds, feedHosts) : []),
+    [feeds, feedHosts, show],
+  );
+  const externalOpen = useMemo(() => feedAttention(feeds, feedHosts).length, [feeds, feedHosts]);
   const history = useAttentionHistory(show === "history");
   const phone = useBreakpoint() === "mobile";
 
@@ -429,7 +440,11 @@ function AttentionPage() {
   }, [targetItemId]);
 
   const showOptions: { value: AttentionShow; label: string; badge?: ReactNode }[] = [
-    { value: "open", label: "Open", badge: openCount > 0 ? count(openCount) : undefined },
+    {
+      value: "open",
+      label: "Open",
+      badge: openCount + externalOpen > 0 ? count(openCount + externalOpen) : undefined,
+    },
     {
       value: "dismissed",
       label: "Dismissed",
@@ -506,7 +521,7 @@ function AttentionPage() {
     );
   } else if (!hydrated) {
     body = <ListLoading label="Loading attention…" rows={4} />;
-  } else if (ordered.length === 0 && !hasDecisions) {
+  } else if (ordered.length === 0 && !hasDecisions && externalRows.length === 0) {
     body =
       show === "dismissed" ? (
         <EmptyState
@@ -602,6 +617,20 @@ function AttentionPage() {
       )}
     >
       {body}
+      {externalRows.length > 0 && (
+        <section
+          aria-label="Waiting in other runtimes"
+          data-testid="feed-attention"
+          className="flex min-w-0 flex-col gap-0.5"
+        >
+          <h2 className="px-2 pt-2 text-xs font-semibold text-muted">Other runtimes</h2>
+          <ul className="flex min-w-0 flex-col gap-0.5">
+            {externalRows.map((r) => (
+              <FeedRow key={r.key} row={r} />
+            ))}
+          </ul>
+        </section>
+      )}
     </section>
   );
   const scrollingList = (

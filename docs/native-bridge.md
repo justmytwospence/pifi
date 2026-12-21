@@ -37,14 +37,16 @@ A failed call throws an `Error` whose `name` and `code` are the same string, one
 | Call | Args | Result |
 |---|---|---|
 | `me` | `{}` | `Me`, or `null` when signed out. Runs `checkAuth()`; `offline` when it ends in an error. |
-| `nav` | `{}` | `Nav`; starts pushing `nav`. |
+| `nav` | `{ includeExternal? }` | `Nav`; starts pushing `nav`. |
 | `route` | `{ path }` | `Route` for the path: its tab and the stack from that tab's root down to it. The last screen keeps the query and fragment (a tab root with one, such as an Attention item, is pushed on that root); a page outside every tab's stack opens under More. |
-| `sessions` | `{}` | `SessionList`; starts pushing `sessions`. |
+| `sessions` | `{ includeExternal? }` | `SessionList`; starts pushing `sessions`. |
 | `setSessionList` | `{ filter?, query?, groupBy?, sort?, needsInputFirst?, showSubagents?, scopeId?: string \| null }` | `null`. Sets the given fields of the Sessions list's preferences; the others keep their value. `filter`, `groupBy` and `sort` must be values the last `SessionList` offered (`filters`, `groupings`, `sorts`); an unknown one is `bad_request`. `scopeId: null` selects all sessions. |
 | `sessionAction` | `{ id, action: "stop" \| "archive" \| "unarchive" \| "clear" \| "rename", title? }` | `null`. `stop` clears the session's queue and stops it, `clear` clears its needs-input mark; `rename` needs a non-empty `title`. |
-| `attention` | `{}` | `AttentionList`; starts pushing `attention`. |
+| `attention` | `{ includeExternal? }` | `AttentionList`; starts pushing `attention`. |
 | `setAttentionShow` | `{ show: "open" \| "dismissed" \| "history" }` | `null`. |
 | `attentionAction` | `{ key, action: "dismiss" \| "clear" }` | `null`. `key` is an item row's key; a batch row is `bad_request`. `dismiss` acknowledges the item, `clear` dismisses it. |
+
+**Other runtimes' sessions** (session feeds, [modules](modules.md#what-another-project-can-write-today)) reach only an app that asks for them: `includeExternal: true` on any of `nav`, `sessions` or `attention`, remembered for every later answer and push of that bridge page. Then `SessionList.external` and `AttentionList.external` list them as `ExternalRow { key, title, meta, status, path }` (Attention: those waiting on you or failed, Open only), the Sessions filter counts and `AttentionList.openCount` include them, and `externalCount` on `Nav` and `AttentionList` says how much of the Attention badge and the Open count they are, so the app can keep the managed numbers alone on disk. `path` is PiFi's own page for the session (`/code/external/<host>/<source>/<id>`), which the app pushes like any web screen; that page links out to the session's runtime, which the app opens outside its web view. These rows take no `sessionAction` or `attentionAction`. Without the flag (an older app) nothing changes: no `external`, no `externalCount`, managed-only counts. An older web app ignores the flag, and the app shows what it gets.
 
 `setSessionList` and `setAttentionShow` change the same per-device preferences the web app's list and Attention page use, so the app and the web pages stay in step.
 

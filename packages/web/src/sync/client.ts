@@ -252,6 +252,7 @@ export class SyncClient {
     this.negotiatedCapabilities = new Set(msg.capabilities ?? []);
     this.projectionId = msg.projectionId ?? null;
     syncStore.getState().setApiMismatch(apiMismatch(msg.apiLevel, msg.minWebApiLevel));
+    syncStore.getState().setServerApiLevel(msg.apiLevel ?? null);
   }
 
   private becomeLive(): void {

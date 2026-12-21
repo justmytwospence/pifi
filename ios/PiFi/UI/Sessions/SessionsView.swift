@@ -45,6 +45,7 @@ struct SessionsView: View {
           }
         }
       }
+      ExternalRowsSection(rows: list?.external ?? [])
       Color.clear.frame(height: 8).cardListRow(vertical: 0)
     }
     .listStyle(.plain)
@@ -52,7 +53,7 @@ struct SessionsView: View {
     .background(Theme.bg)
     .environment(\.defaultMinListRowHeight, 0)
     .overlay {
-      if let list, let title = list.emptyTitle {
+      if let list, let title = list.emptyTitle, (list.external ?? []).isEmpty {
         ContentUnavailableView(title, systemImage: "bubble.left.and.bubble.right")
       }
     }

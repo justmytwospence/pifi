@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DESTINATIONS, navLayout } from "../src/app/navigation";
 import type { ListedRow } from "../src/features/attention/logic";
 import type { NavRow } from "../src/features/code/model";
+import { feedAttention, feedCounts, feedSections } from "../src/features/feeds/model";
 import {
   guardDecision,
   toAttention,
@@ -9,6 +10,9 @@ import {
   toNav,
   toRoute,
   toSessionList,
+  withExternalAttention,
+  withExternalNav,
+  withExternalSessions,
 } from "../src/native/bridge";
 import { session } from "./fixtures";
 
@@ -247,5 +251,65 @@ describe("toRoute", () => {
         { key: "/sign-in", path: "/sign-in" },
       ],
     });
+  });
+});
+
+describe("other runtimes' sessions on the bridge", () => {
+  const host = { id: "hst_mac", name: "mac" } as never;
+  const feeds = [
+    {
+      hostId: "hst_mac",
+      sourceId: "roam",
+      label: "Pi Roam",
+      origin: null,
+      arrivalPrefix: "/at/w/",
+      generatedAt: 1,
+      partial: false,
+      rows: [
+        { id: "w1", title: "Garden", status: "idle", touchedAt: 2, waiting: 2 },
+        { id: "w2", title: "Reading", status: "working", touchedAt: 3, waiting: 0 },
+      ],
+    },
+  ] as never;
+  const hosts = { hst_mac: host };
+
+  it("adds rows and counts only for an app that asks, and says how much they are", () => {
+    const nav = toNav(navLayout(undefined, undefined), { attention: 2, sessions: [] });
+    const ext = withExternalNav(nav, 1);
+    expect(nav.bar[2]!.badge).toEqual({ count: 2, tone: "danger" });
+    expect(ext.bar[2]!.badge).toEqual({ count: 3, tone: "danger" });
+    expect(ext.externalCount).toBe(1);
+    expect("externalCount" in nav).toBe(false);
+    // No external attention: the badge is untouched.
+    expect(withExternalNav(nav, 0).bar[2]!.badge).toEqual({ count: 2, tone: "danger" });
+  });
+
+  it("lists them after the managed rows with PiFi's own path, and counts them in the filters", () => {
+    const list = toSessionList(model() as never, now);
+    const sections = feedSections(feeds, hosts, {
+      filter: "active",
+      query: "",
+      where: null,
+      scoped: false,
+    });
+    const counts = feedCounts(feeds, hosts, { query: "", where: null, scoped: false });
+    const ext = withExternalSessions(list, sections, counts);
+    expect(ext.external?.map((r) => r.path)).toEqual([
+      "/code/external/hst_mac/roam/w1",
+      "/code/external/hst_mac/roam/w2",
+    ]);
+    expect(ext.external?.[0]?.meta).toBe("2 requests waiting on you · Pi Roam on mac");
+    const active = (l: typeof list) => l.filters.find((f) => f.value === "active")!.count;
+    expect(active(ext)).toBe((active(list) ?? 0) + 2);
+    expect(list.external).toBeUndefined();
+  });
+
+  it("counts attention once and only shows it under Open", () => {
+    const base = { show: "open", openCount: 1, dismissedCount: 0, groups: [] };
+    const rows = feedAttention(feeds, hosts);
+    const ext = withExternalAttention(base, rows);
+    expect(ext).toMatchObject({ openCount: 2, externalCount: 1 });
+    expect(ext.external).toHaveLength(1);
+    expect(withExternalAttention({ ...base, show: "dismissed" }, rows).external).toEqual([]);
   });
 });

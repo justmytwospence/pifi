@@ -34,6 +34,7 @@ export default defineConfig({
         "shared.spec.ts",
         "keyboard-layers.spec.ts",
         "keyboard-navigation.spec.ts",
+        "workspace.spec.ts",
       ],
       use: { viewport: { width: 1024, height: 768 } },
     },
@@ -58,6 +59,7 @@ export default defineConfig({
         "gestures.spec.ts",
         "families-phone.spec.ts",
         "phone-shell.spec.ts",
+        "workspace.spec.ts",
       ],
       use: {
         viewport: { width: 390, height: 844 },
@@ -69,7 +71,7 @@ export default defineConfig({
     {
       // An iPhone on its side: the rail-and-panes layout with little height.
       name: "landscape-852x393",
-      testMatch: ["phone-landscape.spec.ts"],
+      testMatch: ["phone-landscape.spec.ts", "workspace.spec.ts"],
       use: {
         viewport: { width: 852, height: 393 },
         isMobile: true,
@@ -79,7 +81,7 @@ export default defineConfig({
     },
     {
       name: "mobile-360x740",
-      testMatch: ["shared.spec.ts"],
+      testMatch: ["shared.spec.ts", "workspace.spec.ts"],
       use: {
         viewport: { width: 360, height: 740 },
         isMobile: true,

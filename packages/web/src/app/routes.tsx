@@ -7,6 +7,7 @@ import { AuthGate } from "./AuthGate";
 import { lazyWithReload, preloadWhenIdle } from "./lazyWithReload";
 
 const CodeView = lazyWithReload(() => import("../features/code"));
+const FeedDetailView = lazyWithReload(() => import("../features/feeds/FeedDetail"));
 const BoardView = lazyWithReload(() => import("../features/board"));
 const WorkBoardView = lazyWithReload(() => import("../features/workboard"));
 const AttentionView = lazyWithReload(() => import("../features/attention"));
@@ -143,6 +144,15 @@ export function ShellRoutes({ location }: { location?: Location }) {
         element={
           <Page>
             <CodeView />
+          </Page>
+        }
+      />
+      {/* A session another runtime owns (a session feed): read-only, never a PiFi session. */}
+      <Route
+        path="code/external/:hostId/:sourceId/:externalId"
+        element={
+          <Page>
+            <FeedDetailView />
           </Page>
         }
       />

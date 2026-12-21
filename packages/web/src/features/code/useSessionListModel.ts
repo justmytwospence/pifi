@@ -3,6 +3,8 @@ import { useFilter } from "../../prefs";
 import { useHosts, useProjects, useSessionBadges, useSyncStore } from "../../sync/store";
 import { waitingOf } from "../families/familyWaiting";
 import { useFamilies } from "../families/useFamilies";
+import { feedCounts, feedSections } from "../feeds/model";
+import { useSessionFeeds } from "../feeds/store";
 import { useNavState } from "../keymap/navState";
 import { useScopeDescriber } from "../scopes/ScopeSelect";
 import { effectiveWhere, useSelectedWhere, whereLabel } from "../scopes/where";
@@ -151,6 +153,18 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
       title: "Sessions you closed, and ones whose branch landed",
     },
   };
+  // Sessions other runtimes own (session feeds): their own sections, the same filters applied.
+  const feeds = useSessionFeeds();
+  const scoped = !!scope;
+  const external = useMemo(
+    () =>
+      feedSections(feeds, hostsMap, { query: prefs.query, where, scoped, filter: prefs.filter }),
+    [feeds, hostsMap, prefs.filter, prefs.query, where, scoped],
+  );
+  const externalCounts = useMemo(
+    () => feedCounts(feeds, hostsMap, { query: prefs.query, where, scoped }),
+    [feeds, hostsMap, prefs.query, where, scoped],
+  );
   const filterOptions = FILTER_VALUES.map((value) => ({
     value,
     ...filterInfo[value],
@@ -238,6 +252,8 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
     pending,
     families,
     waiting,
+    external,
+    externalCounts,
   };
 }
 

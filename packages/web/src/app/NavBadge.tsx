@@ -7,6 +7,8 @@ import {
 } from "../features/attention/logic";
 import { useBatches } from "../features/automations/useBatches";
 import { useOpenDecisions } from "../features/decisions/useDecisions";
+import { feedAttention } from "../features/feeds/model";
+import { useSessionFeeds } from "../features/feeds/store";
 import { cn } from "../lib/cn";
 import { useNoticeCounts } from "../sync/notices";
 import { useOpenAttention, useSyncStore } from "../sync/store";
@@ -49,8 +51,15 @@ export function useAttentionBadgeCount(): number {
   return openAttentionCount(open, decisions, Date.now(), tasks, batches);
 }
 
+/** Sessions other runtimes own that wait on you or failed (session feeds): counted once, in the web's badge. */
+export function useExternalAttentionCount(): number {
+  const feeds = useSessionFeeds();
+  const hosts = useSyncStore((s) => s.hosts);
+  return useMemo(() => feedAttention(feeds, hosts).length, [feeds, hosts]);
+}
+
 function AttentionBadge({ compact, className }: { compact: boolean; className?: string }) {
-  const count = useAttentionBadgeCount();
+  const count = useAttentionBadgeCount() + useExternalAttentionCount();
   return <CountBadge count={count} label="need attention" solid={compact} className={className} />;
 }
 

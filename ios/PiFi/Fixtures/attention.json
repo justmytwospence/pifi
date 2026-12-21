@@ -1,6 +1,6 @@
 {
   "show": "open",
-  "openCount": 3,
+  "openCount": 4,
   "dismissedCount": 1,
   "groups": [
     {
@@ -68,5 +68,20 @@
         }
       ]
     }
-  ]
+  ],
+  "external": [
+    {
+      "key": "hst_mac\u0000roam\u0000ws_1",
+      "title": "Plan the garden app",
+      "meta": "1 request waiting on you · Pi Roam on mac",
+      "status": {
+        "label": "1 request waiting on you",
+        "tone": "warning",
+        "glyph": "needs_input",
+        "spin": false
+      },
+      "path": "/code/external/hst_mac/roam/ws_1"
+    }
+  ],
+  "externalCount": 1
 }

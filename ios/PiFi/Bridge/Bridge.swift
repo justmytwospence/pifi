@@ -84,7 +84,7 @@ final class Bridge: BridgeAPI {
   }
 
   func nav() async throws -> Nav {
-    try await web.call("nav", [:]).decode()
+    try await web.call("nav", ["includeExternal": .bool(true)]).decode()
   }
 
   func route(_ path: String) async throws -> Route {
@@ -92,7 +92,7 @@ final class Bridge: BridgeAPI {
   }
 
   func sessions() async throws -> SessionList {
-    try await web.call("sessions", [:]).decode()
+    try await web.call("sessions", ["includeExternal": .bool(true)]).decode()
   }
 
   func setSessionList(_ update: SessionListUpdate) async throws {
@@ -114,7 +114,7 @@ final class Bridge: BridgeAPI {
   }
 
   func attention() async throws -> AttentionList {
-    try await web.call("attention", [:]).decode()
+    try await web.call("attention", ["includeExternal": .bool(true)]).decode()
   }
 
   func setAttentionShow(_ show: String) async throws {

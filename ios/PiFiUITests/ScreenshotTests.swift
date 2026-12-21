@@ -45,6 +45,22 @@ final class ScreenshotTests: XCTestCase {
     }
   }
 
+  /// Other runtimes' sessions: their own section after PiFi's, read-only (no swipe actions), and a push.
+  @MainActor
+  func testExternalSessions() {
+    let app = sessions(theme: "light")
+    let row = app.element(startingWith: "Plan the garden app")
+    XCTAssertTrue(row.waitForExistence(timeout: 20))
+    XCTAssertTrue(app.staticTexts["Other runtimes"].exists)
+    row.swipeLeft()
+    XCTAssertFalse(app.buttons["Archive"].exists)
+    XCTAssertFalse(app.buttons["Stop"].exists)
+    save(app, as: "sessions-external")
+    let attention = launchFixture(screen: "attention", theme: "light")
+    XCTAssertTrue(attention.element(startingWith: "Plan the garden app").waitForExistence(timeout: 20))
+    XCTAssertTrue(attention.staticTexts["Open 4"].exists || attention.buttons["Open 4"].exists)
+  }
+
   @MainActor
   func testMore() {
     let app = launchFixture(screen: "more")

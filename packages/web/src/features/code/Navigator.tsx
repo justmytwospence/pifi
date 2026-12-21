@@ -47,6 +47,7 @@ import { isActiveProject, useSession, type useSessionBadges, useSyncStore } from
 import { openInClient } from "../clients/OpenInClient";
 import { githubRepository } from "../discovery/model";
 import type { Waiting } from "../families/familyWaiting";
+import { FeedSections } from "../feeds/FeedRows";
 import { useNavState } from "../keymap/navState";
 import { useAltHeld } from "../keymap/overlays";
 import { isMac } from "../keymap/platform";
@@ -141,6 +142,8 @@ export function Navigator({
     badges,
     pending,
     waiting,
+    external,
+    externalCounts,
   } = model;
   // Rows glide to their new place when the order changes, so the eye can follow them.
   const listRef = useRef<HTMLDivElement>(null);
@@ -283,7 +286,7 @@ export function Navigator({
     body = <ListLoading label="Loading archived sessions…" />;
   } else if (prefs.filter === "archived" && archived.error && navRowCount(list) === 0) {
     body = <ErrorState compact title="Could not load archived sessions" error={archived.error} />;
-  } else if (!counts[prefs.filter]) {
+  } else if (!counts[prefs.filter] && external.length === 0) {
     const kept = navOutsideRow(list);
     const statusTitle = (what: string | null) =>
       emptyListTitle({ filter: prefs.filter, query: "", whereName: what, scopeName: null });
@@ -450,7 +453,12 @@ export function Navigator({
         label="Session filter"
         options={filterOptions.map(({ count, ...option }) => ({
           ...option,
-          badge: <FilterCount value={option.value} count={count} />,
+          badge: (
+            <FilterCount
+              value={option.value}
+              count={count === null ? null : count + externalCounts[option.value]}
+            />
+          ),
         }))}
         value={prefs.filter}
         onChange={(v) => setPrefs({ ...prefs, filter: v })}
@@ -508,7 +516,10 @@ export function Navigator({
     <ListDensityContext.Provider value={fit.density}>
       {screen && <ScreenTop />}
       {/* A phone's rows are cards: they keep a margin from the screen's edges. */}
-      <div className={cn(screen && "px-2 pt-1")}>{body}</div>
+      <div className={cn(screen && "px-2 pt-1")}>
+        {body}
+        <FeedSections sections={external} />
+      </div>
       {prefs.filter === "archived" && archived.more && (
         <div className="flex justify-center pb-4">
           <Button variant="ghost" size="sm" busy={archived.loading} onClick={archived.loadMore}>

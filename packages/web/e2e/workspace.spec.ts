@@ -180,4 +180,59 @@ test.describe("workspace", () => {
     await expect(page.getByTestId("transcript")).toBeVisible();
     expect(reads).toEqual([]);
   });
+
+  test("another runtime's sessions show read-only and open where they run", async ({
+    page,
+    state,
+  }, info) => {
+    const feed = {
+      hostId: "hst_e2e",
+      sourceId: "roam",
+      label: "Pi Roam",
+      origin: "https://roam.example.com",
+      arrivalPrefix: "/at/w/",
+      generatedAt: Date.now(),
+      partial: false,
+      rows: [
+        {
+          id: "ws_wait",
+          title: "Plan the garden",
+          status: "working",
+          touchedAt: Date.now(),
+          waiting: 1,
+        },
+        {
+          id: "ws_busy",
+          title: "Reading list",
+          status: "working",
+          touchedAt: Date.now(),
+          waiting: 0,
+        },
+      ],
+    };
+    let present = true;
+    await page.route("**/api/session-feeds", (route) =>
+      route.fulfill({ json: { feeds: present ? [feed] : [] } }),
+    );
+    await page.goto(viewportOf(info) === "mobile" ? "/code" : `/code/${state.sessions.long}`);
+    const rows = page.getByTestId("feed-row");
+    await expect(rows.filter({ hasText: "Plan the garden" })).toBeVisible();
+    await expect(rows.filter({ hasText: "Plan the garden" })).toContainText(
+      "1 request waiting on you",
+    );
+    // Busy is never waiting on you.
+    await expect(rows.filter({ hasText: "Reading list" })).not.toContainText("waiting on you");
+    await rows.filter({ hasText: "Plan the garden" }).click();
+    await expect(page).toHaveURL(/\/code\/external\/hst_e2e\/roam\/ws_wait$/);
+    const open = page.getByTestId("feed-open");
+    await expect(open).toHaveAttribute("href", "https://roam.example.com/at/w/ws_wait");
+    await expect(open).toHaveAttribute("rel", "noopener noreferrer");
+    // Attention lists it once, read-only.
+    await page.goto("/attention");
+    await expect(page.getByTestId("feed-attention").getByTestId("feed-row")).toHaveCount(1);
+    // Gone from the source: the detail says so instead of keeping stale actions.
+    present = false;
+    await page.goto("/code/external/hst_e2e/roam/ws_wait");
+    await expect(page.getByText("Source unavailable")).toBeVisible();
+  });
 });

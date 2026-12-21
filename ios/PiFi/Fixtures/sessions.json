@@ -248,5 +248,31 @@
       }
     }
   ],
-  "emptyTitle": null
+  "emptyTitle": null,
+  "external": [
+    {
+      "key": "hst_mac\u0000roam\u0000ws_1",
+      "title": "Plan the garden app",
+      "meta": "1 request waiting on you · Pi Roam on mac",
+      "status": {
+        "label": "1 request waiting on you",
+        "tone": "warning",
+        "glyph": "needs_input",
+        "spin": false
+      },
+      "path": "/code/external/hst_mac/roam/ws_1"
+    },
+    {
+      "key": "hst_mac\u0000roam\u0000ws_2",
+      "title": "Reading list sync",
+      "meta": "Working · Pi Roam on mac",
+      "status": {
+        "label": "Working",
+        "tone": "info",
+        "glyph": "running",
+        "spin": true
+      },
+      "path": "/code/external/hst_mac/roam/ws_2"
+    }
+  ]
 }

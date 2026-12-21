@@ -33,6 +33,7 @@ struct AttentionView: View {
           }
         }
       }
+      ExternalRowsSection(rows: list?.external ?? [])
       Color.clear.frame(height: 8).cardListRow(vertical: 0)
     }
     .listStyle(.plain)
@@ -40,7 +41,7 @@ struct AttentionView: View {
     .background(Theme.bg)
     .environment(\.defaultMinListRowHeight, 0)
     .overlay {
-      if let list, list.groups.allSatisfy({ $0.rows.isEmpty }) {
+      if let list, list.groups.allSatisfy({ $0.rows.isEmpty }), (list.external ?? []).isEmpty {
         ContentUnavailableView("Nothing needs you", systemImage: "checkmark.circle")
       }
     }

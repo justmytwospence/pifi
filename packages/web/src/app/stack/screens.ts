@@ -27,6 +27,9 @@ export function screenChain(pathname: string, nav: Pick<NavLayout, "bar">): Scre
     case "code":
       if (seg.length === 1) return root("code");
       if (seg.length === 2) return [...root("code"), { key: `session:${b}`, path }];
+      // Another runtime's session (`/code/external/<host>/<source>/<id>`), under Sessions.
+      if (seg.length === 5 && b === "external")
+        return [...root("code"), { key: `external:${seg.slice(2).join("/")}`, path }];
       break;
     case "board":
       if (seg.length === 1) return root("board");

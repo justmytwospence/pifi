@@ -57,6 +57,8 @@ export interface SyncStore extends SyncData {
   connection: ConnectionInfo;
   /** This web app and the coordinator disagree on the API level (see apiLevel.ts). */
   apiMismatch: ApiMismatch;
+  /** The coordinator's web API level from the last snapshot or replay (null before one, or an older coordinator). */
+  serverApiLevel: number | null;
   /**
    * When the client last received data from the coordinator (ISO). Top-level so live events
    * do not change `connection`.
@@ -72,6 +74,7 @@ export interface SyncStore extends SyncData {
   applyStreams(deltas: readonly StreamDelta[]): void;
   setConnection(patch: Partial<ConnectionInfo>): void;
   setApiMismatch(value: ApiMismatch): void;
+  setServerApiLevel(level: number | null): void;
   /** Record that data just arrived from the coordinator. */
   markSynced(): void;
   /** Store an interaction returned by a REST acknowledgement (answer, 409 already_answered). */
@@ -130,6 +133,7 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
   synced: false,
   connection: { state: "connecting", attempts: 0 },
   apiMismatch: null,
+  serverApiLevel: null,
   lastSyncedAt: null,
 
   hydrateFromCache(seq, state, savedAt) {
@@ -181,6 +185,9 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
   },
   setApiMismatch(value) {
     if (get().apiMismatch !== value) set({ apiMismatch: value });
+  },
+  setServerApiLevel(level) {
+    if (get().serverApiLevel !== level) set({ serverApiLevel: level });
   },
   markSynced() {
     set({ lastSyncedAt: new Date().toISOString() });
@@ -302,6 +309,7 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
       synced: false,
       connection: { state: "connecting", attempts: 0 },
       lastSyncedAt: null,
+      serverApiLevel: null,
     });
   },
 }));

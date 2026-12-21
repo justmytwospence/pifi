@@ -30,6 +30,8 @@ import {
   emptyListTitle,
 } from "../features/code/sessionListPresentation";
 import type { SessionListModel } from "../features/code/useSessionListModel";
+import { feedStatus } from "../features/feeds/FeedRows";
+import { type FeedRowView, type FeedSection, feedStatusText } from "../features/feeds/model";
 
 export const BRIDGE_VERSION = 1;
 
@@ -56,6 +58,19 @@ export interface Dest {
 export interface WireNav {
   bar: Dest[];
   more: Dest[];
+  /**
+   * How much of the Attention badge is other runtimes' sessions (session feeds); only for an app that asked with
+   * `includeExternal`, so it can cache the managed count alone.
+   */
+  externalCount?: number;
+}
+/** A session another runtime owns (a session feed): read-only, opened at PiFi's own page for it. */
+export interface ExternalRow {
+  key: string;
+  title: string;
+  meta: string;
+  status: Status;
+  path: string;
 }
 export interface WireRoute {
   tab: string;
@@ -107,6 +122,8 @@ export interface WireSessionList {
   showSubagents: boolean;
   sections: SessionSection[];
   emptyTitle: string | null;
+  /** Other runtimes' sessions under the same filters; only for an app that asked with `includeExternal`. */
+  external?: ExternalRow[];
 }
 export interface AttentionRow {
   key: string;
@@ -124,6 +141,10 @@ export interface WireAttention {
   show: string;
   openCount: number;
   dismissedCount: number;
+  /** Other runtimes' sessions waiting on you or failed; only with `includeExternal`. */
+  external?: ExternalRow[];
+  /** How much of `openCount` they are; only with `includeExternal`. */
+  externalCount?: number;
   groups: { key: string; label: string; tone: Tone | null; rows: AttentionRow[] }[];
 }
 export type ChromeMenuItem =
@@ -438,4 +459,56 @@ export function toRoute(path: string, nav: Pick<NavLayout, "bar">): WireRoute {
     chain = [...chain, { key: path, path }];
   }
   return { tab: chain[0]!.key, chain };
+}
+
+/** A feed row for the app: its status in the app's shape and PiFi's own page for it. */
+export function toExternalRows(rows: readonly FeedRowView[]): ExternalRow[] {
+  return rows.map((r) => ({
+    key: r.key,
+    title: r.title,
+    meta: `${feedStatusText(r)} · ${r.label} on ${r.hostName}`,
+    status: toStatus(feedStatus(r)),
+    path: r.path,
+  }));
+}
+
+/** The session list with other runtimes' sessions: their rows, and the filter counts with them. */
+export function withExternalSessions(
+  list: WireSessionList,
+  sections: readonly FeedSection[],
+  counts: Record<string, number>,
+): WireSessionList {
+  const external = toExternalRows(sections.flatMap((s) => s.rows));
+  return {
+    ...list,
+    filters: list.filters.map((f) => ({
+      ...f,
+      count: f.count === null ? null : f.count + (counts[f.value] ?? 0),
+    })),
+    emptyTitle: external.length > 0 ? null : list.emptyTitle,
+    external,
+  };
+}
+
+/** Attention with other runtimes' sessions (Open only), counted once. */
+export function withExternalAttention(
+  list: WireAttention,
+  rows: readonly FeedRowView[],
+): WireAttention {
+  const external = list.show === "open" ? toExternalRows(rows) : [];
+  return {
+    ...list,
+    openCount: list.openCount + rows.length,
+    external,
+    externalCount: rows.length,
+  };
+}
+
+/** The nav with other runtimes' sessions in the Attention badge, and how much of it they are. */
+export function withExternalNav(nav: WireNav, count: number): WireNav {
+  const add = (d: Dest): Dest =>
+    d.id !== "attention" || count === 0
+      ? d
+      : { ...d, badge: { count: (d.badge?.count ?? 0) + count, tone: "danger" } };
+  return { bar: nav.bar.map(add), more: nav.more.map(add), externalCount: count };
 }

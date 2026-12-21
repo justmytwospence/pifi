@@ -1,4 +1,4 @@
-import { issueBranchSet, issueLookup, sessionInScope } from "@pifi/protocol";
+import { issueBranchSet, issueLookup, sessionFeedPath, sessionInScope } from "@pifi/protocol";
 import {
   ArchiveRestore,
   Bell,
@@ -21,6 +21,7 @@ import { statusBucket } from "../code/model";
 import { newConversation } from "../desk/api";
 import { githubRepository, issueInventory, repositoryInventory } from "../discovery/model";
 import { loadedRepositoryIssues, useRepositoryIssueCache } from "../discovery/useIssueInventory";
+import { useSessionFeeds } from "../feeds/store";
 import { runAction } from "../keymap/runAction";
 import { useSelectedScope } from "../scopes/selection";
 import { SECTIONS } from "../settings/shared";
@@ -38,6 +39,7 @@ export function useGlobalItems(): PaletteItem[] {
   const scopes = useSyncStore((s) => s.scopes);
   const [scopeId] = useSelectedScope();
   const repoCache = useRepositoryIssueCache();
+  const feeds = useSessionFeeds();
   return useMemo(() => {
     const issueList = Object.values(issues);
     const issueOf = issueLookup(issueList);
@@ -98,6 +100,21 @@ export function useGlobalItems(): PaletteItem[] {
           go(`/code/${encodeURIComponent(s.id)}`, BACK_STATE)();
         },
       });
+    }
+    // Sessions other runtimes own: their PiFi page, which opens them where they run.
+    for (const feed of feeds) {
+      const hostName = hosts[feed.hostId]?.name ?? "a host";
+      for (const r of feed.rows) {
+        items.push({
+          id: `feed:${feed.hostId}:${feed.sourceId}:${r.id}`,
+          title: r.title,
+          subtitle: `${feed.label} on ${hostName}`,
+          group: "Sessions",
+          keywords: [feed.label],
+          activityAt: new Date(r.touchedAt).toISOString(),
+          run: go(sessionFeedPath(feed.hostId, feed.sourceId, r.id), BACK_STATE),
+        });
+      }
     }
     for (const t of Object.values(tasks)) {
       items.push({
@@ -234,5 +251,17 @@ export function useGlobalItems(): PaletteItem[] {
       Keyboard,
     );
     return items;
-  }, [navigate, sessions, tasks, projects, hosts, workspaces, issues, scopes, scopeId, repoCache]);
+  }, [
+    navigate,
+    sessions,
+    tasks,
+    projects,
+    hosts,
+    workspaces,
+    issues,
+    scopes,
+    scopeId,
+    repoCache,
+    feeds,
+  ]);
 }

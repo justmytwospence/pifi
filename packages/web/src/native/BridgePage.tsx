@@ -9,6 +9,8 @@ import { NAV_GROUPINGS, NAV_SORTS, readNavFilter } from "../features/code/model"
 import { clearNeedsInput } from "../features/code/rowActions";
 import { dismissAttentionItem } from "../features/code/SessionActions";
 import { useSessionListModel } from "../features/code/useSessionListModel";
+import { feedAttention } from "../features/feeds/model";
+import { useSessionFeeds } from "../features/feeds/store";
 import { useFilter } from "../prefs";
 import { ApiClientError } from "../sync/api";
 import { useNoticeCounts } from "../sync/notices";
@@ -23,6 +25,9 @@ import {
   type WireAttention,
   type WireNav,
   type WireSessionList,
+  withExternalAttention,
+  withExternalNav,
+  withExternalSessions,
 } from "./bridge";
 import { postNative } from "./native";
 
@@ -103,9 +108,24 @@ export default function BridgePage() {
     sent.current.set(type, json);
     void postNative({ type, [key]: value });
   };
-  useEffect(() => push("nav", "nav", wireNav));
-  useEffect(() => push("sessions", "list", wireSessions));
-  useEffect(() => push("attention", "list", wireAttention));
+  // Other runtimes' sessions (session feeds) reach only an app that asked for them
+  // (`includeExternal`): an older app keeps its managed-only lists and counts.
+  const [external, setExternal] = useState(false);
+  const feeds = useSessionFeeds();
+  const feedHosts = useSyncStore((s) => s.hosts);
+  const feedRows = useMemo(() => feedAttention(feeds, feedHosts), [feeds, feedHosts]);
+  const extNav = useMemo(() => withExternalNav(wireNav, feedRows.length), [wireNav, feedRows]);
+  const extSessions = useMemo(
+    () => withExternalSessions(wireSessions, model.external, model.externalCounts),
+    [wireSessions, model.external, model.externalCounts],
+  );
+  const extAttention = useMemo(
+    () => withExternalAttention(wireAttention, feedRows),
+    [wireAttention, feedRows],
+  );
+  useEffect(() => push("nav", "nav", external ? extNav : wireNav));
+  useEffect(() => push("sessions", "list", external ? extSessions : wireSessions));
+  useEffect(() => push("attention", "list", external ? extAttention : wireAttention));
   const me = auth.status === "authenticated" && auth.me ? toMe(auth.me) : null;
   const meJson = JSON.stringify(me);
   // biome-ignore lint/correctness/useExhaustiveDependencies: pushed when the account changes
@@ -114,8 +134,32 @@ export default function BridgePage() {
     void postNative({ type: "me", me });
   }, [meJson, auth.status]);
 
-  const latest = useRef({ wireNav, wireSessions, wireAttention, model, inbox, nav, setShow });
-  latest.current = { wireNav, wireSessions, wireAttention, model, inbox, nav, setShow };
+  const latest = useRef({
+    wireNav,
+    wireSessions,
+    wireAttention,
+    extNav,
+    extSessions,
+    extAttention,
+    external,
+    model,
+    inbox,
+    nav,
+    setShow,
+  });
+  latest.current = {
+    wireNav,
+    wireSessions,
+    wireAttention,
+    extNav,
+    extSessions,
+    extAttention,
+    external,
+    model,
+    inbox,
+    nav,
+    setShow,
+  };
 
   useEffect(() => {
     const answer = (type: string, value: unknown) => {
@@ -126,6 +170,9 @@ export default function BridgePage() {
     const call = (name: string, args: Record<string, unknown> = {}): Promise<unknown> =>
       guard(async () => {
         const l = latest.current;
+        // Asked once, remembered for every later answer and push of this page.
+        const ext = l.external || args.includeExternal === true;
+        if (ext && !l.external) setExternal(true);
         switch (name) {
           case "me": {
             const status = await checkAuth();
@@ -135,13 +182,13 @@ export default function BridgePage() {
             return m ? toMe(m) : null;
           }
           case "nav":
-            return answer("nav", l.wireNav);
+            return answer("nav", ext ? l.extNav : l.wireNav);
           case "route": {
             if (typeof args.path !== "string") throw bad("path");
             return toRoute(args.path, l.nav);
           }
           case "sessions":
-            return answer("sessions", l.wireSessions);
+            return answer("sessions", ext ? l.extSessions : l.wireSessions);
           case "setSessionList": {
             const next = { ...l.model.prefs };
             if (args.filter !== undefined) {
@@ -200,7 +247,7 @@ export default function BridgePage() {
             }
           }
           case "attention":
-            return answer("attention", l.wireAttention);
+            return answer("attention", ext ? l.extAttention : l.wireAttention);
           case "setAttentionShow": {
             if (args.show !== "open" && args.show !== "dismissed" && args.show !== "history")
               throw bad("show");

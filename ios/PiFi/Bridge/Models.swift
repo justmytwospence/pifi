@@ -26,6 +26,31 @@ struct Dest: Codable, Equatable, Identifiable {
 struct Nav: Codable, Equatable {
   var bar: [Dest]
   var more: [Dest]
+  /// How much of the Attention badge is other runtimes' sessions (nil from an older web app).
+  var externalCount: Int?
+
+  /// The nav to keep on disk: the badge without other runtimes' sessions, which age out.
+  var managedOnly: Nav {
+    let n = externalCount ?? 0
+    guard n > 0 else { return Nav(bar: bar, more: more, externalCount: nil) }
+    func strip(_ d: Dest) -> Dest {
+      guard d.id == "attention", let b = d.badge else { return d }
+      var copy = d
+      copy.badge = b.count > n ? Badge(count: b.count - n, tone: b.tone) : nil
+      return copy
+    }
+    return Nav(bar: bar.map(strip), more: more.map(strip), externalCount: nil)
+  }
+}
+
+/// A session another runtime owns (a session feed): read-only, opened at PiFi's own page for it.
+struct ExternalRow: Codable, Equatable, Identifiable {
+  var key: String
+  var title: String
+  var meta: String
+  var status: Status
+  var path: String
+  var id: String { key }
 }
 
 struct RouteFrame: Codable, Equatable {
@@ -113,6 +138,15 @@ struct SessionList: Codable, Equatable {
   var showSubagents: Bool
   var sections: [SessionSection]
   var emptyTitle: String?
+  /// Other runtimes' sessions under the same filters (nil from an older web app).
+  var external: [ExternalRow]?
+
+  /// The list to keep on disk: PiFi's own sessions only.
+  var managedOnly: SessionList {
+    var copy = self
+    copy.external = nil
+    return copy
+  }
 }
 
 struct AttentionRow: Codable, Equatable, Identifiable {
@@ -142,6 +176,17 @@ struct AttentionList: Codable, Equatable {
   var openCount: Int
   var dismissedCount: Int
   var groups: [AttentionGroup]
+  /// Other runtimes' sessions waiting on you or failed (nil from an older web app).
+  var external: [ExternalRow]?
+  /// How much of `openCount` they are.
+  var externalCount: Int?
+
+  /// The list to keep on disk: PiFi's own items and count only.
+  var managedOnly: AttentionList {
+    AttentionList(
+      show: show, openCount: max(0, openCount - (externalCount ?? 0)), dismissedCount: dismissedCount,
+      groups: groups, external: nil, externalCount: nil)
+  }
 }
 
 // MARK: Screen chrome

@@ -202,9 +202,10 @@ final class AppModel {
       nav = try await bridge.nav()
       sessions = try await bridge.sessions()
       attention = try await bridge.attention()
-      cache(nav, as: "nav")
-      cache(sessions, as: "sessions")
-      cache(attention, as: "attention")
+      // Other runtimes' sessions are never kept on disk: they age out within seconds.
+      cache(nav?.managedOnly, as: "nav")
+      cache(sessions?.managedOnly, as: "sessions")
+      cache(attention?.managedOnly, as: "attention")
       phase = .signedIn
       if pool == nil, !isFixture, let origin { pool = WebViewPool(origin: origin) }
     } catch {
@@ -218,20 +219,27 @@ final class AppModel {
     switch event {
     case .connection(let state):
       connection = state
-      if state == .connected { Task { await connected() } }
+      if state == .connected {
+        Task { await connected() }
+      } else {
+        // Without the bridge, other runtimes' rows would only go stale: they leave until it is back.
+        sessions?.external = nil
+        attention = attention?.managedOnly
+        nav = nav?.managedOnly
+      }
     case .me(let me):
       self.me = me
       cache(me, as: "me")
       if me == nil { phase = .signedOut }
     case .nav(let nav):
       self.nav = nav
-      cache(nav, as: "nav")
+      cache(nav.managedOnly, as: "nav")
     case .sessions(let list):
       sessions = list
-      cache(list, as: "sessions")
+      cache(list.managedOnly, as: "sessions")
     case .attention(let list):
       attention = list
-      cache(list, as: "attention")
+      cache(list.managedOnly, as: "attention")
     }
   }
 

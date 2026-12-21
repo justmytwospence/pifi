@@ -22,6 +22,17 @@ describe("screenChain", () => {
       { key: "session:ses_1", path: "/code/ses_1" },
     ]);
   });
+  it("pushes another runtime's session on Sessions, and nothing else under /code/external", () => {
+    expect(screenChain("/code/external/hst_1/roam/ws_1", dflt)).toEqual([
+      { key: "code", path: "/code" },
+      { key: "external:hst_1/roam/ws_1", path: "/code/external/hst_1/roam/ws_1" },
+    ]);
+    expect(keys("/code/external/hst_1/roam")).toEqual(["/code/external/hst_1/roam"]);
+    // Under More when Sessions is not in the bar.
+    expect(
+      keys("/code/external/h/r/w", navLayout(["board", "attention", "ask", "tasks"], 4)),
+    ).toEqual(["more", "code", "external:h/r/w"]);
+  });
   it("puts destinations outside the bar under More", () => {
     expect(keys("/tasks")).toEqual(["more", "tasks"]);
     expect(keys("/tasks/t1")).toEqual(["more", "tasks", "task:t1"]);
