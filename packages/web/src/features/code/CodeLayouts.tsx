@@ -1,20 +1,29 @@
 import type { Session } from "@pifi/protocol";
 import { MousePointerClick, SearchX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { BACK_STATE } from "../../app/useBackTo";
-import { useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
+import { useBreakpoint, useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
 import { Drawer } from "../../components/ui/Overlay";
 import { Splitter } from "../../components/ui/Splitter";
 import { EmptyState, PageLoading } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
 import { postNative, shell } from "../../native/native";
 import { PANE_LIMITS, usePrefs } from "../../prefs";
+import { useProjects } from "../../sync/store";
 import type { IssueLocator } from "../discovery/model";
 import { useProvideCommands } from "../keymap/commands";
 import { useWorkspaceDiff } from "./Changes";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
-import { type DocRef, useDocuments, useSessionDocuments, workspaceRelative } from "./documents";
+import { DocumentTabs, DocumentView } from "./DocumentView";
+import {
+  type DocRef,
+  useDocuments,
+  useMaximized,
+  useSessionDocuments,
+  workspaceRelative,
+} from "./documents";
 import { type SessionContext, useElementWidth, useSessionContext } from "./hooks";
 import { Inspector } from "./Inspector";
 import { InspectorRail } from "./InspectorRail";
@@ -27,6 +36,10 @@ import { NewSessionFlow } from "./NewSession";
 import { useSessionActions } from "./SessionActions";
 import { Conversation, MobileSession } from "./SessionView";
 import { usePullRequest } from "./usePullRequest";
+import { useWorkspace, useWorkspaceStore } from "./useWorkspace";
+import { HostSlot, useDetachedHost, WorkspaceArea } from "./WorkspaceArea";
+import { WorkspaceBoundary } from "./WorkspaceBoundary";
+import { besideWidth, INITIAL_WORKSPACE, inspectorTabOf, projectWorkspace } from "./workspace";
 
 function useLauncherRequest() {
   const navigate = useNavigate();
@@ -109,19 +122,25 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ref, width] = useElementWidth<HTMLDivElement>();
   const ctx = useSessionContext(props.session);
+  // With no session to show, work starts here: the start screen fills the conversation's place
+  // (never over a missing or failed link, and Cancel leaves the plain empty state).
+  const projects = useProjects();
+  const [startDismissed, setStartDismissed] = useState(false);
+  const showStart =
+    props.hydrated &&
+    !props.sessionId &&
+    !props.loadError &&
+    !ctx &&
+    !newFor &&
+    !startDismissed &&
+    projects.length > 0;
   // A file or diff is open in the viewer and has been maximized: only it and the header remain.
-  const maximized = useDocuments(
-    (s) =>
-      s.maximized && !!props.sessionId && (s.sessions[props.sessionId]?.active ?? null) !== null,
-  );
+  const maximized = useMaximized(props.sessionId);
 
   const showInspector = !compact && !collapsed && !!ctx;
-  const framed = !compact && !short;
-  const split = framed && showInspector && !maximized;
   const navMax = compact ? COMPACT_NAVIGATOR_MAX : PANE_LIMITS.navigator.max;
   const fit = fitPanes(
-    // The right margin and the conversation border sit outside its content width.
-    framed ? width - 10 : width,
+    width,
     Math.min(paneSizes.navigator, navMax),
     showInspector ? paneSizes.inspector : null,
   );
@@ -135,7 +154,12 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
   );
 
   return (
-    <div ref={ref} className="absolute inset-0 flex min-w-0 overflow-hidden">
+    // One canvas: the navigator, the conversation and the inspector are regions of it, set apart
+    // by hairline rules (the splitters), never by cards.
+    <div
+      ref={ref}
+      className="pifi-canvas absolute inset-0 flex min-w-0 overflow-hidden border-l border-[var(--workspace-rule)]"
+    >
       <Navigator
         variant="pane"
         selectedId={props.sessionId}
@@ -143,28 +167,20 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
         onBrowseRepository={(pid) =>
           setNewFor({ projectId: pid, mode: "issue", browseRepository: true })
         }
-        className={cn(
-          "shrink-0",
-          framed && "pifi-canvas my-2 overflow-hidden rounded-xl border border-border shadow-xs",
-          maximized && "hidden",
-        )}
+        className={cn("shrink-0 overflow-hidden", maximized && "hidden")}
         style={{ width: fit.nav }}
       />
       <Splitter
         label="Resize navigator"
-        quiet
         value={fit.nav}
         min={PANE_LIMITS.navigator.min}
         max={navMax}
         onChange={(px) => setPaneSize("navigator", px)}
         onReset={() => setPaneSize("navigator", PANE_LIMITS.navigator.default)}
-        className={cn(!framed && "-ml-1.5", maximized && "hidden")}
+        className={cn(maximized && "hidden")}
       />
       <div
-        className={cn(
-          "relative my-2 mr-2 min-h-0 min-w-0 flex-1 overflow-hidden short:mt-1.5 short:mb-[max(0.375rem,calc(var(--safe-bottom)-0.375rem))]",
-          !split && "pifi-canvas rounded-xl border border-border shadow-xs",
-        )}
+        className="relative min-h-0 min-w-0 flex-1 overflow-hidden short:mb-[max(0px,calc(var(--safe-bottom)-0.375rem))]"
         style={{
           minWidth:
             compact && short
@@ -181,7 +197,6 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
             compact={compact}
             maximized={maximized}
             showInspector={showInspector}
-            split={split}
             inspectorWidth={fit.insp}
             setInspectorWidth={(px) => setPaneSize("inspector", px)}
             setCollapsed={(c) => setPref("inspectorCollapsed", c)}
@@ -189,6 +204,16 @@ export function CodeDesktop({ compact, ...props }: LayoutProps & { compact: bool
             setDrawerOpen={setDrawerOpen}
             focusInteractionId={props.focusInteractionId}
             tabRequest={props.tabRequest}
+          />
+        ) : showStart ? (
+          <NewSessionFlow
+            open
+            pane
+            quiet
+            projectId={null}
+            onClose={() => setStartDismissed(true)}
+            onCreated={onCreated}
+            mobile={false}
           />
         ) : (
           <NoSession missing={!!props.sessionId} error={props.loadError} />
@@ -217,7 +242,6 @@ function SessionPanes({
   compact,
   maximized,
   showInspector,
-  split,
   inspectorWidth,
   setInspectorWidth,
   setCollapsed,
@@ -230,7 +254,6 @@ function SessionPanes({
   compact: boolean;
   maximized: boolean;
   showInspector: boolean;
-  split: boolean;
   inspectorWidth: number | null;
   setInspectorWidth: (px: number) => void;
   setCollapsed: (c: boolean) => void;
@@ -240,15 +263,74 @@ function SessionPanes({
   tabRequest: TabRequest | null;
 }) {
   const actions = useSessionActions(ctx);
-  const [tab, setTab] = useState<InspectorTab>(tabRequest?.tab ?? "changes");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the selected session changes
-  useEffect(() => setTab("changes"), [ctx.session.id]);
+  const sessionId = ctx.session.id;
+  const breakpoint = useBreakpoint();
+  const short = useShortViewport();
+  const [areaRef, areaWidth] = useElementWidth<HTMLDivElement>();
+  const paneSizes = usePrefs((s) => s.paneSizes);
+  const setPaneSize = usePrefs((s) => s.setPaneSize);
+  // The PR is read only while its tab shows; the tab is the workspace's, read before it reconciles.
+  const storedTab = useWorkspaceStore((s) =>
+    inspectorTabOf(s.sessions[sessionId] ?? INITIAL_WORKSPACE),
+  );
   const inspectorVisible = compact ? drawerOpen : showInspector;
-  const github = usePullRequest(ctx, inspectorVisible && tab === "pr");
+  const github = usePullRequest(ctx, inspectorVisible && storedTab === "pr");
+  const { tabs: inspectorTabs } = useInspectorTabs(ctx, github);
+  // The PR tab is listed once its pull request loads; a remembered focus on it waits for that.
+  const available = useMemo(
+    () => [...new Set<InspectorTab>([...inspectorTabs.map((t) => t.id), "pr", "extensions"])],
+    [inspectorTabs],
+  );
+  const workspace = useWorkspace(sessionId, available, tabRequest);
+  const tab = inspectorTabOf(workspace.state);
+  const setTab = useCallback(
+    (t: InspectorTab) => workspace.open({ kind: "inspector", tab: t }),
+    [workspace.open],
+  );
   const [reveal, setReveal] = useState<{ dir: string; nonce: number } | null>(null);
   // The workspace's changes, fetched once for the inspector and the viewer.
-  const docs = useSessionDocuments(ctx.session.id);
+  const docs = useSessionDocuments(sessionId);
   const diff = useWorkspaceDiff(ctx, "all", inspectorVisible || docs.docs.length > 0);
+  const inMain = useDocuments((s) => !!s.inMain[sessionId]);
+  const [focusDocument, setFocusDocument] = useState(false);
+
+  // Where an open document shows: beside the conversation when both fit, else in its place.
+  const placement =
+    docs.active === null
+      ? "primary"
+      : inMain
+        ? maximized
+          ? "focused"
+          : "overlay"
+        : projectWorkspace(
+            { focus: { kind: "document", id: docs.active }, recent: [] },
+            {
+              width: areaWidth,
+              breakpoint,
+              maximized,
+              collapsed: !showInspector,
+              short,
+              hasContext: true,
+            },
+          );
+  const beside = placement === "beside";
+  // The steps of a run, when one is being read: beside the conversation with room, else a drawer.
+  const stepsKey = workspace.state.focus.kind === "steps" ? workspace.state.focus.key : null;
+  const stepsBeside =
+    stepsKey !== null &&
+    projectWorkspace(workspace.state, {
+      width: areaWidth,
+      breakpoint,
+      maximized: false,
+      collapsed: !showInspector,
+      short,
+      hasContext: true,
+    }) === "beside";
+  const [stepsTarget, setStepsTarget] = useState<HTMLElement | null>(null);
+  const closeSteps = useCallback(() => {
+    const st = useWorkspaceStore.getState().sessions[sessionId];
+    if (st?.focus.kind === "steps") workspace.close();
+  }, [sessionId, workspace.close]);
 
   const openInspector = useCallback(
     (t: InspectorTab) => {
@@ -256,20 +338,19 @@ function SessionPanes({
       if (compact) setDrawerOpen(true);
       else setCollapsed(false);
     },
-    [compact, setDrawerOpen, setCollapsed],
+    [compact, setDrawerOpen, setCollapsed, setTab],
   );
   const setMaximized = useDocuments((s) => s.setMaximized);
   useProvideCommands("panes", {
     "inspector.toggle": () => {
       if (maximized) {
-        setMaximized(false);
+        setMaximized(sessionId, false);
         setCollapsed(false);
       } else if (compact) setDrawerOpen(!drawerOpen);
       else setCollapsed(showInspector);
     },
     "inspector.tab": (t) => openInspector(t as InspectorTab),
   });
-  const sessionId = ctx.session.id;
   const wsPath = ctx.workspace?.path ?? null;
   // Touch screens open images full screen, in the route (it survives a turn to landscape).
   const coarse = useCoarsePointer();
@@ -293,10 +374,26 @@ function SessionPanes({
         setReveal({ dir, nonce: Date.now() });
         openInspector("files");
       },
+      showSteps: (key) => workspace.open({ kind: "steps", key }),
+      stepsKey,
+      stepsTarget: stepsKey ? stepsTarget : null,
+      closeSteps,
     };
-  }, [openInspector, sessionId, wsPath, compact, setDrawerOpen, coarse]);
+  }, [
+    openInspector,
+    sessionId,
+    wsPath,
+    compact,
+    setDrawerOpen,
+    coarse,
+    workspace.open,
+    stepsKey,
+    stepsTarget,
+    closeSteps,
+  ]);
 
-  // `?tab=changes` (Board "Review changes", attention links) opens that inspector tab.
+  // `?tab=changes` (Board "Review changes", attention links) shows that tab: the workspace records
+  // it, and here the inspector opens (uncollapsed, or the drawer on compact), once per navigation.
   const tabKey = tabRequest ? `${tabRequest.tab}:${tabRequest.key}` : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: apply once per navigation
   useEffect(() => {
@@ -314,66 +411,120 @@ function SessionPanes({
     else setCollapsed(false);
   };
 
-  // With the inspector closed (collapsed, or the drawer on compact), its tabs stay as icons.
-  const { tabs: inspectorTabs } = useInspectorTabs(ctx, github);
-  const showRail = !maximized && !showInspector;
+  // One viewer per session: it keeps its tabs' state when it moves between the conversation's
+  // place and the region beside it.
+  const host = useDetachedHost("flex min-h-0 min-w-0 flex-1 flex-col");
+  const viewer =
+    docs.docs.length > 0 && host
+      ? createPortal(
+          <WorkspaceBoundary
+            identity={`${sessionId}:viewer`}
+            onClose={() => useDocuments.getState().closeAll(sessionId)}
+          >
+            <DocumentView ctx={ctx} diff={diff} hidden={docs.active === null} />
+          </WorkspaceBoundary>,
+          host,
+        )
+      : null;
+  const wide = beside || stepsBeside;
+  const secondaryShown = wide || (showInspector && inspectorWidth !== null);
+  const secondaryWidth = wide
+    ? besideWidth(
+        areaWidth,
+        paneSizes.document ?? PANE_LIMITS.document.default,
+        PANE_LIMITS.document.min,
+        PANE_LIMITS.document.max,
+      )
+    : inspectorWidth;
+  const showRail = !maximized && !showInspector && !wide;
+  const inspector = (
+    <WorkspaceBoundary identity={`${sessionId}:inspector:${tab}`} onClose={() => setTab("changes")}>
+      <Inspector
+        ctx={ctx}
+        github={github}
+        visible={inspectorVisible}
+        actions={actions}
+        tab={tab}
+        onTab={setTab}
+        diff={diff}
+        reveal={reveal}
+        onCollapse={beside ? undefined : () => setCollapsed(true)}
+        className="h-full"
+      />
+    </WorkspaceBoundary>
+  );
 
   return (
     <CodeContext.Provider value={codeCtx}>
-      <div className="absolute inset-0 flex min-w-0">
-        <div
-          className={cn(
-            "min-h-0 min-w-0 flex-1",
-            split && "pifi-canvas overflow-hidden rounded-xl border border-border shadow-xs",
-          )}
-        >
+      {viewer}
+      <div ref={areaRef} className="absolute inset-0 flex min-w-0">
+        <div className="min-h-0 min-w-0 flex-1">
           <Conversation
             ctx={ctx}
             actions={actions}
             focusInteractionId={focusInteractionId}
             diff={diff}
+            placement={beside ? "beside" : "embedded"}
+            documentSlot={<HostSlot host={beside ? null : host} hidden={docs.active === null} />}
           />
         </div>
-        {showInspector && inspectorWidth !== null && (
+        {secondaryShown && secondaryWidth !== null && (
           <>
             <Splitter
-              label="Resize inspector"
+              label={wide ? "Resize document" : "Resize inspector"}
               pane="after"
-              quiet={split}
-              value={inspectorWidth}
-              min={PANE_LIMITS.inspector.min}
-              max={PANE_LIMITS.inspector.max}
-              onChange={setInspectorWidth}
-              onReset={() => setInspectorWidth(PANE_LIMITS.inspector.default)}
-              className={cn(!split && "-mr-1.5", maximized && "hidden")}
+              value={secondaryWidth}
+              min={wide ? PANE_LIMITS.document.min : PANE_LIMITS.inspector.min}
+              max={wide ? PANE_LIMITS.document.max : PANE_LIMITS.inspector.max}
+              onChange={(px) => (wide ? setPaneSize("document", px) : setInspectorWidth(px))}
+              onReset={() =>
+                wide
+                  ? setPaneSize("document", PANE_LIMITS.document.default)
+                  : setInspectorWidth(PANE_LIMITS.inspector.default)
+              }
+              className={cn(maximized && "hidden")}
             />
-            <div
-              className={cn(
-                "min-h-0 shrink-0 border-border",
-                split ? "pifi-canvas overflow-hidden rounded-xl border shadow-xs" : "border-l",
-                maximized && "hidden",
-              )}
-              style={{ width: inspectorWidth }}
-            >
-              <Inspector
-                ctx={ctx}
-                github={github}
-                visible={inspectorVisible}
-                actions={actions}
-                tab={tab}
-                onTab={setTab}
-                diff={diff}
-                reveal={reveal}
-                onCollapse={() => setCollapsed(true)}
-                className="h-full"
-              />
-            </div>
+            <WorkspaceArea
+              className={cn("shrink-0 overflow-hidden", maximized && "hidden")}
+              style={{ width: secondaryWidth }}
+              focusTop={focusDocument || !showInspector}
+              top={
+                stepsBeside ? (
+                  <div
+                    ref={setStepsTarget}
+                    data-testid="steps-target"
+                    className="flex min-h-0 min-w-0 flex-1 flex-col"
+                  />
+                ) : beside ? (
+                  <>
+                    <DocumentTabs
+                      ctx={ctx}
+                      chat="chat"
+                      placement="beside"
+                      focusDocument={focusDocument || !showInspector}
+                      onFocusDocument={showInspector ? setFocusDocument : undefined}
+                    />
+                    <HostSlot host={host} />
+                  </>
+                ) : null
+              }
+              bottom={inspector}
+            />
           </>
         )}
         {showRail && (
           <InspectorRail tabs={inspectorTabs} onOpen={openInspector} onExpand={expandInspector} />
         )}
       </div>
+      {stepsKey !== null && !stepsBeside && (
+        <Drawer open onClose={closeSteps} title="Steps" width={480} flush>
+          <div
+            ref={setStepsTarget}
+            data-testid="steps-target"
+            className="flex h-full min-h-0 min-w-0 flex-col"
+          />
+        </Drawer>
+      )}
       {compact && (
         <Drawer
           open={drawerOpen}

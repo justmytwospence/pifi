@@ -23,6 +23,25 @@ import type { PullRequestState } from "./usePullRequest";
 /** The tabs the inspector can show. */
 export type InspectorTabId = InspectorTab;
 
+/** Every built-in tab, in the order the inspector lists them (`extensions` is Details, opened). */
+export const BUILTIN_INSPECTOR_TABS = [
+  "changes",
+  "history",
+  "files",
+  "task",
+  "extensions",
+  "pr",
+  "mcp",
+  "sessions",
+] as const;
+
+/** Whether `value` names a built-in tab (an address's `?tab=`, a stored focus). */
+export function isBuiltinInspectorTab(
+  value: string,
+): value is Exclude<InspectorTab, `adapter:${string}`> {
+  return (BUILTIN_INSPECTOR_TABS as readonly string[]).includes(value);
+}
+
 export interface InspectorTabInfo {
   id: InspectorTabId;
   label: string;

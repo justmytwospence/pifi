@@ -18,6 +18,7 @@
       "!.worktrees",
       "!.pi",
       "!raycast",
+      "!modules/roam",
       "!ios",
       "!docs/schema"
     ]

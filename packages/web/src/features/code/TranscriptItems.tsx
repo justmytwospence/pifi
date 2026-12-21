@@ -87,12 +87,18 @@ export function WorkRow({
   summary,
   live,
   startAt,
+  onInspect,
+  inspecting = false,
   ...rest
 }: Omit<TimelineRowProps, "entry"> & {
   entries: TimelineEntry[];
   summary: WorkSummary;
   live: boolean;
   startAt: string | null;
+  /** Opens the run's steps in the workspace's reader; the button shows only with one. */
+  onInspect?: () => void;
+  /** The reader shows these steps: the row stays closed, so no control is drawn twice. */
+  inspecting?: boolean;
 }) {
   const now = useNow(live);
   const started = startAt ? Date.parse(startAt) : Number.NaN;
@@ -102,15 +108,52 @@ export function WorkRow({
         true,
       )
     : formatWorkSummary(summary);
+  const [open, setOpen] = useState(false);
+  const inspect = onInspect && (
+    <button
+      type="button"
+      data-testid="inspect-steps"
+      aria-pressed={inspecting}
+      onClick={(e) => {
+        // Inside the row's summary: opening the reader does not fold the row open as well.
+        e.preventDefault();
+        onInspect();
+      }}
+      className="tap shrink-0 rounded px-1.5 text-xs text-muted hover:bg-surface-2 hover:text-text aria-pressed:text-accent-ink"
+    >
+      {inspecting ? "Showing steps" : "Inspect steps"}
+    </button>
+  );
+  if (inspecting) {
+    return (
+      <div
+        data-testid="work-row"
+        data-live={live ? "" : undefined}
+        className="flex min-w-0 items-center gap-1.5 px-1 text-sm text-muted"
+      >
+        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-subtle" />
+        {live && <Spinner className="size-3.5" />}
+        <span className="min-w-0 flex-1 tabular-nums">{text}</span>
+        {inspect}
+      </div>
+    );
+  }
   return (
-    <details data-testid="work-row" data-live={live ? "" : undefined} className="group min-w-0">
+    <details
+      data-testid="work-row"
+      data-live={live ? "" : undefined}
+      className="group min-w-0"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary className="tap pifi-activity-target flex cursor-pointer list-none items-center gap-1.5 px-1 text-sm text-muted">
         <ChevronRight
           aria-hidden
           className="size-3.5 shrink-0 text-subtle transition-transform group-open:rotate-90"
         />
         {live && <Spinner className="size-3.5" />}
-        <span className="min-w-0 tabular-nums">{text}</span>
+        <span className="min-w-0 flex-1 tabular-nums">{text}</span>
+        {inspect}
       </summary>
       <div className="mt-1.5 ml-2.5 flex min-w-0 flex-col border-l border-border pl-2">
         {entries.map((e, i) => {

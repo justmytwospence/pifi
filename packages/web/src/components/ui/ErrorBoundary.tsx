@@ -5,6 +5,8 @@ interface Props {
   children: ReactNode;
   /** Custom fallback; defaults to FatalError with a diagnostics link. */
   fallback?: (error: unknown, reset: () => void) => ReactNode;
+  /** Log only that the view crashed: neither the error (it may quote content) nor its stack. */
+  redact?: boolean;
 }
 
 interface State {
@@ -20,7 +22,8 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.error("View crashed", error, info.componentStack);
+    if (this.props.redact) console.error("View crashed");
+    else console.error("View crashed", error, info.componentStack);
   }
 
   reset = () => this.setState({ error: null });

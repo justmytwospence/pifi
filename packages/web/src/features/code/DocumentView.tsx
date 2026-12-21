@@ -1,5 +1,14 @@
 import type { MediaRef } from "@pifi/protocol";
-import { FileDiff, Maximize2, MessageSquare, Minimize2, SquareTerminal, X } from "lucide-react";
+import {
+  Columns2,
+  FileDiff,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  PanelBottomClose,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { IconButton } from "../../components/ui/IconButton";
 import { ImageViewer } from "../../components/ui/ImageViewer";
@@ -13,7 +22,7 @@ import { horizontalNavigationDelta } from "../palette/shortcuts";
 import type { WorkspaceDiff } from "./Changes";
 import { scopeLabel } from "./commits";
 import { DiffDocument } from "./DiffDocument";
-import { docLabels, scopeHint, useDocuments, useSessionDocuments } from "./documents";
+import { docLabels, scopeHint, useDocuments, useMaximized, useSessionDocuments } from "./documents";
 import { FileDocument } from "./FileDocument";
 import { iconFor } from "./fileMeta";
 import type { SessionContext } from "./hooks";
@@ -26,11 +35,31 @@ function editable(target: EventTarget | null): boolean {
   );
 }
 
-/** The strip over the center pane: the chat (or terminal) and the files and diffs open beside it. */
-export function DocumentTabs({ ctx, chat }: { ctx: SessionContext; chat: "chat" | "terminal" }) {
+/**
+ * The strip over the open files and diffs. Embedded (in the conversation's place) it leads with
+ * the chat (or terminal) tab; beside the conversation, that tab returns to the chat, which is in
+ * view already, and the strip offers Focus document and Document in main pane.
+ */
+export function DocumentTabs({
+  ctx,
+  chat,
+  placement = "embedded",
+  focusDocument,
+  onFocusDocument,
+}: {
+  ctx: SessionContext;
+  chat: "chat" | "terminal";
+  placement?: "embedded" | "beside";
+  /** The inspector under the document is hidden (beside only). */
+  focusDocument?: boolean;
+  onFocusDocument?: (v: boolean) => void;
+}) {
   const sessionId = ctx.session.id;
+  const beside = placement === "beside";
   const { docs, active } = useSessionDocuments(sessionId);
-  const maximized = useDocuments((s) => s.maximized);
+  const maximized = useMaximized(sessionId);
+  const inMain = useDocuments((s) => !!s.inMain[sessionId]);
+  const setInMain = useDocuments((s) => s.setInMain);
   const activate = useDocuments((s) => s.activate);
   const close = useDocuments((s) => s.close);
   const pin = useDocuments((s) => s.pin);
@@ -98,7 +127,14 @@ export function DocumentTabs({ ctx, chat }: { ctx: SessionContext; chat: "chat" 
             aria-selected={active === null}
             aria-label={chatName}
             tabIndex={active === null ? 0 : -1}
-            onClick={() => activate(sessionId, null)}
+            onClick={() => {
+              activate(sessionId, null);
+              // Beside, the chat is in view already: the tab hands it the focus.
+              if (beside)
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>('[data-testid="composer"] textarea')?.focus(),
+                );
+            }}
             className="flex h-full items-center gap-1.5 px-3 text-sm"
           >
             <ChatIcon aria-hidden className="size-4" />
@@ -180,6 +216,26 @@ export function DocumentTabs({ ctx, chat }: { ctx: SessionContext; chat: "chat" 
           );
         })}
       </div>
+      {active !== null && beside && onFocusDocument && (
+        <IconButton
+          size="sm"
+          label="Focus document"
+          aria-pressed={!!focusDocument}
+          className="ml-1 self-center"
+          icon={<PanelBottomClose className="size-4" />}
+          onClick={() => onFocusDocument(!focusDocument)}
+        />
+      )}
+      {active !== null && (beside || inMain) && (
+        <IconButton
+          size="sm"
+          label={beside ? "Document in main pane" : "Show beside the chat"}
+          aria-pressed={inMain}
+          className="ml-1 self-center"
+          icon={<Columns2 className="size-4" />}
+          onClick={() => setInMain(sessionId, !inMain)}
+        />
+      )}
       {active !== null && (
         <IconButton
           size="sm"
@@ -187,7 +243,7 @@ export function DocumentTabs({ ctx, chat }: { ctx: SessionContext; chat: "chat" 
           aria-pressed={maximized}
           className="mx-1 self-center"
           icon={maximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-          onClick={() => setMaximized(!maximized)}
+          onClick={() => setMaximized(sessionId, !maximized)}
         />
       )}
     </div>

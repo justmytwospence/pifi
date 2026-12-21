@@ -46,6 +46,10 @@ What each surface gets:
 | Theme | `theme-color` | The same | The app's bars follow the page's theme |
 | Push notifications, passkeys | Yes | Yes | No ([what is not there](#what-is-not-there)) |
 
+## The workspace across surfaces
+
+Every surface presents the same workspace ([the contract](spec.md#the-workspace-contract)): one canvas set apart from the rail by a hairline on wide layouts, a conversation whose reading column follows its own width (a container query on `.pifi-conversation`, never the window's), and one secondary region for what you inspect. Wide places it beside the conversation when both fit; compact and phone show one at a time; the iOS app keeps its native stacks and shows the same pages under its bars. The layout decision is `projectWorkspace` (`features/code/workspace.ts`), a pure function of measured width, breakpoint, short viewport and maximize, so geometry never changes a stored preference.
+
 ## Shared primitives
 
 Components in `packages/web/src/components/ui` adapt to the width themselves, so a feature uses one primitive and does not write a phone and a desktop version.

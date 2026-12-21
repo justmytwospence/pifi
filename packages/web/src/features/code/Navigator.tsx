@@ -893,7 +893,8 @@ function SessionGroup({
       aria-labelledby={headingId}
       className={cn(
         "min-w-0",
-        projectCard && "rounded-lg bg-surface-2/45 ring-1 ring-border ring-inset",
+        // A project is a section of the list set off by a rule, not a card inside a card.
+        projectCard && "border-t border-[var(--workspace-rule)] first:border-t-0",
       )}
     >
       <div
@@ -1285,7 +1286,7 @@ function SessionRow({
         className={cn(
           // A phone centres a one-line row in its card; the wide list keeps it at the top.
           "flex min-h-[52px] min-w-0 items-start rounded-lg px-2 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1 phone:items-center",
-          selected && rowProps.framed && "bg-accent-tint ring-1 ring-accent/35 ring-inset",
+          selected && rowProps.framed && "bg-[var(--workspace-selection)] text-text",
           selected && !rowProps.framed && "bg-surface shadow-xs ring-1 ring-border",
           !selected && "hover:bg-surface-2/70",
           swipeable && cn(LONG_PRESS_CLASS, "pifi-press-row"),

@@ -158,21 +158,44 @@ describe("labels", () => {
 });
 
 describe("useDocuments", () => {
-  beforeEach(() => useDocuments.setState({ sessions: {}, maximized: false }));
+  beforeEach(() => useDocuments.getState().clear());
   it("leaves the maximized view when the chat comes back", () => {
     const st = useDocuments.getState();
     st.open("s1", file("a.ts"), true);
-    st.setMaximized(true);
-    expect(useDocuments.getState().maximized).toBe(true);
+    st.setMaximized("s1", true);
+    expect(useDocuments.getState().maximizedSessionId).toBe("s1");
     useDocuments.getState().activate("s1", null);
-    expect(useDocuments.getState().maximized).toBe(false);
+    expect(useDocuments.getState().maximizedSessionId).toBe(null);
+  });
+  it("maximizes one session only, so another branch keeps its list", () => {
+    const st = useDocuments.getState();
+    st.open("s1", file("a.ts"), true);
+    st.open("s2", file("b.ts"), true);
+    st.setMaximized("s1", true);
+    // Showing the chat in another session leaves this one maximized.
+    useDocuments.getState().activate("s2", null);
+    expect(useDocuments.getState().maximizedSessionId).toBe("s1");
+    useDocuments.getState().setMaximized("s2", false);
+    expect(useDocuments.getState().maximizedSessionId).toBe("s1");
+  });
+  it("forgets everything on clear (sign-out)", () => {
+    const st = useDocuments.getState();
+    st.open("s1", file("a.ts"), true);
+    st.setInMain("s1", true);
+    st.setMaximized("s1", true);
+    useDocuments.getState().clear();
+    expect(useDocuments.getState()).toMatchObject({
+      sessions: {},
+      maximizedSessionId: null,
+      inMain: {},
+    });
   });
   it("leaves it when the last tab closes", () => {
     const st = useDocuments.getState();
     st.open("s1", file("a.ts"), true);
-    st.setMaximized(true);
+    st.setMaximized("s1", true);
     useDocuments.getState().close("s1", "file:a.ts");
-    expect(useDocuments.getState().maximized).toBe(false);
+    expect(useDocuments.getState().maximizedSessionId).toBe(null);
     expect(useDocuments.getState().sessions.s1).toEqual({ docs: [], active: null });
   });
   it("keeps sessions apart", () => {

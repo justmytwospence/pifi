@@ -2,6 +2,8 @@
 
 A session is one persistent Pi conversation in a workspace, on a host. This page is about the session screen in the web app and on a phone: the conversation and its prompt box on the left, and the inspector, a set of tabs about the branch the session works on, on the right. [The model](model.md) explains how sessions, branches and scopes relate.
 
+On a wide screen the session is one workspace: the conversation stays readable while what you inspect (a file, a diff, the steps of a run, an inspector tab) opens in the region beside it, and closing it returns you where you were. On a compact window or a phone one of them shows at a time, and Back returns to the conversation. The [specification](spec.md#the-workspace-contract) lists what each width keeps.
+
 ## The conversation
 
 The transcript shows what Pi said and did: messages, the tools it ran (a command, a file it wrote with its diff), questions it asked and your answers. Long runs fold into one line ("Worked for 2 s, edited 1 file, ran 1 command") that opens to the steps.

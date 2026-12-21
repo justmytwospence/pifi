@@ -33,7 +33,7 @@ import { CodeContext, type CodeViewContext, type InspectorTab } from "./context"
 import { MobileDetails } from "./Details";
 import { DocumentTabs, DocumentView } from "./DocumentView";
 import { useRequestDock } from "./dockState";
-import { useDocuments, useSessionDocuments } from "./documents";
+import { useDocuments, useMaximized, useSessionDocuments } from "./documents";
 import { type SessionContext, useElementHeight } from "./hooks";
 import { useImageRoute } from "./imageRoute";
 import { MobileFamilyPills } from "./MobileFamilyPills";
@@ -129,6 +129,8 @@ export function Conversation({
   focusInteractionId,
   diff,
   header,
+  placement = "embedded",
+  documentSlot,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
@@ -137,15 +139,24 @@ export function Conversation({
   diff: WorkspaceDiff;
   /** Replaces the session header (the Ask PiFi page has its own). */
   header?: ReactNode;
+  /**
+   * Where open documents show. `embedded` (Ask, compact, too narrow): in the conversation's
+   * place, behind a Chat tab. `beside`: in the workspace's region next to it, so the chat stays.
+   */
+  placement?: "embedded" | "beside";
+  /** The session's one viewer, owned by the workspace; without it the conversation draws its own. */
+  documentSlot?: ReactNode;
 }) {
   const d = useComposerDraft(ctx.session.id);
   const [expandedOutput, outputItem, beforeOutputToggle] = useOutputMenu();
   const docs = useSessionDocuments(ctx.session.id);
-  const viewing = docs.active !== null;
+  const beside = placement === "beside";
+  // A document beside the chat leaves it in view; in its place, the chat waits behind a tab.
+  const viewing = docs.active !== null && !beside;
   const closeDoc = useDocuments((s) => s.close);
   const closeAllDocs = useDocuments((s) => s.closeAll);
   const activateDoc = useDocuments((s) => s.activate);
-  const maximized = useDocuments((s) => s.maximized);
+  const maximized = useMaximized(ctx.session.id);
   const setMaximized = useDocuments((s) => s.setMaximized);
   const dock = useRequestDock(ctx.session.id, focusInteractionId);
   const full = dock.size === "full";
@@ -189,7 +200,7 @@ export function Conversation({
     return () => window.removeEventListener(CLOSE_DOCUMENT_EVENT, onClose);
   }, [activeDoc, sessionId, closeDoc]);
   useContributePalette("session", [
-    ...(viewing
+    ...(docs.active !== null
       ? [
           {
             id: "session:back-to-chat",
@@ -208,7 +219,7 @@ export function Conversation({
             id: "session:maximize-viewer",
             title: maximized ? "Restore panes" : "Maximize viewer",
             group: "Actions" as const,
-            run: () => setMaximized(!maximized),
+            run: () => setMaximized(sessionId, !maximized),
           },
         ]
       : []),
@@ -254,7 +265,7 @@ export function Conversation({
     <section
       data-testid="conversation"
       aria-label="Conversation"
-      className="flex h-full min-h-0 min-w-0 flex-col bg-bg"
+      className="pifi-conversation flex h-full min-h-0 min-w-0 flex-col bg-bg"
     >
       <div className={short && keyboard ? "hidden" : "contents"}>
         {header ?? (
@@ -267,7 +278,7 @@ export function Conversation({
           />
         )}
       </div>
-      {docs.docs.length > 0 && <DocumentTabs ctx={ctx} chat={surface} />}
+      {docs.docs.length > 0 && !beside && <DocumentTabs ctx={ctx} chat={surface} />}
       {surface === "terminal" ? (
         !viewing && <TerminalView session={ctx.session} />
       ) : (
@@ -318,7 +329,10 @@ export function Conversation({
           </div>
         </div>
       )}
-      {docs.docs.length > 0 && <DocumentView ctx={ctx} diff={diff} hidden={!viewing} />}
+      {beside
+        ? null
+        : (documentSlot ??
+          (docs.docs.length > 0 && <DocumentView ctx={ctx} diff={diff} hidden={!viewing} />))}
       {actions.dialogs}
       <TreeDialog
         session={ctx.session}

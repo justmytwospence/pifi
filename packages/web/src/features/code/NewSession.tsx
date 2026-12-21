@@ -316,6 +316,7 @@ export function NewSessionFlow({
   browseRepository,
   pane,
   page,
+  quiet,
 }: {
   open: boolean;
   onClose: () => void;
@@ -329,6 +330,8 @@ export function NewSessionFlow({
   pane?: boolean;
   /** The native app: a screen of its own, under the app's bars. */
   page?: boolean;
+  /** Shown without being asked for (the wide start screen): it takes no focus on its own. */
+  quiet?: boolean;
 }) {
   const id = useId();
   const [selectedScope] = useSelectedScope();
@@ -625,7 +628,7 @@ export function NewSessionFlow({
         </label>
         <TextArea
           id={`${id}-prompt`}
-          autoFocus
+          autoFocus={!quiet}
           minRows={mobile ? 6 : 5}
           maxHeight="40vh"
           value={f.prompt}
@@ -1201,8 +1204,8 @@ export function NewSessionFlow({
     // with the list still beside it, instead of a window over the work.
     return (
       <section
-        role="dialog"
-        aria-modal="false"
+        // Shown unasked (the start screen), it is the page's content, not a dialog over it.
+        {...(quiet ? { role: "region" } : { role: "dialog", "aria-modal": false })}
         aria-label="New session"
         className="pifi-fade-in absolute inset-0 z-10 flex min-w-0 flex-col bg-bg"
         onKeyDown={(e) => {

@@ -10,19 +10,9 @@ import { CodeDesktop, CodeMobile } from "./CodeLayouts";
 import type { InspectorTab } from "./context";
 import { useSessionLookup } from "./hooks";
 import { useImageRoute } from "./imageRoute";
+import { isBuiltinInspectorTab } from "./inspectorTabs";
 import { ImageLightbox } from "./TranscriptImages";
 import { useAdapterCommands } from "./useAdapterCommands";
-
-const INSPECTOR_TABS: readonly string[] = [
-  "changes",
-  "history",
-  "files",
-  "task",
-  "extensions",
-  "pr",
-  "mcp",
-  "sessions",
-];
 
 /**
  * Code view: `/code` and `/code/:sessionId` (`?interaction=<id>` scrolls to and
@@ -36,8 +26,8 @@ export default function CodeView() {
   const [params] = useSearchParams();
   const focusInteractionId = params.get("interaction");
   const tabParam = params.get("tab");
-  const requestedTab =
-    tabParam && INSPECTOR_TABS.includes(tabParam) ? (tabParam as InspectorTab) : null;
+  const requestedTab: InspectorTab | null =
+    tabParam && isBuiltinInspectorTab(tabParam) ? tabParam : null;
   // Each navigation (e.g. "Review changes" again) re-applies the requested tab.
   const { key: requestKey, state } = useLocation();
   const bp = useBreakpoint();

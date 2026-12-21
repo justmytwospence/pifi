@@ -385,17 +385,31 @@ Interactions can be addressed with a session-route query parameter. Deep links s
 
 ## 11. Desktop coding view
 
+### The workspace contract
+
+Every surface serves the same five intents. The layout differs by width; the invariants do not.
+
+| Intent | Wide | Compact, phone and native | Invariant |
+|---|---|---|---|
+| Find or start work | Global destinations, work list and primary view read as one frame. New and search remain available at the list; with no session to show, the start screen fills the conversation's place. | Sessions list first on phones; compact keeps its list; the New flow and palette. | Filters, custom ordering, launch modes, project, host, profile and policy checks and keyboard paths stay. Selecting never creates a session. |
+| Follow work | The conversation gets the remaining space. Host, branch, control and blocking state are always discoverable; low-frequency actions stay local. | One content surface, no extra global bars. | The same conversation, draft, selection, read semantics and real terminal. |
+| Inspect a result | File, diff, run detail and inspector share one secondary region beside the conversation, which stays readable. Maximize still fills the space. | One secondary view at a time; Back returns to its origin. Phone review and image tools stay. | No duplicate readers that act, no second transcript, no pending request hidden. |
+| Deal with an interruption | Attention keeps its list and reader. A session action opens its exact question and returns. | A full-height reader or sheet in the stack. | Resolve once, select the next pending item, never change scope or send a draft by navigating. |
+| Manage the system | Board, Tasks, Queue, Automations, Time, Ask and Settings keep a page of their own. | Tab customization, More and native pushes. | No action becomes keyboard-only; every earlier deep link still works. |
+
+Ownership: the coordinator owns sessions, tasks and attention; the web app owns only where things are shown (which view is focused, which document is open), per session and in memory, never in history entries or storage beyond the existing per-device preferences.
+
 ### Layout
 
-Three main panes after the global rail:
+One canvas after the global rail: regions set apart by hairline rules (the splitters), not cards.
 
 1. Navigator: 264 pixels default, resizable 220–360.
-2. Conversation: flexible, minimum 420.
-3. Inspector: 380 default, resizable 320–600; collapsible.
+2. Conversation: flexible, minimum 420. Its transcript, request dock and composer share one reading column (52rem with its gutters; the gutters widen from 12 to 32 px once the conversation is wider than 42rem).
+3. Secondary region: the inspector, 380 default, resizable 320–600; collapsible.
 
 At compact widths, inspector overlays or replaces conversation temporarily; do not compress all three panes into unusable columns.
 
-A file or diff opened from the inspector, the commit view or a transcript link takes the conversation's place in the center pane, as a tab beside a Chat (or Terminal) tab (see [Viewer](#viewer)). Maximize hides the navigator and inspector.
+A file or diff opened from the inspector, the commit view or a transcript link opens beside the conversation when there is room for both (the secondary region widens to the document pane, 360–1200, default 640, and the inspector it came from stays below it until Focus document hides it). Without room (compact, a phone on its side), it takes the conversation's place as a tab beside a Chat (or Terminal) tab (see [Viewer](#viewer)). Document in main pane, in the viewer's tab strip, keeps that older placement on wide screens too. Maximize hides the navigator and inspector, for the session that asked only.
 
 ### Navigator
 

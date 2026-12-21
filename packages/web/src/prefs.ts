@@ -12,6 +12,8 @@ export const PANE_LIMITS = {
   navigator: { min: 220, max: 360, default: 264 },
   inspector: { min: 320, max: 600, default: 380 },
   boardColumn: { min: 288, max: 360, default: 320 },
+  /** A document beside the conversation (the workspace's secondary region). */
+  document: { min: 360, max: 1200, default: 640 },
 } as const;
 
 export type PaneName = keyof typeof PANE_LIMITS;
@@ -115,6 +117,7 @@ export const usePrefs = create<PrefsStore>()(
         navigator: PANE_LIMITS.navigator.default,
         inspector: PANE_LIMITS.inspector.default,
         boardColumn: PANE_LIMITS.boardColumn.default,
+        document: PANE_LIMITS.document.default,
       },
       inspectorCollapsed: false,
       railExpanded: false,

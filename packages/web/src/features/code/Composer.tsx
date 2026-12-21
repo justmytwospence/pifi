@@ -941,19 +941,14 @@ export function Composer({
       className={cn(
         // The conversation fades out under the top edge; everything on the composer stays on a
         // solid ground, so neither it nor the text behind is hard to read.
-        "shrink-0 px-3 pt-4 md:px-6 short:pt-2",
+        "shrink-0 px-[var(--reading-gutter)] pt-4 phone:px-3 short:pt-2",
         full ? "bg-bg" : "[background:linear-gradient(to_bottom,transparent,var(--pifi-bg)_14px)]",
         mobile ? "safe-pb-2" : "pb-2.5 short:pb-1.5",
         full && "flex min-h-0 flex-1 flex-col",
         className,
       )}
     >
-      <div
-        className={cn(
-          "mx-auto flex w-full min-w-0 flex-col gap-2",
-          full ? "min-h-0 max-w-none flex-1" : "max-w-[80ch]",
-        )}
-      >
+      <div className={cn("pifi-reading flex flex-col gap-2", full && "min-h-0 max-w-none flex-1")}>
         {dock?.({ collapsed: mobile && focused })}
 
         {compact && (

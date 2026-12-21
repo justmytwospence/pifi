@@ -124,8 +124,13 @@ export function scopeHint(scope: DiffScope): string | null {
 
 interface DocumentsStore {
   sessions: Record<string, SessionDocs>;
-  /** The viewer fills the window: navigator and inspector are hidden. */
-  maximized: boolean;
+  /** The session whose viewer fills the window (navigator and inspector hidden), if any. */
+  maximizedSessionId: string | null;
+  /**
+   * Sessions whose documents take the conversation's place even where there is room beside it
+   * ("Document in main pane"). In memory, for this page.
+   */
+  inMain: Record<string, true>;
   open(sessionId: string, ref: DocRef, pin?: boolean): void;
   close(sessionId: string, id: string): void;
   closeOthers(sessionId: string, id: string): void;
@@ -133,11 +138,14 @@ interface DocumentsStore {
   replace(sessionId: string, id: string, ref: DocRef): void;
   pin(sessionId: string, id: string): void;
   activate(sessionId: string, id: string | null): void;
-  setMaximized(v: boolean): void;
+  setMaximized(sessionId: string, v: boolean): void;
+  setInMain(sessionId: string, v: boolean): void;
+  /** Forget every session's tabs (sign-out). */
+  clear(): void;
 }
 
 export const useDocuments = create<DocumentsStore>()((set) => {
-  /** Apply `f` to one session's tabs; showing the chat again ends the maximized view. */
+  /** Apply `f` to one session's tabs; showing the chat again ends that session's maximized view. */
   const update = (sessionId: string, f: (s: SessionDocs) => SessionDocs) =>
     set((st) => {
       const prev = st.sessions[sessionId] ?? NO_DOCS;
@@ -145,12 +153,16 @@ export const useDocuments = create<DocumentsStore>()((set) => {
       if (next === prev) return st;
       return {
         sessions: { ...st.sessions, [sessionId]: next },
-        maximized: next.active === null ? false : st.maximized,
+        maximizedSessionId:
+          next.active === null && st.maximizedSessionId === sessionId
+            ? null
+            : st.maximizedSessionId,
       };
     });
   return {
     sessions: {},
-    maximized: false,
+    maximizedSessionId: null,
+    inMain: {},
     open: (sessionId, ref, pin = false) => update(sessionId, (s) => openDoc(s, ref, pin)),
     close: (sessionId, id) => update(sessionId, (s) => closeDoc(s, id)),
     closeOthers: (sessionId, id) => update(sessionId, (s) => closeOtherDocs(s, id)),
@@ -158,9 +170,32 @@ export const useDocuments = create<DocumentsStore>()((set) => {
     replace: (sessionId, id, ref) => update(sessionId, (s) => replaceDoc(s, id, ref)),
     pin: (sessionId, id) => update(sessionId, (s) => pinDoc(s, id)),
     activate: (sessionId, id) => update(sessionId, (s) => activateDoc(s, id)),
-    setMaximized: (maximized) => set({ maximized }),
+    setMaximized: (sessionId, v) =>
+      set((st) => ({
+        maximizedSessionId: v
+          ? sessionId
+          : st.maximizedSessionId === sessionId
+            ? null
+            : st.maximizedSessionId,
+      })),
+    setInMain: (sessionId, v) =>
+      set((st) => {
+        const { [sessionId]: _was, ...rest } = st.inMain;
+        return { inMain: v ? { ...rest, [sessionId]: true } : rest };
+      }),
+    clear: () => set({ sessions: {}, maximizedSessionId: null, inMain: {} }),
   };
 });
+
+/** Whether this session's viewer is maximized: only while one of its documents is shown. */
+export function useMaximized(sessionId: string | null): boolean {
+  return useDocuments(
+    (s) =>
+      !!sessionId &&
+      s.maximizedSessionId === sessionId &&
+      (s.sessions[sessionId]?.active ?? null) !== null,
+  );
+}
 
 export function useSessionDocuments(sessionId: string): SessionDocs {
   return useDocuments((s) => s.sessions[sessionId] ?? NO_DOCS);

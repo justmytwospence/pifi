@@ -28,6 +28,14 @@ export interface CodeViewContext {
   revealInFiles?: (dir: string) => void;
   /** Show an inspector tab (opening the drawer on compact). */
   openInspector?: (tab: InspectorTab) => void;
+  /** Show the steps of a run (a folded turn, by its key) in the workspace's reader. */
+  showSteps?: (key: string) => void;
+  /** The run whose steps the reader shows, if any. */
+  stepsKey?: string | null;
+  /** Where the steps reader draws (the workspace's secondary region), when it is open. */
+  stepsTarget?: HTMLElement | null;
+  /** Close the steps reader. */
+  closeSteps?: () => void;
 }
 
 export const CodeContext = createContext<CodeViewContext>({ mobile: false });

@@ -26,6 +26,12 @@
   --pifi-prose-size: 0.9375rem;
   --pifi-prose-leading: 1.55;
   --pifi-prose-gap: 0.75em;
+
+  /* The workspace (docs/spec.md, "Layout"): one canvas, hairline rules between regions, and one
+     reading column whose edges the transcript, the request dock and the composer share. The
+     gutter widens inside a conversation wider than 42rem (.pifi-conversation below). */
+  --reading-width: 52rem;
+  --reading-gutter: 12px;
 }
 
 :root,
@@ -152,6 +158,30 @@ html[data-density="comfortable"] {
 .pifi-canvas {
   --pifi-bg: var(--pifi-surface);
   background-color: var(--pifi-surface);
+}
+
+/* Workspace colours, derived so every theme has them: the rule between regions and the selected
+   row (a tint, never a frame). */
+[data-scheme] {
+  --workspace-rule: var(--pifi-border);
+  --workspace-selection: color-mix(in srgb, var(--pifi-accent) 9%, var(--pifi-surface));
+}
+
+/* A conversation sizes its reading column by its own width, not the window's. */
+.pifi-conversation {
+  container: conversation / inline-size;
+}
+@container conversation (min-width: 42rem) {
+  .pifi-conversation > * {
+    --reading-gutter: 32px;
+  }
+}
+/* The reading column: the transcript's rows and the composer stand on the same two edges. */
+.pifi-reading {
+  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: calc(var(--reading-width) - 2 * var(--reading-gutter));
 }
 
 @theme inline {

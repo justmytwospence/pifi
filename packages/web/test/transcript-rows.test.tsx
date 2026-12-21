@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TimelineEntry } from "../src/features/code/model";
 import { summarizeWork } from "../src/features/code/model";
+import { StepsView } from "../src/features/code/StepsView";
 import {
   ExpandedOutputContext,
   TimelineRow,
@@ -368,5 +369,80 @@ describe("transcript rows", () => {
     expect(html).toContain('data-testid="tool-peek"');
     expect(html).toContain("b\nc");
     expect(html).not.toContain(">a\n");
+  });
+});
+
+describe("the steps reader", () => {
+  const entries = [
+    entry({ id: "t1", sessionId: "s", order: 1, at, kind: "tool", data: tool({}) }),
+    entry({
+      id: "t2",
+      sessionId: "s",
+      order: 2,
+      at,
+      kind: "tool",
+      data: tool({ toolCallId: "c2", name: "read", args: { path: "a.ts" } }),
+    }),
+  ];
+  const work = {
+    type: "work" as const,
+    key: "work:t1",
+    entries,
+    summary: summarizeWork(entries, null),
+    live: false,
+    startAt: null,
+  };
+
+  it("offers Inspect steps only where a reader exists", () => {
+    const row = (onInspect?: () => void) =>
+      renderToStaticMarkup(
+        <WorkRow
+          entries={entries}
+          summary={work.summary}
+          live={false}
+          startAt={null}
+          onInspect={onInspect}
+          {...rest}
+        />,
+      );
+    expect(row()).not.toContain("Inspect steps");
+    expect(row(() => {})).toContain("Inspect steps");
+  });
+
+  it("keeps the row closed while the reader shows its steps, so nothing is drawn twice", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <WorkRow
+          entries={entries}
+          summary={work.summary}
+          live={false}
+          startAt={null}
+          onInspect={() => {}}
+          inspecting
+          {...rest}
+        />
+      </MemoryRouter>,
+    );
+    expect(html).toContain("Showing steps");
+    expect(html).not.toContain("<details");
+    expect(html).not.toContain("pnpm test");
+  });
+
+  it("draws the run's own rows from the transcript's data", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <StepsView
+          work={work}
+          sessionId="s"
+          interactionReadOnly={null}
+          highlightInteractionId={null}
+          onClose={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(html).toContain('data-testid="steps-view"');
+    expect(html).toContain("Close steps");
+    expect(html).toContain("pnpm test");
+    expect(html).toContain("a.ts");
   });
 });

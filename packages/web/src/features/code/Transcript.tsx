@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useDensity } from "../../app/density";
 import { isDocumentPresentation } from "../../components/intent/InteractionCard";
 import { Button } from "../../components/ui/Button";
@@ -21,6 +22,7 @@ import { usePrefs } from "../../prefs";
 import { usePendingInteractions, useStreams, useSyncStore, useTranscript } from "../../sync/store";
 import { TRANSCRIPT_EVENT, type TranscriptAction } from "../keymap/transcriptKeys";
 import { visible } from "../palette/navigation";
+import { useCodeContext } from "./context";
 import {
   buildTimeline,
   countAfter,
@@ -34,6 +36,7 @@ import {
   workingSince,
 } from "./model";
 import { ReplySelectionMenu } from "./ReplySelection";
+import { StepsView, type WorkEntry } from "./StepsView";
 import {
   ExpandedOutputContext,
   StartingCard,
@@ -41,6 +44,7 @@ import {
   WorkingRow,
   WorkRow,
 } from "./TranscriptItems";
+import { WorkspaceBoundary } from "./WorkspaceBoundary";
 
 function visibleKey(entries: FoldedEntry[], key: string): string | undefined {
   return entries.find(
@@ -70,8 +74,7 @@ const HIGHLIGHT_MS = 4000;
 const FLOAT =
   "tap inline-flex size-10 items-center justify-center rounded-full border border-border-strong bg-surface-2/90 text-muted shadow-pop backdrop-blur-xs transition-colors hover:text-text pifi-glass phone:border-transparent";
 /** Every row sits in one centered column so the left edge stays aligned; plans span the full width. */
-const ROW =
-  "mx-auto w-full min-w-0 max-w-[80ch] has-[[data-testid=document-interaction]]:max-w-none";
+const ROW = "pifi-reading has-[[data-testid=document-interaction]]:max-w-none";
 /** Space above a row: tool lines sit close together, a new turn stands apart. */
 export const SPACING = {
   compact: { none: "", tight: "mt-0.5", normal: "mt-1.5", turn: "mt-3" },
@@ -157,6 +160,18 @@ export function Transcript({
       ),
     [t.items, streams, pending, level, busy, answeredByQuestion],
   );
+  // The steps reader (the workspace's, beside the conversation) shows one folded run of these.
+  const { showSteps, stepsKey, stepsTarget, closeSteps } = useCodeContext();
+  const stepsWork = stepsKey
+    ? (entries.find((e) => e.type === "work" && e.key === stepsKey) as WorkEntry | undefined)
+    : undefined;
+  // A run that is no longer folded (a reset, another detail level, a page that went) closes its
+  // reader, and the focus comes back to the transcript.
+  useEffect(() => {
+    if (!stepsKey || stepsWork || !t.loaded) return;
+    closeSteps?.();
+    scrollRef.current?.focus({ preventScroll: true });
+  }, [stepsKey, stepsWork, t.loaded, closeSteps]);
   // The Working line ends the transcript unless a folded running turn already says it.
   const working =
     session?.runtime === "running" && !entries.some((e) => e.type === "work" && e.live);
@@ -546,6 +561,23 @@ export function Transcript({
         {onQuote && onComment && (
           <ReplySelectionMenu containerRef={scrollRef} onQuote={onQuote} onComment={onComment} />
         )}
+        {stepsWork &&
+          stepsTarget &&
+          createPortal(
+            <WorkspaceBoundary
+              identity={`${sessionId}:steps:${stepsWork.key}`}
+              onClose={() => closeSteps?.()}
+            >
+              <StepsView
+                work={stepsWork}
+                sessionId={sessionId}
+                interactionReadOnly={interactionReadOnly}
+                highlightInteractionId={highlight}
+                onClose={() => closeSteps?.()}
+              />
+            </WorkspaceBoundary>,
+            stepsTarget,
+          )}
         <div
           ref={scrollRef}
           data-testid="transcript"
@@ -559,7 +591,7 @@ export function Transcript({
           // The scroller stops at the composer's top, so its scrollbar never runs under it; a sticky
           // fade at the end keeps text dissolving into the composer's edge.
           style={{ marginBottom: bottomInset, scrollPaddingBottom: 16 }}
-          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-3 phone:px-screen max-md:touch-pan-y md:px-6 [overflow-anchor:none] focus-visible:outline-offset-[-2px]"
+          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-[var(--reading-gutter)] pt-3 phone:px-screen max-md:touch-pan-y [overflow-anchor:none] focus-visible:outline-offset-[-2px]"
         >
           <div className="flex w-full min-w-0 flex-col gap-3 pb-4">
             {t.loaded && t.hasMore && (
@@ -612,6 +644,8 @@ export function Transcript({
                           sessionId={sessionId}
                           interactionReadOnly={interactionReadOnly}
                           highlightInteractionId={highlight}
+                          onInspect={showSteps ? () => showSteps(entry.key) : undefined}
+                          inspecting={stepsWork?.key === entry.key}
                         />
                       ) : (
                         <TimelineRow

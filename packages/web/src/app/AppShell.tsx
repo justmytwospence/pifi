@@ -121,7 +121,7 @@ function WideShell() {
   const apiMismatch = useApiMismatch();
   const staleSince = useStaleSince();
   const { pathname } = useLocation();
-  // Pages sit on an inset sheet; the session view draws its own (CodeDesktop).
+  // Pages sit on the canvas; the session view draws its own regions (CodeDesktop).
   const canvas = !pathname.startsWith("/code");
   return (
     <div
@@ -148,8 +148,8 @@ function WideShell() {
           tabIndex={-1}
           className={cn(
             "relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none",
-            canvas &&
-              "pifi-canvas my-2 mr-2 rounded-xl border border-border shadow-xs short:mt-1.5 short:mb-[max(0.375rem,calc(var(--safe-bottom)-0.375rem))]",
+            // One canvas beside the rail, set off by a hairline: no inset sheet.
+            canvas && "pifi-canvas border-l border-[var(--workspace-rule)]",
           )}
         >
           <ScrollReset />
