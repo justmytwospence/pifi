@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { parseUnifiedDiff } from "../src/components/intent/diff";
+import { type DiffLine, parseUnifiedDiff } from "../src/components/intent/diff";
+import { formatReviewFollowUp } from "../src/drafts";
 import {
   changeMarks,
+  diffLineKey,
   diffstatBlocks,
   expandGap,
   gapsOf,
   hunksOf,
+  type PlaceableComment,
+  placeReviewComments,
   segments,
+  sideOf,
   sideTexts,
   splitRows,
   unifiedRows,
@@ -264,5 +269,103 @@ describe("changeMarks", () => {
   it("marks a deletion at the end of a hunk on its last line", () => {
     const f = parseUnifiedDiff("--- a/x\n+++ b/x\n@@ -1,3 +1,2 @@\n a\n b\n-c\n")[0]!;
     expect([...changeMarks(f)]).toEqual([[2, "del"]]);
+  });
+});
+
+describe("placeReviewComments", () => {
+  const line = (
+    kind: DiffLine["kind"],
+    text: string,
+    oldLine: number | null,
+    newLine: number | null,
+  ): DiffLine => ({ kind, text, oldLine, newLine });
+  // Line 5 was removed and line 5 added: the same number on two sides.
+  const lines: DiffLine[] = [
+    line("context", "keep()", 4, 4),
+    line("del", "old()", 5, null),
+    line("add", "fresh()", null, 5),
+    line("context", "", 6, 6),
+    line("context", "", 7, 7),
+  ];
+  const c = (over: Partial<PlaceableComment> & { id: string }): PlaceableComment => ({
+    line: 5,
+    excerpt: null,
+    ...over,
+  });
+  const at = (p: ReturnType<typeof placeReviewComments>, l: DiffLine) =>
+    (p.placed.get(diffLineKey(l)) ?? []).map((x) => x.id);
+
+  it("keeps old and new sides of one number apart", () => {
+    const p = placeReviewComments(
+      [
+        c({ id: "o", side: "old", excerpt: "old()" }),
+        c({ id: "n", side: "new", excerpt: "fresh()" }),
+      ],
+      lines,
+    );
+    expect(at(p, lines[1]!)).toEqual(["o"]);
+    expect(at(p, lines[2]!)).toEqual(["n"]);
+    expect(p.outdated).toEqual([]);
+  });
+
+  it("follows a line that moved when its text is unique on that side", () => {
+    const p = placeReviewComments(
+      [c({ id: "m", side: "new", line: 1, excerpt: "fresh()" })],
+      lines,
+    );
+    expect(at(p, lines[2]!)).toEqual(["m"]);
+  });
+
+  it("never shifts onto one of several equal lines, or changed text", () => {
+    const p = placeReviewComments(
+      [
+        c({ id: "blank", side: "new", line: 1, excerpt: "" }),
+        c({ id: "gone", side: "new", line: 5, excerpt: "was here()" }),
+        c({ id: "hidden", side: "new", line: 40, excerpt: "far away()" }),
+      ],
+      lines,
+    );
+    expect(p.outdated.map((x) => x.id)).toEqual(["blank", "gone", "hidden"]);
+    expect(p.placed.size).toBe(0);
+  });
+
+  it("holds comments written before sides to their exact number and text", () => {
+    const p = placeReviewComments(
+      [
+        c({ id: "legacy", line: 4, excerpt: "keep()" }),
+        c({ id: "legacy-moved", line: 9, excerpt: "fresh()" }),
+      ],
+      lines,
+    );
+    expect(at(p, lines[0]!)).toEqual(["legacy"]);
+    expect(p.outdated.map((x) => x.id)).toEqual(["legacy-moved"]);
+  });
+
+  it("leaves file-level comments to the file", () => {
+    const p = placeReviewComments([c({ id: "file", line: null })], lines);
+    expect(p.placed.size).toBe(0);
+    expect(p.outdated).toEqual([]);
+  });
+
+  it("sides follow the line kind", () => {
+    expect(sideOf(lines[1]!)).toBe("old");
+    expect(sideOf(lines[2]!)).toBe("new");
+    expect(sideOf(lines[0]!)).toBe("new");
+  });
+
+  it("the follow-up names a removed line's side", () => {
+    const text = formatReviewFollowUp([
+      {
+        id: "x",
+        file: "a.ts",
+        line: 5,
+        side: "old",
+        excerpt: "old()",
+        text: "why?",
+        createdAt: "",
+      },
+    ]);
+    expect(text).toContain("a.ts:5 (removed line): why?");
+    expect(text).toContain("  > old()");
   });
 });

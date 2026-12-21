@@ -387,3 +387,76 @@ export function changeMarks(file: DiffFile): Map<number, ChangeMark> {
   }
   return marks;
 }
+
+/* ---- Review comments on a diff that may have moved -------------------------------------- */
+
+/** The side a line belongs to: the new file for added and unchanged lines, the old for deleted. */
+export function sideOf(l: DiffLine): "old" | "new" {
+  return l.newLine !== null ? "new" : "old";
+}
+
+/** A line's identity on screen (both numbers), stable across renders of the same diff. */
+export function diffLineKey(l: DiffLine): string {
+  return `${l.oldLine ?? ""}:${l.newLine ?? ""}`;
+}
+
+/** What placement reads of a review comment. */
+export interface PlaceableComment {
+  id: string;
+  line: number | null;
+  side?: "old" | "new";
+  excerpt: string | null;
+}
+
+const commentable = (l: DiffLine) => l.kind === "add" || l.kind === "del" || l.kind === "context";
+
+/**
+ * Where line comments show in a diff that may have changed since they were written. A comment
+ * shows at its side's exact line number when that line's text still matches its excerpt; if the
+ * line moved, at the one line of that side with the same non-blank text. Anything else (no side
+ * recorded and no exact match, the text gone or changed, several equal lines, a hunk that is not
+ * shown) is outdated: listed apart with its excerpt, never shifted onto another line. File-level
+ * comments (no line) are neither.
+ */
+export function placeReviewComments<C extends PlaceableComment>(
+  comments: readonly C[],
+  lines: readonly DiffLine[],
+): { placed: Map<string, C[]>; outdated: C[] } {
+  const placed = new Map<string, C[]>();
+  const outdated: C[] = [];
+  const candidates = lines.filter(commentable);
+  const put = (l: DiffLine, c: C) => {
+    const k = diffLineKey(l);
+    placed.set(k, [...(placed.get(k) ?? []), c]);
+  };
+  for (const c of comments) {
+    if (c.line === null) continue;
+    const textOk = (l: DiffLine) => c.excerpt === null || l.text === c.excerpt;
+    const side = c.side;
+    const exact = candidates.find((l) =>
+      side
+        ? (side === "new" ? l.newLine : l.oldLine) === c.line &&
+          (side === "new" ? l.kind !== "del" : l.kind !== "add") &&
+          textOk(l)
+        : (l.newLine ?? l.oldLine) === c.line && textOk(l),
+    );
+    if (exact) {
+      put(exact, c);
+      continue;
+    }
+    if (side && c.excerpt?.trim()) {
+      const moved = candidates.filter(
+        (l) =>
+          l.text === c.excerpt &&
+          (side === "new" ? l.kind !== "del" : l.kind !== "add") &&
+          (side === "new" ? l.newLine : l.oldLine) !== null,
+      );
+      if (moved.length === 1) {
+        put(moved[0]!, c);
+        continue;
+      }
+    }
+    outdated.push(c);
+  }
+  return { placed, outdated };
+}

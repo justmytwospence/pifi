@@ -138,8 +138,10 @@ export function useDraft(sessionId: string | null): [string, (t: string) => void
 export interface ReviewComment {
   id: string;
   file: string;
-  /** New-side line number, or null for a file-level comment. */
+  /** The line's number on `side` (new side when `side` is missing), or null for a file-level comment. */
   line: number | null;
+  /** Which side of the diff `line` counts on; missing in comments written before sides. */
+  side?: "old" | "new";
   /** The quoted diff line, for context in the follow-up. */
   excerpt: string | null;
   text: string;
@@ -178,7 +180,8 @@ export function clearReviewComments(sessionId: string): void {
 export function formatReviewFollowUp(comments: ReviewComment[]): string {
   const lines = ["Please address these review comments:", ""];
   for (const c of comments) {
-    const where = c.line === null ? c.file : `${c.file}:${c.line}`;
+    const where =
+      c.line === null ? c.file : `${c.file}:${c.line}${c.side === "old" ? " (removed line)" : ""}`;
     lines.push(`- ${where}: ${c.text}`);
     if (c.excerpt) lines.push(`  > ${c.excerpt}`);
   }

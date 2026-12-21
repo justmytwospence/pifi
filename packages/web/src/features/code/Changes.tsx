@@ -45,6 +45,7 @@ import { useActiveDocument } from "./documents";
 import type { SessionContext } from "./hooks";
 import { useMutation } from "./hooks";
 import { composerBlockReason, isBusy } from "./model";
+import { diffLineKey, hunksOf, placeReviewComments, sideOf } from "./richDiff";
 
 /* ------------------------------------------------------------------ */
 /* Data                                                                */
@@ -387,6 +388,8 @@ export function ChangedFileList({
 export interface CommentDraft {
   file: string;
   line: number | null;
+  /** Which side `line` counts on (a deleted line's number is the old file's). */
+  side?: "old" | "new";
   excerpt: string | null;
 }
 
@@ -414,15 +417,30 @@ function FileDiffView({
   if (!fd.file) {
     return <p className="text-sm text-muted">No textual diff for this file.</p>;
   }
-  const marked = new Set(comments.filter((c) => c.file === path).map((c) => c.line));
+  // The same placement as the wide diff: a moved line keeps its comment, a changed one is outdated.
+  const placement = placeReviewComments(
+    comments.filter((c) => c.file === path),
+    hunksOf(fd.file).flatMap((h) => h.lines),
+  );
   return (
     <div className="flex min-w-0 flex-col gap-2">
+      {placement.outdated.length > 0 && (
+        <p data-testid="outdated-comments" className="text-xs text-muted">
+          {placement.outdated.length} outdated{" "}
+          {placement.outdated.length === 1 ? "comment" : "comments"}: their lines changed.
+        </p>
+      )}
       <DiffView
         files={[fd.file]}
         onLineClick={({ file, line }) =>
-          onComment({ file, line: line.newLine ?? line.oldLine, excerpt: line.text })
+          onComment({
+            file,
+            line: line.newLine ?? line.oldLine,
+            side: sideOf(line),
+            excerpt: line.text,
+          })
         }
-        isLineMarked={({ line }) => marked.has(line.newLine ?? line.oldLine)}
+        isLineMarked={({ line }) => placement.placed.has(diffLineKey(line))}
       />
       <Button
         size="sm"

@@ -40,7 +40,7 @@ import { useDocuments } from "./documents";
 import { CHANGE_BADGE, parentDir } from "./fileMeta";
 import { type SessionContext, useElementWidth } from "./hooks";
 import { RichDiff } from "./RichDiffView";
-import { diffstatBlocks } from "./richDiff";
+import { diffstatBlocks, sideOf } from "./richDiff";
 
 /** A split diff needs this much width for two readable columns. */
 const SPLIT_MIN_WIDTH = 900;
@@ -172,7 +172,12 @@ export function DiffDocument({
         onLineClick={
           commentable
             ? (l: DiffLine) =>
-                setDraft({ file: path, line: l.newLine ?? l.oldLine, excerpt: l.text })
+                setDraft({
+                  file: path,
+                  line: l.newLine ?? l.oldLine,
+                  side: sideOf(l),
+                  excerpt: l.text,
+                })
             : undefined
         }
         comments={mine.filter((c) => c.line !== null)}

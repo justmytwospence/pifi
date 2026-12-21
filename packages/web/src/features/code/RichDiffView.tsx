@@ -7,10 +7,12 @@ import { cn } from "../../lib/cn";
 import { langFor, type Token, useHighlight } from "../../lib/highlight";
 import {
   type Cell,
+  diffLineKey,
   expandGap,
   type Gap,
   gapsOf,
   hunksOf,
+  placeReviewComments,
   type Range,
   segments,
   sideTexts,
@@ -186,6 +188,17 @@ export function RichDiff({
   const oldTok = useHighlight(sides.oldText, lang);
   const newTok = useHighlight(sides.newText, lang);
   const fullTok = useHighlight(expand?.lines?.join("\n") ?? "", expand?.lines ? lang : null);
+  // Every line on screen, the opened gaps' included, so a comment is placed where it shows.
+  const shownLines = useMemo(() => {
+    const out = hunks.flatMap((h) => h.lines);
+    if (expand?.lines)
+      for (const g of gaps) if (expand.expanded.has(g.id)) out.push(...expandGap(g, expand.lines));
+    return out;
+  }, [hunks, gaps, expand?.lines, expand?.expanded]);
+  const placement = useMemo(
+    () => placeReviewComments(comments ?? [], shownLines),
+    [comments, shownLines],
+  );
 
   if (file.status === "binary") {
     return (
@@ -204,16 +217,20 @@ export function RichDiff({
     return l.newLine !== null ? fullTok?.[l.newLine - 1] : undefined;
   };
 
-  // Each comment is drawn once, under the first line that matches it.
-  const placed = new Set<string>();
-  const commentRows = (l: DiffLine, colSpan: number): ReactNode => {
-    const n = lineNo(l);
-    if (n === null || !comments?.length) return null;
-    const mine = comments.filter(
-      (c) => !placed.has(c.id) && c.line === n && (c.excerpt === null || c.excerpt === l.text),
-    );
+  // Each comment is drawn once, under the line it was written on (found again if it moved).
+  const drawn = new Set<string>();
+  const commentRows = (
+    l: DiffLine | null | undefined,
+    colSpan: number,
+    other?: DiffLine | null,
+  ) => {
+    if (!l || !comments?.length) return null;
+    const mine = [
+      ...(placement.placed.get(diffLineKey(l)) ?? []),
+      ...(other && other !== l ? (placement.placed.get(diffLineKey(other)) ?? []) : []),
+    ].filter((c) => !drawn.has(c.id));
     if (mine.length === 0) return null;
-    for (const c of mine) placed.add(c.id);
+    for (const c of mine) drawn.add(c.id);
     return (
       <tr>
         <td colSpan={colSpan} className="p-0">
@@ -364,6 +381,7 @@ export function RichDiff({
     const numberCell = "select-none px-1.5 align-top text-right text-subtle tabular-nums";
     const codeCell = "px-2 align-top break-all whitespace-pre-wrap";
     const anchor = right && right.line.kind !== "meta" ? right.line : left?.line;
+    const otherSide = anchor === right?.line ? left?.line : right?.line;
     return (
       <Fragment key={key}>
         <tr>
@@ -372,7 +390,7 @@ export function RichDiff({
           <td className={cn(numberCell, b.tint)}>{b.number}</td>
           <td className={cn(codeCell, b.tint)}>{b.code}</td>
         </tr>
-        {anchor && commentRows(anchor, 4)}
+        {anchor && commentRows(anchor, 4, otherSide)}
       </Fragment>
     );
   };
@@ -382,6 +400,27 @@ export function RichDiff({
       aria-label={`Diff of ${file.path}`}
       className="pifi-code min-w-0 overflow-hidden rounded-lg border border-border bg-surface"
     >
+      {placement.outdated.length > 0 && (
+        <div
+          data-testid="outdated-comments"
+          className="flex flex-col gap-2 border-b border-border bg-surface-2 p-2 font-sans"
+        >
+          <p className="text-xs font-medium text-muted">
+            Outdated comments: their lines changed or are not shown here.
+          </p>
+          {placement.outdated.map((c) => (
+            <div key={c.id} className="flex flex-col gap-1">
+              {c.excerpt && (
+                <p className="truncate font-mono text-xs text-subtle" title={c.excerpt}>
+                  {c.side === "old" ? "−" : ""}
+                  {c.line} {c.excerpt}
+                </p>
+              )}
+              <CommentCard comment={c} onRemove={onRemoveComment} />
+            </div>
+          ))}
+        </div>
+      )}
       {layout === "split" ? (
         <table className="w-full table-fixed border-collapse font-mono text-xs leading-5">
           <colgroup>
