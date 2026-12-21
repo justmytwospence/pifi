@@ -14,7 +14,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link, type NavigateFunction, useNavigate, useSearchParams } from "react-router";
 import { ROUTES } from "../../app/routes";
 import { useBreakpoint } from "../../app/useBreakpoint";
-import { InteractionCard, isDocumentPresentation } from "../../components/intent/InteractionCard";
+import {
+  draftKeyOf,
+  InteractionCard,
+  InteractionDrafts,
+  isDocumentPresentation,
+} from "../../components/intent/InteractionCard";
 import { UNSUPPORTED_FALLBACK_COPY } from "../../components/intent/unsupported";
 import { Button, buttonClasses } from "../../components/ui/Button";
 import { ChipTabs } from "../../components/ui/ChipTabs";
@@ -210,7 +215,16 @@ const EMPTY_PARAMS = ["item", "batch", "change", "inbox", "view", "from"] as con
  * content area, with an `Attention` link back to the list alone (`?inbox=1`, which selects
  * nothing); `?change=` selects a change of the batch that no request waits on.
  */
+/** Attention, with a reader-local memory of unsent messages while it stays open. */
 export default function AttentionView() {
+  return (
+    <InteractionDrafts>
+      <AttentionPage />
+    </InteractionDrafts>
+  );
+}
+
+function AttentionPage() {
   const hydrated = useSyncStore((s) => s.hydrated);
   const [stored, setStored] = useFilter<AttentionShow | "all">("attentionShow", "open");
   const show = normalizeShow(stored);
@@ -1355,6 +1369,7 @@ export function AttentionRow({
       action =
         interaction && interaction.state === "pending" ? (
           <InteractionCard
+            key={draftKeyOf(interaction)}
             flush
             // The row already says Needs input: the question shows as it does in a session's dock.
             mode={isDocumentPresentation(interaction.presentation) ? "card" : "dock"}
@@ -1370,7 +1385,7 @@ export function AttentionRow({
             }
           />
         ) : interaction ? (
-          <InteractionCard flush interaction={interaction} />
+          <InteractionCard key={draftKeyOf(interaction)} flush interaction={interaction} />
         ) : sessionHref ? (
           <Link to={sessionHref} className={buttonClasses("primary", "sm")}>
             <ExternalLink aria-hidden className="size-3.5" />
@@ -1422,6 +1437,7 @@ export function AttentionRow({
     case "unsupported_interaction":
       action = interaction ? (
         <InteractionCard
+          key={draftKeyOf(interaction)}
           interaction={interaction}
           readOnlyReason={
             hostOffline

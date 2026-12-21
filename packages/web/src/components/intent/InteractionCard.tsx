@@ -1,6 +1,6 @@
 import type { Interaction, InteractionResponse, UINode } from "@pifi/protocol";
 import { ArrowUp, ChevronUp } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
@@ -45,6 +45,41 @@ export interface InteractionCardProps {
 }
 
 const LONG_TITLE = 160;
+
+/** An unsent message for Pi on a terminal-only question, while its reader stays mounted. */
+export interface InteractionDraft {
+  message: string;
+  composing: boolean;
+}
+
+/**
+ * Unsent messages by `<interaction id>:<revision>`, held by a reader (Attention) so switching
+ * between pending requests keeps what was typed. Memory only: the reader's unmount, sign-out,
+ * an answer, a conflict, a cancel or a new revision drop it. Plugin form fields stay their own.
+ */
+export const InteractionDraftsContext = createContext<Map<string, InteractionDraft> | null>(null);
+
+/** Provides a reader's unsent messages; they go with it. */
+export function InteractionDrafts({ children }: { children: ReactNode }) {
+  const [drafts] = useState(() => new Map<string, InteractionDraft>());
+  return (
+    <InteractionDraftsContext.Provider value={drafts}>{children}</InteractionDraftsContext.Provider>
+  );
+}
+
+export const draftKeyOf = (i: Pick<Interaction, "id" | "revision">) => `${i.id}:${i.revision}`;
+
+/** Keep `draft` for `key`, dropping the same request's other revisions; clear when empty. */
+export function keepDraft(
+  drafts: Map<string, InteractionDraft>,
+  key: string,
+  draft: InteractionDraft | null,
+): void {
+  const id = key.slice(0, key.lastIndexOf(":"));
+  for (const k of [...drafts.keys()]) if (k !== key && k.startsWith(`${id}:`)) drafts.delete(k);
+  if (!draft || (!draft.composing && !draft.message)) drafts.delete(key);
+  else drafts.set(key, draft);
+}
 
 function hasInteractive(node: UINode): boolean {
   switch (node.t) {
@@ -101,8 +136,17 @@ export function InteractionCard({
   const unsupported = isUnsupported(interaction);
   const sessionRuntime = useSyncStore((s) => s.sessions[interaction.sessionId]?.runtime);
   const [titleOpen, setTitleOpen] = useState(false);
-  const [composing, setComposing] = useState(false);
-  const [message, setMessage] = useState("");
+  const drafts = useContext(InteractionDraftsContext);
+  const draftKey = draftKeyOf(fromProps);
+  const kept = drafts?.get(draftKey);
+  const [composing, setComposing] = useState(kept?.composing ?? false);
+  const [message, setMessage] = useState(kept?.message ?? "");
+  // The reader keeps the unsent message; it leaves once answered, cancelled or superseded.
+  const open =
+    (pending || (unsupported && interaction.resolution === null)) && alreadyAnswered === null;
+  useEffect(() => {
+    if (drafts) keepDraft(drafts, draftKey, open ? { message, composing } : null);
+  }, [drafts, draftKey, message, composing, open]);
 
   const respond = async (response: InteractionResponse): Promise<boolean> => {
     setBusy(true);
@@ -240,7 +284,10 @@ export function InteractionCard({
             else void respond({ kind: "action", actionId });
           }}
           onSend={() => void sendMessage()}
-          onCancelMessage={() => setComposing(false)}
+          onCancelMessage={() => {
+            setComposing(false);
+            setMessage("");
+          }}
         />
       ) : pending && !alreadyAnswered ? (
         <>
