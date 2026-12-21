@@ -93,7 +93,10 @@ export function useGlobalItems(): PaletteItem[] {
             .join(" · ") || undefined,
         group: "Sessions",
         activityAt: s.lastActivityAt,
-        run: go(`/code/${encodeURIComponent(s.id)}`, BACK_STATE),
+        run: () => {
+          useSyncStore.getState().warmTranscript(s.id);
+          go(`/code/${encodeURIComponent(s.id)}`, BACK_STATE)();
+        },
       });
     }
     for (const t of Object.values(tasks)) {

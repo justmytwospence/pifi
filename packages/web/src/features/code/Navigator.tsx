@@ -1282,6 +1282,12 @@ function SessionRow({
         data-keyboard-opens-composer={session.id}
         to={`/code/${encodeURIComponent(session.id)}`}
         state={BACK_STATE}
+        // A committed open (click, Enter; never a hover) starts the transcript's read with the
+        // route change instead of after it.
+        onClickCapture={(e) => {
+          if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey)
+            useSyncStore.getState().warmTranscript(session.id);
+        }}
         aria-current={selected ? "page" : undefined}
         className={cn(
           // A phone centres a one-line row in its card; the wide list keeps it at the top.

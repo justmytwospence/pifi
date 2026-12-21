@@ -5,6 +5,7 @@ import { apiMismatch } from "./apiLevel";
 import { clearCache, loadCache, saveCache } from "./cache";
 import { toSyncState } from "./reduce";
 import { syncStore } from "./store";
+import { createStreamBatch } from "./streamBatch";
 import { startTranscriptPersistence } from "./transcriptCache";
 
 /**
@@ -57,6 +58,9 @@ export class SyncClient {
   get capabilities(): ReadonlySet<string> {
     return this.negotiatedCapabilities;
   }
+
+  /** Stream fragments, applied once per frame; durable frames flush them first, in order. */
+  private readonly streams = createStreamBatch((batch) => syncStore.getState().applyStreams(batch));
 
   constructor(private readonly url: string = defaultWsUrl()) {}
 
@@ -212,6 +216,7 @@ export class SyncClient {
 
   private handle(msg: ServerToClient): void {
     const store = syncStore.getState();
+    if (msg.type !== "stream" && msg.type !== "pong") this.streams.flush();
     switch (msg.type) {
       case "snapshot":
         this.acknowledge(msg);
@@ -227,7 +232,7 @@ export class SyncClient {
         store.applyEvent(msg.event);
         break;
       case "stream":
-        store.applyStream(msg.delta);
+        this.streams.push(msg.delta);
         break;
       case "pong":
         if (this.pongTimer) clearTimeout(this.pongTimer);
@@ -336,6 +341,8 @@ export class SyncClient {
   }
 
   private clearTimers(): void {
+    // Fragments of a socket that is gone are dropped: the next snapshot or replay resyncs.
+    this.streams.cancel();
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.pongTimer) clearTimeout(this.pongTimer);

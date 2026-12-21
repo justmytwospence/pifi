@@ -17,6 +17,7 @@ import type {
 } from "@pifi/protocol";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import { apiGet, errorMessage } from "./api";
 import type { ApiMismatch } from "./apiLevel";
 import { loadTranscriptCache } from "./cache";
@@ -67,6 +68,8 @@ export interface SyncStore extends SyncData {
   applyReplay(seq: number, events: EventEnvelope[]): void;
   applyEvent(event: EventEnvelope): void;
   applyStream(delta: StreamDelta): void;
+  /** Apply several stream fragments in order as one update (one render for the batch). */
+  applyStreams(deltas: readonly StreamDelta[]): void;
   setConnection(patch: Partial<ConnectionInfo>): void;
   setApiMismatch(value: ApiMismatch): void;
   /** Record that data just arrived from the coordinator. */
@@ -80,6 +83,13 @@ export interface SyncStore extends SyncData {
   loadTranscript(sessionId: string, opts?: { force?: boolean }): Promise<void>;
   /** Fetch the page before the oldest loaded item. */
   loadOlderTranscript(sessionId: string): Promise<void>;
+  /**
+   * Start loading a session's newest transcript page as the person opens it (a committed click,
+   * Enter), so the read overlaps the route change. Only for a known, unarchived session on a live
+   * connection; the same request a mounted transcript makes, never a second one. It marks nothing
+   * read and sends nothing to the host.
+   */
+  warmTranscript(sessionId: string): void;
   /** Clear all data (logout). */
   reset(): void;
 }
@@ -111,6 +121,8 @@ function normalizePage(res: TranscriptPage | TranscriptItem[], limit: number): T
 const cacheChecked = new Set<string>();
 
 const inflight = new Map<string, Promise<void>>();
+/** Bumped by `reset`: loads begun before it drop their replies. */
+let generation = 0;
 
 export const useSyncStore = create<SyncStore>()((set, get) => ({
   ...emptySyncData(),
@@ -156,6 +168,14 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
   applyStream(delta) {
     set((s) => applyStream(s, delta));
   },
+  applyStreams(deltas) {
+    if (deltas.length === 0) return;
+    set((s) => {
+      let next = s;
+      for (const d of deltas) next = applyStream(next, d);
+      return next;
+    });
+  },
   setConnection(patch) {
     set((s) => ({ connection: { ...s.connection, ...patch } }));
   },
@@ -189,19 +209,28 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
       s.sessions[session.id] ? {} : { sessions: { ...s.sessions, [session.id]: session } },
     );
   },
+  warmTranscript(sessionId) {
+    const st = get();
+    const session = st.sessions[sessionId];
+    if (!session || session.archivedAt || st.connection.state !== "live") return;
+    void st.loadTranscript(sessionId).catch(() => {});
+  },
   loadTranscript(sessionId, opts) {
     const t = get().transcripts[sessionId];
     if (t?.loaded && !t.stale && !opts?.force) return Promise.resolve();
     const key = `${sessionId}:newest`;
     const existing = inflight.get(key);
     if (existing) return existing;
+    // A reply that lands after a reset (sign-out) belongs to data that is gone.
+    const gen = generation;
     setTranscript(set, sessionId, { loading: true, error: null });
     const p = (async () => {
       if (!get().transcripts[sessionId]?.loaded && !cacheChecked.has(sessionId)) {
         cacheChecked.add(sessionId);
         const rec = await loadTranscriptCache(sessionId);
-        if (rec) set((s) => hydrateTranscript(s, rec));
+        if (rec && gen === generation) set((s) => hydrateTranscript(s, rec));
       }
+      if (gen !== generation) return null;
       const cur = get().transcripts[sessionId];
       const query: Record<string, number> =
         cur?.loaded && cur.epoch !== null && cur.rev !== null
@@ -213,6 +242,7 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
       );
     })()
       .then((res) => {
+        if (res === null || gen !== generation) return;
         const page = normalizePage(res, TRANSCRIPT_PAGE);
         set((s) =>
           applyTranscriptPage(s, sessionId, page.items, {
@@ -225,8 +255,14 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
           }),
         );
       })
-      .catch((e) => setTranscript(set, sessionId, { loading: false, error: errorMessage(e) }))
-      .finally(() => inflight.delete(key));
+      .catch((e) => {
+        if (gen === generation)
+          setTranscript(set, sessionId, { loading: false, error: errorMessage(e) });
+      })
+      .finally(() => {
+        // An old load's end never forgets a newer load of the same page.
+        if (inflight.get(key) === p) inflight.delete(key);
+      });
     inflight.set(key, p);
     return p;
   },
@@ -257,6 +293,8 @@ export const useSyncStore = create<SyncStore>()((set, get) => ({
     return p;
   },
   reset() {
+    generation++;
+    inflight.clear();
     cacheChecked.clear();
     set({
       ...emptySyncData(),
@@ -511,11 +549,15 @@ export function usePanels(sessionId: string | null | undefined) {
   return useMemo(() => (sessionId ? panelsForSession(panels, sessionId) : []), [panels, sessionId]);
 }
 
-export function useStreams(sessionId: string | null | undefined) {
-  const streaming = useSyncStore((s) => s.streaming);
-  return useMemo(
-    () => (sessionId ? streamsForSession(streaming, sessionId) : []),
-    [streaming, sessionId],
+const NO_STREAMS: StreamBuffer[] = [];
+
+/**
+ * The live streams of one session. Shallow-compared, so another session's fragments (a busy
+ * session in the background) never render this one's transcript again.
+ */
+export function useStreams(sessionId: string | null | undefined): StreamBuffer[] {
+  return useSyncStore(
+    useShallow((s) => (sessionId ? streamsForSession(s.streaming, sessionId) : NO_STREAMS)),
   );
 }
 

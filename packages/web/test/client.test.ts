@@ -2,7 +2,7 @@ import { CLIENT_CAPABILITIES } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECT_TIMEOUT_MS, RESUME_PONG_TIMEOUT_MS, SyncClient } from "../src/sync/client";
 import { useSyncStore } from "../src/sync/store";
-import { snapshot } from "./fixtures";
+import { ev, session, snapshot } from "./fixtures";
 
 class FakeWebSocket {
   static CONNECTING = 0;
@@ -165,5 +165,43 @@ describe("SyncClient foreground", () => {
     await vi.advanceTimersByTimeAsync(1000);
     win.dispatchEvent(new Event("focus"));
     expect(ws.sent).toHaveLength(before);
+  });
+});
+
+describe("SyncClient stream batching", () => {
+  it("applies stream fragments once per frame and before the next durable frame", async () => {
+    const ws = await live();
+    const order: string[] = [];
+    const unsub = useSyncStore.subscribe((s, prev) => {
+      if (s.streaming !== prev.streaming) order.push("stream");
+      if (s.seq !== prev.seq) order.push("event");
+    });
+    const delta = (n: number) => ({
+      type: "stream",
+      delta: { sessionId: "s1", itemId: "i1", kind: "text", delta: `${n}`, order: 1 },
+    });
+    ws.receive(delta(1));
+    ws.receive(delta(2));
+    expect(useSyncStore.getState().streaming.i1).toBeUndefined();
+    // A durable frame applies the queued text first, so it can never be resurrected after it.
+    ws.receive({ type: "pong" });
+    expect(useSyncStore.getState().streaming.i1).toBeUndefined();
+    ws.receive({ type: "event", event: ev("session.updated", session("ses_x"), 5) });
+    expect(useSyncStore.getState().streaming.i1?.text).toBe("12");
+    // One update for both fragments, before the event.
+    expect(order).toEqual(["stream", "event"]);
+    unsub();
+  });
+
+  it("drops queued fragments when the socket goes", async () => {
+    const ws = await live();
+    ws.receive({
+      type: "stream",
+      delta: { sessionId: "s1", itemId: "i2", kind: "text", delta: "x", order: 1 },
+    });
+    ws.readyState = 3;
+    ws.onclose?.({ code: 1006, reason: "" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(useSyncStore.getState().streaming.i2).toBeUndefined();
   });
 });
