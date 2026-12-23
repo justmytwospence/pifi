@@ -97,7 +97,7 @@ export function ContentSearch({
     body = (
       <EmptyState
         title="Not available on this host"
-        description="Update this host's agent to search file contents."
+        description="Searching contents needs a current host agent, connected over HTTPS."
         className="py-6"
       />
     );
