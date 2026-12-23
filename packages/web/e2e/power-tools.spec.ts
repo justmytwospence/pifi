@@ -124,7 +124,9 @@ test("previews sessions without reading them, and hides their names @smoke", asy
     await expect(page).toHaveURL(new RegExp(id));
     await page.goForward();
     await expect(page).toHaveURL(new RegExp(state.sessions.long));
-    await page.keyboard.press("Alt+k");
+    // The browser's own steps moved the same history: this is its first entry again.
+    await expect(page.getByRole("button", { name: "Back to the previous session" })).toBeDisabled();
+    await page.keyboard.press("Alt+Shift+k");
     await expect(page).toHaveURL(new RegExp(id));
   }
 });
