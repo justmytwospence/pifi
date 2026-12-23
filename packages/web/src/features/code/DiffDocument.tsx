@@ -12,19 +12,16 @@ import {
   Trash2,
   WrapText,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import type { DiffLine } from "../../components/intent/diff";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states";
-import { toast } from "../../components/ui/Toast";
 import { useReviewComments } from "../../drafts";
 import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/time";
-import { useFilter } from "../../prefs";
 import { errorMessage } from "../../sync/api";
-import { codeApi } from "./api";
 import {
   type CommentDraft,
   CommentForm,
@@ -38,14 +35,10 @@ import { type DiffScope, scopeLabel } from "./commits";
 import { useCodeContext } from "./context";
 import { useDocuments } from "./documents";
 import { CHANGE_BADGE, parentDir } from "./fileMeta";
-import { type SessionContext, useElementWidth } from "./hooks";
+import type { SessionContext } from "./hooks";
 import { RichDiff } from "./RichDiffView";
 import { diffstatBlocks, sideOf } from "./richDiff";
-
-/** A split diff needs this much width for two readable columns. */
-const SPLIT_MIN_WIDTH = 900;
-
-type FileLines = null | "loading" | "unavailable" | string[];
+import { isCommentable, useDiffPresentation } from "./useDiffPresentation";
 
 function editable(target: EventTarget | null): boolean {
   return (
@@ -69,7 +62,6 @@ export function DiffDocument({
   path: string;
   scope: DiffScope;
 }) {
-  const ws = ctx.workspace!;
   const { openDocument } = useCodeContext();
   const own = useWorkspaceDiff(ctx, scope, scope !== "all");
   const diff = scope === "all" ? shared : own;
@@ -78,45 +70,18 @@ export function DiffDocument({
   const index = files.findIndex((f) => f.path === path);
   const entry = index >= 0 ? files[index] : undefined;
 
-  const [layoutPref, setLayoutPref] = useFilter<"unified" | "split">("diffLayout", "split");
-  const [wrap, setWrap] = useFilter("diffWrap", false);
-  const [ref, width] = useElementWidth<HTMLDivElement>();
-  const canSplit = width >= SPLIT_MIN_WIDTH;
-  const layout = layoutPref === "split" && canSplit ? "split" : "unified";
-
-  const commentable = scope === "all" || scope === "uncommitted";
+  const commentable = isCommentable(scope);
+  const { ref, canSplit, layout, setLayout, wrap, setWrap, expand } = useDiffPresentation(
+    ctx,
+    diff,
+    path,
+    scope,
+    commentable && entry?.status !== "deleted" && fd.file?.status !== "binary",
+  );
   const review = useReviewComments(ctx.session.id);
   const { send, run: runSend, blocked } = useReviewSend(ctx, review);
   const [draft, setDraft] = useState<CommentDraft | null>(null);
   const mine = review.comments.filter((c) => c.file === path);
-
-  // Unchanged lines between hunks come from the file as it is now.
-  const [content, setContent] = useState<FileLines>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another file or a refresh starts over
-  useEffect(() => {
-    setContent(null);
-    setExpanded(new Set());
-  }, [diff.fetchedAt, path, scope]);
-  const expandable = commentable && entry?.status !== "deleted" && fd.file?.status !== "binary";
-  const onExpand = (id: string) => {
-    setExpanded((prev) => new Set(prev).add(id));
-    if (content !== null) return;
-    setContent("loading");
-    codeApi.file(ws.id, path).then(
-      (c) => {
-        setContent(
-          c.text !== null && !c.binary && !c.truncated
-            ? c.text.replace(/\n$/, "").split("\n")
-            : "unavailable",
-        );
-      },
-      (e) => {
-        toast.error(errorMessage(e));
-        setContent("unavailable");
-      },
-    );
-  };
 
   const go = (delta: number) => {
     const next = files[index + delta];
@@ -182,17 +147,7 @@ export function DiffDocument({
         }
         comments={mine.filter((c) => c.line !== null)}
         onRemoveComment={commentable ? review.remove : undefined}
-        expand={
-          expandable
-            ? {
-                available: content !== "unavailable",
-                loading: content === "loading",
-                lines: Array.isArray(content) ? content : null,
-                expanded,
-                onExpand,
-              }
-            : undefined
-        }
+        expand={expand}
       />
     );
   }
@@ -265,7 +220,7 @@ export function DiffDocument({
               <SegmentedControl
                 label="Diff layout"
                 value={layout}
-                onChange={setLayoutPref}
+                onChange={setLayout}
                 options={[
                   { value: "unified", label: "Unified", icon: <Rows2 className="size-3.5" /> },
                   { value: "split", label: "Split", icon: <Columns2 className="size-3.5" /> },

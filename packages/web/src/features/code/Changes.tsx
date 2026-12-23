@@ -9,9 +9,9 @@ import {
   Send,
   Trash2,
   Undo2,
+  WrapText,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DiffView } from "../../components/intent/DiffView";
 import { type DiffFile, parseUnifiedDiff } from "../../components/intent/diff";
 import { CountBadge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -45,7 +45,9 @@ import { useActiveDocument } from "./documents";
 import type { SessionContext } from "./hooks";
 import { useMutation } from "./hooks";
 import { composerBlockReason, isBusy } from "./model";
-import { diffLineKey, hunksOf, placeReviewComments, sideOf } from "./richDiff";
+import { RichDiff } from "./RichDiffView";
+import { sideOf } from "./richDiff";
+import { isCommentable, useDiffPresentation } from "./useDiffPresentation";
 
 /* ------------------------------------------------------------------ */
 /* Data                                                                */
@@ -393,65 +395,124 @@ export interface CommentDraft {
   excerpt: string | null;
 }
 
-/** Diff of one file; clicking a line opens a comment form. */
-function FileDiffView({
+/**
+ * Diff of one file on a phone: the wide viewer's own diff, with its gaps and inline comments.
+ * Tapping a line opens a comment form, except in a commit, which is history.
+ */
+export function FileDiffView({
   ctx,
   diff,
   path,
   comments,
   onComment,
+  onRemoveComment,
 }: {
   ctx: SessionContext;
   diff: WorkspaceDiff;
   path: string;
   comments: ReviewComment[];
   onComment: (d: CommentDraft) => void;
+  onRemoveComment: (id: string) => void;
 }) {
   const fd = useFileDiff(ctx, diff, path);
-  if (fd.error) {
-    return (
-      <ErrorState compact title="Could not load this diff" error={fd.error} onRetry={fd.retry} />
-    );
-  }
-  if (fd.loading) return <LoadingState label="Loading diff…" />;
-  if (!fd.file) {
-    return <p className="text-sm text-muted">No textual diff for this file.</p>;
-  }
-  // The same placement as the wide diff: a moved line keeps its comment, a changed one is outdated.
-  const placement = placeReviewComments(
-    comments.filter((c) => c.file === path),
-    hunksOf(fd.file).flatMap((h) => h.lines),
+  const commentable = isCommentable(diff.scope);
+  const status = diff.result?.files.find((f) => f.path === path)?.status;
+  const { ref, canSplit, layout, setLayout, wrap, setWrap, expand } = useDiffPresentation(
+    ctx,
+    diff,
+    path,
+    diff.scope,
+    commentable && status !== "deleted" && fd.file?.status !== "binary",
   );
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      {placement.outdated.length > 0 && (
-        <p data-testid="outdated-comments" className="text-xs text-muted">
-          {placement.outdated.length} outdated{" "}
-          {placement.outdated.length === 1 ? "comment" : "comments"}: their lines changed.
-        </p>
-      )}
-      <DiffView
-        files={[fd.file]}
-        onLineClick={({ file, line }) =>
-          onComment({
-            file,
-            line: line.newLine ?? line.oldLine,
-            side: sideOf(line),
-            excerpt: line.text,
-          })
-        }
-        isLineMarked={({ line }) => placement.placed.has(diffLineKey(line))}
-      />
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<MessageSquarePlus className="size-4" />}
-        onClick={() => onComment({ file: path, line: null, excerpt: null })}
-        className="self-start"
-      >
-        Comment on this file
-      </Button>
+  // One element from the start: its width is measured once it is mounted.
+  const frame = (body: React.ReactNode) => (
+    <div ref={ref} className="flex min-w-0 flex-col gap-2">
+      {body}
     </div>
+  );
+  if (fd.error)
+    return frame(
+      <ErrorState compact title="Could not load this diff" error={fd.error} onRetry={fd.retry} />,
+    );
+  if (fd.loading) return frame(<LoadingState label="Loading diff…" />);
+  if (!fd.file) return frame(<p className="text-sm text-muted">No textual diff for this file.</p>);
+  const mine = comments.filter((c) => c.file === path);
+  return frame(
+    <>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs text-muted">
+          {commentable ? "Tap a line to add a review comment." : "A commit is read-only."}
+        </p>
+        {canSplit && (
+          <SegmentedControl
+            label="Diff layout"
+            value={layout}
+            onChange={setLayout}
+            options={[
+              { value: "unified", label: "Unified" },
+              { value: "split", label: "Split" },
+            ]}
+          />
+        )}
+        {layout === "unified" && (
+          <IconButton
+            size="sm"
+            label={wrap ? "Don't wrap lines" : "Wrap lines"}
+            aria-pressed={wrap}
+            className={cn(wrap && "bg-accent-soft text-accent")}
+            icon={<WrapText className="size-4" />}
+            onClick={() => setWrap(!wrap)}
+          />
+        )}
+      </div>
+      {commentable &&
+        mine
+          .filter((c) => c.line === null)
+          .map((c) => (
+            <div
+              key={c.id}
+              className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+            >
+              <p className="min-w-0 flex-1 break-words whitespace-pre-wrap">{c.text}</p>
+              <IconButton
+                size="sm"
+                label="Remove comment"
+                icon={<Trash2 className="size-3.5" />}
+                onClick={() => onRemoveComment(c.id)}
+              />
+            </div>
+          ))}
+      <RichDiff
+        file={fd.file}
+        layout={layout}
+        wrap={wrap}
+        onLineClick={
+          commentable
+            ? (l) =>
+                onComment({
+                  file: path,
+                  line: l.newLine ?? l.oldLine,
+                  side: sideOf(l),
+                  excerpt: l.text,
+                })
+            : undefined
+        }
+        comments={mine.filter((c) => c.line !== null)}
+        onRemoveComment={commentable ? onRemoveComment : undefined}
+        expand={expand}
+      />
+      {commentable && (
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<MessageSquarePlus className="size-4" />}
+          onClick={() => onComment({ file: path, line: null, excerpt: null })}
+          className="self-start"
+        >
+          Comment on this file
+        </Button>
+      )}
+    </>,
   );
 }
 
@@ -862,7 +923,7 @@ export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: Wor
 }
 
 /* ------------------------------------------------------------------ */
-/* Mobile: file list first, then a full-screen unified diff            */
+/* Mobile: file list first, then a full-screen diff                    */
 /* ------------------------------------------------------------------ */
 
 export function MobileChanges({ ctx }: { ctx: SessionContext }) {
@@ -893,6 +954,7 @@ export function MobileChanges({ ctx }: { ctx: SessionContext }) {
         onNext={() => setOpen(files[idx + 1]?.path ?? open)}
         commentDraft={commentDraft}
         setCommentDraft={setCommentDraft}
+        onRemoveComment={review.remove}
         onSaveComment={(text) => {
           if (commentDraft) review.add({ ...commentDraft, text });
           setCommentDraft(null);
@@ -961,6 +1023,7 @@ function FullScreenDiff({
   onNext,
   commentDraft,
   setCommentDraft,
+  onRemoveComment,
   onSaveComment,
 }: {
   ctx: SessionContext;
@@ -974,6 +1037,7 @@ function FullScreenDiff({
   onNext: () => void;
   commentDraft: CommentDraft | null;
   setCommentDraft: (d: CommentDraft | null) => void;
+  onRemoveComment: (id: string) => void;
   onSaveComment: (text: string) => void;
 }) {
   const mine = comments.filter((c) => c.file === file.path).length;
@@ -1022,13 +1086,13 @@ function FullScreenDiff({
         ]}
       >
         <div className="min-w-0 px-2 pt-2 safe-pb-2">
-          <p className="mb-2 text-xs text-muted">Tap a line to add a review comment.</p>
           <FileDiffView
             ctx={ctx}
             diff={diff}
             path={file.path}
             comments={comments}
             onComment={setCommentDraft}
+            onRemoveComment={onRemoveComment}
           />
         </div>
       </Screen>

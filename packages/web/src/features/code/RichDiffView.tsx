@@ -140,7 +140,7 @@ function GapRow({
               type="button"
               disabled={expand?.loading}
               onClick={() => expand?.onExpand(gap.id)}
-              className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 font-sans text-xs text-accent hover:bg-surface-2 disabled:opacity-60"
+              className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 font-sans text-xs text-accent hover:bg-surface-2 disabled:opacity-60 phone:py-2"
             >
               <UnfoldVertical aria-hidden className="size-3.5" />
               {expand?.loading ? "Loading…" : label}
