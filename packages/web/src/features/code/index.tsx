@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import { Navigate, useLocation, useNavigationType, useParams, useSearchParams } from "react-router";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { usePrefs } from "../../prefs";
 import { useViewingSession } from "../../presence";
@@ -49,9 +49,10 @@ export default function CodeView() {
 
   // What the keyboard's next-attention and back/forward cycle through.
   const shownId = session?.id;
+  const navigationType = useNavigationType();
   useEffect(() => {
-    if (shownId) recordVisit(shownId);
-  }, [shownId]);
+    if (shownId) recordVisit(shownId, navigationType, requestKey);
+  }, [shownId, navigationType, requestKey]);
 
   // Desktop and compact reopen the last session; mobile keeps the list at /code.
   if (!sessionId && bp !== "mobile" && hydrated && lastSession && lastSession.archivedAt === null) {

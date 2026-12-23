@@ -20,6 +20,7 @@ import { McpView } from "./Mcp";
 import { GitHubStatus, PullRequest } from "./PullRequest";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
+import { WorkspaceHistory, type WorkspaceHistoryProps } from "./WorkspaceHistory";
 
 export interface InspectorProps {
   ctx: SessionContext;
@@ -35,6 +36,8 @@ export interface InspectorProps {
   className?: string;
   /** Hide the visible heading (the drawer has its own). */
   hideTitle?: boolean;
+  /** Back and forward through the workspace's views. */
+  history?: WorkspaceHistoryProps;
   /** Collapse the docked inspector to its rail (the drawer closes on its own). */
   onCollapse?: () => void;
 }
@@ -51,6 +54,7 @@ export function Inspector({
   reveal,
   className,
   hideTitle,
+  history,
   onCollapse,
 }: InspectorProps) {
   const prefix = useId();
@@ -138,6 +142,7 @@ export function Inspector({
           scrollable
           tabs={tabs}
         />
+        {history && <WorkspaceHistory {...history} />}
         {onCollapse && (
           <IconButton
             label="Hide inspector"

@@ -19,6 +19,8 @@ export interface WorkspaceState {
   focus: WorkspaceFocus;
   /** Earlier foci, most recent last; never holds `focus` itself. */
   recent: WorkspaceFocus[];
+  /** What Back left, nearest last: Forward returns there until something else is opened. */
+  forward: WorkspaceFocus[];
 }
 
 /** What still exists: the views a focus may name. */
@@ -32,14 +34,15 @@ export type WorkspaceAction =
   | { type: "open"; focus: WorkspaceFocus }
   /** Close `focus` (the current one when omitted): it leaves the history too. */
   | { type: "close"; focus?: WorkspaceFocus }
-  /** Return to the previous focus; the current one is dropped, never reopened by Back. */
+  /** Return to the previous focus; Forward has the one it left. */
   | { type: "back" }
+  | { type: "forward" }
   | { type: "reconcile"; available: WorkspaceAvailable }
   | { type: "reset" };
 
 export const RECENT_MAX = 12;
 export const PRIMARY: WorkspaceFocus = { kind: "primary" };
-export const INITIAL_WORKSPACE: WorkspaceState = { focus: PRIMARY, recent: [] };
+export const INITIAL_WORKSPACE: WorkspaceState = { focus: PRIMARY, recent: [], forward: [] };
 
 /** The identity of a focus: equal foci have equal keys. */
 export function focusKey(f: WorkspaceFocus): string {
@@ -57,11 +60,21 @@ export function focusKey(f: WorkspaceFocus): string {
 
 const same = (a: WorkspaceFocus, b: WorkspaceFocus) => focusKey(a) === focusKey(b);
 
-function popRecent(recent: WorkspaceFocus[]): WorkspaceState {
+function popRecent(recent: WorkspaceFocus[], forward: WorkspaceFocus[]): WorkspaceState {
   const rest = [...recent];
   const focus = rest.pop() ?? PRIMARY;
-  return { focus, recent: rest };
+  return { focus, recent: rest, forward: forward.filter((f) => !same(f, focus)) };
 }
+
+/** `f` at the end of a history, once; the conversation is where a history starts, never in one. */
+function remember(list: WorkspaceFocus[], f: WorkspaceFocus): WorkspaceFocus[] {
+  if (f.kind === "primary") return list;
+  return [...list.filter((x) => !same(x, f)), f].slice(-RECENT_MAX);
+}
+
+export const canGoBack = (s: WorkspaceState): boolean =>
+  s.focus.kind !== "primary" || s.recent.length > 0;
+export const canGoForward = (s: WorkspaceState): boolean => s.forward.length > 0;
 
 /** The tab a missing inspector tab falls back to: an extension's panel to Details, the rest to Changes. */
 export function fallbackTab(tab: InspectorTab): InspectorTab {
@@ -82,40 +95,57 @@ function exists(f: WorkspaceFocus, a: WorkspaceAvailable): boolean {
   }
 }
 
+/** Only entries were filtered out, so equal lengths mean equal lists. */
+const unchanged = (s: WorkspaceState, recent: WorkspaceFocus[], forward: WorkspaceFocus[]) =>
+  recent.length === s.recent.length && forward.length === s.forward.length;
+
 export function moveWorkspace(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
   switch (action.type) {
     case "open": {
       if (same(state.focus, action.focus)) return state;
       // The previous focus is remembered once, at the end; the new one leaves the history.
-      const recent = [
-        ...state.recent.filter((f) => !same(f, state.focus) && !same(f, action.focus)),
-        ...(state.focus.kind === "primary" ? [] : [state.focus]),
-      ].slice(-RECENT_MAX);
-      return { focus: action.focus, recent };
+      const recent = remember(
+        state.recent.filter((f) => !same(f, action.focus)),
+        state.focus,
+      );
+      return { focus: action.focus, recent, forward: [] };
     }
     case "close": {
       const closed = action.focus ?? state.focus;
       const recent = state.recent.filter((f) => !same(f, closed));
+      const forward = state.forward.filter((f) => !same(f, closed));
       if (!same(state.focus, closed))
-        return recent.length === state.recent.length ? state : { focus: state.focus, recent };
-      return popRecent(recent);
+        return unchanged(state, recent, forward) ? state : { focus: state.focus, recent, forward };
+      return popRecent(recent, forward);
     }
     case "back":
-      if (state.focus.kind === "primary" && state.recent.length === 0) return state;
-      return popRecent(state.recent);
+      if (!canGoBack(state)) return state;
+      return popRecent(state.recent, remember(state.forward, state.focus));
+    case "forward": {
+      const forward = [...state.forward];
+      const focus = forward.pop();
+      if (!focus) return state;
+      const recent = remember(
+        state.recent.filter((f) => !same(f, focus)),
+        state.focus,
+      );
+      return { focus, recent, forward };
+    }
     case "reconcile": {
       const a = action.available;
       const recent = state.recent.filter((f) => exists(f, a));
+      const forward = state.forward.filter((f) => exists(f, a));
       if (exists(state.focus, a))
-        return recent.length === state.recent.length ? state : { focus: state.focus, recent };
+        return unchanged(state, recent, forward) ? state : { focus: state.focus, recent, forward };
       if (state.focus.kind === "inspector") {
         const tab = fallbackTab(state.focus.tab);
         const focus: WorkspaceFocus = a.tabs.includes(tab)
           ? { kind: "inspector", tab }
           : { kind: "inspector", tab: "changes" };
-        return { focus, recent: recent.filter((f) => !same(f, focus)) };
+        const others = (list: WorkspaceFocus[]) => list.filter((f) => !same(f, focus));
+        return { focus, recent: others(recent), forward: others(forward) };
       }
-      return popRecent(recent);
+      return popRecent(recent, forward);
     }
     case "reset":
       return INITIAL_WORKSPACE;

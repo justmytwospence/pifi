@@ -5,6 +5,7 @@ import { useSyncStore } from "../../sync/store";
 const MAX_VISITS = 500;
 const MAX_HISTORY = 100;
 const MAX_ARCHIVED = 20;
+const MAX_KEYS = 50;
 
 interface NavState {
   /** Session id to the last time it was shown (epoch ms). */
@@ -13,6 +14,8 @@ interface NavState {
   marks: Record<string, string>;
   /** Sessions shown, oldest first (this tab only). */
   history: string[];
+  /** For each entry, the browser history entries (router location keys) that showed it. */
+  keys: string[][];
   index: number;
   /** Sessions archived from the keyboard or a swipe, newest last (this tab only). */
   archived: string[];
@@ -27,6 +30,7 @@ export const useNavState = create<NavState>()(
       visits: {},
       marks: {},
       history: [] as string[],
+      keys: [] as string[][],
       index: -1,
       archived: [] as string[],
     }),
@@ -42,8 +46,16 @@ export const useNavState = create<NavState>()(
 const set = useNavState.setState;
 const get = useNavState.getState;
 
-/** A session is open: note when, and add it to the back/forward history. */
-export function recordVisit(id: string): void {
+/**
+ * A session is open: note when, and add it to the back/forward history. The browser's own Back
+ * and Forward (`POP`) return to an entry this history already has, so they move its cursor
+ * instead of adding the session again and dropping what was ahead.
+ */
+export function recordVisit(
+  id: string,
+  navigationType: "POP" | "PUSH" | "REPLACE" = "PUSH",
+  locationKey?: string,
+): void {
   const s = get();
   let visits = { ...s.visits, [id]: Date.now() };
   const ids = Object.keys(visits);
@@ -51,16 +63,33 @@ export function recordVisit(id: string): void {
     const keep = ids.sort((a, b) => visits[b]! - visits[a]!).slice(0, MAX_VISITS);
     visits = Object.fromEntries(keep.map((k) => [k, visits[k]!]));
   }
-  if (historyMove === id && s.history[s.index] === id) {
-    historyMove = null;
-    set({ visits });
+  const stepped = historyMove === id;
+  historyMove = null;
+  if (!stepped && navigationType === "POP" && locationKey) {
+    const at = s.history.findIndex((h, i) => h === id && s.keys[i]?.includes(locationKey));
+    if (at >= 0) {
+      set({ visits, index: at });
+      return;
+    }
+  }
+  if (s.history[s.index] === id) {
+    // The entry a step chose, or another view of the session already shown: nothing new.
+    const known = s.keys[s.index] ?? [];
+    if (!locationKey || known.includes(locationKey)) {
+      set({ visits });
+      return;
+    }
+    const keys = s.history.map((_, i) => s.keys[i] ?? []);
+    keys[s.index] = [...known, locationKey].slice(-MAX_KEYS);
+    set({ visits, keys });
     return;
   }
-  historyMove = null;
-  const history = s.history.slice(0, s.index + 1);
-  if (history[history.length - 1] !== id) history.push(id);
-  while (history.length > MAX_HISTORY) history.shift();
-  set({ visits, history, index: history.length - 1 });
+  const kept = s.history.slice(0, s.index + 1);
+  const history = [...kept, id].slice(-MAX_HISTORY);
+  const keys = [...kept.map((_, i) => s.keys[i] ?? []), locationKey ? [locationKey] : []].slice(
+    -MAX_HISTORY,
+  );
+  set({ visits, history, keys, index: history.length - 1 });
 }
 
 const usable = (id: string): boolean => {
@@ -68,17 +97,27 @@ const usable = (id: string): boolean => {
   return !!session && session.archivedAt === null;
 };
 
+/** The nearest entry in that direction whose session can still be shown, or -1. */
+function stepTarget(dir: -1 | 1): number {
+  const { history, index } = get();
+  for (let i = index + dir; i >= 0 && i < history.length; i += dir)
+    if (usable(history[i]!)) return i;
+  return -1;
+}
+
+/** Whether `historyStep` would go anywhere. */
+export function canStep(dir: -1 | 1): boolean {
+  return stepTarget(dir) >= 0;
+}
+
 /** Move through the history; returns the session to show, or null at either end. */
 export function historyStep(dir: -1 | 1): string | null {
-  const { history, index } = get();
-  for (let i = index + dir; i >= 0 && i < history.length; i += dir) {
-    const id = history[i]!;
-    if (!usable(id)) continue;
-    historyMove = id;
-    set({ index: i });
-    return id;
-  }
-  return null;
+  const i = stepTarget(dir);
+  if (i < 0) return null;
+  const id = get().history[i]!;
+  historyMove = id;
+  set({ index: i });
+  return id;
 }
 
 /** The session shown before this one (Ctrl+6 in Vim), without moving the history. */

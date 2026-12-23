@@ -2,6 +2,8 @@ import { liveTerminal, type Scope } from "@pifi/protocol";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
+  ArrowRight,
   BellOff,
   Bot,
   CircleDot,
@@ -35,6 +37,8 @@ import { openInClient } from "../clients/OpenInClient";
 import { startedByDesk, startedBySession } from "../desk/provenance";
 import { familyPills } from "../families/attentionFamily";
 import { useFamilies } from "../families/useFamilies";
+import { canStep, useNavState } from "../keymap/navState";
+import { runAction } from "../keymap/runAction";
 import { usePalette } from "../palette/registry";
 import { type SessionContext, useElementWidth } from "./hooks";
 import { AUTOMATION_LABEL, scopeNote, sessionNameTooltip } from "./model";
@@ -89,6 +93,34 @@ export function switchSessionItem(): MenuItem {
     icon: <MessagesSquare className="size-4" />,
     onSelect: () => usePalette.getState().openSessions(),
   };
+}
+
+const HISTORY = [
+  { dir: -1, action: "session.back", label: "Back to the previous session", icon: ArrowLeft },
+  { dir: 1, action: "session.forward", label: "Forward to the next session", icon: ArrowRight },
+] as const;
+
+/** Back and forward through the sessions you opened: what each would do now. */
+export function useSessionHistory() {
+  const navigate = useNavigate();
+  // What a step can reach depends on the history and on which sessions are still open.
+  useNavState((s) => s.history);
+  useNavState((s) => s.index);
+  useSyncStore((s) => s.sessions);
+  return HISTORY.map(({ dir, action, label, icon }) => ({
+    id: action,
+    label,
+    Icon: icon,
+    disabled: !canStep(dir),
+    onSelect: () => void runAction(action, { navigate, target: null }),
+  }));
+}
+
+/** The steps that go somewhere, as menu items, where the header has no room for buttons. */
+export function historyItems(steps: ReturnType<typeof useSessionHistory>): MenuItem[] {
+  return steps
+    .filter((s) => !s.disabled)
+    .map(({ Icon, ...s }) => ({ ...s, icon: <Icon className="size-4" /> }));
 }
 
 export function sessionMenuItems(
@@ -230,8 +262,10 @@ export function ConversationHeader({
   const place = useSessionPlace(session);
   const note = scopeNote(place, session);
   const narrow = width > 0 && width < 640;
+  const steps = useSessionHistory();
   const menuItems: MenuItem[] = [
     switchSessionItem(),
+    ...(narrow ? historyItems(steps) : []),
     ...(narrow && task
       ? [
           {
@@ -276,6 +310,19 @@ export function ConversationHeader({
       ref={ref}
       className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-bg px-4 py-2 short:py-1"
     >
+      {!narrow && (
+        <div className="-ml-1.5 flex shrink-0 items-center">
+          {steps.map(({ id, label, Icon, disabled, onSelect }) => (
+            <IconButton
+              key={id}
+              label={label}
+              icon={<Icon className="size-4" />}
+              disabled={disabled}
+              onClick={onSelect}
+            />
+          ))}
+        </div>
+      )}
       {/* The title and its state read together; where it runs is a row of facts at the far end. */}
       <div className="flex min-w-24 flex-[1_1_16rem] items-center gap-2.5">
         {/* A shrink factor below 1 leaves overflow when the title is the only shrinking item. */}

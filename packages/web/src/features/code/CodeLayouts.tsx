@@ -14,6 +14,7 @@ import { PANE_LIMITS, usePrefs } from "../../prefs";
 import { useProjects } from "../../sync/store";
 import type { IssueLocator } from "../discovery/model";
 import { useProvideCommands } from "../keymap/commands";
+import { useContributePalette } from "../palette/registry";
 import { useWorkspaceDiff } from "./Changes";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
 import { DocumentTabs, DocumentView } from "./DocumentView";
@@ -303,7 +304,7 @@ function SessionPanes({
           ? "focused"
           : "overlay"
         : projectWorkspace(
-            { focus: { kind: "document", id: docs.active }, recent: [] },
+            { ...INITIAL_WORKSPACE, focus: { kind: "document", id: docs.active } },
             {
               width: areaWidth,
               breakpoint,
@@ -340,6 +341,43 @@ function SessionPanes({
     },
     [compact, setDrawerOpen, setCollapsed, setTab],
   );
+  // A step shows what it lands on: the inspector for a tab, and not over a document on compact.
+  const step = (dir: "back" | "forward") => {
+    const focus = workspace[dir]();
+    if (focus.kind === "inspector") {
+      if (compact) setDrawerOpen(true);
+      else setCollapsed(false);
+    } else if (compact) setDrawerOpen(false);
+  };
+  const history = {
+    canBack: workspace.canBack,
+    canForward: workspace.canForward,
+    onBack: () => step("back"),
+    onForward: () => step("forward"),
+  };
+  // Also in the palette: the buttons are the inspector's, which may be hidden.
+  useContributePalette("workspace-history", [
+    ...(workspace.canBack
+      ? [
+          {
+            id: "session:workspace-back",
+            title: "Back in workspace",
+            group: "Actions" as const,
+            run: history.onBack,
+          },
+        ]
+      : []),
+    ...(workspace.canForward
+      ? [
+          {
+            id: "session:workspace-forward",
+            title: "Forward in workspace",
+            group: "Actions" as const,
+            run: history.onForward,
+          },
+        ]
+      : []),
+  ]);
   const setMaximized = useDocuments((s) => s.setMaximized);
   useProvideCommands("panes", {
     "inspector.toggle": () => {
@@ -448,6 +486,7 @@ function SessionPanes({
         onTab={setTab}
         diff={diff}
         reveal={reveal}
+        history={history}
         onCollapse={beside ? undefined : () => setCollapsed(true)}
         className="h-full"
       />
@@ -542,6 +581,7 @@ function SessionPanes({
             onTab={setTab}
             diff={diff}
             reveal={reveal}
+            history={history}
             hideTitle
           />
         </Drawer>

@@ -9,6 +9,8 @@ import { useSyncStore } from "../../sync/store";
 import type { InspectorTab } from "./context";
 import { useDocuments, useSessionDocuments } from "./documents";
 import {
+  canGoBack,
+  canGoForward,
   INITIAL_WORKSPACE,
   moveWorkspace,
   type WorkspaceAction,
@@ -51,7 +53,11 @@ export interface Workspace {
   state: WorkspaceState;
   open(focus: WorkspaceFocus): void;
   close(focus?: WorkspaceFocus): void;
-  back(): void;
+  /** Step through what was shown; returns what shows now, for the layout to reveal. */
+  back(): WorkspaceFocus;
+  forward(): WorkspaceFocus;
+  canBack: boolean;
+  canForward: boolean;
   reset(): void;
 }
 
@@ -119,11 +125,36 @@ export function useWorkspace(
       dispatch(sessionId, focus ? { type: "close", focus } : { type: "close" }),
     [dispatch, sessionId],
   );
-  const back = useCallback(() => dispatch(sessionId, { type: "back" }), [dispatch, sessionId]);
+  const back = useCallback(() => stepWorkspace(sessionId, "back"), [sessionId]);
+  const forward = useCallback(() => stepWorkspace(sessionId, "forward"), [sessionId]);
   const reset = useCallback(() => dispatch(sessionId, { type: "reset" }), [dispatch, sessionId]);
-  return { state: reconciled, open, close, back, reset };
+  return {
+    state: reconciled,
+    open,
+    close,
+    back,
+    forward,
+    canBack: canGoBack(reconciled),
+    canForward: canGoForward(reconciled),
+    reset,
+  };
+}
+
+/**
+ * One step back or forward, with the viewer following: a step onto a document shows it, and a step
+ * back off one puts it away (its tab stays). The workspace moves first, so the documents store's
+ * change finds the focus already there and adds nothing to the history.
+ */
+export function stepWorkspace(sessionId: string, dir: "back" | "forward"): WorkspaceFocus {
+  const before = useWorkspaceStore.getState().sessions[sessionId] ?? INITIAL_WORKSPACE;
+  useWorkspaceStore.getState().dispatch(sessionId, { type: dir });
+  const { focus } = useWorkspaceStore.getState().sessions[sessionId] ?? INITIAL_WORKSPACE;
+  const docs = useDocuments.getState();
+  if (focus.kind === "document") docs.activate(sessionId, focus.id);
+  else if (dir === "back" && before.focus.kind === "document") docs.activate(sessionId, null);
+  return focus;
 }
 
 function stepKeys(s: WorkspaceState): string[] {
-  return [s.focus, ...s.recent].flatMap((f) => (f.kind === "steps" ? [f.key] : []));
+  return [s.focus, ...s.recent, ...s.forward].flatMap((f) => (f.kind === "steps" ? [f.key] : []));
 }

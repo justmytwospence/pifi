@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { useDocuments } from "../src/features/code/documents";
+import { stepWorkspace, useWorkspaceStore } from "../src/features/code/useWorkspace";
 import {
   BESIDE_MIN,
   besideWidth,
@@ -39,7 +41,7 @@ describe("moveWorkspace", () => {
     expect(s.recent).toEqual([]);
     // Closing something not focused only drops it from the history.
     const t = run(open(doc("file:a")), open(tab("files")), { type: "close", focus: doc("file:a") });
-    expect(t).toEqual({ focus: tab("files"), recent: [] });
+    expect(t).toEqual({ focus: tab("files"), recent: [], forward: [] });
   });
 
   it("back never reopens a closed view", () => {
@@ -51,8 +53,48 @@ describe("moveWorkspace", () => {
         type: "back",
       },
     );
-    expect(s).toEqual(INITIAL_WORKSPACE);
+    expect(s).toEqual({ ...INITIAL_WORKSPACE, forward: [doc("b")] });
     expect(moveWorkspace(INITIAL_WORKSPACE, { type: "back" })).toBe(INITIAL_WORKSPACE);
+  });
+
+  it("goes forward to what Back left, until something else is opened", () => {
+    const back = run(open(tab("files")), open(doc("a")), open(doc("b")), { type: "back" });
+    expect(back).toEqual({ focus: doc("a"), recent: [tab("files")], forward: [doc("b")] });
+    const again = moveWorkspace(moveWorkspace(back, { type: "back" }), { type: "forward" });
+    expect(again).toEqual(back);
+    expect(moveWorkspace(back, { type: "forward" })).toEqual({
+      focus: doc("b"),
+      recent: [tab("files"), doc("a")],
+      forward: [],
+    });
+    expect(moveWorkspace(back, open(doc("a")))).toBe(back);
+    expect(moveWorkspace(back, open(doc("c"))).forward).toEqual([]);
+    expect(moveWorkspace(INITIAL_WORKSPACE, { type: "forward" })).toBe(INITIAL_WORKSPACE);
+  });
+
+  it("goes back to the conversation and forward from it", () => {
+    const s = run(open(doc("a")), { type: "back" });
+    expect(s).toEqual({ ...INITIAL_WORKSPACE, forward: [doc("a")] });
+    expect(moveWorkspace(s, { type: "forward" })).toEqual(run(open(doc("a"))));
+  });
+
+  it("drops closed and vanished views from both directions", () => {
+    const s = run(open(doc("a")), open(doc("b")), open(doc("c")), { type: "back" });
+    expect(moveWorkspace(s, { type: "close", focus: doc("c") }).forward).toEqual([]);
+    const left = moveWorkspace(s, {
+      type: "reconcile",
+      available: { tabs: [], documents: ["b"], steps: [] },
+    });
+    expect(left).toEqual({ focus: doc("b"), recent: [], forward: [] });
+    expect(run(open(doc("a")), { type: "back" }, { type: "reset" })).toEqual(INITIAL_WORKSPACE);
+  });
+
+  it("bounds what is ahead too", () => {
+    let s = INITIAL_WORKSPACE;
+    for (let i = 0; i < RECENT_MAX + 5; i++) s = moveWorkspace(s, open(doc(`d${i}`)));
+    for (let i = 0; i < RECENT_MAX + 5; i++) s = moveWorkspace(s, { type: "back" });
+    expect(s.focus).toEqual({ kind: "primary" });
+    expect(s.forward).toHaveLength(RECENT_MAX);
   });
 
   it("bounds the history", () => {
@@ -68,7 +110,7 @@ describe("moveWorkspace", () => {
       type: "reconcile",
       available,
     });
-    expect(gone).toEqual({ focus: tab("files"), recent: [] });
+    expect(gone).toEqual({ focus: tab("files"), recent: [], forward: [] });
     // A removed extension panel lands on Details; a missing PR, MCP or family tab on Changes.
     expect(run(open(tab("adapter:p:x")), { type: "reconcile", available }).focus).toEqual(
       tab("task"),
@@ -88,6 +130,29 @@ describe("moveWorkspace", () => {
   it("restores the last inspector tab instead of resetting to Changes", () => {
     expect(inspectorTabOf(INITIAL_WORKSPACE)).toBe("changes");
     expect(inspectorTabOf(run(open(tab("pr")), open(doc("a"))))).toBe("pr");
+  });
+});
+
+describe("stepWorkspace", () => {
+  const id = "ses_step";
+  const file = (path: string) => ({ kind: "file", path }) as const;
+
+  it("shows a document it lands on and puts away the one it leaves", () => {
+    const docs = useDocuments.getState();
+    const open = (f: WorkspaceFocus) =>
+      useWorkspaceStore.getState().dispatch(id, { type: "open", focus: f });
+    open(tab("files"));
+    docs.open(id, file("a"), true);
+    open(doc("file:a"));
+    docs.open(id, file("b"), true);
+    open(doc("file:b"));
+    expect(stepWorkspace(id, "back")).toEqual(doc("file:a"));
+    expect(useDocuments.getState().sessions[id]!.active).toBe("file:a");
+    expect(stepWorkspace(id, "back")).toEqual(tab("files"));
+    expect(useDocuments.getState().sessions[id]).toMatchObject({ active: null });
+    expect(useDocuments.getState().sessions[id]!.docs).toHaveLength(2);
+    expect(stepWorkspace(id, "forward")).toEqual(doc("file:a"));
+    expect(useDocuments.getState().sessions[id]!.active).toBe("file:a");
   });
 });
 

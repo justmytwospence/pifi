@@ -17,7 +17,7 @@ Chords work wherever focus is, in the prompt box and the terminal view too (a di
 | `Alt+Space` | The [leader menu](#leader-menu) |
 | `Alt+N` | New session |
 | `Alt+T` | Toggle the terminal |
-| `Alt+[` / `Alt+]` | Previous / next inspector tab |
+| `Alt+[` / `Alt+]` | Previous / next inspector tab. The arrows beside the tabs go back and forward through what you looked at instead: tabs, files, diffs and steps |
 | `Alt+W` | Close the file tab in the viewer |
 | `Alt+,` | Settings |
 | `Cmd+K` (`Ctrl+K` elsewhere) | Command palette. Start the query with `?` (alone, it suggests questions for the page) to ask PiFi, with this page's session or task as context; the answer shows in the palette (`Tab` asks a follow-up, `Cmd+Enter` continues on the Ask page) |

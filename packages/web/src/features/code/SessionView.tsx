@@ -28,7 +28,13 @@ import { codeApi } from "./api";
 import { applyPrefill, canNavigate, useOpenBranch } from "./branching";
 import { MobileChanges, type WorkspaceDiff } from "./Changes";
 import { Composer } from "./Composer";
-import { ConversationHeader, sessionMenuItems, switchSessionItem } from "./ConversationHeader";
+import {
+  ConversationHeader,
+  historyItems,
+  sessionMenuItems,
+  switchSessionItem,
+  useSessionHistory,
+} from "./ConversationHeader";
 import { CodeContext, type CodeViewContext, type InspectorTab } from "./context";
 import { MobileDetails } from "./Details";
 import { DocumentTabs, DocumentView } from "./DocumentView";
@@ -490,8 +496,10 @@ export function MobileSession({
     });
     if (out === "copied") toast.success("Link copied");
   };
+  const steps = useSessionHistory();
   const menuItems: MenuItem[] = [
     switchSessionItem(),
+    ...historyItems(steps),
     ...(session.nativeHandle
       ? [
           {

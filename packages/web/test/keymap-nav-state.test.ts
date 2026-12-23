@@ -2,6 +2,7 @@ import type { Session } from "@pifi/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   alternate,
+  canStep,
   historyStep,
   markOf,
   popArchived,
@@ -20,7 +21,7 @@ const put = (ids: string[], archived: string[] = []) =>
   });
 
 beforeEach(() => {
-  useNavState.setState({ visits: {}, marks: {}, history: [], index: -1, archived: [] });
+  useNavState.setState({ visits: {}, marks: {}, history: [], keys: [], index: -1, archived: [] });
   put(["a", "b", "c", "d"]);
 });
 
@@ -41,6 +42,55 @@ describe("history", () => {
     recordVisit("b");
     recordVisit("d");
     expect(useNavState.getState().history).toEqual(["a", "b", "d"]);
+  });
+
+  it("moves its cursor with the browser's Back and Forward", () => {
+    recordVisit("a", "PUSH", "k1");
+    recordVisit("b", "PUSH", "k2");
+    recordVisit("a", "PUSH", "k3");
+    recordVisit("b", "POP", "k2");
+    expect(useNavState.getState()).toMatchObject({ history: ["a", "b", "a"], index: 1 });
+    recordVisit("a", "POP", "k1");
+    expect(useNavState.getState().index).toBe(0);
+    recordVisit("a", "POP", "k3");
+    expect(useNavState.getState().index).toBe(2);
+  });
+
+  it("knows the browser entry a step made, and the views of one session", () => {
+    recordVisit("a", "PUSH", "k1");
+    recordVisit("b", "PUSH", "k2");
+    recordVisit("b", "PUSH", "k2-tab");
+    historyStep(-1);
+    recordVisit("a", "PUSH", "k3");
+    recordVisit("b", "POP", "k2-tab");
+    expect(useNavState.getState()).toMatchObject({ history: ["a", "b"], index: 1 });
+    recordVisit("a", "POP", "k3");
+    expect(useNavState.getState().index).toBe(0);
+  });
+
+  it("keeps what is ahead when the open session shows another view", () => {
+    recordVisit("a", "PUSH", "k1");
+    recordVisit("b", "PUSH", "k2");
+    historyStep(-1);
+    recordVisit("a", "PUSH", "k3");
+    recordVisit("a", "PUSH", "k4");
+    expect(historyStep(1)).toBe("b");
+  });
+
+  it("says whether a step goes anywhere", () => {
+    for (const id of ["a", "b"]) recordVisit(id);
+    expect([canStep(-1), canStep(1)]).toEqual([true, false]);
+    put(["b"]);
+    expect(canStep(-1)).toBe(false);
+  });
+
+  it("keeps the newest hundred entries and their browser keys together", () => {
+    put(Array.from({ length: 120 }, (_, i) => `s${i}`));
+    for (let i = 0; i < 120; i++) recordVisit(`s${i}`, "PUSH", `k${i}`);
+    const s = useNavState.getState();
+    expect(s.history).toHaveLength(100);
+    recordVisit("s60", "POP", "k60");
+    expect(useNavState.getState().index).toBe(40);
   });
 
   it("skips archived and missing sessions", () => {
