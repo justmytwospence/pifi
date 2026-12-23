@@ -2,6 +2,7 @@
 // @module-tag compat
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { type AdapterContribution, validateContribution } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,
@@ -68,6 +69,27 @@ describe.skipIf(skip !== null)(`status-footer compat${skip ? ` (${skip})` : ""}`
     expect(
       loaded.onStatus("subscription-usage", "Claude · 5h 78%", { ...v2Ctx, features: [] }),
     ).toBe(false);
+    // With `quota.windows.v1` a newer footer also hands over the readings; an older one shows the
+    // same tracker without them. Nothing here depends on which this is.
+    const observedAt = 1_800_000_000_000;
+    const week = { key: "week", label: "week", usedPct: 22, usedPctExact: 22.4, observedAt };
+    loaded.onPluginState?.(
+      "subscription-usage",
+      { provider: "Claude", providerId: "anthropic", source: "pi", windows: [week] },
+      { ...v2Ctx, features: [...v2Ctx.features, "quota.windows.v1"] },
+    );
+    const handed = contributions.get("subscription-usage") as AdapterContribution;
+    const { descriptor } = validateContribution("subscription-usage", handed);
+    results.quota = descriptor.tracker?.quota !== undefined;
+    if (results.quota) {
+      expect(descriptor.tracker!.quota).toEqual({
+        provider: "anthropic",
+        source: "pi",
+        windows: [{ key: "week", label: "week", usedPct: 22.4, observedAt }],
+      });
+      loaded.onRestore(v2Ctx);
+      expect(contributions.get("subscription-usage")).not.toHaveProperty("tracker.quota");
+    }
     results.discovered = true;
   });
 });

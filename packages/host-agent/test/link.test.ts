@@ -312,6 +312,70 @@ describe("agent request transport", () => {
     },
   );
 
+  it.each([
+    [["adapterContract.v2", "quota.windows.v1"], true],
+    [["adapterContract.v2"], false],
+    [[], false],
+  ])("sends a queued tracker's readings to a coordinator with %j: %s", async (features, kept) => {
+    const quota = {
+      provider: "anthropic",
+      source: "pi",
+      windows: [{ key: "week", label: "Week", usedPct: 1, observedAt: 1 }],
+    };
+    // Queued while the coordinator is not known yet.
+    link.emit({
+      type: "panel.updated",
+      data: {
+        sessionId: "ses_a",
+        adapterId: "status-footer",
+        slot: "@slot/usage",
+        title: "Claude",
+        node: { t: "text", text: "Week 1%" },
+        webRenderer: false,
+        mobileFallback: "Week: 1%",
+        contribution: {
+          id: "usage",
+          placement: "composer.tracker",
+          tracker: { count: "week 1%", quota },
+        },
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    const advertised = (link as unknown as { advertisedFeatures: Set<string> }).advertisedFeatures;
+    for (const f of features) advertised.add(f);
+    await welcome(features);
+    await waitFor(() => frames.some((f) => f.type === "event"));
+    const sent = frames.find((f) => f.type === "event") as any;
+    expect(JSON.stringify(sent.event.data).includes('"quota"')).toBe(kept);
+    expect(sent.event.data.title).toBe("Claude");
+  });
+
+  it("runs a workspace tool only when it was negotiated, and answers only on that link", async () => {
+    const command = { type: "workspace.search", path: "/r", query: "x", caseSensitive: false };
+    await welcome([]);
+    socket.send(JSON.stringify({ type: "command", commandId: "c1", command }));
+    await waitFor(() => frames.some((f) => f.type === "receipt"));
+    expect(frames.find((f) => f.type === "receipt")).toMatchObject({
+      receipt: { commandId: "c1", ok: false, error: { code: "unsupported_capability" } },
+    });
+    expect(onCommand).not.toHaveBeenCalled();
+
+    const advertised = (link as unknown as { advertisedFeatures: Set<string> }).advertisedFeatures;
+    const features = (link as unknown as { features: Set<string> }).features;
+    advertised.add("workspaceSearch.v1");
+    features.add("workspaceSearch.v1");
+    socket.send(JSON.stringify({ type: "command", commandId: "c2", command }));
+    await waitFor(() => onCommand.mock.calls.length === 1);
+    const answer = onCommand.mock.calls[0]![2] as (r: unknown) => void;
+    const before = connections;
+    socket.close();
+    await waitFor(() => connections > before);
+    await welcome([]);
+    answer({ commandId: "c2", ok: true, result: { lines: [], truncated: false } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(JSON.stringify(frames.filter((f) => f.type === "receipt"))).not.toContain("c2");
+  });
+
   it("advertises optional features but sends no agent frames before negotiation or to old coordinators", async () => {
     expect(frames[0]).toMatchObject({
       type: "hello",

@@ -33,6 +33,7 @@ import { sql as decisionRequests } from "./migrations/031_decision_requests.js";
 import { sql as automationIndexes } from "./migrations/032_automation_indexes.js";
 import { sql as configManaged } from "./migrations/033_config_managed.js";
 import { sql as ledgerWork } from "./migrations/034_ledger_work.js";
+import { sql as quotaSamples } from "./migrations/035_quota_samples.js";
 
 export interface Migration {
   version: number;
@@ -76,6 +77,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 32, name: "032_automation_indexes", sql: automationIndexes },
   { version: 33, name: "033_config_managed", sql: configManaged },
   { version: 34, name: "034_ledger_work", sql: ledgerWork },
+  { version: 35, name: "035_quota_samples", sql: quotaSamples },
 ];
 export const LATEST_MIGRATION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 

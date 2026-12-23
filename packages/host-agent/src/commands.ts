@@ -754,9 +754,6 @@ export class CommandRouter {
           timeoutMs: this.opts.checkTimeoutMs,
           env: { ...process.env, ...(this.opts.env ?? {}) } as NodeJS.ProcessEnv,
         });
-      default:
-        // Known to the protocol, not to this host: never answered as if it had run.
-        throw new PiFiError("unsupported_capability", `This host does not support ${c.type}`);
     }
   }
 }

@@ -73,9 +73,19 @@ Attention is **measured** where there is evidence, and **estimated** from prompt
 
 ## Cost
 
-Every call has an **API-equivalent** cost at list price, whatever you pay. If you pay a flat fee for a provider, set it under Plan fees on the Breakdown. The **subscription share** of a range is the fee prorated to the range and split among projects by their share of that provider's API-equivalent cost, so the shares add up to the fee. Current quota windows from the hosts are shown beside each fee. A provider Pi has no prices for (every call costs 0) has its fee split by tokens instead. Plans lists every provider there is usage for in any range.
+Every call has an **API-equivalent** cost at list price, whatever you pay. If you pay a flat fee for a provider, set it under Plan fees on the Breakdown. The **subscription share** of a range is the fee prorated to the range and split among projects by their share of that provider's API-equivalent cost, so the shares add up to the fee. A provider Pi has no prices for (every call costs 0) has its fee split by tokens instead. Plans lists every provider there is usage for in any range.
 
 Each call is also counted at the thinking (effort) level the session had when it was made, from Pi's own record of level changes. Group the Breakdown by Model to see cost or tokens by model and effort level; the table beside the map crosses the two. Calls from before a session recorded a level show as Not recorded.
+
+## Subscription limits
+
+**Limits** on the Breakdown (a section of Cost on a phone) shows what is left of each subscription now and whether it lasts until it resets. It does not depend on the range, scope or project the page shows, or on what usage costs.
+
+- **Where it comes from.** A session's status plugin, such as pi-status-footer, reads your plan's limits with that host's own sign-in and hands the readings to PiFi with the time the provider gave them. PiFi asks no provider and sees no credential. Without such a plugin, or while no session runs, there are no new readings.
+- **The forecast.** From the readings of the last 24 hours since the limit last reset, PiFi takes the rise in percentage points per hour and carries it on. 20% used an hour ago and 40% now is 20 points an hour, so the limit is reached in three hours: *At this pace, runs out in 3h 00m* if it resets later than that, else *Likely to last*. It needs three readings over at least half an hour, and is an estimate, not a promise by the provider.
+- **When there is none**, it says why: *Collecting readings*, *No recent burn*, *Reset unknown*, *Stale* (nothing read for 15 minutes) or *Awaiting reset update* (the reset passed and no reading came after it).
+- **One account on several hosts** counts once. A provider that names the account (Codex) is matched by an opaque key made from that name. Where none is named (Claude), each host stands alone, because equal percentages do not prove one account: **Link hosts** says which ones share it, and **Unlink** takes that back. A link is about hosts, so change it when you sign one of them in to another account.
+- **What is kept.** One reading per limit and five minutes, for 35 days. A limit nobody has read for 7 days is no longer shown.
 
 ## What it does not cover
 

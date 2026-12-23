@@ -360,6 +360,29 @@ Check `supports(ctx, "adapter.ui.v5")`; a validator on a host without it rejects
 
 A client without the feature draws the plain chip.
 
+### Subscription readings (`quota.windows.v1`)
+
+A tracker that shows a subscription's limits can hand PiFi the readings behind it, for the Time page's [forecasts](time.md#subscription-limits). Check `supports(ctx, "quota.windows.v1")` before you add `tracker.quota`; a host without it rejects the field.
+
+```ts
+tracker: {
+  count: "week 42%",
+  role: "metric",
+  quota: {
+    provider: "openai-codex", // lowercase slugs
+    source: "pi",             // which sign-in read it
+    accountKey,               // optional: 64 hex digits, the same for one account on every host
+    windows: [{ key: "week", label: "Week", usedPct: 41.5, observedAt, resetAt }],
+  },
+},
+```
+
+- **`observedAt`** is when the provider gave the reading, in whole epoch milliseconds, never when the tracker was drawn: a cached reading keeps its time. Leave out a window without one, and `resetAt` when the provider did not say.
+- **`accountKey`** must be a hash of an account ID the provider gave, never of a token, which changes, and never a guess. Leave it out otherwise; people can link hosts themselves.
+- **`key`** names the same limit every time, and differs between limits that can differ (by model or pool). At most 16 windows.
+
+The readings are for forecasts alone. No client receives them, and the tracker looks the same with or without them, so keep the percentages in its text and fallback.
+
 ### Dialog kinds
 
 `Claim.kind` says what a dialog is: `"question"`, `"approval"` or `"plan"`. A question hides the row of the tool call it belongs to (the dock shows the question, and the transcript its answer) and can be answered with the number keys 1 to 9. An approval keeps its row, which is the command being approved, and is never answered by a key. Leave `kind` out when the adapter cannot tell: such a dialog gets neither. The tool call is the claim's `ownerToolCallId` when it names a running call, otherwise the running call when there is exactly one; Pi does not say which call opened a dialog, so with several in flight it stays unknown.

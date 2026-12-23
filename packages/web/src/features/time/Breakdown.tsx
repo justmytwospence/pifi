@@ -32,6 +32,7 @@ import {
   tokensOf,
   ZERO,
 } from "./metric";
+import { QuotaWindows, useQuotaWarning } from "./QuotaWindows";
 import { dayKey } from "./range";
 import {
   BarCell,
@@ -1009,7 +1010,7 @@ export function BreakdownBody({
                 lit={hover}
                 onLit={setHover}
                 onOpen={(k) => time.set({ zm: k })}
-                actions={<PlanFees s={s} reload={reload} />}
+                actions={<PlanActions s={s} reload={reload} />}
               />
             ) : (
               <Section title="Models \u00d7 effort" hint="loading\u2026">
@@ -1024,7 +1025,7 @@ export function BreakdownBody({
               lit={litSession}
               fromMap={tile?.kind === "leaf"}
               onLit={setRowHover}
-              actions={<PlanFees s={s} reload={reload} />}
+              actions={<PlanActions s={s} reload={reload} />}
               window={[from, to]}
               windowName={pinName}
             />
@@ -1032,7 +1033,7 @@ export function BreakdownBody({
             <Section
               title="Projects"
               hint={`by ${METRIC_NAME[metric].toLowerCase()} \u00b7 select one to focus every page on it`}
-              actions={<PlanFees s={s} reload={reload} />}
+              actions={<PlanActions s={s} reload={reload} />}
               bodyClassName="overflow-y-auto px-0 pb-0"
             >
               <table className={TABLE}>
@@ -1258,7 +1259,42 @@ function SessionsTable({
   );
 }
 
-/** The monthly plan fees, in a popover beside the tables. */
+/** The subscriptions' limits and the plans' fees, in popovers beside the tables. */
+function PlanActions({ s, reload }: { s: LedgerSummary; reload: () => void }) {
+  return (
+    <>
+      <Limits />
+      <PlanFees s={s} reload={reload} />
+    </>
+  );
+}
+
+function Limits() {
+  const [open, setOpen] = useState(false);
+  const warning = useQuotaWarning();
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      label="Subscription limits"
+      align="end"
+      className="max-h-[70vh] w-[28rem] overflow-y-auto"
+      trigger={(p) => (
+        <Button {...p} variant="ghost" size="sm">
+          Limits
+          {warning && (
+            <span className="size-1.5 rounded-full bg-warning">
+              <span className="sr-only"> (one runs out before it resets)</span>
+            </span>
+          )}
+        </Button>
+      )}
+    >
+      <QuotaWindows />
+    </Popover>
+  );
+}
+
 function PlanFees({ s, reload }: { s: LedgerSummary; reload: () => void }) {
   const [open, setOpen] = useState(false);
   return (

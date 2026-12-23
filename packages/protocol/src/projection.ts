@@ -109,8 +109,19 @@ function stripRowActions(n: UINode): UINode {
   }
 }
 
+/**
+ * The panel without the subscription readings a tracker may carry (`quota.windows.v1`). They are
+ * for the coordinator's forecasts alone: it takes them off before it stores or shows a panel, and
+ * a host takes them off for a coordinator that does not know them.
+ */
+export function withoutQuota(panel: Panel): Panel {
+  if (panel.contribution?.tracker?.quota === undefined) return panel;
+  const { quota: _quota, ...tracker } = panel.contribution.tracker;
+  return { ...panel, contribution: { ...panel.contribution, tracker } };
+}
+
 export function projectPanel(panel: Panel, reader: UiReader): Panel {
-  let out = panel;
+  let out = withoutQuota(panel);
   if (!reader.v4 && out.contribution?.placement === "keyboard.shortcut") {
     const { contribution: _c, state: _s, ...rest } = out;
     return { ...rest, node: null, webRenderer: false };

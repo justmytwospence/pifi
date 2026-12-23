@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { useSyncStore } from "../../sync/store";
+import { syncStore } from "../../sync/store";
 import type { InspectorTab } from "./context";
 import { useDocuments, useSessionDocuments } from "./documents";
 import {
@@ -37,7 +37,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set) => ({
 }));
 
 // Sign-out resets the sync store (`hydrated` falls): the workspace and its open documents go too.
-useSyncStore.subscribe((s, prev) => {
+syncStore.subscribe((s, prev) => {
   if (prev.hydrated && !s.hydrated) {
     useWorkspaceStore.getState().clear();
     useDocuments.getState().clear();

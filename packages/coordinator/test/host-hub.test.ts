@@ -928,6 +928,85 @@ describe("host link", () => {
     expect(t.c.hostHub.isConnected(creds.hostId)).toBe(true);
   });
 
+  describe("subscription readings on a tracker", () => {
+    const KEY = "a".repeat(64);
+    const tracker = (quota?: unknown) => ({
+      sessionId: "ses_q",
+      adapterId: "status-footer",
+      slot: "@slot/subscription-usage",
+      title: "Codex",
+      node: { t: "text", text: "Week 42%" },
+      webRenderer: false,
+      mobileFallback: "Week: 42% used",
+      contribution: {
+        id: "subscription-usage",
+        placement: "composer.tracker",
+        tracker: { count: "week 42%", ...(quota ? { quota } : {}) },
+      },
+      updatedAt: "2026-11-01T10:00:00.000Z",
+    });
+    const quota = (over: Record<string, unknown> = {}) => ({
+      provider: "openai-codex",
+      source: "pi",
+      accountKey: KEY,
+      windows: [
+        {
+          key: "week",
+          label: "Week",
+          usedPct: 42,
+          observedAt: t!.clock.now,
+          resetAt: t!.clock.now + 86_400_000,
+        },
+      ],
+      ...over,
+    });
+    const accounts = async () => (await t!.admin("GET", "/api/ledger/quotas")).body.accounts;
+    const shown = () => JSON.stringify(t!.c.store.db.prepare("SELECT json FROM panels").all());
+
+    it("go to the forecasts, and the panel is kept and sent without them", async () => {
+      t = await startCoordinator();
+      const creds = await enrollHost(t);
+      const h = await connectAgent(t, creds, ["adapterContract.v2", "quota.windows.v1"]);
+      expect(h.inbox.messages.find((m) => m.type === "welcome")).toMatchObject({
+        features: expect.arrayContaining(["quota.windows.v1"]),
+      });
+      await h.event("session.updated", hostSession("ses_q"));
+      const client = await FakeClient.connect(t, { token: t.c.adminToken });
+      await h.event("panel.updated", tracker(quota()));
+      expect(await accounts()).toMatchObject([
+        { provider: "openai-codex", identity: "verified", hostIds: [creds.hostId] },
+      ]);
+      expect(shown()).toContain("week 42%");
+      expect(shown()).not.toContain(KEY);
+      expect(JSON.stringify(t.c.store.db.prepare("SELECT json FROM events").all())).not.toContain(
+        KEY,
+      );
+      expect(JSON.stringify(client.inbox.messages)).not.toContain(KEY);
+    });
+
+    it("are refused with their panel when they are not what they should be", async () => {
+      t = await startCoordinator();
+      const creds = await enrollHost(t);
+      const h = await connectAgent(t, creds, ["adapterContract.v2", "quota.windows.v1"]);
+      await h.event("session.updated", hostSession("ses_q"));
+      await h.event("panel.updated", tracker(quota({ accountKey: "me@example.com" })));
+      expect(await accounts()).toEqual([]);
+      expect(shown()).toBe("[]");
+      await h.event("panel.updated", tracker());
+      expect(shown()).toContain("week 42%");
+      expect(await accounts()).toEqual([]);
+    });
+
+    it("are not taken from a host the session does not belong to", async () => {
+      t = await startCoordinator();
+      const mine = await connectAgent(t, await enrollHost(t, "mine"), ["adapterContract.v2"]);
+      const other = await connectAgent(t, await enrollHost(t, "other"), ["adapterContract.v2"]);
+      await mine.event("session.updated", hostSession("ses_q"));
+      await other.event("panel.updated", tracker(quota()));
+      expect(await accounts()).toEqual([]);
+    });
+  });
+
   it("a piKeymap frame updates the host once and survives reconnect", async () => {
     t = await startCoordinator();
     const creds = await enrollHost(t);

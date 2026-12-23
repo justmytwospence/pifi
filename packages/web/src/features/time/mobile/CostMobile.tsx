@@ -9,6 +9,7 @@ import { cacheHit, modelLayers, Plans, tokensOf } from "../cost";
 import { fmtHm, fmtPct, fmtTokens, fmtUsd, ratio } from "../format";
 import { fresh, Gate, NoHosts } from "../Gate";
 import { attentionOf } from "../metric";
+import { QuotaWindows } from "../QuotaWindows";
 import { INK, Key, Section, Stat, Stats } from "../ui";
 import { type TimeState, useGroupLabel } from "../useTime";
 
@@ -137,6 +138,7 @@ function Body({
           empty="No model calls in this range."
         />
       </Section>
+      <QuotaWindows className="border-t border-border" />
       <Plans s={all} reload={reload} compact />
     </div>
   );

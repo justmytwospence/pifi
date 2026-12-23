@@ -327,3 +327,73 @@ export type LedgerSettings = z.infer<typeof LedgerSettings>;
 /** The settings as read: the fees, and every provider there is usage for, to set a fee on. */
 export const LedgerSettingsView = LedgerSettings.extend({ providers: z.array(z.string()) });
 export type LedgerSettingsView = z.infer<typeof LedgerSettingsView>;
+
+/**
+ * What a forecast can say about one limit. Only `runs_out` and `likely_to_last` are estimates;
+ * the others say why there is none.
+ */
+export const QuotaForecastState = z.enum([
+  "limit_reached",
+  "runs_out",
+  "likely_to_last",
+  /** Enough readings, and none of them higher than the one before. */
+  "no_recent_burn",
+  /** Fewer than three readings, or less than half an hour of them. */
+  "collecting",
+  "reset_unknown",
+  "stale",
+  /** The reset has passed and no reading came after it. */
+  "awaiting_reset",
+]);
+export type QuotaForecastState = z.infer<typeof QuotaForecastState>;
+
+export const QuotaForecastWindow = z.object({
+  key: z.string(),
+  label: z.string(),
+  usedPct: z.number(),
+  /** Milliseconds since the epoch, as are the other times here. */
+  observedAt: int,
+  resetAt: int.nullable(),
+  /** Percentage points per hour, when there are enough readings to say. */
+  ratePerHour: z.number().nullable(),
+  exhaustsAt: int.nullable(),
+  state: QuotaForecastState,
+});
+export type QuotaForecastWindow = z.infer<typeof QuotaForecastWindow>;
+
+export const QuotaAccount = z.object({
+  id: z.string(),
+  provider: z.string(),
+  source: z.string(),
+  /** Hosts that reported it. */
+  hostIds: z.array(z.string()).min(1),
+  /** `verified`: the provider named the account; `linked`: you said these hosts share it. */
+  identity: z.enum(["verified", "linked", "unverified"]),
+  windows: z.array(QuotaForecastWindow),
+});
+export type QuotaAccount = z.infer<typeof QuotaAccount>;
+
+/** Hosts that you say use one account of a provider that does not name it. */
+export const QuotaLinkGroup = z.strictObject({
+  provider: z.string().min(1).max(40),
+  source: z.string().min(1).max(40),
+  hostIds: z.array(z.string().min(1).max(200)).min(2).max(50),
+});
+export type QuotaLinkGroup = z.infer<typeof QuotaLinkGroup>;
+
+export const QuotaForecast = z.object({
+  generatedAt: int,
+  /** The links these accounts were grouped by; send it back to change them. */
+  revision: z.string(),
+  /** Every link, also of hosts that report nothing now. */
+  links: z.array(QuotaLinkGroup),
+  accounts: z.array(QuotaAccount),
+});
+export type QuotaForecast = z.infer<typeof QuotaForecast>;
+
+/** Replaces every link. */
+export const QuotaLinksBody = z.strictObject({
+  revision: z.string().max(64),
+  groups: z.array(QuotaLinkGroup).max(100),
+});
+export type QuotaLinksBody = z.infer<typeof QuotaLinksBody>;

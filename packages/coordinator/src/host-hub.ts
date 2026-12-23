@@ -47,6 +47,7 @@ import {
   PROVIDER_SIGN_IN_FEATURE,
   type Profile,
   QUEUE_CLEAR_FEATURE,
+  QUOTA_WINDOWS_FEATURE,
   type Receipt,
   SAFE_ID,
   SESSION_FEED_FEATURE,
@@ -66,6 +67,7 @@ import {
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
   Workspace,
+  withoutQuota,
 } from "@pifi/protocol";
 import type { Logger } from "pino";
 import type { WebSocket } from "ws";
@@ -812,6 +814,7 @@ export class HostHub {
         HOST_QUEUE_ACTIVITY_FEATURE,
         ...HOST_TOOL_FEATURES,
         PI_KEYMAP_FEATURE,
+        QUOTA_WINDOWS_FEATURE,
         LEDGER_FEATURE,
         LEDGER_WORK_FEATURE,
         SESSION_FEED_FEATURE,
@@ -1278,7 +1281,7 @@ export class HostHub {
         return;
       }
       case "panel.updated": {
-        const panel = Panel.parse(raw);
+        let panel = Panel.parse(raw);
         if (panel.contribution) {
           const { id, ...descriptor } = panel.contribution;
           if (panel.slot !== contributionSlot(id))
@@ -1297,6 +1300,13 @@ export class HostHub {
           }
         }
         const session = this.ownedSession(hostId, panel.sessionId);
+        // Readings of the account behind the tracker go to the forecasts, not to the panel.
+        const quota = panel.contribution?.tracker?.quota;
+        if (quota) {
+          if (session && panel.node !== null)
+            this.opts.ledger?.rows.recordQuota(hostId, quota, this.store.now().getTime());
+          panel = withoutQuota(panel);
+        }
         const previousSeq = this.store.panelEventSeq(panel);
         if (panel.node === null && !panel.webRenderer)
           this.store.deletePanel(panel.sessionId, panel.adapterId, panel.slot);

@@ -1,8 +1,9 @@
-import { LedgerSettings, PiFiError } from "@pifi/protocol";
+import { LedgerSettings, PiFiError, type QuotaForecast, QuotaLinksBody } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
-import { parse } from "../http.js";
+import { parse, requirePerson } from "../http.js";
+import { forecastWindows, quotaLinkGroups, quotaRevision } from "../ledger/quota.js";
 import { getService } from "../services.js";
 
 const Iso = z.string().refine((v) => Number.isFinite(Date.parse(v)), "Not a time");
@@ -68,6 +69,28 @@ export function registerLedgerRoutes(app: FastifyInstance, ctx: CoordinatorConte
   app.get("/api/ledger/waiting", async (req) => {
     const q = parse(WaitingQuery, req.query, "query");
     return ledger.waiting({ bounds: q.bounds, scopeId: q.scope, project: q.project });
+  });
+  /** Every account's limits: not tied to a project or to the page's time range. */
+  const quotas = (): QuotaForecast => {
+    const now = ctx.store.now().getTime();
+    const links = ledger.rows.quotaLinks();
+    return {
+      generatedAt: now,
+      revision: quotaRevision(links),
+      links: quotaLinkGroups(links),
+      accounts: forecastWindows(ledger.rows.quotaSamples(now), links, now),
+    };
+  };
+  app.get("/api/ledger/quotas", async (_req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return quotas();
+  });
+  app.put("/api/ledger/quotas/links", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    requirePerson(req, "Link hosts");
+    const body = parse(QuotaLinksBody, req.body);
+    ledger.rows.setQuotaLinks(body.revision, body.groups);
+    return quotas();
   });
   const settings = () => ({
     planFees: ledger.rows.getPlanFees(),

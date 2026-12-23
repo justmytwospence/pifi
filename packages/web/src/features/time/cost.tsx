@@ -3,7 +3,6 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { TextInput, toast } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { apiPut, errorMessage } from "../../sync/api";
-import { useHosts } from "../../sync/store";
 import { ManagedNote } from "../config/ManagedNote";
 import { useLockedReason } from "../config/useConfigStatus";
 import { useLedgerSettings } from "./api";
@@ -201,19 +200,17 @@ export function Plans({
   compact?: boolean;
 }) {
   const settings = useLedgerSettings();
-  const hosts = useHosts();
   const locked = useLockedReason("settings", "time", "planFees");
   const note = locked ? (
     <div className="px-4 py-1">
       <ManagedNote reason={locked} kind="settings" id="time" />
     </div>
   ) : null;
-  // Every provider there is usage for in any range, plus those with a fee or a subscription.
+  // Every provider there is usage for in any range, plus those with a fee.
   const providers = useMemo(() => {
     const set = new Set<string>(s.models.map((m) => m.provider));
     for (const p of settings.data?.providers ?? []) set.add(p);
     for (const p of Object.keys(settings.data?.planFees ?? {})) set.add(p);
-    for (const h of hosts) for (const u of h.usage ?? []) set.add(u.provider);
     const fee = (p: string) => settings.data?.planFees[p] ?? 0;
     const cost = (p: string) =>
       s.models.filter((m) => m.provider === p).reduce((n, m) => n + m.apiCostUsd, 0);
@@ -221,7 +218,7 @@ export function Plans({
     return [...set].sort(
       (a, b) => Number(fee(b) > 0) - Number(fee(a) > 0) || cost(b) - cost(a) || a.localeCompare(b),
     );
-  }, [s.models, settings.data, hosts]);
+  }, [s.models, settings.data]);
   const [draft, setDraft] = useState<Record<string, string>>({});
   useEffect(() => {
     if (settings.data) {
@@ -265,12 +262,6 @@ export function Plans({
       a month
     </span>
   );
-  const quota = (provider: string) =>
-    hosts
-      .flatMap((h) => h.usage ?? [])
-      .filter((u) => u.provider === provider && u.status === "available")
-      .flatMap((u) => u.windows)
-      .find((w) => w.id === "weekly");
   if (providers.length === 0) return null;
   if (compact) {
     return (
@@ -284,20 +275,15 @@ export function Plans({
         <ul>
           {providers.map((p) => {
             const row = s.subscription.find((x) => x.provider === p);
-            const q = quota(p);
-            const facts = [
-              row ? `${fmtUsd(row.periodFeeUsd)} this range` : null,
-              q ? `${Math.round(q.usedPct)}% of weekly quota used` : null,
-            ].filter(Boolean);
             return (
               <li key={p} className="border-t border-border px-4 py-2">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm">{p}</span>
                   {fee(p)}
                 </div>
-                {facts.length > 0 ? (
+                {row ? (
                   <div className="mt-0.5 text-xs text-subtle tabular-nums">
-                    {facts.join(" \u00b7 ")}
+                    {fmtUsd(row.periodFeeUsd)} this range
                   </div>
                 ) : null}
               </li>
@@ -319,16 +305,12 @@ export function Plans({
         <tbody>
           {providers.map((p) => {
             const row = s.subscription.find((x) => x.provider === p);
-            const q = quota(p);
             return (
               <tr key={p}>
                 <td className={TD}>{p}</td>
                 <td className={TD}>{fee(p)}</td>
                 <td className={cn(TD, "text-muted")}>
                   {row ? `${fmtUsd(row.periodFeeUsd)} this range` : ""}
-                </td>
-                <td className={cn(TD, "text-muted")}>
-                  {q ? `${Math.round(q.usedPct)}% of weekly quota used` : ""}
                 </td>
               </tr>
             );

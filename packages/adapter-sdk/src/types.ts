@@ -46,6 +46,8 @@ export const ADAPTER_FEATURES = [
   "adapter.ui.v5",
   /** The `composer.editor` placement validates. */
   "adapter.ui.v6",
+  /** `TrackerSummary.quota` validates: subscription windows for the Time page's forecasts. */
+  "quota.windows.v1",
 ] as const;
 export type AdapterFeature = (typeof ADAPTER_FEATURES)[number];
 

@@ -8,6 +8,7 @@ import {
   V1_UI_READER,
   validateContribution,
   validateUINode,
+  withoutQuota,
 } from "../src/index.js";
 
 const panel = (node: UINode, contribution: Panel["contribution"]): Panel => ({
@@ -192,6 +193,53 @@ describe("adapter.ui.v5 tracker tone and icon", () => {
     const old = { ...FULL_UI_READER, v5: false };
     expect(projectPanel(tracker, old).contribution?.tracker).toEqual({ count: "plan" });
     expect(projectPanel(tracker, FULL_UI_READER)).toEqual(tracker);
+  });
+});
+
+describe("quota.windows.v1", () => {
+  const window = { key: "week", label: "Week", usedPct: 41.5, observedAt: 1000, resetAt: 2000 };
+  const quota = {
+    provider: "openai-codex",
+    source: "pi",
+    accountKey: "a".repeat(64),
+    windows: [window],
+  };
+  const input = (q: unknown) => ({
+    placement: "composer.tracker",
+    title: "Codex",
+    mobileFallback: "Week: 42% used",
+    node: { t: "text", text: "Week 42%" },
+    tracker: { count: "week 42%", quota: q },
+  });
+  const check = (q: unknown) => () => validateContribution("usage", input(q));
+
+  it("validates readings with their own time and an opaque account", () => {
+    expect(check(quota)().descriptor.tracker?.quota).toEqual(quota);
+    const { accountKey: _unnamed, ...unnamed } = quota;
+    expect(check(unnamed)).not.toThrow();
+  });
+
+  it("refuses names, guesses and more than it needs", () => {
+    for (const bad of [
+      { ...quota, accountKey: "me@example.com" },
+      { ...quota, provider: "Open AI" },
+      { ...quota, email: "me@example.com" },
+      { ...quota, windows: [] },
+      { ...quota, windows: Array(17).fill(window) },
+      { ...quota, windows: [{ ...window, usedPct: 101 }] },
+      { ...quota, windows: [{ ...window, observedAt: 1.5 }] },
+      { ...quota, windows: [{ key: "week", label: "Week", usedPct: 1 }] },
+    ])
+      expect(check(bad)).toThrow();
+  });
+
+  it("never reaches a reader, and leaves the tracker as it was", () => {
+    const { descriptor, node } = check(quota)();
+    const p = panel(node, descriptor);
+    const plain = { ...p, contribution: { ...descriptor, tracker: { count: "week 42%" } } };
+    expect(projectPanel(p, FULL_UI_READER)).toEqual(plain);
+    expect(withoutQuota(p)).toEqual(plain);
+    expect(withoutQuota(plain)).toBe(plain);
   });
 });
 

@@ -33,6 +33,7 @@ import {
   MEDIA_FEATURE,
   newId,
   OVERSEER_FEATURE,
+  type Panel,
   PI_KEYMAP_FEATURE,
   PiFiError,
   type PiKeybindings,
@@ -41,6 +42,7 @@ import {
   type ProjectSettingsManifest,
   projectHostEvent,
   QUEUE_CLEAR_FEATURE,
+  QUOTA_WINDOWS_FEATURE,
   type Receipt,
   reconnectDelay,
   SESSION_FEED_FEATURE,
@@ -53,6 +55,7 @@ import {
   WORKSPACE_NEW_BRANCH_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
+  withoutQuota,
 } from "@pifi/protocol";
 import WebSocket from "ws";
 import { checkoutCommandType } from "./checkout-provision.js";
@@ -498,6 +501,7 @@ export class CoordinatorLink {
             (HOST_TOOL_FEATURES.some((known) => known === f) &&
               allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === PI_KEYMAP_FEATURE ||
+            f === QUOTA_WINDOWS_FEATURE ||
             (f === SESSION_FEED_FEATURE && allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === LEDGER_FEATURE ||
             f === LEDGER_WORK_FEATURE ||
@@ -762,6 +766,9 @@ export class CoordinatorLink {
       let event = this.features.has(ADAPTER_CONTRACT_FEATURE)
         ? row.event
         : projectHostEvent(row.event);
+      // Also for rows queued before this coordinator was known: it would refuse the whole panel.
+      if (event.type === "panel.updated" && !this.features.has(QUOTA_WINDOWS_FEATURE))
+        event = { ...event, data: withoutQuota(event.data as Panel) };
       if (
         ledgerFacts?.success &&
         event.type === "ledger.facts" &&

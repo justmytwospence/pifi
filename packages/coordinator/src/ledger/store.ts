@@ -1,11 +1,23 @@
-import type {
-  Interaction,
-  LedgerEvidenceEvent,
-  LedgerFacts,
-  LedgerSettings,
-  Presence,
+import {
+  type Interaction,
+  type LedgerEvidenceEvent,
+  type LedgerFacts,
+  type LedgerSettings,
+  PiFiError,
+  type Presence,
+  type QuotaLinksBody,
+  type TrackerQuota,
 } from "@pifi/protocol";
 import type { Store } from "../store.js";
+import {
+  QUOTA_FUTURE_SKEW_MS,
+  QUOTA_LOOKBACK_MS,
+  QUOTA_VISIBLE_MS,
+  type QuotaLink,
+  type QuotaSample,
+  quotaGroupId,
+  quotaRevision,
+} from "./quota.js";
 
 export interface LedgerSessionRowDb {
   host_id: string;
@@ -70,9 +82,14 @@ export type ResolveSession = (
 const DAY = 86_400_000;
 const VIEW_JOIN_MS = 60_000;
 const ACTIVE_JOIN_MS = 30_000;
+const QUOTA_RETENTION_MS = 35 * DAY;
+const QUOTA_BUCKET_MS = 5 * 60_000;
 const PLAN_FEES_KEY = "ledgerPlanFees";
 
-/** Rows of the Time ledger. `rev` changes on every write so derived results can be cached. */
+/**
+ * Rows of the Time ledger. `rev` changes on every write so derived results can be cached, except
+ * for subscription limits: no cached result reads them, and they arrive every few minutes.
+ */
 export class LedgerStore {
   rev = 0;
   private lastResolve = Number.NEGATIVE_INFINITY;
@@ -445,5 +462,142 @@ export class LedgerStore {
   setPlanFees(fees: LedgerSettings["planFees"]): void {
     this.store.setSetting(PLAN_FEES_KEY, fees);
     this.rev++;
+  }
+
+  /**
+   * Keep a host's readings of its subscription limits: the newest per limit and five minutes, for
+   * 35 days. A reading from the future or older than that is dropped, not corrected.
+   */
+  recordQuota(hostId: string, quota: TrackerQuota, now: number): void {
+    const oldest = now - QUOTA_RETENTION_MS;
+    const windows = quota.windows.filter(
+      (w) => w.observedAt >= oldest && w.observedAt <= now + QUOTA_FUTURE_SKEW_MS,
+    );
+    if (windows.length === 0) return;
+    const stream =
+      "host_id = ? AND provider = ? AND source = ? AND account_key = ? AND window_key = ?";
+    const newer = this.db.prepare(
+      `SELECT 1 FROM quota_samples WHERE ${stream} AND observed_at > ? AND observed_at < ?`,
+    );
+    const older = this.db.prepare(
+      `DELETE FROM quota_samples WHERE ${stream} AND observed_at >= ? AND observed_at < ?`,
+    );
+    const up = this.db.prepare(
+      `INSERT INTO quota_samples (host_id, provider, source, account_key, window_key, label, observed_at, reset_at, used_pct)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(host_id, provider, source, account_key, window_key, observed_at) DO UPDATE SET
+         label = excluded.label, reset_at = excluded.reset_at, used_pct = excluded.used_pct`,
+    );
+    this.store.tx(() => {
+      for (const w of windows) {
+        const id = [hostId, quota.provider, quota.source, quota.accountKey ?? "", w.key] as const;
+        const bucket = Math.floor(w.observedAt / QUOTA_BUCKET_MS) * QUOTA_BUCKET_MS;
+        if (newer.get(...id, w.observedAt, bucket + QUOTA_BUCKET_MS)) continue;
+        older.run(...id, bucket, w.observedAt);
+        up.run(...id, w.label, w.observedAt, w.resetAt ?? null, w.usedPct);
+      }
+      // The index on observed_at makes this touch only the rows that expire.
+      this.db.prepare("DELETE FROM quota_samples WHERE observed_at < ?").run(oldest);
+    });
+  }
+
+  /**
+   * What a forecast needs from hosts that are not revoked: every reading a rate may use, and each
+   * limit's last one while it is recent enough to show.
+   */
+  quotaSamples(now: number): QuotaSample[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.* FROM quota_samples s JOIN hosts h ON h.id = s.host_id AND h.revoked_at IS NULL
+         WHERE s.observed_at >= ? AND (s.observed_at >= ? OR NOT EXISTS (
+           SELECT 1 FROM quota_samples n
+           WHERE n.host_id = s.host_id AND n.provider = s.provider AND n.source = s.source
+             AND n.account_key = s.account_key AND n.window_key = s.window_key
+             AND n.observed_at > s.observed_at))
+         ORDER BY s.observed_at, s.host_id, s.provider, s.source, s.account_key, s.window_key`,
+      )
+      .all(now - QUOTA_VISIBLE_MS, now - QUOTA_LOOKBACK_MS) as unknown as {
+      host_id: string;
+      provider: string;
+      source: string;
+      account_key: string;
+      window_key: string;
+      label: string;
+      observed_at: number;
+      reset_at: number | null;
+      used_pct: number;
+    }[];
+    return rows.map((r) => ({
+      hostId: r.host_id,
+      provider: r.provider,
+      source: r.source,
+      accountKey: r.account_key || null,
+      key: r.window_key,
+      label: r.label,
+      usedPct: r.used_pct,
+      observedAt: r.observed_at,
+      resetAt: r.reset_at,
+    }));
+  }
+
+  quotaLinks(): QuotaLink[] {
+    const rows = this.db
+      .prepare(
+        "SELECT provider, source, host_id, group_id FROM quota_links ORDER BY provider, source, host_id",
+      )
+      .all() as { provider: string; source: string; host_id: string; group_id: string }[];
+    return rows.map((r) => ({
+      provider: r.provider,
+      source: r.source,
+      hostId: r.host_id,
+      groupId: r.group_id,
+    }));
+  }
+
+  /**
+   * Replace every link, if `revision` still names the ones the person was looking at. Only hosts
+   * that reported an unnamed account can be linked: a named one already says which account it is.
+   */
+  setQuotaLinks(revision: string, groups: QuotaLinksBody["groups"]): void {
+    const reported = this.db.prepare(
+      "SELECT 1 FROM quota_samples WHERE host_id = ? AND provider = ? AND source = ? AND account_key = '' LIMIT 1",
+    );
+    const insert = this.db.prepare(
+      "INSERT INTO quota_links (provider, source, host_id, group_id) VALUES (?, ?, ?, ?)",
+    );
+    this.store.tx(() => {
+      const before = this.quotaLinks();
+      if (revision !== quotaRevision(before)) {
+        throw new PiFiError("conflict", "The host links changed; reload and try again");
+      }
+      this.db.exec("DELETE FROM quota_links");
+      const memberKey = (provider: string, source: string, hostId: string) =>
+        JSON.stringify([provider, source, hostId]);
+      // Kept links are not checked again: a host that is away must not block another's change.
+      const known = new Set(before.map((l) => memberKey(l.provider, l.source, l.hostId)));
+      const seen = new Set<string>();
+      for (const { provider, source, hostIds } of groups) {
+        const groupId = quotaGroupId(provider, source, hostIds);
+        for (const hostId of hostIds) {
+          const member = memberKey(provider, source, hostId);
+          if (!known.has(member)) {
+            const host = this.store.hosts.require(hostId);
+            if (host.revokedAt) throw new PiFiError("forbidden", `Host ${host.name} was revoked`);
+            if (!reported.get(hostId, provider, source)) {
+              throw new PiFiError(
+                "invalid_request",
+                `Host ${host.name} has no unnamed ${provider} account from ${source} to link`,
+              );
+            }
+          }
+          if (seen.has(member)) {
+            const name = this.store.hosts.get(hostId)?.name ?? hostId;
+            throw new PiFiError("invalid_request", `Host ${name} is linked more than once`);
+          }
+          seen.add(member);
+          insert.run(provider, source, hostId, groupId);
+        }
+      }
+    });
   }
 }

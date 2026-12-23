@@ -1,18 +1,24 @@
 // @module-tag slow
+import { join } from "node:path";
 import type {
   Interaction,
   LedgerFacts,
   LedgerSummary,
   LedgerTimeline,
   LedgerWaiting,
+  QuotaForecast,
+  TrackerQuota,
 } from "@pifi/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MIGRATIONS, migrate, openDb } from "../src/db/index.js";
 import {
+  enrollDevice,
   enrollHost,
   FakeHost,
   hostSession,
   startCoordinator,
   type TestCoordinator,
+  tempDir,
 } from "./helpers.js";
 
 let t: TestCoordinator | undefined;
@@ -518,5 +524,162 @@ describe("ledger routes", () => {
     expect(lane.segments.some((x) => x.state === "work")).toBe(true);
     expect(Math.max(...lane.load!.map((x) => x.agents))).toBe(3);
     void base;
+  });
+});
+
+describe("subscription limits", () => {
+  const MINUTE = 60_000;
+  const KEY = "a".repeat(64);
+  const quota = (at: number, usedPct: number, over: Partial<TrackerQuota> = {}): TrackerQuota => ({
+    provider: "anthropic",
+    source: "pi",
+    windows: [
+      { key: "5h", label: "5 hours", usedPct, observedAt: at, resetAt: t!.clock.now + 4 * HOUR },
+    ],
+    ...over,
+  });
+  const record = (hostId: string, q: TrackerQuota) =>
+    t!.c.ctx.ledger.rows.recordQuota(hostId, q, t!.clock.now);
+  const quotas = async () => (await get<QuotaForecast>("/api/ledger/quotas")).body;
+
+  async function start() {
+    t = await startCoordinator();
+    const a = (await enrollHost(t, "one")).hostId;
+    const b = (await enrollHost(t, "two")).hostId;
+    const { cookie } = await enrollDevice(t, "browser");
+    const headers = { origin: t.c.config.publicUrl, "x-pifi-request": "1" };
+    const link = (revision: string, groups: unknown[]) =>
+      t!.api("PUT", "/api/ledger/quotas/links", {
+        cookie: cookie!,
+        headers,
+        body: { revision, groups },
+      });
+    const group = (...hostIds: string[]) => ({ provider: "anthropic", source: "pi", hostIds });
+    return { a, b, cookie: cookie!, headers, link, group };
+  }
+
+  it("adds its tables to a database from the version before, and keeps the ledger", () => {
+    const db = openDb(join(tempDir("pifi-quota-"), "db.sqlite"));
+    db.exec(
+      "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)",
+    );
+    for (const m of MIGRATIONS.filter((x) => x.version <= 34)) {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO schema_migrations VALUES (?, ?, 'then')").run(m.version, m.name);
+    }
+    db.exec(
+      `INSERT INTO ledger_work (host_id, work_key, native_id, session_started_at, source, source_label, label, started_at, last_at)
+       VALUES ('h', 'k', 'n', 's', 'bg', 'Jobs', 'build', 'a', 'b')`,
+    );
+    expect(migrate(db)).toBeGreaterThanOrEqual(35);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM ledger_work").get()).toEqual({ n: 1 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM quota_samples").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM quota_links").get()).toEqual({ n: 0 });
+    db.close();
+  });
+
+  it("forecasts for a signed-in reader only, uncached, without the account key", async () => {
+    const { a, b } = await start();
+    const now = t!.clock.now;
+    record(a, quota(now - HOUR, 20, { accountKey: KEY }));
+    record(b, quota(now - 30 * MINUTE, 30, { accountKey: KEY }));
+    record(a, quota(now, 40, { accountKey: KEY }));
+    expect((await t!.api("GET", "/api/ledger/quotas")).status).toBe(401);
+    const res = await t!.admin("GET", "/api/ledger/quotas");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(JSON.stringify(res.body)).not.toContain(KEY);
+    expect(res.body.generatedAt).toBe(now);
+    expect(res.body.accounts).toMatchObject([
+      {
+        identity: "verified",
+        hostIds: [a, b].sort(),
+        windows: [{ state: "runs_out", ratePerHour: 20, exhaustsAt: now + 3 * HOUR }],
+      },
+    ]);
+  });
+
+  it("drops readings after 35 days and hides a limit after 7", async () => {
+    const { a } = await start();
+    record(a, quota(t!.clock.now, 20));
+    const count = () => t!.c.store.db.prepare("SELECT COUNT(*) AS n FROM quota_samples").get();
+    t!.clock.advance(7 * DAY);
+    expect((await quotas()).accounts).toHaveLength(1);
+    t!.clock.advance(1);
+    expect((await quotas()).accounts).toEqual([]);
+    t!.clock.advance(28 * DAY);
+    record(a, quota(t!.clock.now, 5));
+    expect(count()).toEqual({ n: 1 });
+    expect((await quotas()).accounts[0]!.windows[0]!.usedPct).toBe(5);
+  });
+
+  it("leaves out a revoked host", async () => {
+    const { a, b } = await start();
+    record(a, quota(t!.clock.now, 20));
+    record(b, quota(t!.clock.now, 30));
+    expect((await quotas()).accounts).toHaveLength(2);
+    expect((await t!.admin("POST", `/api/hosts/${b}/revoke`)).status).toBe(200);
+    expect((await quotas()).accounts.map((x) => x.hostIds)).toEqual([[a]]);
+  });
+
+  it("links and unlinks hosts, and refuses an edit made from old links", async () => {
+    const { a, b, link, group } = await start();
+    record(a, quota(t!.clock.now, 20));
+    record(b, quota(t!.clock.now, 20));
+    const before = await quotas();
+    expect(before.accounts.map((x) => x.identity)).toEqual(["unverified", "unverified"]);
+
+    const linked = await link(before.revision, [group(a, b)]);
+    expect(linked.status).toBe(200);
+    expect(linked.headers.get("cache-control")).toBe("private, no-store");
+    expect(linked.body.accounts).toMatchObject([{ identity: "linked", hostIds: [a, b].sort() }]);
+    expect(linked.body.revision).not.toBe(before.revision);
+    expect(await quotas()).toEqual(linked.body);
+
+    const stale = await link(before.revision, []);
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.code).toBe("conflict");
+    expect(await quotas()).toEqual(linked.body);
+
+    const unlinked = await link(linked.body.revision, []);
+    expect(unlinked.body).toEqual(before);
+  });
+
+  it("refuses links that name the wrong hosts, and keeps the ones there are", async () => {
+    const { a, b, link, group } = await start();
+    const c = (await enrollHost(t!, "three")).hostId;
+    const named = (await enrollHost(t!, "named")).hostId;
+    const gone = (await enrollHost(t!, "gone")).hostId;
+    for (const id of [a, b, gone]) record(id, quota(t!.clock.now, 20));
+    record(named, quota(t!.clock.now, 20, { accountKey: KEY }));
+    await t!.admin("POST", `/api/hosts/${gone}/revoke`);
+    const { revision } = (await link((await quotas()).revision, [group(a, b)])).body;
+
+    const status = async (...groups: unknown[]) => (await link(revision, groups)).status;
+    expect(await status(group(a, "host_unknown"))).toBe(404);
+    expect(await status(group(a, gone))).toBe(403);
+    expect(await status(group(a, c))).toBe(400);
+    expect(await status(group(a, named))).toBe(400);
+    expect(await status({ ...group(a, b), source: "claude-code" })).toBe(400);
+    expect(await status(group(a, a))).toBe(400);
+    expect(await status(group(a, b), group(b, a))).toBe(400);
+    expect(await status(group(a))).toBe(400);
+    expect((await quotas()).revision).toBe(revision);
+  });
+
+  it("lets only a browser signed in by cookie link hosts", async () => {
+    const { a, b, cookie, headers, group } = await start();
+    record(a, quota(t!.clock.now, 20));
+    record(b, quota(t!.clock.now, 20));
+    const body = { revision: (await quotas()).revision, groups: [group(a, b)] };
+    const put = async (opts: Parameters<TestCoordinator["api"]>[2]) =>
+      (await t!.api("PUT", "/api/ledger/quotas/links", { ...opts, body })).status;
+    expect(await put({ token: t!.c.adminToken })).toBe(403);
+    expect(await put({ token: (await enrollDevice(t!, "cli")).credential })).toBe(403);
+    // A browser's credential used as a token is not a person in that browser.
+    const token = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1));
+    expect(await put({ token })).toBe(403);
+    expect(await put({ cookie })).toBe(403);
+    expect(await put({ cookie, headers })).toBe(200);
   });
 });

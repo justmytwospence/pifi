@@ -4,6 +4,7 @@ import type {
   LedgerSummary,
   LedgerTimeline,
   LedgerWaiting,
+  QuotaForecast,
 } from "@pifi/protocol";
 import { useEffect } from "react";
 import { prefetchResource, useApiResource, useResource } from "../../lib/useResource";
@@ -111,6 +112,15 @@ export function useLedgerSessions(
 export function useRangeSessions(from: Date, to: Date, scope: string | null) {
   const r = sessionsRequest(from, to, scope, null);
   return useResource<LedgerSessions>(r.key, r.fetch, CACHED);
+}
+
+/** Every subscription's limits, whatever range, scope or project the page shows. */
+export function useQuotas() {
+  return useResource<QuotaForecast>(
+    "quotas",
+    (signal) => apiGet<QuotaForecast>("/api/ledger/quotas", undefined, signal),
+    CACHED,
+  );
 }
 
 export function useLedgerSettings() {

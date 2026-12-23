@@ -64,6 +64,39 @@ export const TrackerIcon = z.enum([
 ]);
 export type TrackerIcon = z.infer<typeof TrackerIcon>;
 
+/** Contract and host feature: a tracker may carry the subscription windows it shows. */
+export const QUOTA_WINDOWS_FEATURE = "quota.windows.v1";
+const QuotaSlug = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,39}$/);
+const QuotaText = z.string().min(1).max(80);
+const EpochMs = z.number().int().nonnegative();
+export const TrackerQuotaWindow = z
+  .object({
+    /** Stable within the account: which limit this is ("5h", "week", "model:x:week"). */
+    key: QuotaText,
+    label: QuotaText,
+    usedPct: z.number().min(0).max(100),
+    /** When the provider reported it, not when it was drawn. */
+    observedAt: EpochMs,
+    resetAt: EpochMs.optional(),
+  })
+  .strict();
+export type TrackerQuotaWindow = z.infer<typeof TrackerQuotaWindow>;
+/** `quota.windows.v1`: a plugin's readings of one account's subscription limits. */
+export const TrackerQuota = z
+  .object({
+    provider: QuotaSlug,
+    /** Which sign-in it was read with, such as "pi" or "claude-code". */
+    source: QuotaSlug,
+    /** Opaque, the same for one account on every host; absent when the provider names none. */
+    accountKey: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    windows: z.array(TrackerQuotaWindow).min(1).max(16),
+  })
+  .strict();
+export type TrackerQuota = z.infer<typeof TrackerQuota>;
+
 /** What a `composer.tracker` shows beside its title. */
 export const TrackerSummary = z
   .object({
@@ -82,6 +115,8 @@ export const TrackerSummary = z
     tone: TrackerTone.optional(),
     /** `adapter.ui.v5`: an icon drawn before the chip's text. */
     icon: TrackerIcon.optional(),
+    /** `quota.windows.v1`: the limits behind this tracker, for PiFi's forecasts. Never shown. */
+    quota: TrackerQuota.optional(),
   })
   .strict();
 export type TrackerSummary = z.infer<typeof TrackerSummary>;
