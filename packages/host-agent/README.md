@@ -100,6 +100,9 @@ When a run settles (`agent_settled`), the single `session.updated` that moves th
 | `workspace.files` | `{dir, entries: FileEntry[]}` |
 | `workspace.readFile` | `{path, size, encoding: "utf8" \| "base64", content, binary, sha256, editable}` |
 | `workspace.writeFile` | `{sha256, size}`; `conflict` with `{currentSha256}` when the file is another version now |
+| `workspace.actions`, `workspace.actionStatus` | `WorkspaceActionsResult`, `WorkspaceActionRun` (never stored as receipts) |
+| `workspace.actionStart` | `{runId}`, before the command ends |
+| `workspace.actionCancel` | `WorkspaceActionRun` without output |
 | `workspace.search` | `WorkspaceSearchResult` (ripgrep; never stored as a receipt) |
 | `dispatch.start` | `DispatchStartResult` |
 | `dispatch.reconcile` | `ReconcileResult` |

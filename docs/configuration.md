@@ -196,3 +196,32 @@ PiFi looks at the file every 5 seconds and applies it when its content changes. 
 - `pifi config status`: what is in force, when, and what it manages.
 - `pifi config reload`: apply now and print the status.
 - `pifi config export [--kind <k> --id <id>]`: print the current configuration as YAML, to start a file from what you have already set in the web app. The whole export is a valid configuration; trim it down to what you want locked.
+
+## Quick Actions
+
+Quick Actions are commands you name for a project and run in a session's worktree from the session's **Details** (or its menu): tests, a build, a deploy script. They are not part of `pifi.yaml`. Each host has its own list in `quick-actions.json` in the host agent's state directory (`PIFI_STATE_DIR`, else `~/Library/Application Support/pifi` on macOS and `~/.local/state/pifi` on Linux), so only someone with that machine's account decides what can run there. The web app cannot add, change or add arguments to a command, and a repository cannot ship one.
+
+```json
+{
+  "version": 1,
+  "projects": [
+    {
+      "projectId": "prj_01J...",
+      "checkoutPath": "/Users/me/Projects/atlas",
+      "actions": [
+        { "id": "status", "label": "Git status", "command": "git status --short", "timeoutSeconds": 30 }
+      ]
+    }
+  ]
+}
+```
+
+- **The file** must be a regular file that belongs to the host's user and is closed to others (`chmod 600`), at most 128 KiB, outside the project's checkout. One mistake disables the whole file, and Details says where it is. It is read each time, so a change needs no restart.
+- **`projectId`** is shown under Quick Actions while the project has none. **`checkoutPath`** is the real path of the project's main checkout, not of a worktree or a link; the actions apply to all its worktrees.
+- **An action** has an `id` (lowercase letters, digits and hyphens), a `label`, a `command` run with `/bin/sh -c`, and an optional `timeoutSeconds` (1 to 1800, 600 by default). A project has at most 32.
+- **Before it runs** you see the exact command, host, worktree, branch and time limit. What you confirm is good for one start within 5 minutes: when the command, the branch or the commit changed since, the host asks you to review it again. Uncommitted changes are not part of that check, and a command such as `pnpm test` runs whatever the checkout's own scripts say, as the host's user.
+- **While it runs** no other action starts in that worktree and the worktree is not removed. It gets no input, and only `HOME`, `PATH`, `USER`, `LANG` and `TMPDIR` from the host agent's environment, so `PATH` may differ from your shell's. Cancel, the time limit and the end of the command stop everything it started; use a session for a server that should stay up.
+- **Its output**, the last 16 KB, stays in the host agent's memory for 15 minutes and is neither stored nor logged. How the last run in each worktree ended is kept.
+- **A restart** of the host agent stops running actions and marks them interrupted; nothing is run again. After a crash, what an interrupted action did is not known.
+
+Only a browser signed in as you can list or run them, over a host link that is HTTPS or loopback.

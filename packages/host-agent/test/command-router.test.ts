@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Receipt } from "@pifi/protocol";
+import { PiFiError, type Receipt } from "@pifi/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { CommandRouter } from "../src/commands.js";
 import { type HostDb, openHostDb } from "../src/db/index.js";
@@ -19,7 +19,7 @@ afterEach(() => {
   while (cleanups.length) cleanups.pop()!();
 });
 
-function router(supervisor: object, workspaces: object): CommandRouter {
+function router(supervisor: object, workspaces: object, more: object = {}): CommandRouter {
   const dir = tempDir();
   const db: HostDb = openHostDb(join(dir.path, "host.db"));
   cleanups.push(() => {
@@ -33,6 +33,7 @@ function router(supervisor: object, workspaces: object): CommandRouter {
     workspaces: workspaces as any,
     log: silentLogger(),
     sendReceipt: () => {},
+    ...more,
   });
 }
 
@@ -170,6 +171,64 @@ describe("workspace tools", () => {
     expect(saved.ok).toBe(false);
     expect(rows(r)).toContain("c2");
     expect(rows(r)).not.toContain("private");
+  });
+
+  it("keeps no command and no output of a quick action in its receipts", async () => {
+    const run = { ...target, projectId: "p", workspaceId: "w" };
+    const state = { runId: "r1", id: "tests", state: "running", tail: "private-output" };
+    const quickActions = {
+      list: async () => ({ actions: [{ command: "private-command" }], latest: state }),
+      start: async () => ({ runId: "r1" }),
+      status: async () => state,
+      cancel: async () => state,
+    };
+    const r = router({}, {}, { quickActions });
+    const listed = await r.handle("c1", { type: "workspace.actions", target: run });
+    expect(JSON.stringify(listed)).toContain("private-command");
+    const id = { runId: "r1" };
+    expect(await r.handle("c2", { type: "workspace.actionStatus", target: run, ...id })).toEqual({
+      commandId: "c2",
+      ok: true,
+      result: state,
+    });
+    const start = { id: "tests", digest: "a".repeat(64), requestId: "req_12345678" };
+    await r.handle("c3", { type: "workspace.actionStart", target: run, ...start });
+    await r.handle("c4", { type: "workspace.actionCancel", target: run, ...id });
+    expect(rows(r)).toContain("c3");
+    expect(rows(r)).toContain("c4");
+    expect(rows(r)).not.toContain("private");
+  });
+
+  it("removes no worktree while an action holds it, and lets go of it either way", async () => {
+    let held = 0;
+    let busy = true;
+    const removed: string[] = [];
+    const quickActions = {
+      reserveRemoval: () => {
+        if (busy) throw new PiFiError("conflict", "An action is running in this worktree");
+        held++;
+        return () => held--;
+      },
+    };
+    const remove = async (path: string) => {
+      expect(held).toBe(1);
+      removed.push(path);
+      throw new Error("git failed");
+    };
+    const r = router({}, { remove }, { quickActions });
+    const command = {
+      type: "workspace.remove",
+      path: "/r/.worktrees/a",
+      checkoutPath: "/r",
+      base: null,
+      force: { dirty: false, unmerged: false },
+    };
+    expect(await r.handle("c1", command)).toMatchObject({ ok: false, error: { code: "conflict" } });
+    expect(removed).toEqual([]);
+    busy = false;
+    expect((await r.handle("c2", command)).ok).toBe(false);
+    expect(removed).toEqual(["/r/.worktrees/a"]);
+    expect(held).toBe(0);
   });
 
   it("answers a save the host died in with an error, and does not run it again", async () => {

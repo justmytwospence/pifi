@@ -25,6 +25,10 @@ import type {
   Task,
   ThinkingLevel,
   TreeRow,
+  WorkspaceActionRun,
+  WorkspaceActionStartBody,
+  WorkspaceActionStarted,
+  WorkspaceActionsResult,
   WorkspaceSearchResult,
   WorkspaceTools,
   WorkspaceWriteBody,
@@ -212,6 +216,14 @@ export const codeApi = {
   ) => apiPost<WorkspaceSearchResult>(`${w(workspaceId)}/search`, body, signal),
   writeFile: (workspaceId: string, body: WorkspaceWriteBody) =>
     apiPut<WorkspaceWriteResult>(`${w(workspaceId)}/file`, body),
+  actions: (workspaceId: string, signal?: AbortSignal) =>
+    apiGet<WorkspaceActionsResult>(`${w(workspaceId)}/actions`, undefined, signal),
+  startAction: (workspaceId: string, body: WorkspaceActionStartBody) =>
+    apiPost<WorkspaceActionStarted>(`${w(workspaceId)}/actions/start`, body),
+  actionStatus: (workspaceId: string, runId: string, signal?: AbortSignal) =>
+    apiGet<WorkspaceActionRun>(`${w(workspaceId)}/actions/status`, { runId }, signal),
+  cancelAction: (workspaceId: string, runId: string) =>
+    apiPost<WorkspaceActionRun>(`${w(workspaceId)}/actions/cancel`, { runId }),
   refreshWorkspace: (workspaceId: string) => apiPost(`${w(workspaceId)}/refresh`),
   pr: (workspaceId: string, signal?: AbortSignal) =>
     apiGet<GitHubViewResponse>(`${w(workspaceId)}/pr`, undefined, signal),

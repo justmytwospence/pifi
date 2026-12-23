@@ -9,6 +9,12 @@ import {
   WORKSPACE_EDIT_FEATURE,
   WORKSPACE_SEARCH_FEATURE,
   type Workspace,
+  WorkspaceActionRun,
+  WorkspaceActionRunBody,
+  WorkspaceActionStartBody,
+  WorkspaceActionStarted,
+  WorkspaceActionsResult,
+  type WorkspaceActionTarget,
   WorkspaceSearchBody,
   WorkspaceSearchResult,
   type WorkspaceTools,
@@ -209,6 +215,58 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: CoordinatorCo
       type: "workspace.writeFile",
       target: target(ws),
       ...body,
+    });
+  });
+
+  // Named commands from the host's own quick-actions.json. The web app names one and confirms what
+  // it was shown; it never sends a command, an argument or a path.
+  const actionTarget = (ws: Workspace): WorkspaceActionTarget => ({
+    ...target(ws),
+    projectId: ctx.store.checkouts.require(ws.checkoutId).projectId,
+    workspaceId: ws.id,
+  });
+  const RUN_ACTIONS = "Run quick actions";
+
+  app.get("/api/workspaces/:id/actions", async (req, reply) => {
+    noStore(reply);
+    requirePerson(req, RUN_ACTIONS);
+    const ws = toolWorkspace(req);
+    return askHost(req, ws, WorkspaceActionsResult, {
+      type: "workspace.actions",
+      target: actionTarget(ws),
+    });
+  });
+  app.post("/api/workspaces/:id/actions/start", async (req, reply) => {
+    noStore(reply);
+    requirePerson(req, RUN_ACTIONS);
+    const body = parse(WorkspaceActionStartBody, req.body);
+    const ws = toolWorkspace(req);
+    return askHost(req, ws, WorkspaceActionStarted, {
+      type: "workspace.actionStart",
+      target: actionTarget(ws),
+      ...body,
+    });
+  });
+  app.get("/api/workspaces/:id/actions/status", async (req, reply) => {
+    noStore(reply);
+    requirePerson(req, RUN_ACTIONS);
+    const { runId } = parse(WorkspaceActionRunBody, req.query, "query");
+    const ws = toolWorkspace(req);
+    return askHost(req, ws, WorkspaceActionRun, {
+      type: "workspace.actionStatus",
+      target: actionTarget(ws),
+      runId,
+    });
+  });
+  app.post("/api/workspaces/:id/actions/cancel", async (req, reply) => {
+    noStore(reply);
+    requirePerson(req, RUN_ACTIONS);
+    const { runId } = parse(WorkspaceActionRunBody, req.body);
+    const ws = toolWorkspace(req);
+    return askHost(req, ws, WorkspaceActionRun, {
+      type: "workspace.actionCancel",
+      target: actionTarget(ws),
+      runId,
     });
   });
 

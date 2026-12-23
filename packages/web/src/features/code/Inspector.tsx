@@ -18,6 +18,7 @@ import type { SessionContext } from "./hooks";
 import { type InspectorTabId, useInspectorTabs } from "./inspectorTabs";
 import { McpView } from "./Mcp";
 import { GitHubStatus, PullRequest } from "./PullRequest";
+import { QuickActions } from "./QuickActions";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
 import { WorkspaceHistory, type WorkspaceHistoryProps } from "./WorkspaceHistory";
@@ -109,6 +110,7 @@ export function Inspector({
               <TaskSection ctx={ctx} actions={actions} />
             </PaneSection>
           )}
+          <QuickActions ctx={ctx} />
           <div className="pt-4">
             <ExtensionsDisclosure ctx={ctx} open={tab === "extensions"} />
           </div>

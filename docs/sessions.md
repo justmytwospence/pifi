@@ -47,6 +47,8 @@ A save names the version you started from. When Pi or anything else changed the 
 
 You can edit existing UTF-8 text files up to 1 MB that belong to the host's user. Line endings, a byte order mark and permissions stay as they were. Files with mixed line endings, symbolic links, hard links, `.git` and files of a nested checkout are read-only here, and new files are Pi's or your editor's to make.
 
+**Quick Actions**, in Details and the session's menu, run the commands that the host's owner named for this project in this worktree, after you confirm exactly what runs and where. [Configuration](configuration.md#quick-actions) says how to name them.
+
 Content search runs [ripgrep](https://github.com/BurntSushi/ripgrep) on the session's host, only while you type. It reads tracked and new files up to 1 MB, never what git ignores, hidden files or other worktrees, and stops at 200 lines or 5 seconds, saying so. Nothing is indexed or kept, and what you search for is not logged. A host connected over plain HTTP does not offer it.
 
 ## Signing in to a model provider

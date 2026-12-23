@@ -37,6 +37,7 @@ import type { Logger } from "./logger.js";
 import type { HostMediaStore } from "./media.js";
 import type { MessageDeliveryWorker } from "./message-delivery.js";
 import type { ProjectSettingsWatcher } from "./projectSettings.js";
+import type { QuickActions } from "./quick-actions.js";
 import { searchWorkspace } from "./search.js";
 import type { SessionSupervisor } from "./supervisor.js";
 import type { WorkspaceService } from "./workspaces.js";
@@ -70,6 +71,8 @@ export interface CommandRouterOptions {
   delivery?: Pick<MessageDeliveryWorker, "accept" | "getStatus">;
   /** Per-project Pi settings; without it the `projectSettings.*` commands are unsupported. */
   projectSettings?: Pick<ProjectSettingsWatcher, "watch" | "read" | "write">;
+  /** The owner's named commands; without them the `workspace.action*` commands are unsupported. */
+  quickActions?: Pick<QuickActions, "list" | "start" | "status" | "cancel" | "reserveRemoval">;
   /** Transcript image cache; without it `media.read` is unsupported. */
   media?: Pick<HostMediaStore, "read">;
   /** Environment for checks. */
@@ -102,6 +105,8 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "workspace.files",
   "workspace.readFile",
   "workspace.search",
+  "workspace.actions",
+  "workspace.actionStatus",
   "media.read",
   "projectSettings.watch",
   "projectSettings.read",
@@ -148,6 +153,8 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "workspace.files",
   "workspace.readFile",
   "workspace.search",
+  "workspace.actions",
+  "workspace.actionStatus",
   "media.read",
   "projectSettings.watch",
   "projectSettings.read",
@@ -157,6 +164,8 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
 const UNSTORED_RECEIPTS = new Set<HostCommandType>([
   "host.activity",
   "workspace.search",
+  "workspace.actions",
+  "workspace.actionStatus",
   "media.read",
   "projectSettings.watch",
   "projectSettings.read",
@@ -195,6 +204,8 @@ export function queueKey(command: HostCommand): string | null {
     return `push:${command.path}`;
   // One save at a time per worktree: the version check of one must see what the last one wrote.
   if (command.type === "workspace.writeFile") return `file:${command.target.path}`;
+  // Cancel must reach a run whatever else waits.
+  if (command.type === "workspace.actionCancel") return null;
   if (command.type === "projectSettings.write")
     return `projectSettings:${command.checkout.commonDir}`;
   // Control commands get their own per-session lane. A prompt that runs a slash command which
@@ -233,6 +244,9 @@ export function queueKey(command: HostCommand): string | null {
   ) {
     return `checkout:${command.checkoutPath}`;
   }
+  // With the removals: a command never starts in a worktree on its way out. It only starts here;
+  // what it does runs on its own.
+  if (command.type === "workspace.actionStart") return `checkout:${command.target.checkoutPath}`;
   if ("sessionId" in command && typeof command.sessionId === "string") {
     return `session:${command.sessionId}`;
   }
@@ -464,6 +478,12 @@ export class CommandRouter {
     return this.opts.projectSettings;
   }
 
+  private requireQuickActions(): NonNullable<CommandRouterOptions["quickActions"]> {
+    if (!this.opts.quickActions)
+      throw new PiFiError("unsupported_capability", "This host runs no quick actions");
+    return this.opts.quickActions;
+  }
+
   private async execute(c: HostCommand): Promise<unknown> {
     const { supervisor: sup, dispatcher, workspaces } = this.opts;
     switch (c.type) {
@@ -641,16 +661,22 @@ export class CommandRouter {
               }
             : {}),
         };
-      case "workspace.remove":
-        return workspaces.remove(
-          c.path,
-          c.checkoutPath,
-          c.base,
-          c.force,
-          c.deleteBranch === true,
-          c.checkInUse === true,
-          c.expectHead,
-        );
+      case "workspace.remove": {
+        const release = this.opts.quickActions?.reserveRemoval(c.path);
+        try {
+          return await workspaces.remove(
+            c.path,
+            c.checkoutPath,
+            c.base,
+            c.force,
+            c.deleteBranch === true,
+            c.checkInUse === true,
+            c.expectHead,
+          );
+        } finally {
+          release?.();
+        }
+      }
       case "workspace.diff":
         return diffWorkspace(c.path, c.base, c.file, c.rev ?? null);
       case "workspace.log":
@@ -679,6 +705,19 @@ export class CommandRouter {
           text: c.text,
           expectedSha256: c.expectedSha256,
         });
+      case "workspace.actions":
+        return this.requireQuickActions().list(c.target);
+      case "workspace.actionStart":
+        return this.requireQuickActions().start(c.target, {
+          id: c.id,
+          digest: c.digest,
+          requestId: c.requestId,
+        });
+      case "workspace.actionStatus":
+        return this.requireQuickActions().status(c.target, c.runId);
+      case "workspace.actionCancel":
+        // Its receipt is stored, and output never is: status has it.
+        return { ...(await this.requireQuickActions().cancel(c.target, c.runId)), tail: "" };
       case "workspace.search":
         return searchWorkspace(c.path, { query: c.query, caseSensitive: c.caseSensitive });
       case "media.read":

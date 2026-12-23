@@ -31,6 +31,7 @@ import { Composer } from "./Composer";
 import {
   ConversationHeader,
   historyItems,
+  quickActionsItem,
   sessionMenuItems,
   switchSessionItem,
   useSessionHistory,
@@ -511,6 +512,7 @@ export function MobileSession({
   const menuItems: MenuItem[] = [
     switchSessionItem(),
     ...historyItems(steps),
+    ...quickActionsItem(ctx, codeCtx.openInspector),
     ...(session.nativeHandle
       ? [
           {

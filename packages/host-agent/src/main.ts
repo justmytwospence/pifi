@@ -27,6 +27,7 @@ import {
   SESSION_FEED_FEATURE,
   SESSION_SLEEP_FEATURE,
   SESSION_SPAWN_FEATURE,
+  WORKSPACE_ACTIONS_FEATURE,
   WORKSPACE_EDIT_FEATURE,
   WORKSPACE_LANDED_FEATURE,
   WORKSPACE_NEW_BRANCH_FEATURE,
@@ -61,6 +62,7 @@ import { HostMediaStore } from "./media.js";
 import { MessageDeliveryWorker } from "./message-delivery.js";
 import { startPiKeymapReports } from "./piKeymap.js";
 import { defaultProjectSettingsPaths, ProjectSettingsWatcher } from "./projectSettings.js";
+import { QuickActions } from "./quick-actions.js";
 import { readFeedConfig, type SessionFeedConfig, startSessionFeed } from "./session-feed.js";
 import { SessionSupervisor, supportsAgentBridge } from "./supervisor.js";
 import { TerminalRelay } from "./terminal-relay.js";
@@ -273,6 +275,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         FILE_INDEX_FEATURE,
         WORKSPACE_SEARCH_FEATURE,
         WORKSPACE_EDIT_FEATURE,
+        WORKSPACE_ACTIONS_FEATURE,
         CHECKOUT_PROVISION_FEATURE,
         MEDIA_FEATURE,
         WORKSPACE_PUSH_FEATURE,
@@ -419,9 +422,16 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     backupDir: join(paths.root, "project-settings-backup"),
     log,
   });
+  const quickActions = new QuickActions({
+    root: paths.root,
+    hostId: config.hostId,
+    log: log.child({ mod: "quick-actions" }),
+    env: mergedEnv,
+  });
   router = new CommandRouter({
     db,
     projectSettings,
+    quickActions,
     supervisor,
     dispatcher,
     workspaces,
@@ -573,7 +583,9 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         clearInterval(deliveryTimer);
         await delivery.stop();
         broker.close();
-        await Promise.all([supervisor.stopAll(stopOpts), stopAllShells()]);
+        // The actions first: they record that the host stopped them, not that they failed.
+        const actionsEnded = quickActions.stop();
+        await Promise.all([supervisor.stopAll(stopOpts), actionsEnded, stopAllShells()]);
         // Let the final session.updated events go out before closing the socket.
         await new Promise((r) => setTimeout(r, 50));
         activity?.stop();

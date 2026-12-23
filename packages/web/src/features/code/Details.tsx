@@ -58,6 +58,7 @@ import type { SessionContext } from "./hooks";
 import { contextMeter, modelLabel, scopeNote, workspaceLabel } from "./model";
 import { GitHubStatus } from "./PullRequest";
 import { useSessionPlace } from "./place";
+import { QuickActions } from "./QuickActions";
 import type { SessionActions } from "./SessionActions";
 import type { PullRequestState } from "./usePullRequest";
 
@@ -685,6 +686,7 @@ export function MobileDetails({
             <TaskSection ctx={ctx} actions={actions} showControls={false} />
           </PaneSection>
         )}
+        <QuickActions ctx={ctx} />
         {subagents.length > 0 && (
           <PaneSection title="Subagents">
             <ul className="flex flex-col divide-y divide-border">

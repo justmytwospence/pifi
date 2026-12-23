@@ -83,6 +83,13 @@ describe("queueKey", () => {
 
 describe("read-only and checkout lanes", () => {
   it("runs read-only commands without a queue and serializes mutations per checkout", () => {
+    const run = {
+      path: "/r/.worktrees/a",
+      checkoutPath: "/r",
+      branch: "a",
+      projectId: "prj_1",
+      workspaceId: "wsp_1",
+    };
     const reads: HostCommand[] = [
       { type: "session.messageStatus", sessionId: "ses_1", messageIds: ["message1"] },
       {
@@ -109,6 +116,8 @@ describe("read-only and checkout lanes", () => {
       { type: "workspace.files", path: "/r", dir: "" },
       { type: "workspace.readFile", path: "/r", file: "a" },
       { type: "workspace.search", path: "/r", query: "a", caseSensitive: false },
+      { type: "workspace.actions", target: run },
+      { type: "workspace.actionStatus", target: run, runId: "r1" },
       { type: "dispatch.reconcile", dispatchKey: "k" },
       { type: "media.read", sha256: "a".repeat(64) },
       { type: "projectSettings.watch", checkouts: [{ commonDir: "/r/.git", root: "/r" }] },
@@ -126,6 +135,10 @@ describe("read-only and checkout lanes", () => {
     const target = { path: "/r/.worktrees/a", checkoutPath: "/r", branch: "a" };
     const save = { target, file: "x", text: "y", expectedSha256: "a".repeat(64) };
     expect(queueKey({ type: "workspace.writeFile", ...save })).toBe("file:/r/.worktrees/a");
+    // A command starts in turn with its checkout's removals; stopping one never waits.
+    const start = { id: "tests", digest: "a".repeat(64), requestId: "req_12345678" };
+    expect(queueKey({ type: "workspace.actionStart", target: run, ...start })).toBe("checkout:/r");
+    expect(queueKey({ type: "workspace.actionCancel", target: run, runId: "r1" })).toBeNull();
     expect(
       queueKey({
         type: "checkout.provision",

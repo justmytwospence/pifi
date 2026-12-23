@@ -19,6 +19,7 @@ import {
   Square,
   SquareArrowOutUpRight,
   SquareKanban,
+  SquarePlay,
   Unlink2,
 } from "lucide-react";
 import { useMemo } from "react";
@@ -40,9 +41,11 @@ import { useFamilies } from "../families/useFamilies";
 import { canStep, useNavState } from "../keymap/navState";
 import { runAction } from "../keymap/runAction";
 import { usePalette } from "../palette/registry";
+import { type CodeViewContext, useCodeContext } from "./context";
 import { type SessionContext, useElementWidth } from "./hooks";
 import { AUTOMATION_LABEL, scopeNote, sessionNameTooltip } from "./model";
 import { useSessionName, useSessionPlace } from "./place";
+import { openQuickActions } from "./QuickActions";
 import type { SessionActions } from "./SessionActions";
 import type { Surface } from "./surface";
 
@@ -93,6 +96,22 @@ export function switchSessionItem(): MenuItem {
     icon: <MessagesSquare className="size-4" />,
     onSelect: () => usePalette.getState().openSessions(),
   };
+}
+
+/** The commands named for this project's worktrees, in Details. */
+export function quickActionsItem(
+  ctx: SessionContext,
+  openInspector: CodeViewContext["openInspector"],
+): MenuItem[] {
+  if (!ctx.workspace || !openInspector) return [];
+  return [
+    {
+      id: "quick-actions",
+      label: "Quick Actions",
+      icon: <SquarePlay className="size-4" />,
+      onSelect: () => openQuickActions(openInspector),
+    },
+  ];
 }
 
 const HISTORY = [
@@ -263,9 +282,11 @@ export function ConversationHeader({
   const note = scopeNote(place, session);
   const narrow = width > 0 && width < 640;
   const steps = useSessionHistory();
+  const { openInspector } = useCodeContext();
   const menuItems: MenuItem[] = [
     switchSessionItem(),
     ...(narrow ? historyItems(steps) : []),
+    ...quickActionsItem(ctx, openInspector),
     ...(narrow && task
       ? [
           {

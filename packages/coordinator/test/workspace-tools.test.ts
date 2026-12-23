@@ -1,6 +1,7 @@
 // @module-tag slow
 import {
   type HostCommand,
+  hostToolFeature,
   WORKSPACE_ACTIONS_FEATURE,
   WORKSPACE_EDIT_FEATURE,
   WORKSPACE_SEARCH_FEATURE,
@@ -28,8 +29,7 @@ async function connect(features: string[]) {
 beforeEach(async () => {
   h = await setupHarness();
   answer = () => FOUND;
-  h.override = (cmd: HostCommand) =>
-    cmd.type === "workspace.search" || cmd.type === "workspace.writeFile" ? answer(cmd) : undefined;
+  h.override = (cmd: HostCommand) => (hostToolFeature(cmd.type) ? answer(cmd) : undefined);
   expect((await h.t.admin("POST", `/api/projects/${h.project.id}/refresh`)).status).toBe(200);
   await connect([...BASE, ...TOOLS]);
   url = `/api/workspaces/${h.t.c.store.workspaceByPath(h.creds.hostId, ROOT)!.id}`;
@@ -118,6 +118,80 @@ describe("saving a file", () => {
     await connect([...BASE, ...TOOLS]);
     expect((await pending).body.error.code).toBe("host_unreachable");
     expect(commandsOf(h.host, "workspace.writeFile")).toHaveLength(1);
+  });
+});
+
+describe("quick actions", () => {
+  const digest = "d".repeat(64);
+  const action = {
+    id: "tests",
+    label: "Tests",
+    command: "pnpm test",
+    timeoutSeconds: 600,
+    digest,
+  };
+  const run = {
+    runId: "r1",
+    id: "tests",
+    state: "running",
+    startedAt: 1,
+    endedAt: null,
+    exitCode: null,
+    tail: "",
+  };
+  const start = { id: "tests", digest, requestId: "req_12345678" };
+
+  it("lists, starts, watches and stops the host's own commands in the recorded worktree", async () => {
+    const { call } = await browser();
+    const listed = { actions: [action], latest: null, problem: null };
+    answer = () => listed;
+    expect((await call("GET", `${url}/actions`)).body).toEqual(listed);
+    answer = () => ({ runId: "r1" });
+    expect((await call("POST", `${url}/actions/start`, start)).body).toEqual({ runId: "r1" });
+    answer = () => run;
+    expect((await call("GET", `${url}/actions/status?runId=r1`)).body).toEqual(run);
+    expect((await call("POST", `${url}/actions/cancel`, { runId: "r1" })).status).toBe(200);
+    const target = {
+      path: ROOT,
+      checkoutPath: ROOT,
+      branch: expect.anything(),
+      projectId: h.project.id,
+      workspaceId: h.t.c.store.workspaceByPath(h.creds.hostId, ROOT)!.id,
+    };
+    expect(commandsOf(h.host, "workspace.actionStart")).toEqual([
+      { type: "workspace.actionStart", target, ...start },
+    ]);
+    expect(commandsOf(h.host, "workspace.actionCancel")).toEqual([
+      { type: "workspace.actionCancel", target, runId: "r1" },
+    ]);
+  });
+
+  it("take no command from a request, and nothing from a token", async () => {
+    const { call } = await browser();
+    for (const extra of [{ command: "rm -rf /" }, { env: { A: "1" } }, { hostId: "x" }])
+      expect((await call("POST", `${url}/actions/start`, { ...start, ...extra })).status).toBe(400);
+    const { credential: token } = await enrollDevice(h.t, "cli");
+    for (const [method, path, body] of [
+      ["GET", "actions", undefined],
+      ["POST", "actions/start", start],
+      ["GET", "actions/status?runId=r1", undefined],
+      ["POST", "actions/cancel", { runId: "r1" }],
+    ] as const) {
+      expect((await h.t.api(method, `${url}/${path}`, { token, body })).status).toBe(403);
+      expect((await h.t.admin(method, `${url}/${path}`, body)).status).toBe(403);
+    }
+    expect((await call("POST", `${url}/actions/start`, start, {})).status).toBe(403);
+    expect(commandsOf(h.host, "workspace.actionStart")).toEqual([]);
+  });
+
+  it("never start again on another connection", async () => {
+    answer = () => NO_REPLY;
+    const { call } = await browser();
+    const pending = call("POST", `${url}/actions/start`, start);
+    await h.host.waitForCommand("workspace.actionStart");
+    await connect([...BASE, ...TOOLS]);
+    expect((await pending).body.error.code).toBe("host_unreachable");
+    expect(commandsOf(h.host, "workspace.actionStart")).toHaveLength(1);
   });
 });
 
