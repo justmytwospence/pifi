@@ -57,6 +57,7 @@ export default defineConfig({
         "keyboard-navigation.spec.ts",
         "workboard.spec.ts",
         "gestures.spec.ts",
+        "power-tools.spec.ts",
         "families-phone.spec.ts",
         "phone-shell.spec.ts",
         "workspace.spec.ts",

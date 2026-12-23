@@ -289,6 +289,18 @@ export default async function globalSetup(): Promise<void> {
       defaultHostId: hostId,
       maxConcurrentRuns: 1,
     });
+    // One harmless named command, in the host's own state directory (power-tools.spec.ts).
+    const actions = [
+      { id: "status", label: "Git status", command: "git status --short", timeoutSeconds: 30 },
+    ];
+    writeFileSync(
+      join(root, "host-state", "quick-actions.json"),
+      JSON.stringify({
+        version: 1,
+        projects: [{ projectId: project.id, checkoutPath: realpathSync(repo.path), actions }],
+      }),
+      { mode: 0o600 },
+    );
     const workspaceId: string = await waitFor("main workspace", async () => {
       const p = await api("GET", `/api/projects/${project.id}`);
       return p.workspaces?.[0]?.id as string | undefined;
