@@ -66,6 +66,9 @@ export default function MoreView() {
             ))}
           </List>
         </div>
+        <Button variant="secondary" onClick={() => usePalette.getState().openSessions()}>
+          Go to session
+        </Button>
         {!phone && (
           <Button variant="secondary" onClick={() => usePalette.getState().setHelpOpen(true)}>
             Keyboard shortcuts

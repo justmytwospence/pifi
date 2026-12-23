@@ -162,6 +162,9 @@ export function runAction(action: ActionId, ctx: RunContext): boolean {
     return true;
   }
   switch (action) {
+    case "session.switch":
+      usePalette.getState().openSessions();
+      return true;
     case "session.nextAttention":
       return nextAttention(navigate);
     case "session.back":

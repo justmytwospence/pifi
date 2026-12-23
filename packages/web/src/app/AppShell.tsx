@@ -15,6 +15,7 @@ import { LeaderMenu } from "../features/keymap/LeaderMenu";
 import { useKeymapRuntime } from "../features/keymap/useKeymapRuntime";
 import { CommandPalette } from "../features/palette/CommandPalette";
 import { usePalette } from "../features/palette/registry";
+import { SharedSessions } from "../features/palette/SharedSessions";
 import { cn } from "../lib/cn";
 import { EmbedShell } from "../native/EmbedShell";
 import { shell } from "../native/native";
@@ -69,13 +70,16 @@ export function AppShell() {
 
 /** The overlays every shell has. */
 function Overlays() {
+  // A toast names what it is about, so none shows over a masked list.
+  const sharing = usePalette((s) => s.sharing);
   return (
     <>
       <CommandPalette />
+      <SharedSessions />
       <KeyboardHelp />
       <LeaderMenu />
       <HintsOverlay />
-      <Toaster />
+      {!sharing && <Toaster />}
     </>
   );
 }

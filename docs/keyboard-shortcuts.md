@@ -10,7 +10,8 @@ Chords work wherever focus is, in the prompt box and the terminal view too (a di
 |---|---|
 | `Ctrl+J` / `Ctrl+K` | Next / previous session in the sidebar, then the cursor is in its prompt box. Works outside text fields, in the prompt box and in the sidebar search |
 | `Ctrl+Enter` or `Alt+J` | The next session that needs you (below) |
-| `Alt+K` | Back to the session you were on before; `Ctrl+O` and `[ q` outside text fields, with `Ctrl+I` forward and `Ctrl+6` for the alternate |
+| `Alt+G` | [Go to session](#go-to-session): every open session, with what it last said or asks beside the list |
+| `Alt+K` / `Alt+Shift+K` | Back to the session you were on before / forward again; `Ctrl+O`, `[ q` and `Ctrl+I` outside text fields, with `Ctrl+6` for the alternate |
 | `Alt+1` to `Alt+9` | The Nth session in the sidebar. Hold Alt for a moment and the sidebar shows the digits |
 | `Alt+H` / `Alt+L` | Previous / next pane |
 | `Alt+Space` | The [leader menu](#leader-menu) |
@@ -22,6 +23,12 @@ Chords work wherever focus is, in the prompt box and the terminal view too (a di
 | `Cmd+K` (`Ctrl+K` elsewhere) | Command palette. Start the query with `?` (alone, it suggests questions for the page) to ask PiFi, with this page's session or task as context; the answer shows in the palette (`Tab` asks a follow-up, `Cmd+Enter` continues on the Ask page) |
 
 Off a Mac `Ctrl+K` opens the palette, so "previous session" stays on `Alt+K` there; the guide lists such clashes under "Taken by PiFi".
+
+### Go to session
+
+`Alt+G` (also in the palette, the session menu and More) lists your open sessions in the order you would deal with them: the one that has waited for you longest, then the newest unread result, then what is working, with idle sessions folded behind one row. Type words in any order to match the title, project, branch and host. The selected session's question or last reply shows beside the list, or under it on a phone, where a tap previews and **Open** goes there. Looking changes nothing: a session is marked read, and joins the back and forward history, only when you open it.
+
+**Hide names** shows that list over the whole page with made-up names for every session, project, branch and host, for a screenshot or a call. The same thing keeps the same name. It masks this list only: other screens and your system's notifications are not hidden, and the iOS app, which draws its own bars around the page, does not offer it. **Show names** or Escape ends it.
 
 ### Which session is next
 

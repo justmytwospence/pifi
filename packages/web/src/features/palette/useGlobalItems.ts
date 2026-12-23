@@ -4,8 +4,10 @@ import {
   Bell,
   CircleDot,
   Compass,
+  EyeOff,
   Keyboard,
   type LucideIcon,
+  MessagesSquare,
   Plus,
 } from "lucide-react";
 import { useMemo } from "react";
@@ -15,6 +17,7 @@ import { DESTINATIONS } from "../../app/navigation";
 import { BACK_STATE } from "../../app/useBackTo";
 import { REVIEW_STATUS, sessionRuntimeStatus, TASK_STATUS } from "../../components/ui/StatusChip";
 import { toast } from "../../components/ui/Toast";
+import { shell } from "../../native/native";
 import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { statusBucket } from "../code/model";
@@ -25,7 +28,7 @@ import { useSessionFeeds } from "../feeds/store";
 import { runAction } from "../keymap/runAction";
 import { useSelectedScope } from "../scopes/selection";
 import { SECTIONS } from "../settings/shared";
-import { type PaletteItem, usePalette } from "./registry";
+import { type PaletteItem, SHARING_NOTE, usePalette } from "./registry";
 
 /** Palette items for every session, task, project, host, settings section and global action. */
 export function useGlobalItems(): PaletteItem[] {
@@ -69,7 +72,13 @@ export function useGlobalItems(): PaletteItem[] {
       if (s.archivedAt || s.role === "overseer") continue;
       const project = s.projectId ? projects[s.projectId]?.name : undefined;
       const runtime = sessionRuntimeStatus(s);
+      const outside =
+        scope && !sessionInScope(scope, s, workspaces, issueSet)
+          ? `not in ${scope.name}`
+          : undefined;
       items.push({
+        sessionId: s.id,
+        ...(outside ? { outside } : {}),
         ...(project ? { project } : {}),
         // As in the session list: interrupted reads like stopped, finished work awaits review.
         status:
@@ -87,9 +96,7 @@ export function useGlobalItems(): PaletteItem[] {
               const issue = issueOf(s.workspaceId ? workspaces[s.workspaceId] : null);
               return issue ? `#${issue.number}` : undefined;
             })(),
-            scope && !sessionInScope(scope, s, workspaces, issueSet)
-              ? `not in ${scope.name}`
-              : undefined,
+            outside,
           ]
             .filter(Boolean)
             .join(" · ") || undefined,
@@ -225,6 +232,23 @@ export function useGlobalItems(): PaletteItem[] {
     );
     action("automation-activity", "Go to Automation activity", go("/automations/activity"));
     action("time", "Go to Time", go("/time"), "go.time", DESTINATIONS.time.icon);
+    action(
+      "sessions",
+      "Go to session…",
+      () => usePalette.getState().openSessions(),
+      "session.switch",
+      MessagesSquare,
+    );
+    // The app draws its own bars and lists around the page, which the page cannot mask.
+    if (shell() !== "native")
+      items.push({
+        id: "action:hide-names",
+        title: "Hide names for sharing",
+        subtitle: SHARING_NOTE,
+        group: "Actions",
+        icon: EyeOff,
+        run: () => usePalette.getState().setSharing(true),
+      });
     action(
       "next-attention",
       "Next session that needs you",

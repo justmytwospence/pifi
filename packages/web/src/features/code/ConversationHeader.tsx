@@ -10,6 +10,7 @@ import {
   Info,
   Link2,
   ListTree,
+  MessagesSquare,
   Pencil,
   Plus,
   Server,
@@ -34,6 +35,7 @@ import { openInClient } from "../clients/OpenInClient";
 import { startedByDesk, startedBySession } from "../desk/provenance";
 import { familyPills } from "../families/attentionFamily";
 import { useFamilies } from "../families/useFamilies";
+import { usePalette } from "../palette/registry";
 import { type SessionContext, useElementWidth } from "./hooks";
 import { AUTOMATION_LABEL, scopeNote, sessionNameTooltip } from "./model";
 import { useSessionName, useSessionPlace } from "./place";
@@ -77,6 +79,16 @@ export function HostChip({ ctx }: { ctx: SessionContext }) {
       )}
     </span>
   );
+}
+
+/** The open session's way to the others: in its own menu, not in every row's. */
+export function switchSessionItem(): MenuItem {
+  return {
+    id: "switch",
+    label: "Go to session…",
+    icon: <MessagesSquare className="size-4" />,
+    onSelect: () => usePalette.getState().openSessions(),
+  };
 }
 
 export function sessionMenuItems(
@@ -219,6 +231,7 @@ export function ConversationHeader({
   const note = scopeNote(place, session);
   const narrow = width > 0 && width < 640;
   const menuItems: MenuItem[] = [
+    switchSessionItem(),
     ...(narrow && task
       ? [
           {

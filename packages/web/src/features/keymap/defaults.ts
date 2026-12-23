@@ -13,8 +13,10 @@ type Bindings = Partial<Record<ActionId, string[]>>;
 export const DEFAULT_BINDINGS: Record<KeymapContext, Bindings> = {
   global: {
     "app.palette": ["mod+k"],
+    "session.switch": ["alt+g"],
     "session.nextAttention": ["ctrl+enter", "alt+j"],
     "session.back": ["alt+k"],
+    "session.forward": ["alt+shift+k"],
     "session.nextInList": ["ctrl+j"],
     "session.previousInList": ["ctrl+k"],
     "session.goto.1": ["alt+1"],

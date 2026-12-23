@@ -35,15 +35,14 @@ import { formatChord, parseChord } from "../keymap/keys";
 import { isMac } from "../keymap/platform";
 import { askContext, askFallbackItem, askItems, askQuestion } from "./ask";
 import { emptyQueryItems, groupResults, matchRanges, rankItems } from "./match";
+import { Hint, KBD, shortAgo } from "./parts";
 import { type PaletteItem, usePalette } from "./registry";
+import { SessionSwitcher } from "./SessionSwitcher";
 import { paletteNavigationDelta } from "./shortcuts";
 import { useGlobalItems } from "./useGlobalItems";
 import { usePaletteFocus } from "./usePaletteFocus";
 
-const RECENT_KEY = "pifi:palette:recent";
-
-const KBD =
-  "inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface-2 px-1.5 font-mono text-caption leading-none text-muted";
+const RECENT_KEY = "[REDACTED]";
 
 const GROUP_ICON: Record<PaletteItem["group"], LucideIcon> = {
   Sessions: MessagesSquare,
@@ -100,19 +99,6 @@ function Tile({ item }: { item: PaletteItem }) {
   );
 }
 
-/** "now", "5m", "3h", "2d", then a date: short enough to sit at the end of a row. */
-function shortAgo(iso: string | undefined, now: number): string | null {
-  if (!iso) return null;
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return null;
-  const s = Math.max(0, Math.round((now - t) / 1000));
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d`;
-  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
 function Highlighted({ text, ranges }: { text: string; ranges: [number, number][] }) {
   if (ranges.length === 0) return <>{text}</>;
   const parts: React.ReactNode[] = [];
@@ -130,19 +116,6 @@ function Highlighted({ text, ranges }: { text: string; ranges: [number, number][
   return <>{parts}</>;
 }
 
-function Hint({ keys, label }: { keys: string[]; label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      {keys.map((k) => (
-        <kbd key={k} className={KBD}>
-          {k}
-        </kbd>
-      ))}
-      {label}
-    </span>
-  );
-}
-
 function loadRecent(): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
@@ -154,8 +127,13 @@ function loadRecent(): string[] {
 
 export { isMac };
 
-/** Cmd+K: jump to a session, task, project, host or setting, or run an action. */
+/** The palette's one dialog: every command, or only the sessions with a preview. */
 export function CommandPalette() {
+  return usePalette((s) => s.mode) === "sessions" ? <SessionSwitcher /> : <Commands />;
+}
+
+/** Cmd+K: jump to a session, task, project, host or setting, or run an action. */
+function Commands() {
   const open = usePalette((s) => s.open);
   const setOpen = usePalette((s) => s.setOpen);
   const providers = usePalette((s) => s.providers);

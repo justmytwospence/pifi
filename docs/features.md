@@ -55,7 +55,7 @@ sequenceDiagram
 | **Ask PiFi** | One overseer session across every project: it reads PiFi's state and any transcript, wakes on failures, reviews, long waits and a morning digest, and acts only through PiFi (tasks, dispatch, automations, scopes, opening and stopping work), asking you before it starts or stops anything ([overseer.md](overseer.md)) |
 | **Time** | Where your attention, your agents' time and the model spend went, by project: visits and sittings, how long agents waited on you, and API-equivalent and subscription cost, with a zoomable timeline of every day you can measure any stretch of ([time.md](time.md)) |
 | **Attention and notifications** | One queue of what needs you (input, failures, reviews); Web Push to your computers, and to your phone once you step away; one notification per session, updated in place |
-| **Keyboard** | A herdr-style keymap with a leader menu, a Vim layer outside text fields, opt-in Vim editing in the prompt box, link hints and a palette that can ask PiFi ([keyboard-shortcuts.md](keyboard-shortcuts.md)) |
+| **Keyboard** | A herdr-style keymap with a leader menu, a Vim layer outside text fields, opt-in Vim editing in the prompt box, link hints, a session switcher that previews what each session last said without marking it read (and can hide every name for a screenshot), and a palette that can ask PiFi ([keyboard-shortcuts.md](keyboard-shortcuts.md)) |
 | **Themes** | Light and dark, chosen per device |
 | **Sign-in and devices** | Pair devices by QR code, sign in with passkeys or any OpenID Connect provider; every device has its own revocable credential |
 | **Operations** | One container image, SQLite with migrations, backup and restore, health checks, diagnostics, `pifi doctor` |

@@ -17,6 +17,10 @@ export interface PaletteItem {
     | "Settings"
     | "Actions"
     | "Extensions";
+  /** A PiFi session's id, for the session switcher; another runtime's session has none. */
+  sessionId?: string;
+  /** "not in <scope>" when the selected scope would not list it. */
+  outside?: string;
   keywords?: string[];
   activityAt?: string;
   shortcut?: ActionId;
@@ -31,11 +35,22 @@ export interface PaletteItem {
   keepOpen?: boolean;
 }
 
+/** What "Hide names" covers, said wherever it is offered. */
+export const SHARING_NOTE =
+  "Masks this session list only. Other screens and system notifications are not hidden.";
+
 interface PaletteStore {
   open: boolean;
+  /** `sessions`: only the session switcher, with a preview of what each one last said. */
+  mode: "commands" | "sessions";
+  /** The session list is shown full screen with every name masked. */
+  sharing: boolean;
   helpOpen: boolean;
   providers: Record<string, PaletteItem[]>;
+  /** Open the command palette, or close whichever is open. */
   setOpen(open: boolean): void;
+  openSessions(): void;
+  setSharing(sharing: boolean): void;
   setHelpOpen(open: boolean): void;
   contribute(id: string, items: PaletteItem[]): void;
   withdraw(id: string): void;
@@ -43,9 +58,13 @@ interface PaletteStore {
 
 export const usePalette = create<PaletteStore>()((set) => ({
   open: false,
+  mode: "commands",
+  sharing: false,
   helpOpen: false,
   providers: {},
-  setOpen: (open) => set({ open }),
+  setOpen: (open) => set({ open, mode: "commands" }),
+  openSessions: () => set({ open: true, mode: "sessions" }),
+  setSharing: (sharing) => set({ sharing, open: false, mode: "commands" }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),
   contribute: (id, items) => set((s) => ({ providers: { ...s.providers, [id]: items } })),
   withdraw: (id) =>

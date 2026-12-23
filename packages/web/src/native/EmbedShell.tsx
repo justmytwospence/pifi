@@ -1,6 +1,7 @@
 import { ShellRoutes } from "../app/routes";
 import { Toaster } from "../components/ui/Toast";
 import { OpenInClientDialog } from "../features/clients/OpenInClient";
+import { SessionSwitcher } from "../features/palette/SessionSwitcher";
 
 /**
  * The page inside the native app's web view: no rail, tab bar or nav bar (the app draws them
@@ -23,6 +24,7 @@ export function EmbedShell() {
         </div>
       </main>
       <OpenInClientDialog />
+      <SessionSwitcher />
       <Toaster />
     </div>
   );

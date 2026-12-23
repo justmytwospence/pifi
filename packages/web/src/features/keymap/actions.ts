@@ -5,6 +5,7 @@ export type ActionGroup = "Sessions" | "Panes" | "App" | "Transcript" | "Prompt 
 const GOTO = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 export type ActionId =
+  | "session.switch"
   | "session.nextAttention"
   | "session.back"
   | "session.forward"
@@ -75,6 +76,7 @@ export type ActionId =
   | "marks.jump";
 
 export const ACTIONS: Record<ActionId, { label: string; group: ActionGroup }> = {
+  "session.switch": { label: "Go to session (with a preview)", group: "Sessions" },
   "session.nextAttention": { label: "Next session that needs you", group: "Sessions" },
   "session.back": { label: "Back to the previous session", group: "Sessions" },
   "session.forward": { label: "Forward again", group: "Sessions" },
