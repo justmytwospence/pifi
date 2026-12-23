@@ -190,7 +190,10 @@ export const HostResources = z.strictObject({
   cpuPct: z.number().min(0).max(100).nullable(),
   cores: z.number().int().min(1).nullable(),
   totalMem: Bytes.nullable(),
-  /** Memory in no use at all; caches count as used. */
+  /**
+   * What the system calls free: on Linux, what programs can still get; on macOS, only what holds
+   * nothing at all, so file caches count as used.
+   */
   freeMem: Bytes.nullable(),
   /** The volume that holds the host agent's state. */
   totalDisk: Bytes.nullable(),

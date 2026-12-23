@@ -3,6 +3,7 @@ import {
   type Host,
   HostActivityResult,
   HostEnrollRequest,
+  HostResources,
   PiFiError,
   ProviderList,
   ProviderSignIn,
@@ -70,6 +71,21 @@ export function registerHostRoutes(app: FastifyInstance, ctx: CoordinatorContext
     // Conservatively account for time in transit without comparing clocks on different hosts.
     const ageMs = parsed.data.ageMs + Math.ceil(performance.now() - start);
     return ageMs >= HOST_ACTIVITY_TTL_MS ? { state: "stale" } : { ...parsed.data, ageMs };
+  });
+
+  /** The machine's CPU, memory and disk, measured now for whoever looks; nothing is kept. */
+  app.get("/api/hosts/:id/resources", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const deviceId = deviceOf(req).id;
+    const { id } = parse(HostParams, req.params, "params");
+    liveHost(id);
+    const result = await ctx.hostHub.request(id, { type: "host.resources" }, { timeoutMs: 4000 });
+    const device = ctx.store.devices.get(deviceId);
+    if (!device || device.revokedAt) throw new PiFiError("forbidden", "Device is no longer active");
+    liveHost(id);
+    const parsed = HostResources.safeParse(result);
+    if (!parsed.success) throw new PiFiError("internal", "Invalid host resources response");
+    return parsed.data;
   });
 
   /**

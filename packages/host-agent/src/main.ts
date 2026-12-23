@@ -11,6 +11,7 @@ import {
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
   HOST_QUEUE_ACTIVITY_FEATURE,
+  HOST_RESOURCES_FEATURE,
   LEDGER_FEATURE,
   LEDGER_WORK_FEATURE,
   LOCAL_SHELL_GATE_FEATURE,
@@ -63,6 +64,7 @@ import { MessageDeliveryWorker } from "./message-delivery.js";
 import { startPiKeymapReports } from "./piKeymap.js";
 import { defaultProjectSettingsPaths, ProjectSettingsWatcher } from "./projectSettings.js";
 import { QuickActions } from "./quick-actions.js";
+import { HostResourceSampler } from "./resources.js";
 import { readFeedConfig, type SessionFeedConfig, startSessionFeed } from "./session-feed.js";
 import { SessionSupervisor, supportsAgentBridge } from "./supervisor.js";
 import { TerminalRelay } from "./terminal-relay.js";
@@ -264,6 +266,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         ADAPTER_CONTRACT_FEATURE,
         ...(reportActivity ? [HOST_ACTIVITY_FEATURE] : []),
         HOST_QUEUE_ACTIVITY_FEATURE,
+        HOST_RESOURCES_FEATURE,
         PI_KEYMAP_FEATURE,
         QUEUE_CLEAR_FEATURE,
         MCP_FEATURE,
@@ -432,6 +435,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     db,
     projectSettings,
     quickActions,
+    resources: new HostResourceSampler({ statePath: paths.root }),
     supervisor,
     dispatcher,
     workspaces,

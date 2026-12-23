@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleDot,
   Copy,
+  Cpu,
   Crosshair,
   Folder,
   FolderOpen,
@@ -47,6 +48,7 @@ import { RunOrigin } from "../automations/RunOrigin";
 import { IssuePreview } from "../discovery/IssuePreview";
 import type { IssueLocator } from "../discovery/model";
 import { HostActivityButton } from "../host-activity/HostActivity";
+import { HostResources } from "../host-activity/HostResources";
 import { shownIn } from "../scopes/where";
 import { protectionLabel } from "../settings/policyLogic";
 import { getSessionIssueWork } from "../workboard/api";
@@ -584,6 +586,11 @@ export function SessionFacts({ ctx }: { ctx: SessionContext }) {
           </>
         )}
       </PropRow>
+      {ctx.link === "connected" && (
+        <PropRow compact icon={Cpu} label="Machine">
+          <HostResources hostId={session.hostId} compact />
+        </PropRow>
+      )}
       {shown.length > 0 && (
         <PropRow compact icon={SquareTerminal} label="Viewed in">
           {shown.join(", ")}

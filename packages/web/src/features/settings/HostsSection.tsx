@@ -30,6 +30,7 @@ import { formatRelative, formatTime } from "../../lib/time";
 import { apiPost } from "../../sync/api";
 import { useHosts, useSyncStore } from "../../sync/store";
 import { HostActivityButton } from "../host-activity/HostActivity";
+import { HostResources } from "../host-activity/HostResources";
 import { AdapterStatus } from "./AdaptersSection";
 import { CheckoutLocationCard } from "./CheckoutLocationCard";
 import {
@@ -162,6 +163,7 @@ function HostRow({ host }: { host: Host }) {
             <span className="text-xs text-muted">Last seen {formatRelative(host.lastSeenAt)}</span>
           )}
         </span>
+        {host.connectivity === "connected" && <HostResources hostId={host.id} compact />}
       </span>
       <ChevronRight aria-hidden className="size-4 shrink-0 self-center text-subtle" />
     </Link>
@@ -320,6 +322,12 @@ export function HostDetail() {
       )}
 
       {host.connectivity === "connected" && <HostActivityButton hostId={host.id} />}
+
+      {host.connectivity === "connected" && (
+        <Card title="Machine">
+          <HostResources hostId={host.id} />
+        </Card>
+      )}
 
       <Card title="Connectivity and versions">
         <KeyValues

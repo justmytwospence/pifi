@@ -128,6 +128,7 @@ describe("read-only and checkout lanes", () => {
       },
       { type: "host.activity" },
       { type: "host.providers" },
+      { type: "host.resources" },
     ];
     expect(new Set(reads.map((c) => c.type))).toEqual(READ_ONLY_COMMANDS);
     for (const c of reads) expect(queueKey(c)).toBeNull();

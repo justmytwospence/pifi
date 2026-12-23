@@ -38,6 +38,7 @@ import type { HostMediaStore } from "./media.js";
 import type { MessageDeliveryWorker } from "./message-delivery.js";
 import type { ProjectSettingsWatcher } from "./projectSettings.js";
 import type { QuickActions } from "./quick-actions.js";
+import type { HostResourceSampler } from "./resources.js";
 import { searchWorkspace } from "./search.js";
 import type { SessionSupervisor } from "./supervisor.js";
 import type { WorkspaceService } from "./workspaces.js";
@@ -73,6 +74,8 @@ export interface CommandRouterOptions {
   projectSettings?: Pick<ProjectSettingsWatcher, "watch" | "read" | "write">;
   /** The owner's named commands; without them the `workspace.action*` commands are unsupported. */
   quickActions?: Pick<QuickActions, "list" | "start" | "status" | "cancel" | "reserveRemoval">;
+  /** This machine's CPU, memory and disk; without it `host.resources` is unsupported. */
+  resources?: Pick<HostResourceSampler, "sample">;
   /** Transcript image cache; without it `media.read` is unsupported. */
   media?: Pick<HostMediaStore, "read">;
   /** Environment for checks. */
@@ -92,6 +95,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "session.readNative",
   "host.activity",
   "host.providers",
+  "host.resources",
   "checkout.inspect",
   "checkout.preview",
   "checkout.locate",
@@ -140,6 +144,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "session.readNative",
   "host.activity",
   "host.providers",
+  "host.resources",
   "checkout.inspect",
   "checkout.preview",
   "checkout.locate",
@@ -163,6 +168,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
 /** Reads whose receipts are large or ephemeral, answered again when asked again. */
 const UNSTORED_RECEIPTS = new Set<HostCommandType>([
   "host.activity",
+  "host.resources",
   "workspace.search",
   "workspace.actions",
   "workspace.actionStatus",
@@ -583,6 +589,10 @@ export class CommandRouter {
         return readHostActivity();
       case "host.providers":
         return sup.providers();
+      case "host.resources":
+        if (!this.opts.resources)
+          throw new PiFiError("unsupported_capability", "This host does not measure its machine");
+        return this.opts.resources.sample();
       case "host.providerSignIn":
         return sup.providerSignIn(c);
       case "session.branch":

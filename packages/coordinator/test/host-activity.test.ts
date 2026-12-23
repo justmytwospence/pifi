@@ -4,6 +4,7 @@ import {
   HOST_ACTIVITY_FEATURE,
   HOST_ACTIVITY_TTL_MS,
   HOST_QUEUE_ACTIVITY_FEATURE,
+  HOST_RESOURCES_FEATURE,
 } from "@pifi/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -36,6 +37,50 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const socket of hosts.splice(0)) await socket.close();
   await t.cleanup();
+});
+
+describe("host resources", () => {
+  const sample = {
+    sampledAt: 1,
+    cpuPct: 12.5,
+    cores: 8,
+    totalMem: 100,
+    freeMem: 40,
+    totalDisk: null,
+    availableDisk: null,
+  };
+  const add = async (features: string[]) => {
+    const host = await addHost("NUC", features);
+    return { ...host, path: host.path.replace("/activity", "/resources") };
+  };
+
+  it("measures when asked, for a device, and keeps nothing", async () => {
+    const { socket, path } = await add([HOST_RESOURCES_FEATURE]);
+    socket.handler = () => sample;
+    const r = await t.admin("GET", path);
+    expect(r.body).toEqual(sample);
+    expect(r.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(socket.commands.map((c) => c.command)).toEqual([{ type: "host.resources" }]);
+    expect((await t.api("GET", path)).status).toBe(401);
+    socket.handler = () => ({ ...sample, volume: "/home/me" });
+    const bad = await t.admin("GET", path);
+    expect(bad.status).toBe(500);
+    expect(JSON.stringify(bad.body)).not.toContain("/home/me");
+  });
+
+  it("asks an older host nothing, and answers no device revoked meanwhile", async () => {
+    const old = await add([HOST_QUEUE_ACTIVITY_FEATURE]);
+    expect((await t.admin("GET", old.path)).body.error.code).toBe("unsupported_capability");
+    expect(old.socket.commands).toEqual([]);
+    const { socket, path } = await add([HOST_RESOURCES_FEATURE]);
+    socket.handler = () => NO_REPLY;
+    const device = await enrollDevice(t);
+    const pending = t.api("GET", path, { token: device.credential });
+    const { commandId } = await socket.waitForCommand("host.resources");
+    await t.admin("POST", `/api/devices/${device.deviceId}/revoke`);
+    socket.sendRaw({ type: "receipt", receipt: { commandId, ok: true, result: sample } });
+    expect((await pending).status).toBe(403);
+  });
 });
 
 describe("device-authorized host activity", () => {
