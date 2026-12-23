@@ -8,7 +8,7 @@ import {
   WrapText,
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { CodeView } from "../../components/intent/CodeView";
+import { type CodeTarget, CodeView } from "../../components/intent/CodeView";
 import { Markdown } from "../../components/intent/Markdown";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
@@ -22,6 +22,7 @@ import { isApiError } from "../../sync/api";
 import { codeApi, type FileContent } from "./api";
 import { STATUS_LABEL, type WorkspaceDiff } from "./Changes";
 import { useCodeContext } from "./context";
+import { rememberFile } from "./fileDrafts";
 import {
   Breadcrumbs,
   CHANGE_BADGE,
@@ -46,10 +47,13 @@ export function FileDocument({
   ctx,
   diff,
   path,
+  target,
 }: {
   ctx: SessionContext;
   diff: WorkspaceDiff;
   path: string;
+  /** The line to show, from a search result or a `file:12` query. */
+  target?: CodeTarget | null;
 }) {
   const ws = ctx.workspace!;
   const { openDocument, revealInFiles } = useCodeContext();
@@ -59,7 +63,12 @@ export function FileDocument({
   const [loading, setLoading] = useState(true);
   const [nonce, setNonce] = useState(0);
   const [wrap, setWrap] = useState(false);
-  const [view, setView] = useState<"preview" | "source">("preview");
+  const [view, setView] = useState<"preview" | "source">(target ? "source" : "preview");
+  // A line is in the source, whichever way the file was shown.
+  const asked = target?.n;
+  useEffect(() => {
+    if (asked !== undefined) setView("source");
+  }, [asked]);
   const [dims, setDims] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -82,6 +91,7 @@ export function FileDocument({
       .then((c) => {
         setContent(c);
         setFetchedAt(new Date().toISOString());
+        void rememberFile({ hostId: ws.hostId, workspaceId: ws.id, path });
       })
       .catch((e) => {
         if (!ac.signal.aborted) setError(e);
@@ -90,7 +100,7 @@ export function FileDocument({
         if (!ac.signal.aborted) setLoading(false);
       });
     return () => ac.abort();
-  }, [ws.id, path, nonce]);
+  }, [ws.hostId, ws.id, path, nonce]);
 
   const stale = !!fetchedAt && ws.updatedAt > fetchedAt;
   const entry = diff.result?.files.find((f) => f.path === path);
@@ -166,6 +176,7 @@ export function FileDocument({
         wrap={wrap}
         lineNumbers
         marks={marks}
+        target={target}
         className="min-h-0 flex-1"
       />
     );

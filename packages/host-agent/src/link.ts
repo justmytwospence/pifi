@@ -16,12 +16,14 @@ import {
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
   HOST_QUEUE_ACTIVITY_FEATURE,
+  HOST_TOOL_FEATURES,
   HostAgentRequestFrame,
   type HostEvent,
   type HostEventType,
   type HostSessionFeed,
   type HostToCoordinator,
   type HostToolPolicyContext,
+  hostToolFeature,
   LEDGER_FEATURE,
   LEDGER_WORK_FEATURE,
   LedgerFacts,
@@ -492,6 +494,9 @@ export class CoordinatorLink {
             f === ADAPTER_CONTRACT_FEATURE ||
             f === HOST_ACTIVITY_FEATURE ||
             (f === HOST_QUEUE_ACTIVITY_FEATURE && allowsPrivateCommand(this.opts.coordinatorUrl)) ||
+            // They carry file contents, commands and output.
+            (HOST_TOOL_FEATURES.some((known) => known === f) &&
+              allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === PI_KEYMAP_FEATURE ||
             (f === SESSION_FEED_FEATURE && allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === LEDGER_FEATURE ||
@@ -614,26 +619,27 @@ export class CoordinatorLink {
         return;
       }
     }
-    const activity = (command as { type?: unknown } | null)?.type === "host.activity";
+    const type = String((command as { type?: unknown } | null)?.type);
+    const activity = type === "host.activity";
+    const feature = activity ? HOST_QUEUE_ACTIVITY_FEATURE : hostToolFeature(type);
     try {
-      if (activity) {
+      if (feature) {
         const socket = this.ws;
         if (!this.ready || !socket) return;
-        if (
-          !allowsPrivateCommand(this.opts.coordinatorUrl) ||
-          !this.features.has(HOST_QUEUE_ACTIVITY_FEATURE)
-        ) {
+        if (!allowsPrivateCommand(this.opts.coordinatorUrl) || !this.features.has(feature)) {
           this.sendReceipt({
             commandId,
             ok: false,
             error: {
               code: "unsupported_capability",
-              message: "Host queue activity was not negotiated",
+              message: activity
+                ? "Host queue activity was not negotiated"
+                : `${feature} was not negotiated on this link`,
             },
           });
           return;
         }
-        // A read on the old link must never publish its receipt on a replacement link.
+        // A command of the old link must never publish its receipt on a replacement link.
         this.opts.onCommand(commandId, command, (receipt) => {
           if (this.ws === socket) this.sendReceipt(receipt);
         });
@@ -642,6 +648,7 @@ export class CoordinatorLink {
       }
     } catch (err) {
       if (activity) this.opts.log.error("host activity command dispatch failed");
+      else if (feature) this.opts.log.error({ type }, "host tool command dispatch failed");
       else if (checkout) this.opts.log.error("checkout command dispatch failed");
       else this.opts.log.error({ err: (err as Error).message }, "command dispatch failed");
     }

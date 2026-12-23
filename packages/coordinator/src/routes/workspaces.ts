@@ -2,12 +2,21 @@ import {
   CreateWorkspaceRequest,
   DiffRev,
   GraphScope,
+  type HostCommand,
+  PiFiError,
   RemoveWorkspaceRequest,
+  WORKSPACE_ACTIONS_FEATURE,
+  WORKSPACE_EDIT_FEATURE,
+  WORKSPACE_SEARCH_FEATURE,
+  type Workspace,
+  WorkspaceSearchBody,
+  WorkspaceSearchResult,
+  type WorkspaceTools,
 } from "@pifi/protocol";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
-import { parse } from "../http.js";
+import { deviceOf, parse } from "../http.js";
 import { requireService } from "../services.js";
 import { createWorkspace, requireConnected } from "../sessions/service.js";
 import { baseFor, refreshWorkspaceStatus, removeWorkspace } from "../workspaces.js";
@@ -132,5 +141,66 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: CoordinatorCo
       path: ws.path,
       file: q.path,
     });
+  });
+
+  // ---- Workspace tools (search, edit, named commands) --------------------------------------
+  // The host does the work and holds the authority over its files; the coordinator says which
+  // worktree is meant, from its own records, and passes the answer on without keeping it.
+
+  /** The workspace a tool acts on: recorded, not removed, on a host connected now. */
+  const toolWorkspace = (req: FastifyRequest): Workspace => {
+    const ws = ctx.store.workspaces.require((req.params as { id: string }).id);
+    if (ws.archivedAt) throw new PiFiError("not_found", "This worktree was removed");
+    requireConnected(ctx, ws.hostId);
+    return ws;
+  };
+  /**
+   * Ask the host and check its answer. What comes back is private: it is not for a device or a
+   * workspace that was withdrawn while the host worked.
+   */
+  const askHost = async <S extends z.ZodType>(
+    req: FastifyRequest,
+    ws: Workspace,
+    schema: S,
+    command: HostCommand,
+    timeoutMs?: number,
+  ): Promise<z.output<S>> => {
+    const result = await ctx.hostHub.request(
+      ws.hostId,
+      command,
+      timeoutMs === undefined ? {} : { timeoutMs },
+    );
+    const device = ctx.store.devices.get(deviceOf(req).id);
+    if (!device || device.revokedAt) throw new PiFiError("forbidden", "Device is no longer active");
+    toolWorkspace(req);
+    const parsed = schema.safeParse(result);
+    if (!parsed.success) throw new PiFiError("internal", `Invalid ${command.type} response`);
+    return parsed.data;
+  };
+  const noStore = (reply: FastifyReply) => reply.header("Cache-Control", "private, no-store");
+
+  app.get("/api/workspaces/:id/tools", async (req, reply) => {
+    noStore(reply);
+    const ws = ctx.store.workspaces.require((req.params as { id: string }).id);
+    const can = (feature: string) => !ws.archivedAt && ctx.hostHub.supports(ws.hostId, feature);
+    return {
+      search: can(WORKSPACE_SEARCH_FEATURE),
+      edit: can(WORKSPACE_EDIT_FEATURE),
+      actions: can(WORKSPACE_ACTIONS_FEATURE),
+    } satisfies WorkspaceTools;
+  });
+
+  /** A POST so that what is searched for stays out of URLs and access logs. */
+  app.post("/api/workspaces/:id/search", async (req, reply) => {
+    noStore(reply);
+    const body = parse(WorkspaceSearchBody, req.body);
+    const ws = toolWorkspace(req);
+    return askHost(
+      req,
+      ws,
+      WorkspaceSearchResult,
+      { type: "workspace.search", path: ws.path, ...body },
+      10_000,
+    );
   });
 }

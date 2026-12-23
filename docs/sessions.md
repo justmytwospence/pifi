@@ -28,18 +28,20 @@ The prompt box works like Pi's own, and follows the host's Pi keybindings ([keyb
 
 ## The inspector
 
-Each tab belongs to the session's branch. `Alt+[` and `Alt+]` step between tabs, and a collapsed inspector leaves its tabs as icons.
+Each tab belongs to the session's branch. `Alt+[` and `Alt+]` step between tabs, the arrows beside them go back and forward through the tabs, files, diffs and steps you looked at, and a collapsed inspector leaves its tabs as icons.
 
 | Tab | What it shows |
 |---|---|
 | **Changes** | Files changed against the base branch, or only uncommitted ones, with line counts. Opening one shows its diff, with word-level changes, in the main pane, beside the chat. |
 | **History** | A commit graph for this branch or all branches, with the uncommitted row above HEAD, and the branches of the project as chips. |
-| **Files** | The workspace's file tree. Go to any file by name, filter to changed files, follow breadcrumbs, and see a file's history. Files open in the main pane with syntax highlighting. |
+| **Files** | The workspace's file tree. **Name** goes to any file by parts of its path in any order (`retry src`), at a line with `retry.ts:40`; the empty field offers the files you opened last on this device. **Contents** searches what the files say, as literal text, and opens a match at its line. Filter to changed files, follow breadcrumbs, and see a file's history. Files open in the main pane with syntax highlighting. |
 | **Details** | The session as a property grid: project, branch, path (both copyable), changed files, issue, host and its Pi version, the terminals it is viewed in (Viewed in), model, context use, profile, who controls it, active policies, and the pull request at a glance. |
 | **PR** | Once the branch has a pull request: its state, status chips for review and merge, checks grouped by outcome, review threads grouped by file, and the actions that apply, such as a guarded squash merge. [GitHub](github.md) explains what it never does. |
 | **MCP** | When the session's Pi has MCP servers: one list of servers that open to their tools, with health, a search, Reconnect, and Sign in for servers that need it. The inspector tab and the footer chip show the same state. |
 | **Sessions** | When the session started other sessions, or was started by one: the starter, and each started session with its state, a peek at its latest output, whether its reply is awaited, and a box to answer or interrupt it without leaving. |
 | **Plugin panels** | Any panel an adapter adds ("Checklist"), as its own tab. |
+
+Content search runs [ripgrep](https://github.com/BurntSushi/ripgrep) on the session's host, only while you type. It reads tracked and new files up to 1 MB, never what git ignores, hidden files or other worktrees, and stops at 200 lines or 5 seconds, saying so. Nothing is indexed or kept, and what you search for is not logged. A host connected over plain HTTP does not offer it.
 
 ## Signing in to a model provider
 
@@ -57,4 +59,4 @@ Settings › Projects › a project › Pi settings compares each host's per-pro
 
 ## On a phone
 
-Under 768 px wide the app is a stack of screens under a floating tab bar that shows every tab's icon and label. Each tab keeps its place: tapping it returns to the screen you left it on, and tapping the current one goes to its root and then to the top. A session opens over the list, which stays where it was underneath, and the tab bar steps aside; the back button, or in the installed iOS app a swipe from the left edge, returns to it. The page's main action, such as New session, is the round button beside the tab bar. Menus open as bottom sheets. Within a session, a switcher under the title (Chat, Changes, PR, Details, and Sessions when the session has a family) is always visible and you can also swipe between its panes; the session's options and its facts are in Details. One-line notices drag sideways to dismiss. Installed to the Home Screen, the app picks up a new deploy when it resumes. The [iOS app](platforms.md) draws the tab bar, the session list and Attention natively and shows these same pages under its own bars.
+Under 768 px wide the app is a stack of screens under a floating tab bar that shows every tab's icon and label. Each tab keeps its place: tapping it returns to the screen you left it on, and tapping the current one goes to its root and then to the top. A session opens over the list, which stays where it was underneath, and the tab bar steps aside; the back button, or in the installed iOS app a swipe from the left edge, returns to it. The page's main action, such as New session, is the round button beside the tab bar. Menus open as bottom sheets. Within a session, a switcher under the title (Chat, Changes, Files, PR, Details, and Sessions when the session has a family) is always visible and you can also swipe between its panes; the session's options and its facts are in Details. One-line notices drag sideways to dismiss. Installed to the Home Screen, the app picks up a new deploy when it resumes. The [iOS app](platforms.md) draws the tab bar, the session list and Attention natively and shows these same pages under its own bars.

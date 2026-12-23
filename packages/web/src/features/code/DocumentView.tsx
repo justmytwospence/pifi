@@ -2,6 +2,7 @@ import type { MediaRef } from "@pifi/protocol";
 import {
   Columns2,
   FileDiff,
+  FolderTree,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -49,7 +50,8 @@ export function DocumentTabs({
 }: {
   ctx: SessionContext;
   chat: "chat" | "terminal";
-  placement?: "embedded" | "beside";
+  /** `panel`: a phone's Files panel, where the first tab is the list the files came from. */
+  placement?: "embedded" | "beside" | "panel";
   /** The inspector under the document is hidden (beside only). */
   focusDocument?: boolean;
   onFocusDocument?: (v: boolean) => void;
@@ -100,8 +102,9 @@ export function DocumentTabs({
     move(next ?? null);
   };
 
-  const ChatIcon = chat === "terminal" ? SquareTerminal : MessageSquare;
-  const chatName = chat === "terminal" ? "Terminal" : "Chat";
+  const panel = placement === "panel";
+  const ChatIcon = panel ? FolderTree : chat === "terminal" ? SquareTerminal : MessageSquare;
+  const chatName = panel ? "Files" : chat === "terminal" ? "Terminal" : "Chat";
   return (
     <div className="flex h-9 shrink-0 border-b border-border bg-surface">
       <div
@@ -139,9 +142,11 @@ export function DocumentTabs({
           >
             <ChatIcon aria-hidden className="size-4" />
             <span aria-hidden>{chatName}</span>
-            <span aria-hidden>
-              <StatusDot status={sessionRuntimeStatus(ctx.session)} />
-            </span>
+            {!panel && (
+              <span aria-hidden>
+                <StatusDot status={sessionRuntimeStatus(ctx.session)} />
+              </span>
+            )}
           </button>
         </div>
         {docs.map((d) => {
@@ -226,7 +231,7 @@ export function DocumentTabs({
           onClick={() => onFocusDocument(!focusDocument)}
         />
       )}
-      {active !== null && (beside || inMain) && (
+      {active !== null && !panel && (beside || inMain) && (
         <IconButton
           size="sm"
           label={beside ? "Document in main pane" : "Show beside the chat"}
@@ -236,7 +241,7 @@ export function DocumentTabs({
           onClick={() => setInMain(sessionId, !inMain)}
         />
       )}
-      {active !== null && (
+      {active !== null && !panel && (
         <IconButton
           size="sm"
           label={maximized ? "Restore panes" : "Maximize viewer"}
@@ -293,7 +298,7 @@ export function DocumentView({
       ) : (
         (gate ??
         (d.ref.kind === "file" ? (
-          <FileDocument ctx={ctx} diff={diff} path={d.ref.path} />
+          <FileDocument ctx={ctx} diff={diff} path={d.ref.path} target={d.reveal} />
         ) : (
           <DiffDocument
             ctx={ctx}

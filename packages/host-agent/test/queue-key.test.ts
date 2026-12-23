@@ -108,6 +108,7 @@ describe("read-only and checkout lanes", () => {
       { type: "workspace.conflicts", checkoutPath: "/r", pairs: [] },
       { type: "workspace.files", path: "/r", dir: "" },
       { type: "workspace.readFile", path: "/r", file: "a" },
+      { type: "workspace.search", path: "/r", query: "a", caseSensitive: false },
       { type: "dispatch.reconcile", dispatchKey: "k" },
       { type: "media.read", sha256: "a".repeat(64) },
       { type: "projectSettings.watch", checkouts: [{ commonDir: "/r/.git", root: "/r" }] },

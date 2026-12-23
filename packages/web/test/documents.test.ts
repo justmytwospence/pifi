@@ -56,6 +56,23 @@ describe("openDoc", () => {
     expect(ids(s)).toEqual(["file:a.ts", "file:d.ts", "file:b.ts", "file:c.ts"]);
   });
 
+  it("keeps one tab per file and counts each line asked for", () => {
+    const at = (line: number): DocRef => ({ kind: "file", path: "a.ts", line });
+    expect(docId(at(4))).toBe("file:a.ts");
+    let s = openDoc(NO_DOCS, at(4), false);
+    expect(s.docs[0]).toMatchObject({ ref: file("a.ts"), reveal: { line: 4, n: 1 } });
+    s = openDoc(s, at(4), false);
+    expect(s.docs[0]!.reveal).toEqual({ line: 4, n: 2 });
+    const plain = openDoc(s, file("a.ts"), false);
+    expect(plain.docs).toBe(s.docs);
+    s = openDoc(s, at(9), true);
+    expect(ids(s)).toEqual(["file:a.ts"]);
+    expect(s.docs[0]).toMatchObject({ pinned: true, reveal: { line: 9, n: 3 } });
+    expect(openDoc(openDoc(NO_DOCS, at(4), false), file("b.ts"), false).docs[0]!.reveal).toBe(
+      undefined,
+    );
+  });
+
   it("appends when the chat is showing", () => {
     let s = openDoc(NO_DOCS, file("a.ts"), true);
     s = openDoc(s, file("b.ts"), true);

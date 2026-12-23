@@ -31,6 +31,7 @@ import {
   WORKSPACE_NEW_BRANCH_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
+  WORKSPACE_SEARCH_FEATURE,
 } from "@pifi/protocol";
 import { AdapterCatalog } from "./adapters.js";
 import { AgentBroker } from "./agent-broker.js";
@@ -269,6 +270,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         GIT_LOG_FEATURE,
         GIT_GRAPH_FEATURE,
         FILE_INDEX_FEATURE,
+        WORKSPACE_SEARCH_FEATURE,
         CHECKOUT_PROVISION_FEATURE,
         MEDIA_FEATURE,
         WORKSPACE_PUSH_FEATURE,

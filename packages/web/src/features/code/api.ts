@@ -25,6 +25,8 @@ import type {
   Task,
   ThinkingLevel,
   TreeRow,
+  WorkspaceSearchResult,
+  WorkspaceTools,
 } from "@pifi/protocol";
 import { apiDelete, apiGet, apiPost } from "../../sync/api";
 
@@ -198,6 +200,14 @@ export const codeApi = {
     normalizeEntries(await apiGet<unknown>(`${w(workspaceId)}/files`, { dir }, signal)),
   file: async (workspaceId: string, path: string, signal?: AbortSignal) =>
     normalizeFile(await apiGet<unknown>(`${w(workspaceId)}/file`, { path }, signal)),
+  /** What the workspace's host can do for it now; an older coordinator has no such route. */
+  tools: (workspaceId: string, signal?: AbortSignal) =>
+    apiGet<WorkspaceTools>(`${w(workspaceId)}/tools`, undefined, signal),
+  search: (
+    workspaceId: string,
+    body: { query: string; caseSensitive: boolean },
+    signal?: AbortSignal,
+  ) => apiPost<WorkspaceSearchResult>(`${w(workspaceId)}/search`, body, signal),
   refreshWorkspace: (workspaceId: string) => apiPost(`${w(workspaceId)}/refresh`),
   pr: (workspaceId: string, signal?: AbortSignal) =>
     apiGet<GitHubViewResponse>(`${w(workspaceId)}/pr`, undefined, signal),

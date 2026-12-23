@@ -2,6 +2,7 @@ import type { FileEntry } from "@pifi/protocol";
 import { ChevronRight, Folder, FolderOpen, GitCompare, Link2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconButton } from "../../components/ui/IconButton";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import {
   EmptyState,
   ErrorState,
@@ -15,8 +16,10 @@ import { usePrefs } from "../../prefs";
 import { horizontalNavigationDelta, verticalNavigationDelta } from "../palette/shortcuts";
 import { codeApi } from "./api";
 import type { WorkspaceDiff } from "./Changes";
+import { ContentSearch } from "./ContentSearch";
 import { useCodeContext } from "./context";
 import { useActiveDocument } from "./documents";
+import { useRecentFiles } from "./fileDrafts";
 import {
   ancestors,
   type ChangeStatus,
@@ -25,9 +28,10 @@ import {
   parentDir,
   StatusBadge,
 } from "./fileMeta";
-import { searchFiles } from "./fileSearch";
+import { parseFileQuery, searchFiles } from "./fileSearch";
 import type { SessionContext } from "./hooks";
 import { useWorkspacePaths } from "./useWorkspacePaths";
+import { useWorkspaceTools } from "./useWorkspaceTools";
 
 type Listing = FileEntry[] | "loading" | { error: unknown };
 
@@ -130,13 +134,21 @@ export function FilesTab({
     for (const d of dirs) load(d);
   }, [activePath, load]);
 
+  const [mode, setMode] = useState<"name" | "contents">("name");
+  const { tools, recheck } = useWorkspaceTools(ctx);
+  // The empty name field offers the files opened last while it has the focus.
+  const [searching, setSearching] = useState(false);
   const q = filter.trim().toLowerCase();
-  const index = useWorkspacePaths(ctx, q !== "" && !changedOnly);
+  const { terms, line } = parseFileQuery(q);
+  const wantRecent = searching && q === "" && !changedOnly;
+  const index = useWorkspacePaths(ctx, (q !== "" && !changedOnly) || wantRecent);
+  const remembered = useRecentFiles(ws?.hostId ?? "", ws?.id ?? "");
 
   /** Open the tree at `dir` (from the viewer's breadcrumbs). */
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request
   useEffect(() => {
     if (!reveal) return;
+    setMode("name");
     setFilter("");
     setChangedOnly(false);
     const dirs = reveal.dir ? ancestors(`${reveal.dir}/x`) : [];
@@ -219,7 +231,8 @@ export function FilesTab({
       if (!Array.isArray(l)) continue;
       for (const entry of l) {
         const rel = relPath(entry, ws, dir);
-        if (entry.kind !== "dir" && rel.toLowerCase().includes(q)) {
+        const lower = rel.toLowerCase();
+        if (entry.kind !== "dir" && terms.every((t) => lower.includes(t))) {
           matches.push({ entry, rel, depth: 0 });
         }
       }
@@ -231,13 +244,19 @@ export function FilesTab({
   const visible = flat ? matches.slice(0, 200) : rows;
   const tabbable = focused && visible.some((r) => r.rel === focused) ? focused : visible[0]?.rel;
 
+  // A complete index says which of them are still there; without one they are offered as they are.
+  const known = index.paths && !index.truncated ? new Set(index.paths) : null;
+  const recent = wantRecent ? remembered.filter((p) => !known || known.has(p)) : [];
+  const openFile = (rel: string, pin = false) =>
+    openDocument?.({ kind: "file", path: rel, ...(line ? { line } : {}) }, pin ? { pin } : {});
+
   const move = (from: HTMLElement, delta: number) => {
     const items = [...(listRef.current?.querySelectorAll<HTMLElement>("[role=treeitem]") ?? [])];
     items[items.indexOf(from) + delta]?.focus();
   };
 
-  return (
-    <div className="flex min-w-0 flex-col gap-2 px-2 py-2">
+  const byName = (
+    <>
       <div className="flex min-w-0 items-center gap-1">
         <TextInput
           type="search"
@@ -246,6 +265,19 @@ export function FilesTab({
           placeholder={changedOnly ? "Search changed files" : "Go to file"}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
+          onFocus={() => setSearching(true)}
+          onBlur={() => setSearching(false)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            const first = flat ? visible[0]?.rel : recent[0];
+            if (e.key === "Enter" && first) {
+              e.preventDefault();
+              openFile(first, true);
+            } else if (e.key === "ArrowDown" && flat) {
+              e.preventDefault();
+              listRef.current?.querySelector<HTMLElement>("[role=treeitem]")?.focus();
+            }
+          }}
           className="h-9 min-w-0 flex-1 rounded-lg border-transparent bg-surface"
         />
         <IconButton
@@ -257,6 +289,24 @@ export function FilesTab({
           onClick={() => setChangedOnly((v) => !v)}
         />
       </div>
+      {recent.length > 0 && (
+        <section aria-label="Recent files" className="min-w-0 border-b border-border pb-2">
+          <h3 className="px-2 pb-1 text-xs font-medium text-muted">Recent files</h3>
+          {recent.map((rel) => (
+            <button
+              key={rel}
+              type="button"
+              // Taking the press here keeps the field's focus, and with it this list, for the click.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => openFile(rel)}
+              onDoubleClick={() => openFile(rel, true)}
+              className="flex h-8 w-full min-w-0 items-center rounded px-2 text-left font-mono text-xs hover:bg-surface-2"
+            >
+              <span className="min-w-0 truncate">{rel}</span>
+            </button>
+          ))}
+        </section>
+      )}
       {root && !Array.isArray(root) && root !== "loading" ? (
         <ErrorState
           compact
@@ -326,12 +376,8 @@ export function FilesTab({
                       rel === activePath &&
                       "bg-accent-soft text-accent hover:bg-accent-soft",
                   )}
-                  onClick={() =>
-                    isDir ? toggle(rel) : openDocument?.({ kind: "file", path: rel })
-                  }
-                  onDoubleClick={() =>
-                    !isDir && openDocument?.({ kind: "file", path: rel }, { pin: true })
-                  }
+                  onClick={() => (isDir ? toggle(rel) : openFile(rel))}
+                  onDoubleClick={() => !isDir && openFile(rel, true)}
                   onKeyDown={(ev) => {
                     const vim =
                       usePrefs.getState().vimNavigation &&
@@ -431,6 +477,31 @@ export function FilesTab({
               : "Searches folders you have opened."}
         </p>
       )}
+    </>
+  );
+
+  // Both stay mounted, so a look at the other keeps what was typed and found.
+  return (
+    <div className="flex min-w-0 flex-col gap-2 px-2 py-2">
+      <SegmentedControl
+        label="Search files by"
+        value={mode}
+        onChange={setMode}
+        block
+        options={[
+          { value: "name", label: "Name" },
+          { value: "contents", label: "Contents" },
+        ]}
+      />
+      <div hidden={mode !== "contents"}>
+        <ContentSearch
+          workspaceId={ws.id}
+          supported={tools?.search ?? null}
+          onOpen={(path, at, pin) => openDocument?.({ kind: "file", path, line: at }, { pin })}
+          onUnsupported={recheck}
+        />
+      </div>
+      <div className={mode === "name" ? "contents" : "hidden"}>{byName}</div>
     </div>
   );
 }

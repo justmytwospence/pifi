@@ -37,6 +37,7 @@ import type { Logger } from "./logger.js";
 import type { HostMediaStore } from "./media.js";
 import type { MessageDeliveryWorker } from "./message-delivery.js";
 import type { ProjectSettingsWatcher } from "./projectSettings.js";
+import { searchWorkspace } from "./search.js";
 import type { SessionSupervisor } from "./supervisor.js";
 import type { WorkspaceService } from "./workspaces.js";
 
@@ -100,6 +101,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "workspace.conflicts",
   "workspace.files",
   "workspace.readFile",
+  "workspace.search",
   "media.read",
   "projectSettings.watch",
   "projectSettings.read",
@@ -145,6 +147,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "workspace.conflicts",
   "workspace.files",
   "workspace.readFile",
+  "workspace.search",
   "media.read",
   "projectSettings.watch",
   "projectSettings.read",
@@ -153,6 +156,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
 /** Reads whose receipts are large or ephemeral, answered again when asked again. */
 const UNSTORED_RECEIPTS = new Set<HostCommandType>([
   "host.activity",
+  "workspace.search",
   "media.read",
   "projectSettings.watch",
   "projectSettings.read",
@@ -667,6 +671,8 @@ export class CommandRouter {
         return listDir(c.path, c.dir);
       case "workspace.readFile":
         return readWorkspaceFile(c.path, c.file);
+      case "workspace.search":
+        return searchWorkspace(c.path, { query: c.query, caseSensitive: c.caseSensitive });
       case "media.read":
         if (!this.opts.media)
           throw new PiFiError("unsupported_capability", "This host keeps no images");
@@ -691,6 +697,9 @@ export class CommandRouter {
           timeoutMs: this.opts.checkTimeoutMs,
           env: { ...process.env, ...(this.opts.env ?? {}) } as NodeJS.ProcessEnv,
         });
+      default:
+        // Known to the protocol, not to this host: never answered as if it had run.
+        throw new PiFiError("unsupported_capability", `This host does not support ${c.type}`);
     }
   }
 }

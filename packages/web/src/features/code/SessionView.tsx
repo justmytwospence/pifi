@@ -43,6 +43,7 @@ import { useDocuments, useMaximized, useSessionDocuments } from "./documents";
 import { type SessionContext, useElementHeight } from "./hooks";
 import { useImageRoute } from "./imageRoute";
 import { MobileFamilyPills } from "./MobileFamilyPills";
+import { MobileFiles } from "./MobileFiles";
 import { currentSuggestion, isSubagentView, SUBAGENT_READ_ONLY } from "./model";
 import { PullRequest } from "./PullRequest";
 import { useSessionName } from "./place";
@@ -354,15 +355,24 @@ export function Conversation({
   );
 }
 
-type MobileTab = "chat" | "changes" | "details" | "terminal" | "pr" | "sessions";
+type MobileTab = "chat" | "changes" | "files" | "details" | "terminal" | "pr" | "sessions";
 
-/** Mobile surface for a requested inspector tab (`?tab=`): PR, Changes, Sessions, else Details. */
+/** Mobile surface for a requested inspector tab (`?tab=`): PR, Changes, Files, Sessions, else Details. */
 function mobileTabFor(tab: InspectorTab | null | undefined): MobileTab {
   if (!tab) return "chat";
-  return tab === "pr" || tab === "changes" || tab === "sessions" ? tab : "details";
+  return tab === "pr" || tab === "changes" || tab === "files" || tab === "sessions"
+    ? tab
+    : "details";
 }
 
-const MOBILE_TABS: readonly string[] = ["changes", "details", "terminal", "pr", "sessions"];
+const MOBILE_TABS: readonly string[] = [
+  "changes",
+  "files",
+  "details",
+  "terminal",
+  "pr",
+  "sessions",
+];
 
 /** The surface a history entry opened over the chat (`location.state.syPanel`), if any. */
 function panelOf(state: unknown): MobileTab | null {
@@ -468,6 +478,7 @@ export function MobileSession({
   const swipeIds: MobileTab[] = [
     "chat",
     "changes",
+    "files",
     ...(github.snapshot?.pullRequest || tab === "pr" ? (["pr"] as const) : []),
     "details",
     ...(family ? (["sessions"] as const) : []),
@@ -566,6 +577,7 @@ export function MobileSession({
           </span>
         ) : undefined,
     },
+    { value: "files" as const, label: "Files" },
     ...(github.snapshot?.pullRequest || tab === "pr"
       ? [{ value: "pr" as const, label: "PR" }]
       : []),
@@ -711,6 +723,13 @@ export function MobileSession({
                 className="relative min-h-0 touch-pan-y overflow-y-auto overscroll-contain"
               >
                 {mounted("changes") && <MobileChanges ctx={ctx} />}
+              </section>
+              <section
+                aria-label="Files"
+                {...swipe.pane("files")}
+                className="relative min-h-0 touch-pan-y overflow-hidden"
+              >
+                {mounted("files") && <MobileFiles ctx={ctx} active={tab === "files"} />}
               </section>
               {swipeIds.includes("pr") && (
                 <section

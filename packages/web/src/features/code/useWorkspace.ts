@@ -13,6 +13,7 @@ import {
   canGoForward,
   INITIAL_WORKSPACE,
   moveWorkspace,
+  PRIMARY,
   type WorkspaceAction,
   type WorkspaceFocus,
   type WorkspaceState,
@@ -105,7 +106,12 @@ export function useWorkspace(
     const st = useWorkspaceStore.getState().sessions[sessionId] ?? INITIAL_WORKSPACE;
     if (active !== null)
       dispatch(sessionId, { type: "open", focus: { kind: "document", id: active } });
-    else if (st.focus.kind === "document") dispatch(sessionId, { type: "close" });
+    else if (st.focus.kind === "document") {
+      // Put away with its tab still open: Back returns to it. Closed: it leaves the history.
+      const id = st.focus.id;
+      const kept = useDocuments.getState().sessions[sessionId]?.docs.some((d) => d.id === id);
+      dispatch(sessionId, kept ? { type: "open", focus: PRIMARY } : { type: "close" });
+    }
   }, [active, dispatch, sessionId]);
 
   // `?tab=` wins over the remembered focus, once per navigation.

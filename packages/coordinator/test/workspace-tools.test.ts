@@ -1,0 +1,125 @@
+// @module-tag slow
+import {
+  type HostCommand,
+  WORKSPACE_ACTIONS_FEATURE,
+  WORKSPACE_EDIT_FEATURE,
+  WORKSPACE_SEARCH_FEATURE,
+} from "@pifi/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { enrollDevice, NO_REPLY } from "./helpers.js";
+import { commandsOf, type Harness, ROOT, setupHarness } from "./task-helpers.js";
+
+const BASE = ["agentRequests.v1", "policies.v1", "gitLog.v1", "gitGraph.v1", "fileIndex.v1"];
+const TOOLS = [WORKSPACE_SEARCH_FEATURE, WORKSPACE_EDIT_FEATURE, WORKSPACE_ACTIONS_FEATURE];
+const FOUND = {
+  lines: [{ path: "a.ts", line: 3, text: "retry", ranges: [[0, 5]] }],
+  truncated: false,
+};
+
+let h: Harness;
+let url: string;
+let answer: (cmd: HostCommand) => unknown;
+
+async function connect(features: string[]) {
+  await h.host.close();
+  await h.host.open({ features });
+}
+
+beforeEach(async () => {
+  h = await setupHarness();
+  answer = () => FOUND;
+  h.override = (cmd: HostCommand) =>
+    cmd.type === "workspace.search" ? answer(cmd) : undefined;
+  expect((await h.t.admin("POST", `/api/projects/${h.project.id}/refresh`)).status).toBe(200);
+  await connect([...BASE, ...TOOLS]);
+  url = `/api/workspaces/${h.t.c.store.workspaceByPath(h.creds.hostId, ROOT)!.id}`;
+});
+afterEach(async () => {
+  await h.t.cleanup();
+});
+
+const search = (body: unknown = { query: "retry" }) => h.t.admin("POST", `${url}/search`, body);
+
+describe("workspace tools", () => {
+  it("say what the connected host can do", async () => {
+    const r = await h.t.admin("GET", `${url}/tools`);
+    expect(r.body).toEqual({ search: true, edit: true, actions: true });
+    expect(r.headers.get("Cache-Control")).toBe("private, no-store");
+    await connect([...BASE, WORKSPACE_SEARCH_FEATURE]);
+    expect((await h.t.admin("GET", `${url}/tools`)).body).toEqual({
+      search: true,
+      edit: false,
+      actions: false,
+    });
+    await h.host.close();
+    expect((await h.t.admin("GET", `${url}/tools`)).body).toEqual({
+      search: false,
+      edit: false,
+      actions: false,
+    });
+  });
+});
+
+describe("content search", () => {
+  it("searches the recorded worktree and keeps nothing", async () => {
+    const events = () => h.t.c.store.db.prepare("SELECT COUNT(*) AS n FROM events").get();
+    const before = events();
+    const r = await search({ query: "retry", caseSensitive: true });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(FOUND);
+    expect(r.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(commandsOf(h.host, "workspace.search")).toEqual([
+      { type: "workspace.search", path: ROOT, query: "retry", caseSensitive: true },
+    ]);
+    expect(events()).toEqual(before);
+  });
+
+  it("refuses a request that names a path, or is blank", async () => {
+    expect((await search({ query: "x", path: "/etc" })).status).toBe(400);
+    expect((await search({ query: " " })).status).toBe(400);
+    expect(commandsOf(h.host, "workspace.search")).toEqual([]);
+  });
+
+  it("sends an older host nothing", async () => {
+    await connect(BASE);
+    expect((await search()).body.error.code).toBe("unsupported_capability");
+    expect(commandsOf(h.host, "workspace.search")).toEqual([]);
+  });
+
+  it("does not pass on an answer it cannot check", async () => {
+    answer = () => ({ ...FOUND, secret: "private value" });
+    const r = await search();
+    expect(r.status).toBe(500);
+    expect(JSON.stringify(r.body)).not.toContain("private value");
+  });
+
+  it("answers nobody whose device was revoked while the host worked", async () => {
+    const device = await enrollDevice(h.t);
+    answer = () => NO_REPLY;
+    const pending = h.t.api("POST", `${url}/search`, {
+      token: device.credential,
+      body: { query: "retry" },
+    });
+    const { commandId } = await h.host.waitForCommand("workspace.search");
+    await h.t.admin("POST", `/api/devices/${device.deviceId}/revoke`);
+    h.host.sendRaw({ type: "receipt", receipt: { commandId, ok: true, result: FOUND } });
+    const r = await pending;
+    expect(r.status).toBe(403);
+    expect(r.body).not.toHaveProperty("lines");
+  });
+
+  it("fails when the connection is replaced, and never sends the command again", async () => {
+    answer = () => NO_REPLY;
+    const pending = search();
+    await h.host.waitForCommand("workspace.search");
+    await connect([...BASE, ...TOOLS]);
+    expect((await pending).body.error.code).toBe("host_unreachable");
+    expect(commandsOf(h.host, "workspace.search")).toHaveLength(1);
+  });
+
+  it("needs a workspace that is still there", async () => {
+    expect((await h.t.admin("POST", "/api/workspaces/nope/search", { query: "x" })).status).toBe(
+      404,
+    );
+  });
+});

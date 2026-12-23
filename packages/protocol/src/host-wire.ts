@@ -32,6 +32,7 @@ import {
 import { HostSessionFeed } from "./session-feed.js";
 import { TermCoordinatorMsg, TermServerToViewer } from "./terminal-wire.js";
 import { InteractionResponseSchema } from "./ui.js";
+import { HOST_TOOL_COMMANDS } from "./workspace-tools.js";
 
 const Origin = z.enum(["human", "automation"]);
 
@@ -480,6 +481,7 @@ export const HostCommand = z.discriminatedUnion("type", [
     path: z.string(),
     commands: z.array(z.string()),
   }),
+  ...HOST_TOOL_COMMANDS,
 ]);
 export type HostCommand = z.infer<typeof HostCommand>;
 export type HostCommandType = HostCommand["type"];

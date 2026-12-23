@@ -98,7 +98,8 @@ When a run settles (`agent_settled`), the single `session.updated` that moves th
 | `workspace.remove` | `{ok: true, path}` and a `workspace.deleted {id: path, path}` event |
 | `workspace.diff` | `DiffResult` |
 | `workspace.files` | `{dir, entries: FileEntry[]}` |
-| `workspace.readFile` | `{path, size, encoding: "utf8" \| "base64", content, binary}` |
+| `workspace.readFile` | `{path, size, encoding: "utf8" \| "base64", content, binary, sha256, editable}` |
+| `workspace.search` | `WorkspaceSearchResult` (ripgrep; never stored as a receipt) |
 | `dispatch.start` | `DispatchStartResult` |
 | `dispatch.reconcile` | `ReconcileResult` |
 | `checks.run` | `ChecksResult` |

@@ -4,7 +4,8 @@ import { create } from "zustand";
 import type { DiffScope } from "./commits";
 
 export type DocRef =
-  | { kind: "file"; path: string }
+  /** `line` (one-based) is where to look, not part of which file it is. */
+  | { kind: "file"; path: string; line?: number }
   | { kind: "diff"; path: string; scope: DiffScope }
   /** A transcript image; `path` is its file name. */
   | { kind: "media"; path: string; media: MediaRef };
@@ -14,6 +15,8 @@ export interface OpenDoc {
   ref: DocRef;
   /** An unpinned (preview) tab is replaced by the next file opened with a single click. */
   pinned: boolean;
+  /** The line to show; `n` grows each time one is asked for, so the same line can be shown again. */
+  reveal?: { line: number; n: number };
 }
 
 export interface SessionDocs {
@@ -32,17 +35,26 @@ export function docId(ref: DocRef): string {
 
 export function openDoc(s: SessionDocs, ref: DocRef, pin: boolean): SessionDocs {
   const id = docId(ref);
+  const line = ref.kind === "file" ? ref.line : undefined;
   const existing = s.docs.find((d) => d.id === id);
   if (existing) {
+    const change = {
+      ...(pin && !existing.pinned ? { pinned: true } : {}),
+      ...(line ? { reveal: { line, n: (existing.reveal?.n ?? 0) + 1 } } : {}),
+    };
     return {
-      docs:
-        pin && !existing.pinned
-          ? s.docs.map((d) => (d.id === id ? { ...d, pinned: true } : d))
-          : s.docs,
+      docs: Object.keys(change).length
+        ? s.docs.map((d) => (d.id === id ? { ...d, ...change } : d))
+        : s.docs,
       active: id,
     };
   }
-  const doc: OpenDoc = { id, ref, pinned: pin };
+  const doc: OpenDoc = {
+    id,
+    ref: ref.kind === "file" ? { kind: "file", path: ref.path } : ref,
+    pinned: pin,
+    ...(line ? { reveal: { line, n: 1 } } : {}),
+  };
   const preview = pin ? -1 : s.docs.findIndex((d) => !d.pinned);
   if (preview >= 0) {
     const docs = [...s.docs];

@@ -2,6 +2,8 @@
 
 Hosts without `checkout.provision.v1` cannot perform managed clone preparation, but can still use existing verified checkouts. Legacy `projects.scan` and `projects.suggest` host wire handlers have been removed; retired folder writes and scans on the coordinator continue returning guidance rather than creating projects, and `hosts folders` reads the new location for migration. Host-side subscription usage polling (`auth.json` + direct provider API calls) has been retired in favor of the `pi-status-footer` PiFi adapter; coordinators accept and ignore legacy `usage` frames from older hosts.
 
+Workspace tools are separate host features: `workspaceSearch.v1` (search file contents), `workspaceEdit.v1` (save a file), `workspaceActions.v1` (run a named command) and `hostResources.v1` (CPU, memory and disk). A host offers them only to a coordinator reached over HTTPS or loopback, because they carry file contents and output. The coordinator sends none of these commands to a host that did not negotiate the feature, and never sends one again on another connection; the web app shows the tool as not available there and everything else keeps working.
+
 Hosts without `projectSettings.v1` do not report per-project Pi settings; project settings list them as not reported and offer no copy to or from them. The coordinator asks only hosts that advertise it, so a newer host never sends settings frames to an older coordinator.
 
 Hosts without `ledger.v1` report no run facts or terminal evidence; the Time page lists only hosts that report, and a newer host never sends ledger events to an older coordinator.

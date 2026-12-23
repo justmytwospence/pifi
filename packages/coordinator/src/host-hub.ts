@@ -17,6 +17,7 @@ import {
   GIT_LOG_FEATURE,
   HOST_ACTIVITY_FEATURE,
   HOST_QUEUE_ACTIVITY_FEATURE,
+  HOST_TOOL_FEATURES,
   type Host,
   HostAgentRequestFrame,
   HostCommand,
@@ -25,6 +26,7 @@ import {
   type HostSessionFeed,
   HostToCoordinator,
   type HostToolPolicyContext,
+  hostToolFeature,
   Interaction,
   isInputAttentionReason,
   isLiveRuntime,
@@ -102,8 +104,8 @@ interface Pending {
   hostId: string;
   frame: string;
   command: HostCommand;
-  /** An ephemeral read can only be sent and answered on the socket it started on. */
-  activitySocket?: WebSocket;
+  /** A live read or a workspace tool can only be sent and answered on the socket it started on. */
+  boundSocket?: WebSocket;
   beforeSend?: BeforeSend;
   deferred: boolean;
   sent: boolean;
@@ -356,6 +358,11 @@ export class HostHub {
     return this.conns.get(hostId)?.socket.readyState === WsOpen;
   }
 
+  /** The host is connected and negotiated `feature` on this connection. */
+  supports(hostId: string, feature: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.features.has(feature) === true;
+  }
+
   /** The host is connected and answers the `projectSettings.*` commands. */
   supportsProjectSettings(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.projectSettings === true;
@@ -429,6 +436,8 @@ export class HostHub {
   ): Promise<Receipt> {
     const provision = command.type === "checkout.provision";
     const activity = command.type === "host.activity";
+    // Never sent twice: a replacement connection must not repeat a save or a command.
+    const bound = activity || hostToolFeature(command.type) !== null;
     const validated = HostCommand.safeParse(command);
     if (!validated.success) {
       return Promise.reject(
@@ -466,13 +475,13 @@ export class HostHub {
         ),
       );
     }
-    if ((provision || activity) && opts.commandId !== undefined) {
+    if ((provision || bound) && opts.commandId !== undefined) {
       return Promise.reject(
         new PiFiError(
           "invalid_request",
           provision
             ? "Checkout provision requires a fresh command ID"
-            : "Host activity requires a fresh command ID",
+            : `${activity ? "Host activity" : command.type} requires a fresh command ID`,
         ),
       );
     }
@@ -518,7 +527,7 @@ export class HostHub {
         hostId,
         frame,
         command: parsed,
-        ...(activity ? { activitySocket: conn.socket } : {}),
+        ...(bound ? { boundSocket: conn.socket } : {}),
         beforeSend: opts.beforeSend,
         deferred: false,
         sent: false,
@@ -546,7 +555,7 @@ export class HostHub {
     // A reconnect snapshot or commit callback may outlive a timeout/withdrawal/receipt.
     if (
       this.pending.get(commandId) !== pending ||
-      (pending.activitySocket && (pending.activitySocket !== socket || pending.sent)) ||
+      (pending.boundSocket && (pending.boundSocket !== socket || pending.sent)) ||
       !this.isCurrentSocket(pending.hostId, socket)
     )
       return;
@@ -620,6 +629,8 @@ export class HostHub {
     if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
     if (command.type === "host.activity") return conn.features.has(HOST_QUEUE_ACTIVITY_FEATURE);
+    const tool = hostToolFeature(command.type);
+    if (tool) return conn.features.has(tool);
     if (command.type === "host.providers" || command.type === "host.providerSignIn")
       return conn.providerSignIn;
     if (command.type === "session.start" && command.role === "overseer" && !conn.overseer)
@@ -799,6 +810,7 @@ export class HostHub {
         ADAPTER_CONTRACT_FEATURE,
         HOST_ACTIVITY_FEATURE,
         HOST_QUEUE_ACTIVITY_FEATURE,
+        ...HOST_TOOL_FEATURES,
         PI_KEYMAP_FEATURE,
         LEDGER_FEATURE,
         LEDGER_WORK_FEATURE,
@@ -929,7 +941,7 @@ export class HostHub {
       case "receipt": {
         const p = this.pending.get(frame.receipt.commandId);
         if (!p || p.hostId !== hostId) return;
-        if (p.activitySocket && (p.activitySocket !== socket || !p.sent)) return;
+        if (p.boundSocket && (p.boundSocket !== socket || !p.sent)) return;
         clearTimeout(p.timer);
         this.pending.delete(frame.receipt.commandId);
         p.resolve(frame.receipt);
@@ -1107,12 +1119,17 @@ export class HostHub {
   private rejectConnectionBoundCommands(hostId: string): void {
     for (const [id, pending] of this.pending) {
       if (pending.hostId !== hostId) continue;
-      if (pending.command.type !== "checkout.provision" && !pending.activitySocket) continue;
+      if (pending.command.type !== "checkout.provision" && !pending.boundSocket) continue;
       clearTimeout(pending.timer);
       this.pending.delete(id);
-      if (pending.activitySocket) {
+      if (pending.boundSocket) {
         pending.reject(
-          new PiFiError("host_unreachable", "Host connection changed during the activity read"),
+          new PiFiError(
+            "host_unreachable",
+            pending.command.type === "host.activity"
+              ? "Host connection changed during the activity read"
+              : "The host's connection changed before it answered",
+          ),
         );
         continue;
       }

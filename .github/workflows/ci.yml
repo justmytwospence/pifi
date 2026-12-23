@@ -69,6 +69,8 @@ jobs:
       # Real-Pi tests run against the oldest and newest supported Pi releases with a local mock model.
       - run: npm install -g @earendil-works/pi-coding-agent@${{ matrix.pi }}
       - run: pi --version
+      # The host agent's content search runs it.
+      - run: command -v rg || (sudo apt-get update && sudo apt-get install -y ripgrep)
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # Past durations let Vitest start each shard's slowest files first.
@@ -90,6 +92,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
       - run: npm install -g @earendil-works/pi-coding-agent@1.5.0
+      - run: command -v rg || (sudo apt-get update && sudo apt-get install -y ripgrep)
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
