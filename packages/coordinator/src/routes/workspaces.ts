@@ -12,11 +12,14 @@ import {
   WorkspaceSearchBody,
   WorkspaceSearchResult,
   type WorkspaceTools,
+  WorkspaceWriteBody,
+  WorkspaceWriteResult,
+  type WorktreeTarget,
 } from "@pifi/protocol";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
-import { deviceOf, parse } from "../http.js";
+import { deviceOf, parse, requirePerson } from "../http.js";
 import { requireService } from "../services.js";
 import { createWorkspace, requireConnected } from "../sessions/service.js";
 import { baseFor, refreshWorkspaceStatus, removeWorkspace } from "../workspaces.js";
@@ -188,6 +191,25 @@ export function registerWorkspaceRoutes(app: FastifyInstance, ctx: CoordinatorCo
       edit: can(WORKSPACE_EDIT_FEATURE),
       actions: can(WORKSPACE_ACTIONS_FEATURE),
     } satisfies WorkspaceTools;
+  });
+
+  /** The worktree as recorded, for the host to check against what is on its disk. */
+  const target = (ws: Workspace): WorktreeTarget => ({
+    path: ws.path,
+    checkoutPath: ctx.store.checkouts.require(ws.checkoutId).path,
+    branch: ws.branch,
+  });
+
+  app.put("/api/workspaces/:id/file", async (req, reply) => {
+    noStore(reply);
+    requirePerson(req, "Edit files");
+    const body = parse(WorkspaceWriteBody, req.body);
+    const ws = toolWorkspace(req);
+    return askHost(req, ws, WorkspaceWriteResult, {
+      type: "workspace.writeFile",
+      target: target(ws),
+      ...body,
+    });
   });
 
   /** A POST so that what is searched for stays out of URLs and access logs. */

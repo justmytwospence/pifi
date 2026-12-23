@@ -867,7 +867,17 @@ describe("workspace file responses", () => {
       truncated: false,
       size: 1,
       base64: null,
+      // An older host names no version, so the file is only shown.
+      sha256: null,
+      editable: false,
     });
+    const sha256 = "a".repeat(64);
+    expect(normalizeFile({ content: "x", encoding: "utf8", sha256, editable: true })).toMatchObject(
+      {
+        sha256,
+        editable: true,
+      },
+    );
     const bin = normalizeFile({ content: "AA==", encoding: "base64", binary: true });
     expect(bin.binary).toBe(true);
     expect(bin.base64).toBe("AA==");

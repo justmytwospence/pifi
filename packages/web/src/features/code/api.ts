@@ -27,8 +27,10 @@ import type {
   TreeRow,
   WorkspaceSearchResult,
   WorkspaceTools,
+  WorkspaceWriteBody,
+  WorkspaceWriteResult,
 } from "@pifi/protocol";
-import { apiDelete, apiGet, apiPost } from "../../sync/api";
+import { apiDelete, apiGet, apiPost, apiPut } from "../../sync/api";
 
 /** REST calls used by the Code feature (paths match packages/coordinator/src/routes). */
 
@@ -208,6 +210,8 @@ export const codeApi = {
     body: { query: string; caseSensitive: boolean },
     signal?: AbortSignal,
   ) => apiPost<WorkspaceSearchResult>(`${w(workspaceId)}/search`, body, signal),
+  writeFile: (workspaceId: string, body: WorkspaceWriteBody) =>
+    apiPut<WorkspaceWriteResult>(`${w(workspaceId)}/file`, body),
   refreshWorkspace: (workspaceId: string) => apiPost(`${w(workspaceId)}/refresh`),
   pr: (workspaceId: string, signal?: AbortSignal) =>
     apiGet<GitHubViewResponse>(`${w(workspaceId)}/pr`, undefined, signal),
@@ -248,12 +252,24 @@ export interface FileContent {
   size: number | null;
   /** Base64 content of a binary file. */
   base64: string | null;
+  /** Hash of the file's bytes; null from an older host. */
+  sha256: string | null;
+  /** The host would accept a save of this file. */
+  editable: boolean;
 }
 
 /** `workspace.readFile` result: a string, or `{content|text, binary?, truncated?, size?}`. */
 export function normalizeFile(raw: unknown): FileContent {
   if (typeof raw === "string")
-    return { text: raw, binary: false, truncated: false, size: null, base64: null };
+    return {
+      text: raw,
+      binary: false,
+      truncated: false,
+      size: null,
+      base64: null,
+      sha256: null,
+      editable: false,
+    };
   const o = (raw ?? {}) as Record<string, unknown>;
   const text =
     typeof o.content === "string" ? o.content : typeof o.text === "string" ? o.text : null;
@@ -263,5 +279,7 @@ export function normalizeFile(raw: unknown): FileContent {
     truncated: o.truncated === true,
     size: typeof o.size === "number" ? o.size : null,
     base64: o.encoding === "base64" && typeof o.content === "string" ? o.content : null,
+    sha256: typeof o.sha256 === "string" ? o.sha256 : null,
+    editable: o.editable === true,
   };
 }

@@ -29,7 +29,7 @@ beforeEach(async () => {
   h = await setupHarness();
   answer = () => FOUND;
   h.override = (cmd: HostCommand) =>
-    cmd.type === "workspace.search" ? answer(cmd) : undefined;
+    cmd.type === "workspace.search" || cmd.type === "workspace.writeFile" ? answer(cmd) : undefined;
   expect((await h.t.admin("POST", `/api/projects/${h.project.id}/refresh`)).status).toBe(200);
   await connect([...BASE, ...TOOLS]);
   url = `/api/workspaces/${h.t.c.store.workspaceByPath(h.creds.hostId, ROOT)!.id}`;
@@ -37,6 +37,16 @@ beforeEach(async () => {
 afterEach(async () => {
   await h.t.cleanup();
 });
+
+/** A person's browser: its cookie, the CSRF header and this site's origin. */
+async function browser() {
+  const device = await enrollDevice(h.t, "browser");
+  const headers = { "X-PiFi-Request": "1", Origin: h.t.c.localUrl };
+  return {
+    call: (method: string, path: string, body?: unknown, over: Record<string, string> = headers) =>
+      h.t.api(method, path, { cookie: device.cookie!, body, headers: over }),
+  };
+}
 
 const search = (body: unknown = { query: "retry" }) => h.t.admin("POST", `${url}/search`, body);
 
@@ -57,6 +67,57 @@ describe("workspace tools", () => {
       edit: false,
       actions: false,
     });
+  });
+});
+
+describe("saving a file", () => {
+  const SHA = "a".repeat(64);
+  const body = { file: "a.ts", text: "two\n", expectedSha256: SHA };
+  const written = { sha256: "b".repeat(64), size: 4 };
+
+  it("sends the host the recorded worktree, not one from the request", async () => {
+    answer = () => written;
+    const { call } = await browser();
+    const r = await call("PUT", `${url}/file`, body);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(written);
+    const [cmd] = commandsOf(h.host, "workspace.writeFile");
+    expect(cmd).toEqual({
+      type: "workspace.writeFile",
+      target: { path: ROOT, checkoutPath: ROOT, branch: expect.anything() },
+      ...body,
+    });
+    expect((await call("PUT", `${url}/file`, { ...body, root: "/" })).status).toBe(400);
+    expect(commandsOf(h.host, "workspace.writeFile")).toHaveLength(1);
+  });
+
+  it("is for a person in a signed-in browser on this site", async () => {
+    answer = () => written;
+    const { call } = await browser();
+    const { credential: token } = await enrollDevice(h.t, "cli");
+    expect((await h.t.api("PUT", `${url}/file`, { token, body })).status).toBe(403);
+    expect((await h.t.admin("PUT", `${url}/file`, body)).status).toBe(403);
+    expect((await call("PUT", `${url}/file`, body, {})).status).toBe(403);
+    expect(commandsOf(h.host, "workspace.writeFile")).toEqual([]);
+  });
+
+  it("passes a conflict on with the version that is there", async () => {
+    const details = { currentSha256: "c".repeat(64) };
+    answer = () => ({ __error: { code: "conflict", message: "changed", details } });
+    const { call } = await browser();
+    const r = await call("PUT", `${url}/file`, body);
+    expect(r.status).toBe(409);
+    expect(r.body.error.details).toEqual(details);
+  });
+
+  it("is never sent again on another connection", async () => {
+    answer = () => NO_REPLY;
+    const { call } = await browser();
+    const pending = call("PUT", `${url}/file`, body);
+    await h.host.waitForCommand("workspace.writeFile");
+    await connect([...BASE, ...TOOLS]);
+    expect((await pending).body.error.code).toBe("host_unreachable");
+    expect(commandsOf(h.host, "workspace.writeFile")).toHaveLength(1);
   });
 });
 

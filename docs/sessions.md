@@ -41,6 +41,12 @@ Each tab belongs to the session's branch. `Alt+[` and `Alt+]` step between tabs,
 | **Sessions** | When the session started other sessions, or was started by one: the starter, and each started session with its state, a peek at its latest output, whether its reply is awaited, and a box to answer or interrupt it without leaving. |
 | **Plugin panels** | Any panel an adapter adds ("Checklist"), as its own tab. |
 
+**Editing a file.** **Edit** in an open file turns it into a plain text editor, and **Save** (`Cmd+S`, or `Ctrl+S`) writes it on the host. Nothing is saved to the file by itself. Until you save, your edit is a draft in this browser: it survives closing the tab and restarting the browser, waits under **Unsaved drafts** in Files, and is deleted when you save, discard or sign out. If the browser cannot store it, PiFi says so and keeps the tab open.
+
+A save names the version you started from. When Pi or anything else changed the file since, PiFi writes nothing and shows both versions, for you to copy what you need and reload; there is no overwrite. When the host's answer is lost, PiFi reads the file to find out what happened instead of writing again. A program that writes at the very moment of a save can still lose its change: PiFi checks right before it replaces the file, but other programs do not wait for it.
+
+You can edit existing UTF-8 text files up to 1 MB that belong to the host's user. Line endings, a byte order mark and permissions stay as they were. Files with mixed line endings, symbolic links, hard links, `.git` and files of a nested checkout are read-only here, and new files are Pi's or your editor's to make.
+
 Content search runs [ripgrep](https://github.com/BurntSushi/ripgrep) on the session's host, only while you type. It reads tracked and new files up to 1 MB, never what git ignores, hidden files or other worktrees, and stops at 200 lines or 5 seconds, saying so. Nothing is indexed or kept, and what you search for is not logged. A host connected over plain HTTP does not offer it.
 
 ## Signing in to a model provider

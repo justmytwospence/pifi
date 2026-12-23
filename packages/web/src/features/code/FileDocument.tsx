@@ -4,6 +4,7 @@ import {
   GitCompareArrows,
   History,
   Link2,
+  Pencil,
   RefreshCw,
   WrapText,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import { Markdown } from "../../components/intent/Markdown";
 import { Button } from "../../components/ui/Button";
 import { copyText } from "../../components/ui/Copy";
 import { IconButton } from "../../components/ui/IconButton";
+import { ConfirmDialog } from "../../components/ui/Overlay";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { EmptyState, ErrorState, LoadingState } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
@@ -22,7 +24,15 @@ import { isApiError } from "../../sync/api";
 import { codeApi, type FileContent } from "./api";
 import { STATUS_LABEL, type WorkspaceDiff } from "./Changes";
 import { useCodeContext } from "./context";
-import { rememberFile } from "./fileDrafts";
+import { FileEditor } from "./FileEditor";
+import {
+  deleteDraftIfRevision,
+  type FileKey,
+  hasUnsavedFailure,
+  keepEdit,
+  rememberFile,
+  useDrafts,
+} from "./fileDrafts";
 import {
   Breadcrumbs,
   CHANGE_BADGE,
@@ -34,7 +44,9 @@ import {
 } from "./fileMeta";
 import type { SessionContext } from "./hooks";
 import { changeMarks } from "./richDiff";
+import { type DiskFile, diskFile } from "./useFileEdit";
 import { useWorkspaceGraph } from "./useWorkspaceGraph";
+import { useWorkspaceTools } from "./useWorkspaceTools";
 
 const CHECKERBOARD =
   "bg-[conic-gradient(var(--pifi-surface-2)_25%,var(--pifi-surface)_0_50%,var(--pifi-surface-2)_0_75%,var(--pifi-surface)_0)] bg-[length:16px_16px]";
@@ -48,14 +60,25 @@ export function FileDocument({
   diff,
   path,
   target,
+  onPin,
 }: {
   ctx: SessionContext;
   diff: WorkspaceDiff;
   path: string;
   /** The line to show, from a search result or a `file:12` query. */
   target?: CodeTarget | null;
+  /** Keep this file's tab: it is being changed. */
+  onPin?: () => void;
 }) {
   const ws = ctx.workspace!;
+  const fileKey = useMemo<FileKey>(
+    () => ({ hostId: ws.hostId, workspaceId: ws.id, path }),
+    [ws.hostId, ws.id, path],
+  );
+  const { tools } = useWorkspaceTools(ctx);
+  const draft = useDrafts(ws.hostId, ws.id).find((d) => d.path === path) ?? null;
+  // An edit that is stored nowhere else goes on at once; a stored draft waits to be resumed.
+  const [editing, setEditing] = useState(() => hasUnsavedFailure(fileKey));
   const { openDocument, revealInFiles } = useCodeContext();
   const [content, setContent] = useState<FileContent | null>(null);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
@@ -71,6 +94,7 @@ export function FileDocument({
   }, [asked]);
   const [dims, setDims] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
 
   const name = path.split("/").pop() ?? path;
   const ext = extOf(path);
@@ -109,13 +133,42 @@ export function FileDocument({
   const marks = useMemo(() => (parsed ? changeMarks(parsed) : undefined), [parsed]);
 
   const text = content && !content.binary ? content.text : null;
+  const disk = content ? diskFile(content) : null;
+  const canEdit = !!disk && content?.editable === true && tools?.edit === true;
+  const dropDraft = async () => {
+    setDiscarding(false);
+    if (draft) await deleteDraftIfRevision(fileKey, draft.revision);
+    keepEdit(fileKey, null);
+  };
+  const saved = (file: DiskFile) => {
+    setContent((c) => (c ? { ...c, text: file.text, sha256: file.sha256, size: null } : c));
+    setFetchedAt(new Date().toISOString());
+    diff.refresh();
+  };
   const lines = text === null ? null : text.replace(/\n$/, "").split("\n").length;
   const copy = (value: string) => {
     void copyText(value, "Copied");
   };
 
   let body: ReactNode;
-  if (loading) body = <LoadingState label="Loading file…" />;
+  // The editor holds on to its own text: a reload or a lost connection must not take it away.
+  if (editing && disk)
+    body = (
+      <FileEditor
+        ctx={ctx}
+        fileKey={fileKey}
+        disk={disk}
+        draft={draft}
+        onFirstChange={() => onPin?.()}
+        onSaved={saved}
+        onReload={() => {
+          setEditing(false);
+          setNonce((n) => n + 1);
+        }}
+        onDone={() => setEditing(false)}
+      />
+    );
+  else if (loading) body = <LoadingState label="Loading file…" />;
   else if (error !== null) {
     body = isApiError(error, "too_large") ? (
       <EmptyState title="Too large to preview" description="PiFi previews files up to 1 MB." />
@@ -214,7 +267,7 @@ export function FileDocument({
               {STATUS_LABEL[status]}
             </span>
           )}
-          {stale && (
+          {stale && !editing && (
             <>
               <span className="shrink-0 rounded-full bg-warning-soft px-2 text-xs leading-5 font-medium text-warning">
                 Changed since
@@ -229,7 +282,17 @@ export function FileDocument({
           )}
           <span className="flex-1" />
           <div className="flex flex-wrap items-center gap-1">
-            {(isMarkdown || isSvg) && text !== null && (
+            {canEdit && !editing && !draft && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Pencil className="size-4" />}
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </Button>
+            )}
+            {(isMarkdown || isSvg) && text !== null && !editing && (
               <SegmentedControl
                 label="View"
                 value={view}
@@ -295,6 +358,33 @@ export function FileDocument({
           {meta.length > 0 && <p className="shrink-0 text-xs text-muted">{meta.join(" · ")}</p>}
         </div>
       </header>
+      {draft && !editing && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-warning-soft px-4 py-2 text-sm">
+          <span className="min-w-0 flex-1 phone:basis-full">
+            You have an unsaved draft from {formatRelative(new Date(draft.updatedAt).toISOString())}
+            {error !== null ? ", but the file could not be read." : "."}
+          </span>
+          {canEdit && (
+            <Button size="sm" variant="primary" onClick={() => setEditing(true)}>
+              Resume draft
+            </Button>
+          )}
+          <Button size="sm" onClick={() => void copyText(draft.text, "Draft copied")}>
+            Copy draft
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setDiscarding(true)}>
+            Discard
+          </Button>
+        </div>
+      )}
+      <ConfirmDialog
+        open={discarding}
+        onClose={() => setDiscarding(false)}
+        title="Discard your draft?"
+        description={`Your unsaved changes to ${path} are deleted from this device.`}
+        confirmLabel="Discard draft"
+        onConfirm={() => void dropDraft()}
+      />
       {body}
       {historyOpen && (
         <FileHistory

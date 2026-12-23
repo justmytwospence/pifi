@@ -15,6 +15,7 @@ vi.mock("../src/features/code/api", () => ({ codeApi: api }));
 vi.mock("../src/features/code/fileDrafts", () => ({
   useRecentFiles: () => recent.paths,
   useDrafts: () => [],
+  hasUnsavedFailure: () => false,
   rememberFile: recent.remember,
 }));
 

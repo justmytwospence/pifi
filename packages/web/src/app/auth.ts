@@ -1,5 +1,6 @@
 import type { MeResponse } from "@pifi/protocol";
 import { create } from "zustand";
+import { clearFileData } from "../features/code/fileDrafts";
 import { startPresence } from "../presence";
 import { refreshPushSubscription } from "../push";
 import { ApiClientError, apiGet, onUnauthorized } from "../sync/api";
@@ -97,6 +98,8 @@ function readCachedMe(): Me | null {
 export function signOut(reason: string | null): void {
   stopSync();
   void clearCache();
+  // Drafts hold the text of files on a host: they go with the session that could read them.
+  void clearFileData();
   syncStore.getState().reset();
   try {
     localStorage.removeItem(ME_KEY);

@@ -144,6 +144,47 @@ describe("CommandRouter lanes", () => {
   });
 });
 
+describe("workspace tools", () => {
+  const target = { path: "/nowhere/wt", checkoutPath: "/nowhere", branch: "main" };
+  const rows = (r: CommandRouter) =>
+    JSON.stringify(
+      (r as unknown as { opts: { db: HostDb } }).opts.db.all("SELECT json FROM receipts"),
+    );
+
+  it("keeps neither what was searched for nor what was typed in its receipts", async () => {
+    const r = router({}, {});
+    await r.handle("c1", {
+      type: "workspace.search",
+      path: "/nowhere",
+      query: "private-query",
+      caseSensitive: false,
+    });
+    expect(rows(r)).toBe("[]");
+    const saved = await r.handle("c2", {
+      type: "workspace.writeFile",
+      target,
+      file: "a.ts",
+      text: "private-text",
+      expectedSha256: "a".repeat(64),
+    });
+    expect(saved.ok).toBe(false);
+    expect(rows(r)).toContain("c2");
+    expect(rows(r)).not.toContain("private");
+  });
+
+  it("answers a save the host died in with an error, and does not run it again", async () => {
+    const r = router({}, {});
+    const { db } = (r as unknown as { opts: { db: HostDb } }).opts;
+    db.run("INSERT INTO receipts (command_id, json, created_at) VALUES (?, ?, ?)", [
+      "c1",
+      JSON.stringify({ commandId: "c1", pending: true, type: "workspace.writeFile" }),
+      new Date().toISOString(),
+    ]);
+    expect(r.recoverPending()).toBe(1);
+    expect(r.storedReceipt("c1")).toMatchObject({ ok: false, error: { code: "internal" } });
+  });
+});
+
 describe("session.fork", () => {
   it("does not wait behind the source session's own lane", async () => {
     const held = deferred<void>();

@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { appendFile, copyFile, lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
   branchSlug,
   type CheckoutInfo,
@@ -481,6 +481,35 @@ async function listWorktrees(root: string): Promise<(PorcelainWorktree & { real:
   return Promise.all(
     parseWorktreePorcelain(stdout).map(async (w) => ({ ...w, real: await realpathOr(w.path) })),
   );
+}
+
+/**
+ * Check that `target.path` is a worktree of its checkout, on the branch the caller expects, and
+ * return its real root and HEAD. Anything that writes into a worktree or runs a command in it
+ * asks this first: the coordinator's record may be older than what is on disk.
+ */
+export async function verifyWorktree(target: {
+  path: string;
+  checkoutPath: string;
+  branch: string | null;
+}): Promise<{ root: string; commonDir: string; head: string | null }> {
+  if (!isAbsolute(target.path) || !isAbsolute(target.checkoutPath))
+    throw new PiFiError("invalid_request", "Workspace paths must be absolute");
+  let root: string;
+  try {
+    root = await realpath(target.path);
+  } catch {
+    throw new PiFiError("not_found", "This worktree no longer exists on the host");
+  }
+  const found = (await listWorktrees(target.checkoutPath)).find((w) => w.real === root);
+  if (!found || found.bare || found.prunable)
+    throw new PiFiError("conflict", "This folder is not a worktree of its checkout anymore");
+  if (found.branch !== target.branch)
+    throw new PiFiError(
+      "conflict",
+      `The worktree is on ${found.branch ?? "no branch"} now, not ${target.branch ?? "a detached commit"}`,
+    );
+  return { root, commonDir: await commonDirOf(root), head: found.head };
 }
 
 /** All worktrees of the checkout at `checkoutPath`, with provenance and (optionally) git status. */

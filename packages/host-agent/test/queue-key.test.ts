@@ -122,6 +122,10 @@ describe("read-only and checkout lanes", () => {
     ];
     expect(new Set(reads.map((c) => c.type))).toEqual(READ_ONLY_COMMANDS);
     for (const c of reads) expect(queueKey(c)).toBeNull();
+    // Saves in one worktree wait for each other, and for nothing slower.
+    const target = { path: "/r/.worktrees/a", checkoutPath: "/r", branch: "a" };
+    const save = { target, file: "x", text: "y", expectedSha256: "a".repeat(64) };
+    expect(queueKey({ type: "workspace.writeFile", ...save })).toBe("file:/r/.worktrees/a");
     expect(
       queueKey({
         type: "checkout.provision",

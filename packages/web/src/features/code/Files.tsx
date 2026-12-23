@@ -19,7 +19,7 @@ import type { WorkspaceDiff } from "./Changes";
 import { ContentSearch } from "./ContentSearch";
 import { useCodeContext } from "./context";
 import { useActiveDocument } from "./documents";
-import { useRecentFiles } from "./fileDrafts";
+import { useDrafts, useRecentFiles } from "./fileDrafts";
 import {
   ancestors,
   type ChangeStatus,
@@ -143,6 +143,7 @@ export function FilesTab({
   const wantRecent = searching && q === "" && !changedOnly;
   const index = useWorkspacePaths(ctx, (q !== "" && !changedOnly) || wantRecent);
   const remembered = useRecentFiles(ws?.hostId ?? "", ws?.id ?? "");
+  const drafts = useDrafts(ws?.hostId ?? "", ws?.id ?? "");
 
   /** Open the tree at `dir` (from the viewer's breadcrumbs). */
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request
@@ -257,6 +258,23 @@ export function FilesTab({
 
   const byName = (
     <>
+      {drafts.length > 0 && (
+        <section aria-label="Unsaved drafts" className="min-w-0 border-b border-border pb-2">
+          <h3 className="px-2 pb-1 text-xs font-medium text-muted">Unsaved drafts</h3>
+          {drafts.map((d) => (
+            <button
+              key={d.path}
+              type="button"
+              title={d.path}
+              onClick={() => openDocument?.({ kind: "file", path: d.path }, { pin: true })}
+              className="flex h-8 w-full min-w-0 items-center gap-2 rounded px-2 text-left font-mono text-xs hover:bg-surface-2"
+            >
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+              <span className="min-w-0 truncate">{d.path}</span>
+            </button>
+          ))}
+        </section>
+      )}
       <div className="flex min-w-0 items-center gap-1">
         <TextInput
           type="search"

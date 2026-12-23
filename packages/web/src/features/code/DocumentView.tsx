@@ -23,11 +23,20 @@ import { horizontalNavigationDelta } from "../palette/shortcuts";
 import type { WorkspaceDiff } from "./Changes";
 import { scopeLabel } from "./commits";
 import { DiffDocument } from "./DiffDocument";
-import { docLabels, scopeHint, useDocuments, useMaximized, useSessionDocuments } from "./documents";
+import {
+  docLabels,
+  type OpenDoc,
+  scopeHint,
+  useDocuments,
+  useMaximized,
+  useSessionDocuments,
+} from "./documents";
 import { FileDocument } from "./FileDocument";
+import { hasUnsavedFailure, useDrafts } from "./fileDrafts";
 import { iconFor } from "./fileMeta";
 import type { SessionContext } from "./hooks";
 import { mediaUrl } from "./media";
+import { editorKey, useOpenEditors } from "./useFileEdit";
 
 function editable(target: EventTarget | null): boolean {
   return (
@@ -67,6 +76,13 @@ export function DocumentTabs({
   const pin = useDocuments((s) => s.pin);
   const setMaximized = useDocuments((s) => s.setMaximized);
   const labels = useMemo(() => docLabels(docs), [docs]);
+  const ws = ctx.workspace;
+  const drafts = useDrafts(ws?.hostId ?? "", ws?.id ?? "");
+  const unsaved = (d: OpenDoc) =>
+    d.ref.kind === "file" &&
+    !!ws &&
+    (drafts.some((f) => f.path === d.ref.path) ||
+      hasUnsavedFailure({ hostId: ws.hostId, workspaceId: ws.id, path: d.ref.path }));
   const ids: (string | null)[] = [null, ...docs.map((d) => d.id)];
 
   // The tab shown stays in view when the strip scrolls.
@@ -202,6 +218,11 @@ export function DocumentTabs({
                 />
                 <span className={cn("truncate", !d.pinned && "italic")}>{label.name}</span>
                 {diff && <span className="sr-only"> (changes)</span>}
+                {unsaved(d) && (
+                  <span title="Unsaved draft" className="size-1.5 shrink-0 rounded-full bg-warning">
+                    <span className="sr-only"> (unsaved draft)</span>
+                  </span>
+                )}
                 {hint && <span className="shrink-0 text-xs text-subtle">{hint}</span>}
               </button>
               <button
@@ -267,6 +288,12 @@ export function DocumentView({
 }) {
   const { docs, active } = useSessionDocuments(ctx.session.id);
   const activate = useDocuments((s) => s.activate);
+  const pin = useDocuments((s) => s.pin);
+  const editors = useOpenEditors((s) => s.keys);
+  const ws = ctx.workspace;
+  /** Being edited: what was typed stays in view whatever happens to the host. */
+  const edited = (path: string) =>
+    !!ws && editorKey({ hostId: ws.hostId, workspaceId: ws.id, path }) in editors;
 
   const gate: React.ReactNode = !ctx.workspace ? (
     <div className="p-4">
@@ -296,9 +323,15 @@ export function DocumentView({
       {d.ref.kind === "media" ? (
         <MediaDocument sessionId={ctx.session.id} media={d.ref.media} name={d.ref.path} />
       ) : (
-        (gate ??
+        ((d.ref.kind === "file" && edited(d.ref.path) ? null : gate) ??
         (d.ref.kind === "file" ? (
-          <FileDocument ctx={ctx} diff={diff} path={d.ref.path} target={d.reveal} />
+          <FileDocument
+            ctx={ctx}
+            diff={diff}
+            path={d.ref.path}
+            target={d.reveal}
+            onPin={() => pin(ctx.session.id, d.id)}
+          />
         ) : (
           <DiffDocument
             ctx={ctx}

@@ -17,7 +17,7 @@ import { runChecks } from "./checks.js";
 import { inUseBy } from "./cwd-users.js";
 import type { HostDb } from "./db/index.js";
 import type { Dispatcher } from "./dispatch.js";
-import { listDir, readWorkspaceFile } from "./files.js";
+import { listDir, readWorkspaceFile, writeWorkspaceFile } from "./files.js";
 import {
   diffWorkspace,
   discoverWorktrees,
@@ -193,6 +193,8 @@ export function queueKey(command: HostCommand): string | null {
     command.type === "workspace.restore"
   )
     return `push:${command.path}`;
+  // One save at a time per worktree: the version check of one must see what the last one wrote.
+  if (command.type === "workspace.writeFile") return `file:${command.target.path}`;
   if (command.type === "projectSettings.write")
     return `projectSettings:${command.checkout.commonDir}`;
   // Control commands get their own per-session lane. A prompt that runs a slash command which
@@ -671,6 +673,12 @@ export class CommandRouter {
         return listDir(c.path, c.dir);
       case "workspace.readFile":
         return readWorkspaceFile(c.path, c.file);
+      case "workspace.writeFile":
+        return writeWorkspaceFile(c.target, {
+          file: c.file,
+          text: c.text,
+          expectedSha256: c.expectedSha256,
+        });
       case "workspace.search":
         return searchWorkspace(c.path, { query: c.query, caseSensitive: c.caseSensitive });
       case "media.read":

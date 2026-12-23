@@ -294,6 +294,7 @@ export async function recentFiles(hostId: string, workspaceId: string): Promise<
 export async function clearFileData(): Promise<void> {
   epoch++;
   failures.clear();
+  kept.clear();
   guardLeaving();
   try {
     await serialize(() => storage.clear());
@@ -349,6 +350,20 @@ function useStored<T>(
 
 const failureKey = (k: FileKey) => JSON.stringify([k.hostId, k.workspaceId, k.path]);
 
+/** An edit as last typed, whether or not it could be stored; `revision` is its draft's. */
+export interface KeptEdit {
+  text: string;
+  baseSha256: string;
+  revision: number | null;
+}
+/** This page's edits, so that leaving a file or a session and coming back loses nothing. */
+const kept = new Map<string, KeptEdit>();
+export const keptEdit = (key: FileKey): KeptEdit | null => kept.get(failureKey(key)) ?? null;
+export function keepEdit(key: FileKey, edit: KeptEdit | null): void {
+  if (edit) kept.set(failureKey(key), edit);
+  else kept.delete(failureKey(key));
+}
+
 /** Whether an edit (of this file, or of any) exists only in memory: leaving would lose it. */
 export function hasUnsavedFailure(key?: FileKey): boolean {
   return key ? failures.has(failureKey(key)) : failures.size > 0;
@@ -359,6 +374,7 @@ export function setUnsavedFailure(key: FileKey, failed: boolean): void {
   if (failed) failures.add(failureKey(key));
   else failures.delete(failureKey(key));
   guardLeaving();
+  tell();
 }
 
 const askToStay = (e: BeforeUnloadEvent) => e.preventDefault();

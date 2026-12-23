@@ -75,9 +75,14 @@ export function closeDoc(s: SessionDocs, id: string): SessionDocs {
   return { docs, active: (docs[i] ?? docs[i - 1])?.id ?? null };
 }
 
-export function closeOtherDocs(s: SessionDocs, id: string): SessionDocs {
-  const keep = s.docs.find((d) => d.id === id);
-  return keep ? { docs: [keep], active: id } : s;
+/** Close every tab but `id` and those `keep` holds. */
+export function closeOtherDocs(
+  s: SessionDocs,
+  id: string,
+  keep: (d: OpenDoc) => boolean = () => false,
+): SessionDocs {
+  if (!s.docs.some((d) => d.id === id)) return s;
+  return { docs: s.docs.filter((d) => d.id === id || keep(d)), active: id };
 }
 
 /** Show another file or scope in the tab `id`, keeping its place and pin. */
@@ -156,6 +161,12 @@ interface DocumentsStore {
   clear(): void;
 }
 
+/** Whether a tab may close; false keeps it (an edit that is stored nowhere else). */
+let mayClose: (sessionId: string, doc: OpenDoc) => boolean = () => true;
+export function setCloseGuard(guard: typeof mayClose): void {
+  mayClose = guard;
+}
+
 export const useDocuments = create<DocumentsStore>()((set) => {
   /** Apply `f` to one session's tabs; showing the chat again ends that session's maximized view. */
   const update = (sessionId: string, f: (s: SessionDocs) => SessionDocs) =>
@@ -176,9 +187,19 @@ export const useDocuments = create<DocumentsStore>()((set) => {
     maximizedSessionId: null,
     inMain: {},
     open: (sessionId, ref, pin = false) => update(sessionId, (s) => openDoc(s, ref, pin)),
-    close: (sessionId, id) => update(sessionId, (s) => closeDoc(s, id)),
-    closeOthers: (sessionId, id) => update(sessionId, (s) => closeOtherDocs(s, id)),
-    closeAll: (sessionId) => update(sessionId, (s) => (s.docs.length ? NO_DOCS : s)),
+    close: (sessionId, id) =>
+      update(sessionId, (s) => {
+        const doc = s.docs.find((d) => d.id === id);
+        return doc && mayClose(sessionId, doc) ? closeDoc(s, id) : s;
+      }),
+    closeOthers: (sessionId, id) =>
+      update(sessionId, (s) => closeOtherDocs(s, id, (d) => !mayClose(sessionId, d))),
+    closeAll: (sessionId) =>
+      update(sessionId, (s) => {
+        const docs = s.docs.filter((d) => !mayClose(sessionId, d));
+        if (docs.length === s.docs.length) return s;
+        return docs.length > 0 ? { docs, active: docs[0]!.id } : NO_DOCS;
+      }),
     replace: (sessionId, id, ref) => update(sessionId, (s) => replaceDoc(s, id, ref)),
     pin: (sessionId, id) => update(sessionId, (s) => pinDoc(s, id)),
     activate: (sessionId, id) => update(sessionId, (s) => activateDoc(s, id)),

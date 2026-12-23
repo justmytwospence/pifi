@@ -27,6 +27,19 @@ export function deviceOf(req: FastifyRequest): AuthedDevice {
   return req.device;
 }
 
+const PERSON_DEVICE_KINDS = new Set(["browser", "pwa"]);
+
+/**
+ * The device of a request that a person made in a signed-in browser, by its cookie: a token that a
+ * session on a host can read must not do what this guards. `what` completes the refusal.
+ */
+export function requirePerson(req: FastifyRequest, what: string): AuthedDevice {
+  const device = deviceOf(req);
+  if (req.authVia !== "cookie" || !PERSON_DEVICE_KINDS.has(device.kind))
+    throw new PiFiError("forbidden", `${what} from a signed-in browser`);
+  return device;
+}
+
 export function sendError(reply: FastifyReply, err: PiFiError): FastifyReply {
   return reply.code(httpStatusFor(err.code)).send({ error: err.toBody() });
 }
