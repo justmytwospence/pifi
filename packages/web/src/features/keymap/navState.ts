@@ -65,23 +65,19 @@ export function recordVisit(
   }
   const stepped = historyMove === id;
   historyMove = null;
-  if (!stepped && navigationType === "POP" && locationKey) {
-    const at = s.history.findIndex((h, i) => h === id && s.keys[i]?.includes(locationKey));
-    if (at >= 0) {
+  const at =
+    !stepped && navigationType === "POP" && locationKey ? popTarget(s, id, locationKey) : s.index;
+  if (s.history[at] === id) {
+    // Where the browser returned to, the entry a step chose, or another view of the session
+    // already shown: nothing new.
+    const known = s.keys[at] ?? [];
+    if (!locationKey || known.includes(locationKey)) {
       set({ visits, index: at });
       return;
     }
-  }
-  if (s.history[s.index] === id) {
-    // The entry a step chose, or another view of the session already shown: nothing new.
-    const known = s.keys[s.index] ?? [];
-    if (!locationKey || known.includes(locationKey)) {
-      set({ visits });
-      return;
-    }
     const keys = s.history.map((_, i) => s.keys[i] ?? []);
-    keys[s.index] = [...known, locationKey].slice(-MAX_KEYS);
-    set({ visits, keys });
+    keys[at] = [...known, locationKey].slice(-MAX_KEYS);
+    set({ visits, keys, index: at });
     return;
   }
   const kept = s.history.slice(0, s.index + 1);
@@ -90,6 +86,20 @@ export function recordVisit(
     -MAX_HISTORY,
   );
   set({ visits, history, keys, index: history.length - 1 });
+}
+
+/**
+ * The entry a browser move returned to. One that was left before the page drew it has no key
+ * here; the browser opens nothing new, so it is then the nearest entry of that session.
+ */
+function popTarget({ history, keys, index }: NavState, id: string, locationKey: string): number {
+  let nearest = -1;
+  for (let i = 0; i < history.length; i++) {
+    if (history[i] !== id) continue;
+    if (keys[i]?.includes(locationKey)) return i;
+    if (nearest < 0 || Math.abs(i - index) < Math.abs(nearest - index)) nearest = i;
+  }
+  return nearest;
 }
 
 const usable = (id: string): boolean => {

@@ -68,6 +68,20 @@ describe("history", () => {
     expect(useNavState.getState().index).toBe(0);
   });
 
+  it("does not add a session again when the browser left it before it was drawn", () => {
+    recordVisit("a", "PUSH", "k1");
+    recordVisit("b", "PUSH", "k2");
+    // Stepped back to a (k3), and the browser's Back came before that page recorded itself.
+    historyStep(-1);
+    recordVisit("b", "POP", "k2");
+    recordVisit("a", "POP", "k3");
+    expect(useNavState.getState()).toMatchObject({ history: ["a", "b"], index: 0 });
+    expect(historyStep(1)).toBe("b");
+    recordVisit("b", "PUSH", "k4");
+    recordVisit("a", "POP", "k3");
+    expect(useNavState.getState().index).toBe(0);
+  });
+
   it("keeps what is ahead when the open session shows another view", () => {
     recordVisit("a", "PUSH", "k1");
     recordVisit("b", "PUSH", "k2");
